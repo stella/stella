@@ -1695,6 +1695,7 @@
       "partFailed": "Esta parte no se pudo depurar, así que se muestra tal como se transcribió.",
       "rememberFailed": "No se pudo guardar la corrección.",
       "rememberFix": "¿Recordar «{from}» → «{to}» para futuros dictados?",
+      "restyleConfirmation": "El texto se vuelve a limpiar con el nuevo estilo y se pierden tus cambios.",
       "running": "Depurando…",
       "saveMarkdown": "Texto con formato (.md)",
       "saveText": "Texto sin formato (.txt)",

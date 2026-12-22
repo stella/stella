@@ -1695,6 +1695,7 @@
       "partFailed": "Šo daļu neizdevās sakārtot, tāpēc tā parādīta, kā transkribēta.",
       "rememberFailed": "Labojumu neizdevās saglabāt.",
       "rememberFix": "Vai atcerēties “{from}” → “{to}” turpmākajām diktēšanām?",
+      "restyleConfirmation": "Teksts tiek sakopts no jauna jaunajā stilā, un jūsu izmaiņas tajā tiek zaudētas.",
       "running": "Kārto…",
       "saveMarkdown": "Formatēts teksts (.md)",
       "saveText": "Vienkāršs teksts (.txt)",

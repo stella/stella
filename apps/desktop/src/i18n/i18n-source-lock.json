@@ -1481,6 +1481,7 @@
   "transcribe.cleaned.partFailed": "This part could not be cleaned up, so it is shown as transcribed.",
   "transcribe.cleaned.rememberFailed": "The fix could not be saved.",
   "transcribe.cleaned.rememberFix": "Remember “{from}” → “{to}” for future dictations?",
+  "transcribe.cleaned.restyleConfirmation": "The text is cleaned up again in the new style, and your edits to it are lost.",
   "transcribe.cleaned.running": "Cleaning up…",
   "transcribe.cleaned.saveMarkdown": "Formatted text (.md)",
   "transcribe.cleaned.saveText": "Plain text (.txt)",

@@ -1695,6 +1695,7 @@
       "partFailed": "This part could not be cleaned up, so it is shown as transcribed.",
       "rememberFailed": "The fix could not be saved.",
       "rememberFix": "Remember “{from}” → “{to}” for future dictations?",
+      "restyleConfirmation": "The text is cleaned up again in the new style, and your edits to it are lost.",
       "running": "Cleaning up…",
       "saveMarkdown": "Formatted text (.md)",
       "saveText": "Plain text (.txt)",

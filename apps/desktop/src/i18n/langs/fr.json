@@ -1695,6 +1695,7 @@
       "partFailed": "Cette partie n’a pas pu être nettoyée ; elle est affichée telle que transcrite.",
       "rememberFailed": "Impossible d’enregistrer la correction.",
       "rememberFix": "Mémoriser « {from} » → « {to} » pour les prochaines dictées ?",
+      "restyleConfirmation": "Le texte est de nouveau mis au propre dans le nouveau style et vos modifications sont perdues.",
       "running": "Nettoyage…",
       "saveMarkdown": "Texte formaté (.md)",
       "saveText": "Texte brut (.txt)",

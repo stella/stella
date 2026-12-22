@@ -31,6 +31,7 @@ import {
   DictateIcon,
   InfoIcon,
   TriangleAlertIcon,
+  Undo2Icon,
   WavesIcon,
 } from "@stll/ui/icons";
 import { ScrollArea } from "@stll/ui/scroll-area";
@@ -40,6 +41,7 @@ import { TruncatedText } from "@stll/ui/truncated-text";
 
 import { DOT_SCOPE_PHASES, SILENT_DBFS } from "../dictation/dot-scope.logic";
 import { DotScope } from "../dictation/DotScope";
+import { ConfirmDialog } from "../shared/ConfirmDialog";
 import { subscribeDesktopEvent } from "../shared/desktop-events";
 import type { DictationAccess } from "../shared/dictation-access";
 import { detectDesktopPlatform } from "../shared/shortcut-keys";
@@ -113,7 +115,11 @@ import type {
   TranscribeFailure,
   TranscribeSnapshot,
 } from "./transcribe-logic";
-import type { CleanedEditing, RecordingCleanup } from "./TranscribeCleanup";
+import type {
+  CleanedEditing,
+  CleanupForm,
+  RecordingCleanup,
+} from "./TranscribeCleanup";
 import {
   cleanedParts,
   CleanedText,
@@ -1682,6 +1688,46 @@ const PastScreen = ({
   );
 };
 
+/** Saves a transcript to its matter and reports how far it is. */
+const saveToMatterFolder = async (
+  request: MatterFolderRequest,
+  setSaving: Dispatch<SetStateAction<Saving>>,
+) => {
+  setSaving({ status: "saving", progress: null });
+  // Progress belongs to this save only: heard from before the save starts,
+  // so no stage is missed, and dropped once it answers. Without it the row
+  // says Saving… until then.
+  const stopProgress = await new Promise<() => void>((resolve) => {
+    const stop = subscribeDesktopEvent<unknown>({
+      event: TRANSCRIBE_SAVE_PROGRESS_EVENT,
+      handler: ({ payload }) => {
+        if (isSaveProgress(payload)) {
+          setSaving((current) =>
+            current.status === "saving"
+              ? { status: "saving", progress: payload }
+              : current,
+          );
+        }
+      },
+      onError: () => {
+        resolve(stop);
+      },
+      onSubscribed: () => {
+        resolve(stop);
+      },
+    });
+  });
+  const result = await Result.tryPromise(async () =>
+    invoke<unknown>("transcribe_save_to_matter_folder", { request }),
+  );
+  stopProgress();
+  setSaving(
+    Result.isOk(result) && isSavedFolder(result.value)
+      ? { status: "saved", folder: result.value }
+      : { status: "failed" },
+  );
+};
+
 /** One transcript: the text beside its cleaned-up version, each with
  *  Copy and Save as, Save to matter, and the status row. */
 const TranscriptView = ({
@@ -1736,6 +1782,8 @@ const TranscriptView = ({
   const title = recordingTitle(fileName);
   const meta = metaParts.filter((part) => part !== null);
   const [copyFormat, setCopyFormat] = useCopyFormat();
+  // The style asked for while the text holds edits it would replace.
+  const [restyle, setRestyle] = useState<CleanupForm | null>(null);
   const cleanedBlocks = editing.blocks;
   const reasons = transcriptActionReasons(
     { hasText, running, saving, cleanup, notCleanedReason },
@@ -1796,39 +1844,7 @@ const TranscriptView = ({
           : null,
       includeAudio,
     };
-    setSaving({ status: "saving", progress: null });
-    // Progress belongs to this save only: heard from before the save starts,
-    // so no stage is missed, and dropped once it answers. Without it the row
-    // says Saving… until then.
-    const stopProgress = await new Promise<() => void>((resolve) => {
-      const stop = subscribeDesktopEvent<unknown>({
-        event: TRANSCRIBE_SAVE_PROGRESS_EVENT,
-        handler: ({ payload }) => {
-          if (isSaveProgress(payload)) {
-            setSaving((current) =>
-              current.status === "saving"
-                ? { status: "saving", progress: payload }
-                : current,
-            );
-          }
-        },
-        onError: () => {
-          resolve(stop);
-        },
-        onSubscribed: () => {
-          resolve(stop);
-        },
-      });
-    });
-    const result = await Result.tryPromise(async () =>
-      invoke<unknown>("transcribe_save_to_matter_folder", { request }),
-    );
-    stopProgress();
-    setSaving(
-      Result.isOk(result) && isSavedFolder(result.value)
-        ? { status: "saved", folder: result.value }
-        : { status: "failed" },
-    );
+    await saveToMatterFolder(request, setSaving);
   };
   return (
     <>
@@ -1912,9 +1928,12 @@ const TranscriptView = ({
           aria-labelledby={cleanedTitleId}
           className="flex min-h-0 flex-col"
         >
-          <div className="flex h-11 shrink-0 items-center gap-2 border-b ps-7 pe-4">
+          <div className="@container flex h-11 shrink-0 items-center gap-2 border-b ps-7 pe-4">
             <div className="flex min-w-0 flex-1 items-baseline gap-2">
-              <h2 className="text-sm font-semibold" id={cleanedTitleId}>
+              <h2
+                className="shrink-0 text-sm font-semibold whitespace-nowrap"
+                id={cleanedTitleId}
+              >
                 {t("cleaned.title")}
               </h2>
               <TruncatedText
@@ -1926,8 +1945,17 @@ const TranscriptView = ({
               </TruncatedText>
             </div>
             {editing.edited ? (
-              <Button onClick={editing.discard} size="xs" variant="ghost">
-                {t("cleaned.discardEdits")}
+              <Button
+                onClick={editing.discard}
+                size="xs"
+                tooltip={t("cleaned.discardEdits")}
+                variant="ghost"
+              >
+                <Undo2Icon aria-hidden="true" />
+                {/* A narrow pane shows the icon alone. */}
+                <span className="@max-lg:sr-only">
+                  {t("cleaned.discardEdits")}
+                </span>
               </Button>
             ) : null}
             {cleanup.setForm !== null && hasText ? (
@@ -1937,7 +1965,10 @@ const TranscriptView = ({
                 }
                 form={cleanup.form}
                 onChange={(next) => {
-                  editing.discard();
+                  if (editing.edited) {
+                    setRestyle(next);
+                    return;
+                  }
                   cleanup.setForm?.(next);
                 }}
               />
@@ -1969,6 +2000,19 @@ const TranscriptView = ({
           </ScrollArea>
         </section>
       </div>
+      {restyle === null ? null : (
+        <ConfirmDialog
+          confirmLabel={t("cleaned.discardEdits")}
+          description={t("cleaned.restyleConfirmation")}
+          onClose={() => setRestyle(null)}
+          onConfirm={() => {
+            editing.discard();
+            cleanup.setForm?.(restyle);
+            setRestyle(null);
+          }}
+          title={t("cleaned.discardEdits")}
+        />
+      )}
       <StatusRow
         actionFailed={actionFailed}
         doneMs={status.doneMs}

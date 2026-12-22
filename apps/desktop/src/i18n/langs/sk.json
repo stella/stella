@@ -1695,6 +1695,7 @@
       "partFailed": "Túto časť sa nepodarilo upraviť, preto je zobrazená tak, ako bola prepísaná.",
       "rememberFailed": "Opravu sa nepodarilo uložiť.",
       "rememberFix": "Zapamätať si „{from}“ → „{to}“ pre budúce diktovania?",
+      "restyleConfirmation": "Text sa znova upraví v novom štýle a vaše úpravy sa stratia.",
       "running": "Upravujem…",
       "saveMarkdown": "Formátovaný text (.md)",
       "saveText": "Obyčajný text (.txt)",

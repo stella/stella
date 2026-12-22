@@ -857,6 +857,32 @@ test("a part cleanup missed can be tried again until the first edit", async ({
   expect(await unexpectedTauriCalls(page)).toEqual([]);
 });
 
+test("the edited text's heading and its discard button keep apart", async ({
+  page,
+}) => {
+  const t = en.transcribe;
+  await open(page, "light");
+  await transcribeAll(page);
+  await typeAfter(page, "with costs", ` ${EDIT}`);
+  const discard = cleanedPane(page).getByRole("button", {
+    name: t.cleaned.discardEdits,
+  });
+  await expect(discard).toBeVisible();
+  const heading = cleanedPane(page).getByRole("heading", {
+    name: t.cleaned.title,
+    exact: true,
+  });
+  const [text, button] = await Promise.all([
+    heading.evaluate((element) => {
+      const range = document.createRange();
+      range.selectNodeContents(element);
+      return range.getBoundingClientRect().right;
+    }),
+    discard.evaluate((element) => element.getBoundingClientRect().left),
+  ]);
+  expect(text).toBeLessThanOrEqual(button);
+});
+
 test("the shipped CSP is in force while the editor runs", async ({ page }) => {
   await open(page, "light");
   await transcribeAll(page);

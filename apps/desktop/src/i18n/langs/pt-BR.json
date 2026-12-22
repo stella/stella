@@ -1695,6 +1695,7 @@
       "partFailed": "Não foi possível revisar esta parte, então ela aparece como foi transcrita.",
       "rememberFailed": "Não foi possível salvar a correção.",
       "rememberFix": "Lembrar “{from}” → “{to}” para próximos ditados?",
+      "restyleConfirmation": "O texto é limpo de novo no novo estilo, e suas edições se perdem.",
       "running": "Revisando…",
       "saveMarkdown": "Texto formatado (.md)",
       "saveText": "Texto simples (.txt)",

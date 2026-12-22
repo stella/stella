@@ -1695,6 +1695,7 @@
       "partFailed": "Tej części nie udało się poprawić, więc jest pokazana tak, jak ją przepisano.",
       "rememberFailed": "Nie udało się zapisać poprawki.",
       "rememberFix": "Zapamiętać „{from}” → „{to}” dla przyszłych dyktowań?",
+      "restyleConfirmation": "Tekst zostanie ponownie uporządkowany w nowym stylu, a Twoje zmiany przepadną.",
       "running": "Poprawianie…",
       "saveMarkdown": "Tekst sformatowany (.md)",
       "saveText": "Zwykły tekst (.txt)",

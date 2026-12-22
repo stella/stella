@@ -1695,6 +1695,7 @@
       "partFailed": "Seda osa ei õnnestunud puhastada, seega kuvatakse see transkribeeritud kujul.",
       "rememberFailed": "Parandust ei õnnestunud salvestada.",
       "rememberFix": "Kas jätta „{from}“ → „{to}“ tulevasteks dikteerimisteks meelde?",
+      "restyleConfirmation": "Tekst korrastatakse uues stiilis uuesti ja teie muudatused lähevad kaotsi.",
       "running": "Puhastan…",
       "saveMarkdown": "Vormindatud tekst (.md)",
       "saveText": "Lihttekst (.txt)",

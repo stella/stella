@@ -1695,6 +1695,7 @@
       "partFailed": "Non è stato possibile ripulire questa parte, quindi viene mostrata come trascritta.",
       "rememberFailed": "Impossibile salvare la correzione.",
       "rememberFix": "Ricordare «{from}» → «{to}» per le prossime dettature?",
+      "restyleConfirmation": "Il testo viene ripulito di nuovo nel nuovo stile e le tue modifiche vanno perse.",
       "running": "Pulizia in corso…",
       "saveMarkdown": "Testo formattato (.md)",
       "saveText": "Testo semplice (.txt)",
