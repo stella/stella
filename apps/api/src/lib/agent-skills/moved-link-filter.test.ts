@@ -4,7 +4,11 @@ import fc from "fast-check";
 import pathUtils from "node:path";
 
 import { SKILL_RESOURCE_REFUSAL_CODE } from "@stll/api-contract";
-import { assertProperty, propertyTestTimeout } from "@stll/property-testing";
+import {
+  assertProperty,
+  propertyConfig,
+  propertyTestTimeout,
+} from "@stll/property-testing";
 
 import {
   moveSkillFiles,
@@ -303,7 +307,10 @@ describe("the files a move parses", () => {
     ],
   ])("a filter on %s misses a change", (_, filterFor) => {
     expect(
-      fc.check(keepsEveryChange(filterFor), { numRuns: 2000, seed: 1 }).failed,
+      fc.check(
+        keepsEveryChange(filterFor),
+        propertyConfig({ numRuns: 2000, seed: 1 }),
+      ).failed,
     ).toBe(true);
   });
 
