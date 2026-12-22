@@ -9,6 +9,7 @@ import {
   spyOn,
   test,
 } from "bun:test";
+import { deepStrictEqual } from "node:assert/strict";
 import * as v from "valibot";
 
 import {
@@ -11024,7 +11025,10 @@ describe("OpenAI-compatible MCP tools", () => {
           doctrineCounts: { status: "available", counts: empty },
         },
       });
-      expect(v.parse(RELEASED_DECISION_PROJECTION, released)).toEqual(released);
+      deepStrictEqual(
+        v.parse(RELEASED_DECISION_PROJECTION, released),
+        released,
+      );
       expect(citationBasis).toEqual({
         citedBy: {
           tracking: "partly_tracked",

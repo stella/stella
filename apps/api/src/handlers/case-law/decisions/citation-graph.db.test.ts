@@ -447,7 +447,12 @@ test("the HTTP summary omits zero treatments and keeps recorded counts", async (
     Object.fromEntries(Object.entries(counts).filter(([, count]) => count > 0));
   expect(wire.incoming).toEqual(sparse(summary.incoming));
   expect(wire.outgoing).toEqual(sparse(summary.outgoing));
-  expect(wire.incomingByYear).toEqual(summary.incomingByYear.map(sparse));
+  expect(wire.incomingByYear).toEqual(
+    summary.incomingByYear.map(({ year, ...counts }) => ({
+      year,
+      ...sparse(counts),
+    })),
+  );
   expect(
     v.is(citationSummaryResponseSchema, { ...wire, incoming: { negative: 0 } }),
   ).toBe(false);
