@@ -494,8 +494,9 @@ describe("a published skill's draft", () => {
       license: "MIT",
       metadata: { author: "Harbrook" },
       name: "Lease check",
+      slug: "lease-check",
       version: "2",
-    } as const satisfies Omit<Required<SkillDraftFields>, "slug">;
+    } as const satisfies Required<SkillDraftFields>;
     const before = await view(skillId, "published");
     await testDb.insert(agentSkillDrafts).values({
       contentHash: "1".repeat(64),
@@ -982,13 +983,13 @@ test("nobody saves over text they have not read, and a fresh read can always sav
             ]),
           };
         };
-        const start = await working();
+        let current = await working();
         /** Each person's last look: the version they hold and what it said. */
-        const held = Array.from({ length: PEOPLE }, () => ({ ...start }));
+        const held = Array.from({ length: PEOPLE }, () => ({ ...current }));
         const params = { skillId };
         for (const action of steps) {
           const mine = held[action.who] ?? panic("No such person");
-          const before = await working();
+          const before = current;
           const expectedCopyVersion = mine.copyVersion;
           switch (action.kind) {
             case "read": {
@@ -1020,7 +1021,8 @@ test("nobody saves over text they have not read, and a fresh read can always sav
               });
               // It changes no text, and leaves its caller where they were,
               // except when it publishes the skill for the first time.
-              expect((await working()).text).toBe(before.text);
+              current = await working();
+              expect(current.text).toBe(before.text);
               if (handlerFailure(result) === null) {
                 const answered = asTestRaw<{ copyVersion: string }>(result);
                 if (answered.copyVersion !== expectedCopyVersion) {
@@ -1080,7 +1082,8 @@ test("nobody saves over text they have not read, and a fresh read can always sav
             }
           })();
           const failure = handlerFailure(result);
-          const after = await working();
+          current = await working();
+          const after = current;
           if (failure === null) {
             expect(mine.text).toBe(before.text);
             const answered = asTestRaw<{ copyVersion: string }>(result);
