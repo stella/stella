@@ -179,7 +179,7 @@ export const ReviewCommentNote = ({
       </div>
       {quote}
       {onJump === undefined ? (
-        <p className="text-foreground-muted mt-0.5 text-start text-[calc(0.75rem*var(--reader-text-scale))] leading-snug">
+        <p className="text-foreground mt-0.5 text-start text-[calc(0.75rem*var(--reader-text-scale))] leading-snug">
           <bdi>{text}</bdi>
         </p>
       ) : (
@@ -188,7 +188,7 @@ export const ReviewCommentNote = ({
           onClick={onJump}
           variant="plain"
         >
-          <span className="text-foreground-muted hover:text-foreground-strong-muted block text-[calc(0.75rem*var(--reader-text-scale))] leading-snug">
+          <span className="text-foreground block text-[calc(0.75rem*var(--reader-text-scale))] leading-snug hover:underline">
             <bdi>{text}</bdi>
           </span>
         </Button>
