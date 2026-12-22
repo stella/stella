@@ -1,11 +1,14 @@
 import { keepPreviousData, queryOptions } from "@tanstack/react-query";
 import { panic } from "better-result";
 
+import { RESOURCE_TYPE } from "@stll/api-contract/resource-ref";
+
 import type { StyleSetEditorSettings } from "@/features/style-sets/style-set-editor-types";
 import { api } from "@/lib/api";
 import { STALE_TIME } from "@/lib/consts";
 import { toAPIError, unwrapApiResponse } from "@/lib/errors/api";
 import { toSafeId } from "@/lib/safe-id";
+import { resourceQueryOptions } from "@/lib/workspaces/resource-query-options";
 
 const STYLE_SETS_PAGE_SIZE = 100;
 
@@ -68,75 +71,102 @@ export const requirePreviewBuffer = (data: unknown): ArrayBuffer => {
 };
 
 export const styleSetPreviewOptions = (options: StyleSetPreviewOptions) =>
-  queryOptions({
-    queryKey: styleSetsKeys.preview(options),
-    queryFn: async ({ signal }) => {
-      const source = options.source;
-      const response =
-        source.type === "stella"
-          ? await api["style-sets"].editor.preview.post(
-              {
-                type: "stella",
-                settings: options.settings,
-                content: options.content,
-              },
-              { fetch: { signal } },
-            )
-          : await api["style-sets"].editor.preview.post(
-              {
-                type: "saved",
-                styleSetId: toSafeId<"styleSet">(source.styleSetId),
-                settings: options.settings,
-                content: options.content,
-              },
-              { fetch: { signal } },
-            );
-      if (response.error) {
-        throw toAPIError(response.error);
-      }
-      return requirePreviewBuffer(response.data);
-    },
-    placeholderData: keepPreviousData,
-    staleTime: STALE_TIME.FIVE.MINUTES,
-    gcTime: STALE_TIME.FIVE.MINUTES,
-  });
+  resourceQueryOptions(
+    queryOptions({
+      queryKey: styleSetsKeys.preview(options),
+      queryFn: async ({ signal }) => {
+        const source = options.source;
+        const response =
+          source.type === "stella"
+            ? await api["style-sets"].editor.preview.post(
+                {
+                  type: "stella",
+                  settings: options.settings,
+                  content: options.content,
+                },
+                { fetch: { signal } },
+              )
+            : await api["style-sets"].editor.preview.post(
+                {
+                  type: "saved",
+                  styleSetId: toSafeId<"styleSet">(source.styleSetId),
+                  settings: options.settings,
+                  content: options.content,
+                },
+                { fetch: { signal } },
+              );
+        if (response.error) {
+          throw toAPIError(response.error);
+        }
+        return requirePreviewBuffer(response.data);
+      },
+      placeholderData: keepPreviousData,
+      staleTime: STALE_TIME.FIVE.MINUTES,
+      gcTime: STALE_TIME.FIVE.MINUTES,
+    }),
+    // The built-in style ships with stella; only a stored one can change.
+    options.source.type === "stella"
+      ? { type: "independent" }
+      : {
+          resources: [RESOURCE_TYPE.STYLE_SET],
+          scope: {
+            type: "organization",
+            organizationId: options.organizationId,
+          },
+        },
+  );
 
 export const styleSetsOptions = (organizationId: string) =>
-  queryOptions({
-    queryKey: styleSetsKeys.list(organizationId),
-    queryFn: async ({ signal }) => {
-      const response = await api["style-sets"].get({
-        query: { limit: STYLE_SETS_PAGE_SIZE },
-        fetch: { signal },
-      });
-      return unwrapApiResponse(response);
+  resourceQueryOptions(
+    queryOptions({
+      queryKey: styleSetsKeys.list(organizationId),
+      queryFn: async ({ signal }) => {
+        const response = await api["style-sets"].get({
+          query: { limit: STYLE_SETS_PAGE_SIZE },
+          fetch: { signal },
+        });
+        return unwrapApiResponse(response);
+      },
+      staleTime: STALE_TIME.FIVE.MINUTES,
+    }),
+    {
+      resources: [RESOURCE_TYPE.STYLE_SET],
+      scope: { type: "organization", organizationId },
     },
-    staleTime: STALE_TIME.FIVE.MINUTES,
-  });
+  );
 
 export const styleSetEditorOptions = ({
   organizationId,
   styleSetId,
 }: StyleSetEditorKey) =>
-  queryOptions({
-    queryKey: styleSetsKeys.editor({ organizationId, styleSetId }),
-    queryFn: async ({ signal }) => {
-      const response = await api["style-sets"]({
-        styleSetId: toSafeId<"styleSet">(styleSetId),
-      }).editor.get({ fetch: { signal } });
-      return unwrapApiResponse(response);
+  resourceQueryOptions(
+    queryOptions({
+      queryKey: styleSetsKeys.editor({ organizationId, styleSetId }),
+      queryFn: async ({ signal }) => {
+        const response = await api["style-sets"]({
+          styleSetId: toSafeId<"styleSet">(styleSetId),
+        }).editor.get({ fetch: { signal } });
+        return unwrapApiResponse(response);
+      },
+      staleTime: STALE_TIME.FIVE.MINUTES,
+    }),
+    {
+      resources: [RESOURCE_TYPE.STYLE_SET],
+      scope: { type: "organization", organizationId },
     },
-    staleTime: STALE_TIME.FIVE.MINUTES,
-  });
+  );
 
 export const stellaStyleEditorOptions = (organizationId: string) =>
-  queryOptions({
-    queryKey: styleSetsKeys.stellaEditor(organizationId),
-    queryFn: async ({ signal }) => {
-      const response = await api["style-sets"].editor.stella.get({
-        fetch: { signal },
-      });
-      return unwrapApiResponse(response);
-    },
-    staleTime: STALE_TIME.FIVE.MINUTES,
-  });
+  resourceQueryOptions(
+    queryOptions({
+      queryKey: styleSetsKeys.stellaEditor(organizationId),
+      queryFn: async ({ signal }) => {
+        const response = await api["style-sets"].editor.stella.get({
+          fetch: { signal },
+        });
+        return unwrapApiResponse(response);
+      },
+      staleTime: STALE_TIME.FIVE.MINUTES,
+    }),
+    { type: "independent" },
+  );

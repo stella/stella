@@ -1,3 +1,4 @@
+import { timerRealtimeUpdates } from "@/api/handlers/realtime-resource-sets";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import {
   keyboardTimerBody,
@@ -13,6 +14,7 @@ const quickTimer = createSafeRootHandler(
     permissions: { timeEntry: ["create", "update"] },
     accountAccess: ACCOUNT_ACCESS.sandbox,
     featureAccess: { featureId: "time-billing", type: "required" },
+    realtime: timerRealtimeUpdates,
     mcp: { type: "internal", reason: "native_device" },
     aggregateMutation: {
       type: "independent",

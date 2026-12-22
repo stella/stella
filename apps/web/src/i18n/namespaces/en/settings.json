@@ -153,6 +153,7 @@
       "anthropicKeyDisabled": "Create an active API key in Anthropic Console and replace this key.",
       "anthropicNoCredits": "Add API credits in Anthropic Console billing, then retry.",
       "anthropicOrganizationRestricted": "Ask your Anthropic organization administrator to grant access, or use a key from an allowed organization.",
+      "anthropicRetentionRequired": "This model needs 30-day data retention at Anthropic. Turn it on for your workspace in Anthropic Console, or choose another model.",
       "anthropicSubscriptionToken": "Use an API key created in Anthropic Console instead of a Claude subscription token.",
       "anthropicWorkspaceId": "Workspace ID",
       "anthropicWorkspaceRequired": "This Anthropic key needs a workspace. Enter its Workspace ID from Anthropic Console, then save again.",

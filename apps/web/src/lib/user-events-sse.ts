@@ -85,7 +85,10 @@ const useUserEventsSSE = (
     onEvent,
     onResync,
   }: {
-    onEvent: (event: UserRealtimeEvent) => UserEventRefresh[];
+    onEvent: (
+      event: UserRealtimeEvent,
+      owner: ResourceQueryOwner,
+    ) => UserEventRefresh[];
     /**
      * Everything the stream keeps fresh. Events sent while the stream was
      * down are lost, so every reopen after the first re-reads all of it.
@@ -163,7 +166,10 @@ const useUserEventsSSE = (
         const payload = jsonOrNull(String(event.data));
         const parsed = parseUserRealtimeEvent(payload);
         if (parsed) {
-          for (const { queryKey, prepare, ...context } of handleEvent(parsed)) {
+          for (const { queryKey, prepare, ...context } of handleEvent(
+            parsed,
+            owner,
+          )) {
             realtimeRefresh.refresh(queryKey, prepare, { ...context, owner });
           }
           return;
@@ -286,19 +292,32 @@ export const useUserEventRefreshes = ({
     queryKey: chatKeys.queues(organizationId, userId),
   });
 
+  // The timers reader declares its resource, so the refresh names the query.
+  const timers = (owner: ResourceQueryOwner): UserEventRefresh[] =>
+    organizationResourceQueryActions({
+      queryClient,
+      organizationId,
+      resources: [RESOURCE_TYPE.TIME_TIMER],
+      owner,
+    });
+
   const refreshes = {
-    [USER_EVENT_READ.ACTIVE_CHAT_RUNS]: activeChatRuns,
-    [USER_EVENT_READ.CHAT_BACKGROUND_TASKS]: backgroundTasks,
-    [USER_EVENT_READ.CHAT_QUEUES]: chatQueues,
-    [USER_EVENT_READ.CHAT_THREADS]: chatThreadLists,
-    [USER_EVENT_READ.NOTIFICATIONS]: notifications,
-  } satisfies Record<UserEventRead, () => UserEventRefresh>;
+    [USER_EVENT_READ.ACTIVE_CHAT_RUNS]: () => [activeChatRuns()],
+    [USER_EVENT_READ.CHAT_BACKGROUND_TASKS]: () => [backgroundTasks()],
+    [USER_EVENT_READ.CHAT_QUEUES]: () => [chatQueues()],
+    [USER_EVENT_READ.CHAT_THREADS]: () => [chatThreadLists()],
+    [USER_EVENT_READ.NOTIFICATIONS]: () => [notifications()],
+    [USER_EVENT_READ.TIMERS]: timers,
+  } satisfies Record<
+    UserEventRead,
+    (owner: ResourceQueryOwner) => UserEventRefresh[]
+  >;
 
   useUserEventsSSE(
     { organizationId, userId },
     {
-      onEvent: ({ type }) =>
-        USER_EVENT_READS[type].map((read) => refreshes[read]()),
+      onEvent: ({ type }, owner) =>
+        USER_EVENT_READS[type].flatMap((read) => refreshes[read](owner)),
       onResync: (owner) => [
         notifications(),
         activeChatRuns(),

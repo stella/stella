@@ -23,12 +23,12 @@ import {
   type QueuedChatSend,
   queuedChatSendSchema,
 } from "@/api/handlers/chat/chat-schema";
+import type { SafeId } from "@/api/lib/branded-types";
 import {
   chatThreadWriterColumns,
   chatThreadWriterOf,
   readableChatThreadPredicate,
-} from "@/api/handlers/chat/thread-shares/access";
-import type { SafeId } from "@/api/lib/branded-types";
+} from "@/api/lib/chat/thread-access";
 import { withAggregateLock } from "@/api/lib/db/aggregate-lock";
 import { wasSentOnTx } from "@/api/lib/db/chat-queue-gate";
 import { type BoundedReadResult, readBounded } from "@/api/lib/db/read-bounded";

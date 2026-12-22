@@ -31,6 +31,7 @@ import {
   ChatRunLogRefusedError,
 } from "@/api/lib/chat/run-log-refusal";
 import {
+  HTTP_SERVER_ERROR_MIN,
   ModelDeadlineExceededError,
   ModelOutputIncompleteError,
   ModelOutputInvalidError,
@@ -38,6 +39,7 @@ import {
   ModelRunUnfinishedError,
   PROVIDER_CALL_FAILURE_REASON,
   ProviderCallError,
+  providerStatusKind,
 } from "@/api/lib/errors/provider-call-error";
 import {
   isProviderAccountOutOfCredit,
@@ -67,8 +69,6 @@ import {
 import { providerErrorBodyOf } from "@/api/lib/observability/provider-error-reason";
 
 export type { AIErrorKind };
-
-const HTTP_SERVER_ERROR_MIN = 500;
 
 // Derive transport recovery from the failure owner's policy. A refused
 // connection or socket that never opened can indicate a bad endpoint, so it
@@ -414,46 +414,18 @@ const providerResponseKind = (error: unknown): AIErrorKind | null => {
       return awsKind;
     }
   }
-  if (statusCode !== null || credentialsRejected) {
-    if (statusCode === 429) {
-      return "quota_exhausted";
-    }
-    // A provider 402 is the upstream account's billing/credit problem,
-    // distinct from Stella's own usage preflight, which returns a
-    // structured 402 before the model call and never reaches this
-    // classifier.
-    if (statusCode === 402) {
-      return "provider_billing";
-    }
-    // A provider 401 means it rejected the credentials it was called with:
-    // the configured key is missing, revoked, or expired. Like a retired
-    // model, that is a config problem an administrator has to fix, so
-    // retrying won't help.
-    //
-    // Only a provider status or explicit provider-owned credential marker
-    // counts, which is what keeps a 401 this service raised itself out of
-    // here: its curated copy would otherwise be replaced by the provider's.
-    // A provider 403 otherwise stays unmapped because it is ambiguous
-    // (permission, region, or account state) where a 401 is not.
-    if (statusCode === 401 || (statusCode === null && credentialsRejected)) {
-      return "provider_credentials_rejected";
-    }
-    // A 404 on a generate/stream call means the provider no longer
-    // serves the configured model (retired or renamed upstream) — a
-    // config problem, not a transient outage, so retrying won't help.
-    if (statusCode === 404) {
-      return "model_unavailable";
-    }
-    // A 403 whose body names the model as the refused resource is the same
-    // configuration state: the key cannot use the configured model.
-    if (statusCode === 403 && namesUnavailableModel(response?.source)) {
-      return "model_unavailable";
-    }
-    if (statusCode !== null && statusCode >= HTTP_SERVER_ERROR_MIN) {
-      return "provider_unavailable";
-    }
+  // Only a provider status or explicit provider-owned credential marker
+  // counts, which is what keeps a 401 this service raised itself out of
+  // here: its curated copy would otherwise be replaced by the provider's.
+  if (statusCode === null) {
+    return credentialsRejected ? "provider_credentials_rejected" : "unknown";
   }
-  return "unknown";
+  // A 403 whose body names the model as the refused resource is the same
+  // configuration state as a 404: the key cannot use the configured model.
+  if (statusCode === 403 && namesUnavailableModel(response?.source)) {
+    return "model_unavailable";
+  }
+  return providerStatusKind(statusCode) ?? "unknown";
 };
 
 const classifyAIErrorInternal = (

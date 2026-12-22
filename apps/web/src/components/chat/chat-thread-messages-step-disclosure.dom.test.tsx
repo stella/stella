@@ -160,6 +160,7 @@ const transcript = (answer: PersistedChatMessage) => (
             <ChatApprovalContext value={testChatApprovalContextValue}>
               <ChatEditorProvider>
                 <ChatThreadMessages
+                  threadAnonymization={{ status: "unknown" }}
                   activitySession={{
                     reportedUnknownActivityTypes: new Set<string>(),
                   }}

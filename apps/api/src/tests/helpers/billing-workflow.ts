@@ -155,7 +155,11 @@ const workflow = (
       | { vatRateId: SafeId<"vatRate"> }
       | { rateTableId: SafeId<"rateTable"> }
       | { personalId: SafeId<"timeTimer"> | SafeId<"savedTimeNarrative"> }
-      | { confirmTimerId: SafeId<"timeTimer"> }
+      | { organizationPath: "/approve" | "/approval-queue/return" | "/start" }
+      | {
+          timerId: SafeId<"timeTimer">;
+          action: "confirm" | "pause" | "resume" | "stop";
+        }
       | {
           invoiceId: SafeId<"invoice">;
           child?: { path: string; route: string };
@@ -195,10 +199,17 @@ const workflow = (
           route: `${pattern}/:rateTableId/entries`,
         };
       }
-      if ("confirmTimerId" in suffix) {
+      if ("organizationPath" in suffix) {
         return {
-          path: `/${suffix.confirmTimerId}/confirm`,
-          route: "/:id/confirm",
+          path: suffix.organizationPath,
+          route: suffix.organizationPath,
+        };
+      }
+      if ("timerId" in suffix) {
+        const admin = suffix.action === "stop" ? "/admin" : "";
+        return {
+          path: `${admin}/${suffix.timerId}/${suffix.action}`,
+          route: `${admin}/:id/${suffix.action}`,
         };
       }
       if ("personalId" in suffix) {

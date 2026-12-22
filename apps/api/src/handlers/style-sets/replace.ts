@@ -3,6 +3,7 @@ import { and, eq, isNull } from "drizzle-orm";
 import * as v from "valibot";
 
 import { styleSets } from "@/api/db/schema";
+import { styleSetRealtimeUpdates } from "@/api/handlers/realtime-resource-sets";
 import { replaceStoredStyleSet } from "@/api/handlers/style-sets/storage";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
@@ -38,6 +39,7 @@ const config = {
     "its styles at creation time.",
   permissions: { styleSet: ["update"] },
   accountAccess: ACCOUNT_ACCESS.sandbox,
+  realtime: styleSetRealtimeUpdates,
   mcp: {
     type: "capability",
     reason: "template_authoring_ui",

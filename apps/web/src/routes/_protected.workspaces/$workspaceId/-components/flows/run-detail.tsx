@@ -4,6 +4,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRouter } from "@tanstack/react-router";
 import { useTranslations } from "use-intl";
 
+import { FLOW_REVIEW_STEP_CHANGED_CODE } from "@stll/api-contract";
 import { Temporal } from "@stll/time";
 import {
   AlertDialog,
@@ -215,7 +216,7 @@ const RunDetailContent = ({
 
       {run.status === "awaiting_review" && (
         <ReviewGateCard
-          onResolved={() => {
+          onSettled={() => {
             detached(
               queryClient.invalidateQueries({
                 queryKey: flowRunsKeys.all(workspaceId),
@@ -223,6 +224,8 @@ const RunDetailContent = ({
               "run-detail.invalidate",
             );
           }}
+          // A note belongs to the step it was written for.
+          key={run.currentStepIndex}
           run={run}
           workspaceId={workspaceId}
         />
@@ -355,11 +358,11 @@ const StepRunOutput = ({
 const ReviewGateCard = ({
   run,
   workspaceId,
-  onResolved,
+  onSettled,
 }: {
   run: FlowRunDetailData;
   workspaceId: string;
-  onResolved: () => void;
+  onSettled: () => void;
 }) => {
   const t = useTranslations();
   const canReview = usePermissions({ flow: ["review"] });
@@ -385,22 +388,25 @@ const ReviewGateCard = ({
       .workspaces({ workspaceId: toSafeId<"workspace">(workspaceId) })
       .flows.runs({ runId: toSafeId<"flowRun">(run.id) })
       .review.post({
+        stepIndex: run.currentStepIndex,
         decision,
         note: trimmedNote === "" ? null : trimmedNote,
       });
     setSubmitting(false);
 
     if (response.error) {
-      notifyUserError(
-        toAPIError(response.error),
-        t("flows.runs.review.failed"),
-        {
+      const error = toAPIError(response.error);
+      notifyUserError(error, t("flows.runs.review.failed"), {
+        // This refusal's own message is already the title.
+        ...(error.code !== FLOW_REVIEW_STEP_CHANGED_CODE && {
           description: userErrorMessage(
             response.error,
             t("common.unexpectedError"),
           ),
-        },
-      );
+        }),
+      });
+      // The run may have moved on: show where it is now.
+      onSettled();
       return;
     }
 
@@ -411,7 +417,7 @@ const ReviewGateCard = ({
           ? t("flows.runs.review.approved")
           : t("flows.runs.review.rejected"),
     });
-    onResolved();
+    onSettled();
   };
 
   return (

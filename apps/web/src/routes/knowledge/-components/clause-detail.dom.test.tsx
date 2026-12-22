@@ -50,6 +50,7 @@ type Refusal = (method: string, path: string) => boolean;
 const mountClause = async () => {
   let refuses: Refusal = () => false;
   let loses: Refusal = () => false;
+  let misses: Refusal = () => false;
   let arrival = async () => await Promise.resolve();
   let deleted = false;
   const stored = {
@@ -78,6 +79,12 @@ const mountClause = async () => {
         return Response.json(
           { code: API_VERSION_CONFLICT_ERROR_CODE, message: "Refused" },
           { status: 409 },
+        );
+      }
+      if (misses(request.method, path)) {
+        return Response.json(
+          { code: "clause_not_found", message: "Clause not found" },
+          { status: 404 },
         );
       }
       if (request.method === "GET" && deleted && path.endsWith(CLAUSE)) {
@@ -183,6 +190,9 @@ const mountClause = async () => {
     stored,
     toast,
     onDeleted,
+    missClause: (next: Refusal) => {
+      misses = next;
+    },
     refuse: (next: Refusal) => {
       refuses = next;
     },
@@ -373,6 +383,30 @@ test("a refused move keeps the stored order and says why", async () => {
     ),
   );
   expect(variantLabels()).toEqual(["Short", "Long"]);
+});
+
+test("a variant is not deleted when the answer is that its clause is missing", async () => {
+  const clause = await mountClause();
+  fireEvent.click(screen.getByRole("tab", { name: messages.clauses.variants }));
+  await waitFor(() => expect(variantLabels()).toEqual(["Short", "Long"]));
+  clause.missClause((method) => method === "DELETE");
+  const [row] = screen.getAllByRole("listitem");
+  const menu = row?.querySelector<HTMLElement>('[aria-haspopup="menu"]');
+  if (!menu) {
+    throw new Error("expected the variant menu");
+  }
+  fireEvent.click(menu);
+  fireEvent.click(
+    await screen.findByRole("menuitem", { name: messages.common.delete }),
+  );
+  const dialog = within(await screen.findByRole("alertdialog"));
+  fireEvent.click(dialog.getByRole("button", { name: messages.common.delete }));
+  await waitFor(() =>
+    expect(clause.toast).toHaveBeenCalledWith(
+      expect.objectContaining({ title: messages.clauses.deleteFailed }),
+    ),
+  );
+  expect(screen.queryByRole("alertdialog")).not.toBeNull();
 });
 
 test("a deleted clause leaves its lists refreshed and never reads itself again", async () => {

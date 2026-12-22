@@ -4,6 +4,7 @@ import { declareFingerprintFields } from "@stll/errors";
 
 import type { SafeDb, SafeDbError } from "@/api/db/safe-db-types";
 import { flowRuns, flowRunSteps } from "@/api/db/schema";
+import type { Transaction } from "@/api/db/types";
 import type { authorizeHandlerRunSize } from "@/api/lib/api-handlers";
 import type { SafeId } from "@/api/lib/branded-types";
 import { createSafeId } from "@/api/lib/branded-types";
@@ -40,7 +41,8 @@ export class FlowRunStartError extends TaggedError("FlowRunStartError")<{
     | "definition-not-found"
     | "definition-disabled"
     | "admission-refused"
-    | "enqueue-failed";
+    | "enqueue-failed"
+    | "run-id-reused";
   cause?: unknown;
 }> {
   static {
@@ -61,6 +63,13 @@ export type StartFlowRunOptions = {
    * `ai` step with `includeDocuments` sees populated `extractedContent`.
    */
   enqueueDelayMs?: number;
+  /**
+   * The caller's own id for the run. A repeat with the same id returns the run
+   * it already started instead of starting another.
+   */
+  runId?: SafeId<"flowRun"> | undefined;
+  /** Records the start in the transaction that writes the run. */
+  recordStart?: (tx: Transaction, runId: SafeId<"flowRun">) => Promise<void>;
   /**
    * Runs once the definition is loaded and before any row is written.
    * A checked authorization admits execution; a refusal returns
@@ -140,6 +149,96 @@ export const buildFlowRunRows = ({
   };
 };
 
+type ResumeStartedFlowRunOptions = Pick<
+  StartFlowRunOptions,
+  "safeDb" | "workspaceId" | "definitionId" | "inputEntityIds"
+> & {
+  runId: SafeId<"flowRun">;
+  triggerSource: FlowTriggerSource;
+  enqueueStep?: typeof enqueueFlowStep;
+};
+
+const runIdReused = () =>
+  new FlowRunStartError({
+    reason: "run-id-reused",
+    message: "This run id already belongs to a different start.",
+  });
+
+/**
+ * The run an earlier request started under this id, or null when there is
+ * none. A run still waiting for its first step is queued again: the earlier
+ * request may have ended between its commit and the queue, and the queue
+ * keeps one job per step.
+ */
+export const resumeStartedFlowRun = async ({
+  safeDb,
+  workspaceId,
+  definitionId,
+  inputEntityIds,
+  runId,
+  triggerSource,
+  enqueueStep = enqueueFlowStep,
+}: ResumeStartedFlowRunOptions): Promise<
+  Result<StartFlowRunResult | null, FlowRunStartError | SafeDbError>
+> =>
+  await Result.gen(async function* () {
+    const run = yield* Result.await(
+      safeDb((tx) =>
+        tx.query.flowRuns.findFirst({
+          where: { id: { eq: runId }, workspaceId: { eq: workspaceId } },
+          columns: {
+            definitionId: true,
+            inputEntityIds: true,
+            triggerSource: true,
+            status: true,
+            currentStepIndex: true,
+          },
+        }),
+      ),
+    );
+    if (!run) {
+      return Result.ok(null);
+    }
+    const sameStart =
+      // Deleting a definition clears the reference its runs keep.
+      (run.definitionId === null || run.definitionId === definitionId) &&
+      Bun.deepEquals(run.triggerSource, triggerSource) &&
+      Bun.deepEquals(run.inputEntityIds.toSorted(), inputEntityIds.toSorted());
+    if (!sameStart) {
+      return Result.err(runIdReused());
+    }
+    if (run.status === "pending" && run.currentStepIndex === 0) {
+      yield* Result.await(queueFirstStep({ enqueueStep, runId }));
+    }
+    return Result.ok({ runId, status: run.status });
+  });
+
+type QueueFirstStepOptions = {
+  enqueueStep: typeof enqueueFlowStep;
+  runId: SafeId<"flowRun">;
+  enqueueDelayMs?: number | undefined;
+};
+
+const queueFirstStep = async ({
+  enqueueStep,
+  runId,
+  enqueueDelayMs,
+}: QueueFirstStepOptions): Promise<Result<void, FlowRunStartError>> =>
+  await Result.tryPromise({
+    try: async () =>
+      await enqueueStep({
+        runId,
+        stepIndex: 0,
+        ...(enqueueDelayMs !== undefined && { delayMs: enqueueDelayMs }),
+      }),
+    catch: (cause) =>
+      new FlowRunStartError({
+        reason: "enqueue-failed",
+        message: "Could not enqueue the flow run.",
+        cause,
+      }),
+  });
+
 type StartFlowRunOutcome = Result<
   StartFlowRunResult,
   FlowRunStartError | SafeDbError | ActionAdmissionError
@@ -156,6 +255,8 @@ export const startFlowRun = async (
     triggerSource,
     inputEntityIds,
     enqueueDelayMs,
+    runId: chosenRunId,
+    recordStart,
     admit,
     enqueueStep = enqueueFlowStep,
     kickoff = runQueuedKickoff,
@@ -209,7 +310,7 @@ export const startFlowRun = async (
     return await authorization.value.execute(
       async (): Promise<StartFlowRunOutcome> =>
         await Result.gen(async function* () {
-          const runId = createSafeId<"flowRun">();
+          const runId = chosenRunId ?? createSafeId<"flowRun">();
           const actorId =
             triggerSource.type === "manual"
               ? triggerSource.userId
@@ -228,33 +329,47 @@ export const startFlowRun = async (
               });
 
               signal?.throwIfAborted();
-              yield* Result.await(
+              const written = yield* Result.await(
                 safeDb(async (tx) => {
-                  await tx.insert(flowRuns).values(rows.run);
+                  const insertRun = tx.insert(flowRuns).values(rows.run);
+                  if (chosenRunId === undefined) {
+                    await insertRun;
+                  } else {
+                    // Waits for a start under the same id that has yet to commit.
+                    const inserted = await insertRun
+                      .onConflictDoNothing({ target: flowRuns.id })
+                      .returning({ id: flowRuns.id });
+                    if (inserted.length === 0) {
+                      return "already-started" as const;
+                    }
+                  }
                   await tx.insert(flowRunSteps).values(rows.steps);
+                  await recordStart?.(tx, runId);
+                  return "started" as const;
                 }),
               );
+              if (written === "already-started") {
+                const earlier = yield* Result.await(
+                  resumeStartedFlowRun({
+                    safeDb,
+                    workspaceId,
+                    definitionId,
+                    inputEntityIds,
+                    runId,
+                    triggerSource,
+                    enqueueStep,
+                  }),
+                );
+                return earlier === null
+                  ? Result.err(runIdReused())
+                  : Result.ok(earlier);
+              }
 
               // Enqueue after the rows commit. A failure here leaves the run `pending`;
               // the worker's boot reconciler re-enqueues its current step, so the run is
               // never permanently stranded.
               yield* Result.await(
-                Result.tryPromise({
-                  try: async () =>
-                    await enqueueStep({
-                      runId,
-                      stepIndex: 0,
-                      ...(enqueueDelayMs !== undefined && {
-                        delayMs: enqueueDelayMs,
-                      }),
-                    }),
-                  catch: (cause) =>
-                    new FlowRunStartError({
-                      reason: "enqueue-failed",
-                      message: "Could not enqueue the flow run.",
-                      cause,
-                    }),
-                }),
+                queueFirstStep({ enqueueStep, runId, enqueueDelayMs }),
               );
 
               return Result.ok({ runId, status: "pending" as const });

@@ -53,21 +53,6 @@ describe("style set storage integrity", () => {
     });
   }
 
-  test("awaits rejected import cleanup", () => {
-    const source = readHandler("storage");
-    const rejectedCleanup = source.indexOf(
-      "Could not clean up the rejected style set package.",
-    );
-    const awaitedCleanup = source.lastIndexOf(
-      "await Result.tryPromise",
-      rejectedCleanup,
-    );
-
-    expect(rejectedCleanup).toBeGreaterThan(-1);
-    expect(awaitedCleanup).toBeGreaterThan(-1);
-    expect(awaitedCleanup).toBeLessThan(rejectedCleanup);
-  });
-
   test("preserves a concurrently renamed style set during source replacement", () => {
     const storage = readHandler("storage");
     const replace = readHandler("replace");

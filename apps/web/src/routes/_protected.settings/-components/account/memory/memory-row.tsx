@@ -146,7 +146,7 @@ export const MemoryRow = ({
       onConfirm: () => deleteMemory.mutate(),
     } as const satisfies RowAction;
 
-    if (memory.status === "archived" || memory.status === "stale") {
+    if (memory.status === "archived") {
       return [
         {
           kind: "button",

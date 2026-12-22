@@ -11,20 +11,18 @@ import type { AuditRecorder } from "@/api/lib/audit-log";
 import type { SafeId } from "@/api/lib/branded-types";
 import { createSafeId } from "@/api/lib/branded-types";
 import { lockStyleSetForEdit } from "@/api/lib/db/aggregate-lock";
-import { isDeploymentFeatureEnabled } from "@/api/lib/deployment-feature";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import type { ScannedFile } from "@/api/lib/file-scan/scanned-file";
 import { writeScannedObject } from "@/api/lib/file-scan/stored-object";
-import { deleteOrganizationFileWithSignal } from "@/api/lib/files/delete-organization-file";
 import { writeOrganizationFile } from "@/api/lib/files/organization-file-usage";
 import type { CheckedFileWrite } from "@/api/lib/files/organization-file-usage";
 import { libraryEdit } from "@/api/lib/library/last-editor";
 import { LIMITS } from "@/api/lib/limits";
 import { handlerErrorContext } from "@/api/lib/observability/exception-context";
 import { assertUnchangedSince } from "@/api/lib/optimistic-concurrency";
-import { getS3 } from "@/api/lib/s3";
 import {
   enqueueStyleSetPackageCleanup,
+  eraseStyleSetPackage,
   STYLE_SET_PACKAGE_ABANDON_DELAY_MS,
 } from "@/api/lib/style-set-package-cleanup-queue";
 import {
@@ -54,6 +52,9 @@ type CreateStoredStyleSetOptions = {
  * process, and its worker deletes the object only if no row ended up naming
  * it. A cleanup that cannot be claimed fails the request before anything is
  * written, which leaves nothing behind either.
+ *
+ * The job alone collects the package of a save that did not answer: such a
+ * request cannot tell a refused row from a stored one.
  */
 const claimPackageCleanup = async (
   s3Key: string,
@@ -74,6 +75,30 @@ const claimPackageCleanup = async (
         cause,
       }),
   });
+
+/**
+ * Delete a package whose row the database answered it did not store. Only for
+ * an answered refusal; a failure costs a delay, since the claimed job remains.
+ */
+const discardRefusedPackage = async (s3Key: string) => {
+  const discarded = Result.flatten(
+    await Result.tryPromise({
+      try: async () => await eraseStyleSetPackage(s3Key),
+      catch: (cause) =>
+        new HandlerError({
+          status: 500,
+          message: "Could not clean up the refused style set package.",
+          cause,
+        }),
+    }),
+  );
+  if (Result.isError(discarded)) {
+    captureError(
+      discarded.error,
+      handlerErrorContext("stylesets.discardRefusedPackage.discarded_error"),
+    );
+  }
+};
 
 export const createStoredStyleSet = async ({
   safeDb,
@@ -107,99 +132,64 @@ export const createStoredStyleSet = async ({
       }),
     );
 
-    let persisted = false;
-    try {
-      const inserted = yield* Result.await(
-        safeDb(async (tx) => {
-          await tx.execute(
-            sql`SELECT pg_advisory_xact_lock(hashtext(${organizationId}))`,
-          );
-          const count = await tx.$count(
-            styleSets,
-            and(
-              eq(styleSets.organizationId, organizationId),
-              isNull(styleSets.deletedAt),
-            ),
-          );
-          if (count >= LIMITS.styleSetsCount) {
-            return null;
-          }
-
-          const [row] = await tx
-            .insert(styleSets)
-            .values({
-              id: styleSetId,
-              organizationId,
-              name,
-              fileName: styleSetExportFileName(name),
-              s3Key: stored.key,
-              scanState: stored.scanState,
-              sizeBytes: file.bytes.byteLength,
-              createdBy: userId,
-              updatedBy: userId,
-            })
-            .returning(styleSetColumns);
-
-          if (row) {
-            await recordAuditEvent(tx, {
-              action: AUDIT_ACTION.CREATE,
-              resourceType: AUDIT_RESOURCE_TYPE.STYLE_SET,
-              resourceId: row.id,
-              workspaceId: null,
-              changes: {
-                created: {
-                  old: null,
-                  new: { name: row.name, sizeBytes: row.sizeBytes },
-                },
-              },
-            });
-          }
-
-          return row ?? null;
-        }),
-      );
-
-      if (!inserted) {
-        return Result.err(
-          new HandlerError({ status: 400, message: "Style set limit reached" }),
+    const inserted = yield* Result.await(
+      safeDb(async (tx) => {
+        await tx.execute(
+          sql`SELECT pg_advisory_xact_lock(hashtext(${organizationId}))`,
         );
-      }
-
-      persisted = true;
-      return Result.ok(inserted);
-    } finally {
-      if (!persisted) {
-        // Fast path only: the claimed cleanup job is the durable one, so a
-        // failure here costs a delay, not the object. Throwing from a
-        // `finally` would also replace the rejection the caller must see.
-        const cleanup = Result.flatten(
-          await Result.tryPromise({
-            try: async () => {
-              if (isDeploymentFeatureEnabled("FEATURE_FILE_USAGE_LIMITS")) {
-                return await deleteOrganizationFileWithSignal(
-                  s3Key,
-                  AbortSignal.timeout(10_000),
-                );
-              }
-              await getS3().delete(s3Key);
-              return Result.ok(undefined);
-            },
-            catch: (cause) =>
-              new HandlerError({
-                status: 500,
-                message: "Could not clean up the rejected style set package.",
-                cause,
-              }),
-          }),
+        const count = await tx.$count(
+          styleSets,
+          and(
+            eq(styleSets.organizationId, organizationId),
+            isNull(styleSets.deletedAt),
+          ),
         );
-        if (Result.isError(cleanup)) {
-          captureError(
-            cleanup.error,
-            handlerErrorContext("stylesets.createStoredStyleSet.cleanup_error"),
-          );
+        if (count >= LIMITS.styleSetsCount) {
+          return null;
         }
-      }
+
+        const [row] = await tx
+          .insert(styleSets)
+          .values({
+            id: styleSetId,
+            organizationId,
+            name,
+            fileName: styleSetExportFileName(name),
+            s3Key: stored.key,
+            scanState: stored.scanState,
+            sizeBytes: file.bytes.byteLength,
+            createdBy: userId,
+            updatedBy: userId,
+          })
+          .returning(styleSetColumns);
+
+        if (row) {
+          await recordAuditEvent(tx, {
+            action: AUDIT_ACTION.CREATE,
+            resourceType: AUDIT_RESOURCE_TYPE.STYLE_SET,
+            resourceId: row.id,
+            workspaceId: null,
+            changes: {
+              created: {
+                old: null,
+                new: { name: row.name, sizeBytes: row.sizeBytes },
+              },
+            },
+          });
+        }
+
+        return row ?? null;
+      }),
+    );
+
+    if (!inserted) {
+      await discardRefusedPackage(s3Key);
+      return Result.err(
+        new HandlerError({ status: 400, message: "Style set limit reached" }),
+      );
     }
+
+    return Result.ok(inserted);
   });
 
 type ReplacementName =
@@ -216,6 +206,7 @@ type ReplaceStoredStyleSetOptions = {
   /** The person replacing it, recorded as its last editor. */
   editorId: SafeId<"user">;
   recordAuditEvent: AuditRecorder;
+  enqueueCleanup?: typeof enqueueStyleSetPackageCleanup | undefined;
 };
 
 export const replaceStoredStyleSet = async ({
@@ -227,6 +218,7 @@ export const replaceStoredStyleSet = async ({
   expectedUpdatedAt,
   editorId,
   recordAuditEvent,
+  enqueueCleanup = enqueueStyleSetPackageCleanup,
 }: ReplaceStoredStyleSetOptions) =>
   await Result.gen(async function* () {
     const existing = yield* Result.await(
@@ -259,7 +251,7 @@ export const replaceStoredStyleSet = async ({
       yield* Result.await(
         Result.tryPromise({
           try: async () =>
-            await enqueueStyleSetPackageCleanup({
+            await enqueueCleanup({
               s3Key: cleanupS3Key,
               styleSetId,
               delayMs: Math.max(
@@ -286,7 +278,7 @@ export const replaceStoredStyleSet = async ({
     }
 
     const s3Key = buildStyleSetKey({ organizationId, styleSetId });
-    yield* Result.await(claimPackageCleanup(s3Key, styleSetId));
+    yield* Result.await(claimPackageCleanup(s3Key, styleSetId, enqueueCleanup));
     const writePackage = async ({
       content,
       objectKey,
@@ -305,163 +297,130 @@ export const replaceStoredStyleSet = async ({
       }),
     );
 
-    let persisted = false;
-    try {
-      const replaced = yield* Result.await(
-        safeDb(async (tx) => {
-          await lockStyleSetForEdit(tx, styleSetId);
-          const [locked] = await tx
-            .select({
-              name: styleSets.name,
-              s3Key: styleSets.s3Key,
-              cleanupS3Key: styleSets.cleanupS3Key,
-              sizeBytes: styleSets.sizeBytes,
-              updatedAt: styleSets.updatedAt,
-            })
-            .from(styleSets)
-            .where(
-              and(
-                eq(styleSets.id, styleSetId),
-                eq(styleSets.organizationId, organizationId),
-                isNull(styleSets.deletedAt),
-              ),
-            )
-            .limit(1);
-          if (!locked) {
-            return null;
-          }
-          if (locked.cleanupS3Key) {
-            return { type: "cleanup-pending" as const };
-          }
-          const conflict = assertUnchangedSince({
-            storedUpdatedAt: locked.updatedAt,
-            expectedUpdatedAt,
-            resource: "Style set",
+    const replaced = yield* Result.await(
+      safeDb(async (tx) => {
+        await lockStyleSetForEdit(tx, styleSetId);
+        const [locked] = await tx
+          .select({
+            name: styleSets.name,
+            s3Key: styleSets.s3Key,
+            cleanupS3Key: styleSets.cleanupS3Key,
+            sizeBytes: styleSets.sizeBytes,
+            updatedAt: styleSets.updatedAt,
+          })
+          .from(styleSets)
+          .where(
+            and(
+              eq(styleSets.id, styleSetId),
+              eq(styleSets.organizationId, organizationId),
+              isNull(styleSets.deletedAt),
+            ),
+          )
+          .limit(1);
+        if (!locked) {
+          return null;
+        }
+        if (locked.cleanupS3Key) {
+          return { type: "cleanup-pending" as const };
+        }
+        const conflict = assertUnchangedSince({
+          storedUpdatedAt: locked.updatedAt,
+          expectedUpdatedAt,
+          resource: "Style set",
+        });
+        if (conflict) {
+          return { type: "version-conflict" as const, error: conflict };
+        }
+
+        const replacementValues =
+          replacementName.type === "replace"
+            ? {
+                name: replacementName.value,
+                fileName: styleSetExportFileName(replacementName.value),
+              }
+            : {};
+
+        const [row] = await tx
+          .update(styleSets)
+          .set({
+            ...replacementValues,
+            s3Key: stored.key,
+            scanState: stored.scanState,
+            cleanupS3Key: locked.s3Key,
+            sizeBytes: file.bytes.byteLength,
+            ...libraryEdit(editorId),
+          })
+          .where(
+            and(
+              eq(styleSets.id, styleSetId),
+              eq(styleSets.organizationId, organizationId),
+              isNull(styleSets.deletedAt),
+            ),
+          )
+          .returning(styleSetColumns);
+
+        if (row) {
+          await recordAuditEvent(tx, {
+            action: AUDIT_ACTION.UPDATE,
+            resourceType: AUDIT_RESOURCE_TYPE.STYLE_SET,
+            resourceId: row.id,
+            workspaceId: null,
+            changes: {
+              ...(replacementName.type === "replace" && {
+                name: { old: locked.name, new: row.name },
+              }),
+              sizeBytes: { old: locked.sizeBytes, new: row.sizeBytes },
+            },
           });
-          if (conflict) {
-            return { type: "version-conflict" as const, error: conflict };
-          }
+        }
 
-          const replacementValues =
-            replacementName.type === "replace"
-              ? {
-                  name: replacementName.value,
-                  fileName: styleSetExportFileName(replacementName.value),
-                }
-              : {};
+        return row
+          ? { type: "replaced" as const, row, oldS3Key: locked.s3Key }
+          : null;
+      }),
+    );
 
-          const [row] = await tx
-            .update(styleSets)
-            .set({
-              ...replacementValues,
-              s3Key: stored.key,
-              scanState: stored.scanState,
-              cleanupS3Key: locked.s3Key,
-              sizeBytes: file.bytes.byteLength,
-              ...libraryEdit(editorId),
-            })
-            .where(
-              and(
-                eq(styleSets.id, styleSetId),
-                eq(styleSets.organizationId, organizationId),
-                isNull(styleSets.deletedAt),
-              ),
-            )
-            .returning(styleSetColumns);
-
-          if (row) {
-            await recordAuditEvent(tx, {
-              action: AUDIT_ACTION.UPDATE,
-              resourceType: AUDIT_RESOURCE_TYPE.STYLE_SET,
-              resourceId: row.id,
-              workspaceId: null,
-              changes: {
-                ...(replacementName.type === "replace" && {
-                  name: { old: locked.name, new: row.name },
-                }),
-                sizeBytes: { old: locked.sizeBytes, new: row.sizeBytes },
-              },
-            });
-          }
-
-          return row
-            ? { type: "replaced" as const, row, oldS3Key: locked.s3Key }
-            : null;
+    if (replaced?.type !== "replaced") {
+      await discardRefusedPackage(s3Key);
+    }
+    if (!replaced) {
+      return Result.err(
+        new HandlerError({ status: 404, message: "Style set not found" }),
+      );
+    }
+    if (replaced.type === "cleanup-pending") {
+      return Result.err(
+        new HandlerError({
+          status: 409,
+          code: "style_set_cleanup_pending",
+          message: "Previous style set cleanup is still pending",
         }),
       );
-
-      if (!replaced) {
-        return Result.err(
-          new HandlerError({ status: 404, message: "Style set not found" }),
-        );
-      }
-      if (replaced.type === "cleanup-pending") {
-        return Result.err(
-          new HandlerError({
-            status: 409,
-            code: "style_set_cleanup_pending",
-            message: "Previous style set cleanup is still pending",
-          }),
-        );
-      }
-      if (replaced.type === "version-conflict") {
-        return Result.err(replaced.error);
-      }
-
-      persisted = true;
-      const cleanupResult = await Result.tryPromise({
-        try: async () =>
-          await enqueueStyleSetPackageCleanup({
-            s3Key: replaced.oldS3Key,
-            styleSetId,
-          }),
-        catch: (cause) =>
-          new HandlerError({
-            status: 500,
-            message: "Could not schedule previous style set cleanup.",
-            cause,
-          }),
-      });
-      if (Result.isError(cleanupResult)) {
-        captureError(
-          cleanupResult.error,
-          handlerErrorContext(
-            "stylesets.replaceStoredStyleSet.cleanupResult_error",
-          ),
-        );
-      }
-      return Result.ok(replaced.row);
-    } finally {
-      if (!persisted) {
-        // Fast path only; see `createStoredStyleSet`.
-        const cleanup = Result.flatten(
-          await Result.tryPromise({
-            try: async () => {
-              if (isDeploymentFeatureEnabled("FEATURE_FILE_USAGE_LIMITS")) {
-                return await deleteOrganizationFileWithSignal(
-                  s3Key,
-                  AbortSignal.timeout(10_000),
-                );
-              }
-              await getS3().delete(s3Key);
-              return Result.ok(undefined);
-            },
-            catch: (cause) =>
-              new HandlerError({
-                status: 500,
-                message: "Could not clean up the replacement style package.",
-                cause,
-              }),
-          }),
-        );
-        if (Result.isError(cleanup)) {
-          captureError(
-            cleanup.error,
-            handlerErrorContext(
-              "stylesets.replaceStoredStyleSet.cleanup_error",
-            ),
-          );
-        }
-      }
     }
+    if (replaced.type === "version-conflict") {
+      return Result.err(replaced.error);
+    }
+
+    const cleanupResult = await Result.tryPromise({
+      try: async () =>
+        await enqueueCleanup({
+          s3Key: replaced.oldS3Key,
+          styleSetId,
+        }),
+      catch: (cause) =>
+        new HandlerError({
+          status: 500,
+          message: "Could not schedule previous style set cleanup.",
+          cause,
+        }),
+    });
+    if (Result.isError(cleanupResult)) {
+      captureError(
+        cleanupResult.error,
+        handlerErrorContext(
+          "stylesets.replaceStoredStyleSet.cleanupResult_error",
+        ),
+      );
+    }
+    return Result.ok(replaced.row);
   });
