@@ -15,6 +15,7 @@ import type {
   HarnessSteerInput,
   HarnessTurn,
 } from "../adapter";
+import { unreadFields } from "../approval-fields";
 import {
   type AskedAbout,
   askedAbout,
@@ -1530,7 +1531,7 @@ export class CodexTurnSession {
           : {
               toolCall,
               paths: paths(),
-              fields: [],
+              fields: unreadFields(params, asked),
               grants: [],
               current: () => [
                 named ? null : this.toolCalls.get(asked.itemId)?.input,
@@ -1574,7 +1575,7 @@ export class CodexTurnSession {
       asked: {
         toolCall: toolCallForItem(item, this.stellaServer),
         paths: changedPaths(item, this.workspaceDir),
-        fields: [],
+        fields: unreadFields(params, parsed),
         grants: grants(),
         current: () => {
           const now = this.fileChanges.get(itemId);
@@ -1618,12 +1619,10 @@ export class CodexTurnSession {
         parsed.cwd ?? this.workspaceDir,
       );
     const paths = currentPaths();
+    const fields = unreadFields(params, parsed);
     if (
       paths === null ||
-      !canShowAll(
-        { toolCall, paths, fields: [], grants: [] },
-        this.workspaceDir,
-      )
+      !canShowAll({ toolCall, paths, fields, grants: [] }, this.workspaceDir)
     ) {
       this.client?.respond(id, { permissions: {}, scope: "turn" });
       this.emit({ type: "notice", notice: { kind: "approval_not_shown" } });
@@ -1643,7 +1642,7 @@ export class CodexTurnSession {
         kind: "tool",
         toolCall,
         paths,
-        fields: [],
+        fields,
         grants: [],
         reason: parsed.reason ?? null,
         options: PERMISSION_OPTIONS,

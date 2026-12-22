@@ -8,14 +8,9 @@ import {
   type ChatLocalRunKnownApprovalScope,
   fitsLocalRunApproval,
 } from "@stll/api-contract/chat-local-run-approval-paths";
-import {
-  CHAT_LOCAL_RUN_TOOL_NAMES,
-  isChatLocalRunToolName,
-  parseChatLocalRunToolCall,
-} from "@stll/api-contract/chat-local-run-tool";
 
 import type { HarnessToolCall } from "./events";
-import { spelledOutName, spelledOutText, spelledOutValue } from "./shown-text";
+import { spelledOutName, spelledOutText } from "./shown-text";
 import { runRelativePath } from "./step-output";
 import { HARNESS_TOOL_NAMES } from "./tool-parts";
 
@@ -163,7 +158,7 @@ export const touchedPattern = (
     : { type: "pattern", path: pathApi.join(folder, rest.join(pathApi.sep)) };
 };
 
-const PATH_FIELDS = [
+export const PATH_FIELDS = [
   "path",
   "file_path",
   "filePath",
@@ -261,88 +256,6 @@ export type AskedAction = {
    */
   fields: readonly ChatLocalRunApprovalField[];
   grants: readonly ApprovalGrant[];
-};
-
-/** Every text a step's kept input holds, at any depth. */
-const textsIn = (value: unknown): string[] => {
-  if (typeof value === "string") {
-    return [value];
-  }
-  return typeof value === "object" && value !== null
-    ? Object.values(value).flatMap(textsIn)
-    : [];
-};
-
-const fieldText = (value: unknown): string => {
-  if (value === undefined || value === null) {
-    return "";
-  }
-  return typeof value === "string" ? value : JSON.stringify(value, null, 2);
-};
-
-/**
- * What a native call was given, `given`, that chat would not show of it: a
- * tool with no display of its own is only a name there, and a display cuts
- * what is long and leaves out what it does not know. A path stands in the
- * approval's own list, and a change's contents in its diff. A tool of a
- * connected server carries its arguments whole and leaves nothing out.
- */
-export const unshownFields = ({
-  toolCall: { name, input },
-  given,
-  paths,
-  workspaceDir,
-}: {
-  toolCall: HarnessToolCall;
-  given: unknown;
-  paths: readonly TouchedPath[];
-  workspaceDir: string;
-}): ChatLocalRunApprovalField[] => {
-  if (
-    !isChatLocalRunToolName(name) ||
-    name === CHAT_LOCAL_RUN_TOOL_NAMES.fileChange
-  ) {
-    return [];
-  }
-  const shown = new Set([
-    ...textsIn(parseChatLocalRunToolCall(name, spelledOutValue(input))?.input),
-    // A command is carried whole beside these.
-    ...(name === CHAT_LOCAL_RUN_TOOL_NAMES.commandExecution
-      ? textsIn(spelledOutValue(input))
-      : []),
-  ]);
-  const listed = new Set(approvalPathNames(paths, workspaceDir));
-  const pathFields: ReadonlySet<string> = new Set(PATH_FIELDS);
-  const isListed = (value: unknown) =>
-    textsIn(value).every((file) =>
-      approvalPathNames(touchedPaths([file], workspaceDir), workspaceDir).every(
-        (named) => listed.has(named),
-      ),
-    );
-  const relative = withInputPaths(given, (file) =>
-    runRelativePath(file, workspaceDir),
-  );
-  const entries =
-    typeof relative === "object" && relative !== null
-      ? Object.entries(relative)
-      : [["input", relative] as const];
-  const cut = textsIn(input).filter(
-    (value) => !shown.has(spelledOutText(value)),
-  );
-  return [
-    ...entries.flatMap(([field, value]: readonly [string, unknown]) =>
-      pathFields.has(field) && isListed(value) ? [] : [{ field, value }],
-    ),
-    // A name or title the harness gave beside the input.
-    ...cut
-      .filter((value) => !textsIn(relative).includes(value))
-      .map((value) => ({ field: "name", value })),
-  ].flatMap(({ field, value }) => {
-    const whole = fieldText(value);
-    return whole === "" || shown.has(spelledOutText(whole))
-      ? []
-      : [{ name: field || "input", value: whole }];
-  });
 };
 
 const askedCommand = ({ name, input }: HarnessToolCall): string | null => {

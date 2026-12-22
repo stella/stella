@@ -427,6 +427,7 @@ const ApprovalTarget = {
   turnId: v.string(),
   itemId: v.string(),
   reason: v.nullish(v.string()),
+  startedAtMs: v.nullish(v.number()),
 };
 
 /**
@@ -473,10 +474,27 @@ export const CODEX_SERVER_REQUESTS = {
       ...ApprovalTarget,
       command: v.nullish(v.string()),
       cwd: v.nullish(v.string()),
-      /** What the command is read as doing, with the files it names. */
+      /**
+       * What the command is read as doing, with the files it names: beside
+       * these it only repeats parts of the command.
+       */
       commandActions: v.nullish(
-        v.array(v.object({ path: v.nullish(v.string()) })),
+        v.array(
+          v.object({
+            type: v.nullish(v.string()),
+            command: v.nullish(v.string()),
+            name: v.nullish(v.string()),
+            path: v.nullish(v.string()),
+            query: v.nullish(v.string()),
+          }),
+        ),
       ),
+      approvalId: v.nullish(v.string()),
+      // The answers Codex takes, and what some of them would remember: stella
+      // gives none of the ones that take these.
+      availableDecisions: v.nullish(v.unknown()),
+      proposedExecpolicyAmendment: v.nullish(v.unknown()),
+      proposedNetworkPolicyAmendments: v.nullish(v.unknown()),
       /** The host a running command asks to reach, in place of a command. */
       networkApprovalContext: v.nullish(
         v.object({ host: v.string(), protocol: v.string() }),

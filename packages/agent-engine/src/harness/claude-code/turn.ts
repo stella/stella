@@ -17,6 +17,7 @@ import type {
   HarnessSteerInput,
   HarnessTurn,
 } from "../adapter";
+import { unshownFields } from "../approval-fields";
 import {
   type ApprovalGrant,
   type AskedAbout,
@@ -25,7 +26,6 @@ import {
   inputPaths,
   isStillAsked,
   touchedPaths,
-  unshownFields,
 } from "../approval-paths";
 import {
   type HarnessApprovalOption,

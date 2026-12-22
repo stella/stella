@@ -104,6 +104,8 @@ type Asked = {
   grantRoot?: string;
   /** The command asked about, for a harness that asks about one. */
   command?: string;
+  /** What else the harness's request holds. */
+  more?: Record<string, unknown>;
   /** The tool asked about, for a harness that asks about any. */
   tool?: { name: string; input: Record<string, unknown> };
 };
@@ -173,7 +175,7 @@ const claude: Drive = ({ opened, asked, suggestions = [], tool }) => {
 
 const codex =
   (asks: "command" | "file_change"): Drive =>
-  ({ opened, asked, cwd, grantRoot, command = "cat asked" }) => {
+  ({ opened, asked, cwd, grantRoot, command = "cat asked", more = {} }) => {
     const answers: unknown[] = [];
     const session = new CodexTurnSession({
       workspaceDir: WORKSPACE,
@@ -223,6 +225,7 @@ const codex =
       });
       session.handlers.request(1, "item/commandExecution/requestApproval", {
         ...target,
+        ...more,
         command,
         cwd,
         commandActions: asked.map((file) => ({ type: "read", path: file })),
@@ -240,6 +243,7 @@ const codex =
       patch(asked);
       session.handlers.request(1, "item/fileChange/requestApproval", {
         ...target,
+        ...more,
         grantRoot,
       });
     }
@@ -782,6 +786,48 @@ describe("what a call was given", () => {
       { name: "host", value: "files.example.com" },
     ]);
   });
+
+  test("shows a value that is empty where the step shows none", async () => {
+    const { scope } = await scopeOfTool("SomeLaterTool", {
+      target: null,
+      filter: "",
+      force: false,
+      file_path: "a.md",
+    });
+    expect(scope.fields).toEqual([
+      { name: "target", value: "null" },
+      { name: "filter", value: '""' },
+      { name: "force", value: "false" },
+      { name: "file_path", value: "a.md" },
+    ]);
+  });
+
+  test("shows each value its step draws once for another", async () => {
+    const { scope } = await scopeOfTool("Grep", { pattern: "x", glob: "x" });
+    expect(scope.fields).toEqual([{ name: "glob", value: "x" }]);
+  });
+
+  test.each(["command", "file_change"] as const)(
+    "holds what a later harness adds to its request about a %s",
+    async (asks) => {
+      const { turn, stop } = codex(asks)({
+        opened: ["a.md"],
+        asked: ["a.md"],
+        cwd: WORKSPACE,
+        more: {
+          laterScope: { network: { enabled: true } },
+          laterNothing: null,
+        },
+      });
+      const { fields } = await sentScope(await untilAsked(turn));
+      stop();
+      expect(fields).toContainEqual({
+        name: "laterScope",
+        value: JSON.stringify({ network: { enabled: true } }, null, 2),
+      });
+      expect(fields.map(({ name }) => name)).not.toContain("laterNothing");
+    },
+  );
 
   test("an approval holds all a native call was given", async () => {
     await assertProperty(
