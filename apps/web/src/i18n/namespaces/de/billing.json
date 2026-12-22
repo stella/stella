@@ -335,6 +335,7 @@
         "notDelivered": "Nicht zugestellt an {addresses}",
         "notOpened": "Noch nicht geöffnet",
         "opened": "Geöffnet am {date}",
+        "outcomeUnknown": "Es ist unklar, ob diese Rechnung per E-Mail gesendet wurde. Fragen Sie bei den Empfängern nach oder prüfen Sie den Sendeverlauf, bevor Sie sie erneut senden.",
         "recipients": "Empfänger",
         "recipientsHint": "Eine Adresse pro Zeile oder durch Kommas getrennt, höchstens {max, number}.",
         "recipientsInvalid": "Prüfen Sie die E-Mail-Adressen.",

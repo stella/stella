@@ -47,6 +47,11 @@ export type ServableCaseLawCopy = {
    * for every other court. The index stores none.
    */
   instance: DecisionInstance | null;
+  /**
+   * The published key for a batched work lookup. A shared key alone does
+   * not establish that the decisions are translations.
+   */
+  languageGroupKey: string | null;
 };
 
 /** The candidate row, in the shape the database read returns it. */
@@ -88,7 +93,11 @@ const boundedInteger = (
  */
 export type CaseLawRankingSignals = Omit<
   IndexedCaseLawCandidateRow,
-  "id" | "appliedRevision" | "appliedGeneration" | "instance"
+  | "id"
+  | "appliedRevision"
+  | "appliedGeneration"
+  | "instance"
+  | "languageGroupKey"
 >;
 
 /**
@@ -112,17 +121,13 @@ export const caseLawRankingSignalsOf = (
   const court = fields["court"];
   const country = fields["jurisdiction"];
   const courtId = optionalText(fields[CASE_LAW_RANKING_SIGNAL_FIELDS.courtId]);
-  const languageGroupKey = optionalText(
-    fields[CASE_LAW_RANKING_SIGNAL_FIELDS.languageGroupKey],
-  );
   if (
     bucket === null ||
     passageCount === null ||
     typeof shared !== "boolean" ||
     typeof court !== "string" ||
     typeof country !== "string" ||
-    courtId === undefined ||
-    languageGroupKey === undefined
+    courtId === undefined
   ) {
     return null;
   }
@@ -131,7 +136,6 @@ export const caseLawRankingSignalsOf = (
     court,
     country,
     courtId,
-    languageGroupKey,
     canRecur: passageCount !== 1 || shared,
   };
 };
@@ -157,6 +161,7 @@ export const indexedCaseLawCandidateRow = (
         id: copy.id,
         ...signals,
         instance: copy.instance,
+        languageGroupKey: copy.languageGroupKey,
         appliedRevision: copy.appliedRevision,
         appliedGeneration: copy.appliedGeneration,
       };

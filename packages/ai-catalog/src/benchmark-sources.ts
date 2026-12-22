@@ -112,6 +112,8 @@ export const MODEL_BENCHMARK_SOURCES = {
   // A row without an effort cannot map to a route with a named default.
   "google/gemini-3.5-flash-lite": [],
   "google/gemini-3.1-pro-preview": [],
+  "anthropic/claude-opus-5.6": [],
+  "anthropic/claude-sonnet-5.6": [],
   "anthropic/claude-sonnet-5.5": [],
   "anthropic/claude-sonnet-5": [
     { sourceModelId: "Claude Sonnet 5 (High)", reasoningEffort: "high" },
@@ -166,6 +168,7 @@ export const MODEL_BENCHMARK_SOURCES = {
     { sourceModelId: "GPT-5.2", reasoningEffort: null },
     { sourceModelId: "GPT-5.2 (High)", reasoningEffort: "high" },
   ],
+  "claude-sonnet-5-6": [],
   "claude-sonnet-5-5": [],
   "claude-sonnet-5": [
     { sourceModelId: "Claude Sonnet 5 (High)", reasoningEffort: "high" },
@@ -177,6 +180,7 @@ export const MODEL_BENCHMARK_SOURCES = {
   "claude-fable-5": [
     { sourceModelId: "Claude Fable 5 (High)", reasoningEffort: "high" },
   ],
+  "claude-opus-5-6": [],
   "claude-opus-5-5": [
     { sourceModelId: "Claude Opus 5.5 (High)", reasoningEffort: "high" },
   ],
@@ -281,6 +285,8 @@ export const MODEL_UNRATED_REASON = {
   "google/gemini-4-carbon": "too_new",
   "google/gemini-3.5-flash-lite": "named_default_effort",
   "google/gemini-3.1-pro-preview": "named_default_effort",
+  "anthropic/claude-opus-5.6": "too_new",
+  "anthropic/claude-sonnet-5.6": "too_new",
   "anthropic/claude-sonnet-5.5": "too_new",
   "anthropic/claude-sonnet-4.6": "named_default_effort",
   "gpt-6.3-astra": "too_new",
@@ -288,6 +294,8 @@ export const MODEL_UNRATED_REASON = {
   "gpt-6.2-sol": "too_new",
   "gpt-6.1-sol": "too_new",
   "gpt-6.1-terra": "too_new",
+  "claude-opus-5-6": "too_new",
+  "claude-sonnet-5-6": "too_new",
   "claude-sonnet-5-5": "too_new",
   "claude-fable-5-2": "too_new",
   "mistralai/mistral-5-flash": "too_new",

@@ -17,6 +17,10 @@ export const firmBillingCodeRealtimeUpdates = organizationResourceSetUpdates(
   RESOURCE_TYPE.BILLING_CODE,
 );
 
+export const organizationRealtimeUpdates = organizationResourceSetUpdates(
+  RESOURCE_TYPE.ORGANIZATION,
+);
+
 export const sellerProfileRealtimeUpdates = organizationResourceSetUpdates(
   RESOURCE_TYPE.SELLER_PROFILE,
 );

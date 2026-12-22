@@ -8,10 +8,6 @@
  * path from a set that has not seen the first upload yet.
  */
 
-/** Sanitized skill-resource filenames: lowercase alphanumeric plus dot,
- *  underscore, and hyphen, never leading with a separator. */
-export const FILENAME_PATTERN = /^[a-z0-9][a-z0-9._-]*$/u;
-
 export type ReservePathResult =
   { type: "ok"; path: string } | { type: "invalid" };
 

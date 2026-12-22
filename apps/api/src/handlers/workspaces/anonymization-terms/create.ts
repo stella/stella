@@ -1,9 +1,14 @@
 import { Result } from "better-result";
 import * as v from "valibot";
 
+import { anonymizationTermKey } from "@stll/api-contract/anonymization-term";
+
 import { anonymizationBlacklistEntries } from "@/api/db/schema";
 import { workspaceRealtimeUpdates } from "@/api/handlers/realtime-resource-sets";
-import { normalizeAnonymizationBlacklistEntries } from "@/api/lib/anonymization-blacklist";
+import {
+  anonymizationTermWriteError,
+  normalizeAnonymizationBlacklistEntries,
+} from "@/api/lib/anonymization-blacklist";
 import { loadWorkspaceAnonymizationTermsForWrite } from "@/api/lib/anonymization-write-cap";
 import { ACCOUNT_ACCESS, createSafeHandler } from "@/api/lib/api-handlers";
 import type { WorkspaceHandlerConfig } from "@/api/lib/api-handlers";
@@ -68,72 +73,64 @@ const createWorkspaceAnonymizationTerms = createSafeHandler(
       return Result.err(normalized.error);
     }
 
-    const result = yield* Result.await(
-      safeDb(async (tx) => {
-        // Locks the workspace's term set for the rest of this
-        // transaction, so the cap decision below sees every committed
-        // sibling insert instead of racing one.
-        const existing = await loadWorkspaceAnonymizationTermsForWrite(
-          tx,
-          workspaceId,
-        );
+    const insertion = await safeDb(async (tx) => {
+      // Locks the workspace's term set for the rest of this
+      // transaction, so the cap decision below sees every committed
+      // sibling insert instead of racing one.
+      const existing = await loadWorkspaceAnonymizationTermsForWrite(
+        tx,
+        workspaceId,
+      );
 
-        const existingByCanonical = new Map(
-          existing.map((row) => [row.canonical.toLocaleLowerCase(), row]),
-        );
+      const existingByCanonical = new Map(
+        existing.map((row) => [anonymizationTermKey(row.canonical), row]),
+      );
 
-        const toInsert = normalized.value.filter(
-          (entry) =>
-            !existingByCanonical.has(entry.canonical.toLocaleLowerCase()),
-        );
+      const toInsert = normalized.value.filter(
+        (entry) =>
+          !existingByCanonical.has(anonymizationTermKey(entry.canonical)),
+      );
 
-        if (toInsert.length === 0) {
-          return { type: "ok" as const, inserted: 0 };
-        }
+      if (toInsert.length === 0) {
+        return { type: "ok" as const, inserted: 0 };
+      }
 
-        if (
-          existing.length + toInsert.length >
-          LIMITS.anonymizationBlacklistEntriesPerWorkspace
-        ) {
-          return { type: "limit-exceeded" as const };
-        }
+      if (
+        existing.length + toInsert.length >
+        LIMITS.anonymizationBlacklistEntriesPerWorkspace
+      ) {
+        return { type: "limit-exceeded" as const };
+      }
 
-        const rows = toInsert.map((entry) => ({
-          id: createSafeId<"anonymizationBlacklistEntry">(),
-          organizationId: session.activeOrganizationId,
-          workspaceId,
-          label: entry.label,
-          canonical: entry.canonical,
-          variants: entry.variants,
-          enabled: entry.enabled,
-          createdBy: user.id,
-          updatedBy: user.id,
-        }));
+      const rows = toInsert.map((entry) => ({
+        id: createSafeId<"anonymizationBlacklistEntry">(),
+        organizationId: session.activeOrganizationId,
+        workspaceId,
+        label: entry.label,
+        canonical: entry.canonical,
+        variants: entry.variants,
+        enabled: entry.enabled,
+        createdBy: user.id,
+        updatedBy: user.id,
+      }));
 
-        await tx.insert(anonymizationBlacklistEntries).values(rows);
+      await tx.insert(anonymizationBlacklistEntries).values(rows);
 
-        await recordAuditEvent(tx, {
-          action: AUDIT_ACTION.UPDATE,
-          resourceType: AUDIT_RESOURCE_TYPE.WORKSPACE,
-          resourceId: workspaceId,
-          changes: {
-            anonymizationTerms: {
-              old: null,
-              new: {
-                added: rows.map((r) => ({
-                  id: r.id,
-                  canonical: r.canonical,
-                  label: r.label,
-                  variantCount: r.variants.length,
-                })),
-              },
-            },
-          },
-        });
+      await recordAuditEvent(tx, {
+        action: AUDIT_ACTION.UPDATE,
+        resourceType: AUDIT_RESOURCE_TYPE.WORKSPACE,
+        resourceId: workspaceId,
+        // Counts only: the log outlives a term's removal.
+        metadata: {
+          field: "anonymizationTerms",
+          addedCount: rows.length,
+          deletedCount: 0,
+        },
+      });
 
-        return { type: "ok" as const, inserted: toInsert.length };
-      }),
-    );
+      return { type: "ok" as const, inserted: toInsert.length };
+    });
+    const result = yield* insertion.mapError(anonymizationTermWriteError);
 
     if (result.type === "limit-exceeded") {
       return Result.err(

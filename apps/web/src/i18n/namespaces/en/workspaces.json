@@ -985,6 +985,7 @@
       "emptyFoldersToDelete": "{count, plural, one {# empty folder to delete} other {# empty folders to delete}}",
       "expandFolder": "Expand folder",
       "failed": "Organization failed",
+      "foldersKept": "Folders that are no longer empty were kept: {folders}",
       "generateAi": "Generate AI suggestions",
       "generating": "Generating AI suggestions…",
       "instructionsEmpty": "No custom instructions",

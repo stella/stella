@@ -1,14 +1,12 @@
 import { panic } from "better-result";
+import * as v from "valibot";
 
 import type { TaskStatus } from "@stll/api-contract";
 
 import { toSafeId } from "@/lib/safe-id";
 
-import type {
-  ListItemType,
-  TaskPriority,
-  WorkType,
-} from "./task-detail-constants";
+import { WORK_TYPES } from "./task-detail-constants";
+import type { ListItemType, TaskPriority } from "./task-detail-constants";
 
 type TaskDetailIdentity = {
   workspaceId: string;
@@ -60,27 +58,114 @@ export const taskUpdateBody = (update: TaskUpdate) => {
   }
 };
 
-type WorkflowUpdateValueByType = {
-  hardDeadline: {
-    hardDeadlineDate: string | null;
-    reason?: string;
-  };
-  owner: {
-    ownerUserId: string | null;
-    reason?: string;
-  };
-  type: WorkType;
-  workingTargetDate: string | null;
+const workflowUpdateSchema = v.variant("type", [
+  v.object({
+    type: v.literal("hardDeadline"),
+    value: v.object({
+      hardDeadlineDate: v.nullable(v.string()),
+      reason: v.exactOptional(v.string()),
+    }),
+  }),
+  v.object({
+    type: v.literal("owner"),
+    value: v.object({
+      ownerUserId: v.nullable(v.string()),
+      reason: v.exactOptional(v.string()),
+    }),
+  }),
+  v.object({ type: v.literal("type"), value: v.picklist(WORK_TYPES) }),
+  v.object({
+    type: v.literal("workingTargetDate"),
+    value: v.nullable(v.string()),
+  }),
+]);
+
+export type WorkflowUpdate = v.InferOutput<typeof workflowUpdateSchema>;
+
+/** Reads an update back from the mutation cache, whose variables are untyped. */
+export const isWorkflowUpdate = (
+  variables: unknown,
+): variables is WorkflowUpdate => v.is(workflowUpdateSchema, variables);
+
+type ChosenWorkflowValues = {
+  [Type in WorkflowUpdate["type"]]?: Extract<
+    WorkflowUpdate,
+    { type: Type }
+  >["value"];
 };
 
-type WorkflowUpdateType = keyof WorkflowUpdateValueByType;
+/** What the unfinished updates chose, the later one winning per field. */
+export const chosenWorkflowValues = (
+  unfinished: readonly WorkflowUpdate[],
+): ChosenWorkflowValues => {
+  const chosen: ChosenWorkflowValues = {};
+  for (const update of unfinished) {
+    switch (update.type) {
+      case "hardDeadline":
+        chosen.hardDeadline = update.value;
+        break;
+      case "owner":
+        chosen.owner = update.value;
+        break;
+      case "type":
+        chosen.type = update.value;
+        break;
+      case "workingTargetDate":
+        chosen.workingTargetDate = update.value;
+        break;
+      default: {
+        update satisfies never;
+        return panic(`Unhandled update: ${String(update)}`);
+      }
+    }
+  }
+  return chosen;
+};
 
-export type WorkflowUpdate = {
-  [Type in WorkflowUpdateType]: {
-    type: Type;
-    value: WorkflowUpdateValueByType[Type];
+type ShownOwner = { id: string; name: string | null; image: string | null };
+
+/** The owner to show: the chosen one, none if it was cleared, or the saved one. */
+export const shownOwner = (
+  chosen: ChosenWorkflowValues["owner"],
+  saved: ShownOwner | null,
+): ShownOwner | null => {
+  if (chosen === undefined) {
+    return saved;
+  }
+  return chosen.ownerUserId === null
+    ? null
+    : { id: chosen.ownerUserId, name: null, image: null };
+};
+
+type HardDeadlineUpdateOptions = {
+  saved: string | null;
+  /** The deadline a save still under way chose; undefined without one. */
+  chosen: ChosenWorkflowValues["hardDeadline"];
+  next: string | null;
+  reason: string;
+};
+
+/**
+ * Revising a deadline needs the reason; setting the first one does not. The
+ * server compares with the deadline it holds when this change arrives: the
+ * chosen one, or the saved one if the save under way is refused.
+ */
+export const hardDeadlineUpdate = ({
+  saved,
+  chosen,
+  next,
+  reason,
+}: HardDeadlineUpdateOptions): WorkflowUpdate => {
+  const revises = saved !== null || (chosen?.hardDeadlineDate ?? null) !== null;
+  const given = reason.trim();
+  return {
+    type: "hardDeadline",
+    value: {
+      hardDeadlineDate: next,
+      ...(revises && given ? { reason: given } : {}),
+    },
   };
-}[WorkflowUpdateType];
+};
 
 export const workflowUpdateBody = (update: WorkflowUpdate) => {
   switch (update.type) {

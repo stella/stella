@@ -1,6 +1,8 @@
 import { and, eq } from "drizzle-orm";
 import { ok } from "node:assert";
 
+import type { AuditAction } from "@stll/api-contract/audit-log";
+
 import { agentSkillRevisions, auditLogs } from "@/api/db/schema";
 import getSkill from "@/api/handlers/skills/get";
 import { hashSkillPackageContent } from "@/api/lib/agent-skills/content-hash";
@@ -108,13 +110,18 @@ const editFixture = ({
   const saved = ({
     body = original,
     file = target,
+    added = [],
+    action = AUDIT_ACTION.UPDATE,
     changes,
   }: {
     body?: string;
     file?: typeof target;
+    /** Files the write created, sorted after the seeded ones. */
+    added?: (typeof target)[];
+    action?: AuditAction;
     changes: FieldDiffs;
   }) => {
-    const files = [file, sibling];
+    const files = [file, sibling, ...added];
     const contentHash = hashSkillPackageContent({
       body,
       name: "Export scaling",
@@ -136,9 +143,7 @@ const editFixture = ({
         body === original
           ? before.revisions
           : [{ number: 1, body, contentHash }],
-      events: [
-        { userId, action: AUDIT_ACTION.UPDATE, resourceId: skillId, changes },
-      ],
+      events: [{ userId, action, resourceId: skillId, changes }],
     };
   };
   return {

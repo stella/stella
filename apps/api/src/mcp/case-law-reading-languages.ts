@@ -39,18 +39,36 @@ type ShowableHit = Omit<HitLanguageVersion, "id"> & {
 };
 
 /**
+ * The judgment a hit is a version of: its language group when the group's
+ * versions list the hit, else the decision alone. A hit they do not list
+ * shares its language with another decision of the group, and two decisions
+ * in one language are two judgments (`decision-work.ts`). Merging hits and
+ * reading one as another version both go by this, so they cannot disagree.
+ */
+export const caseLawJudgmentOf = (hit: {
+  decisionId: string;
+  languageAlternates: readonly { id: string }[];
+}): { type: "work"; key: string } | { type: "decision"; key: string } => {
+  const ids = hit.languageAlternates.map(({ id }) => id);
+  const [first] = ids.toSorted();
+  return first !== undefined && ids.includes(hit.decisionId)
+    ? { type: "work", key: `language:${first}` }
+    : { type: "decision", key: `decision:${hit.decisionId}` };
+};
+
+/**
  * A search hit as the version its caller reads first
  * (`pickCaseLawLanguageVersion` over the matched version and its alternates,
  * the matched one standing among equals). The decision is the same; the
- * snippet stays the one that matched. No reading languages leaves the hit as
- * matched.
+ * snippet stays the one that matched. No reading languages, or a hit that is
+ * a judgment of its own (`caseLawJudgmentOf`), leaves the hit as matched.
  */
 export const hitInReadingLanguage = <THit extends ShowableHit>(
   hit: THit,
   readingLanguages: readonly string[] | null,
 ): THit => {
   const picked =
-    readingLanguages === null
+    readingLanguages === null || caseLawJudgmentOf(hit).type === "decision"
       ? null
       : pickCaseLawLanguageVersion(
           [
