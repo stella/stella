@@ -16,7 +16,7 @@ import { applyMarkupCents, timeEntryAmount } from "@stll/money";
 import { Temporal } from "@stll/time";
 import { Button } from "@stll/ui/button";
 import { Dialog, DialogPopup } from "@stll/ui/dialog";
-import { Field, FieldError } from "@stll/ui/field";
+import { Field, FieldError, FieldLabel } from "@stll/ui/field";
 import { Form } from "@stll/ui/form";
 import {
   CheckIcon,
@@ -1152,7 +1152,7 @@ const EditInvoiceForm = ({
       <form.Field name="invoiceNumber">
         {(field) => (
           <Field name={field.name}>
-            <Label>{t("billing.invoices.invoiceNumber")}</Label>
+            <FieldLabel>{t("billing.invoices.invoiceNumber")}</FieldLabel>
             <Input
               onBlur={field.handleBlur}
               onChange={(e) => field.handleChange(e.target.value)}
@@ -1191,7 +1191,7 @@ const EditInvoiceForm = ({
       <form.Field name="reference">
         {(field) => (
           <Field name={field.name}>
-            <Label>{t("common.reference")}</Label>
+            <FieldLabel>{t("common.reference")}</FieldLabel>
             <Input
               onBlur={field.handleBlur}
               onChange={(e) => field.handleChange(e.target.value)}
@@ -1204,7 +1204,7 @@ const EditInvoiceForm = ({
       <form.Field name="currency">
         {(field) => (
           <Field name={field.name}>
-            <Label>{t("common.currency")}</Label>
+            <FieldLabel>{t("common.currency")}</FieldLabel>
             <Input
               dir="ltr"
               maxLength={CURRENCY_CODE_LENGTH}
@@ -1219,7 +1219,7 @@ const EditInvoiceForm = ({
       <form.Field name="notes">
         {(field) => (
           <Field name={field.name}>
-            <Label>{t("common.notes")}</Label>
+            <FieldLabel>{t("common.notes")}</FieldLabel>
             <Textarea
               onBlur={field.handleBlur}
               onChange={(e) => field.handleChange(e.target.value)}
