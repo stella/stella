@@ -47,7 +47,7 @@ import { StatuteIneligibleVersionNotice } from "@/features/statutes/components/s
 import { StatuteStatusDot } from "@/features/statutes/components/statute-validity-indicator";
 import type { ProvisionViewPayload } from "@/features/statutes/provision-inspector.logic";
 import {
-  wordingDayInText,
+  placeInText,
   wordingToday,
 } from "@/features/statutes/provision-reading";
 import type { StatuteTextVersion } from "@/features/statutes/provision-reading";
@@ -374,24 +374,28 @@ const provisionLocation = (
   { anchorId, highlightAnchorId, wording }: ProvisionViewPayload,
   statute: (StatuteTextVersion & { documentAst: unknown }) | undefined,
 ) => {
-  const asked =
-    wording.type === "printed"
-      ? wording.anchorId
-      : (highlightAnchorId ?? anchorId);
   const ast =
     statute === undefined ? null : parseDocumentAst(statute.documentAst);
-  return provisionInText({
-    anchorId: asked,
-    wordingDay:
-      statute === undefined || ast === null
-        ? undefined
-        : wordingDayInText({
-            anchorId: asked,
+  return provisionInText(
+    statute === undefined || ast === null
+      ? {
+          anchorId:
+            wording.type === "printed"
+              ? wording.anchorId
+              : (highlightAnchorId ?? anchorId),
+          wordingDay: undefined,
+        }
+      : {
+          wordingDay: undefined,
+          ...placeInText({
+            anchorId,
+            highlightAnchorId,
             blocks: ast.blocks,
             version: statute,
             wording,
           }),
-  });
+        },
+  );
 };
 
 /**

@@ -2,6 +2,7 @@ import { panic } from "better-result";
 
 import type { ProvisionWordingOnDay } from "@stll/api-contract/provision-wording-on-day";
 import { STATUTE_WORDING_DAY_PARAM } from "@stll/api-contract/statute-route";
+import { lacksCitedPart } from "@stll/decision-reader/printed-wording-date.logic";
 
 type ProvisionInTextOptions = {
   /** The provision or subdivision, by its number. */
@@ -42,3 +43,35 @@ export const previewWordingDay = (
       return panic("Unhandled wording status");
   }
 };
+
+type ProvisionAsReadOptions = {
+  /** The provision's number. */
+  anchorId: string;
+  /** The subdivision cited, when one is. */
+  citedAnchorId: string | undefined;
+  day: string;
+  /** What the preview beside the link shows; null before it is read. */
+  preview: {
+    citedAnchorId: string | null;
+    wordingOnDay?: ProvisionWordingOnDay | undefined;
+  } | null;
+};
+
+/**
+ * Where a link opens the provision its preview shows: on the preview's day
+ * where the wordings are dated, and at the provision itself where the wording
+ * of that day has no such subdivision.
+ */
+export const provisionAsRead = ({
+  anchorId,
+  citedAnchorId,
+  day,
+  preview,
+}: ProvisionAsReadOptions) =>
+  provisionInText({
+    anchorId:
+      preview !== null && lacksCitedPart(preview)
+        ? anchorId
+        : (citedAnchorId ?? anchorId),
+    wordingDay: previewWordingDay(preview, day),
+  });

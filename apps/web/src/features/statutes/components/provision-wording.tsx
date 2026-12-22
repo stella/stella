@@ -11,20 +11,19 @@ import {
   resolveDocumentAnchor,
 } from "@stll/legal-ast/document-ast";
 import { provisionBlocks } from "@stll/legal-ast/provision-preview";
-import { anchorsRead } from "@stll/legal-ast/provision-wording";
-import type {
-  AnchorOnDay,
-  ProvisionWordingChoice,
+import {
+  anchorsRead,
+  printedWordings,
 } from "@stll/legal-ast/provision-wording";
+import type { ProvisionWordingChoice } from "@stll/legal-ast/provision-wording";
 import { useExternalSyncEffect } from "@stll/ui/effects";
 import { LEGAL_TEXT_CLASS_NAME } from "@stll/ui/prose";
 import { Skeleton } from "@stll/ui/skeleton";
 import { cn } from "@stll/ui/utils";
 
+import { PrintedWordingRange } from "@/features/statutes/components/printed-wording-range";
 import { versionAnchors } from "@/features/statutes/provision-reading";
 import { statuteOptions } from "@/features/statutes/queries/statutes";
-import { useFormatter } from "@/i18n/formatting-context";
-import { formatValidityRange } from "@/lib/statutes/statute-format";
 import { forceReflow } from "@/lib/utils";
 
 // The statute reader carries no in-page find bar, so every block renders
@@ -37,31 +36,6 @@ const READER_STYLE = {
   fontSize: "var(--reader-body-size)",
   lineHeight: "var(--reader-body-line-height)",
 } as const;
-
-type PrintedDate =
-  | { type: "stated"; validFrom: string | null; validTo: string | null }
-  | { type: "unknown" };
-
-/**
- * The date above a wording, only where the day determines none of them: the
- * reader is shown every one and which days each covers.
- */
-const printedDate = (
-  provision: AnchorOnDay,
-  index: number,
-): PrintedDate | null => {
-  if (provision.type === "applied") {
-    return null;
-  }
-  const wording = provision.printed[index]?.wording ?? null;
-  const date = wording?.date ?? null;
-  if (wording === null || date === null) {
-    return { type: "unknown" };
-  }
-  return wording.type === "from"
-    ? { type: "stated", validFrom: date, validTo: null }
-    : { type: "stated", validFrom: null, validTo: date };
-};
 
 type ProvisionWordingProps = {
   /** The provision's number. */
@@ -86,7 +60,6 @@ export const ProvisionWording = ({
   wording,
 }: ProvisionWordingProps) => {
   const t = useTranslations();
-  const format = useFormatter();
   const containerRef = useRef<HTMLElement>(null);
   const {
     data: statute,
@@ -110,11 +83,9 @@ export const ProvisionWording = ({
   const shown =
     read === null || provision === null
       ? []
-      : anchorsRead(provision).flatMap((anchor, index) => {
-          const owned = provisionBlocks(read, anchor);
-          return owned === null
-            ? []
-            : [{ anchor, blocks: owned, date: printedDate(provision, index) }];
+      : printedWordings(provision).flatMap((printed) => {
+          const owned = provisionBlocks(read, printed.anchorId);
+          return owned === null ? [] : [{ ...printed, blocks: owned }];
         });
   const blocks =
     shown.length === 0 ? null : shown.flatMap((printed) => printed.blocks);
@@ -175,18 +146,12 @@ export const ProvisionWording = ({
         style={READER_STYLE}
       >
         {shown.map((printed) => (
-          <Fragment key={printed.anchor}>
-            {printed.date !== null && (
-              <p className="reader-chrome text-muted-foreground text-xs">
-                {printed.date.type === "stated"
-                  ? formatValidityRange({
-                      format,
-                      openEnded: t("statutes.openEnded"),
-                      validFrom: printed.date.validFrom,
-                      validTo: printed.date.validTo,
-                    })
-                  : t("statutes.wordingVersionUnknown")}
-              </p>
+          <Fragment key={printed.anchorId}>
+            {provision?.type === "undetermined" && (
+              <PrintedWordingRange
+                date={printed.wording?.date ?? null}
+                type={printed.wording?.type ?? null}
+              />
             )}
             {printed.blocks.map((block) => (
               <BlockRenderer

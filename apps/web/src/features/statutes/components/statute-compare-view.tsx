@@ -42,6 +42,7 @@ import {
 } from "@stll/ui/select";
 import { Skeleton, SKELETON_ROW_KEYS } from "@stll/ui/skeleton";
 
+import { PrintedWordingRange } from "@/features/statutes/components/printed-wording-range";
 import { statuteComparisonAdapter } from "@/features/statutes/statute-comparison-adapter";
 // The move flash is the reader's own `[data-highlight]` animation.
 import "@stll/decision-reader/reader.css";
@@ -451,6 +452,22 @@ const ProvisionComparison = ({
     onScreenId: onScreen.id,
     other: otherProvisionSide(data),
   });
+  const onScreenDates =
+    applied?.type === "undetermined"
+      ? applied.printed.map(({ anchorId, wording }) => ({
+          anchorId,
+          date: wording?.date ?? null,
+          type: wording?.type ?? null,
+        }))
+      : [];
+  const otherDates =
+    data?.wordingOnDay.status === "undetermined"
+      ? data.wordingOnDay.printed
+      : [];
+  const [olderDates, newerDates] =
+    frame.newer.id === onScreen.id
+      ? [otherDates, onScreenDates]
+      : [onScreenDates, otherDates];
 
   return (
     <CompareFrameLayout
@@ -468,6 +485,12 @@ const ProvisionComparison = ({
             })
       }
     >
+      {olderDates.length + newerDates.length > 0 && (
+        <div className="grid grid-cols-1 gap-x-8 px-4 py-1.5 md:grid-cols-2 md:px-8">
+          <CompareWordingDates dates={olderDates} version={frame.older} />
+          <CompareWordingDates dates={newerDates} version={frame.newer} />
+        </div>
+      )}
       <CompareBody
         failed={isError}
         frame={frame}
@@ -476,6 +499,33 @@ const ProvisionComparison = ({
         sides={sides}
       />
     </CompareFrameLayout>
+  );
+};
+
+type CompareWordingDatesProps = {
+  dates: readonly {
+    anchorId: string;
+    date: string | null;
+    type: "from" | "until" | null;
+  }[];
+  version: PublicStatuteVersion;
+};
+
+/** The dates of the wordings one side shows because its day settles on none. */
+const CompareWordingDates = ({ dates, version }: CompareWordingDatesProps) => {
+  const format = useFormatter();
+  return (
+    <div className="min-w-0">
+      {/* Stacked, the dates name the version they belong to. */}
+      {dates.length > 0 && (
+        <p className="text-muted-foreground text-xs md:hidden">
+          {formatValidityDate(version.versionValidFrom, format)}
+        </p>
+      )}
+      {dates.map(({ anchorId, date, type }) => (
+        <PrintedWordingRange date={date} key={anchorId} type={type} />
+      ))}
+    </div>
   );
 };
 

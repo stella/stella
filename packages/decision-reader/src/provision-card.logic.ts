@@ -2,7 +2,10 @@ import { blocksNestedUnder } from "@stll/legal-ast/provision-preview";
 import type { StatuteAnchorScheme } from "@stll/legal-ast/statute-anchor-scheme";
 import { normalizeUnicode } from "@stll/text-normalize";
 
-import { printedWordingDates } from "./printed-wording-date.logic";
+import {
+  lacksCitedPart,
+  printedWordingDates,
+} from "./printed-wording-date.logic";
 import type { PrintedWordingDate } from "./printed-wording-date.logic";
 import type {
   CitedProvisionTarget,
@@ -162,19 +165,11 @@ const hasProvisionWording = (
 ): wording is ProvisionPreviewData =>
   wording !== null && wording !== undefined && wording.blocks.length > 0;
 
-/**
- * Whether the dated wording read has no such part: the read then shows the
- * whole provision and names no cited anchor, so the card says which part is
- * missing instead of marking the rest as cited.
- */
-const lacksCitedPart = (
+/** The card says which part is missing instead of marking the rest as cited. */
+const missesCitedPart = (
   target: CitedProvisionTarget,
-  { citedAnchorId, wordingOnDay }: ProvisionPreviewData,
-): boolean =>
-  !citesWholeProvision(target) &&
-  citedAnchorId === null &&
-  wordingOnDay !== undefined &&
-  wordingOnDay.status !== "undated";
+  wording: ProvisionPreviewData,
+): boolean => !citesWholeProvision(target) && lacksCitedPart(wording);
 
 /**
  * What a card quotes before the reader asks for the whole provision. Every
@@ -331,7 +326,7 @@ export const provisionCardPassage = (
       quoted
         .filter(
           ({ target, wording }) =>
-            !hasProvisionWording(wording) || lacksCitedPart(target, wording),
+            !hasProvisionWording(wording) || missesCitedPart(target, wording),
         )
         .map(({ target }) => target.payload.provisionLabel),
     ),
@@ -365,7 +360,7 @@ export const provisionCardPassage = (
     if (!hasProvisionWording(wording)) {
       continue;
     }
-    if (citesWholeProvision(target) || lacksCitedPart(target, wording)) {
+    if (citesWholeProvision(target) || missesCitedPart(target, wording)) {
       continue;
     }
     for (const block of wording.blocks) {
