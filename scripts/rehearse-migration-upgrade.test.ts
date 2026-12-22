@@ -5,14 +5,16 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import * as v from "valibot";
 
+import { CHECKOUT_RETRY_MINUTES } from "./ci-job-classification/checkout-actions";
+
 // Base schema, seed and the contending writer before the upgrade starts:
 // measured 5 min 23 s on a hosted runner (10-19), with headroom, plus the
 // preparation cap and each API boot's own bound (the base release, the served
 // release, the rollout the drain runs beside, and the final candidate).
 const SETUP_ALLOWANCE_MINUTES = 22;
 // Checkout and install before the rehearsal step, which have no deadline of
-// their own; the setup steps that do add theirs.
-const JOB_SETUP_ALLOWANCE_MINUTES = 4;
+// their own, with one checkout retry; the setup steps that do add theirs.
+const JOB_SETUP_ALLOWANCE_MINUTES = 4 + CHECKOUT_RETRY_MINUTES;
 
 const script = readFileSync(
   new URL("rehearse-migration-upgrade.sh", import.meta.url),

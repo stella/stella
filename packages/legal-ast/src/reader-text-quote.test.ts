@@ -71,6 +71,23 @@ describe("reader marks across a re-parse", () => {
     { anchorId: "p-reasons-2", text: "Skarga została oddalona." },
   ];
 
+  test("a position from another revision cannot resolve duplicate quotes", () => {
+    const pieces = [
+      { anchorId: "p-1", text: "Notice of appeal" },
+      { anchorId: "p-2", text: "Notice of appeal" },
+    ];
+    const selector = markOn(pieces, "p-1", "Notice");
+    expect(createReaderTextQuoteLocator(pieces)(selector).status).toBe(
+      "placed",
+    );
+    const locate = createReaderTextQuoteLocator(pieces, "require-unique");
+    expect(locate(selector)).toEqual({
+      status: "orphaned",
+      reason: "quote_ambiguous",
+    });
+    expect(locate({ ...selector, quoteSuffix: "" }).status).toBe("orphaned");
+  });
+
   test("follows the words when joined paragraphs renumber the anchors", () => {
     const locate = createReaderTextQuoteLocator(after);
     const statute = locate(markOn(before, "p-reasons-2", "przepisy ustawy."));

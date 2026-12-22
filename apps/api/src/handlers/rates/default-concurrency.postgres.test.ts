@@ -355,6 +355,34 @@ if (!databaseUrl || !runPostgres) {
           .set({ isDefault: true })
           .where(eq(rateTables.workspaceId, workspaceId));
         expect(await defaultIds()).toHaveLength(2);
+        const beforeRepair = await auditCount();
+        const tables = async () =>
+          new Set(
+            await firstDb
+              .select()
+              .from(rateTables)
+              .where(eq(rateTables.workspaceId, workspaceId)),
+          );
+        const before = await tables();
+        expect(
+          await setDefault(firstSafe, firstTable.id, true, record),
+        ).toEqual({ id: firstTable.id });
+        expect(await defaultIds()).toEqual([firstTable.id]);
+        expect(await auditCount()).toBe(beforeRepair + 1);
+        const repaired = await tables();
+        expect([...repaired].find((row) => row.id === firstTable.id)).toEqual(
+          [...before].find((row) => row.id === firstTable.id),
+        );
+        expect(
+          await setDefault(firstSafe, firstTable.id, true, record),
+        ).toEqual({ id: firstTable.id });
+        expect(await tables()).toEqual(repaired);
+        expect(await auditCount()).toBe(beforeRepair + 1);
+
+        await firstDb
+          .update(rateTables)
+          .set({ isDefault: true })
+          .where(eq(rateTables.id, secondTable.id));
         const beforePairedRemoval = await auditCount();
         const pairedRemoval = await compete(
           async (gatedRecord) =>

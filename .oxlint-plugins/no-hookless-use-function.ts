@@ -19,7 +19,7 @@
 //   const useCount = () => React.useState(0);
 //   function formatLabel(count: number) { return `${count} items`; }
 //   const useStore = create(() => ({}));   (not a function literal)
-import { eslintCompatPlugin, type ESTree } from "@oxlint/plugins";
+import type { ESTree, Plugin } from "@oxlint/plugins";
 
 import { isAstNode, memberPropertyName, unwrapExpression } from "./utils.ts";
 
@@ -70,7 +70,7 @@ type HookCheckOptions = {
   node: ESTree.BindingIdentifier;
 };
 
-export default eslintCompatPlugin({
+export default {
   meta: { name: "no-hookless-use-function" },
   rules: {
     "no-hookless-use-function": {
@@ -109,4 +109,4 @@ export default eslintCompatPlugin({
       },
     },
   },
-});
+} satisfies Plugin;

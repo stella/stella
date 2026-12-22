@@ -2,7 +2,7 @@
 // hook. Require a view/edit state in the owning function and text commit
 // handlers. Permanent fields, creation forms, numeric and multiline editors
 // have different contracts and stay outside this census.
-import { eslintCompatPlugin } from "@oxlint/plugins";
+import type { Plugin } from "@oxlint/plugins";
 
 import { filenameForContext, isAstNode } from "./utils.ts";
 
@@ -12,7 +12,7 @@ const EDIT_STATE =
   /\b(?:isEditing\w*|editing\w*|editMode|isRenaming\w*|renaming\w*)\b|\.(?:mode|status)\s*[!=]==?\s*["']edit(?:ing)?["']/u;
 const RENAME_BINDING = /rename|inlineEdit|editingName|editingTitle/iu;
 
-export default eslintCompatPlugin({
+export default {
   meta: { name: "no-ad-hoc-inline-rename" },
   rules: {
     "no-ad-hoc-inline-rename": {
@@ -101,4 +101,4 @@ export default eslintCompatPlugin({
       },
     },
   },
-});
+} satisfies Plugin;

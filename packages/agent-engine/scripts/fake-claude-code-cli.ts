@@ -1,6 +1,8 @@
 import { existsSync, readFileSync } from "node:fs";
 import * as v from "valibot";
 
+import { pushEach } from "@stll/collections";
+
 import { claudeArgValue, hasClaudeFlag } from "../src/harness/claude-code/argv";
 import { CLAUDE_STEER_PRIORITY } from "../src/harness/claude-code/protocol";
 import { bundledRecommendedVersion } from "../src/harness/recommended-release";
@@ -550,6 +552,40 @@ export const FAKE_SCENARIOS = {
     toolResult("toolu-structured", "Structured output provided successfully"),
     result({ structured_output: FAKE_STRUCTURED_ANSWER }),
   ],
+  /** A `--json-schema` run whose reply stopped before the structured answer. */
+  structured_answer_missing: [
+    initialize(),
+    { expectUser: true },
+    { emit: { type: "system", subtype: "init", session_id: "from-cli" } },
+    assistant("msg-1", [{ type: "text", text: "Warehouse" }]),
+    result(),
+  ],
+  /** As `structured_answer`, but its result comes before a dropped steer. */
+  structured_answer_steer_dropped: [
+    initialize(),
+    { expectUser: true },
+    { emit: { type: "system", subtype: "init", session_id: "from-cli" } },
+    assistant("msg-1", [
+      toolUse("toolu-structured", "StructuredOutput", FAKE_STRUCTURED_ANSWER),
+    ]),
+    { expectUser: true },
+    toolResult("toolu-structured", "Structured output provided successfully"),
+    result({ structured_output: FAKE_STRUCTURED_ANSWER }),
+    { aboutUser: "cancelled" },
+  ],
+  /** As `structured_answer_missing`, with a dropped steer after the result. */
+  structured_answer_missing_steer_dropped: [
+    initialize(),
+    { expectUser: true },
+    { emit: { type: "system", subtype: "init", session_id: "from-cli" } },
+    assistant("msg-1", [
+      toolUse("toolu-structured", "StructuredOutput", FAKE_STRUCTURED_ANSWER),
+    ]),
+    { expectUser: true },
+    toolResult("toolu-structured", "Output does not match the schema"),
+    result(),
+    { aboutUser: "cancelled" },
+  ],
   /** A completion run without an output schema: the answer is its text. */
   plain_answer: [
     initialize(),
@@ -607,6 +643,20 @@ export const FAKE_SCENARIOS = {
       backgroundTasks([["task-serve", "local_bash"]]),
       result(),
       { expect: "apply_flag_settings", error: "Unsupported control request" },
+    ],
+    resume: [...freshTurn(), result()],
+  },
+  /**
+   * As `background_command`, but `set_permission_mode` reports a different
+   * effective mode than requested: the next turn relaunches a fresh process.
+   */
+  background_command_mode_mismatch: {
+    fresh: [
+      ...freshTurn(),
+      ...devServer,
+      backgroundTasks([["task-serve", "local_bash"]]),
+      result(),
+      { expect: "set_permission_mode", response: { mode: "plan" } },
     ],
     resume: [...freshTurn(), result()],
   },
@@ -1201,6 +1251,17 @@ export const FAKE_SCENARIOS = {
     { expect: "set_permission_mode" },
     assistant("msg-2", [{ type: "text", text: "Drafting the notice." }]),
     result(),
+  ],
+  /**
+   * An approved plan where `set_permission_mode` answers ok but reports a
+   * different effective mode than requested.
+   */
+  plan_approved_mode_mismatch: [
+    ...freshTurn(),
+    ...proposePlan("call-plan"),
+    toolResult("call-plan", "User has approved your plan."),
+    { expect: "set_permission_mode", response: { mode: "plan" } },
+    { untilClosed: true },
   ],
   /**
    * A subagent that plans: its plan is asked about like any other, and
@@ -2506,8 +2567,12 @@ export const run = async (
   /** The client's answer to the last control request a step sent. */
   let lastResponse: { response?: unknown } | null = null;
   const users: Record<string, unknown>[] = [];
-  const queue = [...steps];
-  for (let step = queue.shift(); step !== undefined; step = queue.shift()) {
+  const pendingSteps = steps.toReversed();
+  for (
+    let step = pendingSteps.pop();
+    step !== undefined;
+    step = pendingSteps.pop()
+  ) {
     if ("expect" in step) {
       const message = await nextRequest(step.expect);
       if (message === null) {
@@ -2577,9 +2642,10 @@ export const run = async (
       log({
         decision: answer.success ? answer.output.response.response : null,
       });
-      queue.unshift(
-        ...(approved ? step.byDecision.approved : step.byDecision.denied),
-      );
+      const branch = approved
+        ? step.byDecision.approved
+        : step.byDecision.denied;
+      pushEach(pendingSteps, branch.toReversed());
     } else if ("cancelLast" in step) {
       write({ type: "control_cancel_request", request_id: "cli-withdrawn" });
     } else if ("raw" in step) {

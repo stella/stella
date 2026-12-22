@@ -240,7 +240,11 @@ export const openInWorkspace = async (
   const parents = segments.slice(0, -1);
   switch (guard) {
     case "no_follow_any": {
-      return await tryOpen(path.join(root.value, ...segments), flags, mode);
+      return await tryOpen(
+        path.join(root.value, segments.join(path.sep)),
+        flags,
+        mode,
+      );
     }
     case "folder_walk": {
       const parent = await openParentLinux(root.value, parents);
@@ -260,7 +264,11 @@ export const openInWorkspace = async (
     case "checked_first": {
       const unsafe = parentsAreFolders(root.value, parents);
       return unsafe === null
-        ? await tryOpen(path.join(root.value, ...segments), flags, mode)
+        ? await tryOpen(
+            path.join(root.value, segments.join(path.sep)),
+            flags,
+            mode,
+          )
         : Result.err({ reason: unsafe });
     }
     default:
@@ -432,7 +440,10 @@ export const removeWorkspaceFile = async (
       } finally {
         await checked.value.close();
       }
-      return await unlinkJudged(path.join(root.value, ...segments), guard);
+      return await unlinkJudged(
+        path.join(root.value, segments.join(path.sep)),
+        guard,
+      );
     }),
   );
 };

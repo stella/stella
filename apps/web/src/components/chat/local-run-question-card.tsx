@@ -13,6 +13,7 @@ import {
   type LocalRunQuestionDraft,
   type LocalRunQuestionPause,
   toggleLocalRunOption,
+  unsentOwnWords,
 } from "@stll/api-contract/chat-local-run-question";
 import type { ChatLocalRunQuestion } from "@stll/api-contract/chat-run-target";
 import { Button } from "@stll/ui/button";
@@ -26,7 +27,6 @@ import { contentDir } from "@stll/ui/use-content-dir";
 import { cn } from "@stll/ui/utils";
 
 import { useChatEditorManager } from "@/components/chat-editor-provider";
-import { unsentOwnWords } from "@/components/chat/local-run-question.logic";
 import { SecretInput } from "@/components/secret-input";
 import type { LocalRunAnswerDelivery } from "@/features/chat/chat-runtime";
 import type { ChatThreadRef } from "@/features/chat/chat-thread-ref-types";

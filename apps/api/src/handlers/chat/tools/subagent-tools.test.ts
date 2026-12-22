@@ -3,6 +3,7 @@ import type { AnyServerTool } from "@tanstack/ai";
 import { describe, expect, test } from "bun:test";
 import * as v from "valibot";
 
+import { createSubagentReadLedger } from "@/api/handlers/chat/subagent-runs";
 import { SUGGEST_CHANGES_TOOL_NAME } from "@/api/handlers/chat/tools/folio-agent-tools";
 import { SPAWN_SUBAGENTS_TOOL_NAME } from "@/api/handlers/chat/tools/spawn-subagents-tool";
 import {
@@ -44,7 +45,17 @@ const withPolicy = <TTool extends ChatTool>(
 const clientTool = (name: string) =>
   toolDefinition({ name, description: name, inputSchema }).client();
 
-const sink = () => createSubagentProposalBuffer().sink;
+const noReads = () =>
+  createSubagentReadLedger({
+    type: "attributed",
+    documentIds: [],
+    workspaceIds: [],
+  });
+
+const sinks = () => ({
+  proposalSink: createSubagentProposalBuffer().sink,
+  reads: noReads(),
+});
 
 describe("projectToolMapForSubagent", () => {
   test("drops client-executed tools (no server execute) so a nested loop cannot hang", () => {
@@ -68,7 +79,7 @@ describe("projectToolMapForSubagent", () => {
       [SUGGEST_CHANGES_TOOL_NAME]: clientTool(SUGGEST_CHANGES_TOOL_NAME),
     };
 
-    const projected = projectToolMapForSubagent(tools, sink());
+    const projected = projectToolMapForSubagent(tools, sinks());
 
     expect(Object.keys(projected).toSorted()).toEqual(["list_matters"]);
   });
@@ -101,7 +112,10 @@ describe("projectToolMapForSubagent", () => {
     };
 
     const buffer = createSubagentProposalBuffer();
-    const projected = projectToolMapForSubagent(tools, buffer.sink);
+    const projected = projectToolMapForSubagent(tools, {
+      proposalSink: buffer.sink,
+      reads: noReads(),
+    });
 
     // Every tool survives the projection (reads live, writes as wrappers).
     expect(Object.keys(projected).toSorted()).toEqual([
@@ -146,7 +160,10 @@ describe("projectToolMapForSubagent", () => {
     const tools: ChatToolMap = { save_matter: source };
 
     const buffer = createSubagentProposalBuffer();
-    const projected = projectToolMapForSubagent(tools, buffer.sink);
+    const projected = projectToolMapForSubagent(tools, {
+      proposalSink: buffer.sink,
+      reads: noReads(),
+    });
 
     const wrapper = projected["save_matter"];
     if (!wrapper) {
@@ -178,7 +195,7 @@ describe("projectToolMapForSubagent", () => {
       ),
     };
 
-    const projected = projectToolMapForSubagent(tools, sink());
+    const projected = projectToolMapForSubagent(tools, sinks());
 
     expect(projected[SPAWN_SUBAGENTS_TOOL_NAME]).toBeUndefined();
     expect(projected["list_matters"]).toBeDefined();
@@ -191,7 +208,7 @@ describe("projectToolMapForSubagent", () => {
     );
     const tools: ChatToolMap = { save_matter: source };
 
-    projectToolMapForSubagent(tools, sink());
+    projectToolMapForSubagent(tools, sinks());
 
     // The parent's tool object must keep its approval gate.
     expect(source.needsApproval).toBe(true);
@@ -206,7 +223,7 @@ describe("projectToolMapForSubagent", () => {
       absent: undefined,
     };
 
-    const projected = projectToolMapForSubagent(tools, sink());
+    const projected = projectToolMapForSubagent(tools, sinks());
 
     expect(Object.keys(projected)).toEqual(["list_matters"]);
   });
@@ -216,7 +233,7 @@ describe("projectToolMapForSubagent", () => {
     applyChatToolPolicy(source, CHAT_TOOL_POLICY_KIND.publicOfficial);
 
     const tools: ChatToolMap = { lookup_company_registry: source };
-    const projected = projectToolMapForSubagent(tools, sink());
+    const projected = projectToolMapForSubagent(tools, sinks());
 
     const survived = projected["lookup_company_registry"];
     if (!survived) {
@@ -243,7 +260,7 @@ describe("projectToolMapForSubagent", () => {
       ),
     };
 
-    const projected = projectToolMapForSubagent(tools, sink());
+    const projected = projectToolMapForSubagent(tools, sinks());
 
     expect(projected["mcp__slack__send"]).toBeUndefined();
     expect(projected["list_matters"]).toBeDefined();

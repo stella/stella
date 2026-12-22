@@ -42,6 +42,7 @@ export type FillByIdLogicProps = {
   userId: SafeId<"user">;
   templateId: SafeId<"template">;
   body: {
+    applyLetterhead?: boolean;
     values: Record<string, unknown>;
     clauseOverrides?: Record<string, ClauseBody>;
   };
@@ -61,7 +62,7 @@ export const fillByIdLogic = async function* ({
   organizationId,
   userId,
   templateId,
-  body: { values, clauseOverrides },
+  body: { values, clauseOverrides, applyLetterhead },
   query: { format = "docx" },
   recordAuditEvent,
 }: FillByIdLogicProps) {
@@ -85,6 +86,7 @@ export const fillByIdLogic = async function* ({
     organizationId,
     thirdPartyOutboundPermit: grantThirdPartyOutboundPermit(),
     clauseOverrides,
+    applyLetterhead,
     // A required, user-entered field left absent or empty must never download
     // as an invented value or a raw `{{marker}}`.
     requiredFields: "enforce",

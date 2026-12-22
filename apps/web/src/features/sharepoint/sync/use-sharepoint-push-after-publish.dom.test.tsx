@@ -23,6 +23,9 @@ const { QueryClient, QueryClientProvider } =
   await import("@tanstack/react-query");
 const { IntlProvider } = await import("use-intl");
 const { stellaToast } = await import("@stll/ui/toast");
+const { MEMBER_SESSION } =
+  await import("@/lib/account/auth-session.test-fixtures");
+const { sessionOptions } = await import("@/lib/auth-query-options");
 const { AuthenticatedUserProvider } =
   await import("@/lib/authenticated-user-context");
 const { useSharepointPushAfterPublish } =
@@ -53,13 +56,29 @@ const Editor = () => {
   );
 };
 
+const linkedFile = {
+  entityId: ENTITY_ID,
+  driveId: "b!engagementLetters",
+  itemId: "01LETTER",
+  webUrl: "https://contoso.sharepoint.com/Engagement%20letter.docx",
+  mode: SHAREPOINT_FILE_LINK_MODE.synced,
+  syncUserId: "user",
+  status: SHAREPOINT_FILE_LINK_STATUS.inSync,
+  seenAt: "2026-12-01T09:00:00Z",
+  observedAt: "2026-12-07T09:00:00Z",
+  failureCode: null,
+};
+
 /**
  * An editor who granted Microsoft file writes, on a synced document, in an
  * organization that lets members grant `enabledCapabilities`. The push
  * answers as the API does: refused while the organization does not allow
  * saving.
  */
-const mount = (enabledCapabilities: Microsoft365Capability[]) => {
+const mount = (
+  enabledCapabilities: Microsoft365Capability[],
+  reply?: () => Promise<Response>,
+) => {
   const pushes: string[] = [];
   let linkReads = 0;
   globalThis.fetch = Object.assign(
@@ -85,22 +104,14 @@ const mount = (enabledCapabilities: Microsoft365Capability[]) => {
       if (pathname.endsWith(`/sharepoint/links/${WORKSPACE_ID}/${ENTITY_ID}`)) {
         linkReads += 1;
         return Response.json({
-          link: {
-            entityId: ENTITY_ID,
-            driveId: "b!engagementLetters",
-            itemId: "01LETTER",
-            webUrl: "https://contoso.sharepoint.com/Engagement%20letter.docx",
-            mode: SHAREPOINT_FILE_LINK_MODE.synced,
-            syncUserId: "user",
-            status: SHAREPOINT_FILE_LINK_STATUS.inSync,
-            seenAt: "2026-12-01T09:00:00Z",
-            observedAt: "2026-12-07T09:00:00Z",
-            failureCode: null,
-          },
+          link: linkedFile,
         });
       }
       if (pathname.endsWith("/push")) {
         pushes.push(pathname);
+        if (reply) {
+          return await reply();
+        }
         return enabledCapabilities.includes("files.readwrite")
           ? Response.json({ result: "pushed", link: null })
           : Response.json(
@@ -120,6 +131,14 @@ const mount = (enabledCapabilities: Microsoft365Capability[]) => {
   );
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
+  });
+  queryClient.setQueryData(sessionOptions.queryKey, {
+    user: { ...MEMBER_SESSION.user, id: "user" },
+    session: {
+      ...MEMBER_SESSION.session,
+      userId: "user",
+      activeOrganizationId: "organization-fixture",
+    },
   });
   render(
     <QueryClientProvider client={queryClient}>
@@ -151,6 +170,80 @@ const publish = async (server: ReturnType<typeof mount>) => {
   await waitFor(() => expect(server.queryClient.isMutating()).toBe(0));
   await act(async () => undefined);
 };
+
+test("publishing while a prior upload holds the link sends the newer version after it", async () => {
+  const release = Promise.withResolvers<undefined>();
+  let current = "first";
+  let busy = false;
+  const stored: string[] = [];
+  const server = mount(WRITE_GRANT, async () => {
+    if (busy) {
+      return Response.json({ result: "superseded", link: linkedFile });
+    }
+    const version = current;
+    busy = true;
+    await release.promise;
+    stored.push(version);
+    busy = false;
+    return Response.json({
+      result: "pushed",
+      link: { ...linkedFile, syncedVersionId: version },
+    });
+  });
+  const button = screen.getByRole("button", { name: PUBLISH });
+  try {
+    fireEvent.click(button);
+    await waitFor(() => expect(server.pushes).toHaveLength(1));
+    current = "second";
+    fireEvent.click(button);
+    await waitFor(() =>
+      expect(
+        server.pushes.length === 2 || server.queryClient.isMutating() === 2,
+      ).toBe(true),
+    );
+  } finally {
+    release.resolve(undefined);
+  }
+  await waitFor(() => expect(server.queryClient.isMutating()).toBe(0));
+  expect(stored).toEqual(["first", "second"]);
+  expect(server.pushes).toHaveLength(2);
+});
+
+test("a queued publish does not send as a replacement member", async () => {
+  const release = Promise.withResolvers<undefined>();
+  const server = mount(WRITE_GRANT, async () => {
+    await release.promise;
+    return Response.json({ result: "pushed", link: linkedFile });
+  });
+  const button = screen.getByRole("button", { name: PUBLISH });
+  try {
+    fireEvent.click(button);
+    await waitFor(() => expect(server.pushes).toHaveLength(1));
+    fireEvent.click(button);
+    await waitFor(() => expect(server.queryClient.isMutating()).toBe(2));
+    server.queryClient.setQueryData(sessionOptions.queryKey, MEMBER_SESSION);
+  } finally {
+    release.resolve(undefined);
+  }
+  await waitFor(() => expect(server.queryClient.isMutating()).toBe(0));
+  expect(server.pushes).toHaveLength(1);
+});
+
+test("a superseded automatic publish reports that the version was not saved", async () => {
+  const toasts = spyOn(stellaToast, "add").mockImplementation(() => "toast");
+  try {
+    const server = mount(WRITE_GRANT, async () =>
+      Response.json({ result: "superseded", link: linkedFile }),
+    );
+    await publish(server);
+    expect(toasts.mock.calls.map(([toast]) => toast)).toEqual([
+      { type: "warning", title: messages.sharepoint.conflict.notSavedTitle },
+    ]);
+    expect(server.pushes).toHaveLength(1);
+  } finally {
+    toasts.mockRestore();
+  }
+});
 
 test("a write grant that outlives the organization's permission to save pushes nothing and reports nothing", async () => {
   const toasts = spyOn(stellaToast, "add").mockImplementation(() => "toast");

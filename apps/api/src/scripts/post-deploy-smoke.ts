@@ -29,6 +29,7 @@ import { TaggedError } from "better-result";
  */
 import * as v from "valibot";
 
+import { pushEach } from "@stll/collections";
 import { sleep } from "@stll/concurrency/sleep";
 import { printError, sanitizeErrorForOutput } from "@stll/errors";
 import { fetchWithTimeout, type FetchWithTimeoutInit } from "@stll/fetch";
@@ -694,12 +695,12 @@ const main = async (): Promise<void> => {
     const cookie = sessionCookieHeader(session);
     checks.push(await readHealth(baseUrl));
     checks.push(await readAuthenticated(baseUrl, "/v1/chat/threads", cookie));
-    checks.push(...(await sendChat(baseUrl, cookie)));
+    pushEach(checks, await sendChat(baseUrl, cookie));
   }
   if (mode === AI_JOURNEY_MODE.skip) {
     process.stdout.write("[skip] AI chat journey (SMOKE_AI_JOURNEY=skip)\n");
   } else {
-    checks.push(...(await runAIJourney(baseUrl, secret)));
+    pushEach(checks, await runAIJourney(baseUrl, secret));
   }
 
   for (const check of checks) {

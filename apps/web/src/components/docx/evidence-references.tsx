@@ -4,7 +4,6 @@ import { useInfiniteQuery, useMutation } from "@tanstack/react-query";
 import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
 import type { EditorView } from "@tiptap/pm/view";
 import { Result, TaggedError } from "better-result";
-import { useDebouncedCallback } from "use-debounce";
 import { useTranslations } from "use-intl";
 
 import type { FolioFieldInsertion } from "@stll/folio-react";
@@ -17,7 +16,7 @@ import {
   DialogPopup,
   DialogTitle,
 } from "@stll/ui/dialog";
-import { useMountEffect } from "@stll/ui/effects";
+import { useDebouncedCallback, useMountEffect } from "@stll/ui/effects";
 import { Link2Icon, PlusIcon } from "@stll/ui/icons";
 import { Input } from "@stll/ui/input";
 

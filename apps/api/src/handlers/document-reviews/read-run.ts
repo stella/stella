@@ -36,7 +36,11 @@ const readDocumentReviewRun = createSafeHandler(
     });
     if (detail === null) {
       return Result.err(
-        new HandlerError({ status: 404, message: "Review run not found" }),
+        new HandlerError({
+          status: 404,
+          code: "not_found",
+          message: "Review run not found",
+        }),
       );
     }
     return Result.ok(detail);

@@ -29,8 +29,8 @@ import {
   getNextAvailableProvider,
   hasProviderCredentialChanges,
   isProviderValue,
+  isStoredProviderDraft,
   ORGANIZATION_PROVIDER_KEYS,
-  PROVIDER_LABELS,
 } from "@/components/ai-config-role-models.logic";
 import type {
   ProviderCredentialDraft,
@@ -38,7 +38,9 @@ import type {
   RoleModelSelections,
   RoleValue,
 } from "@/components/ai-config-role-models.logic";
+import { OpenAICompatibleFields } from "@/components/ai-provider-openai-compatible-fields";
 import { SecretInput } from "@/components/secret-input";
+import { useProviderLabel } from "@/components/use-provider-label";
 import { useFormatter } from "@/i18n/formatting-context";
 import { providerSetupGuidance } from "@/lib/errors/provider-setup-guidance";
 
@@ -106,8 +108,7 @@ export const AIProviderRows = ({
           }
           setupErrorCode={setupErrorCode}
           removalImpact={
-            storedProviders.filter((provider) => provider.apiKeyMasked)
-              .length === 1
+            storedProviders.filter(isStoredProviderDraft).length === 1
               ? "configuration"
               : "provider"
           }
@@ -161,6 +162,8 @@ const KEY_FORMATS = {
   mistral: /^[A-Za-z0-9]{32}$/u,
   bedrock: /^(?:ABSK|bedrock-api-key-)[A-Za-z0-9+/=_-]+$/u,
   azure_foundry: /^[A-Za-z0-9]{32,}$/u,
+  // An organization's own server sets its key format: any token.
+  openai_compatible: /^\S+$/u,
 } as const satisfies Record<ProviderValue, RegExp>;
 
 type AIProviderRowsProps = {
@@ -200,6 +203,7 @@ function AIProviderRow({
 }: AIProviderRowProps) {
   const t = useTranslations("organization.aiConfig");
   const common = useTranslations("common");
+  const providerLabel = useProviderLabel();
   const [removalState, setRemovalState] = useState<"idle" | "confirming">(
     "idle",
   );
@@ -220,7 +224,7 @@ function AIProviderRow({
         {editable ? (
           <Select
             value={draft.provider}
-            disabled={disabled || draft.apiKeyMasked !== undefined}
+            disabled={disabled || isStoredProviderDraft(draft)}
             onValueChange={(value) => {
               if (isProviderValue(value)) {
                 onChange(createProviderCredentialDraft(value));
@@ -233,14 +237,14 @@ function AIProviderRow({
             <SelectPopup>
               {options.map((provider) => (
                 <SelectItem key={provider} value={provider}>
-                  {PROVIDER_LABELS[provider]}
+                  {providerLabel(provider)}
                 </SelectItem>
               ))}
             </SelectPopup>
           </Select>
         ) : (
           <span className="w-36 text-sm font-medium">
-            {PROVIDER_LABELS[draft.provider]}
+            {providerLabel(draft.provider)}
           </span>
         )}
         <div className="min-w-36 flex-1">
@@ -288,7 +292,7 @@ function AIProviderRow({
           disabled={disabled}
           disabledReason={common("saving")}
           onClick={() => {
-            if (draft.apiKeyMasked) {
+            if (isStoredProviderDraft(draft)) {
               setRemovalState("confirming");
               return;
             }
@@ -321,18 +325,28 @@ function AIProviderRow({
           onChange={onChange}
         />
       )}
+      {draft.provider === "openai_compatible" && (
+        <OpenAICompatibleFields
+          draft={draft}
+          disabled={disabled}
+          onChange={onChange}
+        />
+      )}
       {editable &&
         draft.apiKey.trim().length > 0 &&
         !KEY_FORMATS[draft.provider].test(draft.apiKey.trim()) && (
           <p className="text-muted-foreground text-xs" role="note">
-            {t("keyFormatHint", { provider: PROVIDER_LABELS[draft.provider] })}
+            {t("keyFormatHint", { provider: providerLabel(draft.provider) })}
           </p>
         )}
-      {(editable || draft.provider === "azure_foundry") && dirty && (
-        <p className="text-muted-foreground text-xs">
-          {common("unsavedChanges")}
-        </p>
-      )}
+      {(editable ||
+        draft.provider === "azure_foundry" ||
+        draft.provider === "openai_compatible") &&
+        dirty && (
+          <p className="text-muted-foreground text-xs">
+            {common("unsavedChanges")}
+          </p>
+        )}
       {!editable && modes !== null && <ProviderModes modes={modes} />}
       <AlertDialog
         open={removalState === "confirming"}
@@ -346,7 +360,7 @@ function AIProviderRow({
                 removalImpact === "configuration"
                   ? "removeLastProviderConfirm"
                   : "removeProviderConfirm",
-                { provider: PROVIDER_LABELS[draft.provider] },
+                { provider: providerLabel(draft.provider) },
               )}
             </AlertDialogDescription>
           </AlertDialogHeader>

@@ -548,6 +548,9 @@ describe("policy coverage", () => {
     "agent_skill_original_cleanup_requests",
     // The owner-only policy and absence of request grants are checked below.
     "agent_skill_law_jobs",
+    // Work list of deleted matters, written and read by the owner connection
+    // only: no policy admits the request role, which holds no grant on it.
+    "matter_deletion_remainders",
     "invitation", // auth table, no RLS
     "member", // auth table, no RLS
     // The anonymization catalog tables carry a nullable workspace_id
@@ -1067,6 +1070,10 @@ describe("policy coverage", () => {
     [
       "entity_deletion_cleanup_requests",
       "storage-erasure outbox: references no ancestor so cleanup survives owner deletion (apps/api/src/db/schema/entities.test.ts)",
+    ],
+    [
+      "matter_deletion_remainders",
+      "work list of matters already deleted: its workspace_id names a row that is gone, so a reference could never hold",
     ],
     [
       "notifications",
@@ -2021,6 +2028,7 @@ describe("policy coverage", () => {
         .map((p) => p.column_name)
         .toSorted(),
     ).toEqual([
+      "enabled",
       "last_sync_at",
       "observation_order",
       "sync_cursor",

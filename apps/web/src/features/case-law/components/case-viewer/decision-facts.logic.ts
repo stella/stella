@@ -37,13 +37,17 @@ type DecisionFactsSource = Pick<PublicCaseLawDecision["source"], "name">;
 export type DecisionFactsInput = Pick<
   PublicCaseLawDecision,
   "decisionType" | "judges" | "metadata" | "sourceUrl"
-> & { source: DecisionFactsSource };
+> & {
+  metadataOmitted?: PublicCaseLawDecision["metadataOmitted"];
+  source: DecisionFactsSource;
+};
 
 export type DecisionFacts = {
   decisionType: string | null;
   judges: readonly DecisionJudge[];
   keywords: string[];
   legalAreas: string[];
+  metadataOmitted: number | undefined;
   precedentialStatus: string | null;
   source: (DecisionFactsSource & { url: string }) | null;
   subject: string | null;
@@ -60,6 +64,7 @@ export const buildDecisionFacts = ({
   decisionType,
   judges,
   metadata,
+  metadataOmitted,
   source,
   sourceUrl,
 }: DecisionFactsInput): DecisionFacts => {
@@ -76,6 +81,7 @@ export const buildDecisionFacts = ({
       DECISION_FACT_KEYWORD_LIMIT,
     ),
     legalAreas,
+    metadataOmitted,
     precedentialStatus: readString(metadata, "precedentialStatus"),
     source:
       safeSourceUrl === undefined
@@ -99,6 +105,7 @@ const FACT_IS_PRESENT = {
   keywords: (facts) => facts.keywords.length > 0,
   judges: (facts) => facts.judges.length > 0,
   source: (facts) => facts.source !== null,
+  metadataOmitted: (facts) => facts.metadataOmitted !== undefined,
 } as const satisfies Record<
   keyof DecisionFacts,
   (facts: DecisionFacts) => boolean

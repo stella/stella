@@ -14,7 +14,7 @@ import type {
 import type { Fetch } from "@/connection/http";
 import type { AccessTokenSource } from "@/connection/session";
 import { requestApi } from "@/state/api-request";
-import type { ApiError } from "@/state/api-request";
+import type { ApiError, PutIntent } from "@/state/api-request";
 
 /** Tasks across the person's matters, and each matter's own task routes. */
 const MY_TASKS_PATH = "/v1/tasks";
@@ -185,6 +185,7 @@ export const createTask = async ({
   assigneeIds,
   dueDate,
   fetch,
+  intent,
   matterId,
   name,
   source,
@@ -192,6 +193,7 @@ export const createTask = async ({
   readonly assigneeIds?: readonly string[] | undefined;
   readonly dueDate: string | null;
   readonly fetch: Fetch;
+  readonly intent: PutIntent;
   readonly matterId: string;
   readonly name: string;
   readonly source: AccessTokenSource;
@@ -202,11 +204,14 @@ export const createTask = async ({
         body: {
           name,
           ...(dueDate === null ? {} : { dueDate }),
-          ...(assigneeIds === undefined ? {} : { assigneeIds }),
+          ...(assigneeIds === undefined
+            ? {}
+            : { assigneeIds: [...new Set(assigneeIds)].sort() }),
         },
         fetch,
+        intent,
         method: "PUT",
-        path: `${MY_TASKS_PATH}/${encodeURIComponent(matterId)}`,
+        path: `${MY_TASKS_PATH}/${encodeURIComponent(matterId)}` as const,
         schema: createdTaskSchema,
         source,
       }),
@@ -542,6 +547,22 @@ export const chosenDueDate = (
   today: Temporal.PlainDate,
 ): string | null =>
   picked ?? (days === null ? null : today.add({ days }).toString());
+
+/**
+ * A native calendar always highlights a day, even for an undated task.
+ * Opening it must not write that suggestion. An overdue task keeps its own
+ * day in range, so iOS never clamps the selection to today on mount.
+ */
+export const taskDueCalendar = (
+  dueDate: string | null,
+  today: Temporal.PlainDate,
+) => {
+  const start = today.toString();
+  return {
+    day: dueDate ?? start,
+    earliest: dueDate !== null && dueDate < start ? dueDate : start,
+  };
+};
 
 /** The due choices a task offers, as days from today; null leaves it undated. */
 export const DUE_CHOICES = [

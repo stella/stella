@@ -3,7 +3,6 @@ import { useCallback, useMemo, useRef, useState } from "react";
 
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import type { EditorView } from "@tiptap/pm/view";
-import { useDebounce } from "use-debounce";
 import { useTranslations } from "use-intl";
 
 import type {
@@ -17,7 +16,7 @@ import {
 } from "@stll/folio-react";
 import { Button } from "@stll/ui/button";
 import { DirectionalIcon } from "@stll/ui/directional-icon";
-import { useExternalSyncEffect } from "@stll/ui/effects";
+import { useDebouncedValue, useExternalSyncEffect } from "@stll/ui/effects";
 import type { LucideIcon } from "@stll/ui/icons";
 import {
   BracesIcon,
@@ -262,7 +261,7 @@ export const useTemplateStudioSlashMenu = ({
   const studioFields = useTemplateStudioStore((state) => state.fields);
 
   const slashClausesEnabled = slash !== null && slashView === "clauses";
-  const [debouncedClauseSearch] = useDebounce(
+  const debouncedClauseSearch = useDebouncedValue(
     slashView === "clauses" ? (slash?.query ?? "") : "",
     120,
   );

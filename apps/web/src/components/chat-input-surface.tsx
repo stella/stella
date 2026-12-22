@@ -7,7 +7,7 @@ import { useTranslations } from "use-intl";
 
 import { CHAT_MEMBER_SEND_ACTION } from "@stll/api-contract/chat-send-intent";
 import { ComposerFrame } from "@stll/ui/composer-frame";
-import { useLayoutSyncEffect } from "@stll/ui/effects";
+import { useExternalSyncEffect, useLayoutSyncEffect } from "@stll/ui/effects";
 import { TruncatedText } from "@stll/ui/truncated-text";
 import { cn } from "@stll/ui/utils";
 
@@ -16,6 +16,10 @@ import type {
   ChatEditorController,
   ChatSend,
 } from "@/components/chat-editor-provider";
+import {
+  shouldRouteDocumentFilePaste,
+  shouldStopTurnOnComposerEscape,
+} from "@/components/chat-input-surface.logic";
 import { ChatComposerActionButton } from "@/components/chat/chat-composer-action-button";
 import { ChatComposerDictation } from "@/components/chat/chat-composer-dictation";
 import { ChatComposerSendWhileWorkingButton } from "@/components/chat/chat-composer-send-while-working-button";
@@ -178,18 +182,6 @@ const chatComposerDisabledReasons = ({
   };
 };
 
-const dictationThreadKey = (
-  context: Pick<ComposerContextMenuProps, "threadRef"> | undefined,
-) => {
-  if (context === undefined) {
-    return "no-thread";
-  }
-  if (context.threadRef.scope === "workspace") {
-    return `workspace:${context.threadRef.workspaceId}:${context.threadRef.threadId}`;
-  }
-  return `global:${context.threadRef.threadId}`;
-};
-
 export const ChatInputSurface = ({
   autoFocus,
   className,
@@ -270,6 +262,45 @@ export const ChatInputSurface = ({
 
     focus();
   }, [autoFocus, focus]);
+
+  useExternalSyncEffect(() => {
+    if (inputDisabled) {
+      return undefined;
+    }
+    const abortController = new AbortController();
+    document.addEventListener(
+      "paste",
+      (event) => {
+        if (shouldRouteDocumentFilePaste(event, rootRef.current)) {
+          handlePaste(event);
+        }
+      },
+      { signal: abortController.signal },
+    );
+    return () => {
+      abortController.abort();
+    };
+  }, [handlePaste, inputDisabled]);
+
+  const handleEditorKeyDown = (event: React.KeyboardEvent<HTMLDivElement>) => {
+    keepKeyPressLocal(event);
+    if (
+      shouldStopTurnOnComposerEscape({
+        key: event.key,
+        defaultPrevented: event.defaultPrevented,
+        isComposing: event.nativeEvent.isComposing,
+        metaKey: event.metaKey,
+        ctrlKey: event.ctrlKey,
+        altKey: event.altKey,
+        isGenerating,
+        stopping,
+        hasOnStop: onStop !== undefined,
+      })
+    ) {
+      event.preventDefault();
+      onStop?.();
+    }
+  };
 
   const handleFocus = () => {
     onFocusChange?.(true);
@@ -379,7 +410,7 @@ export const ChatInputSurface = ({
           text={
             <div
               className="chat-editor"
-              onKeyDown={keepKeyPressLocal}
+              onKeyDown={handleEditorKeyDown}
               role="presentation"
             >
               <ReferenceRenderScope
@@ -400,6 +431,7 @@ export const ChatInputSurface = ({
             <>
               <span className={COMPOSER_IMPROVE_SEAT_CLASS}>
                 <ChatPromptImproveButton
+                  key={controller.threadKey}
                   anonymized={anonymized}
                   controller={controller}
                   disabled={inputDisabled || isBlank}
@@ -420,7 +452,7 @@ export const ChatInputSurface = ({
                   resolves send vs. stop from the state it is fed. The send
                   above joins it only while a turn runs. */}
               <ChatComposerDictation
-                key={dictationThreadKey(context)}
+                key={controller.threadKey}
                 blank={isBlank}
                 context={context}
                 controller={controller}

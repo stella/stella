@@ -12,7 +12,6 @@ import {
 import { mergeProps } from "@base-ui/react/merge-props";
 import { useRender } from "@base-ui/react/use-render";
 import { panic } from "better-result";
-import { cva } from "class-variance-authority";
 
 import {
   blockDisabledActivation,
@@ -24,6 +23,7 @@ import { rendersNothing } from "../lib/renders-nothing";
 import { hasTooltipContent } from "../lib/tooltip-content";
 import { TOUCH_TARGET_CLASS } from "../lib/touch-target";
 import { cn } from "../lib/utils";
+import { cva } from "../lib/variants";
 import {
   BUTTON_BASE_CLASS,
   BUTTON_DEFAULT_SIZE,

@@ -27,6 +27,7 @@ Inside each part:
 ```
 parts/part-<n>/manifest.json         kind: "part"; everything in this part
 parts/part-<n>/README.txt
+parts/part-<n>/SHA256SUMS            SHA-256 of every other entry
 organization/                       part 1 only
   seller-profiles.json / .csv
   clause-categories.json / .csv
@@ -94,6 +95,31 @@ to the UTF-8 encoding, alongside the standard JSON Schema constraints.
   a data descriptor (flag bit 3) after the data; read parts through the
   central directory (every desktop unzip tool does). ZIP64 records appear
   only where a size, offset or entry count needs them.
+
+## Checking an export
+
+`parts/part-<n>/SHA256SUMS` is in GNU coreutils `sha256sum` format: one
+`<lowercase hex>  <path>` line per other entry of the part, the manifest
+included, sorted by the path's UTF-8 bytes, with LF line ends. Extract the
+part, then run from the folder it was extracted into:
+
+```sh
+sha256sum -c parts/part-01/SHA256SUMS            # Linux
+shasum -a 256 -c parts/part-01/SHA256SUMS        # macOS
+```
+
+```powershell
+# Windows PowerShell: prints only the files that differ
+Get-Content -Encoding UTF8 parts/part-01/SHA256SUMS | ForEach-Object { $h, $p = $_ -split '  ', 2; if ((Get-FileHash -Algorithm SHA256 -LiteralPath $p).Hash -ne $h) { "FAILED $p" } }
+```
+
+That `SHA256SUMS` is the file stella wrote shows when its own SHA-256
+(`sha256sum parts/part-01/SHA256SUMS`, `shasum -a 256 ...` or
+`Get-FileHash ...`) equals the part's `checksumsSha256`. stella records it
+in the audit log (the data export's entry, with `part`) in the same
+transaction that stores the part, and `data-exports.get` returns it with
+each part. It is not in `export-manifest.json`, whose format version 1
+schema has no field for it.
 
 ## Versioning
 

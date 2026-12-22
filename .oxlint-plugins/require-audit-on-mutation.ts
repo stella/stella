@@ -62,10 +62,10 @@
 //   - A justified directive immediately above a mutation expression marks
 //     that one call, including in an expression-bodied arrow.
 
-import { eslintCompatPlugin } from "@oxlint/plugins";
 import type {
   Context,
   ESTree,
+  Plugin,
   Ranged,
   RuleOptionsSchema,
   Variable,
@@ -80,19 +80,23 @@ import {
 } from "../apps/api/src/lib/db/public-corpus-audit/membership.ts";
 import { isSystemRunActor } from "../apps/api/src/lib/system-audit/actors.ts";
 import { MEMBER_RUN_MODULES } from "../apps/api/src/lib/system-audit/modules.ts";
+import { guardEnforcesLine } from "../scripts/guard-rollouts.ts";
 import { isPublicCorpusMutation } from "./audit-on-mutation/public-corpus-mutations.ts";
 import { staleReportNode } from "./budget-ledger.ts";
 import {
   type AstNode,
   databaseWriteTarget,
   filenameForContext,
+  getPropertyName,
   type ImportedFromOptions,
   invokedCallee,
   isAstNode,
+  isCallTo,
   isDatabaseWriteCall,
   isIdentifier,
   isIdentifierReference,
   isImportedFrom,
+  isMemberAccess,
   memberPropertyName,
   patternKeyFor,
   resolveImport,
@@ -351,6 +355,164 @@ const isAuditCall = (context: RuleContext, node: unknown): boolean => {
     call?.type === "CallExpression" &&
     isRecorderExpression(context, invokedCallee(call), 0)
   );
+};
+
+const targetsId = (predicate: unknown, table: string): boolean => {
+  if (!isAstNode(predicate) || !Array.isArray(predicate.arguments)) {
+    return false;
+  }
+  if (isCallTo(predicate, "and")) {
+    return predicate.arguments.some((term: unknown) => targetsId(term, table));
+  }
+  return (
+    isCallTo(predicate, "eq") &&
+    predicate.arguments.some((term: unknown) =>
+      isMemberAccess(term, table, "id"),
+    )
+  );
+};
+
+// A pre-read cannot prove which transaction removed the row. Only match
+// unconditional statements on the same handle, never bulk or sibling writes.
+const discardedMutation = (statement: ESTree.Statement, handle: string) => {
+  if (
+    statement.type !== "ExpressionStatement" ||
+    statement.expression.type !== "AwaitExpression"
+  ) {
+    return null;
+  }
+  let call = statement.expression.argument;
+  if (
+    call.type === "CallExpression" &&
+    call.callee.type === "MemberExpression" &&
+    memberPropertyName(call.callee) === "returning"
+  ) {
+    if (call.callee.object.type !== "CallExpression") {
+      return null;
+    }
+    call = call.callee.object;
+  }
+  if (
+    call.type !== "CallExpression" ||
+    call.callee.type !== "MemberExpression" ||
+    memberPropertyName(call.callee) !== "where"
+  ) {
+    return null;
+  }
+  const builder = call.callee.object;
+  if (
+    builder.type !== "CallExpression" ||
+    builder.callee.type !== "MemberExpression"
+  ) {
+    return null;
+  }
+  const mutation =
+    memberPropertyName(builder.callee) === "set"
+      ? builder.callee.object
+      : builder;
+  if (mutation.type !== "CallExpression") {
+    return null;
+  }
+  const table = mutation.arguments.at(0);
+  if (
+    table?.type !== "Identifier" ||
+    !targetsId(call.arguments.at(0), table.name)
+  ) {
+    return null;
+  }
+  if (
+    mutation === builder &&
+    isMemberAccess(mutation.callee, handle, "delete")
+  ) {
+    return {
+      node: mutation,
+      guard: "audited-delete-outcome",
+      messageId: "discardedRemoval",
+    } as const;
+  }
+  if (
+    mutation !== builder &&
+    isMemberAccess(mutation.callee, handle, "update")
+  ) {
+    return {
+      node: mutation,
+      guard: "audited-update-outcome",
+      messageId: "discardedUpdate",
+    } as const;
+  }
+  return null;
+};
+
+const recordsUpdate = (audit: ESTree.CallExpression) => {
+  const event = audit.arguments.at(1);
+  return (
+    event?.type === "ObjectExpression" &&
+    event.properties.some(
+      (property) =>
+        property.type === "Property" &&
+        getPropertyName(property.key) === "action" &&
+        isMemberAccess(property.value, "AUDIT_ACTION", "UPDATE"),
+    )
+  );
+};
+
+const checkMutationOutcome = (
+  context: Context,
+  audit: ESTree.CallExpression,
+) => {
+  const handle = audit.arguments.at(0);
+  const statement =
+    audit.parent.type === "AwaitExpression"
+      ? audit.parent.parent
+      : audit.parent;
+  if (
+    handle?.type !== "Identifier" ||
+    statement.type !== "ExpressionStatement" ||
+    statement.parent.type !== "BlockStatement"
+  ) {
+    return;
+  }
+  for (const [index, previous] of statement.parent.body.entries()) {
+    if (previous.range[0] >= statement.range[0]) {
+      break;
+    }
+    const write = discardedMutation(previous, handle.name);
+    if (!write || !isDatabaseWriteCall(context, write.node)) {
+      continue;
+    }
+    // Side effects of another operation can legitimately be optional. Only
+    // pair an UPDATE with its directly following update audit.
+    if (
+      write.messageId === "discardedUpdate" &&
+      (statement.parent.body.at(index + 1) !== statement ||
+        !recordsUpdate(audit))
+    ) {
+      continue;
+    }
+    const file = filenameForContext(context);
+    const enforced = [previous, statement].some(({ range }) => {
+      const start = context.sourceCode.getLocFromIndex(range[0]).line;
+      const end = context.sourceCode.getLocFromIndex(range[1] - 1).line;
+      for (let line = start; line <= end; line++) {
+        if (
+          guardEnforcesLine({
+            guard: write.guard,
+            file,
+            line,
+          })
+        ) {
+          return true;
+        }
+      }
+      return false;
+    });
+    if (enforced) {
+      context.report({
+        node: write.node,
+        messageId: write.messageId,
+      });
+    }
+  }
 };
 
 type Range = [number, number];
@@ -622,6 +784,10 @@ const AUDIT_RULE_SCHEMA = [
 ] as const satisfies RuleOptionsSchema;
 
 const AUDIT_RULE_MESSAGES = {
+  discardedUpdate:
+    "Check the row returned by UPDATE before recording a single-row change. Handle an absent row explicitly and read prior values under a lock when needed.",
+  discardedRemoval:
+    "Check the row returned by DELETE before recording a single-row removal. Handle an absent row explicitly and derive the audit from the removed row.",
   missingAudit:
     "This function writes to the database (insert / update / " +
     "delete, or a raw write through execute) but does not call an " +
@@ -647,13 +813,24 @@ const AUDIT_RULE_MESSAGES = {
     "`bun scripts/audit-mutation-ledger.ts --write`.",
 };
 
+const budgetsForFile = (options: unknown, relative: string) => {
+  const fileKey = `${relative}::`;
+  return new Map(
+    [...budgetsFromOptions(options)].flatMap(([key, budget]) =>
+      key.startsWith(fileKey)
+        ? [[key.slice(fileKey.length), budget] as const]
+        : [],
+    ),
+  );
+};
+
 export const createAuditOnMutationPlugin = (
   declaredTables: () => readonly Pick<
     PublicCorpusBookkeepingTable,
     "schemaExport" | "sqlName" | "moduleId"
   >[],
 ) =>
-  eslintCompatPlugin({
+  ({
     meta: { name: "require-audit-on-mutation" },
     rules: {
       "require-audit-on-mutation": {
@@ -670,6 +847,7 @@ export const createAuditOnMutationPlugin = (
           let fileBudgets = new Map<string, TargetBudgets>();
           // `census: true` (the ledger generator) groups every file by owner.
           let census = false;
+          let handlerFile = false;
           // A registered system module, or the system-audit recorder: its
           // writes are recorded by its actor's run, not per function.
           let systemFile = false;
@@ -681,9 +859,6 @@ export const createAuditOnMutationPlugin = (
           // own their comments; an adjacent expression directive marks one call.
           const skipDirectiveRanges: Range[] = [];
 
-          const currentScope = (): FunctionScope | null =>
-            scopes.at(-1) ?? null;
-
           const pushScope = (node: unknown) => {
             const body =
               isAstNode(node) && isAstNode(node.body) ? node.body : null;
@@ -692,7 +867,7 @@ export const createAuditOnMutationPlugin = (
             const range =
               body?.type === "BlockStatement" ? asRange(body.range) : null;
             const childRange = isAstNode(node) ? asRange(node.range) : null;
-            const parentScope = currentScope();
+            const parentScope = scopes.at(-1);
             if (parentScope && childRange !== null) {
               parentScope.childBodyRanges.push(childRange);
             }
@@ -717,7 +892,9 @@ export const createAuditOnMutationPlugin = (
             }
             if (isBudgeted()) {
               const owned = unauditedByOwner.get(scope.owner) ?? [];
-              owned.push(...scope.mutationNodes);
+              for (const item of scope.mutationNodes) {
+                owned.push(item);
+              }
               unauditedByOwner.set(scope.owner, owned);
               return;
             }
@@ -763,6 +940,7 @@ export const createAuditOnMutationPlugin = (
                 rootFromOptions(options),
                 path.resolve(filenameForContext(context)),
               );
+              handlerFile = relative.startsWith("apps/api/src/handlers/");
               const systemActor =
                 systemModulesFromOptions(options).get(relative);
               if (systemActor !== undefined) {
@@ -791,14 +969,7 @@ export const createAuditOnMutationPlugin = (
               systemFile ||= relative === SYSTEM_AUDIT_RECORDER_FILE;
               auditRecorderFile = relative === AUDIT_RECORDER_FILE;
               corpusTrailFile = relative === CORPUS_TRAIL_RECORDER_FILE;
-              const fileKey = `${relative}::`;
-              fileBudgets = new Map(
-                [...budgetsFromOptions(options)].flatMap(([key, budget]) =>
-                  key.startsWith(fileKey)
-                    ? [[key.slice(fileKey.length), budget] as const]
-                    : [],
-                ),
-              );
+              fileBudgets = budgetsForFile(options, relative);
               const comments: unknown =
                 "comments" in node ? node.comments : null;
               if (!Array.isArray(comments)) {
@@ -825,12 +996,15 @@ export const createAuditOnMutationPlugin = (
             ArrowFunctionExpression: pushScope,
             "ArrowFunctionExpression:exit": popAndReport,
             CallExpression(node) {
-              const scope = currentScope();
+              const scope = scopes.at(-1);
               if (!scope) {
                 return;
               }
               if (isAuditCall(context, node)) {
                 scope.hasAuditCall = true;
+                if (handlerFile && !census) {
+                  checkMutationOutcome(context, node);
+                }
               } else if (
                 !systemFile &&
                 isDatabaseWriteCall(context, node) &&
@@ -858,7 +1032,7 @@ export const createAuditOnMutationPlugin = (
         },
       },
     },
-  });
+  }) satisfies Plugin;
 
 export default createAuditOnMutationPlugin(
   () => PUBLIC_CORPUS_BOOKKEEPING_TABLES,

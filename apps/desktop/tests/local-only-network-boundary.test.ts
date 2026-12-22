@@ -121,8 +121,8 @@ describe("local-only network boundary", () => {
     }
   });
 
-  test("activity network owners cannot access recorded data", async () => {
-    for (const file of ACTIVITY_NETWORK_MODULES) {
+  test("activity and pin network owners cannot access recorded data", async () => {
+    for (const file of [...ACTIVITY_NETWORK_MODULES, "pin_transport.rs"]) {
       const source = await readNative(file);
       for (const feature of LOCAL_ONLY_FEATURES) {
         expect(source, file).not.toMatch(featureDataReference(feature.id));

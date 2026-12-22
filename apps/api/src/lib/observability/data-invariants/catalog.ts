@@ -19,6 +19,7 @@ import { caseLawCitationQueuesInvariant } from "@/api/lib/observability/data-inv
 import { caseLawIngestionDailyBandInvariant } from "@/api/lib/observability/data-invariants/case-law-ingestion";
 import type { CaseLawCanary } from "@/api/lib/observability/data-invariants/config-schema";
 import { corpusChangeLogSizeInvariant } from "@/api/lib/observability/data-invariants/corpus-change-log";
+import { databaseIndexBloatInvariant } from "@/api/lib/observability/data-invariants/database-index-bloat";
 import {
   DATA_INVARIANT_ID,
   type DataInvariant,
@@ -87,6 +88,10 @@ export const productionDataInvariants = (
       string,
       typeof DATA_INVARIANT_ID.schedulerParkedJobs
     >;
+    [DATA_INVARIANT_ID.databaseMaintenanceOwed]: DataInvariant<
+      string,
+      typeof DATA_INVARIANT_ID.databaseMaintenanceOwed
+    >;
   },
 ): readonly DataInvariant[] => {
   // The system connection: aggregates span tenants and return counts only.
@@ -118,6 +123,7 @@ export const productionDataInvariants = (
     [DATA_INVARIANT_ID.corpusChangeLogSize]: corpusChangeLogSizeInvariant({
       db,
     }),
+    [DATA_INVARIANT_ID.databaseIndexBloat]: databaseIndexBloatInvariant({ db }),
     [DATA_INVARIANT_ID.queryExpansionDictionaries]:
       queryExpansionDictionariesInvariant({
         mode: envBase.QUERY_EXPANSION_MODE,

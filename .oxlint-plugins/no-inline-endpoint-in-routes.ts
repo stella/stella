@@ -25,7 +25,7 @@
 //   .get("/", readThing.handler)               // route file only wires it
 //   // createSafeHandler(...) called inside read-thing.ts (its own module)
 
-import { eslintCompatPlugin } from "@oxlint/plugins";
+import type { Plugin } from "@oxlint/plugins";
 
 import { isSafeHandlerFactory } from "../apps/api/src/lib/safe-handler-factories.ts";
 import type { AstNode } from "./utils.ts";
@@ -36,7 +36,7 @@ type CallExpressionNode = AstNode & { callee: unknown };
 const isCallExpression = (node: unknown): node is CallExpressionNode =>
   isAstNode(node) && node.type === "CallExpression" && "callee" in node;
 
-export default eslintCompatPlugin({
+export default {
   meta: { name: "no-inline-endpoint-in-routes" },
   rules: {
     "no-inline-endpoint-in-routes": {
@@ -76,4 +76,4 @@ export default eslintCompatPlugin({
       },
     },
   },
-});
+} satisfies Plugin;

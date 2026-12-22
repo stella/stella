@@ -521,12 +521,23 @@ export const buildXlsxExport = async ({
 
   zip.set("[Content_Types].xml", buildContentTypesXml(hasComments));
   zip.set("_rels/.rels", rootRelsXml);
-  zip.set("xl/workbook.xml", buildWorkbookXml(worksheetName ?? "Table"));
+  const filter =
+    columns.length === 0
+      ? null
+      : {
+          lastColumn: columnName(columns.length - 1),
+          lastRow: rows.length + 1,
+        };
+  zip.set(
+    "xl/workbook.xml",
+    buildWorkbookXml(sanitizeWorksheetName(worksheetName ?? "Table"), filter),
+  );
   zip.set("xl/_rels/workbook.xml.rels", workbookRelsXml);
   zip.set("xl/styles.xml", buildStylesXml(styleRegistry));
   zip.set(
     "xl/worksheets/sheet1.xml",
     buildSheetXml({
+      filter,
       columns,
       rows,
       styleRegistry,
@@ -829,11 +840,14 @@ const buildBodyRowsXml = (
           buildCellXml(cell, oneBasedRowIndex, columnIndex, styleRegistry),
         )
         .join("");
-      return `<row r="${oneBasedRowIndex}" ht="34" customHeight="1">${cells}</row>`;
+      return `<row r="${oneBasedRowIndex}">${cells}</row>`;
     })
     .join("");
 
+type FilterBounds = { lastColumn: string; lastRow: number } | null;
+
 type BuildSheetXmlParams = {
+  filter: FilterBounds;
   columns: ExportHeader[];
   rows: ExportRow[];
   styleRegistry: StyleRegistry;
@@ -842,16 +856,31 @@ type BuildSheetXmlParams = {
 };
 
 const buildSheetXml = ({
+  filter,
   columns,
   rows,
   styleRegistry,
   hyperlinks,
   vmlRelId,
 }: BuildSheetXmlParams): string => {
-  const autoFilterRef =
-    columns.length > 0 ? `A1:${columnName(columns.length - 1)}1` : "";
-  const autoFilterXml =
-    autoFilterRef.length > 0 ? `<autoFilter ref="${autoFilterRef}"/>` : "";
+  // Only file cells carry folio links. Keep their names in view when scrolling
+  // across a review, without pinning unrelated columns in other exports.
+  const freezeDocuments =
+    columns.length > 1 &&
+    rows.some((row) => {
+      const first = row.at(0);
+      return first?.type === "text" && Boolean(first.hyperlink);
+    });
+  const panes = freezeDocuments
+    ? `<pane xSplit="1" ySplit="1" topLeftCell="B2" activePane="bottomRight" state="frozen"/>
+      <selection pane="topRight" activeCell="B1" sqref="B1"/>
+      <selection pane="bottomLeft" activeCell="A2" sqref="A2"/>
+      <selection pane="bottomRight" activeCell="B2" sqref="B2"/>`
+    : `<pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/>
+      <selection pane="bottomLeft" activeCell="A2" sqref="A2"/>`;
+  const autoFilterXml = filter
+    ? `<autoFilter ref="A1:${filter.lastColumn}${filter.lastRow}"/>`
+    : "";
   const sheetRowsXml = `${buildHeaderRowXml(columns)}${buildBodyRowsXml(rows, styleRegistry)}`;
   const hyperlinksXml =
     hyperlinks.length > 0
@@ -870,8 +899,7 @@ const buildSheetXml = ({
 <worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">
   <sheetViews>
     <sheetView workbookViewId="0">
-      <pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/>
-      <selection pane="bottomLeft"/>
+      ${panes}
     </sheetView>
   </sheetViews>
   <sheetFormatPr defaultRowHeight="18"/>
@@ -978,12 +1006,22 @@ const rootRelsXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 
 const buildWorkbookXml = (
   worksheetName: string,
-): string => `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+  filter: FilterBounds,
+): string => {
+  // Calc imports the filter through this sheet-local name. Quote the sheet
+  // as a spreadsheet reference before escaping the surrounding XML.
+  const sheet = escapeXml(worksheetName.replaceAll("'", "''"));
+  const definedNames = filter
+    ? `<definedNames><definedName name="_xlnm._FilterDatabase" localSheetId="0" hidden="1">'${sheet}'!$A$1:$${filter.lastColumn}$${filter.lastRow}</definedName></definedNames>`
+    : "";
+  return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">
   <sheets>
-    <sheet name="${escapeXml(sanitizeWorksheetName(worksheetName))}" sheetId="1" r:id="rId1"/>
+    <sheet name="${escapeXml(worksheetName)}" sheetId="1" r:id="rId1"/>
   </sheets>
+  ${definedNames}
 </workbook>`;
+};
 
 const workbookRelsXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">

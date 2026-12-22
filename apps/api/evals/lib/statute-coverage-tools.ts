@@ -12,6 +12,7 @@ import {
   projectStatuteVersion,
 } from "@/api/handlers/legislation/reader-response";
 import { toSafeId } from "@/api/lib/branded-types";
+import { AMENDMENTS_NOT_TRACKED } from "@/api/lib/legal-search/legislation-amendments";
 import { isRecord } from "@/api/lib/type-guards";
 import type {
   McpRequestContext,
@@ -38,9 +39,13 @@ const READ_DAY = "2026-01-01";
 
 /** The consolidation every call reads, as the public statute read projects it. */
 const STATUTE_DOCUMENT = {
-  pendingChanges: null,
+  pendingChanges: AMENDMENTS_NOT_TRACKED,
   allowsDerivedAi: true,
-  citationCaseCount: 0,
+  citedBy: {
+    status: "counted" as const,
+    count: 0,
+    tracking: "partly_tracked" as const,
+  },
   country: "CZE",
   createdAt: new Date("2024-07-19T00:00:00.000Z"),
   documentAst: {
@@ -68,7 +73,7 @@ const STATUTE_DOCUMENT = {
   sections: null,
   slug: "90-2012-sb-zakon-o-obchodnich-korporacich",
   sourceUrl: `${BUSINESS_CORPORATIONS_ACT_ELI}/2024-07-19`,
-  status: "in_force",
+  status: "current",
   title: "Zákon o obchodních společnostech a družstvech",
   updatedAt: new Date("2024-07-19T00:00:00.000Z"),
   versionValidFrom: "2024-07-19",
@@ -114,7 +119,11 @@ export const callReadStatute = async (args: unknown) => {
       listStatuteVersionsHandler: async () =>
         await Promise.resolve({
           items: [
-            projectStatuteVersion({ ...STATUTE_DOCUMENT, isDefault: true }),
+            projectStatuteVersion({
+              ...STATUTE_DOCUMENT,
+              amendedBy: AMENDMENTS_NOT_TRACKED,
+              isDefault: true,
+            }),
           ],
           limit: 1,
           nextCursor: null,

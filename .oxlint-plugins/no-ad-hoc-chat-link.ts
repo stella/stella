@@ -1,4 +1,4 @@
-import { eslintCompatPlugin } from "@oxlint/plugins";
+import type { Plugin } from "@oxlint/plugins";
 
 import { filenameForContext, jsxName } from "./utils.ts";
 
@@ -17,7 +17,7 @@ const isFaviconUrl = (text: string) => {
   );
 };
 
-export default eslintCompatPlugin({
+export default {
   meta: { name: "no-ad-hoc-chat-link" },
   rules: {
     "no-ad-hoc-chat-link": {
@@ -107,4 +107,4 @@ export default eslintCompatPlugin({
       },
     },
   },
-});
+} satisfies Plugin;

@@ -112,7 +112,7 @@ export const adaptAiFields = async ({
   const zip = await loadDocx(file.bytes);
   // Sorted for a deterministic occurrence order; the patch pass below walks
   // the same list, so occurrence indices always line up with extraction.
-  const partNames = templateContentPartPaths(zip.paths());
+  const partNames = await templateContentPartPaths(zip);
   // Each part is read independently; `Promise.all(map(...))` preserves the
   // sorted `partNames` order in the result regardless of completion order, so
   // the patch pass below still sees `parts` in the same order extraction used.

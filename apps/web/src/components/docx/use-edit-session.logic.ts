@@ -8,25 +8,38 @@ import { panic } from "better-result";
 
 import type { APIError } from "@/lib/errors/api";
 
-/**
- * What a checkpoint did with the bytes it was handed, with the cause when it
- * could not save them. Two are not failures to report: `released` (the lock
- * moved to another tab mid-save, and the released session already says so)
- * and `noSession` (no session is open yet, or any more, so there is nothing
- * to write the bytes to and nothing of the user's is lost).
- */
+/** Only the final locked snapshot may ask to discard the local copy. */
+type RecoverLocalDraft = { type: "recover"; recover: () => Promise<boolean> };
+
 export type CheckpointOutcome =
   | { type: "saved" }
-  | { type: "released" }
+  | RecoverLocalDraft
   | { type: "noSession" }
   | { type: "refused"; error: APIError }
   | { type: "unreachable"; error: unknown };
+
+export const resolveCheckpointFailure = (error: APIError) => {
+  // The client resolves a failed transport with status zero. Only an HTTP
+  // response can refuse the checkpoint or establish that the lease was lost.
+  if (error.status === 0) {
+    return { type: "unreachable", error } as const;
+  }
+  if (
+    error.status === 409 ||
+    error.status === 404 ||
+    error.code === "desktop_edit_session_token_expired"
+  ) {
+    return { type: "recover" } as const;
+  }
+  return { type: "refused", error } as const;
+};
 
 /** What leaving the editor does once its final checkpoint has settled. */
 export type CheckpointLeaveAction =
   | { type: "finalize" }
   | { type: "close" }
   | { type: "stay" }
+  | RecoverLocalDraft
   | { type: "report"; error: unknown };
 
 /**
@@ -46,8 +59,8 @@ export const checkpointLeaveAction = (
       return { type: "finalize" };
     case "noSession":
       return userEdited ? { type: "stay" } : { type: "close" };
-    case "released":
-      return { type: "stay" };
+    case "recover":
+      return outcome;
     case "refused":
     case "unreachable":
       return { type: "report", error: outcome.error };

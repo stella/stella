@@ -54,6 +54,7 @@ type OrganizationGeneralPageShellProps = {
   timeZone: ReactNode;
   /** Whether notification emails and alerts name what they are about. */
   notificationDetails: ReactNode;
+  letterhead: ReactNode;
   dataBoxes: ReactNode;
   dangerZone: ReactNode;
 };
@@ -63,6 +64,7 @@ export const OrganizationGeneralPageShell = ({
   dangerZone,
   dataBoxes,
   jurisdictions,
+  letterhead,
   notificationDetails,
   organizationId,
   profile,
@@ -73,6 +75,7 @@ export const OrganizationGeneralPageShell = ({
     <SettingsPageHeaderPending title="admin.general" />
     {profile}
     {slug}
+    {letterhead}
     <GeneralSection title="settings.organization.practiceJurisdictions">
       {jurisdictions}
     </GeneralSection>
@@ -103,6 +106,17 @@ const OrganizationGeneralPendingView = () => {
         dangerZone={<OrganizationDangerZonePending isOwner={isOwner} />}
         dataBoxes={<OrganizationDataBoxesCardPending />}
         jurisdictions={<OrganizationJurisdictionsCardPending />}
+        letterhead={
+          <IdentifierPanelPending
+            action={
+              <ButtonFace size="sm" variant="outline">
+                <PendingText barClassName="w-24" id="common.chooseFile" />
+              </ButtonFace>
+            }
+            description="common.letterhead.description"
+            title="common.letterhead.title"
+          />
+        }
         notificationDetails={<OrganizationNotificationDetailsCardPending />}
         organizationId={
           <IdentifierPanelPending

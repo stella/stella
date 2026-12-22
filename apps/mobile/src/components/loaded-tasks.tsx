@@ -1,8 +1,10 @@
 import { use } from "react";
 
-import { RefreshControl, SectionList, View } from "react-native";
+import { Platform, RefreshControl, SectionList, View } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useTimeZone, useTranslations } from "use-intl";
 
+import { filterBySearchQuery } from "@stll/text-normalize/search-query-matcher";
 import { Button } from "@stll/ui/button";
 import { Loader } from "@stll/ui/loader";
 import { Text } from "@stll/ui/text";
@@ -43,6 +45,7 @@ export const LoadedTasks = ({
   view: TasksView;
 }) => {
   const t = useTranslations("tasks");
+  const { bottom } = useSafeAreaInsets();
   const { query } = useHeaderSearch();
   const colors = useAppColors();
   const timeZone = useTimeZone() ?? "UTC";
@@ -116,7 +119,10 @@ export const LoadedTasks = ({
 
   return (
     <SectionList
-      contentContainerStyle={listContentStyle(tasks.length === 0)}
+      contentContainerStyle={listContentStyle(
+        tasks.length === 0,
+        Platform.OS === "android" ? bottom : 0,
+      )}
       // The header is the platform's translucent bar; the list scrolls under it.
       contentInsetAdjustmentBehavior="automatic"
       keyExtractor={(task) => task.id}
@@ -131,8 +137,9 @@ export const LoadedTasks = ({
           tintColor={colors.muted}
         />
       }
-      renderItem={({ item, section }) => (
+      renderItem={({ index, item, section }) => (
         <TaskRow
+          last={index === section.data.length - 1}
           overdue={section.due === "overdue"}
           showMatter={showMatter}
           source={source}
@@ -140,11 +147,15 @@ export const LoadedTasks = ({
         />
       )}
       renderSectionHeader={({ section }) => (
-        <View className="pt-6 pb-1">
-          <Text variant="headline">{t(`due.${section.due}`)}</Text>
+        <View className={`${section.first ? "pt-1" : "pt-6"} pb-1.5`}>
+          <Text accessibilityRole="header" variant="section">
+            {t(`due.${section.due}`)}
+          </Text>
         </View>
       )}
-      sections={groupByDue(tasks, dayAt(current.loadedAt, timeZone))}
+      sections={groupByDue(tasks, dayAt(current.loadedAt, timeZone)).map(
+        (section, index) => ({ ...section, first: index === 0 }),
+      )}
       stickySectionHeadersEnabled={false}
     />
   );
@@ -155,13 +166,9 @@ function matching(
   tasks: readonly TaskSummary[],
   query: string,
 ): readonly TaskSummary[] {
-  const needle = query.trim().toLocaleLowerCase();
-  if (needle === "") {
-    return tasks;
-  }
-  return tasks.filter((task) =>
-    [task.name, task.matterName, task.matterReference].some(
-      (field) => field?.toLocaleLowerCase().includes(needle) === true,
-    ),
-  );
+  return filterBySearchQuery({
+    fields: (task) => [task.name, task.matterName, task.matterReference],
+    items: tasks,
+    query,
+  });
 }

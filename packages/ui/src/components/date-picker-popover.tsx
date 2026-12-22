@@ -30,6 +30,7 @@ import {
   millisecondsUntilNextLocalDate,
   parseDateTimeValue,
   type PickerClock,
+  resolveCalendarOpeningDate,
   resolveCalendarViewMonth,
   shiftCalendarDate,
 } from "./date-picker-popover.logic";
@@ -591,10 +592,16 @@ const DatePickerPopoverContent = (props: DatePickerPopoverContentProps) => {
 
   const [viewMonthOverride, setViewMonthOverride] =
     useState<CalendarMonth | null>(null);
+  const openingDate = resolveCalendarOpeningDate({
+    value,
+    today,
+    minDate,
+    maxDate,
+  });
   const { month: viewMonth, year: viewYear } = resolveCalendarViewMonth({
     override: viewMonthOverride,
     today,
-    value,
+    value: openingDate,
   });
   const [view, setView] = useState<PickerView>("days");
   const [decadeBaseOverride, setDecadeBaseOverride] = useState<number | null>(
@@ -691,7 +698,7 @@ const DatePickerPopoverContent = (props: DatePickerPopoverContentProps) => {
     if (!firstDay) {
       return;
     }
-    const current = focusedDate || value || firstDay.date;
+    const current = focusedDate || openingDate || firstDay.date;
     let next: string | null = null;
 
     // The day grid lays out inline (right-to-left under RTL), so the
@@ -830,7 +837,7 @@ const DatePickerPopoverContent = (props: DatePickerPopoverContentProps) => {
     onOpenChange?.(open);
     if (open) {
       setViewMonthOverride(null);
-      setFocusedDate(value || today);
+      setFocusedDate(openingDate);
     }
     if (!open) {
       setView("days");
@@ -891,7 +898,7 @@ const DatePickerPopoverContent = (props: DatePickerPopoverContentProps) => {
             ? false
             : () =>
                 gridRef.current?.querySelector<HTMLButtonElement>(
-                  `[data-date="${value || today}"]`,
+                  `[data-date="${openingDate}"]`,
                 ) ?? gridRef.current
         }
         // The entry scale would shrink the day cells below their touch and
@@ -951,10 +958,7 @@ const DatePickerPopoverContent = (props: DatePickerPopoverContentProps) => {
               >
                 {days.map((day) => {
                   const isSelected = day.date === value;
-                  const isFocused =
-                    day.date === focusedDate ||
-                    (!focusedDate && isSelected) ||
-                    (!focusedDate && !value && day.isToday);
+                  const isFocused = day.date === (focusedDate || openingDate);
                   const isUnavailable = isDayDisabled(day.date);
 
                   return (

@@ -1,5 +1,7 @@
+// parser-output-unchanged: read the same ordered chunks by index without allocating iterator pairs.
 // parser-output-unchanged: uses parseIntegerToken/parseDecimalToken from @stll/agent-input/numeric-token; parsed values unchanged.
 // parser-output-unchanged: imports moved unchanged to @stll/case-law-parsers.
+// parser-output-unchanged: inline lists are appended through pushEach instead of spread into push; same inlines, same order.
 // parser-output-unchanged: imports moved to @stll/case-law-parsers; runtime behavior unchanged.
 // parser-output-unchanged: parser primitives moved to @stll/legal-ast without behavior changes.
 // parser-output-unchanged: HTML loads through @stll/html, which reproduces cheerio.load output; parsed content is unchanged.
@@ -50,6 +52,7 @@ import {
   visibleHtmlText,
   walkInlines as walkInlinesShared,
 } from "@stll/case-law-parsers/shared-inlines";
+import { pushEach } from "@stll/collections";
 import { load } from "@stll/html";
 import type * as cheerio from "@stll/html";
 import { isComment, isTag, isText } from "@stll/html/nodes";
@@ -274,7 +277,7 @@ const collectSpacedBoldRun = (
     ) {
       break;
     }
-    step.push(...separator.children);
+    pushEach(step, separator.children);
 
     let letterIndex = separatorIndex + 1;
     const gapBeforeLetter = source.at(letterIndex);
@@ -295,7 +298,8 @@ const collectSpacedBoldRun = (
       break;
     }
 
-    children.push(...step, ...letter.children);
+    pushEach(children, step);
+    pushEach(children, letter.children);
     endIndex = letterIndex;
   }
 
@@ -333,7 +337,7 @@ const normalizeNssInlines = (
       // whose first letter has a wrapper of its own ("P ", then "o u č e n
       // í :") is still one spaced word.
       if (previous?.type === "bold") {
-        previous.children.push(...spacedBoldRun.children);
+        pushEach(previous.children, spacedBoldRun.children);
       } else {
         merged.push({ type: "bold", children: spacedBoldRun.children });
       }
@@ -346,11 +350,11 @@ const normalizeNssInlines = (
       continue;
     }
     if (node.type === "bold" && previous?.type === "bold") {
-      previous.children.push(...node.children);
+      pushEach(previous.children, node.children);
       continue;
     }
     if (node.type === "italic" && previous?.type === "italic") {
-      previous.children.push(...node.children);
+      pushEach(previous.children, node.children);
       continue;
     }
     if (
@@ -358,7 +362,7 @@ const normalizeNssInlines = (
       previous?.type === "link" &&
       previous.href === node.href
     ) {
-      previous.children.push(...node.children);
+      pushEach(previous.children, node.children);
       continue;
     }
     merged.push(node);
@@ -1188,7 +1192,8 @@ const finishesCutParagraph = ({
   ) {
     return false;
   }
-  cut.paragraph.inlines.push({ type: "text", text: " " }, ...inlines);
+  cut.paragraph.inlines.push({ type: "text", text: " " });
+  pushEach(cut.paragraph.inlines, inlines);
   cut.paragraph.plainText = `${cut.paragraph.plainText} ${plainText}`;
   return true;
 };
@@ -1284,7 +1289,11 @@ const classifyChunks = (chunks: readonly PChunk[]): Block[] => {
     chunks.map(({ plainText }) => plainText),
     new Set(),
   );
-  for (const [chunkIndex, chunk] of chunks.entries()) {
+  for (let chunkIndex = 0; chunkIndex < chunks.length; chunkIndex += 1) {
+    const chunk = chunks[chunkIndex];
+    if (chunk === undefined) {
+      continue;
+    }
     const { centered, bold, letterSpacing: _letterSpacing } = chunk;
 
     const content = stripPageFurniture(chunk);

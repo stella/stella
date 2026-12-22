@@ -1,4 +1,4 @@
-import { Result } from "better-result";
+import { panic, Result } from "better-result";
 import * as v from "valibot";
 
 import { DOCX_MIME_TYPE, PDF_MIME_TYPE } from "@stll/api-contract/mime-types";
@@ -51,6 +51,7 @@ const fillBodySchema = v.object({
 });
 
 const fillQuerySchema = v.object({
+  applyLetterhead: v.exactOptional(v.picklist(["true", "false"])),
   format: v.exactOptional(v.picklist(["docx", "pdf"])),
   ...fileDeliveryRestTextQuery,
 });
@@ -61,7 +62,7 @@ type FillProps = {
   organizationId: SafeId<"organization">;
   userId: SafeId<"user">;
   body: { file: File; values: string };
-  query: { format?: "docx" | "pdf" };
+  query: { format?: "docx" | "pdf"; applyLetterhead?: "true" | "false" };
 };
 
 const TEMPLATE_FILL_FAILED = failureSink({
@@ -98,7 +99,7 @@ export const fillHandler = async ({
   organizationId,
   userId,
   body: { file, values: valuesJson },
-  query: { format = "docx" },
+  query: { format = "docx", applyLetterhead },
 }: FillProps): Promise<Response | RenderedTemplateFill> => {
   if (file.type !== DOCX_MIME_TYPE) {
     return new Response(
@@ -159,6 +160,7 @@ export const fillHandler = async ({
   const result = await fillTemplateDocx({
     source: { name: sourceName, fileName: sourceName, file: scanned.value },
     values: parsed,
+    applyLetterhead: applyLetterhead !== "false",
     scopedDb,
     organizationId,
     thirdPartyOutboundPermit: grantThirdPartyOutboundPermit(),
@@ -187,6 +189,9 @@ export const fillHandler = async ({
     return handlerRejectionResponse(result.usageRejection);
   }
   if ("error" in result) {
+    if (result.storedTemplateError) {
+      return handlerRejectionResponse(result.storedTemplateError);
+    }
     return new Response(JSON.stringify({ error: result.error }), {
       status: 400,
       headers: { "Content-Type": "application/json" },
@@ -308,6 +313,14 @@ const config = {
   query: fillQuerySchema,
 } satisfies HandlerConfig;
 
+function assertFillRefusal(
+  response: Response,
+): asserts response is Response & { readonly ok: false } {
+  if (response.status < 400) {
+    panic("A template fill must return the rendered document on success");
+  }
+}
+
 const fillTemplateHandler = createSafeRootHandler(
   config,
   async function* ({ safeDb, scopedDb, session, user, body, query, request }) {
@@ -330,6 +343,9 @@ const fillTemplateHandler = createSafeRootHandler(
           }),
       }),
     );
+    if (result instanceof Response) {
+      assertFillRefusal(result);
+    }
     return Result.ok(
       result instanceof Response
         ? result

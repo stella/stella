@@ -19,12 +19,18 @@ import { totalmem } from "node:os";
 import path from "node:path";
 import { stripVTControlCharacters } from "node:util";
 
+import { pushEach } from "@stll/collections";
+
 import { childExitStatus } from "../packages/scripts/src/child-exit-status";
 import {
   CODE_CHECK_LEGS,
   type CodeCheckLeg,
   ownsCodeCheckPath,
 } from "../packages/scripts/src/code-quality-partition";
+import {
+  GIT_LIST_FILES,
+  workingTreePaths,
+} from "../packages/scripts/src/git-tracked-paths.ts";
 import { RUST_TEST_DISCOVERY_INPUTS } from "./check-rust-test-determinism";
 import { runBudgetedCheck, TASK_STALL_MS } from "./code-quality-task-budget";
 import configuredBudgets from "./code-quality-task-budgets.json" with { type: "json" };
@@ -55,10 +61,12 @@ export const CODE_CHECK_EXECUTION_BUDGET_MS =
     60) *
   1000;
 // Completed planning-phase bounds include Git and module startup as well as Turbo.
+let planningPhaseUpperBound = -Infinity;
+for (const seconds of configuredBudgets.planningPhaseUpperBoundsSeconds) {
+  planningPhaseUpperBound = Math.max(planningPhaseUpperBound, seconds);
+}
 const PLANNING_COMMAND_BUDGET_MS =
-  Math.ceil(
-    Math.max(...configuredBudgets.planningPhaseUpperBoundsSeconds) * 2 + 30,
-  ) * 1000;
+  Math.ceil(planningPhaseUpperBound * 2 + 30) * 1000;
 export const planningCommandTimeout = (
   remainingMs = PLANNING_COMMAND_BUDGET_MS,
 ) => Math.max(1, Math.min(PLANNING_COMMAND_BUDGET_MS, remainingMs));
@@ -99,7 +107,7 @@ export const WORKSPACE_TYPECHECK_CACHE_INPUTS = [
 // and to turbo.json.
 export const OXLINT_CONFIGURATION_CACHE_INPUTS = [
   "$TURBO_ROOT$/oxlint.config.ts",
-  "$TURBO_ROOT$/oxlint.result-boundary.config.ts",
+  "$TURBO_ROOT$/lint/result-boundary/oxlint.config.ts",
   "$TURBO_ROOT$/.oxlint-plugins/**",
   "$TURBO_ROOT$/scripts/oxlint-presets/**",
   "$TURBO_ROOT$/scripts/ownership.ts",
@@ -113,6 +121,8 @@ export const OXLINT_CONFIGURATION_CACHE_INPUTS = [
   "$TURBO_ROOT$/scripts/oxlint-disable-rule-ids.ts",
   "$TURBO_ROOT$/scripts/oxlint-rule-ids.ts",
   "$TURBO_ROOT$/scripts/oxlint-ignore-patterns.ts",
+  "$TURBO_ROOT$/scripts/submodule-paths.ts",
+  "$TURBO_ROOT$/.gitmodules",
   "$TURBO_ROOT$/scripts/guard-rollout-policy.ts",
   "$TURBO_ROOT$/scripts/guard-rollouts/**",
   "$TURBO_ROOT$/scripts/canonical-base.sh",
@@ -151,6 +161,7 @@ export const OXLINT_CONFIGURATION_CACHE_INPUTS = [
   "$TURBO_ROOT$/packages/portable-path/src/index.ts",
   "$TURBO_ROOT$/packages/scripts/src/child-exit-status.ts",
   "$TURBO_ROOT$/packages/scripts/src/generated-artifact-format.ts",
+  "$TURBO_ROOT$/packages/scripts/src/git-tracked-paths.ts",
   "$TURBO_ROOT$/packages/scripts/src/syntax-tree.ts",
   "$TURBO_ROOT$/packages/sha256/src/node.ts",
   "$TURBO_ROOT$/scripts/aggregate-lock-baseline.json",
@@ -185,12 +196,14 @@ export const PLUGIN_FIXTURE_INPUTS = [
   "$TURBO_ROOT$/scripts/check-rust-test-determinism.ts",
   "$TURBO_ROOT$/scripts/rust-test-determinism-scan.ts",
   "$TURBO_ROOT$/scripts/rust-source-mask.ts",
+  "$TURBO_ROOT$/scripts/source-line-number.ts",
   "$TURBO_ROOT$/scripts/check-rust-test-determinism.test.ts",
   "$TURBO_ROOT$/scripts/rust-test-determinism-reviewed-boundaries.json",
   ...DEPENDENCY_CACHE_INPUTS,
   ...SHARED_COMPILER_CACHE_INPUTS,
   ...OXLINT_CONFIGURATION_CACHE_INPUTS,
   ...LINT_ENTRY_INPUTS,
+  "$TURBO_ROOT$/scripts/git-path-list.ts",
   "$TURBO_ROOT$/scripts/lint-oxlint-fixtures.sh",
   "$TURBO_ROOT$/scripts/oxlint-safe-fixers.test.ts",
   "$TURBO_ROOT$/scripts/oxlint-additional-guards.test.ts",
@@ -422,11 +435,12 @@ export const planCheck = ({
       rootCheckSet.add(rootCheck);
     }
   }
+  // A set: the full check passes every tracked path as both lists.
+  const present = new Set(presentChangedPaths);
   if (
     changedPaths.some(
       (changedPath) =>
-        isTypeScriptPath(changedPath) &&
-        !presentChangedPaths.includes(changedPath),
+        isTypeScriptPath(changedPath) && !present.has(changedPath),
     )
   ) {
     rootCheckSet.add(ROOT_CHECKS.pluginRegistry);
@@ -514,13 +528,21 @@ export const greenBaseScope = (
       return { type: "affected", base: greenBase };
     case 1:
       return { type: "all", reason: "not-ancestor" };
+    case null:
+      return {
+        type: "all",
+        reason: "probe-failed",
+        detail:
+          ancestor.stderr.toString().trim() ||
+          `merge-base interrupted by ${ancestor.signalCode ?? "unknown signal"}`,
+      };
     default:
       return {
         type: "all",
         reason: "probe-failed",
         detail:
           ancestor.stderr.toString().trim() ||
-          `merge-base exited ${String(ancestor.exitCode)}`,
+          `merge-base exited ${ancestor.exitCode}`,
       };
   }
 };
@@ -853,7 +875,7 @@ export const formatCheckFailure = ({
     `code-check: failed (exit ${summary.exitCode}): ${summary.command}`,
   ];
   for (const { task, errors } of summary.tasks) {
-    lines.push(`  ${task}`, ...errors.map((error) => `    ${error}`));
+    pushEach(lines, [`  ${task}`, ...errors.map((error) => `    ${error}`)]);
   }
   if (annotations) {
     for (const { task, errors } of summary.tasks) {
@@ -967,16 +989,28 @@ const workspacePaths = (): Set<string> => {
 };
 
 const repositoryPaths = (): Result<string[], CommandFailedError> =>
-  capture([
-    "git",
-    "ls-files",
-    "--cached",
-    "--others",
-    "--exclude-standard",
-    "-z",
-  ]).map((output) => output.split("\0").filter(Boolean));
+  Result.try({
+    try: () =>
+      workingTreePaths(REPO_ROOT, { timeout: planningCommandTimeout() }),
+    catch: (cause) =>
+      commandFailed({
+        command: ["git", GIT_LIST_FILES],
+        exitCode: 1,
+        output: String(cause),
+      }),
+  });
 
 type ChangedPaths = { mergeBase: string; paths: string[] };
+
+// Keep both sides of moves. Renaming a config away invalidates its old scope.
+export const changedPathArguments = (mergeBase: string) => [
+  "diff",
+  "--no-renames",
+  "--name-only",
+  "-z",
+  mergeBase,
+  "HEAD",
+];
 
 const changedPaths = (base: string): Result<ChangedPaths, CommandFailedError> =>
   capture(["git", "merge-base", base, "HEAD"]).andThen((output) => {
@@ -984,12 +1018,10 @@ const changedPaths = (base: string): Result<ChangedPaths, CommandFailedError> =>
     if (mergeBase === "") {
       panic(`Could not find merge base for ${base}`);
     }
-    return capture(["git", "diff", "--name-only", "-z", mergeBase, "HEAD"]).map(
-      (diff) => ({
-        mergeBase,
-        paths: diff.split("\0").filter(Boolean),
-      }),
-    );
+    return capture(["git", ...changedPathArguments(mergeBase)]).map((diff) => ({
+      mergeBase,
+      paths: diff.split("\0").filter(Boolean),
+    }));
   });
 
 type TurboOutput = {
@@ -1166,11 +1198,13 @@ export const cgroupMemoryLimitFiles = (
     const file = version === 2 ? "memory.max" : "memory.limit_in_bytes";
     for (const mount of mountsFor(version)) {
       const inside = mountRelative(cgroupPath, mount.root);
-      files.push(
+      for (const item of [
         ...ancestry(inside).map((dir) => `${mount.mountpoint}${dir}/${file}`),
         // The mount root: a namespaced container sees its own cgroup there.
         `${mount.mountpoint}/${file}`,
-      );
+      ]) {
+        files.push(item);
+      }
     }
   }
   files.push(
@@ -1559,6 +1593,39 @@ export const planFullCheck = ({
 const presentPaths = (paths: readonly string[]): string[] =>
   paths.filter((file) => existsSync(path.join(REPO_ROOT, file)));
 
+// A config removal can affect unchanged files too, so inspect the complete
+// diff, including deletions. CI partitions share the policy job's full check.
+const FORMAT_CONFIG =
+  /^(?:\.(?:editorconfig|gitignore|gitattributes|prettierignore|oxfmtignore)|\.(?:prettier|oxfmt)rc(?:\..+)?|(?:prettier|oxfmt)\.config\..+|bunfig\.toml|package\.json)$/u;
+
+type FormatCheckOptions = {
+  changedPaths: readonly string[];
+  mergeBase: string | null;
+  leg: CodeCheckLeg | undefined;
+};
+
+export const formatCheckCommand = ({
+  changedPaths: paths,
+  mergeBase,
+  leg,
+}: FormatCheckOptions): string[] | null => {
+  if (leg !== undefined) {
+    return null;
+  }
+  const command = ["bun", "fmt", "--check"];
+  if (
+    mergeBase === null ||
+    paths.some(
+      (file) =>
+        FORMAT_CONFIG.test(path.basename(file)) ||
+        DEPENDENCY_CACHE_INPUTS.some((input) => matchesTurboInput(file, input)),
+    )
+  ) {
+    return command;
+  }
+  return [...command, `--changed=${mergeBase}`];
+};
+
 type ScopeCheck = {
   plan: CheckPlan;
   changedPaths: string[];
@@ -1747,6 +1814,15 @@ const main = async (): Promise<Result<number, CommandFailedError>> => {
     );
   }
 
+  const format = formatCheckCommand({
+    changedPaths: selectedChangedPaths,
+    mergeBase,
+    leg,
+  });
+  if (format !== null) {
+    commands.unshift(format);
+  }
+
   const scopeLabel = (scope: TaskScope): string => {
     if (scope.type === "all") {
       return "all";
@@ -1765,8 +1841,9 @@ const main = async (): Promise<Result<number, CommandFailedError>> => {
       process.stdout.write(trace);
     }
   }
-  commands.push(
-    ...scopedCommands(
+  pushEach(
+    commands,
+    scopedCommands(
       plan,
       leg === undefined ? undefined : { leg, workspaces: workspacePaths() },
     ),

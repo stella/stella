@@ -1,5 +1,14 @@
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
-import { afterAll, afterEach, describe, expect, test } from "bun:test";
+import { panic } from "better-result";
+import {
+  afterAll,
+  afterEach,
+  describe,
+  expect,
+  mock,
+  spyOn,
+  test,
+} from "bun:test";
 
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
@@ -8,10 +17,11 @@ import slovakMessages from "@/i18n/langs/sk.json";
 
 GlobalRegistrator.register({ url: "http://localhost:3000/billing" });
 
+Object.assign(import.meta.env, { VITE_API_URL: "http://localhost:3001" });
 const { act } = await import("react");
 const { cleanup, fireEvent, render, screen, waitFor } =
   await import("@testing-library/react");
-const { QueryClient, QueryClientProvider } =
+const { QueryClient, QueryClientProvider, useQuery } =
   await import("@tanstack/react-query");
 const { IntlProvider } = await import("use-intl");
 const { FormattingProvider } = await import("@/i18n/formatting-context");
@@ -19,10 +29,14 @@ const { entitySummariesOptions } =
   await import("@/lib/workspaces/queries/entities");
 const { ExpenseForm } = await import("./expense-form");
 
-const WORKSPACE_ID = "workspace-1";
+const { useCreateExpense } =
+  await import("@/lib/workspaces/mutations/expenses");
+const { expensesOptions } = await import("@/lib/workspaces/queries/expenses");
+const WORKSPACE_ID = "0199a3c4-5b6d-7e8f-9a0b-000000009098";
 const SUBMIT_LABEL = "Record expense";
 
 afterEach(async () => {
+  mock.restore();
   await act(async () => {
     cleanup();
   });
@@ -31,7 +45,10 @@ afterAll(async () => {
   await unregisterDomEnvironment();
 });
 
-const mount = ({ locale = "en", localeMessages = messages } = {}) => {
+const mount = (
+  { locale = "en", localeMessages = messages } = {},
+  completion = Promise.resolve(),
+) => {
   const submitted: unknown[] = [];
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false, staleTime: Infinity } },
@@ -49,8 +66,9 @@ const mount = ({ locale = "en", localeMessages = messages } = {}) => {
               currency: "EUR",
               amount: 1000,
             }}
-            onSubmit={(values) => {
+            onSubmit={async (values) => {
               submitted.push(values);
+              await completion;
             }}
             submitLabel={SUBMIT_LABEL}
             workspaceId={WORKSPACE_ID}
@@ -122,4 +140,106 @@ describe("ExpenseForm locale amount", () => {
     expect(submitted).toHaveLength(1);
     client.clear();
   });
+});
+
+test("an expense blocks repeat submission while pending and permits correction afterwards", async () => {
+  const request = Promise.withResolvers<undefined>();
+  const { client, submitted } = mount({}, request.promise);
+  const amount = screen.getByLabelText(messages.billing.amount);
+  const form = amount.closest("form") ?? panic("Missing expense form");
+  fireEvent.change(amount, { target: { value: "41.20" } });
+  await submit();
+  await waitFor(() => expect(submitted).toHaveLength(1));
+  try {
+    expect(amount.closest("fieldset[disabled][inert]") !== null).toBe(true);
+    fireEvent.submit(form);
+    await submit();
+    expect(submitted).toHaveLength(1);
+    expect(submitted.at(0)).toMatchObject({ amount: 4120 });
+  } finally {
+    await act(async () => request.resolve(undefined));
+  }
+  await waitFor(() => expect(form.getAttribute("aria-busy")).toBe("false"));
+  expect(amount).toHaveProperty("value", "41.20");
+  fireEvent.change(amount, { target: { value: "42.30" } });
+  await submit();
+  await waitFor(() => expect(submitted).toHaveLength(2));
+  expect(submitted.at(1)).toMatchObject({ amount: 4230 });
+  client.clear();
+});
+
+test("creating an expense refreshes an observed filtered list without a live event", async () => {
+  const matterId = "0199a3c4-5b6d-7e8f-9a0b-000000009099";
+  const list = expensesOptions(WORKSPACE_ID, { matterId });
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false, staleTime: Infinity } },
+  });
+  client.setQueryData(list.queryKey, []);
+  const methods: string[] = [];
+  spyOn(globalThis, "fetch").mockImplementation(
+    Object.assign(
+      async (input: RequestInfo | URL, init?: RequestInit) => {
+        const request = new Request(input, init);
+        const url = new URL(request.url);
+        if (url.pathname.startsWith("/api/auth/")) {
+          return Response.json(null);
+        }
+        if (!url.pathname.endsWith(`/expenses/${WORKSPACE_ID}`)) {
+          return panic("Unexpected expense route");
+        }
+        methods.push(request.method);
+        if (request.method === "PUT") {
+          expect(await request.json()).toMatchObject({
+            matterId,
+            amount: 4120,
+          });
+          expect(request.headers.get("idempotency-key")).toBeTruthy();
+          return Response.json({ id: "created" });
+        }
+        expect(url.searchParams.get("matterId")).toBe(matterId);
+        return Response.json({
+          items: [{ id: "created", description: "Courier receipt" }],
+          nextCursor: null,
+        });
+      },
+      { preconnect: () => undefined },
+    ),
+  );
+  const Reader = () => {
+    const create = useCreateExpense();
+    const { data } = useQuery(list);
+    return (
+      <>
+        <button
+          type="button"
+          onClick={() =>
+            create.mutate({
+              workspaceId: WORKSPACE_ID,
+              matterId,
+              amount: 4120,
+              description: "Courier",
+              currency: "EUR",
+              category: "other",
+              dateIncurred: "2026-03-04",
+              timezoneId: "UTC",
+            })
+          }
+        >
+          {SUBMIT_LABEL}
+        </button>
+        {data?.map((row) => (
+          <span key={row.id}>{row.description}</span>
+        ))}
+      </>
+    );
+  };
+  render(
+    <QueryClientProvider client={client}>
+      <Reader />
+    </QueryClientProvider>,
+  );
+  fireEvent.click(screen.getByText(SUBMIT_LABEL));
+  expect(await screen.findByText("Courier receipt")).toBeTruthy();
+  expect(methods).toEqual(["PUT", "GET"]);
+  client.clear();
 });

@@ -184,6 +184,14 @@ checks:
       bun test scripts/check-bun-runtime.test.ts
       bun run check:bun-runtime
 
+  - name: Discarded Git status guard
+    env:
+      CI_CHECK_KIND: CONTEXTUAL
+      CI_CHECK_CONTEXT: "Enforces the changed lines of shell scripts and workflow steps against the merge base with origin/main."
+    id: discarded_git_status_guard
+    if: ${{ !cancelled() && steps.install.outcome == 'success' && (needs.ci-plan.outputs.package_checks_required == 'true') }}
+    run: bun run check:discarded-git-status
+
   - name: Lockfile workspace-version guard
     id: static_check_017
     env:

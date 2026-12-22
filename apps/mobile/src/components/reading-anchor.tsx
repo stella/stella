@@ -1,4 +1,5 @@
-import { createContext, use, useRef } from "react";
+import { createContext, use, useImperativeHandle, useRef } from "react";
+import type { Ref } from "react";
 
 import { FlatList, useWindowDimensions, View } from "react-native";
 import type {
@@ -18,6 +19,14 @@ import type {
   RowFrame,
 } from "@/components/reading-anchor.logic";
 
+/** How far from the start (newest message in an inverted list) before showing a jump button. */
+const AWAY_FROM_START_OFFSET = 180;
+
+/** Controls exposed to a caller of `ReadingAnchoredList`. */
+export type ReadingAnchoredListHandle = {
+  readonly scrollToStart: () => void;
+};
+
 /** A row the list can find again: its key along the content. */
 type Keyed = { readonly id: string };
 
@@ -27,6 +36,7 @@ type AnchorHandled =
   | "onContentSizeChange"
   | "onLayout"
   | "onMomentumScrollEnd"
+  | "onScroll"
   | "onScrollEndDrag";
 
 /**
@@ -37,13 +47,19 @@ type AnchorHandled =
  * reader is when a scroll comes to rest, so a row growing as an answer
  * streams in, or a page of older rows, moves nothing.
  */
-export const ReadingAnchoredList = <T extends Keyed>(
-  props: Omit<FlatListProps<T>, AnchorHandled>,
-) => {
+export const ReadingAnchoredList = <T extends Keyed>({
+  handle,
+  onAwayFromStartChange,
+  ...props
+}: Omit<FlatListProps<T>, AnchorHandled> & {
+  handle?: Ref<ReadingAnchoredListHandle> | undefined;
+  onAwayFromStartChange?: ((away: boolean) => void) | undefined;
+}) => {
   const { fontScale } = useWindowDimensions();
   const list = useRef<FlatList<T>>(null);
   const frames = useRef(new Map<string, RowFrame>());
   const metrics = useRef({ content: 0, viewport: 0, width: 0 });
+  const away = useRef(false);
   /** Where the reader is, and the width and text size it was read at. */
   const anchor = useRef<{
     fontScale: number;
@@ -51,6 +67,22 @@ export const ReadingAnchoredList = <T extends Keyed>(
     width: number;
   } | null>(null);
   const frame = useRef<number | null>(null);
+
+  useImperativeHandle(handle, () => ({
+    scrollToStart: () => {
+      list.current?.scrollToOffset({ animated: true, offset: 0 });
+    },
+  }));
+
+  const reportAway = useLatestCallback(
+    ({ nativeEvent }: NativeSyntheticEvent<NativeScrollEvent>) => {
+      const next = nativeEvent.contentOffset.y > AWAY_FROM_START_OFFSET;
+      if (next !== away.current) {
+        away.current = next;
+        onAwayFromStartChange?.(next);
+      }
+    },
+  );
 
   const restore = useLatestCallback(() => {
     frame.current = null;
@@ -121,8 +153,10 @@ export const ReadingAnchoredList = <T extends Keyed>(
           settle();
         }}
         onMomentumScrollEnd={read}
+        onScroll={onAwayFromStartChange === undefined ? undefined : reportAway}
         onScrollEndDrag={read}
         ref={list}
+        scrollEventThrottle={16}
       />
     </RowFrames>
   );

@@ -1,11 +1,10 @@
 import { useMemo, useRef, useState } from "react";
 
 import { panic } from "better-result";
-import { useDebouncedCallback } from "use-debounce";
 
 import type { ChatAnonPair } from "@stll/anonymize-chat";
 import { Button } from "@stll/ui/button";
-import { useExternalSyncEffect } from "@stll/ui/effects";
+import { useDebouncedCallback, useExternalSyncEffect } from "@stll/ui/effects";
 import { HighlightedTextarea } from "@stll/ui/highlighted-textarea";
 import { Label } from "@stll/ui/label";
 

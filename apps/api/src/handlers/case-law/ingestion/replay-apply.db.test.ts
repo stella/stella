@@ -1,4 +1,3 @@
-import { PDF } from "@libpdf/core";
 import { panic, Result } from "better-result";
 import {
   afterAll,
@@ -44,6 +43,7 @@ import { guardParser } from "@stll/case-law-parsers/parser-reader-guard";
 import { toMetadataUrl } from "@stll/case-law-parsers/sanitize-url";
 import type { DocumentAst } from "@stll/legal-ast/document-ast";
 import type { DecisionSection } from "@stll/legal-ast/document-types";
+import { PdfFixture } from "@stll/pdf-engine/test-fixture";
 import { assertProperty } from "@stll/property-testing";
 import { createSha256 } from "@stll/sha256/node";
 
@@ -61,6 +61,7 @@ import {
   relations,
 } from "@/api/db/schema";
 import { envBase } from "@/api/env-base";
+import { euEcjAdapter } from "@/api/handlers/case-law/ingestion/adapters/eu-ecj";
 import {
   assemblePlKioDecision as uncheckedAssemblePlKioDecision,
   plKioAdapter,
@@ -1178,6 +1179,69 @@ test("a re-parse its parsing budget refuses keeps the stored text and records th
   await sourceLease.release();
 });
 
+test("a bare stored copy that lost its keyword spacing and builds nothing is refused as such and never withdrawn", async () => {
+  const replayBareChain = async (chain: string) => {
+    const { id, sourceId } = await insertRowHoldingAPage({
+      label: "bare-keyword-spacing",
+    });
+    await db
+      .update(caseLawDecisions)
+      .set({ ecli: "ECLI:EU:C:2026:11", decisionDate: "2026-01-15" })
+      .where(eq(caseLawDecisions.id, id));
+    const run = await replayCaseLawSource({
+      fieldPreview: false,
+      adapter: euEcjAdapter,
+      scopedDb,
+      sourceId,
+      scope: CASE_LAW_REPLAY_SCOPE.SOURCE,
+      // A keyword line inside the site's own shell and no converter
+      // output: a build keeps nothing of it.
+      readStoredRaw: async () =>
+        await Promise.resolve(
+          new TextEncoder().encode(
+            `<html><body><div class="ecl-site-header">Site</div><p class="C71Indicateur">${chain}</p></body></html>`,
+          ),
+        ),
+      sourceLease: null,
+      bound: { type: "at-most", limit: 10 },
+      pageSize: 10,
+      rejectionPolicy: REPLAY_REJECTION_POLICY.WITHDRAW_NO_DOCUMENT,
+    });
+    if (run.type !== "ran") {
+      throw new TypeError("Expected the EU Court source to replay");
+    }
+    return { report: run.report, id };
+  };
+
+  const flattened = await replayBareChain(
+    "(Henkilötietojen suoja — Tietosuojan taso)",
+  );
+  expect(
+    flattened.report.rejections[STORED_RAW_REPARSE_REJECTION.RAW_FIDELITY_LOST],
+  ).toBe(1);
+  expect(
+    flattened.report.rejections[STORED_RAW_REPARSE_REJECTION.NO_DOCUMENT],
+  ).toBe(0);
+  expect(flattened.report.outcomes[REPLAY_ROW_OUTCOME.WOULD_WITHDRAW]).toBe(0);
+  expect((await storedDocumentOf(flattened.id))?.fulltext).toBe(
+    STORED_PAGE_TEXT,
+  );
+
+  // The same row with its no-break space kept builds nothing either, and is
+  // the one the policy withdraws: the refusal above is what keeps a row whose
+  // spacing was lost from being taken for a row with no document.
+  const kept = await replayBareChain(
+    `(Henkilötietojen suoja${String.fromCodePoint(0xa0)}— Tietosuojan taso)`,
+  );
+  expect(kept.report.rejections[STORED_RAW_REPARSE_REJECTION.NO_DOCUMENT]).toBe(
+    1,
+  );
+  expect(
+    kept.report.rejections[STORED_RAW_REPARSE_REJECTION.RAW_FIDELITY_LOST],
+  ).toBe(0);
+  expect(kept.report.outcomes[REPLAY_ROW_OUTCOME.WOULD_WITHDRAW]).toBe(1);
+});
+
 test("the withdrawal takes the document and keeps the decision", async () => {
   const { id, sourceId } = await insertRowHoldingAPage({ label: "withdraw" });
   const revision = BigInt(await scopedDb(readCaseLawVisibilityRevisionTx));
@@ -2029,13 +2093,13 @@ test("captured PDF replay decodes legacy dockets while metadata-only rows retain
     [uncapturedId, legacyPayloadFor("sk-guid-uncaptured")],
   ]);
   const memory = memorySkDocumentRawStorage();
-  const pdf = PDF.create();
+  const pdf = new PdfFixture();
   const page = pdf.addPage({ size: "letter" });
   page.drawText("First paragraph of", { x: 72, y: 720, size: 12 });
   page.drawText("the judgment.", { x: 72, y: 706, size: 12 });
   page.drawText("Second paragraph of", { x: 72, y: 668, size: 12 });
   page.drawText("the judgment.", { x: 72, y: 654, size: 12 });
-  const bytes = await pdf.save();
+  const bytes = pdf.bytes();
   for (const id of [keyedId, docketKeyedId]) {
     const raw = payloads.get(id) ?? panic("Legacy raw fixture missing");
     // db-await-in-loop: capture each decision's PDF under its own durable identity.

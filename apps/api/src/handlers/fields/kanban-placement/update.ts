@@ -2,7 +2,7 @@ import { Result } from "better-result";
 import * as v from "valibot";
 
 import type { Transaction } from "@/api/db/root";
-import { abortableTx } from "@/api/db/safe-db";
+import { resultTx } from "@/api/db/safe-db";
 import type { SafeDb } from "@/api/db/safe-db";
 import { kanbanPlacementRealtimeUpdates } from "@/api/handlers/realtime-resource-sets";
 import { createErrorCapture, detached } from "@/api/lib/analytics/capture";
@@ -87,7 +87,7 @@ export const createUpdateKanbanPlacement = ({
       const completionNotices: FlowRunCompletionNotice[] = [];
 
       yield* Result.await(
-        abortableTx(safeDb, async (tx) => {
+        resultTx(safeDb, async (tx) => {
           const txSafeDb = transactionSafeDb(tx);
 
           if (status !== undefined) {
@@ -107,7 +107,7 @@ export const createUpdateKanbanPlacement = ({
               }),
             );
             if (Result.isError(taskResult)) {
-              throw taskResult.error;
+              return Result.err(taskResult.error);
             }
           }
 
@@ -132,8 +132,9 @@ export const createUpdateKanbanPlacement = ({
           );
           const fieldError = fieldResults.find(Result.isError);
           if (fieldError) {
-            throw fieldError.error;
+            return Result.err(fieldError.error);
           }
+          return Result.ok();
         }),
       );
 

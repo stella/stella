@@ -530,6 +530,11 @@ const blockCommentStep = (
 
 const parseStatements = (source: string): Statement[] => {
   const statements: Statement[] = [];
+  const appendQuotedBody = (options: QuotedBodyOptions) => {
+    for (const statement of surfaceQuotedBody(options)) {
+      statements.push(statement);
+    }
+  };
   let current = "";
   let identifiers: Statement["identifiers"] = [];
   let literals: Statement["literals"] = [];
@@ -623,14 +628,12 @@ const parseStatements = (source: string): Statement[] => {
           literalEscaped,
         );
         literals.push({ index: literalStart, end: current.length, value });
-        statements.push(
-          ...surfaceQuotedBody({
-            prefix: current.slice(0, literalStart).replace(/E$/iu, ""),
-            body: value,
-            startLine: literalLine,
-            enclosingLine: currentLine,
-          }),
-        );
+        appendQuotedBody({
+          prefix: current.slice(0, literalStart).replace(/E$/iu, ""),
+          body: value,
+          startLine: literalLine,
+          enclosingLine: currentLine,
+        });
       }
       singleQuoteAllowsBackslashEscapes =
         result.singleQuoteAllowsBackslashEscapes;
@@ -712,14 +715,12 @@ const parseStatements = (source: string): Statement[] => {
 
       const dollarQuote = source.slice(index, closingIndex + dollarTag.length);
 
-      statements.push(
-        ...surfaceQuotedBody({
-          prefix: current,
-          body: source.slice(bodyStartIndex, closingIndex),
-          startLine: line + countNewlines(dollarTag),
-          enclosingLine: currentLine,
-        }),
-      );
+      appendQuotedBody({
+        prefix: current,
+        body: source.slice(bodyStartIndex, closingIndex),
+        startLine: line + countNewlines(dollarTag),
+        enclosingLine: currentLine,
+      });
 
       literals.push({
         index: current.length,

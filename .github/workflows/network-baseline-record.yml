@@ -46,7 +46,7 @@ jobs:
           persist-credentials: false
 
       - name: Setup Bun
-        uses: stella/.github/actions/setup-bun-cached@6addb5b2b11b202554eee18beedcc84fadd09fee
+        uses: stella/.github/actions/setup-bun-cached@a4f213c17b1859653b66b5cecb061c02bc8ea656
         with:
           save: ${{ github.ref == 'refs/heads/main' }}
 
@@ -89,7 +89,7 @@ jobs:
           persist-credentials: false
 
       - name: Setup Bun
-        uses: stella/.github/actions/setup-bun-cached@6addb5b2b11b202554eee18beedcc84fadd09fee
+        uses: stella/.github/actions/setup-bun-cached@a4f213c17b1859653b66b5cecb061c02bc8ea656
         with:
           save: ${{ github.ref == 'refs/heads/main' }}
 
@@ -111,7 +111,7 @@ jobs:
           pause-native-extraction: "true"
 
       - name: Seed write mode from the latest published recording
-        timeout-minutes: 5
+        timeout-minutes: 10
         if: (inputs.mode || 'write') == 'write'
         uses: ./.github/actions/prepare-network-baseline
         with:

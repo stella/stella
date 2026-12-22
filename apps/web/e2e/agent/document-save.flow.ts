@@ -1,5 +1,5 @@
 import { type APIRequestContext, expect } from "@playwright/test";
-import { panic } from "better-result";
+import { panic, Result } from "better-result";
 import { readFile } from "node:fs/promises";
 import path from "node:path";
 
@@ -8,10 +8,12 @@ import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
 import { apiDownloadFileField, apiStatus, apiUploadDocx } from "../helpers/api";
 import {
   findFileFieldForProperty,
+  plainDocumentText,
+  readDocumentVersionIds,
   readDocumentXml,
   readEntity,
 } from "../helpers/docx";
-import { drawnSavedViewTabs } from "../helpers/saved-views";
+import { drawnSavedViewTabs, openSavedView } from "../helpers/saved-views";
 import {
   PLAYWRIGHT_EXPECT_TIMEOUT_10_SECONDS_MS,
   PLAYWRIGHT_EXPECT_TIMEOUT_20_SECONDS_MS,
@@ -32,34 +34,76 @@ type DocumentSaveOptions = Pick<DriveScriptContext, "page"> &
   Partial<Pick<DriveScriptContext, "snap" | "measureAction">> & {
     request: APIRequestContext;
     workspace: TestWorkspace;
-  };
+  } & (
+    | { surface: "resume"; interrupted: DriveScriptContext["page"] }
+    | {
+        interrupted?: never;
+        surface:
+          | "inspector"
+          | "document"
+          | "handoff"
+          | "switchFile"
+          | "checkpoints"
+          | "pageExit"
+          | "unchanged";
+      }
+  );
 
 export const verifyDocumentSave = async ({
-  page,
+  page: recoveryPage,
+  interrupted,
   request,
   workspace,
+  surface,
   snap,
   measureAction,
 }: DocumentSaveOptions) => {
+  let page = interrupted ?? recoveryPage;
   const buffer = await readFile(
     path.resolve(import.meta.dirname, "../fixtures/simple.docx"),
   );
-  expect(await readDocumentXml(buffer)).not.toContain(editToken);
+  const originalText = plainDocumentText(await readDocumentXml(buffer));
+  const firstLine = "Stella E2E test document.";
+  expect(originalText).toContain(firstLine);
+  expect(originalText).not.toContain(editToken);
+  const fileName = "Retainer agreement.docx";
   const uploaded = await apiUploadDocx(
     request,
     workspace.id,
     workspace.filePropertyId,
     {
-      name: "stella-e2e-edit.docx",
+      name: fileName,
       mimeType: DOCX_MIME_TYPE,
       buffer,
     },
   );
-  const currentField = async () =>
+  const secondFile = "Engagement terms.docx";
+  const sibling =
+    surface === "switchFile"
+      ? await apiUploadDocx(request, workspace.id, workspace.filePropertyId, {
+          name: secondFile,
+          mimeType: DOCX_MIME_TYPE,
+          buffer,
+        })
+      : undefined;
+  const currentField = async (entityId = uploaded.entityId) =>
     findFileFieldForProperty(
-      await readEntity(request, workspace.id, uploaded.entityId),
+      await readEntity(request, workspace.id, entityId),
       workspace.filePropertyId,
     );
+  const expectUnchanged = async ({ entityId, fieldId }: typeof uploaded) => {
+    const current =
+      (await currentField(entityId)) ?? panic("Unedited file missing");
+    expect(current.id).toBe(fieldId);
+    const untouched = await apiDownloadFileField(
+      request,
+      workspace.id,
+      current.id,
+    );
+    expect(untouched.equals(buffer)).toBe(true);
+  };
+  const entityPath = `/entities/${workspace.id}/entity/${uploaded.entityId}`;
+  const previousVersions = await readDocumentVersionIds(request, entityPath);
   const original =
     (await currentField()) ?? panic("Uploaded DOCX field missing");
   if (request !== page.request) {
@@ -75,26 +119,159 @@ export const verifyDocumentSave = async ({
       },
     )
     .toBe(200);
-  const documentUrl = `/workspaces/${workspace.id}/${workspace.viewId}/document?entity=${uploaded.entityId}&field=`;
-  await page.goto(`${documentUrl}${original.id}&editing=true`, {
-    waitUntil: "domcontentloaded",
-  });
-  await expect(
-    page.locator('[aria-label="Document content"][contenteditable="true"]'),
-  ).toBeVisible(ready);
+  const moveToMain = async () => {
+    await page
+      .getByRole("button", { exact: true, name: "Move to main view" })
+      .click(ready);
+    await expect(page).toHaveURL(
+      ({ pathname }) => pathname.endsWith("/document"),
+      ready,
+    );
+    await expect(
+      page.locator('[data-slot="inspector-dock-pane"] .layout-run-text'),
+    ).toHaveCount(0, ready);
+  };
+  const closePanel = async () => {
+    await page
+      .locator('[data-slot="inspector-panel-header"]')
+      .getByRole("button", { exact: true, name: "Close" })
+      .click(ready);
+  };
+  const openInInspector = async () => {
+    await page.goto(`/workspaces/${workspace.id}/${workspace.viewId}`, {
+      waitUntil: "domcontentloaded",
+    });
+    await openSavedView(page, "Table", ready);
+    await page
+      .getByRole("button", { exact: true, name: fileName })
+      .filter({ hasText: fileName })
+      .click(ready);
+    await expect(
+      page
+        .locator('[data-slot="inspector-dock-pane"] .layout-run-text')
+        .first(),
+    ).toBeVisible(ready);
+  };
+  const editor = () =>
+    page.locator('[aria-label="Document content"][contenteditable="true"]');
+  await openInInspector();
+  if (surface === "document") {
+    await moveToMain();
+  }
   const paragraph = page.locator(".layout-run-text", {
-    hasText: "Stella E2E test document.",
+    hasText: firstLine,
   });
   await expect(paragraph).toBeVisible(ready);
+  await paragraph.click();
+  await expect(editor()).toBeVisible(ready);
+  if (surface === "unchanged") {
+    const released = page.waitForResponse(
+      (response) =>
+        response.request().method() === "POST" &&
+        response.url().includes("/desktop-edit-sessions/") &&
+        response.url().endsWith("/finalize"),
+      ready,
+    );
+    await closePanel();
+    expect((await released).ok()).toBe(true);
+    expect(await readDocumentVersionIds(request, entityPath)).toEqual(
+      previousVersions,
+    );
+    await expectUnchanged(uploaded);
+    return;
+  }
+  const waitForCheckpoint = async () =>
+    await page.waitForResponse(
+      (response) =>
+        response.request().method() === "POST" &&
+        response.url().includes("/desktop-edit-sessions/") &&
+        response.url().endsWith("/checkpoint"),
+      ready,
+    );
+  const checkpoint =
+    surface === "resume" || surface === "checkpoints" || surface === "pageExit"
+      ? waitForCheckpoint()
+      : undefined;
   await snap?.("before-edit");
   await paragraph.click();
+  // Put the caret before the full stop independently of font metrics.
+  await page.keyboard.press("End");
+  await page.keyboard.press("ArrowLeft");
   await page.keyboard.type(editToken);
-  const edited = page.locator(".layout-run-text", { hasText: editToken });
-  await expect(edited).toBeVisible({
+  const edited = () => page.locator(".layout-run-text", { hasText: editToken });
+  await expect(edited()).toBeVisible({
     timeout: PLAYWRIGHT_EXPECT_TIMEOUT_20_SECONDS_MS,
   });
   await snap?.("edited");
-  const save = async () => {
+  if (surface === "handoff") {
+    await moveToMain();
+    await expect(edited()).toBeVisible(ready);
+    await expect(editor()).toBeVisible(ready);
+    await edited().click();
+    await page.keyboard.press("End");
+    await page.keyboard.type("CONTINUED");
+    await expect(
+      page.locator(".layout-run-text", { hasText: "CONTINUED" }),
+    ).toBeVisible(ready);
+  }
+  if (checkpoint) {
+    const acknowledged = await checkpoint;
+    expect(acknowledged.ok()).toBe(true);
+    expect(await readDocumentVersionIds(request, entityPath)).toEqual(
+      previousVersions,
+    );
+    if (surface === "checkpoints") {
+      const secondCheckpoint = waitForCheckpoint();
+      await page.keyboard.type("SECONDPASS");
+      expect((await secondCheckpoint).ok()).toBe(true);
+      expect(await readDocumentVersionIds(request, entityPath)).toEqual(
+        previousVersions,
+      );
+      await page.keyboard.type("LASTKEYS");
+      await expect(
+        page.locator(".layout-run-text", { hasText: "LASTKEYS" }),
+      ).toBeVisible(ready);
+    } else if (surface === "resume") {
+      // A navigation can finish a keepalive outside Playwright routing.
+      // Terminate only the editing renderer and require its crash event.
+      const client = await page.context().newCDPSession(page);
+      const crashed = page.waitForEvent("crash", ready);
+      const command = Result.tryPromise(
+        async () => await client.send("Page.crash"),
+      );
+      await crashed;
+      await page.close();
+      // Closing the crashed target may reject the outstanding CDP command.
+      await command;
+      page = recoveryPage;
+      expect(await readDocumentVersionIds(request, entityPath)).toEqual(
+        previousVersions,
+      );
+      const reopening = page.waitForResponse(
+        (response) =>
+          response.request().method() === "POST" &&
+          response.url().endsWith("/desktop-edit-sessions/open"),
+        ready,
+      );
+      await openInInspector();
+      await page
+        .locator('[data-slot="inspector-dock-pane"] .layout-run-text')
+        .first()
+        .click(ready);
+      const reopened = await reopening;
+      expect(reopened.ok()).toBe(true);
+      expect(await reopened.json()).toMatchObject({
+        resumedFromCheckpoint: true,
+        sessionId: new URL(acknowledged.url()).pathname.split("/").at(-2),
+      });
+      expect(await readDocumentVersionIds(request, entityPath)).toEqual(
+        previousVersions,
+      );
+      await expect(editor()).toBeVisible(ready);
+      await expect(edited()).toBeVisible(ready);
+    }
+  }
+  const leaveDocument = async () => {
     const [finalized] = await Promise.all([
       page.waitForResponse(
         (response) =>
@@ -114,6 +291,24 @@ export const verifyDocumentSave = async ({
       );
     }, ready);
     await expect(drawnSavedViewTabs(page).first()).toBeVisible(ready);
+  };
+  const save = async () => {
+    if (surface === "pageExit") {
+      await page.goto("about:blank");
+    } else if (surface === "document" || surface === "handoff") {
+      await leaveDocument();
+    } else {
+      if (surface === "switchFile") {
+        await page
+          .getByRole("button", { exact: true, name: secondFile })
+          .filter({ hasText: secondFile })
+          .click(ready);
+        await expect(paragraph).toBeVisible(ready);
+      } else {
+        await closePanel();
+      }
+      await expect(edited()).toBeHidden(ready);
+    }
     await expect
       .poll(
         async () => {
@@ -134,10 +329,36 @@ export const verifyDocumentSave = async ({
   }
   const saved = (await currentField()) ?? panic("Saved DOCX version missing");
   expect(saved.id).not.toBe(original.id);
+  const versions = await readDocumentVersionIds(request, entityPath);
+  expect(versions.slice(1)).toEqual(previousVersions);
+  expect(versions).toHaveLength(previousVersions.length + 1);
   const bytes = await apiDownloadFileField(request, workspace.id, saved.id);
-  expect(await readDocumentXml(bytes)).toContain(editToken);
-  await page.goto(documentUrl + saved.id, { waitUntil: "domcontentloaded" });
-  await expect(edited).toBeVisible(ready);
+  const text = plainDocumentText(await readDocumentXml(bytes));
+  const typed =
+    surface === "checkpoints" ? `${editToken}SECONDPASSLASTKEYS` : editToken;
+  const continued = surface === "handoff" ? "CONTINUED" : "";
+  expect(text).toBe(
+    originalText.replace(
+      firstLine,
+      () => `${firstLine.slice(0, -1)}${typed}.${continued}`,
+    ),
+  );
+  await openInInspector();
+  await expect(edited()).toBeVisible(ready);
+  if (surface === "pageExit" || surface === "resume") {
+    expect(await readDocumentVersionIds(request, entityPath)).toEqual(versions);
+  }
+  if (surface === "checkpoints") {
+    for (const token of ["SECONDPASS", "LASTKEYS"]) {
+      await expect(
+        page.locator(".layout-run-text", { hasText: token }),
+      ).toBeVisible(ready);
+    }
+    expect(await readDocumentVersionIds(request, entityPath)).toEqual(versions);
+  }
+  if (sibling) {
+    await expectUnchanged(sibling);
+  }
   await snap?.("reopened-saved-version");
 };
 
@@ -145,7 +366,12 @@ export default async function runDocumentSave(context: DriveScriptContext) {
   const { page } = context;
   const workspace = await createTestWorkspace(page.request, "document-save");
   try {
-    await verifyDocumentSave({ ...context, request: page.request, workspace });
+    await verifyDocumentSave({
+      ...context,
+      request: page.request,
+      workspace,
+      surface: "document",
+    });
     await page.goto("/workspaces", { waitUntil: "domcontentloaded" });
   } finally {
     await deleteTestWorkspace(page.request, workspace.id);

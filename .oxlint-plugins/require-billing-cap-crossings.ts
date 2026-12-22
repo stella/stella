@@ -1,4 +1,4 @@
-import { eslintCompatPlugin } from "@oxlint/plugins";
+import type { Plugin } from "@oxlint/plugins";
 
 import {
   type AstNode,
@@ -104,7 +104,7 @@ const reconciledAfter = (context: RuleContext, mutation: AstNode) => {
   return visit(body);
 };
 
-export default eslintCompatPlugin({
+export default {
   meta: { name: "require-billing-cap-crossings" },
   rules: {
     "require-billing-cap-crossings": {
@@ -171,4 +171,4 @@ export default eslintCompatPlugin({
       },
     },
   },
-});
+} satisfies Plugin;

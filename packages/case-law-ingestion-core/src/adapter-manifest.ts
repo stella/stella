@@ -1,3 +1,9 @@
+// parser-output-unchanged: [case-law-citations] Italian source registration adds no citation patterns or changes to existing court and docket keys.
+// parser-output-unchanged: [case-law-citations] RIS archive dates and census checks affect listing traversal only. Citation extraction uses the same decision text and identifiers.
+// parser-output-unchanged: archive bounds and census exceptions determine which rows are listed, not how their contents are read.
+// parser-output-unchanged: [case-law-citations] Only the new Spanish source reads the BOE manifest.
+// parser-output-unchanged: Only the new Spanish source reads the BOE manifest.
+// parser-output-unchanged: Italian archive registration leaves existing sources and their publisher policies unchanged.
 // parser-output-unchanged: Each source declares its language identity; parsed output is unchanged.
 // parser-output-unchanged: Source row controls gate when a cycle may run; parsed output is unchanged.
 // parser-output-unchanged: the cz-ns-sbirka adapter entry is new; existing adapters read only their own keys, so their parsed output is unchanged.
@@ -28,7 +34,9 @@ import { DAY_IN_MS } from "@stll/time";
 import {
   CZ_ECLI_COURTS,
   ECHR_ECLI_COURTS,
+  ES_ECLI_COURTS,
   EU_ECLI_COURTS,
+  IT_ECLI_COURTS,
   SK_ECLI_COURTS,
 } from "./ecli-court-codes";
 import {
@@ -44,7 +52,38 @@ type SourcePlaceholderPattern = {
   readonly text: string;
 };
 
+type ArchiveDateDiscrepancy = {
+  readonly type: "publisher-date-after-closure";
+  readonly sourceDocumentId: string;
+  readonly publisherDate: string;
+  readonly reason: string;
+};
+
+const risArchiveWithTailCensus = (
+  date: string,
+  checkedOn: `${number}-${number}-${number}`,
+  discrepancies: readonly ArchiveDateDiscrepancy[],
+) =>
+  ({
+    type: "inclusive",
+    date,
+    census: { type: "scan-terminal-month-and-later", checkedOn, discrepancies },
+  }) as const;
+
+// at-uvs.research.md, 2026-12-19: the descending listing and 2014 census
+// both place the final ordinary decision on 1 August, after closure.
+const UVS_ARCHIVE_END = risArchiveWithTailCensus("2014-08-31", "2026-12-19", [
+  {
+    type: "publisher-date-after-closure",
+    sourceDocumentId: "JUT_VO_20010425_03202_00_00",
+    publisherDate: "3001-04-25",
+    reason:
+      "The publisher dates this decision after the archive closed. No corrected decision date is established.",
+  },
+]);
+
 type DateRangeEnd =
+  | ReturnType<typeof risArchiveWithTailCensus>
   | { readonly type: "open" }
   | { readonly type: "inclusive"; readonly date: string };
 
@@ -310,8 +349,13 @@ type AdapterManifest<TKey extends string> = {
   readonly dateRange: AdapterDateRange;
   /** Required, so a new adapter states whether its publisher can still add. */
   readonly edition: AdapterEdition;
-  /** Required, so a new adapter states whether it runs on a schedule. */
+  /** Ingestion cycles have their own schedule, independent of maintenance. */
   readonly schedule: AdapterSchedule;
+  /** Active adapters participate in both daemon sweeps unless declared otherwise. */
+  readonly maintenanceSchedule?: {
+    readonly reconciliation: AdapterSchedule;
+    readonly publisherTotals: AdapterSchedule;
+  };
   /** Required, so a new adapter states what its total counts. */
   readonly publisherTotal: PublisherTotalDeclaration;
   /**
@@ -357,6 +401,10 @@ const PL_COMMON_COURT_THESIS_PLACEHOLDERS = [
 ] as const;
 const OPEN_RANGE = { type: "open" } as const;
 const ADAPTER_JURISDICTIONS = {
+  ITA: {
+    country: "ITA",
+    identifierGrammar: DECISION_DOCKET_GRAMMAR_UNAVAILABLE.ITA,
+  },
   AUT: {
     country: "AUT",
     identifierGrammar: DECISION_DOCKET_GRAMMARS.AUT,
@@ -364,6 +412,10 @@ const ADAPTER_JURISDICTIONS = {
   BRA: {
     country: "BRA",
     identifierGrammar: DECISION_DOCKET_GRAMMARS.BRA,
+  },
+  ESP: {
+    country: "ESP",
+    identifierGrammar: DECISION_DOCKET_GRAMMAR_UNAVAILABLE.ESP,
   },
   COE: {
     country: "COE",
@@ -634,6 +686,28 @@ export const ADAPTER_MANIFESTS = {
       through: OPEN_RANGE,
     },
   },
+  [ADAPTER_KEYS.ES_TC_BOE]: {
+    key: ADAPTER_KEYS.ES_TC_BOE,
+    documentStage: "inline",
+    name: "Tribunal Constitucional (suplemento del BOE)",
+    publisher: "Agencia Estatal Boletín Oficial del Estado",
+    publicHomeUrl: "https://www.boe.es/",
+    ...ADAPTER_JURISDICTIONS.ESP,
+    ecliCourtCodes: ES_ECLI_COURTS,
+    // Corrections have their own publication identity even when citing the original ECLI.
+    statedEcliIdentity: STATED_ECLI_IDENTITY.NONE,
+    languageIdentity: DECISION_LANGUAGE_IDENTITY.SOURCE_DOCUMENT,
+    referenceNumberScope: REFERENCE_NUMBER_SCOPE.NONE,
+    placeholderPatterns: NO_PLACEHOLDER_PATTERNS,
+    edition: LIVE_EDITION,
+    schedule: ADAPTER_SCHEDULE.ON_REQUEST,
+    publisherTotal: NO_PUBLISHER_TOTAL,
+    dateRange: {
+      type: "publication-date",
+      fromInclusive: "1981-01-01",
+      through: OPEN_RANGE,
+    },
+  },
   [ADAPTER_KEYS.PL_TK]: {
     key: ADAPTER_KEYS.PL_TK,
     documentStage: "inline",
@@ -724,6 +798,32 @@ export const ADAPTER_MANIFESTS = {
     dateRange: {
       type: "decision-date",
       fromInclusive: "1925-04-01",
+      through: OPEN_RANGE,
+    },
+  },
+  [ADAPTER_KEYS.IT_CONSTITUTIONAL]: {
+    key: ADAPTER_KEYS.IT_CONSTITUTIONAL,
+    runnerActivation: "opt-in",
+    documentStage: "inline",
+    name: "Italian Constitutional Court (Corte costituzionale)",
+    publisher: "Corte costituzionale",
+    publicHomeUrl: "https://dati.cortecostituzionale.it",
+    ...ADAPTER_JURISDICTIONS.ITA,
+    ecliCourtCodes: IT_ECLI_COURTS,
+    statedEcliIdentity: STATED_ECLI_IDENTITY.NONE,
+    languageIdentity: DECISION_LANGUAGE_IDENTITY.SOURCE_DOCUMENT,
+    referenceNumberScope: REFERENCE_NUMBER_SCOPE.NONE,
+    placeholderPatterns: NO_PLACEHOLDER_PATTERNS,
+    edition: LIVE_EDITION,
+    schedule: ADAPTER_SCHEDULE.ON_REQUEST,
+    maintenanceSchedule: {
+      reconciliation: ADAPTER_SCHEDULE.ON_REQUEST,
+      publisherTotals: ADAPTER_SCHEDULE.ON_REQUEST,
+    },
+    publisherTotal: OWN_LISTING_ROWS,
+    dateRange: {
+      type: "decision-date",
+      fromInclusive: "1956-01-01",
       through: OPEN_RANGE,
     },
   },
@@ -829,7 +929,7 @@ export const ADAPTER_MANIFESTS = {
     dateRange: {
       type: "decision-date",
       fromInclusive: "2008-07-01",
-      through: { type: "inclusive", date: "2013-12-31" },
+      through: risArchiveWithTailCensus("2013-12-31", "2026-12-19", []),
     },
   },
   [ADAPTER_KEYS.AT_UBAS]: {
@@ -850,7 +950,7 @@ export const ADAPTER_MANIFESTS = {
     dateRange: {
       type: "decision-date",
       fromInclusive: "1998-01-01",
-      through: { type: "inclusive", date: "2008-06-30" },
+      through: risArchiveWithTailCensus("2008-06-30", "2026-12-19", []),
     },
   },
   [ADAPTER_KEYS.AT_UVS]: {
@@ -871,7 +971,7 @@ export const ADAPTER_MANIFESTS = {
     dateRange: {
       type: "decision-date",
       fromInclusive: "1991-02-01",
-      through: { type: "inclusive", date: "2013-12-31" },
+      through: UVS_ARCHIVE_END,
     },
   },
   [ADAPTER_KEYS.AT_VERG]: {
@@ -892,7 +992,7 @@ export const ADAPTER_MANIFESTS = {
     dateRange: {
       type: "decision-date",
       fromInclusive: "1994-04-01",
-      through: { type: "inclusive", date: "2013-12-31" },
+      through: risArchiveWithTailCensus("2013-12-31", "2026-12-19", []),
     },
   },
   [ADAPTER_KEYS.AT_UMSE]: {
@@ -913,7 +1013,7 @@ export const ADAPTER_MANIFESTS = {
     dateRange: {
       type: "decision-date",
       fromInclusive: "1995-10-01",
-      through: { type: "inclusive", date: "2013-12-31" },
+      through: risArchiveWithTailCensus("2013-12-31", "2026-12-19", []),
     },
   },
   [ADAPTER_KEYS.AT_BKS]: {
@@ -934,7 +1034,7 @@ export const ADAPTER_MANIFESTS = {
     dateRange: {
       type: "decision-date",
       fromInclusive: "2001-10-01",
-      through: { type: "inclusive", date: "2013-12-31" },
+      through: risArchiveWithTailCensus("2013-12-31", "2026-12-19", []),
     },
   },
   [ADAPTER_KEYS.AT_FINDOK]: {
@@ -1370,10 +1470,12 @@ export const SOURCE_APP_READER_TEXT = {
   [ADAPTER_KEYS.PL_COURTS]: APP_READER_TEXT.FULL,
   [ADAPTER_KEYS.PL_SN]: APP_READER_TEXT.FULL,
   [ADAPTER_KEYS.PL_KIO]: APP_READER_TEXT.FULL,
+  [ADAPTER_KEYS.ES_TC_BOE]: APP_READER_TEXT.FULL,
   [ADAPTER_KEYS.PL_TK]: APP_READER_TEXT.FULL,
   [ADAPTER_KEYS.PL_NSA]: APP_READER_TEXT.FULL,
   [ADAPTER_KEYS.PL_NCOURT]: APP_READER_TEXT.FULL,
   [ADAPTER_KEYS.AT_COURTS]: APP_READER_TEXT.FULL,
+  [ADAPTER_KEYS.IT_CONSTITUTIONAL]: APP_READER_TEXT.FULL,
   [ADAPTER_KEYS.AT_VFGH]: APP_READER_TEXT.FULL,
   [ADAPTER_KEYS.AT_VWGH]: APP_READER_TEXT.FULL,
   [ADAPTER_KEYS.AT_BVWG]: APP_READER_TEXT.FULL,

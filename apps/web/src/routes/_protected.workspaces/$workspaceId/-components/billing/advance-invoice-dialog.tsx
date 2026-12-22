@@ -1,6 +1,7 @@
 import { Suspense, useId, useState } from "react";
 
 import {
+  useIsMutating,
   useMutation,
   useQueryClient,
   useSuspenseQuery,
@@ -19,7 +20,6 @@ import {
   Dialog,
   DialogDescription,
   DialogFooter,
-  DialogFormState,
   DialogHeader,
   DialogPopup,
   DialogTitle,
@@ -29,6 +29,10 @@ import { Input } from "@stll/ui/input";
 import { Label } from "@stll/ui/label";
 import { Skeleton } from "@stll/ui/skeleton";
 
+import {
+  BlockingFields,
+  useBlockingSubmission,
+} from "@/components/blocking-form";
 import { useFormattingLocale } from "@/i18n/formatting-context";
 import { api } from "@/lib/api";
 import { invokeCapability } from "@/lib/capabilities/capability-request";
@@ -65,34 +69,41 @@ export const AdvanceInvoiceDialog = ({
   workspaceId,
   open,
   onOpenChange,
-}: AdvanceInvoiceDialogProps) => (
-  <Dialog onOpenChange={onOpenChange} open={open}>
-    <DialogPopup className="max-w-md">
-      {open && (
-        <Suspense
-          fallback={
-            <div className="flex flex-col gap-3 p-4">
-              <Skeleton className="h-5 w-40" />
-              <Skeleton className="h-9 w-full" />
-              <Skeleton className="h-9 w-full" />
-            </div>
-          }
-        >
-          <AdvanceInvoiceForm
-            onClose={() => onOpenChange(false)}
-            workspaceId={workspaceId}
-          />
-        </Suspense>
-      )}
-    </DialogPopup>
-  </Dialog>
-);
+}: AdvanceInvoiceDialogProps) => {
+  const submit = useIdempotentSubmit();
+  return (
+    <Dialog onOpenChange={onOpenChange} open={open}>
+      <DialogPopup className="max-w-md">
+        {open && (
+          <Suspense
+            fallback={
+              <div className="flex flex-col gap-3 p-4">
+                <Skeleton className="h-5 w-40" />
+                <Skeleton className="h-9 w-full" />
+                <Skeleton className="h-9 w-full" />
+              </div>
+            }
+          >
+            <AdvanceInvoiceForm
+              key={workspaceId}
+              submit={submit}
+              onClose={() => onOpenChange(false)}
+              workspaceId={workspaceId}
+            />
+          </Suspense>
+        )}
+      </DialogPopup>
+    </Dialog>
+  );
+};
 
 const AdvanceInvoiceForm = ({
   workspaceId,
   onClose,
+  submit,
 }: {
   workspaceId: string;
+  submit: ReturnType<typeof useIdempotentSubmit>;
   onClose: () => void;
 }) => {
   const t = useTranslations();
@@ -100,7 +111,6 @@ const AdvanceInvoiceForm = ({
   const navigate = useNavigate();
   const isMounted = useIsMounted();
   const queryClient = useQueryClient();
-  const submit = useIdempotentSubmit();
   const { data: prefill } = useSuspenseQuery(
     invoicePrefillOptions(workspaceId),
   );
@@ -196,7 +206,13 @@ const AdvanceInvoiceForm = ({
       return created;
     },
   });
+  const mutationKey = [
+    ...invoicesKeys.all(workspaceId),
+    "createAdvanceInvoice",
+  ];
+  const pending = useIsMutating({ mutationKey }) > 0;
   const create = useMutation({
+    mutationKey,
     mutationFn: createAdvanceInvoice,
     onSuccess: async (created) => {
       await queryClient.invalidateQueries({
@@ -212,73 +228,96 @@ const AdvanceInvoiceForm = ({
         params: { workspaceId, invoiceId: created.id },
       });
     },
-    onError: (error) => notifyUserError(error, t("billing.failedToSave")),
+  });
+
+  const submitAdvance = async () => {
+    if (amountMinor !== null && trimmed !== "" && currency !== null) {
+      const submitted = await Result.tryPromise(
+        async () =>
+          await create.mutateAsync({
+            workspaceId,
+            currency,
+            description: trimmed,
+            amountMinor,
+          }),
+      );
+      if (submitted.isErr()) {
+        notifyUserError(submitted.error.cause, t("billing.failedToSave"));
+      }
+    }
+  };
+  const submission = useBlockingSubmission({
+    busy: pending,
+    validate: () => queryClient.isMutating({ mutationKey }) === 0,
+    onSubmit: submitAdvance,
   });
 
   return (
     <>
-      <DialogFormState
-        dirty={description !== "" || amountInput !== EMPTY_LOCALE_INPUT_TEXT}
-        onDiscard={() => {
-          setDescription("");
-          setAmountInput(EMPTY_LOCALE_INPUT_TEXT);
-        }}
-      />
       <DialogHeader>
         <DialogTitle>{t("billing.invoices.newAdvance")}</DialogTitle>
         <DialogDescription>
           {t("billing.invoices.advance.description")}
         </DialogDescription>
       </DialogHeader>
-      <div className="flex flex-col gap-1.5 px-6">
-        <Label htmlFor={descriptionId}>{t("common.description")}</Label>
-        <Input
-          id={descriptionId}
-          onChange={(event) => setDescription(event.currentTarget.value)}
-          value={description}
-        />
-      </div>
-      <div className="flex flex-col gap-1.5 px-6 pb-6">
-        <Label htmlFor={amountId}>
-          {t("billing.amount")} {currency === null ? null : `(${currency})`}
-        </Label>
-        <Input
-          aria-invalid={amountInput !== "" && amountMinor === null}
-          dir="ltr"
-          id={amountId}
-          inputMode="decimal"
-          onChange={(event) =>
-            setAmountInput(localeInputText(event.currentTarget))
-          }
-          value={amountInput}
-        />
-        {amountInput !== "" && amountMinor === null && (
-          <p className="text-destructive text-xs">
-            {t("billing.amountMustBePositive")}
-          </p>
-        )}
-      </div>
+      <BlockingFields
+        pending={submission.pending}
+        dirty={description !== "" || amountInput !== EMPTY_LOCALE_INPUT_TEXT}
+        onDiscard={() => {
+          setDescription("");
+          setAmountInput(EMPTY_LOCALE_INPUT_TEXT);
+        }}
+      >
+        <div className="flex flex-col gap-1.5 px-6">
+          <Label htmlFor={descriptionId}>{t("common.description")}</Label>
+          <Input
+            id={descriptionId}
+            onChange={(event) => setDescription(event.currentTarget.value)}
+            value={description}
+          />
+        </div>
+        <div className="flex flex-col gap-1.5 px-6 pb-6">
+          <Label htmlFor={amountId}>
+            {t("billing.amount")} {currency === null ? null : `(${currency})`}
+          </Label>
+          <Input
+            aria-invalid={amountInput !== "" && amountMinor === null}
+            dir="ltr"
+            id={amountId}
+            inputMode="decimal"
+            onChange={(event) =>
+              setAmountInput(localeInputText(event.currentTarget))
+            }
+            value={amountInput}
+          />
+          {amountInput !== "" && amountMinor === null && (
+            <p className="text-destructive text-xs">
+              {t("billing.amountMustBePositive")}
+            </p>
+          )}
+        </div>
+      </BlockingFields>
       <DialogFooter>
-        <Button onClick={onClose} size="sm" variant="ghost">
+        <Button
+          disabled={submission.pending}
+          disabledReason={t("common.loading")}
+          onClick={onClose}
+          size="sm"
+          variant="ghost"
+        >
           {t("common.cancel")}
         </Button>
         <Button
-          disabled={amountMinor === null || trimmed === "" || create.isPending}
+          disabled={
+            amountMinor === null || trimmed === "" || submission.pending
+          }
           disabledReason={
-            create.isPending
+            submission.pending
               ? t("common.loading")
               : t("billing.invoices.advance.fillIn")
           }
-          onClick={() => {
-            if (amountMinor !== null && trimmed !== "" && currency !== null) {
-              create.mutate({
-                workspaceId,
-                currency,
-                description: trimmed,
-                amountMinor,
-              });
-            }
-          }}
+          loading={submission.pending}
+          onClick={submission.submit}
           size="sm"
         >
           {t("billing.invoices.advance.create")}

@@ -1,88 +1,44 @@
 import type { ReactNode } from "react";
 
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
-import { afterAll, afterEach, beforeEach, expect, mock, test } from "bun:test";
+import { afterAll, afterEach, beforeEach, expect, test } from "bun:test";
 
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
+import type {
+  PreviewRequest,
+  PreviewResponse,
+} from "@/lib/pdf/pdf-preview-protocol";
+
 GlobalRegistrator.register({ url: "http://localhost:3000/law" });
 
-class StandInRenderingCancelledError extends Error {
-  override name = "StandInRenderingCancelledError";
-}
-class StandInAbortError extends Error {
-  override name = "StandInAbortError";
-}
-/** PDF.js's own `PasswordException`, which `pdfjs-dist` does not export:
- *  it is told by its name and code. */
-const passwordException = (code: number) =>
-  Object.assign(new Error("No password given"), {
-    name: "PasswordException",
-    code,
-  });
-
-/** How the stand-in PDF.js answers: draws page 1, fails to open the file,
- *  or draws until cancelled. */
-type PdfScenario =
-  | { type: "draws" }
-  | { type: "fails"; error: Error }
-  | { type: "draws_until_cancelled" };
-
-let scenario: PdfScenario = { type: "draws" };
-/** What the stand-in PDF.js was asked to do. */
-const pdfjsCalls: {
-  opened: number;
-  drawnWidths: number[];
-  cancelled: number;
-  destroyed: number;
-} = { opened: 0, drawnWidths: [], cancelled: 0, destroyed: 0 };
-
-const LETTER_PAGE = { width: 612, height: 792 };
 const PAGE_PNG = "data:image/png;base64,cGFnZQ==";
+type PdfScenario =
+  "draws" | "draws_until_cancelled" | "PASSWORD_REQUIRED" | "LOAD_FAILED";
+let scenario: PdfScenario = "draws";
+const previewCalls = { widths: new Array<number>(), terminated: 0 };
 
-await mock.module("pdfjs-dist", () => ({
-  AbortException: StandInAbortError,
-  RenderingCancelledException: StandInRenderingCancelledError,
-  GlobalWorkerOptions: { workerSrc: "" },
-  PasswordResponses: { NEED_PASSWORD: 1, INCORRECT_PASSWORD: 2 },
-  getDocument: () => {
-    pdfjsCalls.opened += 1;
-    const page = {
-      getViewport: ({ scale }: { scale: number }) => ({
-        width: LETTER_PAGE.width * scale,
-        height: LETTER_PAGE.height * scale,
-      }),
-      render: ({ canvas }: { canvas: HTMLCanvasElement }) => {
-        pdfjsCalls.drawnWidths.push(canvas.width);
-        if (scenario.type !== "draws_until_cancelled") {
-          return { promise: Promise.resolve(), cancel: () => undefined };
-        }
-        const drawn = Promise.withResolvers<undefined>();
-        return {
-          promise: drawn.promise,
-          cancel: () => {
-            pdfjsCalls.cancelled += 1;
-            drawn.reject(
-              new StandInRenderingCancelledError("Rendering cancelled"),
-            );
-          },
-        };
-      },
-    };
-    return {
-      promise:
-        scenario.type === "fails"
-          ? Promise.reject(scenario.error)
-          : Promise.resolve({
-              getPage: async () => await Promise.resolve(page),
-            }),
-      destroy: async () => {
-        pdfjsCalls.destroyed += 1;
-        await Promise.resolve();
-      },
-    };
-  },
-}));
+class PreviewWorker extends EventTarget {
+  postMessage({ widthPx }: PreviewRequest) {
+    previewCalls.widths.push(widthPx);
+    if (scenario === "draws_until_cancelled") {
+      return;
+    }
+    const data: PreviewResponse =
+      scenario === "draws"
+        ? {
+            status: "drawn",
+            width: widthPx,
+            height: 1,
+            pixels: new Uint8Array(widthPx * 4),
+          }
+        : { status: "error", code: scenario };
+    this.dispatchEvent(new MessageEvent("message", { data }));
+  }
+  terminate() {
+    previewCalls.terminated += 1;
+  }
+}
 
 const { cleanup, fireEvent, render, waitFor } =
   await import("@testing-library/react");
@@ -104,21 +60,42 @@ const ar = (await import("@/i18n/langs/ar.json")).default;
 const locales = { en, cs, ar };
 
 const originalToDataURL = HTMLCanvasElement.prototype.toDataURL;
+const originalWorker = Object.getOwnPropertyDescriptor(globalThis, "Worker");
+const originalContext = HTMLCanvasElement.prototype.getContext;
 beforeEach(() => {
-  scenario = { type: "draws" };
-  pdfjsCalls.opened = 0;
-  pdfjsCalls.drawnWidths = [];
-  pdfjsCalls.cancelled = 0;
-  pdfjsCalls.destroyed = 0;
-  // happy-dom draws nothing; the stand-in page is this picture.
+  scenario = "draws";
+  previewCalls.widths = [];
+  previewCalls.terminated = 0;
+  Object.defineProperty(globalThis, "Worker", {
+    configurable: true,
+    value: PreviewWorker,
+  });
+  Object.defineProperty(HTMLCanvasElement.prototype, "getContext", {
+    configurable: true,
+    value: () => ({
+      createImageData: (width: number, height: number) => ({
+        data: new Uint8ClampedArray(width * height * 4),
+      }),
+      putImageData: () => undefined,
+    }),
+  });
   HTMLCanvasElement.prototype.toDataURL = () => PAGE_PNG;
 });
 afterEach(() => {
   cleanup();
+  if (originalWorker) {
+    Object.defineProperty(globalThis, "Worker", originalWorker);
+  } else {
+    Reflect.deleteProperty(globalThis, "Worker");
+  }
+  Object.defineProperty(HTMLCanvasElement.prototype, "getContext", {
+    configurable: true,
+    writable: true,
+    value: originalContext,
+  });
   HTMLCanvasElement.prototype.toDataURL = originalToDataURL;
 });
 afterAll(async () => {
-  mock.restore();
   await unregisterDomEnvironment();
 });
 
@@ -236,7 +213,7 @@ test("whitespace-only pasted text has a translated title", () => {
   expect(view.getByText(en.chat.pastedText.title)).toBeDefined();
 });
 
-test("draft image attachments render a thumbnail preview, open no PDF.js and revoke their object URL on unmount", async () => {
+test("draft image attachments render a thumbnail preview, start no PDF worker and revoke their object URL on unmount", async () => {
   const originalCreateObjectURL = URL.createObjectURL;
   const originalRevokeObjectURL = URL.revokeObjectURL;
   const revoked: string[] = [];
@@ -289,7 +266,7 @@ test("draft image attachments render a thumbnail preview, open no PDF.js and rev
       view.container.querySelector('[data-attachment-thumbnail-card="image"]'),
     ).not.toBeNull();
     expect(view.getByText("brief.docx")).toBeDefined();
-    expect(pdfjsCalls.opened).toBe(0);
+    expect(previewCalls.widths).toHaveLength(0);
 
     const removeButtons = view.getAllByRole("button", {
       name: en.common.remove,
@@ -361,10 +338,10 @@ test("a draft PDF shows its first page on a card with the format's tag", async (
   const page = await view.findByAltText(LEASE_PDF_NAME);
   expect(page.getAttribute("src")).toBe(PAGE_PNG);
   // Drawn as wide as the card in device pixels, once.
-  expect(pdfjsCalls.drawnWidths).toEqual([
+  expect(previewCalls.widths).toEqual([
     THUMBNAIL_CARD_SIZE_PX * window.devicePixelRatio,
   ]);
-  expect(pdfjsCalls.destroyed).toBe(1);
+  expect(previewCalls.terminated).toBe(1);
   expect(
     view.container.querySelector('[data-attachment-thumbnail-card="pdf"]'),
   ).not.toBeNull();
@@ -378,7 +355,7 @@ test("a draft PDF shows its first page on a card with the format's tag", async (
 });
 
 test("a draft PDF whose first page cannot be drawn keeps its chip and reports why", async () => {
-  scenario = { type: "fails", error: new Error("Invalid PDF structure.") };
+  scenario = "LOAD_FAILED";
   const { captured, removed, view } = renderDraftPdf();
 
   await waitFor(() => {
@@ -388,7 +365,7 @@ test("a draft PDF whose first page cannot be drawn keeps its chip and reports wh
   });
   expect(view.getByText(LEASE_PDF_NAME)).toBeDefined();
   expect(view.queryByAltText(LEASE_PDF_NAME)).toBeNull();
-  expect(pdfjsCalls.destroyed).toBe(1);
+  expect(previewCalls.terminated).toBe(1);
   expect(captured).toHaveLength(1);
   expect(captured.at(0)).toMatchObject({ code: "LOAD_FAILED" });
 
@@ -397,10 +374,7 @@ test("a draft PDF whose first page cannot be drawn keeps its chip and reports wh
 });
 
 test("a password-protected draft PDF keeps its chip without reporting a failure", async () => {
-  scenario = {
-    type: "fails",
-    error: passwordException(1),
-  };
+  scenario = "PASSWORD_REQUIRED";
   const { captured, view } = renderDraftPdf();
 
   await waitFor(() => {
@@ -408,23 +382,22 @@ test("a password-protected draft PDF keeps its chip without reporting a failure"
       view.container.querySelector('[data-chip-kind="file"]') !== null,
     ).toBe(true);
   });
-  expect(pdfjsCalls.destroyed).toBe(1);
+  expect(previewCalls.terminated).toBe(1);
   expect(captured).toEqual([]);
 });
 
-test("a draft PDF removed while its page is drawn cancels the render and destroys the document", async () => {
-  scenario = { type: "draws_until_cancelled" };
+test("a draft PDF removed while its page is drawn terminates its preview worker", async () => {
+  scenario = "draws_until_cancelled";
   const { captured, view } = renderDraftPdf();
 
   await waitFor(() => {
-    expect(pdfjsCalls.drawnWidths).toHaveLength(1);
+    expect(previewCalls.widths).toHaveLength(1);
   });
-  expect(pdfjsCalls.destroyed).toBe(0);
+  expect(previewCalls.terminated).toBe(0);
   view.unmount();
 
   await waitFor(() => {
-    expect(pdfjsCalls.cancelled).toBe(1);
-    expect(pdfjsCalls.destroyed).toBeGreaterThanOrEqual(1);
+    expect(previewCalls.terminated).toBe(1);
   });
   expect(captured).toEqual([]);
 });

@@ -14,6 +14,7 @@ import { ZipArchive } from "@stll/docx-core/zip";
 
 import type { ScannedFile } from "@/api/lib/file-scan/scanned-file";
 import { testDocxFile } from "@/api/tests/helpers/scanned-file";
+import { wireTemplateStories } from "@/api/tests/helpers/template-stories";
 
 import { discoverTemplate } from "./discover-template";
 import { extractDocxDocument } from "./extract-text";
@@ -117,23 +118,7 @@ const makeDocxWithHeaderFooter = async (
       "</Relationships>",
     ].join(""),
   );
-  zip.set(
-    "word/_rels/document.xml.rels",
-    [
-      '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>',
-      '<Relationships xmlns="http://schemas.openxmlformats.org',
-      '/package/2006/relationships">',
-      '<Relationship Id="rId1"',
-      ' Type="http://schemas.openxmlformats.org/officeDocument',
-      '/2006/relationships/header"',
-      ' Target="header1.xml"/>',
-      '<Relationship Id="rId2"',
-      ' Type="http://schemas.openxmlformats.org/officeDocument',
-      '/2006/relationships/footer"',
-      ' Target="footer1.xml"/>',
-      "</Relationships>",
-    ].join(""),
-  );
+  await wireTemplateStories(zip);
   return testDocxFile(await zip.generate({ compression: "store" }));
 };
 

@@ -14,6 +14,7 @@ import type {
 } from "@stll/api-contract/signals";
 
 import { member, user } from "@/api/db/auth-schema";
+import { allOf } from "@/api/db/predicates";
 import type { SafeDb } from "@/api/db/safe-db-types";
 import { agentSkills, signals, workspaces } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
@@ -267,7 +268,7 @@ export const listSignalsHandler = async function* ({
   const rows = yield* Result.await(
     safeDb((tx) =>
       selectSignals(tx, organizationId)
-        .where(and(...conditions))
+        .where(allOf(conditions))
         .orderBy(desc(signals.createdAt), desc(signals.id))
         .limit(limit + 1),
     ),

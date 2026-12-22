@@ -1,4 +1,4 @@
-import { panic, Result } from "better-result";
+import { Result } from "better-result";
 
 import { generateBBoxData } from "@/api/lib/bbox/ai-generate-b-boxes";
 import { parseGeminiBBoxes } from "@/api/lib/bbox/generate-b-boxes-shared";
@@ -6,7 +6,6 @@ import type {
   GenerateBBoxesProps,
   GenerateBBoxesResult,
 } from "@/api/lib/bbox/generate-b-boxes-shared";
-import { savePdfForModelInput } from "@/api/lib/files/pdf-signatures";
 
 export const generateBBoxes = async ({
   abortSignal,
@@ -20,15 +19,7 @@ export const generateBBoxes = async ({
   workspaceId,
   data: { prompt, fieldContent, justificationText, pdf, pageNumber },
 }: GenerateBBoxesProps): Promise<GenerateBBoxesResult> => {
-  const pagePdf = await pdf.extractPages([pageNumber - 1]);
-  const page = pagePdf.getPage(0);
-  const pdfData = await savePdfForModelInput(pagePdf);
-
-  if (!page) {
-    panic(`Page ${pageNumber} doesn't exist in the PDF`);
-  }
-
-  const { height, width } = page;
+  const { pdfData, width, height } = pdf.extractPage(pageNumber);
 
   const dataResult = await generateBBoxData({
     pdfData,

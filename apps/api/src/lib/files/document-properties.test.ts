@@ -1,4 +1,3 @@
-import { PDF } from "@libpdf/core";
 import { panic } from "better-result";
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 
@@ -10,10 +9,14 @@ import {
   PDF_MIME_TYPE,
 } from "@stll/api-contract/mime-types";
 import { ZipArchive } from "@stll/docx-core/zip";
+import { pdfObjects, pdfStream } from "@stll/pdf-engine/test-fixture";
 
 import { installRecordingAnalytics } from "@/api/tests/helpers/recording-telemetry";
 import type { RecordingAnalytics } from "@/api/tests/helpers/recording-telemetry";
-import { createSignedPdf } from "@/api/tests/helpers/signed-pdf";
+import {
+  createEncryptedPdf,
+  signedPdfFixture,
+} from "@/api/tests/helpers/signed-pdf";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 
 import {
@@ -22,6 +25,17 @@ import {
   scrubDocumentProperties,
   writeDocumentProperties,
 } from "./document-properties";
+
+const propertyFixture = (catalog: string, objects: string[], trailer = "") =>
+  pdfObjects(
+    [
+      `<< /Type /Catalog /Pages 2 0 R ${catalog} >>`,
+      "<< /Type /Pages /Count 1 /Kids [3 0 R] >>",
+      "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] >>",
+      ...objects,
+    ],
+    trailer,
+  );
 
 const toArrayBuffer = (source: Uint8Array): ArrayBuffer => {
   const buffer = new ArrayBuffer(source.byteLength);
@@ -549,17 +563,44 @@ describe("scrubDocumentProperties", () => {
     expect(malformed.status).toBe("unreadable");
   });
 
-  it("removes PDF Info and the XMP packet that duplicates it", async () => {
-    const doc = PDF.create();
-    doc.addPage();
-    doc.setTitle("Project Falcon draft 3");
-    doc.setAuthor("Jana Novakova");
-    doc.setSubject("Internal only");
-    doc.setKeywords(["confidential"]);
-    doc.setProducer("Acme PDF 9");
-    doc.setCreationDate(new Date("2024-03-01T09:15:00Z"));
-    const source = toArrayBuffer(await doc.save());
+  it.each(["alpha beta", "alpha, beta", "alpha,beta"])(
+    "reads PDF Info, document language and displayed page count with keywords %s",
+    async (keywords) => {
+      const doc = propertyFixture(
+        "/Lang (cs-CZ)",
+        [
+          `<< /Title <FEFF0050015900ED006C006F00680061> /Keywords (${keywords}) /CreationDate (D:20240301091500Z) >>`,
+        ],
+        "/Info 4 0 R",
+      );
+      const properties = await availableProperties(
+        toArrayBuffer(doc),
+        PDF_MIME_TYPE,
+      );
+      expect(valueOf(properties, "title")?.value).toBe("Příloha");
+      expect(valueOf(properties, "keywords")?.value).toBe("alpha, beta");
+      expect(valueOf(properties, "language")?.value).toBe("cs-CZ");
+      expect(valueOf(properties, "createdAt")?.value).toBe(
+        "2024-03-01T09:15:00.000Z",
+      );
+      expect(valueOf(properties, "pages")?.value).toBe(1);
+    },
+  );
 
+  it("removes PDF Info and the XMP packet that duplicates it", async () => {
+    const source = toArrayBuffer(
+      propertyFixture(
+        "/Metadata 5 0 R",
+        [
+          "<< /Title (Project Falcon draft 3) /Author (Jana Novakova) /Subject (Internal only) /Keywords (confidential) /Producer (Acme PDF 9) /CreationDate (D:20240301091500Z) >>",
+          pdfStream(
+            '<x:xmpmeta xmlns:x="adobe:ns:meta/"><dc:title xmlns:dc="http://purl.org/dc/elements/1.1/">Project Falcon draft 3</dc:title></x:xmpmeta>',
+            "/Type /Metadata /Subtype /XML",
+          ),
+        ],
+        "/Info 4 0 R",
+      ),
+    );
     const result = await scrubbed(source, PDF_MIME_TYPE);
 
     await assertNoTrace(result, [
@@ -569,21 +610,37 @@ describe("scrubDocumentProperties", () => {
       "confidential",
       "Acme PDF 9",
     ]);
-    const reloaded = await PDF.load(result);
-    expect(reloaded.getAuthor()).toBeFalsy();
-    expect(reloaded.getTitle()).toBeFalsy();
-    // The copy is dated when it was produced, not when the original was drafted.
-    expect(reloaded.getCreationDate()?.toISOString()).toBe(
+    const reloaded = await availableProperties(
+      toArrayBuffer(result),
+      PDF_MIME_TYPE,
+    );
+    expect(Buffer.from(result).toString("latin1")).not.toContain("/Metadata");
+    expect(valueOf(reloaded, "title")?.value).toBeFalsy();
+    expect(valueOf(reloaded, "author")?.value).toBeFalsy();
+    expect(valueOf(reloaded, "createdAt")?.value).toBe(
       "2026-01-01T00:00:00.000Z",
     );
   });
 
-  it("refuses a signed PDF rather than silently breaking the signature", async () => {
-    const doc = PDF.create();
-    doc.addPage();
-    doc.getOrCreateForm().createSignatureField("Signature1");
-    const source = toArrayBuffer(await doc.save());
+  it.each([undefined, "fixture-user"])(
+    "preserves password protection when scrubbing a PDF",
+    async (password) => {
+      const source = await createEncryptedPdf(password);
+      expect(
+        await scrubDocumentProperties({
+          bytes: toArrayBuffer(source),
+          mimeType: PDF_MIME_TYPE,
+        }),
+      ).toEqual({ status: "password-protected" });
+    },
+  );
 
+  it("refuses a signed PDF rather than silently breaking the signature", async () => {
+    const source = toArrayBuffer(
+      propertyFixture("/AcroForm << /SigFlags 1 /Fields [4 0 R] >>", [
+        "<< /FT /Sig /T (Signature1) >>",
+      ]),
+    );
     const result = await scrubDocumentProperties({
       bytes: source,
       mimeType: PDF_MIME_TYPE,
@@ -593,14 +650,13 @@ describe("scrubDocumentProperties", () => {
   });
 
   it("refuses a signed PDF whose current form no longer shows the signature", async () => {
-    const signed = await createSignedPdf({
-      hidingRevision: "inherit-signature-value",
-    });
-    const form = (await PDF.load(signed)).getForm();
-    expect(form?.properties.hasSignatures).toBe(false);
-    expect(form?.getSignatureFields().some((field) => field.isSigned())).toBe(
-      false,
-    );
+    const signed = await signedPdfFixture("inherit-signature-value");
+    const revision = Buffer.from(signed)
+      .toString("latin1")
+      .split("%%EOF")
+      .at(-2);
+    expect(revision).toContain("/Parent");
+    expect(revision).not.toContain("/SigFlags");
 
     const result = await scrubDocumentProperties({
       bytes: toArrayBuffer(signed),

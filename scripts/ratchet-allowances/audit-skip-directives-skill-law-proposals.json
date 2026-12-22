@@ -1,5 +1,0 @@
-{
-  "metric": "audit-skip-directives",
-  "delta": 3,
-  "reason": "Citation batches only index already audited skill revisions. Claim and retire only coordinate queue leases. Draft creation and publication record their own audit events."
-}

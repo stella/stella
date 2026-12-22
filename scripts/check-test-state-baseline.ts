@@ -2,6 +2,7 @@ import { panic } from "better-result";
 import { lstatSync } from "node:fs";
 import path from "node:path";
 
+import { trackedPaths } from "../packages/scripts/src/git-tracked-paths.ts";
 import { BASELINE_PATHS } from "./baseline-paths.ts";
 import { runLedgerMembershipGuard } from "./ledger-membership.ts";
 
@@ -105,16 +106,7 @@ if (import.meta.main) {
   }
   const baselineRel = BASELINES[kind];
   const repoRoot = path.resolve(import.meta.dir, "..");
-  const tracked = Bun.spawnSync(["git", "ls-files", "-z"], {
-    cwd: repoRoot,
-    stderr: "pipe",
-  });
-  if (tracked.exitCode !== 0) {
-    panic(
-      `Could not enumerate tracked test files: ${tracked.stderr.toString()}`,
-    );
-  }
-  const trackedFiles = new Set(tracked.stdout.toString().split("\0"));
+  const trackedFiles = new Set(trackedPaths(repoRoot));
   process.exit(
     runLedgerMembershipGuard({
       ledgerRel: baselineRel,

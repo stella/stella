@@ -3,10 +3,12 @@ import { Result } from "better-result";
 import { Temporal } from "@stll/time";
 
 import type { LegalBrowseFacetsError } from "@/api/lib/legal-search/browse-facets";
+import { getPublicReadSignal } from "@/api/lib/legal-search/public-read-timeout-context";
 import type {
   LegalBrowseFacets,
   LegalBrowseFacetsQuery,
 } from "@/api/lib/legal-search/types";
+import { findRequestBudgetExpiry } from "@/api/lib/load/request-latency-budget";
 
 /**
  * In-process TTL cache for whole-corpus reads (browse facets, the newest
@@ -48,11 +50,22 @@ type TtlResultCacheOptions<TQuery, TValue, TError> = {
 type CacheEntry<TValue, TError> = {
   expiresAt: number;
   /**
-   * The in-flight call, not its value: concurrent misses share one provider
-   * round-trip instead of stampeding it.
+   * A settled answer, never a call in flight: each caller that misses runs
+   * its own load within its own deadline and cancellation, so no caller
+   * answers with another's.
    */
-  pending: Promise<Result<TValue, TError>>;
+  result: Result<TValue, TError>;
 };
+
+/**
+ * Whether a failed load may be held for other callers: not when it carries
+ * this caller's own budget expiry or arrived after its cancellation, which
+ * say nothing of the load. A failure misjudged as the caller's is only not
+ * held, so the next caller loads again.
+ */
+const isLoadsOwnFailure = (failure: unknown): boolean =>
+  findRequestBudgetExpiry(failure) === undefined &&
+  getPublicReadSignal()?.aborted !== true;
 
 export const createTtlResultCache = <TQuery, TValue, TError>({
   load,
@@ -64,43 +77,45 @@ export const createTtlResultCache = <TQuery, TValue, TError>({
 }: TtlResultCacheOptions<TQuery, TValue, TError>) => {
   const entries = new Map<string, CacheEntry<TValue, TError>>();
 
-  const read = async (query: TQuery): Promise<Result<TValue, TError>> => {
-    const key = keyOf(query);
-    const now = nowMs();
-
-    const cached = entries.get(key);
-    if (cached && cached.expiresAt > now) {
-      return await cached.pending;
-    }
-
-    const entry: CacheEntry<TValue, TError> = {
-      expiresAt: now + ttlMs,
-      pending: load(query),
-    };
-    // Re-insert so Map iteration order tracks recency: refreshing a hot key
+  const keep = (key: string, entry: CacheEntry<TValue, TError>): void => {
+    // Re-inserted so Map iteration order tracks recency: refreshing a hot key
     // must not leave it first in line for eviction.
     entries.delete(key);
     entries.set(key, entry);
-
     if (entries.size > maxEntries) {
       const oldest = entries.keys().next();
       if (!oldest.done) {
         entries.delete(oldest.value);
       }
     }
+  };
 
-    const result = await entry.pending;
-    // A failure must not pin an empty answer for the whole window: it is
-    // dropped, or held for the shorter failure window where the caller asked
-    // for one. Either way only while this call still owns the entry, so a
-    // newer one survives. The hold starts when the load settles, not when it
-    // began: a load that fails slowly would otherwise use up its own hold.
-    if (Result.isError(result) && entries.get(key) === entry) {
-      if (failureTtlMs === undefined) {
-        entries.delete(key);
-      } else {
-        entry.expiresAt = nowMs() + failureTtlMs;
+  const read = async (query: TQuery): Promise<Result<TValue, TError>> => {
+    const key = keyOf(query);
+    const cached = entries.get(key);
+    if (cached !== undefined) {
+      if (cached.expiresAt > nowMs()) {
+        return cached.result;
       }
+      entries.delete(key);
+    }
+
+    const result = await load(query);
+    if (Result.isOk(result)) {
+      keep(key, { expiresAt: nowMs() + ttlMs, result });
+      return result;
+    }
+    // A failure must not pin an empty answer for the whole window: it is
+    // not kept, or held for the shorter failure window where the caller asked
+    // for one, and never over an answer another caller kept meanwhile. The
+    // hold starts when the load settles, not when it began: a load that fails
+    // slowly would otherwise use up its own hold.
+    if (
+      failureTtlMs !== undefined &&
+      !entries.has(key) &&
+      isLoadsOwnFailure(result.error)
+    ) {
+      keep(key, { expiresAt: nowMs() + failureTtlMs, result });
     }
     return result;
   };

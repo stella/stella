@@ -7,7 +7,7 @@ import type {
 
 type CitedStatuteFixture = Omit<
   ResolvedCitedStatute,
-  "expressionKind" | "windowDisposition" | "wordingCheck"
+  "expressionKind" | "status" | "windowDisposition" | "wordingCheck"
 > & {
   /** The date the read tested; null for a row of the version list. */
   asOf: string | null;
@@ -17,6 +17,7 @@ type CitedStatuteFixture = Omit<
 export const citedStatute = ({ asOf, ...statute }: CitedStatuteFixture) => {
   const version = {
     ...statute,
+    status: "current",
     expressionKind: "consolidation",
     windowDisposition: "effective",
   } as const;

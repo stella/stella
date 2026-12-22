@@ -200,6 +200,31 @@ before contacting any service:
 bun run selfhost:doctor
 ```
 
+#### Model servers on your network
+
+An organization can run stella's AI on its own OpenAI-compatible server
+(Organization settings > AI > OpenAI-compatible server): the API root that
+ends in `/v1`, an optional API key, and the server's model ids, each with its
+context window and whether it calls tools. stella checks the settings on save
+with `GET <API root>/models` and refuses a model id the server does not list.
+
+By default the API reaches such a server only over HTTPS at a public address.
+To let organizations use a server on the deployment's own network, list its
+origins (scheme, host and port, comma-separated) in the API environment:
+
+```bash
+OPENAI_COMPATIBLE_PRIVATE_ORIGINS="http://model-server:8000,https://llm.internal.example:8443"
+```
+
+A listed origin may use plain HTTP and resolve to a private (RFC 1918,
+carrier-grade NAT, IPv6 unique local) or loopback address. Link-local
+addresses and cloud metadata and credential endpoints in any range stay
+refused, every other
+origin is still held to public HTTPS, and no request follows a redirect. The
+API refuses to start with this setting when `HOSTED_USAGE_PROVIDER` bills
+hosted usage. Removing an origin later stops organizations that use it until
+an admin saves a reachable endpoint.
+
 Time billing requires the API deployment flag `FEATURE_TIME_BILLING="true"`
 and each user's enrolment in Settings > Account > Beta. The web follows that server
 response; a web build variable cannot enable it.
@@ -211,6 +236,25 @@ that token. After the first account exists, remove
 password. Transactional email is optional. To add email OTP, invitations, or
 security mail, configure either the documented SMTP variables or SES variables
 together. The template does not point at an unbundled local SMTP service.
+
+#### Web session lifetime
+
+By default, web sessions expire seven days after sign-in or renewal. A request
+can renew a session once a day. No renewal extends a session beyond 90 days
+from sign-in.
+
+To use a 24-hour lifetime with hourly renewal, set both API variables and
+restart the API.
+
+```dotenv
+SESSION_LIFETIME_SECONDS=86400
+SESSION_UPDATE_AGE_SECONDS=3600
+```
+
+Both values must be positive whole seconds. The API refuses to start if the
+lifetime exceeds 7776000 seconds (90 days) or the update age is greater than
+or equal to the lifetime. Requests before the update age do not reset expiry.
+Changing the settings does not rewrite existing expiration timestamps.
 
 #### Email authentication and security-mail isolation
 
@@ -466,6 +510,34 @@ docker compose --env-file deploy/selfhost/.env \
 The results file stays inside the one-off API container and is removed with it by `--rm`; capture stdout to retain the printed results.
 
 The seed writes JSON Lines containing each policy key, its `mode` (`apply` or `dry_run`), and its `inserted`, `updated`, `unchanged`, `hidden`, `deactivated`, or `failed` outcome (with a redacted failure reason), even when its transaction rolls back; failures exit non-zero. A free policy absent from the configuration is deactivated, including when the configuration is empty (`[]`); an empty configuration hides no other policy. Add `--dry-run` to preview a configuration: the seed performs the same writes inside a transaction it then rolls back, so it reports the outcomes and exit code a real run would produce and changes nothing. Omit `--results` for a timestamped path in `/tmp`; an existing results file is never overwritten. The command prints the path and the same rows in a fenced JSON Lines block, so operators can retrieve one-off ECS task results from its CloudWatch stdout logs after the container exits.
+
+### Move the public API origin
+
+OAuth resource registrations use the origin of `PUBLIC_URL` (or
+`BETTER_AUTH_URL` when `PUBLIC_URL` is unset). Changing that origin on an
+existing installation requires an explicit database update. Skip this step if
+only the web address changes and the public API origin stays the same.
+
+Back up the database, stop all API instances and workers, and run the normal
+migrations above. With those services still stopped, run the following command
+once with the old and new API origins. Include any nonstandard port and omit
+paths, query strings and credentials.
+
+```bash
+docker compose --env-file deploy/selfhost/.env \
+  -f docker-compose.selfhost.yml run --rm --no-deps api \
+  bun /app/apps/api/src/db/migrate.js --move-oauth-origin \
+  https://old-api.example.com https://new-api.example.com
+```
+
+The command updates registered resources and their existing client links in
+one transaction. It verifies the policy on retry and refuses mixed or
+unexpected origins. If it fails, keep services stopped and verify the database,
+release and origin arguments before retrying.
+
+Update the API configuration and web build as described above, then start the
+services and check readiness. Reconnect OAuth clients to the new address and
+authorize them again. Existing tokens and consents retain their old audiences.
 
 ## Container images
 

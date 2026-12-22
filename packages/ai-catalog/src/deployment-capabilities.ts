@@ -224,14 +224,76 @@ export const AZURE_FOUNDRY_FAMILIES = {
 >;
 
 /**
- * Capabilities no deployment has, whatever its family: code that serves
- * deployments may rely on their absence. Declaring one of them for a family
- * fails here until that code learns to serve it.
+ * Whether an organization's model on its OpenAI-compatible server calls
+ * tools, as the admin declared it: such servers do not report it, and a
+ * model that cannot is refused for turns that offer tools.
+ */
+export const OPENAI_COMPATIBLE_TOOL_CALLING = [
+  "supported",
+  "unsupported",
+] as const;
+
+export type OpenAICompatibleToolCalling =
+  (typeof OPENAI_COMPATIBLE_TOOL_CALLING)[number];
+
+/**
+ * Where a model on an OpenAI-compatible server starts its reply: in its
+ * answer, or inside reasoning because its chat template opens a `<think>`
+ * block in the prompt (the reply then closes it with `</think>`).
+ */
+export const OPENAI_COMPATIBLE_REPLY_STARTS = ["answer", "reasoning"] as const;
+
+export type OpenAICompatibleReplyStart =
+  (typeof OPENAI_COMPATIBLE_REPLY_STARTS)[number];
+
+/**
+ * What stella runs on an organization's OpenAI-compatible server (Chat
+ * Completions), total over capabilities. The catalog knows none of its
+ * models, so nothing is read per model: tool calling is the admin's
+ * declaration (`OpenAICompatibleDeploymentModel`), and everything a server
+ * may or may not accept is refused before dispatch or left to the server.
+ * Images go through and a model without vision rejects them; Chat
+ * Completions has no document part the servers share; reasoning effort and
+ * replayed reasoning are not part of the shared surface; servers reuse a
+ * shared prompt prefix on their own.
+ */
+export const OPENAI_COMPATIBLE_CAPABILITIES = {
+  "streaming-tool-use": UNKNOWN,
+  "structured-output": UNKNOWN,
+  "image-input": UNKNOWN,
+  "pdf-input": { status: "unsupported", reason: "unverified-on-endpoint" },
+  "textual-document-input": {
+    status: "unsupported",
+    reason: "unverified-on-endpoint",
+  },
+  "reasoning-effort": {
+    status: "unsupported",
+    reason: "unverified-on-endpoint",
+  },
+  "reasoning-replay": { status: "unsupported", reason: "no-replay-provenance" },
+  temperature: SUPPORTED,
+  "prompt-caching": SUPPORTED,
+  "deferred-service-tier": {
+    status: "unsupported",
+    reason: "endpoint-lacks-feature",
+  },
+  "catalog-output-limit": {
+    status: "unsupported",
+    reason: "unverified-on-endpoint",
+  },
+} as const satisfies CapabilityDeclarations;
+
+/**
+ * Capabilities no deployment has, whatever its provider or family: code that
+ * serves deployments may rely on their absence. Declaring one of them fails
+ * here until that code learns to serve it.
  */
 type DeclaredForEveryFamily<
   TCapability extends RuntimeCapability,
   TStatus extends CapabilityDeclaration["status"],
-> = (typeof AZURE_FOUNDRY_FAMILIES)[AzureFoundryModelFamily]["capabilities"][TCapability]["status"] extends TStatus
+> =
+  | (typeof AZURE_FOUNDRY_FAMILIES)[AzureFoundryModelFamily]["capabilities"][TCapability]["status"]
+  | (typeof OPENAI_COMPATIBLE_CAPABILITIES)[TCapability]["status"] extends TStatus
   ? true
   : never;
 
@@ -273,10 +335,33 @@ const isPerModelCapability = (
 
 /** One Azure AI Foundry deployment as its capabilities are read. */
 export type AzureFoundryDeploymentModel = {
+  provider: "azure_foundry";
   family: AzureFoundryModelFamily;
   /** The catalog id of the underlying model, when stella knows it. */
   catalogModelId: string | undefined;
 };
+
+/**
+ * One model on an organization's OpenAI-compatible server as its
+ * capabilities are read: what the admin declared for it.
+ */
+export type OpenAICompatibleDeploymentModel = {
+  provider: "openai_compatible";
+  toolCalling: OpenAICompatibleToolCalling;
+  replyStart: OpenAICompatibleReplyStart;
+  contextWindowTokens: number;
+};
+
+/** An organization's own model on a deployment provider. */
+export type DeploymentModel =
+  AzureFoundryDeploymentModel | OpenAICompatibleDeploymentModel;
+
+true satisfies Exclude<
+  TanStackDeploymentAIProvider,
+  DeploymentModel["provider"]
+> extends never
+  ? true
+  : never;
 
 /**
  * The model a request names, as capability checks read it: a catalog id on a
@@ -289,22 +374,37 @@ export type ModelRuntimeTarget =
       provider: TanStackDeploymentAIProvider;
       /** The organization's own deployment name. */
       modelId: string;
-      deployment: AzureFoundryDeploymentModel;
+      deployment: DeploymentModel;
     };
 
-/** A capability's answer for one deployment, from its family's declaration. */
-export const resolveAzureFoundryCapability = (
-  { family, catalogModelId }: AzureFoundryDeploymentModel,
+/**
+ * A capability's answer for one deployment: its Azure family's declaration,
+ * or the OpenAI-compatible declaration with the admin's tool-calling answer.
+ */
+export const resolveDeploymentCapability = (
+  model: DeploymentModel,
   capability: RuntimeCapability,
 ): CapabilityAnswer => {
-  const { catalogProvider, capabilities } = AZURE_FOUNDRY_FAMILIES[family];
+  if (model.provider === "openai_compatible") {
+    return capability === "streaming-tool-use"
+      ? model.toolCalling
+      : declaredAnswer({
+          capability,
+          declaration: OPENAI_COMPATIBLE_CAPABILITIES[capability],
+          model: undefined,
+        });
+  }
+  // Narrowed to the Azure branch: a further deployment provider fails to
+  // compile here until it is handled above.
+  const { catalogProvider, capabilities } =
+    AZURE_FOUNDRY_FAMILIES[model.family];
   return declaredAnswer({
     capability,
     declaration: capabilities[capability],
     model:
-      catalogModelId === undefined
+      model.catalogModelId === undefined
         ? undefined
-        : { provider: catalogProvider, modelId: catalogModelId },
+        : { provider: catalogProvider, modelId: model.catalogModelId },
   });
 };
 
@@ -338,14 +438,29 @@ const ROLE_REQUIRED_CAPABILITIES = {
   browse: [],
 } as const satisfies Record<ModelOverrideGroup, readonly RuntimeCapability[]>;
 
-/** Whether a deployment can serve a role, from its family's declaration. */
-export const azureFoundryDeploymentServesRole = (
-  model: AzureFoundryDeploymentModel,
+/**
+ * The provider whose request shape a deployment speaks: what the stream
+ * contract reads its output ceiling and transcript rules from. An Azure
+ * deployment speaks its family's provider, stop reasons included. An
+ * OpenAI-compatible server speaks Chat Completions with `max_tokens`, the
+ * request shape stella's Mistral adapter sends; its stream ends with Chat
+ * Completions finish reasons, which the API decides on their own.
+ */
+export const deploymentWireProvider = (
+  model: DeploymentModel,
+): TanStackAIProvider =>
+  model.provider === "openai_compatible"
+    ? "mistral"
+    : AZURE_FOUNDRY_FAMILIES[model.family].catalogProvider;
+
+/** Whether a deployment can serve a role, from its declaration. */
+export const deploymentServesRole = (
+  model: DeploymentModel,
   role: ModelOverrideGroup,
 ): boolean =>
   ROLE_REQUIRED_CAPABILITIES[role].every(
     (capability: RuntimeCapability) =>
-      resolveAzureFoundryCapability(model, capability) === "supported",
+      resolveDeploymentCapability(model, capability) === "supported",
   );
 
 /** A date stamp a provider appends to a model id (`-2025-04-14`, `-20250929`). */

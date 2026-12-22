@@ -144,6 +144,8 @@ export const CHAT_ORACLE = {
   /** Each tool call ends once with input that satisfies the tool's
    *  declared schema. */
   providerWireToolInput: "chat.provider-wire.tool-input",
+  /** Projected inputs accept the same ref kind the chat executor resolves. */
+  providerReferenceInputs: "chat.provider.reference-inputs",
   /** A finished run reports its token usage, and a failed one the usage the
    *  provider reported before it failed. */
   providerWireUsage: "chat.provider-wire.usage",

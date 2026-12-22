@@ -1,3 +1,4 @@
+// parser-output-unchanged: child nodes are stacked one at a time instead of spread into push; same nodes, same order.
 /**
  * Polish tax interpretations and rulings (EUREKA) document reader.
  *
@@ -38,6 +39,7 @@ import {
   replacePublisherBreaks,
 } from "@stll/case-law-parsers/publisher-cell-text";
 import { visibleHtmlText } from "@stll/case-law-parsers/shared-inlines";
+import { pushEach } from "@stll/collections";
 import { load } from "@stll/html";
 import type * as cheerio from "@stll/html";
 import { type AnyNode, type Element, isTag, isText } from "@stll/html/nodes";
@@ -147,7 +149,7 @@ const textNodesOf = (element: Element): AnyNode[] => {
     if (isText(node)) {
       nodes.push(node);
     } else if (isTag(node)) {
-      pending.push(...[...node.children].toReversed());
+      pushEach(pending, [...node.children].toReversed());
     }
   }
   return nodes;

@@ -17,7 +17,11 @@ import { installRecordingLogger } from "@/api/tests/helpers/recording-telemetry"
 import type { RecordingLogger } from "@/api/tests/helpers/recording-telemetry";
 import { testScannedFile } from "@/api/tests/helpers/scanned-file";
 
-import { extractFileText, resolveExtractionMimeType } from "./extract-content";
+import {
+  extractFileText,
+  extractFileTextResult,
+  resolveExtractionMimeType,
+} from "./extract-content";
 import { canExtractMimeType } from "./extractable-mime-types";
 
 const toArrayBuffer = (value: string): ArrayBuffer => {
@@ -178,27 +182,21 @@ describe("extractFileText", () => {
     expect(text).toContain("Text inside a Form XObject");
   });
 
-  test("returns no text for an image-only PDF so OCR can be requested", async () => {
-    const text = await extractFixtureText(
-      await readFixture("image-only.pdf"),
-      "application/pdf",
-    );
-
-    expect(text).toBeNull();
-  });
-
-  test("routes a mixed text-and-scan PDF to OCR while extraction is whole-document", async () => {
-    // anydoc classifies this document as image-based and rejects it with the
-    // "OCR is required" marker the worker keys on. When anydoc ships per-page
-    // extraction, this fixture should instead surface its native text pages
-    // and this expectation must flip.
-    const text = await extractFixtureText(
-      await readFixture("mixed-3pages.pdf"),
-      "application/pdf",
-    );
-
-    expect(text).toBeNull();
-  });
+  test.each(["image-only.pdf", "mixed-3pages.pdf"])(
+    "%s reaches the OCR queue as successful extraction without text",
+    async (name) => {
+      // The preview wrapper returns null for worker failures too. Only the
+      // durable processing result distinguishes those from an OCR request.
+      const result = await extractFileTextResult(
+        testScannedFile({
+          bytes: await readFixture(name),
+          mimeType: "application/pdf",
+        }),
+        { zipNameCodePage: "ibm437" },
+      );
+      expect(result.unwrap()).toBeNull();
+    },
+  );
 
   test("extracts email headers, body, and supported attachment text", async () => {
     const email = [

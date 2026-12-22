@@ -123,6 +123,34 @@ export const chatContentJsonb = customType<{
     decodeStoredChatContent(parseJsonbFromDriver(value)),
 });
 
+const mapTranscriptContents = (
+  transcript: unknown,
+  map: (content: unknown) => unknown,
+): unknown =>
+  Array.isArray(transcript)
+    ? transcript.map((message: unknown) =>
+        typeof message === "object" && message !== null && "content" in message
+          ? { ...message, content: map(message.content) }
+          : message,
+      )
+    : transcript;
+
+/**
+ * `jsonb` for a stored transcript: an array of `{ id, role, content }`
+ * messages whose `content` crosses `stored-chat-part-codec` exactly as a chat
+ * message's own content does (`chatContentJsonb`).
+ */
+export const chatTranscriptJsonb = customType<{
+  data: unknown;
+  driverData: unknown;
+}>({
+  dataType: () => "jsonb",
+  toDriver: (value) =>
+    sql`${JSON.stringify(mapTranscriptContents(value, encodeStoredChatContent))}::text::jsonb`,
+  fromDriver: (value): unknown =>
+    mapTranscriptContents(parseJsonbFromDriver(value), decodeStoredChatContent),
+});
+
 /**
  * Safe replacement for `p.timestamp()`.
  *

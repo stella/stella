@@ -1,4 +1,4 @@
-import { eslintCompatPlugin } from "@oxlint/plugins";
+import type { Plugin } from "@oxlint/plugins";
 
 import { BASELINE_PATHS } from "../scripts/baseline-paths.ts";
 import { createTestDeterminismRule } from "./test-determinism-rule.ts";
@@ -13,7 +13,7 @@ const rule = createTestDeterminismRule({
   createDetector: (context) => createTimeResolver(context).isAmbientRead,
 });
 
-export default eslintCompatPlugin({
+export default {
   meta: { name: RULE_NAME },
   rules: {
     [RULE_NAME]: {
@@ -23,4 +23,4 @@ export default eslintCompatPlugin({
       },
     },
   },
-});
+} satisfies Plugin;

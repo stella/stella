@@ -211,7 +211,9 @@ const createdId = (result: unknown) => {
     panic(`Expected created invoice, got ${JSON.stringify(result)}`);
   }
   const id = asTestRaw<SafeId<"invoice">>(result.id);
-  seededIds.push(id);
+  if (!seededIds.includes(id)) {
+    seededIds.push(id);
+  }
   return id;
 };
 const lineBody = (unitPriceMinor: number) =>
@@ -720,7 +722,13 @@ describe("credit notes that credit original lines", () => {
     });
     const lines = await testDb.query.invoiceLines.findMany({
       where: { invoiceId: { eq: invoiceId } },
-      columns: { id: true, timeEntryId: true, expenseId: true },
+      columns: {
+        id: true,
+        timeEntryId: true,
+        expenseId: true,
+        description: true,
+        netAmount: true,
+      },
     });
     return { invoiceId, timeEntryIds, expenseId, lines };
   };
@@ -744,8 +752,8 @@ describe("credit notes that credit original lines", () => {
           netAmountMinor: number;
         }
     )[],
-  ) =>
-    await createInvoice.handler(
+  ) => {
+    const result = await createInvoice.handler(
       contextFor(createInvoice.handler, {
         params: { workspaceId: ids.wsA1 },
         body: {
@@ -759,6 +767,12 @@ describe("credit notes that credit original lines", () => {
         },
       }),
     );
+    // Also clean up an unexpectedly successful write when a refusal assertion fails.
+    if ("id" in result) {
+      createdId(result);
+    }
+    return result;
+  };
   const workState = async (
     timeEntryIds: readonly SafeId<"timeEntry">[],
     expenseId: SafeId<"expense">,
@@ -899,6 +913,202 @@ describe("credit notes that credit original lines", () => {
         { type: "full", lineId: otherLine.id },
       ]),
     ).toMatchObject({ code: 409 });
+  });
+
+  const lineConflict = {
+    code: 409,
+    response: { code: "invoice_line_not_creditable" },
+  };
+  const amountCredit = (
+    lineId: SafeId<"invoiceLine">,
+    netAmountMinor: number,
+  ) => ({ type: "amount", lineId, netAmountMinor }) as const;
+
+  test.each([INVOICE_STATUS.DRAFT, INVOICE_STATUS.FINALIZED])(
+    "a %s amount credit reserves only its original line across new requests",
+    async (status) => {
+      const { invoiceId, lines } = await issueOriginal();
+      const [first, second] = lines.filter((line) => line.timeEntryId !== null);
+      if (!first || !second) {
+        panic("Expected both billed entries");
+      }
+      // Identical lines must have independent balances. The separate expense
+      // keeps every request below the invoice-wide limit, even on overrun.
+      expect(first.netAmount).toBe(cents(100));
+      expect(second).toMatchObject({
+        description: first.description,
+        netAmount: first.netAmount,
+      });
+      const committed = createdId(
+        await creditLines(invoiceId, [amountCredit(first.id, 60)]),
+      );
+      if (status === INVOICE_STATUS.FINALIZED) {
+        expect(await changeStatus(committed, "finalize")).toEqual({
+          id: committed,
+        });
+      }
+
+      // Each retry uses a fresh credit note number.
+      expect(
+        await creditLines(invoiceId, [amountCredit(first.id, 41)]),
+      ).toMatchObject(lineConflict);
+      expect(
+        await creditLines(invoiceId, [{ type: "full", lineId: first.id }]),
+      ).toMatchObject(lineConflict);
+      expect(
+        await creditLines(invoiceId, [
+          amountCredit(second.id, 100),
+          amountCredit(first.id, 41),
+        ]),
+      ).toMatchObject(lineConflict);
+      expect(
+        await testDb.query.invoices.findMany({
+          where: { originalInvoiceId: { eq: invoiceId } },
+          columns: { id: true, status: true, totalAmount: true },
+        }),
+      ).toEqual([{ id: committed, status, totalAmount: cents(-60) }]);
+
+      const remainder = createdId(
+        await creditLines(invoiceId, [
+          amountCredit(second.id, 100),
+          amountCredit(first.id, 40),
+        ]),
+      );
+      expect(
+        await testDb.query.invoiceLines.findMany({
+          where: { invoiceId: { eq: remainder } },
+          columns: { netAmount: true, amountCreditedLineId: true },
+          orderBy: { netAmount: "asc" },
+        }),
+      ).toEqual([
+        { netAmount: cents(-100), amountCreditedLineId: second.id },
+        { netAmount: cents(-40), amountCreditedLineId: first.id },
+      ]);
+      for (const line of [first, second]) {
+        expect(
+          await creditLines(invoiceId, [amountCredit(line.id, 1)]),
+        ).toMatchObject(lineConflict);
+      }
+    },
+  );
+
+  test("resizing an amount credit excludes its own share and voiding frees only the voided share", async () => {
+    const original = await issueOriginal();
+    const line = lineOf(
+      original.lines,
+      (item) => item.expenseId === original.expenseId,
+    );
+    const reserve = async (amount: number) =>
+      await creditLines(original.invoiceId, [amountCredit(line.id, amount)]);
+    const issued = createdId(await reserve(3000));
+    expect(await changeStatus(issued, "finalize")).toEqual({ id: issued });
+    const draft = createdId(await reserve(1500));
+    const params = { workspaceId: ids.wsA1, invoiceId: draft };
+    for (const body of [
+      { documentType: "invoice", originalInvoiceId: null },
+      { originalInvoiceId: await seedOriginal() },
+    ]) {
+      expect(
+        await updateInvoice.handler(
+          contextFor(updateInvoice.handler, { params, body }),
+        ),
+      ).toMatchObject(lineConflict);
+    }
+
+    const readLine = async () =>
+      await testDb.query.invoiceLines.findFirst({
+        where: { invoiceId: { eq: draft } },
+        columns: { id: true, netAmount: true },
+      });
+    const before = (await readLine()) ?? panic("Missing amount credit");
+    const resize = async (unitPriceMinor: number) =>
+      await updateLine.handler(
+        contextFor(updateLine.handler, {
+          params: { ...params, lineId: before.id },
+          body: { unitPriceMinor },
+        }),
+      );
+    expect(await resize(2001)).toMatchObject(lineConflict);
+    expect(await readLine()).toEqual(before);
+    expect(await resize(2000)).toMatchObject({
+      totals: { netAmountMinor: -2000 },
+    });
+    expect(await reserve(1)).toMatchObject(lineConflict);
+    expect(await changeStatus(issued, "void")).toEqual({ id: issued });
+    expect(await reserve(3001)).toMatchObject(lineConflict);
+    createdId(await reserve(3000));
+    expect(
+      (await workState(original.timeEntryIds, original.expenseId)).expense,
+    ).toEqual({ status: BILLING_STATUS.BILLED, invoiceId: original.invoiceId });
+  });
+
+  test("two drafts cannot both resize into the same balance and deleting one frees its share", async () => {
+    const { invoiceId, lines } = await issueOriginal();
+    const line = lineOf(lines, (item) => item.timeEntryId !== null);
+    const reserve = async (value: number) =>
+      await creditLines(invoiceId, [amountCredit(line.id, value)]);
+    const drafts = [createdId(await reserve(30)), createdId(await reserve(30))];
+    const rows = await testDb.query.invoiceLines.findMany({
+      where: { invoiceId: { in: drafts } },
+      columns: { id: true, invoiceId: true },
+    });
+    expect(rows).toHaveLength(2);
+    const results = await Promise.all(
+      rows.map(
+        async (row) =>
+          await updateLine.handler(
+            contextFor(updateLine.handler, {
+              params: {
+                workspaceId: ids.wsA1,
+                invoiceId: row.invoiceId,
+                lineId: row.id,
+              },
+              body: { unitPriceMinor: 60 },
+            }),
+          ),
+      ),
+    );
+    expect(results.filter((result) => "code" in result)).toMatchObject([
+      lineConflict,
+    ]);
+    const balances = await testDb.query.invoiceLines.findMany({
+      where: { invoiceId: { in: drafts } },
+      columns: { invoiceId: true, netAmount: true },
+      orderBy: { netAmount: "asc" },
+    });
+    expect(balances.map((row) => row.netAmount)).toEqual([
+      cents(-60),
+      cents(-30),
+    ]);
+    const smaller = balances.at(1) ?? panic("Missing unchanged credit");
+    await deleteInvoice.handler(
+      contextFor(deleteInvoice.handler, {
+        params: { workspaceId: ids.wsA1, invoiceId: smaller.invoiceId },
+        body: {},
+      }),
+    );
+    expect(await reserve(41)).toMatchObject(lineConflict);
+    createdId(await reserve(40));
+  });
+
+  test("concurrent amount credits cannot take the same remaining balance", async () => {
+    const { invoiceId, lines } = await issueOriginal();
+    const line = lineOf(lines, (item) => item.timeEntryId !== null);
+    const results = await Promise.all([
+      creditLines(invoiceId, [amountCredit(line.id, 60)]),
+      creditLines(invoiceId, [amountCredit(line.id, 61)]),
+    ]);
+    const winners = results.filter((result) => "id" in result).map(createdId);
+    expect(winners).toHaveLength(1);
+    expect(results.find((result) => "code" in result)).toMatchObject(
+      lineConflict,
+    );
+    expect(
+      await testDb.query.invoices.findMany({
+        where: { originalInvoiceId: { eq: invoiceId } },
+        columns: { id: true },
+      }),
+    ).toEqual(winners.map((id) => ({ id })));
   });
 
   test("a line a draft credits in full takes no further amount credit", async () => {

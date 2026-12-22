@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 
 import { ZipArchive } from "@stll/docx-core/zip";
 import { rejectionOf } from "@stll/property-testing/rejection";
+import { sha256Hex } from "@stll/sha256/bun";
 
 import {
   centralDirectoryHeader,
@@ -128,6 +129,7 @@ describe("export ZIP writer", () => {
         compression: ZIP_COMPRESSION.STORE,
         compressedSize: random.byteLength,
         uncompressedSize: random.byteLength,
+        sha256: sha256Hex(random),
       },
     ]);
     const zip = await ZipArchive.read(archive);
@@ -178,6 +180,9 @@ describe("export ZIP writer", () => {
     "matters/../../escape.txt",
     "..",
     "matters\\escape.txt",
+    "matters/",
+    "matters/./a.txt",
+    "matters/a\nb.txt",
     "",
   ])(
     "refuses an entry name that is not contained in the archive: %p",

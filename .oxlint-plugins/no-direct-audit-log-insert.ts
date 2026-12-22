@@ -9,7 +9,7 @@
 // an arbitrary local identifier is not assumed to name the audit table.
 // `apps/api/src/lib/db/audit-recording.ts` is the sole owner of the physical insert.
 
-import { eslintCompatPlugin } from "@oxlint/plugins";
+import type { Plugin } from "@oxlint/plugins";
 
 import {
   filenameForContext,
@@ -29,7 +29,7 @@ const AUDIT_SCHEMA_MODULES = new Set([
 const isIdentifierNamed = (node: unknown, name: string): boolean =>
   isIdentifier(node, name);
 
-export default eslintCompatPlugin({
+export default {
   meta: { name: "no-direct-audit-log-insert" },
   rules: {
     "no-direct-audit-log-insert": {
@@ -94,4 +94,4 @@ export default eslintCompatPlugin({
       },
     },
   },
-});
+} satisfies Plugin;

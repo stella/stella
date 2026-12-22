@@ -301,17 +301,29 @@ describe("public statute routes", () => {
       readHandlerSource("get.ts"),
       readHandlerSource("search.ts"),
     ]);
-    const getWrapper = getSource.slice(
-      getSource.indexOf("const readLegislation = createSafeRootHandler"),
+    // From the wrapper's declaration on; a missing one fails here, rather
+    // than checking whatever text a missing index would slice.
+    const wrapperOf = (source: string, declaration: string) => {
+      const start = source.indexOf(declaration);
+      expect({ declaration, found: start !== -1 }).toEqual({
+        declaration,
+        found: true,
+      });
+      return source.slice(start);
+    };
+    const getWrapper = wrapperOf(
+      getSource,
+      "export const createCorpusStatuteRead = (read = readPublicLegislationHandler)",
     );
-    const searchWrapper = searchSource.slice(
-      searchSource.indexOf("const searchLegislation = createSafeRootHandler"),
+    const searchWrapper = wrapperOf(
+      searchSource,
+      "export const createCorpusStatuteSearch = (search = searchLegislationHandler)",
     );
 
-    expect(getWrapper).toContain("readPublicLegislationHandler(");
+    expect(getWrapper).toContain("await read(");
     expect(getWrapper).toContain("legislationPublicReadDb");
     expect(getWrapper).not.toContain("scopedDb");
-    expect(searchWrapper).toContain("searchLegislationHandler(");
+    expect(searchWrapper).toContain("await search(");
     expect(searchWrapper).toContain("legislationPublicReadDb");
     expect(searchWrapper).not.toContain("scopedDb");
   });

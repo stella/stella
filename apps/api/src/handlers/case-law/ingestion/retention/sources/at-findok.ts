@@ -1,5 +1,12 @@
+import { panic, Result } from "better-result";
+import { parseXmlFragment } from "slimdom";
+
+import {
+  FINDOK_MEMBER_FAILURE_PART,
+  FINDOK_SEGMENT_TEXT,
+  readFindokOccurrences,
+} from "@stll/api-contract/case-law-findok-fields";
 import { decodeSourceRawEnvelope } from "@stll/case-law-ingestion-core/source-raw-envelope";
-// parser-output-unchanged: HTML parser bindings come from their package owner; DOM and serialization behavior are unchanged.
 /**
  * The publisher's text of a Findok decision, read from its stored raw.
  *
@@ -10,7 +17,7 @@ import { decodeSourceRawEnvelope } from "@stll/case-law-ingestion-core/source-ra
  * reader sees as the decision. The headnote XML is a separate document whose
  * sentence the row stores as a text field, not as decision text.
  */
-import { load } from "@stll/html";
+import { sha256Hex } from "@stll/sha256/bun";
 
 import {
   RETENTION_PROJECTION_FAILURE,
@@ -24,16 +31,34 @@ import { htmlParagraphs } from "@/api/handlers/case-law/ingestion/retention/sour
 const DOCUMENT_XML_PART = "document-xml";
 
 /** The body of each embedded XHTML document, in segment order. */
-const embeddedBodies = (xml: string): string[] => {
-  const envelope = load(xml, { xml: true });
-  return envelope("Segk > txt")
-    .toArray()
-    .flatMap((element) => {
-      const xhtml = load(envelope(element).text());
-      const body = xhtml("body").first();
-      const markup = body.html() ?? "";
-      return body.text().trim() === "" ? [] : [markup];
-    });
+const embeddedParagraphs = (xml: string) => {
+  // Retention independently inspects the raw member. Fragment parsing
+  // disallows DTDs and needs the document declaration removed.
+  const source = xml.trimStart();
+  const start = /^<\?xml\s/u.test(source) ? source.indexOf("?>") + 2 : 0;
+  const { entry } = readFindokOccurrences(
+    () => {
+      const parsed = parseXmlFragment(source.slice(start));
+      return parsed.childElementCount === 1 ? parsed.firstElementChild : null;
+    },
+    xml,
+    sha256Hex,
+  );
+  if (entry.type === "invalid") {
+    return entry;
+  }
+  const paragraphs: string[] = [];
+  for (const field of entry.segmentFields) {
+    if (field.localName !== FINDOK_SEGMENT_TEXT.text) {
+      continue;
+    }
+    // The member meter prepaid this walk when accepting each txt field.
+    // Avoid serializing and reparsing a potentially deep HTML tree.
+    for (const paragraph of htmlParagraphs(field.value)) {
+      paragraphs.push(paragraph);
+    }
+  }
+  return { type: "present", paragraphs } as const;
 };
 
 const projectFindokDecision = (sourceRaw: string): RetentionProjection => {
@@ -44,13 +69,44 @@ const projectFindokDecision = (sourceRaw: string): RetentionProjection => {
       reason: RETENTION_PROJECTION_FAILURE.UNREADABLE_ENVELOPE,
     };
   }
+  if (parts[FINDOK_MEMBER_FAILURE_PART.decision] !== undefined) {
+    return {
+      type: "unreadable",
+      reason: RETENTION_PROJECTION_FAILURE.UNREADABLE_DOCUMENT,
+    };
+  }
   const xml = parts[DOCUMENT_XML_PART];
   if (xml === undefined) {
     // A manifest row the archive did not supply a decision document for.
     return { type: "no-text", reason: RETENTION_TEXT_ABSENCE.NOT_PUBLISHED };
   }
-  const bodies = embeddedBodies(xml);
-  if (bodies.length === 0) {
+  const projection = Result.try(() => embeddedParagraphs(xml));
+  if (projection.isErr()) {
+    return {
+      type: "unreadable",
+      reason: RETENTION_PROJECTION_FAILURE.UNREADABLE_DOCUMENT,
+    };
+  }
+  const result = projection.value;
+  if (result.type === "invalid") {
+    const { reason } = result;
+    switch (reason) {
+      case "invalid-syntax":
+        return {
+          type: "unreadable",
+          reason: RETENTION_PROJECTION_FAILURE.UNREADABLE_DOCUMENT,
+        };
+      case "over-budget":
+        return {
+          type: "no-text",
+          reason: RETENTION_TEXT_ABSENCE.OVER_CHECK_BUDGET,
+        };
+      default:
+        reason satisfies never;
+        return panic("Unhandled Findok member failure");
+    }
+  }
+  if (result.paragraphs.length === 0) {
     return {
       type: "unreadable",
       reason: RETENTION_PROJECTION_FAILURE.MISSING_TEXT_PART,
@@ -60,7 +116,7 @@ const projectFindokDecision = (sourceRaw: string): RetentionProjection => {
     type: "source",
     source: {
       type: "paragraphs",
-      paragraphs: bodies.flatMap((body) => htmlParagraphs(body)),
+      paragraphs: result.paragraphs,
     },
   };
 };

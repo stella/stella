@@ -9,6 +9,7 @@ import { existsSync } from "node:fs";
 import path from "node:path";
 
 import { childExitStatus } from "../packages/scripts/src/child-exit-status";
+import { untrackedPaths } from "../packages/scripts/src/git-tracked-paths";
 
 const REPO_ROOT = path.resolve(import.meta.dirname, "..");
 const CHILD_MAX_BUFFER = 16 * 1024 * 1024;
@@ -59,13 +60,9 @@ const readChangedFiles = (baseRef: string): readonly string[] => {
     encoding: "utf-8",
     maxBuffer: CHILD_MAX_BUFFER,
   });
-  const untracked = execFileSync(
-    "git",
-    ["ls-files", "--others", "--exclude-standard", "-z"],
-    { cwd: REPO_ROOT, encoding: "utf-8", maxBuffer: CHILD_MAX_BUFFER },
-  );
-  return [committed, working, untracked]
+  return [committed, working]
     .flatMap((output) => output.split("\0"))
+    .concat(untrackedPaths(REPO_ROOT))
     .filter((entry) => entry.length > 0);
 };
 

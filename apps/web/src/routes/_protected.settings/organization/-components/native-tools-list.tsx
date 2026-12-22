@@ -144,7 +144,12 @@ const NativeToolRow = ({
   return (
     <ListItem>
       <ListItemMedia>
-        <CatalogueEntryIcon slug={tool.slug} iconUrl={tool.iconUrl} size={18} />
+        <CatalogueEntryIcon
+          kind="native-tool"
+          slug={tool.slug}
+          iconUrl={tool.iconUrl}
+          size={18}
+        />
       </ListItemMedia>
       <ListItemContent>
         <ListItemTitle>

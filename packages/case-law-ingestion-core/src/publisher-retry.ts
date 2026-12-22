@@ -1,3 +1,5 @@
+// parser-output-unchanged: Per-hop publisher redirect target validation in the no-controls transport branch leaves accepted response bodies unchanged.
+// parser-output-unchanged: Run controls receive the typed refusal in place of its deadline; accepted response bodies are untouched.
 // parser-output-unchanged: The dispatch fence and failure relay affect when a request can run and leave accepted response bodies untouched.
 // parser-output-unchanged: Sealed transport failures and publisher holds leave successful response bytes unchanged.
 // parser-output-unchanged: extracted pure adapter runtime, PL, and AT-RIS modules into @stll/case-law-adapters; parsed output is unchanged.
@@ -447,6 +449,99 @@ const reservePublisherDispatch = async (
   return result;
 };
 
+const resolvePublisherRedirect = (
+  adapterKey: AdapterKey,
+  target: string,
+  location: string,
+): string => {
+  const next = new URL(location, target);
+  // Cellar's HTTPS manifestation response can name its item with
+  // an HTTP URI. Keep that item lookup on HTTPS and subject to the
+  // same outbound target validation as every other redirect.
+  if (
+    adapterKey === ADAPTER_KEYS.EU_ECJ &&
+    new URL(target).origin === "https://publications.europa.eu" &&
+    next.origin === "http://publications.europa.eu" &&
+    next.pathname.startsWith("/resource/cellar/")
+  ) {
+    next.protocol = "https:";
+  }
+  return next.href;
+};
+
+type FetchWithoutControlsOptions = {
+  adapterKey: AdapterKey;
+  requestedTarget: string;
+  requestInit: FetchWithTimeoutInit;
+  reserve: () => Promise<Result<void, unknown>>;
+  request: (url: string | URL, init: FetchWithTimeoutInit) => Promise<Response>;
+  redirects: number;
+};
+
+const fetchPublisherWithoutControls = async ({
+  adapterKey,
+  requestedTarget,
+  requestInit,
+  reserve,
+  request,
+  redirects,
+}: FetchWithoutControlsOptions): Promise<Response> => {
+  let target = requestedTarget;
+  if (redirects > 0) {
+    const validated = publisherTarget(adapterKey, requestedTarget);
+    if (validated.isErr()) {
+      throw validated.error;
+    }
+    target = validated.value;
+  }
+  const reservation = await reserve();
+  if (reservation.isErr()) {
+    throw reservation.error;
+  }
+  const wireRedirect = requestInit.redirect === "error" ? "error" : "manual";
+  const response = await request(target, {
+    ...requestInit,
+    redirect: wireRedirect,
+  });
+  if (
+    requestInit.redirect === "manual" ||
+    requestInit.redirect === "error" ||
+    ![301, 302, 303, 307, 308].includes(response.status)
+  ) {
+    return response;
+  }
+  const location = response.headers.get("location");
+  await response.body?.cancel();
+  if (location === null || redirects === 5) {
+    throw new AdapterFetchError({
+      message:
+        "Publisher redirect cannot be followed within the request budget",
+      adapterKey,
+      cursor: null,
+    });
+  }
+  if (
+    requestInit.method !== undefined &&
+    requestInit.method !== "GET" &&
+    requestInit.method !== "HEAD"
+  ) {
+    throw new AdapterFetchError({
+      message: "Publisher redirected a non-GET publisher request",
+      adapterKey,
+      cursor: null,
+    });
+  }
+  const redirected = resolvePublisherRedirect(adapterKey, target, location);
+  return await fetchPublisherWithoutControls({
+    adapterKey,
+    requestedTarget: redirected,
+    requestInit,
+    reserve,
+    request,
+    redirects: redirects + 1,
+  });
+};
+
 const fetchPublisherRequest = async (
   url: string | URL,
   init: PublisherFetchInit,
@@ -480,11 +575,14 @@ const fetchPublisherRequest = async (
     attempt,
   });
   if (controls === undefined) {
-    const reservation = await reserve();
-    if (reservation.isErr()) {
-      throw reservation.error;
-    }
-    return await request(url, requestInit);
+    return await fetchPublisherWithoutControls({
+      adapterKey,
+      requestedTarget: String(url),
+      requestInit,
+      reserve,
+      request,
+      redirects: 0,
+    });
   }
   const fetchTarget = async (
     requestedTarget: string,
@@ -543,7 +641,16 @@ const fetchPublisherRequest = async (
             ),
           }),
         );
-        controls.onRefusal?.(refusalNow + delay);
+        const refusal = (cooldownUntilEpochMs: number) =>
+          publisherRateLimitRefusal({
+            publisherKey: gateId,
+            status: response.status,
+            retryAfter,
+            cooldownUntilEpochMs,
+            adapterKey,
+            cursor: null,
+          });
+        controls.onRefusal?.(refusal(refusalNow + delay));
         yield* Result.await(
           Result.tryPromise({
             try: async () => await response.body?.cancel(),
@@ -562,18 +669,7 @@ const fetchPublisherRequest = async (
           }),
         );
         return Result.err(
-          publisherRateLimitRefusal({
-            publisherKey: gateId,
-            status: response.status,
-            retryAfter,
-            cooldownUntilEpochMs: effectiveRefusalDeadline(
-              gateId,
-              stored,
-              refusalNow + delay,
-            ),
-            adapterKey,
-            cursor: null,
-          }),
+          refusal(effectiveRefusalDeadline(gateId, stored, refusalNow + delay)),
         );
       }
       if (response.status >= 500 || response.status === 408) {
@@ -616,21 +712,7 @@ const fetchPublisherRequest = async (
         );
       }
       const redirected = yield* Result.try({
-        try: () => {
-          const next = new URL(location, target);
-          // Cellar's HTTPS manifestation response can name its item with
-          // an HTTP URI. Keep that item lookup on HTTPS and subject to the
-          // same outbound target validation as every other redirect.
-          if (
-            adapterKey === ADAPTER_KEYS.EU_ECJ &&
-            new URL(target).origin === "https://publications.europa.eu" &&
-            next.origin === "http://publications.europa.eu" &&
-            next.pathname.startsWith("/resource/cellar/")
-          ) {
-            next.protocol = "https:";
-          }
-          return next.href;
-        },
+        try: () => resolvePublisherRedirect(adapterKey, target, location),
         catch: (error) => error,
       });
       return Result.ok(
@@ -907,26 +989,24 @@ export const retryPublisherRequest = async (
           ),
         }),
       );
-      controls?.onRefusal?.(runtime.now() + delay);
+      const { status } = fetched.value;
+      const refusal = (cooldownUntilEpochMs: number) =>
+        publisherRateLimitRefusal({
+          cursor: null,
+          publisherKey: gateId,
+          status,
+          retryAfter,
+          cooldownUntilEpochMs,
+          adapterKey: init.adapterKey,
+        });
+      controls?.onRefusal?.(refusal(runtime.now() + delay));
       await fetched.value.body?.cancel();
       const responseDeadline = runtime.now() + delay;
       const stored = await runtime.defer(
         refusalDelayForGate(gateId, delay),
         init.signal,
       );
-      const cooldownUntilEpochMs = effectiveRefusalDeadline(
-        gateId,
-        stored,
-        responseDeadline,
-      );
-      throw publisherRateLimitRefusal({
-        cursor: null,
-        publisherKey: gateId,
-        status: fetched.value.status,
-        retryAfter,
-        cooldownUntilEpochMs,
-        adapterKey: init.adapterKey,
-      });
+      throw refusal(effectiveRefusalDeadline(gateId, stored, responseDeadline));
     }
     if (
       Result.isOk(fetched) &&

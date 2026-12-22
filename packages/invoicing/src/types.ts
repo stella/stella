@@ -34,7 +34,16 @@ export type BankPaymentDetails = {
   message?: string;
 };
 
+type InvoiceLineMeasurement = {
+  /** Unsigned decimal quantity, including on credit notes. */
+  quantity: string;
+  unit: string;
+  unitPriceMinor: CentsAmount;
+};
+
 export type InvoiceLineInput = {
+  /** Omitted for a lump sum. When supplied, must explain the unsigned net. */
+  measurement?: InvoiceLineMeasurement;
   description: string;
   netAmountMinor: CentsAmount;
   vatRateBps: number;
@@ -61,6 +70,13 @@ export type VatBreakdownLine = {
  */
 export type AdvanceDeductionAmounts = VatBreakdownLine;
 
+/** A paid advance reference shared by its deducted VAT buckets. */
+export type InvoiceAdvanceDeduction = AdvanceDeductionAmounts & {
+  advanceNumber: string;
+  /** `YYYY-MM-DD` the advance was issued. */
+  advanceIssueDate: string;
+};
+
 /** Totals after any advance deductions: what the document taxes and asks for now. */
 export type InvoiceTotals = {
   netAmountMinor: CentsAmount;
@@ -79,6 +95,8 @@ export type InvoiceDocumentInput = {
   seller: InvoiceParty;
   buyer: InvoiceParty;
   lines: InvoiceLineInput[];
+  /** One row per VAT bucket of each paid advance on a final invoice. */
+  advanceDeductions?: readonly InvoiceAdvanceDeduction[];
   payment?: BankPaymentDetails;
   notes?: string;
 };

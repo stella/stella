@@ -36,7 +36,7 @@ export type DeclaredSchedulerJobId =
  * sanctions lists it screens against, available for screening. A job that
  * refreshes something else adds its own field here and its read in the store.
  */
-export type JourneyPrerequisiteCheck = {
+type JourneyPrerequisiteCheck = {
   sanctionsSources: readonly [SanctionsSource, ...SanctionsSource[]];
 };
 
@@ -79,7 +79,8 @@ export type PrerequisiteRun = Pick<
 
 /** A judgement before the check: the run decides, or the check must. */
 export type PrerequisiteRunVerdict =
-  Exclude<JourneyPrerequisiteReport, { state: "ready" }> | { state: "check" };
+  | Extract<JourneyPrerequisiteReport, { detail: string }>
+  | { state: "check"; run: PrerequisiteRun };
 
 type JudgeRunOptions = {
   jobId: string;
@@ -116,7 +117,7 @@ export const judgePrerequisiteRun = ({
     return failed(`${jobId} is not registered on this deployment`);
   }
   if (run?.status === "success") {
-    return { state: "check" };
+    return { state: "check", run };
   }
   if (run?.status === "failed") {
     return failed(
@@ -191,3 +192,56 @@ export const unavailableSanctionsSources = (
     }
     return row.status === "fresh" ? [] : [describeSanctionsSource(row)];
   });
+
+type SanctionsPrerequisiteOptions = {
+  euXmlUrlOverride: string | undefined;
+  jobId: DeclaredSchedulerJobId;
+  check: JourneyPrerequisiteCheck;
+  run: PrerequisiteRun;
+  freshness: readonly SanctionsSourceFreshness[];
+};
+
+/** A previous failure or a held edition cannot explain the current run. */
+export const sanctionsPrerequisiteReport = ({
+  jobId,
+  check,
+  run,
+  euXmlUrlOverride,
+  freshness,
+}: SanctionsPrerequisiteOptions): JourneyPrerequisiteReport => {
+  const failures = unavailableSanctionsSources(
+    freshness,
+    check.sanctionsSources,
+  );
+  if (failures.length === 0) {
+    return { jobId, state: JOURNEY_PREREQUISITE_STATE.ready };
+  }
+  const eu = freshness.find(({ source }) => source === "eu");
+  if (
+    jobId === "sanctions.refreshSources.twoHourly" &&
+    euXmlUrlOverride === undefined &&
+    check.sanctionsSources.length === 1 &&
+    check.sanctionsSources[0] === "eu" &&
+    run.status === "success" &&
+    run.finishedAt !== null &&
+    eu?.reason === "stale" &&
+    eu.lastSuccessfulVerifiedAt !== null &&
+    eu.annotation?.type === "transport-failure" &&
+    (eu.annotation.code === "fetch-failed" ||
+      eu.annotation.code === "access-denied") &&
+    eu.annotation.at >= run.startedAt &&
+    eu.annotation.at <= run.finishedAt
+  ) {
+    return {
+      jobId,
+      state: JOURNEY_PREREQUISITE_STATE.euFetchFailed,
+      startedAt: run.startedAt.toISOString(),
+      verifiedAt: eu.lastSuccessfulVerifiedAt.toISOString(),
+    };
+  }
+  return {
+    jobId,
+    state: JOURNEY_PREREQUISITE_STATE.failed,
+    detail: `${jobId} ran, but ${failures.join("; ")}`,
+  };
+};

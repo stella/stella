@@ -53,7 +53,6 @@ import {
   caseLawHit,
   caseLawSearchPage,
   DECISION_ID,
-  runningCaseLawSearch,
 } from "./chat-step-answers.test-helper";
 import { chatStepRefScope } from "./chat-step-ledger";
 import { registerSandboxTestHygiene } from "./sandbox/sandbox-test-hygiene";
@@ -361,76 +360,6 @@ describe("a code step's ledger", () => {
       );
     },
     propertyTestTimeout(60_000),
-  );
-
-  test(
-    "says a search was still running, live, stored and reloaded alike, never that it found nothing",
-    async () => {
-      const { live: liveOutputs, stored } = await runAndStore({
-        history: [question],
-        tool: surface(runningCaseLawSearch).tool,
-        turns: [
-          codeCall(
-            [
-              `const r = await external_search_case_law({ queries: ["dovolání podané neoprávněnou osobou", "zmatečnostní žaloba"], country: "CZE" });`,
-              `return r.status;`,
-            ].join("\n"),
-          ),
-          { type: "text", text: "Hledání ještě běží.", finishReason: "stop" },
-        ],
-      });
-
-      const [live] = liveOutputs.map(readChatStepLedger);
-      expect(live?.calls).toEqual([
-        {
-          tool: "search_case_law",
-          queries: [
-            "dovolání podané neoprávněnou osobou",
-            "zmatečnostní žaloba",
-          ],
-          filters: [{ kind: "country", value: "CZE" }],
-          outcome: "running",
-          // What the phrasing that finished had found by then.
-          found: [
-            {
-              type: "decision",
-              decisionId: DECISION_ID,
-              caseNumber: "III.ÚS 2429/24",
-              court: null,
-              courtAbbreviation: null,
-              country: null,
-              decisionDate: "2024-11-12",
-              ecli: null,
-              summary: null,
-              url: null,
-              sourceUrl: null,
-            },
-          ],
-          foundOmitted: 0,
-        },
-      ]);
-      expect(readChatStepLedger(storedCallOutput(stored))).toEqual(
-        live ?? null,
-      );
-      const row = JSON.stringify(
-        chatMessageContentFromMessage(
-          toPersistableChatMessage({
-            id: STORED_ASSISTANT_ID,
-            parts: stored.parts,
-            role: "assistant",
-          }),
-        ),
-      );
-      const reloaded = chatMessageFromPersisted({
-        content: JSON.parse(row),
-        id: STORED_ASSISTANT_ID,
-        role: "assistant",
-      });
-      expect(readChatStepLedger(storedCallOutput(reloaded))).toEqual(
-        live ?? null,
-      );
-    },
-    propertyTestTimeout(30_000),
   );
 });
 

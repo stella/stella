@@ -5,12 +5,14 @@ import { useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
 import type { EditorView } from "@tiptap/pm/view";
 import { Result } from "better-result";
 import { useTranslations } from "use-intl";
+import { createStore, useStore } from "zustand";
 
 import { CHAT_SKILL_DOCUMENT } from "@stll/api-contract";
 import { isDeclinedChatToolCall } from "@stll/api-contract/chat-declined-call";
 import {
   DOCX_SUGGEST_CHANGES_OPTIONS_BY_SURFACE,
   DOCX_SUGGESTION_SURFACE,
+  docxReviewScopeError,
 } from "@stll/api-contract/chat-docx-suggestions";
 /**
  * Template Studio chat — the general document chat engine (same
@@ -33,16 +35,7 @@ import type {
   FolioAgentToolOptions,
 } from "@stll/folio-agents";
 import type { FolioToolCallResultFor } from "@stll/folio-agents/tool-contract";
-import {
-  getFolioDocumentOperationIssues,
-  getFolioDocumentOperationReceipts,
-} from "@stll/folio-core";
-import type {
-  FolioAIEditSkippedOperation,
-  FolioAIEditSkipReason,
-  FolioDocumentOperationBatch,
-  FolioDocumentOperationResult,
-} from "@stll/folio-core";
+import type { FolioAIEditSkippedOperation } from "@stll/folio-core";
 import {
   setAISuggestionsMeta,
   setFocusedSuggestionMeta,
@@ -72,8 +65,9 @@ import {
   SuggestionStepper,
 } from "@/components/ai-suggestions/host";
 import type { PromptBarPresetScope } from "@/components/ai-suggestions/host";
+import { reviewQueueBridge } from "@/components/ai-suggestions/review-queue-bridge";
 import { scrollEditorToPos } from "@/components/ai-suggestions/scroll-editor-to-pos";
-import { withBlockTextHashes } from "@/components/ai-suggestions/snapshot-blocks";
+import { withBlockContentHashes } from "@/components/ai-suggestions/snapshot-blocks";
 import {
   CHAT_SEND_KEPT,
   useChatEditor,
@@ -100,6 +94,7 @@ import { DockedChatStackProvider } from "@/components/chat/docked-chat-stack";
 import { useAIKeyGate } from "@/components/require-ai-key";
 import { isInputType } from "@/components/templates/template-field-manifest";
 import { SUGGEST_TEMPLATE_FIELDS_TOOL_SCOPE } from "@/features/chat/chat-query-contract";
+import type { ChatRuntime } from "@/features/chat/chat-runtime";
 import { useChatSession } from "@/features/chat/hooks/use-chat-session";
 import { useChatThreadRuntime } from "@/features/chat/hooks/use-chat-thread-runtime";
 import { useChatUserContext } from "@/features/chat/hooks/use-chat-user-context";
@@ -131,19 +126,23 @@ import { suggestionChange } from "@/routes/knowledge/-components/template-studio
 import type { StudioChange } from "@/routes/knowledge/-components/template-studio-edits";
 import { useTemplateStudioStore } from "@/routes/knowledge/-components/template-studio-store";
 import {
-  buildOperationSpecs,
   buildReplacementSuggestions,
-  extractCompletedStreamingOperations,
   extractFieldMarkerPath,
   filledByForFieldMeta,
-  operationFingerprint,
+  isReviewableStudioSuggestion,
+  placeStudioOperations,
+  prepareStudioPreview,
+  replaceStudioPreviews,
   resolveStudioSuggestions,
+  reviewableStudioSuggestions,
+  streamedStudioOperations,
   toTemplateEditOperation,
 } from "@/routes/knowledge/-components/template-studio-suggestions";
 import type {
   BuildReplaceSpecArgs,
   DocxEditOperation,
   ReplacementSpec,
+  StudioPreview,
   StudioSuggestion,
   SuggestedFieldMeta,
 } from "@/routes/knowledge/-components/template-studio-suggestions";
@@ -299,6 +298,11 @@ const ResolvedTemplateStudioChat = (props: TemplateStudioChatProps) => {
   );
 };
 
+// A streaming runtime survives a Studio remount. Its sent snapshot must
+// survive with it, without authorizing a different thread or a new runtime.
+type StudioTurn = { sent: FolioAIEditSnapshot | null };
+const studioTurns = new WeakMap<ChatRuntime, StudioTurn>();
+
 type TemplateStudioChatInnerProps = TemplateStudioChatProps & {
   chatThreadId: ChatThreadId;
   onNewThread: () => void;
@@ -374,28 +378,40 @@ const TemplateStudioChatInner = ({
 
   // ---- per-turn template context --------------------------------------------
 
-  /** Snapshot most recently sent to the model — its block ids are the
-   *  ones tool operations reference, so op→text resolution reads it. */
-  const lastSentSnapshotRef = useRef<FolioAIEditSnapshot | null>(null);
+  const turnRef = useRef<StudioTurn>({ sent: null });
   const activeScopedPresetTurnMessageIdRef = useRef<string | null>(null);
   const getActiveTemplate = useLatestCallback(() => {
     const snapshot = editorRef.current?.createAIEditSnapshot() ?? null;
-    lastSentSnapshotRef.current = snapshot;
+    turnRef.current.sent = snapshot;
     return {
       templateId,
       fileName,
       ...(snapshot === null
         ? {}
-        : { docxEditSnapshot: { blocks: withBlockTextHashes(snapshot) } }),
+        : { docxEditSnapshot: { blocks: withBlockContentHashes(snapshot) } }),
     };
   });
 
   // ---- in-document suggestions ----------------------------------------------
 
-  const [suggestions, setSuggestions] = useState<StudioSuggestion[]>([]);
+  // Deltas and finalized calls can arrive before React renders the last
+  // placement. Use one synchronous owner for both the ranges and the UI.
+  const [decorationStore] = useState(() =>
+    createStore<StudioSuggestion[]>(() => []),
+  );
+  const decorations = useStore(decorationStore);
+  const setDecorations = useLatestCallback(
+    (update: (items: StudioSuggestion[]) => StudioSuggestion[]) => {
+      decorationStore.setState(update, true);
+    },
+  );
+  const suggestions = useMemo(
+    () => reviewableStudioSuggestions(decorations),
+    [decorations],
+  );
   useMountEffect(() => {
     documentChangeRef.current = (doc) => {
-      setSuggestions((previous) => {
+      setDecorations((previous) => {
         if (!previous.some((item) => item.status === "pending")) {
           return previous;
         }
@@ -462,7 +478,7 @@ const TemplateStudioChatInner = ({
       specs,
     );
     if (created.length > 0) {
-      setSuggestions((prev) => [...prev, ...created]);
+      setDecorations((prev) => [...prev, ...created]);
     }
     clearMirrorRequests();
   });
@@ -508,12 +524,17 @@ const TemplateStudioChatInner = ({
       return;
     }
     const meta = setAISuggestionsMeta(
-      suggestions.map(
-        ({ sourceText: _text, offset: _offset, ...item }) => item,
+      decorations.map(
+        ({
+          sourceText: _text,
+          offset: _offset,
+          previewCallId: _preview,
+          ...item
+        }) => item,
       ),
     );
     editorView.dispatch(editorView.state.tr.setMeta(meta.key, meta.payload));
-  }, [editorView, suggestions]);
+  }, [editorView, decorations]);
 
   useExternalSyncEffect(() => {
     if (!editorView) {
@@ -572,7 +593,7 @@ const TemplateStudioChatInner = ({
     if (result.edits.length > 0 && !write({ edits: result.edits })) {
       return;
     }
-    setSuggestions((prev) =>
+    setDecorations((prev) =>
       prev.map((s) => {
         if (result.applied.includes(s.id)) {
           return { ...s, status: "accepted" };
@@ -599,9 +620,11 @@ const TemplateStudioChatInner = ({
   };
 
   const rejectOne = (suggestionId: string) => {
-    setSuggestions((prev) =>
+    setDecorations((prev) =>
       prev.map((s) =>
-        s.id === suggestionId && s.status === "pending"
+        s.id === suggestionId &&
+        s.status === "pending" &&
+        isReviewableStudioSuggestion(s)
           ? { ...s, status: "rejected" }
           : s,
       ),
@@ -613,9 +636,11 @@ const TemplateStudioChatInner = ({
   };
 
   const rejectAllPending = () => {
-    setSuggestions((prev) =>
+    setDecorations((prev) =>
       prev.map((s) =>
-        s.status === "pending" ? { ...s, status: "rejected" } : s,
+        s.status === "pending" && isReviewableStudioSuggestion(s)
+          ? { ...s, status: "rejected" }
+          : s,
       ),
     );
   };
@@ -734,6 +759,12 @@ const TemplateStudioChatInner = ({
     key: threadRef,
   });
 
+  useLayoutSyncEffect(() => {
+    const turn = studioTurns.get(chat) ?? { sent: null };
+    studioTurns.set(chat, turn);
+    turnRef.current = turn;
+  }, [chat]);
+
   const {
     activitySession,
     error,
@@ -809,14 +840,6 @@ const TemplateStudioChatInner = ({
     if (!available) {
       return;
     }
-    // This send bypasses the prompt bar's `canSubmitNow` (which
-    // normally records the sent snapshot), and after the rotate
-    // remount the transport's `getActiveTemplate` can be bound to a
-    // previous instance whose ref this one cannot see. Record the
-    // snapshot here so the apply path resolves the ops against the
-    // same blocks the model receives.
-    lastSentSnapshotRef.current =
-      editorRef.current?.createAIEditSnapshot() ?? null;
     setPanelOpen(true);
     const message = buildChatTextMessage(request.text);
     if (message.isErr()) {
@@ -875,219 +898,116 @@ const TemplateStudioChatInner = ({
 
   // ---- tool execution ----------------------------------------------------------
 
-  /**
-   * Block text by id for op→spec resolution. The snapshot most
-   * recently sent to the model wins (the ops' `find`/scope texts were
-   * written against it); a fresh snapshot fills the gaps. Block ids
-   * are paraId-derived and stable across snapshots, so ops survive a
-   * remount (dev HMR, the rotate flow's suspense retry) that left
-   * `lastSentSnapshotRef` empty or bound to another instance.
-   */
-  const collectOperationBlockTexts = (): Map<string, string> => {
-    const blockTextById = new Map<string, string>();
-    const freshSnapshot = editorRef.current?.createAIEditSnapshot() ?? null;
-    if (freshSnapshot) {
-      for (const block of freshSnapshot.blocks) {
-        blockTextById.set(block.id, block.text);
-      }
-    }
-    if (lastSentSnapshotRef.current) {
-      for (const block of lastSentSnapshotRef.current.blocks) {
-        blockTextById.set(block.id, block.text);
-      }
-    }
-    return blockTextById;
-  };
-
-  /**
-   * Place one operation as in-document suggestions and classify it the
-   * way the tool output reports it. `occupiedRanges` is extended in
-   * place with the spans this op claims, so a sequence of calls within
-   * one pass stays overlap-free.
-   */
-  const placeOperation = ({
-    operation,
-    index,
-    view,
-    blockTextById,
-    fieldMetaByPath,
-    occupiedRanges,
-  }: PlaceOperationOptions): OperationPlacementOutcome => {
-    const fingerprint = operationFingerprint(operation);
-    const { specs, skipped } = buildOperationSpecs({
-      operations: [operation],
-      startIndex: index,
-      blockTextById,
-      buildReplaceSpec: (args) =>
-        buildSpecForReplace({
-          ...args,
-          fieldMetaByPath,
-          fieldMeta: fieldMetaMap,
-        }),
-    });
-    const skippedReason = skipped.at(0)?.reason;
-    if (skippedReason !== undefined) {
-      return {
-        fingerprint,
-        suggestionIds: [],
-        result: { queued: false, reason: skippedReason },
-      };
-    }
-    const suggestionIds: string[] = [];
-    // The specs are freshly built above; wrap each registerMeta in
-    // place so created suggestion ids are recorded for reconciliation.
-    for (const spec of specs) {
-      const registerMeta = spec.registerMeta;
-      spec.registerMeta = (suggestionId: string) => {
-        registerMeta?.(suggestionId);
-        suggestionIds.push(suggestionId);
-      };
-    }
-    const { suggestions: created, placedSpecIds } = buildReplacementSuggestions(
-      view.state.doc,
-      specs,
-      { occupiedRanges },
-    );
-    if (placedSpecIds.size === 0) {
-      return {
-        fingerprint,
-        suggestionIds: [],
-        result: { queued: false, reason: "missingFind" },
-      };
-    }
-    for (const suggestion of created) {
-      occupiedRanges.push(suggestion.range);
-    }
-    setSuggestions((prev) => [...prev, ...created]);
-    return { fingerprint, suggestionIds, result: { queued: true } };
-  };
-
-  /** Remove suggestions that are still pending (accepted/rejected ones
-   *  represent user decisions and stay). */
-  const removePendingSuggestions = (ids: readonly string[]) => {
-    if (ids.length === 0) {
-      return;
-    }
-    const idSet = new Set(ids);
-    setSuggestions((prev) =>
-      prev.filter(
-        (suggestion) =>
-          !(idSet.has(suggestion.id) && suggestion.status === "pending"),
-      ),
-    );
-    for (const id of ids) {
-      fieldMetaMap.delete(id);
-    }
-  };
-
-  // Provisional placements per streaming tool call id. The executor
-  // pass reconciles each record exactly once and deletes it; denied or
-  // abandoned calls are cleaned up by the watcher below.
+  // Bind the snapshot the first time a tool call appears, including before
+  // awaitView. A later turn's snapshot cannot authorize this call.
+  const [outputCache] = useState(
+    () =>
+      new Map<
+        string,
+        FolioToolCallResultFor<typeof SUGGEST_CHANGES_TOOL_NAME>
+      >(),
+  );
   const [streamingPlacements] = useState(
     () => new Map<string, StreamingPlacementRecord>(),
   );
-
-  /**
-   * Progressive placement: ops land as in-document suggestions while
-   * the tool input is still streaming, one per completed array
-   * element. Idempotent per tool call — each op index is processed at
-   * most once (`outcomes` is contiguous from 0), so delta re-runs and
-   * StrictMode double-invocations are no-ops.
-   */
-  const placeStreamedOperations = useLatestCallback(
-    (
-      toolCallId: string,
-      operations: readonly DocxEditOperation[],
-      currentMessages: PersistedChatMessage[],
-    ) => {
-      const record = streamingPlacements.get(toolCallId) ?? {
-        outcomes: new Map<number, OperationPlacementOutcome>(),
-      };
-      if (operations.length <= record.outcomes.size) {
-        return;
-      }
-      let view = getView();
-      if (!view) {
-        ensureView();
-        view = getView();
-      }
-      if (!view) {
-        // Record nothing; the next input delta retries.
-        return;
-      }
-      streamingPlacements.set(toolCallId, record);
-      const blockTextById = collectOperationBlockTexts();
-      const fieldMetaByPath = collectSuggestedFieldMeta(currentMessages);
-      const occupiedRanges: (typeof suggestions)[number]["range"][] = [];
-      for (const suggestion of suggestions) {
-        if (suggestion.status === "pending") {
-          occupiedRanges.push(suggestion.range);
-        }
-      }
-      for (
-        let index = record.outcomes.size;
-        index < operations.length;
-        index += 1
-      ) {
-        const operation = operations.at(index);
-        if (!operation) {
-          break;
-        }
-        record.outcomes.set(
-          index,
-          placeOperation({
-            operation,
-            index,
-            view,
-            blockTextById,
-            fieldMetaByPath,
-            occupiedRanges,
-          }),
-        );
-      }
-    },
-  );
-
-  /** Drop a tool call's provisional suggestions (denied call). */
-  const discardStreamedPlacements = useLatestCallback((toolCallId: string) => {
-    const record = streamingPlacements.get(toolCallId);
-    if (!record) {
+  const placementFor = (id: string) => {
+    const current = streamingPlacements.get(id);
+    if (current) {
+      return current;
+    }
+    const created: StreamingPlacementRecord = {
+      sent: turnRef.current.sent,
+      preview: undefined,
+    };
+    streamingPlacements.set(id, created);
+    return created;
+  };
+  const discardStreamedPlacements = (id: string) => {
+    streamingPlacements.delete(id);
+    setDecorations((items) => replaceStudioPreviews(items, id, []));
+  };
+  const placeStreamedOperations = (
+    toolCallId: string,
+    operations: readonly DocxEditOperation[],
+    currentMessages: PersistedChatMessage[],
+  ) => {
+    const record = placementFor(toolCallId);
+    if (!getView()) {
+      ensureView();
+    }
+    const view = getView();
+    if (!view || view.isDestroyed) {
+      record.preview = undefined;
+      setDecorations((items) => replaceStudioPreviews(items, toolCallId, []));
       return;
     }
-    streamingPlacements.delete(toolCallId);
-    const ids: string[] = [];
-    for (const outcome of record.outcomes.values()) {
-      ids.push(...outcome.suggestionIds);
+    const fieldMetaByPath = collectSuggestedFieldMeta(currentMessages);
+    const prepared = prepareStudioPreview(
+      {
+        doc: view.state.doc,
+        sent: record.sent,
+        operations,
+        toolCallId,
+        decorations: decorationStore.getState(),
+        buildReplaceSpec: (args) =>
+          buildSpecForReplace({ ...args, fieldMetaByPath }),
+      },
+      record.preview,
+    );
+    if (prepared) {
+      record.preview = prepared.preview;
+      setDecorations((items) =>
+        replaceStudioPreviews(items, toolCallId, prepared.decorations),
+      );
     }
-    removePendingSuggestions(ids);
-  });
+  };
+
+  // Unlike the executed-id set, this owns only calls currently awaiting a
+  // view. Removing an id cancels placement if that view resolves after Stop.
+  const [waitingForView] = useState(() => new Set<string>());
 
   // Watch the latest assistant message for streaming apply-tool input
   // and surface completed ops immediately; placements for calls that
   // end denied are discarded. The runtime calls back with each change it
   // publishes, so the placements go out with the messages that carry them.
   const placeFromLatestMessage = useLatestCallback(() => {
-    const current = chat.getSnapshot().messages;
+    const snapshot = chat.getSnapshot();
+    const current = snapshot.messages;
     const [message] = projectCanonicalChatUIMessages(current.slice(-1));
-    if (!message || message.role !== "assistant") {
-      return;
-    }
-    for (const part of message.parts) {
+    const active = new Set<string>();
+    for (const part of message?.role === "assistant" ? message.parts : []) {
       if (
         part.type !== "tool-call" ||
         part.name !== SUGGEST_CHANGES_TOOL_NAME
       ) {
         continue;
       }
-      if (part.state === "input-streaming") {
-        const operations = extractCompletedStreamingOperations(part.input);
-        if (operations.length > 0) {
-          placeStreamedOperations(part.id, operations, current);
-        }
+      if (isDeclinedChatToolCall(part) || outputCache.has(part.id)) {
         continue;
       }
-      if (isDeclinedChatToolCall(part)) {
-        discardStreamedPlacements(part.id);
+      const operations = streamedStudioOperations(
+        snapshot,
+        part,
+        waitingForView.has(part.id),
+      );
+      if (operations === null) {
+        continue;
+      }
+      active.add(part.id);
+      placementFor(part.id);
+      if (operations.length > 0) {
+        placeStreamedOperations(part.id, operations, current);
+      }
+    }
+    // A turn can stop or be replaced without a final tool input.
+    for (const id of waitingForView) {
+      if (!active.has(id)) {
+        waitingForView.delete(id);
+      }
+    }
+    for (const id of streamingPlacements.keys()) {
+      if (!active.has(id)) {
+        discardStreamedPlacements(id);
       }
     }
   });
@@ -1096,148 +1016,54 @@ const TemplateStudioChatInner = ({
     [chat, placeFromLatestMessage],
   );
 
-  /**
-   * Client executor for `suggest_changes`: convert the parsed operations
-   * into in-document AISuggestions anchored via positional text, and
-   * report queued/skipped ids back to the model. Reconciles with the
-   * streaming pass exactly once: outcomes whose op matches the finalized
-   * input are reused (no duplicate suggestions); drifted provisional
-   * suggestions are removed and their ops re-placed.
-   */
-  const placeSuggestChangesBatch = ({
-    batch,
-    toolCallId,
-    view,
-  }: {
-    batch: FolioDocumentOperationBatch;
-    toolCallId: string;
-    view: EditorView | null;
-  }): FolioDocumentOperationResult => {
-    const record = streamingPlacements.get(toolCallId);
-    streamingPlacements.delete(toolCallId);
-
-    if (!view) {
-      // Provisional placements were made against a view that has
-      // since gone away; drop them so nothing dangles unreported.
-      const provisionalIds: string[] = [];
-      if (record) {
-        for (const outcome of record.outcomes.values()) {
-          provisionalIds.push(...outcome.suggestionIds);
-        }
-      }
-      removePendingSuggestions(provisionalIds);
-      const skipped = batch.operations.map(({ id }) => ({
-        id,
-        reason: "documentNotEditable" as const,
-      }));
-      return {
-        version: batch.version,
-        status: "rejected",
-        applied: [],
-        skipped,
-        issues: getFolioDocumentOperationIssues(batch.operations, skipped),
-        receipts: [],
-        undoHandle: null,
-      };
-    }
-
-    const operations = batch.operations.map(toTemplateEditOperation);
-
-    // Pass 1: match provisional outcomes against the finalized ops;
-    // drifted suggestions are removed first so their spans free up
-    // for re-placement.
-    const reusable = new Map<number, OperationPlacementOutcome>();
-    const driftedIds = new Set<string>();
-    if (record) {
-      for (const [index, prior] of record.outcomes) {
-        const operation = operations.at(index);
-        if (
-          operation !== undefined &&
-          operation !== null &&
-          prior.fingerprint === operationFingerprint(operation)
-        ) {
-          reusable.set(index, prior);
-          continue;
-        }
-        for (const id of prior.suggestionIds) {
-          driftedIds.add(id);
-        }
-      }
-    }
-    if (driftedIds.size > 0) {
-      removePendingSuggestions([...driftedIds]);
-    }
-
-    const blockTextById = collectOperationBlockTexts();
-    const fieldMetaByPath = collectSuggestedFieldMeta(messages);
-    const occupiedRanges: (typeof suggestions)[number]["range"][] = [];
-    for (const suggestion of suggestions) {
-      if (suggestion.status === "pending" && !driftedIds.has(suggestion.id)) {
-        occupiedRanges.push(suggestion.range);
-      }
-    }
-
-    const queued: { id: string }[] = [];
-    const skipped: FolioAIEditSkippedOperation[] = [];
-    for (const [index, parsed] of batch.operations.entries()) {
-      const operation = operations.at(index) ?? null;
-      if (operation === null) {
-        skipped.push({ id: parsed.id, reason: "unsupportedBlock" });
-        continue;
-      }
-      const outcome =
-        reusable.get(index) ??
-        placeOperation({
-          operation,
-          index,
-          view,
-          blockTextById,
-          fieldMetaByPath,
-          occupiedRanges,
-        });
-      if (outcome.result.queued) {
-        queued.push({ id: parsed.id });
-      } else {
-        skipped.push({ id: parsed.id, reason: outcome.result.reason });
-      }
-    }
-
-    return {
-      version: batch.version,
-      status: "queued",
-      applied: [],
-      queued,
-      skipped,
-      issues: getFolioDocumentOperationIssues(batch.operations, skipped),
-      receipts: getFolioDocumentOperationReceipts(batch.operations, queued),
-      undoHandle: null,
-    };
-  };
-
-  /**
-   * One bridge per tool call: the executor hands the parsed batch to
-   * `placeSuggestChangesBatch`, which needs the call id to reconcile the
-   * streamed placements. `snapshot()` is the snapshot the model was shown,
-   * so folio stamps preconditions against the text the model read. The
-   * Studio has no comment or tracked-change surface, so those members are
-   * inert.
-   */
   const createStudioBridge = ({
     toolCallId,
     view,
+    sent,
+    staged,
   }: {
     toolCallId: string;
     view: EditorView | null;
+    sent: FolioAIEditSnapshot | null;
+    staged: StagedStudioBatch;
   }): FolioAgentBridge => ({
-    // With no snapshot there is nothing to stamp preconditions from; the
-    // apply below then reports every operation as `documentNotEditable`
-    // (the view is null whenever the snapshot is).
-    snapshot: () =>
-      lastSentSnapshotRef.current ??
-      editorRef.current?.createAIEditSnapshot() ??
-      EMPTY_EDIT_SNAPSHOT,
-    applyDocumentOperations: (batch) =>
-      placeSuggestChangesBatch({ batch, toolCallId, view }),
+    snapshot: () => sent ?? EMPTY_EDIT_SNAPSHOT,
+    applyDocumentOperations: reviewQueueBridge((batch) => {
+      if (!view || view.isDestroyed) {
+        return null;
+      }
+      const skipped: FolioAIEditSkippedOperation[] = [];
+      const operations: DocxEditOperation[] = [];
+      for (const parsed of batch.operations) {
+        const operation = toTemplateEditOperation(parsed);
+        if (operation) {
+          operations.push(operation);
+        } else {
+          skipped.push({ id: parsed.id, reason: "unsupportedBlock" });
+        }
+      }
+      const fieldMetaByPath = collectSuggestedFieldMeta(
+        chat.getSnapshot().messages,
+      );
+      const placed = placeStudioOperations({
+        toolCallId,
+        doc: view.state.doc,
+        sent,
+        operations,
+        decorations: decorationStore.getState(),
+        buildReplaceSpec: (args) =>
+          buildSpecForReplace({
+            ...args,
+            fieldMetaByPath,
+            fieldMeta: staged.fieldMeta,
+          }),
+      });
+      staged.suggestions = placed.suggestions;
+      return {
+        queued: placed.queued,
+        skipped: [...skipped, ...placed.skipped],
+      };
+    }),
     getComments: () => [],
     getChanges: () => [],
     replyToComment: () => false,
@@ -1266,11 +1092,59 @@ const TemplateStudioChatInner = ({
   // edits keeps its suggest-template-fields tool allowlist on the follow-up.
   const executedActiveDocxEditToolCallIdsRef = useRef<Set<string> | null>(null);
   executedActiveDocxEditToolCallIdsRef.current ??= new Set<string>();
-  const suggestChangesOutputCacheRef = useRef<Map<
-    string,
-    FolioToolCallResultFor<typeof SUGGEST_CHANGES_TOOL_NAME>
-  > | null>(null);
-  suggestChangesOutputCacheRef.current ??= new Map();
+  const resolveStudioToolOutput = useLatestCallback(
+    async (
+      part: Extract<
+        UnresolvedFolioAgentDocToolCallPart,
+        { name: typeof SUGGEST_CHANGES_TOOL_NAME }
+      >,
+    ) => {
+      const cached = outputCache.get(part.id);
+      if (cached !== undefined) {
+        return cached;
+      }
+      // awaitView also resolves an existing view. Recheck ownership after
+      // it resolves, since Stop or a replacement turn can retire this call.
+      const { sent } = placementFor(part.id);
+      waitingForView.add(part.id);
+      await awaitView();
+      if (!waitingForView.delete(part.id)) {
+        return undefined;
+      }
+      const staged: StagedStudioBatch = {
+        suggestions: [],
+        fieldMeta: new Map(),
+      };
+      const output =
+        docxReviewScopeError(part.input) ??
+        executeFolioToolCall(
+          SUGGEST_CHANGES_TOOL_NAME,
+          part.input,
+          createStudioBridge({
+            toolCallId: part.id,
+            view: getView(),
+            sent,
+            staged,
+          }),
+          STUDIO_TOOL_OPTIONS,
+        );
+      outputCache.set(part.id, output);
+      streamingPlacements.delete(part.id);
+      if (output.ok) {
+        for (const [id, meta] of staged.fieldMeta) {
+          fieldMetaMap.set(id, meta);
+        }
+      }
+      setDecorations((items) =>
+        replaceStudioPreviews(
+          items,
+          part.id,
+          output.ok ? staged.suggestions : [],
+        ),
+      );
+      return output;
+    },
+  );
   const runActiveDocxEditToolCall = useLatestCallback(
     async (part: UnresolvedFolioAgentDocToolCallPart) => {
       const latestUserMessageId = getLatestUserMessageId(messages);
@@ -1295,25 +1169,17 @@ const TemplateStudioChatInner = ({
         return;
       }
       try {
-        const outputCache = suggestChangesOutputCacheRef.current;
-        let output = outputCache?.get(part.id);
+        const output = await resolveStudioToolOutput(part);
         if (output === undefined) {
-          // Folio creates the editing view lazily; wait for it rather than
-          // failing a doc the user never clicked into.
-          const view = getView() ?? (await awaitView());
-          output = executeFolioToolCall(
-            SUGGEST_CHANGES_TOOL_NAME,
-            part.input,
-            createStudioBridge({ toolCallId: part.id, view }),
-            STUDIO_TOOL_OPTIONS,
-          );
-          outputCache?.set(part.id, output);
+          return;
         }
         await addToolResult(
           { output, tool: SUGGEST_CHANGES_TOOL_NAME, toolCallId: part.id },
           scopedContinuationOptions,
         );
       } catch (toolCallError) {
+        waitingForView.delete(part.id);
+        discardStreamedPlacements(part.id);
         // Allow a retry on a later render of the same unresolved part.
         executedActiveDocxEditToolCallIdsRef.current?.delete(part.id);
         getAnalytics().captureError(toolCallError, {
@@ -1338,8 +1204,8 @@ const TemplateStudioChatInner = ({
             },
             scopedContinuationOptions,
           );
-        } catch (reportError) {
-          getAnalytics().captureError(reportError, {
+        } catch (toolResultError) {
+          getAnalytics().captureError(toolResultError, {
             fingerprintKey: "TemplateStudioChatInner:reportError",
             scope: {
               type: "handler",
@@ -1352,7 +1218,11 @@ const TemplateStudioChatInner = ({
   );
   useExternalSyncEffect(() => {
     const message = messages.at(-1);
-    if (!message || message.role !== "assistant") {
+    if (
+      chat.getSnapshot().turnAbandoned ||
+      !message ||
+      message.role !== "assistant"
+    ) {
       return;
     }
 
@@ -1372,15 +1242,13 @@ const TemplateStudioChatInner = ({
         "template-studio-chat.run-suggest-changes-tool-call",
       );
     }
-  }, [messages, runActiveDocxEditToolCall]);
+  }, [chat, messages, runActiveDocxEditToolCall]);
 
   const canSubmitWithCurrentSnapshot = useLatestCallback(() => {
     const snapshot = editorRef.current?.createAIEditSnapshot() ?? null;
     if (snapshot) {
-      lastSentSnapshotRef.current = snapshot;
       return true;
     }
-    lastSentSnapshotRef.current = null;
     setEditorReady(false);
     return false;
   });
@@ -1720,8 +1588,6 @@ const TemplateStudioChatInner = ({
 // Progressive (streamed) placement types
 // ---------------------------------------------------------------------------
 
-type SkippedOperationReason = FolioAIEditSkipReason;
-
 /** Same options the API registered the Studio's `suggest_changes` with. */
 const STUDIO_TOOL_OPTIONS: FolioAgentToolOptions = {
   suggestChanges:
@@ -1730,32 +1596,14 @@ const STUDIO_TOOL_OPTIONS: FolioAgentToolOptions = {
     ],
 };
 
-/** Result of placing one operation, in tool-output terms. */
-type OperationPlacementOutcome = {
-  /** Fingerprint of the operation this outcome was computed for; the
-   *  reconcile pass reuses the outcome only when the finalized op
-   *  still matches it. */
-  fingerprint: string;
-  /** In-document suggestion ids the op produced (empty when skipped). */
-  suggestionIds: string[];
-  result: { queued: true } | { queued: false; reason: SkippedOperationReason };
-};
-
-/** Provisional placements for one streaming tool call, keyed by op
- *  index (contiguous from 0; the map's size is the next index). */
 type StreamingPlacementRecord = {
-  outcomes: Map<number, OperationPlacementOutcome>;
+  sent: FolioAIEditSnapshot | null;
+  preview: StudioPreview | undefined;
 };
 
-type PlaceOperationOptions = {
-  operation: DocxEditOperation;
-  /** Index within the full tool input (drives the reported op id). */
-  index: number;
-  view: EditorView;
-  blockTextById: ReadonlyMap<string, string>;
-  fieldMetaByPath: Map<string, SuggestedFieldMeta>;
-  /** Spans already claimed; extended in place with new placements. */
-  occupiedRanges: { from: number; to: number }[];
+type StagedStudioBatch = {
+  suggestions: StudioSuggestion[];
+  fieldMeta: Map<string, SuggestedFieldMeta>;
 };
 
 // ---------------------------------------------------------------------------
@@ -1856,8 +1704,8 @@ const collectSuggestedFieldMeta = (
 
 type BuildSpecForReplaceOptions = BuildReplaceSpecArgs & {
   fieldMetaByPath: Map<string, SuggestedFieldMeta>;
-  /** Sink for per-suggestion field metadata, consumed on accept. */
-  fieldMeta: Map<string, SuggestedFieldMeta>;
+  /** Only a finalized batch may register fields for later acceptance. */
+  fieldMeta?: Map<string, SuggestedFieldMeta>;
 };
 
 /**
@@ -1870,7 +1718,6 @@ const buildSpecForReplace = ({
   id,
   find,
   replace,
-  scopeText,
   comment,
   area,
   fieldMetaByPath,
@@ -1884,7 +1731,6 @@ const buildSpecForReplace = ({
       suggestedText: replace,
       topic: comment ?? area,
       rationale: comment ?? "",
-      ...(scopeText === undefined ? {} : { scopeText }),
     };
   }
 
@@ -1899,13 +1745,12 @@ const buildSpecForReplace = ({
     suggestedText: replace,
     topic: path,
     rationale: path,
-    ...(scopeText === undefined ? {} : { scopeText }),
     display: {
       valueKind: inputTypeValueKind(inputType),
       filledBy: filledByForFieldMeta(meta),
     },
     registerMeta: (suggestionId) => {
-      fieldMeta.set(suggestionId, meta);
+      fieldMeta?.set(suggestionId, meta);
     },
   };
 };

@@ -2,7 +2,7 @@ import { Result } from "better-result";
 import { and, eq, inArray } from "drizzle-orm";
 import * as v from "valibot";
 
-import { abortableTx } from "@/api/db/safe-db";
+import { resultTx } from "@/api/db/safe-db";
 import { properties, propertyDependencies } from "@/api/db/schema";
 import { propertyRealtimeUpdates } from "@/api/handlers/realtime-resource-sets";
 import { ACCOUNT_ACCESS, createSafeHandler } from "@/api/lib/api-handlers";
@@ -71,7 +71,7 @@ const createPropertiesBatch = createSafeHandler(
     }
 
     const txResult = yield* Result.await(
-      abortableTx(safeDb, async (tx) => {
+      resultTx(safeDb, async (tx) => {
         await lockWorkspaceLifecycle(tx, workspaceId);
         const existingRows = await tx
           .select({
@@ -85,10 +85,12 @@ const createPropertiesBatch = createSafeHandler(
           .where(eq(properties.workspaceId, workspaceId));
 
         if (existingRows.length + body.items.length > LIMITS.propertiesCount) {
-          throw new HandlerError({
-            status: 400,
-            message: "Properties limit reached",
-          });
+          return Result.err(
+            new HandlerError({
+              status: 400,
+              message: "Properties limit reached",
+            }),
+          );
         }
 
         const resultingColumns = [
@@ -128,10 +130,12 @@ const createPropertiesBatch = createSafeHandler(
               }),
             ))
         ) {
-          throw new HandlerError({
-            status: 422,
-            message: "Document type classifier already exists",
-          });
+          return Result.err(
+            new HandlerError({
+              status: 422,
+              message: "Document type classifier already exists",
+            }),
+          );
         }
 
         const allDependencyIds = new Set<SafeId<"property">>();
@@ -154,10 +158,12 @@ const createPropertiesBatch = createSafeHandler(
               ),
             );
           if (dependencyRows.length !== allDependencyIds.size) {
-            throw new HandlerError({
-              status: 422,
-              message: "Dependency property not found",
-            });
+            return Result.err(
+              new HandlerError({
+                status: 422,
+                message: "Dependency property not found",
+              }),
+            );
           }
         }
 
@@ -227,13 +233,10 @@ const createPropertiesBatch = createSafeHandler(
           await recordAuditEvent(tx, auditEvents);
         }
 
-        return { ids: insertedIds };
+        return Result.ok({ ids: insertedIds });
       }),
     );
 
-    if ("status" in txResult) {
-      return txResult;
-    }
     return Result.ok({ ids: txResult.ids });
   },
 );

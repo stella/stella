@@ -6,7 +6,12 @@ import {
   type ValidationSourcePolicy,
   type ValidationSubject,
 } from "@stll/case-law-parsers/validate-ast";
-import { type Block, hasUsableAst } from "@stll/legal-ast/document-ast";
+import {
+  type Block,
+  type DocumentAst,
+  documentParts,
+  hasUsableAst,
+} from "@stll/legal-ast/document-ast";
 
 import {
   RETENTION_TEXT_ABSENCE,
@@ -27,6 +32,13 @@ export const RETENTION_UNVERIFIABLE = "case_law.retention.unverifiable";
  * running. Expected and counted, so it is an info line, not an error.
  */
 export const RETENTION_UNCHECKED = "case_law.retention.unchecked";
+
+/**
+ * A stored raw that may hide words from the check itself, as its projection
+ * counted them. The check cannot tell whether words are lost, so it is an info
+ * line to count and sample, not an error.
+ */
+export const RETENTION_SUSPECTED = "case_law.retention.suspected";
 
 /** Why a parsed decision's retention went unmeasured. */
 export const RETENTION_UNVERIFIABLE_REASON = {
@@ -97,10 +109,12 @@ const reportTextAbsence = (
   }
 };
 
+type CheckedDocument = Pick<DocumentAst, "blocks" | "furtherEditions">;
+
 const reportProjection = (
   subject: ValidationSubject,
   projection: RetentionProjection,
-  blocks: Block[],
+  { blocks, furtherEditions = [] }: CheckedDocument,
   sourcePolicy: ValidationSourcePolicy | undefined,
 ): void => {
   switch (projection.type) {
@@ -114,12 +128,32 @@ const reportProjection = (
     case "no-text":
       reportTextAbsence(subject, projection.reason);
       return;
-    case "source":
-      validateAndLog(subject, projection.source, blocks, {
+    case "source": {
+      if (projection.suspects !== undefined) {
+        for (const { count, suspect } of projection.suspects) {
+          logger.info(RETENTION_SUSPECTED, { ...subject, suspect, count });
+        }
+      }
+      const options = {
         ...projection.options,
         ...(sourcePolicy === undefined ? {} : { sourcePolicy }),
-      });
+      };
+      validateAndLog(subject, projection.source, blocks, options);
+      if (projection.furtherEditions === undefined) {
+        return;
+      }
+      for (const { source, sourceRowId } of projection.furtherEditions) {
+        validateAndLog(
+          subject,
+          source,
+          furtherEditions
+            .filter((edition) => edition.sourceRowId === sourceRowId)
+            .flatMap((edition) => edition.blocks),
+          options,
+        );
+      }
       return;
+    }
     default:
       projection satisfies never;
       return panic(
@@ -189,7 +223,7 @@ export const checkProjectedRetention = async ({
 }: CheckProjectedRetentionOptions): Promise<void> => {
   const named: ValidationSubject = { parser: adapterKey, ...subject };
   await settleCheck(named, async () => {
-    reportProjection(named, await project(), blocks, sourcePolicy);
+    reportProjection(named, await project(), { blocks }, sourcePolicy);
   });
 };
 
@@ -245,8 +279,11 @@ const runDecisionRetention = async ({
     named,
     await policy.project(sourceRaw, {
       sourceRawObjects: result.sourceRawObjects ?? {},
+      furtherEditionRowIds: new Set(
+        documentParts(ast).editions.map(({ sourceRowId }) => sourceRowId),
+      ),
     }),
-    ast.blocks,
+    ast,
     sourcePolicy,
   );
 };

@@ -48,7 +48,7 @@ import {
 } from "@/api/lib/legal-search/corpus-engine-answer";
 import { reportCorpusAdmissionWait } from "@/api/lib/legal-search/corpus-index-admission";
 import { PUBLIC_READ_TIMEOUT_CODE } from "@/api/lib/legal-search/public-read-timeout";
-import { createPublicSearchCoalescer } from "@/api/lib/legal-search/public-search-coalescer";
+import { createPublicSearchAnswers } from "@/api/lib/legal-search/public-search-answers";
 import { runWithinRequestLatencyBudget } from "@/api/lib/load/request-latency-budget";
 import { OTLP_LOG_ATTRIBUTE_LIMIT } from "@/api/lib/observability/otlp-log-exporter";
 import { runWithRequestId } from "@/api/lib/observability/request-context";
@@ -186,7 +186,7 @@ describe("the completed-search record", () => {
     // A filtered first page after another reader's: the facets whose query
     // the toggle left alone came from the cache, one joined a call already in
     // flight, and the rest went to the engine.
-    facetCache: { hits: 4, misses: 2, sharedFlights: 1 },
+    facetCache: { hits: 4, misses: 2 },
     facetMs: 96.3,
     hitsReturned: 20,
     indexMs: 88.6,
@@ -487,7 +487,6 @@ describe("the completed-search record", () => {
       facetMs: 96,
       facetCacheHits: 4,
       facetCacheMisses: 2,
-      facetCacheSharedFlights: 1,
       filterScopeMs: 0,
       servingTargetMs: 0,
       provisionScopeMs: 0,
@@ -599,6 +598,7 @@ describe("the completed-search record", () => {
                         country: "CZE",
                         startedAt: statuteStartedAt,
                         settledAt: clock.nowMs,
+                        admissionWaitMs: 0,
                       });
                     },
                   }),
@@ -696,7 +696,7 @@ describe("the completed-search record", () => {
         reads: 5,
         msByRead: { ...searchEvent.db.msByRead, sourceRegistry: 0 },
       },
-      facetCache: { hits: 0, misses: 0, sharedFlights: 0 },
+      facetCache: { hits: 0, misses: 0 },
       facetMs: 0,
       time: timeWith(89),
     });
@@ -705,7 +705,6 @@ describe("the completed-search record", () => {
     expect(attributes["facetMs"]).toBe(0);
     expect(attributes["facetCacheHits"]).toBe(0);
     expect(attributes["facetCacheMisses"]).toBe(0);
-    expect(attributes["facetCacheSharedFlights"]).toBe(0);
     expect(attributes["dbSourceRegistryMs"]).toBe(0);
     expect(attributes["scanAndFacetsMs"]).toBe(89);
     expect(Number(attributes["scanAndFacetsMs"])).toBeGreaterThanOrEqual(
@@ -782,9 +781,9 @@ describe("the search-call record", () => {
     expect(attributes).toHaveProperty("slowestPhrasingMs");
   });
 
-  describe("a phrasing another search's flight serves", () => {
-    const coalescer = () =>
-      createPublicSearchCoalescer<string>({
+  describe("a phrasing a kept answer serves", () => {
+    const keptAnswers = () =>
+      createPublicSearchAnswers<string>({
         limits: { maxEntries: 8, maxBytes: 1_048_576, ttlMs: 60_000 },
         now: () => 0,
       });
@@ -796,12 +795,10 @@ describe("the search-call record", () => {
     const callThrough = async ({
       search,
       outcome,
-      signal,
       run,
     }: {
-      search: ReturnType<typeof coalescer>["search"];
+      search: ReturnType<typeof keptAnswers>["search"];
       outcome: (typeof SEARCH_CALL_OUTCOME)[keyof typeof SEARCH_CALL_OUTCOME];
-      signal?: AbortSignal;
       run: () => Promise<string>;
     }) =>
       await Result.tryPromise({
@@ -819,7 +816,6 @@ describe("the search-call record", () => {
                     async (ownRun) =>
                       await search({
                         key: "same entry",
-                        signal,
                         cacheable: () => true,
                         run: ownRun,
                       }),
@@ -839,55 +835,8 @@ describe("the search-call record", () => {
         ]),
       );
 
-    test("is counted on its call whether the flight answers, fails or it leaves, and the phrasing that ran is not", async () => {
-      for (const ending of ["answers", "fails", "leaves"] as const) {
-        recording.restore();
-        recording = installRecordingLogger();
-        const { search } = coalescer();
-        const started = Promise.withResolvers<undefined>();
-        const engine = Promise.withResolvers<string>();
-        const owner = callThrough({
-          search,
-          outcome: SEARCH_CALL_OUTCOME.hit,
-          run: async () => {
-            started.resolve(undefined);
-            return await engine.promise;
-          },
-        });
-        // db-await-in-loop: the joiner must find the owner's flight open.
-        await started.promise;
-        const leaving = new AbortController();
-        const joiner = callThrough({
-          search,
-          outcome: SEARCH_CALL_OUTCOME.partial,
-          signal: leaving.signal,
-          run: async () => await Promise.reject(new Error("never runs")),
-        });
-        if (ending === "leaves") {
-          leaving.abort(new Error("the caller left"));
-          // db-await-in-loop: the joiner settles before the flight does.
-          await joiner;
-        }
-        if (ending === "fails") {
-          engine.reject(new Error("engine down"));
-        } else {
-          engine.resolve("page");
-        }
-        // db-await-in-loop: each ending is its own pair of calls.
-        await Promise.all([owner, joiner]);
-
-        expect({ ending, coalesced: coalescedBy() }).toEqual({
-          ending,
-          coalesced: new Map([
-            ["hit", 0],
-            ["partial", 1],
-          ]),
-        });
-      }
-    });
-
     test("is counted when a kept answer serves it", async () => {
-      const { search } = coalescer();
+      const { search } = keptAnswers();
       await callThrough({
         search,
         outcome: SEARCH_CALL_OUTCOME.hit,
@@ -1019,7 +968,7 @@ describe("the search-call record", () => {
       },
       earlyStopped: false,
       engineRequests: 2,
-      facetCache: { hits: 0, misses: 0, sharedFlights: 0 },
+      facetCache: { hits: 0, misses: 0 },
       facetMs: 0,
       hitDispositions: { malformed: 0, excluded: 0, drift: 0 },
       hitsReturned: 1,
@@ -1074,15 +1023,19 @@ describe("the search-call record", () => {
             });
             // Both statute jurisdictions ran beside the countries, from the
             // call's start, and settled inside its case-law span.
+            // The faster one waited longer for engine slots: the record keeps
+            // the longest wait, whichever jurisdiction was slowest.
             recordSearchCallStatute({
               country: "CZE",
               startedAt: 1000,
               settledAt: 1030.4,
+              admissionWaitMs: 4,
             });
             recordSearchCallStatute({
               country: "SVK",
               startedAt: 1000,
               settledAt: 1012,
+              admissionWaitMs: 9.4,
             });
             return "answer";
           },
@@ -1159,6 +1112,7 @@ describe("the search-call record", () => {
         statuteJurisdictions: 2,
         slowestStatuteCountry: "CZE",
         slowestStatuteMs: 30,
+        statuteAdmissionWaitMaxMs: 9,
         beforePhrasingsMs: 0,
         phrasingSpanMs: 85,
         statuteTailMs: 0,
@@ -1244,6 +1198,7 @@ describe("the search-call record", () => {
           country: "CZE",
           startedAt: 1000,
           settledAt: 1040,
+          admissionWaitMs: 0,
         });
         clock.nowMs += 5;
         return "answer";
@@ -1266,6 +1221,7 @@ describe("the search-call record", () => {
           country: "CZE",
           startedAt: 1003,
           settledAt: 1020,
+          admissionWaitMs: 0,
         });
         clock.nowMs += 2;
         return "answer";
@@ -1371,7 +1327,12 @@ describe("the search-call record", () => {
   });
 
   test("a statute timed outside any call is dropped", async () => {
-    recordSearchCallStatute({ country: "CZE", startedAt: 0, settledAt: 5 });
+    recordSearchCallStatute({
+      country: "CZE",
+      startedAt: 0,
+      settledAt: 5,
+      admissionWaitMs: 0,
+    });
     await recordCaseLawSearchCall({
       surface: SEARCH_CALL_SURFACE.mcp,
       profile,
@@ -1441,7 +1402,7 @@ describe("the search-call record", () => {
       },
       earlyStopped: false,
       engineRequests: 1,
-      facetCache: { hits: 0, misses: 0, sharedFlights: 0 },
+      facetCache: { hits: 0, misses: 0 },
       facetMs: 0,
       hitDispositions: { malformed: 0, excluded: 0, drift: 0 },
       hitsReturned: 0,

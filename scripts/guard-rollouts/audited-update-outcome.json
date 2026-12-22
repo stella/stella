@@ -1,0 +1,19 @@
+{
+  "id": "audited-update-outcome",
+  "rules": ["require-audit-on-mutation/require-audit-on-mutation"],
+  "type": "changed-lines",
+  "expiresAt": "2026-12-27T00:00:00.000Z",
+  "check": [
+    "bun",
+    "lint",
+    "--no-script",
+    "--flavor=oxlint",
+    "-c",
+    "oxlint.config.ts",
+    "--allow",
+    "all",
+    "--deny",
+    "require-audit-on-mutation/require-audit-on-mutation",
+    "apps/api/src/handlers"
+  ]
+}

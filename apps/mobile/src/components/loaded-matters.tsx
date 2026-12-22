@@ -1,9 +1,17 @@
 import { use } from "react";
 
 import { Result } from "better-result";
-import { FlatList, RefreshControl, SectionList, View } from "react-native";
+import {
+  FlatList,
+  Platform,
+  RefreshControl,
+  SectionList,
+  View,
+} from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useLocale, useTranslations } from "use-intl";
 
+import { filterBySearchQuery } from "@stll/text-normalize/search-query-matcher";
 import { Button } from "@stll/ui/button";
 import { Text } from "@stll/ui/text";
 
@@ -42,6 +50,7 @@ export const LoadedMatters = ({
   timers: Promise<Result<Timer[], ApiError>>;
 }) => {
   const t = useTranslations("matters");
+  const { bottom } = useSafeAreaInsets();
   const { query } = useHeaderSearch();
   const { collapsed, groupBy, toggleGroup } = useMattersView();
   const locale = useLocale();
@@ -66,8 +75,9 @@ export const LoadedMatters = ({
       title={t("loadFailed")}
     />
   );
-  const row = (matter: MatterSummary, underClient: boolean) => (
+  const row = (matter: MatterSummary, underClient: boolean, last: boolean) => (
     <MatterRow
+      last={last}
       matter={matter}
       source={source}
       timers={Result.isOk(loadedTimers) ? loadedTimers.value : null}
@@ -82,44 +92,58 @@ export const LoadedMatters = ({
     />
   );
 
+  const bottomInset = Platform.OS === "android" ? bottom : 0;
+
   if (groupBy === "client") {
     return (
       <SectionList
-        contentContainerStyle={listContentStyle(matters.length === 0)}
+        contentContainerStyle={listContentStyle(
+          matters.length === 0,
+          bottomInset,
+        )}
         // The header is the platform's translucent bar; the list scrolls under it.
         contentInsetAdjustmentBehavior="automatic"
         keyExtractor={(matter) => matter.id}
         ListEmptyComponent={empty}
         refreshControl={refreshControl}
-        renderItem={({ item, section }) => row(item, section.client !== null)}
+        renderItem={({ index, item, section }) =>
+          row(item, section.client !== null, index === section.data.length - 1)
+        }
         renderSectionHeader={({ section }) => {
           const open = searching || !collapsed.has(section.key);
           const Chevron = open ? ChevronDownIcon : ChevronRightIcon;
           return (
             <Button
               accessibilityState={{ expanded: open }}
+              className={`w-full ${section.first ? "pt-1" : "pt-6"} pb-1.5`}
               disabled={searching}
               onPress={() => {
                 toggleGroup(section.key);
               }}
-              size="row"
+              size="inline"
               variant="ghost"
             >
-              <View className="flex-1 flex-row items-center gap-2 pt-6 pb-1">
-                <Text className="flex-1" numberOfLines={1} variant="headline">
+              <View className="flex-1 flex-row items-center gap-2">
+                <Text
+                  accessibilityRole="header"
+                  className="flex-1"
+                  numberOfLines={1}
+                  variant="section"
+                >
                   {section.client ?? t("personal")}
                 </Text>
-                <Text variant="caption">{section.count}</Text>
-                <Chevron color={colors.muted} size={18} />
+                <Text variant="meta">{section.count}</Text>
+                <Chevron color={colors.muted} size={14} />
               </View>
             </Button>
           );
         }}
         sections={groupByClient(matters, locale).map(
-          ({ client, data, key }) => ({
+          ({ client, data, key }, index) => ({
             client,
             count: data.length,
             data: searching || !collapsed.has(key) ? data : [],
+            first: index === 0,
             key,
           }),
         )}
@@ -129,13 +153,18 @@ export const LoadedMatters = ({
   }
   return (
     <FlatList
-      contentContainerStyle={listContentStyle(matters.length === 0)}
+      contentContainerStyle={listContentStyle(
+        matters.length === 0,
+        bottomInset,
+      )}
       contentInsetAdjustmentBehavior="automatic"
       data={matters}
       keyExtractor={(matter) => matter.id}
       ListEmptyComponent={empty}
       refreshControl={refreshControl}
-      renderItem={({ item }) => row(item, false)}
+      renderItem={({ index, item }) =>
+        row(item, false, index === matters.length - 1)
+      }
     />
   );
 };
@@ -145,13 +174,13 @@ function matching(
   matters: readonly MatterSummary[],
   query: string,
 ): readonly MatterSummary[] {
-  const needle = query.trim().toLocaleLowerCase();
-  if (needle === "") {
-    return matters;
-  }
-  return matters.filter((matter) =>
-    [matter.name, matter.reference, matter.client?.displayName].some(
-      (field) => field?.toLocaleLowerCase().includes(needle) === true,
-    ),
-  );
+  return filterBySearchQuery({
+    fields: (matter) => [
+      matter.name,
+      matter.reference,
+      matter.client?.displayName,
+    ],
+    items: matters,
+    query,
+  });
 }

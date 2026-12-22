@@ -136,6 +136,16 @@ describe("the PDF text builder", () => {
     ).toBe("The authority applies Regulation (EU) 2022/2065 in full.");
   });
 
+  test("a flattened page needs a matching body mark to open its first note", () => {
+    const ast = build("Body.97 More.98\n97\nFirst note.\n98\nAnother fact.");
+    expect(ast.blocks.find(({ id }) => id === "fn-97")?.plainText).toBe(
+      "First note. 98 Another fact.",
+    );
+    expect(ast.blocks.some(({ id }) => id === "fn-98")).toBe(false);
+    const facts = build("Body.98\n97\nFirst fact.\n98\nAnother fact.");
+    expect(facts.blocks.some(({ id }) => id.startsWith("fn-"))).toBe(false);
+  });
+
   test("keeps a real empty line and its footnote on the same page", () => {
     const ast = build("Body.1\n\n1\n A note.");
     const body = ast.blocks.filter(({ id }) => id !== "fn-1");

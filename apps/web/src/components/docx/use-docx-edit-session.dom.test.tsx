@@ -1,8 +1,10 @@
-import { type Ref, useImperativeHandle } from "react";
+import { type Ref, useImperativeHandle, useRef } from "react";
 
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
+import { panic } from "better-result";
 import { afterAll, afterEach, expect, mock, test } from "bun:test";
 
+import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
 import {
   SHAREPOINT_FILE_LINK_MODE,
   SHAREPOINT_FILE_LINK_STATUS,
@@ -30,10 +32,14 @@ const { act, cleanup, render, waitFor } =
 const { QueryClient, QueryClientProvider } =
   await import("@tanstack/react-query");
 const { IntlProvider } = await import("use-intl");
+const { MEMBER_SESSION } =
+  await import("@/lib/account/auth-session.test-fixtures");
+const { sessionOptions } = await import("@/lib/auth-query-options");
 const { AuthenticatedUserProvider } =
   await import("@/lib/authenticated-user-context");
 const { useSharepointPushAfterPublish } =
   await import("@/features/sharepoint/sync/use-sharepoint-push-after-publish");
+const { useDocxEditOpening } = await import("./use-docx-edit-opening");
 const { useDocxEditSession } = await import("./use-docx-session-finish");
 
 afterEach(async () => {
@@ -55,7 +61,8 @@ const FINALIZED = {
 } as const;
 const DOWNLOAD_URL = "https://files.example.test/engagement-letter.docx";
 
-type EditSession = ReturnType<typeof useDocxEditSession>;
+type EditSession = ReturnType<typeof useDocxEditSession> &
+  Pick<ReturnType<typeof useDocxEditOpening>, "handleLockedEditAttempt">;
 
 /** The browser editor's wiring: the push hook beside the edit session. */
 const Editor = ({
@@ -82,17 +89,56 @@ const Editor = ({
     sharepoint,
     workspaceId: WORKSPACE_ID,
   });
-  useImperativeHandle(sessionRef, () => editSession);
+  const { handleLockedEditAttempt } = useDocxEditOpening({
+    canUnlock: true,
+    collaboration: {
+      canEditCollaboratively: false,
+      collaborationEnabled: false,
+      isCollaborativeEditing: false,
+      requestCollaboration: () => panic("Unexpected collaboration request"),
+    },
+    compatibility: { canSafelyEdit: true },
+    editSession,
+    fieldId: "019a0000-0000-7000-8000-000000000006",
+    isEditing: false,
+    onBlockedUnlock: undefined,
+    onClose,
+    pendingEditRequestRef: useRef(false),
+    previewFile: {
+      fileId: "preview",
+      fileName: "Engagement letter.docx",
+      mimeType: DOCX_MIME_TYPE,
+      originalMimeType: DOCX_MIME_TYPE,
+      buffer: new ArrayBuffer(4),
+    },
+  });
+  useImperativeHandle(sessionRef, () => ({
+    ...editSession,
+    handleLockedEditAttempt,
+  }));
   return null;
 };
 
-type FinalizeAnswer = typeof FINALIZED | { outcome: "no_changes" };
+type FinalizeAnswer =
+  | typeof FINALIZED
+  | { outcome: "no_changes" }
+  | { outcome: "diverged" }
+  | { outcome: "takenOver" };
 
 /**
  * A synced document whose editor may write its SharePoint file; `finalized`
  * is how the API answers the save.
  */
-const mount = (finalized: FinalizeAnswer = FINALIZED) => {
+const mount = (
+  finalized: FinalizeAnswer = FINALIZED,
+  download?: { resumedFromCheckpoint: boolean; read: () => Promise<Response> },
+) => {
+  const checkpoints: Request[] = [];
+  const releases: string[] = [];
+  const finalizedRequests: {
+    request: Request;
+    keepalive: boolean | undefined;
+  }[] = [];
   const pushes: string[] = [];
   const answerFinalize = Promise.withResolvers<undefined>();
   const finalizeSent = Promise.withResolvers<undefined>();
@@ -101,6 +147,9 @@ const mount = (finalized: FinalizeAnswer = FINALIZED) => {
     async (input: RequestInfo | URL, init?: RequestInit) => {
       const request = new Request(input, init);
       if (request.url === DOWNLOAD_URL) {
+        if (download) {
+          return await download.read();
+        }
         return new Response(new Uint8Array([80, 75, 3, 4]));
       }
       const { pathname } = new URL(request.url);
@@ -108,18 +157,46 @@ const mount = (finalized: FinalizeAnswer = FINALIZED) => {
         return Response.json({
           sessionId: "019a0000-0000-7000-8000-000000000008",
           sessionToken: "session-token",
+          resumedFromCheckpoint: download?.resumedFromCheckpoint ?? false,
           downloadUrl: DOWNLOAD_URL,
           fileName: "Engagement letter.docx",
         });
       }
+      if (pathname.endsWith("/checkpoint")) {
+        checkpoints.push(request);
+        if (finalized.outcome === "takenOver") {
+          return Response.json(
+            {
+              code: "desktop_edit_session_taken_over",
+              message: "Session moved.",
+            },
+            { status: 409 },
+          );
+        }
+        return Response.json({ rotatedSessionToken: "renewed" });
+      }
       if (pathname.endsWith("/finalize")) {
+        finalizedRequests.push({ request, keepalive: init?.keepalive });
+        releases.push(pathname);
         finalizeSent.resolve(undefined);
         if (holdFinalize) {
           await answerFinalize.promise;
         }
+        if (finalized.outcome === "diverged") {
+          return finalizedRequests.length === 1
+            ? Response.json(
+                {
+                  code: "desktop_edit_session_draft_diverged",
+                  message: "File changed.",
+                },
+                { status: 409 },
+              )
+            : Response.json({ outcome: "no_changes" });
+        }
         return Response.json(finalized);
       }
       if (pathname.endsWith("/desktop-edit-sessions/release")) {
+        releases.push(pathname);
         return Response.json({ released: true });
       }
       if (pathname.endsWith("/sharepoint/connection")) {
@@ -129,7 +206,7 @@ const mount = (finalized: FinalizeAnswer = FINALIZED) => {
             status: "connected",
             scope: "Files.ReadWrite.All",
             capabilities: ["files.read", "files.readwrite"],
-            accountLabel: "lawyer@example.test",
+            accountLabel: MEMBER_SESSION.user.email,
             expiresAt: null,
             lastUsedAt: null,
             createdAt: "2026-10-01T09:00:00Z",
@@ -147,7 +224,7 @@ const mount = (finalized: FinalizeAnswer = FINALIZED) => {
             itemId: "01LETTER",
             webUrl: "https://contoso.sharepoint.com/Engagement%20letter.docx",
             mode: SHAREPOINT_FILE_LINK_MODE.synced,
-            syncUserId: "user",
+            syncUserId: MEMBER_SESSION.user.id,
             status: SHAREPOINT_FILE_LINK_STATUS.inSync,
             seenAt: null,
             observedAt: null,
@@ -169,6 +246,7 @@ const mount = (finalized: FinalizeAnswer = FINALIZED) => {
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
   });
+  queryClient.setQueryData(sessionOptions.queryKey, MEMBER_SESSION);
   const onClose = mock(() => {});
   const sessionRef: { current: EditSession | null } = { current: null };
   const editor = render(
@@ -176,13 +254,10 @@ const mount = (finalized: FinalizeAnswer = FINALIZED) => {
       <IntlProvider locale="en" messages={messages} timeZone="UTC">
         <AuthenticatedUserProvider
           user={{
-            activeOrganizationId: "organization-fixture",
-            email: "lawyer@example.test",
-            id: "user",
+            ...MEMBER_SESSION.user,
+            activeOrganizationId: MEMBER_SESSION.session.activeOrganizationId,
             image: null,
-            name: "Lawyer",
             preferredName: null,
-            timezoneId: "Europe/Rome",
             wordEditShortcut: null,
           }}
         >
@@ -220,7 +295,18 @@ const mount = (finalized: FinalizeAnswer = FINALIZED) => {
       answer: () => answerFinalize.resolve(undefined),
     };
   };
-  return { pushes, onClose, editor, queryClient, opened, holdFinalizeAnswer };
+  return {
+    sessionRef,
+    checkpoints,
+    finalizedRequests,
+    releases,
+    pushes,
+    onClose,
+    editor,
+    queryClient,
+    opened,
+    holdFinalizeAnswer,
+  };
 };
 
 /** Lets every read and write the push starts settle. */
@@ -260,6 +346,27 @@ test("the version is still written when the editor closes before the save lands"
   await waitFor(() => expect(server.pushes).toHaveLength(1));
 });
 
+test("a late save cannot push to SharePoint after an organization switch", async () => {
+  const server = mount();
+  const session = await server.opened();
+  const held = server.holdFinalizeAnswer();
+
+  await act(async () => {
+    const finishing = session().finalize();
+    await held.sent();
+    server.queryClient.setQueryData(sessionOptions.queryKey, {
+      user: MEMBER_SESSION.user,
+      session: { ...MEMBER_SESSION.session, activeOrganizationId: "org_2" },
+    });
+    held.answer();
+    expect(await finishing).toBe(true);
+  });
+
+  await settled(server);
+  expect(server.onClose).toHaveBeenCalledTimes(1);
+  expect(server.pushes).toEqual([]);
+});
+
 test("a save with no changes writes nothing to SharePoint", async () => {
   const server = mount({ outcome: "no_changes" });
   const session = await server.opened();
@@ -273,15 +380,187 @@ test("a save with no changes writes nothing to SharePoint", async () => {
   expect(server.pushes).toEqual([]);
 });
 
-test("a cancel writes nothing to SharePoint", async () => {
+test.each([true, false])(
+  "a failed download body lets the same preview retry (resumed: %s)",
+  async (resumedFromCheckpoint) => {
+    const bytes = new Uint8Array([80, 75, 3, 4, 17]);
+    const read = mock(async () => new Response(bytes)).mockImplementationOnce(
+      async () =>
+        new Response(
+          new ReadableStream<Uint8Array>({
+            pull(controller) {
+              controller.error(new TypeError("Connection interrupted"));
+            },
+          }),
+        ),
+    );
+    const server = mount(
+      { outcome: "no_changes" },
+      { resumedFromCheckpoint, read },
+    );
+    const current = () =>
+      server.sessionRef.current ?? panic("The editor did not render");
+    act(() => current().handleLockedEditAttempt());
+    await waitFor(() => expect(server.onClose).toHaveBeenCalledTimes(1));
+    expect(current().state.status).toBe("idle");
+    expect(read).toHaveBeenCalledTimes(1);
+    expect(server.finalizedRequests).toHaveLength(
+      resumedFromCheckpoint ? 0 : 1,
+    );
+    expect(await current().saveCheckpoint(bytes.buffer)).toEqual({
+      type: "noSession",
+    });
+    expect(server.checkpoints).toHaveLength(0);
+
+    act(() => current().handleLockedEditAttempt());
+    await waitFor(() => expect(current().state.status).toBe("editing"));
+    expect(current().state).toMatchObject({ buffer: bytes.buffer });
+    expect(read).toHaveBeenCalledTimes(2);
+    expect(server.finalizedRequests).toHaveLength(
+      resumedFromCheckpoint ? 0 : 1,
+    );
+  },
+);
+
+test("credentials cannot write or seal a resumed draft before its bytes arrive", async () => {
+  const downloading = Promise.withResolvers<undefined>();
+  const draft = Promise.withResolvers<Response>();
+  const server = mount(FINALIZED, {
+    resumedFromCheckpoint: true,
+    read: async () => {
+      downloading.resolve(undefined);
+      return await draft.promise;
+    },
+  });
+  const session =
+    server.sessionRef.current ?? panic("The editor did not render");
+  await act(async () => {
+    const opening = session.open();
+    await downloading.promise;
+    const early = await session.saveCheckpoint(new ArrayBuffer(17));
+    window.dispatchEvent(new Event("pagehide"));
+    draft.resolve(new Response(new Uint8Array([80, 75, 3, 4])));
+    expect(await opening).toBe(true);
+    expect(early).toEqual({ type: "noSession" });
+  });
+  expect(server.checkpoints).toHaveLength(0);
+  expect(server.finalizedRequests).toHaveLength(0);
+  await act(async () => {
+    expect(
+      await server.sessionRef.current?.saveCheckpoint(new ArrayBuffer(8)),
+    ).toEqual({ type: "saved" });
+  });
+  expect(server.checkpoints).toHaveLength(1);
+});
+
+test("unmount leaves a persisted browser draft available for recovery", async () => {
   const server = mount();
   const session = await server.opened();
-
   await act(async () => {
-    await session().cancel();
+    expect(await session().saveCheckpoint(new ArrayBuffer(4))).toEqual({
+      type: "saved",
+    });
   });
+  server.editor.unmount();
   await settled(server);
+  expect(server.releases).toHaveLength(0);
+});
 
-  expect(server.onClose).toHaveBeenCalledTimes(1);
+for (const phase of ["clean", "checkpointed", "pending", "cached"]) {
+  test(`pagehide for a ${phase} document only seals an acknowledged session`, async () => {
+    const server = mount();
+    const session = await server.opened();
+    await act(async () => {
+      if (phase === "checkpointed") {
+        await session().saveCheckpoint(new ArrayBuffer(4));
+      }
+      if (phase === "pending") {
+        session().markDirty();
+      }
+      const event = new Event("pagehide");
+      Object.defineProperty(event, "persisted", { value: phase === "cached" });
+      window.dispatchEvent(event);
+      window.dispatchEvent(event);
+    });
+    if (phase === "pending" || phase === "cached") {
+      expect(server.finalizedRequests).toHaveLength(0);
+      return;
+    }
+    await waitFor(() => expect(server.finalizedRequests).toHaveLength(1));
+    const request = server.finalizedRequests.at(0);
+    expect(request?.keepalive).toBe(true);
+    expect(await request?.request.json()).toEqual({
+      sessionToken: phase === "clean" ? "session-token" : "renewed",
+    });
+  });
+}
+
+for (const discard of [false, true]) {
+  test(`a new base keeps the latest browser bytes until an explicit decision (discard: ${discard})`, async () => {
+    const server = mount({ outcome: "diverged" });
+    const session = await server.opened();
+    const bytes = new Uint8Array([5, 4, 3]);
+    await act(async () => {
+      await session().saveCheckpoint(new ArrayBuffer(17));
+      await session().saveCheckpoint(bytes.buffer);
+    });
+    let finishing = Promise.resolve(false);
+    act(() => {
+      finishing = session().finalize();
+    });
+    await waitFor(() => expect(session().conflict).not.toBeNull());
+    const conflict = session().conflict;
+    expect(await conflict?.file.arrayBuffer()).toEqual(bytes.buffer);
+    await act(async () => {
+      conflict?.resolve(discard);
+      expect(await finishing).toBe(discard);
+    });
+    expect(server.finalizedRequests).toHaveLength(discard ? 2 : 1);
+    if (discard) {
+      expect(await server.finalizedRequests.at(1)?.request.json()).toEqual({
+        sessionToken: "renewed",
+        onConflict: "discard",
+      });
+    } else {
+      expect(session().state).toMatchObject({
+        status: "editing",
+        sessionToken: "renewed",
+      });
+    }
+    expect(server.onClose).toHaveBeenCalledTimes(discard ? 1 : 0);
+    expect(server.pushes).toEqual([]);
+  });
+}
+
+test("takeover keeps unsent changes through retries until the latest local copy is confirmed", async () => {
+  const server = mount({ outcome: "takenOver" });
+  const session = await server.opened();
+  const snapshot = async (size: number) => {
+    const buffer = new ArrayBuffer(size);
+    const answer = await session().saveCheckpoint(buffer);
+    if (answer.type !== "recover") {
+      throw new Error("Missing local draft recovery");
+    }
+    return answer;
+  };
+  const first = await act(async () => await snapshot(3));
+  expect(session().isDirty).toBe(true);
+  expect(await session().finalize()).toBe(false);
+  const latest = await act(async () => await snapshot(17));
+  expect(await first.recover()).toBe(false);
+  for (const discard of [false, true]) {
+    let recovery = Promise.resolve(false);
+    act(() => {
+      recovery = latest.recover();
+    });
+    expect(session().conflict?.file.size).toBe(17);
+    await act(async () => {
+      session().conflict?.resolve(discard);
+      expect(await recovery).toBe(discard);
+    });
+    expect(session().isDirty).toBe(!discard);
+    expect(server.onClose).toHaveBeenCalledTimes(discard ? 1 : 0);
+  }
+  expect(server.finalizedRequests).toEqual([]);
   expect(server.pushes).toEqual([]);
 });

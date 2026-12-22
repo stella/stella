@@ -2,5 +2,13 @@
   "id": "no-canonical-money-form-parse",
   "rules": ["no-canonical-money-form-parse/no-canonical-money-form-parse"],
   "type": "full",
-  "check": ["bun", "--bun", "oxlint", "-c", "oxlint.config.ts", "apps/web"]
+  "check": [
+    "bun",
+    "lint",
+    "--no-script",
+    "--flavor=oxlint",
+    "-c",
+    "oxlint.config.ts",
+    "apps/web"
+  ]
 }

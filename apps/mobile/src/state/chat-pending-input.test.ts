@@ -1107,3 +1107,194 @@ const sourceFor = (fetch: Fetch) => {
     generation: store.generation(),
   });
 };
+
+describe("resuming a document conversation", () => {
+  const draft = { name: "Agreement", source: "@h1 Agreement" };
+  const draftCall = {
+    ...askCall("draft"),
+    name: "create-document",
+    input: draft,
+    arguments: JSON.stringify(draft),
+  };
+  const approved = {
+    state: "approval-responded",
+    approval: { id: "approved", needsApproval: true, approved: true },
+  };
+  const pendingFor = (call: typeof draftCall) =>
+    pendingInputOf({
+      message: pausedStep({
+        parts: [call],
+        interrupts: [clientInterrupt(call.id)],
+      }),
+      runTarget: null,
+    });
+
+  test("an already approved draft compiles once and retains the approval", () => {
+    const call = { ...draftCall, ...approved };
+    const pending = answerable(pendingFor(call));
+    if (pending.type !== "steps") {
+      throw new TypeError("Expected a draft");
+    }
+    expect(pending.approvals).toEqual([]);
+    expect(pending.documents.map(({ input }) => input)).toEqual([draft]);
+    const output = compileDraftDocument(draft, "Failed");
+    const result = continuationOf(pending, {
+      type: "steps",
+      allowed: {},
+      asked: {},
+      documents: { client_tool_draft: output },
+    });
+    expect(result?.parts.at(0)).toEqual({ ...call, state: "complete", output });
+    expect(result?.resume).toEqual([
+      { interruptId: "client_tool_draft", status: "resolved", payload: output },
+    ]);
+    for (const resolved of [
+      { ...call, output },
+      { ...call, approval: { ...call.approval, approved: false } },
+      { ...call, metadata: { ...call.metadata, stellaToolExecutor: "server" } },
+    ]) {
+      expect(pendingFor(resolved)?.type).toBe("elsewhere");
+    }
+  });
+
+  test("raw-only questions and drafts use their JSON without rewriting the stored call", () => {
+    const { input, ...call } = askCall("question");
+    const { input: draftInput, ...rawDraft } = draftCall;
+    const pending = answerable(
+      pendingInputOf({
+        message: pausedStep({
+          parts: [{ ...call, arguments: JSON.stringify(input) }, rawDraft],
+          interrupts: [clientInterrupt(call.id), clientInterrupt(rawDraft.id)],
+        }),
+        runTarget: null,
+      }),
+    );
+    if (pending.type !== "steps") {
+      throw new TypeError("Expected a question and draft");
+    }
+    expect(pending.asks.at(0)?.questions).toEqual(input.questions);
+    expect(pending.documents.at(0)?.input).toEqual(draftInput);
+    expect(pending.documents.at(0)?.call).not.toHaveProperty("input");
+    expect(
+      pendingFor({ ...draftCall, input: { name: "", source: "" } })?.type,
+    ).toBe("elsewhere");
+  });
+
+  test("manual document review names the editor without claiming to apply changes", () => {
+    expect(pendingFor({ ...draftCall, name: "suggest_changes" })).toEqual({
+      type: "elsewhere",
+      reason: "review",
+    });
+  });
+});
+
+test("nested approvals send only their interrupt, alongside any top-level answers", () => {
+  const child = serverCall("child", "use-browser");
+  const suspended = (part: unknown) => ({
+    type: "subagent",
+    subagent: { status: "suspended", messages: [{ parts: [part] }] },
+  });
+  for (const own of [false, true]) {
+    const pending = answerable(
+      pendingInputOf({
+        message: pausedStep({
+          parts: [
+            suspended(suspended(child)),
+            ...(own ? [serverCall("own", "web_search")] : []),
+          ],
+          interrupts: [
+            approvalInterrupt("child"),
+            ...(own ? [approvalInterrupt("own")] : []),
+          ],
+        }),
+        runTarget: null,
+      }),
+    );
+    const answer = continuationOf(pending, {
+      type: "steps",
+      allowed: { approval_child: false, approval_own: true },
+      asked: {},
+      documents: {},
+    });
+    expect(answer?.parts).toEqual(
+      own
+        ? [
+            {
+              ...serverCall("own", "web_search"),
+              state: "approval-responded",
+              approval: {
+                id: "approval_own",
+                needsApproval: true,
+                approved: true,
+              },
+            },
+          ]
+        : [],
+    );
+    expect(answer?.resume.at(0)).toEqual({
+      interruptId: "approval_child",
+      status: "resolved",
+      payload: { approved: false },
+    });
+    expect(answer?.resume).toHaveLength(own ? 2 : 1);
+  }
+});
+
+test("a cloud conversation saved without a snapshot answers through the original message alone", () => {
+  const call = askCall("question");
+  const message = {
+    ...pausedStep({
+      interrupts: [],
+      parts: [call, serverCall("change", "suggest_changes")],
+    }),
+    metadata: { turnOutcome: { type: "awaiting-user" } },
+  };
+  const pending = answerable(pendingInputOf({ message, runTarget: null }));
+  const answer = {
+    type: "steps",
+    allowed: { approval_change: false },
+    asked: { question: [{ question: "Which side?", answer: "Both" }] },
+    documents: {},
+  } as const;
+  const settled = continuationOf(pending, answer);
+  if (!settled) {
+    throw new TypeError("Expected complete answers");
+  }
+  const body = chatContinueBody({
+    anonymized: false,
+    continuation: {
+      ...settled,
+      messageId: pending.messageId,
+      parentRunId: pending.parentRunId,
+    },
+    matterId: undefined,
+    runId: "new",
+    runTarget: undefined,
+    threadId: THREAD_ID,
+  });
+  for (const envelope of [body, body.forwardedProps, body.data]) {
+    expect(envelope).not.toHaveProperty("resume");
+    expect(envelope).not.toHaveProperty("parentRunId");
+  }
+  expect(body.forwardedProps.message.id).toBe(message.id);
+  expect(body.forwardedProps.message.parts).toMatchObject([
+    { id: "change", approval: { approved: false } },
+    { id: "question", output: { answers: answer.asked.question } },
+    { toolCallId: "question" },
+  ]);
+  for (const resumeSnapshot of [
+    {},
+    null,
+    { resumeState: { runId: "broken" }, pendingInterrupts: [] },
+  ]) {
+    expect(
+      pendingInputOf({
+        message: {
+          ...message,
+          metadata: { ...message.metadata, resumeSnapshot },
+        },
+        runTarget: null,
+      })?.type,
+    ).toBe("elsewhere");
+  }
+});

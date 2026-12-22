@@ -21,10 +21,9 @@ import { parseDecimalToken } from "@stll/agent-input/numeric-token";
  * late chunk thrown from an encoder listener ends the process.
  */
 
-// Quality 11 (the default) is meant for static assets compressed once; on a
-// document rendered per request it costs several times gzip's CPU. Quality 5
-// still beats gzip's size at a comparable cost.
-const BROTLI_DOCUMENT_QUALITY = 5;
+// Dynamic documents pay for compression on every request. Quality 4
+// keeps the faster Brotli encoder path for translation-heavy responses.
+const BROTLI_DOCUMENT_QUALITY = 4;
 
 // In server preference: on equal client weight the first listed wins.
 const CODINGS = [

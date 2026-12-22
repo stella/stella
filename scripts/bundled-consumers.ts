@@ -204,13 +204,32 @@ export const compareSiteCounts = (
 // therefore requires an explicit decision about how the packaged output boots.
 export const BUNDLED_CONSUMERS = [
   {
-    file: ".github/workflows/publish-npm.yml",
+    file: ".github/workflows/visual-preview.yml",
     command:
-      'bun build src/cli.ts --compile --target="$CLI_TARGET" --outfile="../../native-cli/$CLI_ASSET" --asset src/generated/registry-snapshot.json --no-compile-autoload-dotenv --no-compile-autoload-bunfig',
+      'bun build scripts/lambda/smoke.ts --target=bun --outfile "$fixtures/smoke.mjs"',
+    bootCheck: {
+      type: "ci-job",
+      workflow: ".github/workflows/visual-preview.yml",
+      jobId: "preview",
+    },
+  },
+  {
+    file: ".github/workflows/publish-npm.yml",
+    command: `bun build src/cli.ts "\${compile_flags[@]}" --target="$CLI_TARGET" --outfile="../../native-cli/$CLI_ASSET" --asset src/generated/registry-snapshot.json --no-compile-autoload-dotenv --no-compile-autoload-bunfig`,
     bootCheck: {
       type: "ci-job",
       workflow: ".github/workflows/publish-npm.yml",
       jobId: "cli-native-build",
+    },
+  },
+  {
+    file: ".github/workflows/autofix.yml",
+    command:
+      'bun build .regeneration-controls/scripts/pr-regeneration.ts --target=bun --outfile "$RUNNER_TEMP/pr-regeneration.ts"',
+    bootCheck: {
+      type: "ci-job",
+      workflow: ".github/workflows/autofix.yml",
+      jobId: "regenerate-requested-files",
     },
   },
   {
@@ -226,7 +245,7 @@ export const BUNDLED_CONSUMERS = [
   {
     file: "apps/api/Dockerfile",
     command:
-      "bun build --define __STELLA_RELEASE__=true --minify --keep-names --sourcemap=linked --target bun --outdir /app/bundles --public-path /app/ --entry-naming server.js apps/api/src/server.ts",
+      "bun build --compile --aot --no-compile-runtime --aot-allow-code-from-disk --define __STELLA_RELEASE__=true --minify --keep-names --no-compile-autoload-dotenv --no-compile-autoload-bunfig --asset apps/api/scripts/__fixtures__/case-law --asset apps/api/src/handlers/visual-sandbox/fixtures/showcase/change-of-control-exposure.html --outfile /app/bundles/server.aot apps/api/src/server.ts",
     bootCheck: {
       type: "ci-job",
       workflow: ".github/workflows/ci.yml",
@@ -236,7 +255,7 @@ export const BUNDLED_CONSUMERS = [
   {
     file: "apps/api/Dockerfile",
     command:
-      "bun build --define __STELLA_RELEASE__=true --minify --keep-names --target bun --outdir /app/bundles --public-path /app/ --entry-naming collab.js apps/collab/src/index.ts",
+      "bun build --compile --aot --no-compile-runtime --define __STELLA_RELEASE__=true --minify --keep-names --no-compile-autoload-dotenv --no-compile-autoload-bunfig --outfile /app/bundles/collab.aot apps/collab/src/index.ts",
     bootCheck: {
       type: "ci-job",
       workflow: ".github/workflows/ci.yml",
@@ -246,7 +265,7 @@ export const BUNDLED_CONSUMERS = [
   {
     file: "apps/api/Dockerfile",
     command:
-      'bun build --define __STELLA_RELEASE__=true --minify --keep-names --target bun --splitting --outdir /app/bundles --public-path /app/ --entry-naming "[name].js" --chunk-naming "chunk-[hash].js" apps/api/src/scripts/backfill-case-law-slugs.ts apps/api/scripts/seed-usage-policies.ts apps/api/scripts/replay-provider-events.ts apps/api/src/scripts/better-auth-migration-audit.ts apps/api/src/scripts/better-auth-microsoft-identity-map.ts apps/api/src/scripts/better-auth-17-backfill.ts apps/api/src/scripts/database-census.ts apps/api/src/scripts/better-auth-sign-in-replay.ts apps/api/src/scripts/replay-case-law-source.ts apps/api/src/scripts/review-account.ts apps/api/src/scripts/partner-oauth-client.ts apps/api/src/scripts/replay-tick.ts apps/api/src/scripts/import-cz-us-roster.ts apps/api/src/scripts/eu-completion-tick.ts apps/api/src/scripts/eu-completion-control.ts apps/api/src/scripts/redact-case-law-decision.ts apps/api/src/scripts/plan-decision-body-restoration.ts apps/api/src/scripts/case-law-raw-layout.ts apps/api/src/scripts/complete-sk-us-raw.ts apps/api/src/scripts/load-bulk-case-law-part.ts apps/api/src/scripts/decision-analysis-candidates.ts apps/api/src/scripts/decision-analysis-input.ts apps/api/src/scripts/decision-analysis-save.ts apps/api/src/scripts/repair-publisher-absent-text.ts apps/api/src/scripts/repair-cz-ns-court.ts apps/api/src/scripts/repair-court-identity.ts apps/api/scripts/classify-citations.ts apps/api/src/scripts/apply-reviewed-citation-labels.ts apps/api/src/scripts/corpus-generation.ts apps/api/src/scripts/corpus-snippet-compare.ts apps/api/src/scripts/drain-pending-online-units.ts apps/api/src/scripts/advance-provision-extraction-revision.ts apps/api/src/scripts/image-smoke-model-ingress.ts apps/api/src/scripts/image-smoke.ts',
+      'bun build --define __STELLA_RELEASE__=true --minify --keep-names --target bun --splitting --outdir /app/bundles --public-path /app/ --entry-naming "[name].js" --chunk-naming "chunk-[hash].js" apps/api/src/scripts/backfill-case-law-slugs.ts apps/api/scripts/seed-usage-policies.ts apps/api/scripts/replay-provider-events.ts apps/api/src/scripts/better-auth-migration-audit.ts apps/api/src/scripts/better-auth-microsoft-identity-map.ts apps/api/src/scripts/better-auth-17-backfill.ts apps/api/src/scripts/database-census.ts apps/api/src/scripts/better-auth-sign-in-replay.ts apps/api/src/scripts/replay-case-law-source.ts apps/api/src/scripts/review-account.ts apps/api/src/scripts/partner-oauth-client.ts apps/api/src/scripts/replay-tick.ts apps/api/src/scripts/import-cz-us-roster.ts apps/api/src/scripts/eu-completion-tick.ts apps/api/src/scripts/eu-completion-control.ts apps/api/src/scripts/redact-case-law-decision.ts apps/api/src/scripts/plan-decision-body-restoration.ts apps/api/src/scripts/case-law-raw-layout.ts apps/api/src/scripts/complete-sk-us-raw.ts apps/api/src/scripts/load-bulk-case-law-part.ts apps/api/src/scripts/link-source-twins.ts apps/api/src/scripts/decision-analysis-candidates.ts apps/api/src/scripts/decision-analysis-input.ts apps/api/src/scripts/decision-analysis-save.ts apps/api/src/scripts/repair-publisher-absent-text.ts apps/api/src/scripts/repair-cz-ns-court.ts apps/api/src/scripts/repair-court-identity.ts apps/api/scripts/classify-citations.ts apps/api/src/scripts/apply-reviewed-citation-labels.ts apps/api/src/scripts/corpus-generation.ts apps/api/src/scripts/corpus-snippet-compare.ts apps/api/src/scripts/drain-pending-online-units.ts apps/api/src/scripts/advance-provision-extraction-revision.ts apps/api/src/scripts/image-smoke-model-ingress.ts apps/api/src/scripts/image-smoke.ts',
     bootCheck: {
       type: "docker-run",
       dockerfile: "apps/api/Dockerfile",
@@ -374,6 +393,273 @@ export const BUNDLED_CONSUMERS = [
     },
   },
   {
+    file: "apps/playground/package.json",
+    command:
+      "bun build ./index.html --production --outdir dist --external './fonts/*'",
+    bootCheck: {
+      type: "none",
+      reason:
+        "The local editor playground is a browser fixture without a deployed server.",
+    },
+  },
+  {
+    file: "packages/business-registries/scripts/build.ts",
+    command: "Bun.build(entrypoints: Object.values(publicModules))",
+    bootCheck: {
+      type: "ci-job",
+      workflow: ".github/workflows/ci.yml",
+      jobId: "ci-checks-generated",
+    },
+  },
+  {
+    file: "packages/text-normalize/package.json",
+    command:
+      "bun build src/index.ts src/hungarian-letters.ts src/postgres-search-fold.ts src/search-match-key.ts src/search-query-matcher.ts src/unaccent-rules.ts --root=src --outdir=dist --target=node --packages=external --dts --sourcemap=linked --splitting",
+    bootCheck: {
+      type: "ci-job",
+      workflow: ".github/workflows/ci.yml",
+      jobId: "ci-checks-generated",
+    },
+  },
+  {
+    file: "packages/stable-stringify/package.json",
+    command:
+      "bun build src/index.ts --root=src --outdir=dist --target=node --packages=external --dts --sourcemap=linked",
+    bootCheck: {
+      type: "ci-job",
+      workflow: ".github/workflows/ci.yml",
+      jobId: "ci-checks-generated",
+    },
+  },
+  {
+    file: "packages/country-codes/package.json",
+    command:
+      "bun build src/index.ts --root=src --outdir=dist --target=node --packages=external --dts --sourcemap=linked",
+    bootCheck: {
+      type: "ci-job",
+      workflow: ".github/workflows/ci.yml",
+      jobId: "ci-checks-generated",
+    },
+  },
+  {
+    file: "packages/boe/package.json",
+    command:
+      "bun build src/index.ts --root=src --outdir=dist --target=node --packages=external --dts --sourcemap=linked",
+    bootCheck: {
+      type: "ci-job",
+      workflow: ".github/workflows/ci.yml",
+      jobId: "ci-checks-generated",
+    },
+  },
+  {
+    file: "packages/infosoud/package.json",
+    command:
+      "bun build src/index.ts src/cli.ts --root=src --outdir=dist --target=node --packages=external --dts --sourcemap=linked --splitting",
+    bootCheck: {
+      type: "ci-job",
+      workflow: ".github/workflows/ci.yml",
+      jobId: "ci-checks-generated",
+    },
+  },
+  {
+    file: "packages/locales/package.json",
+    command:
+      "bun build src/index.ts src/languages.ts --root=src --outdir=dist --target=node --packages=external --dts --sourcemap=linked --splitting",
+    bootCheck: {
+      type: "ci-job",
+      workflow: ".github/workflows/ci.yml",
+      jobId: "ci-checks-generated",
+    },
+  },
+  {
+    file: "packages/money/package.json",
+    command:
+      "bun build src/index.ts --outdir=dist --target=node --packages=external --dts",
+    bootCheck: {
+      type: "ci-job",
+      workflow: ".github/workflows/ci.yml",
+      jobId: "ci-checks-generated",
+    },
+  },
+  {
+    file: "packages/mcp-kit/package.json",
+    command:
+      "bun build src/index.ts --outdir=dist --target=node --packages=external --dts",
+    bootCheck: {
+      type: "ci-job",
+      workflow: ".github/workflows/ci.yml",
+      jobId: "ci-checks-generated",
+    },
+  },
+  {
+    file: "packages/fetch/package.json",
+    command:
+      "bun build src/index.ts src/publisher.ts src/body-reader.ts --outdir=dist --target=node --packages=external --dts --splitting",
+    bootCheck: {
+      type: "ci-job",
+      workflow: ".github/workflows/ci.yml",
+      jobId: "ci-checks-generated",
+    },
+  },
+  {
+    file: "packages/workspace-model/package.json",
+    command:
+      "bun build src/properties.ts src/views.ts --outdir=dist --target=node --packages=external --dts --splitting",
+    bootCheck: {
+      type: "ci-job",
+      workflow: ".github/workflows/ci.yml",
+      jobId: "ci-checks-generated",
+    },
+  },
+  {
+    file: "packages/html/package.json",
+    command:
+      "bun build src/load.ts src/nodes.ts src/bounded.ts src/email.ts src/stray-marks.ts --outdir=dist --target=node --packages=external --dts --splitting",
+    bootCheck: {
+      type: "ci-job",
+      workflow: ".github/workflows/ci.yml",
+      jobId: "ci-checks-generated",
+    },
+  },
+  {
+    file: "packages/ssr-kit/package.json",
+    command:
+      "bun build src/path-policy.ts src/hydration.ts --outdir=dist --target=node --packages=external --dts --splitting",
+    bootCheck: {
+      type: "ci-job",
+      workflow: ".github/workflows/ci.yml",
+      jobId: "ci-checks-generated",
+    },
+  },
+  {
+    file: "packages/scan-engine/scripts/build.ts",
+    command: "Bun.build(entrypoints: entries)",
+    bootCheck: {
+      type: "ci-job",
+      workflow: ".github/workflows/ci.yml",
+      jobId: "ci-checks-generated",
+    },
+  },
+  {
+    file: "scripts/build-ui-library.ts",
+    command: "Bun.build(entrypoints: modules.toSorted())",
+    bootCheck: {
+      type: "ci-job",
+      workflow: ".github/workflows/ci.yml",
+      jobId: "ci-checks-generated",
+    },
+  },
+  {
+    file: "packages/start-runtime/package.json",
+    command:
+      "bun build src/runtime.ts src/local-module-loader.ts src/test-request.ts --root=src --outdir=dist --target=bun --packages=external --dts --splitting",
+    bootCheck: {
+      type: "ci-job",
+      workflow: ".github/workflows/ci.yml",
+      jobId: "ci-checks-generated",
+    },
+  },
+  {
+    file: "packages/agent-input/package.json",
+    command:
+      "bun build src/index.ts src/country.ts src/date-value.ts src/locale.ts src/numeric-token.ts src/string-list.ts --outdir=dist --target=node --packages=external --dts --splitting",
+    bootCheck: {
+      type: "ci-job",
+      workflow: ".github/workflows/ci.yml",
+      jobId: "ci-checks-generated",
+    },
+  },
+  {
+    file: "packages/ai-catalog/package.json",
+    command:
+      "bun build src/index.ts src/benchmark-frontier.ts src/benchmarks.ts src/deployment-capabilities.ts src/model-defaults-ledger.ts src/transcription.ts --outdir=dist --target=node --packages=external --dts --splitting",
+    bootCheck: {
+      type: "ci-job",
+      workflow: ".github/workflows/ci.yml",
+      jobId: "ci-checks-generated",
+    },
+  },
+  {
+    file: "packages/anonymize-chat/package.json",
+    command:
+      "bun build src/index.ts src/normalization.ts src/transport-error.ts --outdir=dist --target=node --packages=external --dts --splitting",
+    bootCheck: {
+      type: "ci-job",
+      workflow: ".github/workflows/ci.yml",
+      jobId: "ci-checks-generated",
+    },
+  },
+  {
+    file: "packages/auth-model/package.json",
+    command:
+      "bun build src/contract.ts src/invitation-sections.ts --outdir=dist --target=node --packages=external --dts --splitting",
+    bootCheck: {
+      type: "ci-job",
+      workflow: ".github/workflows/ci.yml",
+      jobId: "ci-checks-generated",
+    },
+  },
+  {
+    file: "packages/calculations/package.json",
+    command:
+      "bun build src/index.ts --outdir=dist --target=node --packages=external --dts",
+    bootCheck: {
+      type: "ci-job",
+      workflow: ".github/workflows/ci.yml",
+      jobId: "ci-checks-generated",
+    },
+  },
+  {
+    file: "packages/cli/package.json",
+    command:
+      "bun build src/cli.ts --compile --aot --trim --outfile=.cache/stella --asset src/generated/registry-snapshot.json --no-compile-autoload-dotenv --no-compile-autoload-bunfig",
+    bootCheck: {
+      type: "none",
+      reason:
+        "The optional host-native CLI is a local build. Its release workflow builds and smoke-tests separate platform executables.",
+    },
+  },
+  {
+    file: "packages/conditions/package.json",
+    command:
+      "bun build src/index.ts --outdir=dist --target=node --packages=external --dts",
+    bootCheck: {
+      type: "ci-job",
+      workflow: ".github/workflows/ci.yml",
+      jobId: "ci-checks-generated",
+    },
+  },
+  {
+    file: "packages/docx-utils/package.json",
+    command:
+      "bun build src/index.ts src/office-formats.ts src/office-metadata.ts --outdir=dist --target=node --packages=external --dts --splitting",
+    bootCheck: {
+      type: "ci-job",
+      workflow: ".github/workflows/ci.yml",
+      jobId: "ci-checks-generated",
+    },
+  },
+  {
+    file: "packages/ssr-testkit/package.json",
+    command:
+      "bun build src/assert-document.ts --outdir=dist --target=node --packages=external --dts",
+    bootCheck: {
+      type: "ci-job",
+      workflow: ".github/workflows/ci.yml",
+      jobId: "ci-checks-generated",
+    },
+  },
+  {
+    file: "packages/template-conditions/package.json",
+    command:
+      "bun build src/index.ts src/path.ts --outdir=dist --target=node --packages=external --dts --splitting",
+    bootCheck: {
+      type: "ci-job",
+      workflow: ".github/workflows/ci.yml",
+      jobId: "ci-checks-generated",
+    },
+  },
+  {
     file: "packages/agent-engine/scripts/build-sidecar.ts",
     command: "Bun.build(entrypoints: [ENTRYPOINT])",
     bootCheck: {
@@ -444,31 +730,31 @@ export const BUNDLED_CONSUMERS = [
   {
     file: "apps/legal-atlas-runner/Dockerfile",
     command:
-      "bun build --define __STELLA_RELEASE__=true --minify --keep-names --target bun --outdir apps/legal-atlas-runner/dist/workers --entry-naming pdf-worker.js apps/api/src/lib/files/pdf-worker.ts",
+      "bun build --define __STELLA_RELEASE__=true --minify --keep-names --target bun --public-path /app/dist/workers/ --outdir dist/workers --entry-naming pdf-worker.js apps/api/src/lib/files/pdf-worker.ts",
     bootCheck: {
       type: "docker-run",
       dockerfile: "apps/legal-atlas-runner/Dockerfile",
-      run: 'RUN status=0; printf \'not a pdf\' | bun apps/legal-atlas-runner/dist/workers/pdf-worker.js text-lines >/dev/null 2>&1 || status=$?; [ "$status" -eq 65 ] || { echo "ERROR: pdf worker smoke exited $status, expected 65" >&2; exit 1; }',
+      run: 'RUN status=0; printf \'not a pdf\' | bun dist/workers/pdf-worker.js text-pages >/dev/null 2>&1 || status=$?; [ "$status" -eq 65 ] || { echo "ERROR: pdf worker smoke exited $status, expected 65" >&2; exit 1; }',
     },
   },
   {
     file: "apps/skill-runner/Dockerfile",
     command:
-      "bun build apps/skill-runner/src/handler.ts --target=node --format=esm --outfile /app/handler.mjs",
+      "bun build apps/skill-runner/src/handler.ts --target=bun --format=esm --outfile /app/handler.mjs",
     bootCheck: {
-      type: "none",
-      reason:
-        "The Lambda image packages a handler export rather than a directly bootable program.",
+      type: "ci-job",
+      workflow: ".github/workflows/visual-preview.yml",
+      jobId: "preview",
     },
   },
   {
     file: "apps/visual-preview/Dockerfile",
     command:
-      "bun build apps/visual-preview/src/handler.ts --target=node --format=esm --external playwright-core --outfile /app/handler.mjs",
+      "bun build apps/visual-preview/src/handler.ts --target=bun --format=esm --external playwright-core --outfile /app/handler.mjs",
     bootCheck: {
-      type: "none",
-      reason:
-        "The Lambda image packages a handler export rather than a directly bootable program.",
+      type: "ci-job",
+      workflow: ".github/workflows/visual-preview.yml",
+      jobId: "preview",
     },
   },
   {

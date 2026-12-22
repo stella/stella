@@ -10,8 +10,17 @@ import { useExternalSyncEffect, useLatestCallback } from "@stll/ui/effects";
 import { useDomAppearance } from "@/components/dom-theme";
 import type { DomAppearance } from "@/components/dom-theme";
 
-import { chunksOf, decodeChunkInto, encodeChunk } from "./chunks";
+import type { ReadAsset } from "./chunks";
+import { readViewerFile } from "./chunks";
 import { DocxPages } from "./docx-pages";
+import { deliverViewerEdit } from "./edit-transfer";
+import type {
+  DocumentMode,
+  EditReceipt,
+  EditSource,
+  WriteEdit,
+} from "./edit-transfer";
+import type { FindRequest, ReportFind } from "./find";
 import { PdfPages } from "./pdf-pages";
 
 type DocumentViewProps = {
@@ -40,22 +49,23 @@ type DocumentViewProps = {
   draftSource?: string | undefined;
   /** The title a draft without one of its own takes. */
   draftTitle?: string | undefined;
-  /** The app holds the Word document's edit lock (see `DocxPages`). */
-  editable: boolean;
+  mode: DocumentMode;
+  find: FindRequest;
+  onFound: ReportFind;
+  readEngine?: ReadAsset;
   /** Changes to ask for the edits now, to finish editing. */
   saveRequest: number;
-  /** A tap into the read-only text of a Word document. */
-  onEditRequest: () => void;
+  onEditDirty: (generation: number) => void;
   /**
    * One slice of a save, base64, sent before `onEditSaved`. Across the
    * bridge the call answers asynchronously, so each slice is awaited.
    */
-  writeEdit: (offset: number, base64: string) => Promise<void> | void;
-  /**
-   * A save is complete: its size, or null when nothing changed. Whether the
-   * app stored it comes back; edits it did not store go with the next save.
-   */
-  onEditSaved: (size: number | null, final: boolean) => Promise<boolean>;
+  writeEdit: WriteEdit;
+  onEditSaved: (
+    receipt: EditReceipt,
+    final: boolean,
+    generation: number,
+  ) => Promise<boolean>;
   /**
    * The first page is on screen. The app's handlers only set state, so the
    * DOM side does not wait on the bridge's reply.
@@ -109,7 +119,7 @@ const CANVAS = "linear-gradient(var(--muted), var(--muted)) var(--background)";
 
 /**
  * One document, drawn by the web's own renderers: a Word document by folio,
- * laid out in pages as in the web app, and a PDF by pdf.js. Both viewers sit
+ * laid out in pages as in the web app, and a PDF by Darkline. Both viewers sit
  * behind this one DOM entry so the app ships one web bundle for them.
  */
 const DocumentView = ({
@@ -123,9 +133,12 @@ const DocumentView = ({
   readChunk,
   draftSource,
   draftTitle,
-  editable,
+  mode,
+  find,
+  onFound,
+  readEngine,
   saveRequest,
-  onEditRequest,
+  onEditDirty,
   writeEdit,
   onEditSaved,
   onReady,
@@ -144,11 +157,11 @@ const DocumentView = ({
 
   useExternalSyncEffect(() => {
     allowZoom();
-    let cancelled = false;
+    const controller = new AbortController();
     if (draftSource !== undefined) {
       buildDraft(draftSource, draftTitle ?? "")
         .then((draft) => {
-          if (cancelled) {
+          if (controller.signal.aborted) {
             return undefined;
           }
           if (draft.built) {
@@ -159,44 +172,28 @@ const DocumentView = ({
           return undefined;
         })
         .catch((error: unknown) => {
-          if (!cancelled) {
+          if (!controller.signal.aborted) {
             loadFailed(error);
           }
         });
       return () => {
-        cancelled = true;
+        controller.abort();
       };
     }
-    const target = new Uint8Array(size);
-    const chunks = chunksOf(size);
-    // One slice after another, so a single bridge message stays small. The
-    // whole file, or null once the effect is cancelled.
-    const load = async (index: number): Promise<Uint8Array | null> => {
-      const chunk = chunks[index];
-      if (cancelled) {
-        return null;
-      }
-      if (chunk === undefined) {
-        return target;
-      }
-      const [offset, length] = chunk;
-      decodeChunkInto(await read(offset, length), target, offset);
-      return await load(index + 1);
-    };
-    load(0)
+    readViewerFile(size, read, controller.signal)
       .then((loaded) => {
-        if (loaded !== null && !cancelled) {
+        if (!controller.signal.aborted) {
           setBytes(loaded);
         }
         return undefined;
       })
       .catch((error: unknown) => {
-        if (!cancelled) {
+        if (!controller.signal.aborted) {
           loadFailed(error);
         }
       });
     return () => {
-      cancelled = true;
+      controller.abort();
     };
   }, [size, draftSource, draftTitle, read, loadFailed]);
 
@@ -207,26 +204,22 @@ const DocumentView = ({
     onFailed(message);
   };
   // A save goes back to the app as the file came: in slices, then its end.
-  const saved = async (
-    edited: Uint8Array | null,
-    final: boolean,
-  ): Promise<boolean> => {
-    if (edited !== null) {
-      for (const [offset, length] of chunksOf(edited.length)) {
-        await writeEdit(
-          offset,
-          encodeChunk(edited.subarray(offset, offset + length)),
-        );
-      }
-    }
-    return await onEditSaved(edited === null ? null : edited.length, final);
-  };
+  const saved = async (edit: EditSource, final: boolean, generation: number) =>
+    await deliverViewerEdit(
+      edit,
+      writeEdit,
+      async (receipt) => await onEditSaved(receipt, final, generation),
+    );
 
   let pages = null;
   if (bytes !== null) {
     pages =
       kind === "pdf" ? (
         <PdfPages
+          locale={locale}
+          find={find}
+          onFound={onFound}
+          readEngine={readEngine}
           bytes={bytes}
           clearance={clearance}
           invert={appearance === "dark"}
@@ -235,23 +228,21 @@ const DocumentView = ({
           zoom={zoom}
         />
       ) : (
-        // folio scrolls within its own box, so the box ends above the bar.
-        <div style={{ height: `calc(100vh - ${String(clearance)}px)` }}>
-          <DocxPages
-            bytes={bytes}
-            editable={editable}
-            fileName={fileName}
-            locale={locale}
-            onEditRequest={() => {
-              onEditRequest();
-            }}
-            onFailed={failed}
-            onReady={ready}
-            onSaved={saved}
-            saveRequest={saveRequest}
-            zoom={zoom}
-          />
-        </div>
+        <DocxPages
+          find={find}
+          onFound={onFound}
+          bytes={bytes}
+          clearance={clearance}
+          mode={mode}
+          fileName={fileName}
+          locale={locale}
+          onEditDirty={onEditDirty}
+          onFailed={failed}
+          onReady={ready}
+          onSaved={saved}
+          saveRequest={saveRequest}
+          zoom={zoom}
+        />
       );
   }
 

@@ -57,6 +57,7 @@ import { LIMITS } from "@/api/lib/limits";
 import { projectionPayload } from "@/api/lib/projection-totality";
 import { brandPersistedLegalReaderAnnotationId } from "@/api/lib/safe-id-boundaries";
 import { hasEffectiveAuthority } from "@/api/mcp/effective-authority";
+import { refusalIssues } from "@/api/mcp/error-codes";
 import {
   cursorInput,
   nullAsAbsent,
@@ -547,11 +548,19 @@ const handleCreateTool: TypedMcpToolHandler<
     return unreadableTarget(target_id);
   }
   if (structure.value.type === "no-blocks") {
+    const message =
+      "This document is stored as flat text without anchored blocks, so a mark cannot be placed on it.";
     return structuredErrorResult({
       code: "validation_error",
-      message:
-        "This document is stored as flat text without anchored blocks, so a mark cannot be placed on it.",
+      message,
       hint: TARGET_REFUSAL_HINT,
+      issues: [
+        {
+          path: "target_id",
+          message,
+          reason: AGENT_INPUT_REFUSAL_REASON.notAdmitted,
+        },
+      ],
     });
   }
 
@@ -593,11 +602,13 @@ const handleCreateTool: TypedMcpToolHandler<
         "Correct each listed passage and resend the whole call. Anchors and " +
         "wording come from the document text (the chat's open document, " +
         "read_case_law_decision, or read_statute_provisions).",
-      issues: located.issues.map(({ code, message, passageIndex }) => ({
-        path: `passages.${String(passageIndex)}`,
-        message: `${code}: ${message}`,
-        reason: AGENT_INPUT_REFUSAL_REASON.notAdmitted,
-      })),
+      issues: refusalIssues(
+        located.issues.map(({ code, message, passageIndex }) => ({
+          path: `passages.${String(passageIndex)}`,
+          message: `${code}: ${message}`,
+          reason: AGENT_INPUT_REFUSAL_REASON.notAdmitted,
+        })),
+      ),
     });
   }
 

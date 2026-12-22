@@ -33,7 +33,9 @@ run_matches() {
   ' <<< "$run" > /dev/null
 }
 
+candidates=$(git rev-list --first-parent --max-count="$depth" "$SHA^")
 while read -r candidate; do
+  [[ -n "$candidate" ]] || continue
   statuses=$(bash "$gh_retry" api "repos/$REPOSITORY/commits/$candidate/statuses?per_page=100")
   # GitHub lists a commit's statuses newest first; the newest one decides.
   status=$(jq -c '[.[] | select(.context == "main/pr-depth")][0] // empty' <<< "$statuses")
@@ -44,4 +46,4 @@ while read -r candidate; do
     echo "$candidate"
     exit 0
   fi
-done < <(git rev-list --first-parent --max-count="$depth" "$SHA^")
+done <<< "$candidates"

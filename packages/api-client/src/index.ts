@@ -14,7 +14,7 @@
  * (`toWireInput`): text as is, numbers and booleans as their literal, lists
  * as repeated keys, documents as JSON. Answers decode by content type.
  */
-import { panic, Result } from "better-result";
+import { panic, Result, TaggedError } from "better-result";
 
 import { toWireInput } from "@stll/http-wire";
 
@@ -74,7 +74,7 @@ export type ApiError<TResponses> = [ErrorKey<TResponses>] extends [never]
     }[ErrorKey<TResponses>];
 
 export type ApiTransportError = {
-  readonly kind: "network" | "timeout" | "aborted";
+  readonly kind: "network" | "timeout" | "aborted" | "protocol";
   readonly cause: unknown;
   readonly status: 0;
   readonly value: null;
@@ -117,11 +117,11 @@ type RequestFetchHeaders<THeaders> = THeaders extends {
   readonly "Idempotency-Key"?: infer TReplayKey;
 }
   ? string extends TReplayKey
-    ? HeadersInit
+    ? NonNullable<RequestInit["headers"]>
     : Readonly<Record<string, string>> & {
         readonly "Idempotency-Key"?: TReplayKey;
       }
-  : HeadersInit;
+  : NonNullable<RequestInit["headers"]>;
 
 // Required route headers belong to options.headers; fetch overrides retain
 // the reserved replay-key prohibition without requiring those headers twice.
@@ -228,6 +228,20 @@ export type RequestReplayRoute = {
 };
 
 export type ApiClientOptions = {
+  /** An unenrolled route returns undefined. An undeclared status rejects the response. */
+  readonly responseContract?: (request: {
+    method: string;
+    routeTemplate: string;
+    query: URLSearchParams;
+    status: number;
+  }) =>
+    | {
+        readonly type: "allowed";
+        readonly mediaTypes: readonly string[];
+        readonly accepts: (value: unknown, declaredMedia: string) => boolean;
+      }
+    | { readonly type: "undeclared" }
+    | undefined;
   /** Only declared method/template pairs may carry an Idempotency-Key. */
   readonly requestReplayRoutes?: readonly RequestReplayRoute[];
   /** Observes the same unread response with its declared route, before decoding. */
@@ -396,7 +410,7 @@ const toFormData = (body: object): FormData => {
 };
 
 type EncodedBody = {
-  readonly body: BodyInit | undefined;
+  readonly body: Exclude<RequestInit["body"], null>;
   /** The content type to declare; `undefined` lets fetch derive it. */
   readonly contentType: string | undefined;
 };
@@ -430,16 +444,23 @@ const encodeBody = (body: unknown): EncodedBody => {
 
 // --- Response ----------------------------------------------------------------
 
-const mediaType = (response: Response): string =>
-  (response.headers.get("content-type") ?? "")
-    .split(";", 1)
-    .at(0)
-    ?.trim()
-    .toLowerCase() ?? "";
+const MALFORMED_JSON = Symbol("malformed-json");
 
-// Once `decodeBody` has checked the body is unread, reading it fails only in
-// transport (the connection drops, or the request's signal aborts or times
-// out mid-body). Parsing stays outside, so a malformed success still panics.
+type ProtocolReason = "status" | "media" | "empty" | "malformed-json" | "body";
+
+export class ApiProtocolFailure extends TaggedError("ApiProtocolFailure")<{
+  message: string;
+  reason: ProtocolReason;
+  method: string;
+  routeTemplate: string;
+  httpStatus: number;
+  cancellation?: "failed";
+}> {}
+
+const mediaType = (value: string): string =>
+  value.split(";", 1).at(0)?.trim().toLowerCase() ?? "";
+
+// A connection drop or abort during a read stays distinct from a decoding failure.
 const readBody = async <T>(read: () => Promise<T>) =>
   await Result.tryPromise({ try: read, catch: (cause) => cause });
 
@@ -452,16 +473,12 @@ const readBody = async <T>(read: () => Promise<T>) =>
  */
 const decodeBody = async (
   response: Response,
+  type: string,
+  checked: boolean,
 ): Promise<Result<unknown, unknown>> => {
   if (response.body === null) {
     return Result.ok(undefined);
   }
-  if (response.bodyUsed) {
-    return panic(
-      "A response observer read the body; observers must read a clone()",
-    );
-  }
-  const type = mediaType(response);
   if (type === "text/event-stream") {
     return Result.ok(response.body);
   }
@@ -477,6 +494,9 @@ const decodeBody = async (
     const parsed = Result.try((): unknown => JSON.parse(text));
     if (parsed.isOk()) {
       return Result.ok(parsed.value);
+    }
+    if (checked) {
+      return Result.err(MALFORMED_JSON);
     }
     // A refusal's body is kept as sent; a success must be the declared JSON.
     return response.ok
@@ -503,7 +523,9 @@ const decodeBody = async (
 const transportFailure = (cause: unknown) => {
   const name = cause instanceof Error ? cause.name : undefined;
   let kind: ApiTransportError["kind"] = "network";
-  if (name === "AbortError") {
+  if (ApiProtocolFailure.is(cause)) {
+    kind = "protocol";
+  } else if (name === "AbortError") {
     kind = "aborted";
   } else if (name === "TimeoutError") {
     kind = "timeout";
@@ -518,6 +540,64 @@ const transportFailure = (cause: unknown) => {
   } satisfies ApiResult<Record<never, never>>;
 };
 
+const decodeResponse = async (
+  response: Response,
+  scope: Parameters<ScopedResponseObserver>[0]["scope"],
+  expected: ReturnType<NonNullable<ApiClientOptions["responseContract"]>>,
+) => {
+  const type = mediaType(response.headers.get("content-type") ?? "");
+  const rejectProtocol = async (reason: ProtocolReason) => {
+    const { body } = response;
+    const cancellation =
+      body && !response.bodyUsed
+        ? await readBody(async () => await body.cancel())
+        : undefined;
+    // Never capture the request URL, response text or raw header values.
+    return transportFailure(
+      new ApiProtocolFailure({
+        ...(cancellation && Result.isError(cancellation)
+          ? { cancellation: "failed" as const }
+          : {}),
+        ...scope,
+        reason,
+        httpStatus: response.status,
+        message: `Unexpected API response (${reason})`,
+      }),
+    );
+  };
+  if (expected?.type === "undeclared") {
+    return await rejectProtocol("status");
+  }
+  const declaredMedia = expected?.mediaTypes.find(
+    (allowed) => mediaType(allowed) === type,
+  );
+  if (expected && declaredMedia === undefined) {
+    return await rejectProtocol("media");
+  }
+  const decoded = await decodeBody(response, type, declaredMedia !== undefined);
+  if (Result.isError(decoded)) {
+    return decoded.error === MALFORMED_JSON
+      ? await rejectProtocol("malformed-json")
+      : transportFailure(decoded.error);
+  }
+  const value = decoded.value;
+  if (declaredMedia !== undefined && !expected?.accepts(value, declaredMedia)) {
+    return await rejectProtocol(value === undefined ? "empty" : "body");
+  }
+  const transport = {
+    status: response.status,
+    response,
+    headers: response.headers,
+  };
+  return response.ok
+    ? { data: value, error: null, ...transport }
+    : {
+        data: null,
+        error: { status: response.status, value },
+        ...transport,
+      };
+};
+
 // --- Client ------------------------------------------------------------------
 
 const send = async (
@@ -526,6 +606,7 @@ const send = async (
   method: MethodName,
   args: readonly unknown[],
 ): Promise<unknown> => {
+  const httpMethod = method.toUpperCase();
   const bodiless = isBodilessMethod(method);
   const options = readCallOptions(bodiless ? args[0] : args[1]);
   const encoded = bodiless
@@ -541,7 +622,7 @@ const send = async (
     ...options.fetch,
     credentials:
       options.fetch?.credentials ?? clientFetch?.credentials ?? "include",
-    method: method.toUpperCase(),
+    method: httpMethod,
     headers,
     ...(encoded.body === undefined ? {} : { body: encoded.body }),
   };
@@ -558,15 +639,14 @@ const send = async (
 
   await config.options.onRequest?.(path, init);
   const routeTemplate = `/${clientPath.template.join("/")}`;
-  if (
-    !config.requestReplayRoutes.has(`${method.toUpperCase()} ${routeTemplate}`)
-  ) {
+  if (!config.requestReplayRoutes.has(`${httpMethod} ${routeTemplate}`)) {
     const outgoingHeaders = new Headers(init.headers);
     outgoingHeaders.delete("Idempotency-Key");
     init.headers = outgoingHeaders;
   }
 
-  const url = `${config.origin}${path}${queryString(options.query)}`;
+  const query = queryString(options.query);
+  const url = `${config.origin}${path}${query}`;
   const request = await Result.tryPromise({
     try: async () =>
       config.options.fetcher === undefined
@@ -578,32 +658,21 @@ const send = async (
     return transportFailure(request.error);
   }
   const response = request.value;
-  await config.options.onScopedResponse?.({
-    response,
-    scope: {
-      method: method.toUpperCase(),
-      routeTemplate,
-    },
-  });
+  const scope = { method: httpMethod, routeTemplate };
+  await config.options.onScopedResponse?.({ response, scope });
   await config.options.onResponse?.(response);
-
-  const decoded = await decodeBody(response);
-  if (Result.isError(decoded)) {
-    return transportFailure(decoded.error);
+  if (response.bodyUsed || response.body?.locked) {
+    return panic(
+      "A response observer read the body; observers must read a clone()",
+    );
   }
-  const value = decoded.value;
-  const transport = {
+
+  const expected = config.options.responseContract?.({
+    ...scope,
+    query: new URLSearchParams(query),
     status: response.status,
-    response,
-    headers: response.headers,
-  };
-  return response.ok
-    ? { data: value, error: null, ...transport }
-    : {
-        data: null,
-        error: { status: response.status, value },
-        ...transport,
-      };
+  });
+  return await decodeResponse(response, scope, expected);
 };
 
 /** A path parameter call names one value: `workspaces({ workspaceId })`. */

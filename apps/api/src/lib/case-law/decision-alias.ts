@@ -4,7 +4,13 @@ import { sql } from "drizzle-orm";
 import { caseLawDecisionAliases } from "@/api/db/schema";
 import type { SafeId } from "@/api/lib/branded-types";
 
-/** One-hop canonical identity, shared by UUID reads and publisher replay. */
+/**
+ * One-hop canonical identity, shared by UUID reads, publisher replay and
+ * identity reads. One hop is the whole chain: the alias validator refuses a
+ * retired target, and registering an alias for a decision that is already a
+ * target fails, since the flattening update would change an alias identity
+ * (20261022120000_refuse_chained_decision_aliases).
+ */
 export const canonicalDecisionIdSql = (
   id: SafeId<"caseLawDecision"> | Column,
 ): SQL<SafeId<"caseLawDecision">> =>

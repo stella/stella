@@ -1,5 +1,6 @@
 import { panic, Result } from "better-result";
-import { and, eq, isNotNull, ne, sql } from "drizzle-orm";
+import { and, eq, isNotNull, ne, or, sql } from "drizzle-orm";
+import { alias } from "drizzle-orm/pg-core";
 import * as v from "valibot";
 
 import type { InvoiceDocumentType } from "@stll/invoicing";
@@ -41,6 +42,61 @@ export const invoiceContentMutationRefusal = ({
         message:
           "Issued invoice content cannot be edited; create a credit note instead",
       });
+
+export const notCreditable = (message: string, hint: string) =>
+  new HandlerError({
+    status: 409,
+    code: "invoice_line_not_creditable",
+    message,
+    hint,
+  });
+
+const originalLine = alias(invoiceLines, "credit_target");
+
+/**
+ * The caller locks the original before this statement. Count the draft's
+ * actual rows alongside other live notes, so an edit replaces its previous
+ * reservation and deleting a line or voiding a note returns capacity.
+ */
+const exceedsOriginalLine = async (
+  tx: Transaction,
+  {
+    invoiceId,
+    originalInvoiceId,
+  }: {
+    invoiceId: SafeId<"invoice">;
+    originalInvoiceId: SafeId<"invoice">;
+  },
+) => {
+  const overdrawn = await tx
+    .select({ id: originalLine.id })
+    .from(invoices)
+    .innerJoin(invoiceLines, eq(invoiceLines.invoiceId, invoices.id))
+    .innerJoin(
+      originalLine,
+      and(
+        eq(originalLine.invoiceId, originalInvoiceId),
+        or(
+          eq(invoiceLines.creditedLineId, originalLine.id),
+          eq(invoiceLines.amountCreditedLineId, originalLine.id),
+        ),
+      ),
+    )
+    .where(
+      and(
+        eq(invoices.originalInvoiceId, originalInvoiceId),
+        eq(invoices.organizationId, originalLine.organizationId),
+        ne(invoices.status, INVOICE_STATUS.VOID),
+      ),
+    )
+    .groupBy(originalLine.id, originalLine.netAmount)
+    .having(
+      sql`bool_or(${invoiceLines.invoiceId} = ${invoiceId})
+      AND sum(abs(${invoiceLines.netAmount})) > abs(${originalLine.netAmount})`,
+    )
+    .limit(1);
+  return overdrawn.length > 0;
+};
 
 type ValidateInvoiceDocumentOptions = {
   workspaceId: SafeId<"workspace">;
@@ -141,6 +197,14 @@ export const validateInvoiceDocument = async (
   // visible only to a caller authorized for every matter it bills
   // (stella_invoice_access), and a credit note bills only those matters
   // (insertInvoiceLines), so every related credit note is visible here.
+  if (await exceedsOriginalLine(tx, { invoiceId, originalInvoiceId })) {
+    return Result.err(
+      notCreditable(
+        "Credit notes together exceed an original line's net amount",
+        "Reduce the amount by the credits already recorded against that line.",
+      ),
+    );
+  }
   const credits = await tx
     .select({
       amount: sql<string>`coalesce(sum(abs(${invoices.totalAmount})), 0)`,
@@ -196,13 +260,13 @@ export const hasActiveInvoiceCredit = async (
 };
 
 /**
- * Whether a credit note credits any original line in full. Issuing it
- * released the work those lines billed, so it stays issued: the work may be
- * billed again already, and re-locking it would rewrite that invoice.
+ * Both kinds bind the note to its original. Only full credits release
+ * work on issue, so only those credits prevent voiding the note.
  */
 export const invoiceHasCreditedLines = async (
   tx: Transaction,
   invoiceId: SafeId<"invoice">,
+  kind: "full" | "any",
 ) =>
   (
     await tx
@@ -211,7 +275,12 @@ export const invoiceHasCreditedLines = async (
       .where(
         and(
           eq(invoiceLines.invoiceId, invoiceId),
-          isNotNull(invoiceLines.creditedLineId),
+          kind === "full"
+            ? isNotNull(invoiceLines.creditedLineId)
+            : or(
+                isNotNull(invoiceLines.creditedLineId),
+                isNotNull(invoiceLines.amountCreditedLineId),
+              ),
         ),
       )
       .limit(1)

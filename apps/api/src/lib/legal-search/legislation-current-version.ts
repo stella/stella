@@ -24,5 +24,4 @@ export const isCurrentVersionOfWork = isVersionOfWorkAt(
  */
 export const legislationDocumentStatusToday = legislationStatusToday(
   legislationVersionRef(legislationDocuments),
-  legislationDocuments.status,
 );

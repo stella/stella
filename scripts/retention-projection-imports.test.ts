@@ -13,6 +13,7 @@ import { describe, expect, test } from "bun:test";
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 
+import { workingTreePaths } from "../packages/scripts/src/git-tracked-paths";
 import { type SourceTree, valueImportGraph } from "./check-parser-versions.ts";
 
 const REPOSITORY_ROOT = path.resolve(import.meta.dir, "..");
@@ -48,24 +49,11 @@ class LazyFiles extends Map<string, string> {
  * files under the roots it resolves.
  */
 const workingTree = (): SourceTree => {
-  const listed = Bun.spawnSync(
-    [
-      "git",
-      "ls-files",
-      "--cached",
-      "--others",
-      "--exclude-standard",
-      "--",
-      "apps/api/src",
-      "packages",
-    ],
-    { cwd: REPOSITORY_ROOT, stdout: "pipe", stderr: "pipe" },
-  );
-  if (listed.exitCode !== 0) {
-    throw new Error(`git ls-files failed: ${listed.stderr.toString()}`);
-  }
+  const listed = workingTreePaths(REPOSITORY_ROOT, {
+    pathspecs: ["apps/api/src", "packages"],
+  });
   const files = new LazyFiles();
-  for (const file of listed.stdout.toString().split("\n")) {
+  for (const file of listed) {
     // A file the listing names but the tree no longer holds (deleted and
     // not yet staged) is not a module anything can import.
     if (

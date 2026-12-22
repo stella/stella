@@ -7,7 +7,7 @@
 //   2. OAuth client joins must stay behind the typed chat-time MCP connection
 //      loader, which normalizes raw nullable DB rows into a discriminated union.
 
-import { eslintCompatPlugin } from "@oxlint/plugins";
+import type { Plugin } from "@oxlint/plugins";
 
 import {
   getPropertyName,
@@ -73,7 +73,7 @@ const isOAuthClientJoin = (context: RuleContext, node: unknown): boolean => {
   );
 };
 
-export default eslintCompatPlugin({
+export default {
   meta: { name: "mcp-security" },
   rules: {
     "redact-oauth-registration-response": {
@@ -135,4 +135,4 @@ export default eslintCompatPlugin({
       },
     },
   },
-});
+} satisfies Plugin;

@@ -10,10 +10,18 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import ts from "typescript6";
+import * as ts from "tsrs/ast";
+import {
+  API,
+  flattenDiagnosticMessage,
+  ModuleKind,
+  ModuleResolutionKind,
+  ScriptTarget,
+} from "tsrs/async";
 
 import { compareCodeUnit } from "@stll/collation";
 import { assertProperty } from "@stll/property-testing";
+import { rejectionOf } from "@stll/property-testing/rejection";
 
 import { formattedLikeRepository } from "./generated-artifacts";
 import {
@@ -103,7 +111,7 @@ const baseDir = (root: string): string => {
   return directory;
 };
 
-const run = (root: string) =>
+const run = async (root: string) =>
   checkPackageApi({
     root,
     baseDir: baseDir(root),
@@ -114,7 +122,7 @@ const write = async (root: string): Promise<void> => {
     path.join(root, "packages/fixture/api-report.json"),
     await formattedLikeRepository(
       JSON.stringify(
-        generateApiReport(path.join(root, "packages/fixture")),
+        await generateApiReport(path.join(root, "packages/fixture")),
         null,
         2,
       ),
@@ -133,7 +141,7 @@ test("a removed re-export still fails after committing the regenerated report", 
   await write(root);
   git(root, ["add", "."]);
   git(root, ["commit", "-qm", "remove export"]);
-  const errors = run(root).join("\n");
+  const errors = (await run(root)).join("\n");
   expect(errors).toContain(".#convert: removed export");
   expect(errors).toContain("consumers outside this repository");
 });
@@ -145,11 +153,11 @@ test("additions require regeneration and then pass without a major changeset", a
     "src/index.ts",
     'export { convert } from "./model";\nexport type { Input } from "./model";\nexport const added = 1;\n',
   );
-  expect(run(root).join("\n")).toContain("bun run update:package-api");
+  expect((await run(root)).join("\n")).toContain("bun run update:package-api");
   await write(root);
-  expect(run(root)).toEqual([]);
+  expect(await run(root)).toEqual([]);
   const packageDir = path.join(root, "packages/fixture");
-  const report = generateApiReport(packageDir);
+  const report = await generateApiReport(packageDir);
   expect(report.entrypoints["."]).toMatchObject({
     exports: [
       { name: "Input", kind: "type" },
@@ -173,20 +181,20 @@ test("only a package-specific major changeset introduced by this PR authorizes b
   git(root, ["branch", "-f", "baseline"]);
   replace(root, "src/index.ts", "export {};\n");
   await write(root);
-  expect(run(root).join("\n")).toContain("removed export");
+  expect((await run(root)).join("\n")).toContain("removed export");
   writeFileSync(
     path.join(root, ".changeset/current.md"),
     '---\n"@stll/other": major\n"@stll/fixture": minor\n---\nRelease.\n',
   );
   git(root, ["add", "."]);
-  expect(run(root).join("\n")).toContain("removed export");
+  expect((await run(root)).join("\n")).toContain("removed export");
   writeFileSync(
     path.join(root, ".changeset/current.md"),
     '---\n"@stll/fixture": major\n---\nRemove exports from `@stll/fixture`.\n',
   );
-  expect(run(root)).toEqual([]);
+  expect(await run(root)).toEqual([]);
   replace(root, "src/index.ts", "export const extra = 1;\n");
-  expect(run(root).join("\n")).toContain("stale");
+  expect((await run(root)).join("\n")).toContain("stale");
 });
 
 test.each(["0.57.0", "1.0.0"])(
@@ -221,7 +229,7 @@ test.each(["0.57.0", "1.0.0"])(
             (version.startsWith("0.") && type === "minor")) &&
           (entrypoint === "./model" || entrypoint === "@stll/fixture/model");
         expect(
-          run(root).some((error) =>
+          (await run(root)).some((error) =>
             error.includes("./model: removed entrypoint"),
           ),
         ).toBe(!authorized);
@@ -229,7 +237,9 @@ test.each(["0.57.0", "1.0.0"])(
     }
     rmSync(path.join(root, ".changeset/removal.md"));
     git(root, ["add", "."]);
-    expect(run(root).join("\n")).toContain("./model: removed entrypoint");
+    expect((await run(root)).join("\n")).toContain(
+      "./model: removed entrypoint",
+    );
   },
 );
 
@@ -254,13 +264,13 @@ test("an existing declaration cannot authorize a later removal", async () => {
     file,
     '---\n"@stll/fixture": minor\n---\nRemove `./model`. More detail.\n',
   );
-  expect(run(root).join("\n")).toContain("./model: removed entrypoint");
+  expect((await run(root)).join("\n")).toContain("./model: removed entrypoint");
   writeFileSync(
     path.join(root, ".changeset/new.md"),
     '---\n"@stll/other": major\n---\nRemove `./model`.\n',
   );
   git(root, ["add", "."]);
-  expect(run(root).join("\n")).toContain("./model: removed entrypoint");
+  expect((await run(root)).join("\n")).toContain("./model: removed entrypoint");
 });
 
 test("narrowing a referenced parameter type fails, while widening a parameter passes", async () => {
@@ -271,18 +281,18 @@ test("narrowing a referenced parameter type fails, while widening a parameter pa
     "export type Input = string;\nexport const convert = (input: Input): string => input;\n",
   );
   await write(root);
-  const errors = run(root).join("\n");
+  const errors = (await run(root)).join("\n");
   expect(errors).toContain("convert: incompatible value signature");
   expect(errors).toContain("Input: incompatible type signature");
   const packageDir = path.join(root, "packages/fixture");
-  const before = generateApiReport(packageDir);
+  const before = await generateApiReport(packageDir);
   replace(
     root,
     "src/model.ts",
     "export type Input = string;\nexport const convert = (input: string | number): string => String(input);\n",
   );
-  const after = generateApiReport(packageDir);
-  expect(breakingApiChanges({ before, after, packageDir })).toEqual([]);
+  const after = await generateApiReport(packageDir);
+  expect(await breakingApiChanges({ before, after, packageDir })).toEqual([]);
 });
 
 test("entrypoint removals, overload removals and asset removals are visible", async () => {
@@ -302,7 +312,7 @@ test("entrypoint removals, overload removals and asset removals are visible", as
     "export type Input = string | number;\nexport function convert(input: string): string { return input; }\n",
   );
   await write(root);
-  expect(run(root).join("\n")).toContain(
+  expect((await run(root)).join("\n")).toContain(
     "convert: incompatible value signature",
   );
   replace(
@@ -314,7 +324,7 @@ test("entrypoint removals, overload removals and asset removals are visible", as
     }),
   );
   await write(root);
-  const removals = run(root).join("\n");
+  const removals = (await run(root)).join("\n");
   expect(removals).toContain("./model: removed entrypoint");
   expect(removals).toContain("./theme.css: removed entrypoint");
 });
@@ -337,7 +347,9 @@ test("runtime exports cannot silently become type-only, including export stars",
   ]) {
     replace(root, "src/index.ts", `${statement}\n`);
     await write(root);
-    expect(run(root).join("\n")).toContain("Input: removed runtime export");
+    expect((await run(root)).join("\n")).toContain(
+      "Input: removed runtime export",
+    );
   }
 });
 
@@ -358,15 +370,17 @@ test("removing a namespace type export is a breaking API change", async () => {
     "export namespace Model { export const value = 1; }\n",
   );
   await write(root);
-  expect(run(root).join("\n")).toContain("Model.Input: removed export");
+  expect((await run(root)).join("\n")).toContain("Model.Input: removed export");
 });
 
 test("unsupported JavaScript exports and unresolved declaration imports fail visibly", async () => {
   const root = await fixture();
   replace(root, "src/index.ts", 'export type { Missing } from "./missing";\n');
-  expect(() => generateApiReport(path.join(root, "packages/fixture"))).toThrow(
-    "Cannot classify exported symbol unknown",
-  );
+  expect(
+    String(
+      await rejectionOf(generateApiReport(path.join(root, "packages/fixture"))),
+    ),
+  ).toContain("Cannot classify exported symbol unknown");
   replace(root, "src/index.js", "export const value = 1;\n");
   replace(
     root,
@@ -376,9 +390,11 @@ test("unsupported JavaScript exports and unresolved declaration imports fail vis
       exports: { ".": "./src/index.js" },
     }),
   );
-  expect(() => generateApiReport(path.join(root, "packages/fixture"))).toThrow(
-    "must target TypeScript declarations",
-  );
+  expect(
+    String(
+      await rejectionOf(generateApiReport(path.join(root, "packages/fixture"))),
+    ),
+  ).toContain("must target TypeScript declarations");
 });
 
 test("an ungenerated wildcard export says how to proceed", async () => {
@@ -391,9 +407,11 @@ test("an ungenerated wildcard export says how to proceed", async () => {
       exports: { ".": "./src/index.ts", "./shards/*.json": "./shards/*.json" },
     }),
   );
-  expect(() => generateApiReport(path.join(root, "packages/fixture"))).toThrow(
-    "bun scripts/package-api-report-write.ts packages/<name>",
-  );
+  expect(
+    String(
+      await rejectionOf(generateApiReport(path.join(root, "packages/fixture"))),
+    ),
+  ).toContain("bun scripts/package-api-report-write.ts packages/<name>");
 });
 
 test("the report writer regenerates every report or only the named ones", () => {
@@ -436,14 +454,14 @@ test("wildcard asset entrypoints stay in the report and cannot lose a match", as
   git(root, ["branch", "-f", "baseline"]);
   const packageDir = path.join(root, "packages/fixture");
   expect(
-    generateApiReport(packageDir).entrypoints["./capabilities/*.json"],
+    (await generateApiReport(packageDir)).entrypoints["./capabilities/*.json"],
   ).toMatchObject({
     type: "asset",
     files: ["./capabilities/first.json", "./capabilities/second.json"],
   });
   rmSync(path.join(packageDir, "capabilities/first.json"));
   await write(root);
-  expect(run(root).join("\n")).toContain(
+  expect((await run(root)).join("\n")).toContain(
     "removed asset ./capabilities/first.json",
   );
 });
@@ -457,7 +475,7 @@ test("the check spawns nothing: it runs to its verdict under the offline preload
   // even a caught one; the exit code is read before the probe proves it armed.
   const script = `
     import { checkPackageApi } from ${JSON.stringify(path.join(import.meta.dir, "package-api-report"))};
-    const errors = checkPackageApi({
+    const errors = await checkPackageApi({
       root: ${JSON.stringify(root)},
       baseDir: ${JSON.stringify(base)},
       packageDirs: ["packages/fixture"],
@@ -501,17 +519,17 @@ test("a committed report is compared as JSON: key order and layout never make it
   const reordered = JSON.stringify(reorderKeys(committed));
   expect(reordered).not.toBe(JSON.stringify(committed));
   writeFileSync(file, reordered);
-  expect(run(root)).toEqual([]);
+  expect(await run(root)).toEqual([]);
   replace(
     root,
     "src/index.ts",
     'export { convert } from "./model";\nexport type { Input } from "./model";\nexport const added = 1;\n',
   );
-  expect(run(root).join("\n")).toContain(
+  expect((await run(root)).join("\n")).toContain(
     "stale packages/fixture/api-report.json",
   );
   writeFileSync(file, "{ not json");
-  expect(run(root).join("\n")).toContain(
+  expect((await run(root)).join("\n")).toContain(
     "stale packages/fixture/api-report.json",
   );
 });
@@ -524,16 +542,16 @@ test("a member removed from a nested result or parameter type is a breaking chan
     "src/model.ts",
     "export type Input = string | number;\nexport const convert = (input: Input): string => String(input);\nexport interface Reader { read(): { marker: number; value?: string }; write(options: { marker: number; flush?: boolean }): void }\n",
   );
-  const before = generateApiReport(packageDir);
+  const before = await generateApiReport(packageDir);
   replace(
     root,
     "src/model.ts",
     "export type Input = string | number;\nexport const convert = (input: Input): string => String(input);\nexport interface Reader { read(): { marker: number }; write(options: { marker: number }): void }\n",
   );
-  const after = generateApiReport(packageDir);
-  const messages = breakingApiChanges({ before, after, packageDir }).map(
-    ({ message }) => message,
-  );
+  const after = await generateApiReport(packageDir);
+  const messages = (
+    await breakingApiChanges({ before, after, packageDir })
+  ).map(({ message }) => message);
   expect(messages).toContain("./model#Reader.read(): removed member value");
   expect(messages).toContain(
     "./model#Reader.write(options): removed member flush",
@@ -544,9 +562,9 @@ test("a member removed from a nested result or parameter type is a breaking chan
     "export type Input = string | number;\nexport const convert = (input: Input | boolean): string => String(input);\nexport interface Reader { read(): { marker: number; value?: string; extra?: number }; write(options: { marker: number; flush?: boolean; sync?: boolean }): void }\n",
   );
   expect(
-    breakingApiChanges({
+    await breakingApiChanges({
       before,
-      after: generateApiReport(packageDir),
+      after: await generateApiReport(packageDir),
       packageDir,
     }),
   ).toEqual([]);
@@ -571,15 +589,15 @@ test("a null export key or a more specific pattern takes subpaths from a wildcar
       },
     }),
   );
-  expect(Object.keys(generateApiReport(packageDir).entrypoints)).toEqual([
-    "./features/public",
-  ]);
+  expect(
+    Object.keys((await generateApiReport(packageDir)).entrypoints),
+  ).toEqual(["./features/public"]);
 });
 
 test("a base API that no longer type-checks needs a breaking release instead of failing the check", async () => {
   const root = await fixture();
   const packageDir = path.join(root, "packages/fixture");
-  const after = generateApiReport(packageDir);
+  const after = await generateApiReport(packageDir);
   const before = {
     ...after,
     declarations: {
@@ -588,13 +606,17 @@ test("a base API that no longer type-checks needs a breaking release instead of 
         'import type { Gone } from "missing-dependency";\nexport type Input = Gone;\nexport declare const convert: (input: Input) => string;\n',
     },
   };
-  const breaks = breakingApiChanges({ before, after, packageDir });
+  const breaks = await breakingApiChanges({ before, after, packageDir });
   expect(breaks).toHaveLength(1);
   expect(breaks[0]).toMatchObject({ type: "signature", entrypoint: "." });
   expect(breaks[0]?.message).toContain("base API no longer type-checks");
-  expect(() =>
-    breakingApiChanges({ before: after, after: before, packageDir }),
-  ).toThrow("missing-dependency");
+  expect(
+    String(
+      await rejectionOf(
+        breakingApiChanges({ before: after, after: before, packageDir }),
+      ),
+    ),
+  ).toContain("missing-dependency");
 });
 
 const GENERIC_BASE = [
@@ -607,27 +629,32 @@ const GENERIC_BASE = [
   "export namespace shapes { export interface Node<T> { item: T; children: Node<T>[] } }",
 ].join("\n");
 
-const genericBreaks = (root: string, model: string): string[] => {
+const genericBreaks = async (
+  root: string,
+  model: string,
+): Promise<string[]> => {
   const packageDir = path.join(root, "packages/fixture");
   replace(root, "src/model.ts", `${GENERIC_BASE}\n`);
-  const before = generateApiReport(packageDir);
+  const before = await generateApiReport(packageDir);
   replace(root, "src/model.ts", `${model}\n`);
-  return breakingApiChanges({
-    before,
-    after: generateApiReport(packageDir),
-    packageDir,
-  }).map(({ message }) => message);
+  return (
+    await breakingApiChanges({
+      before,
+      after: await generateApiReport(packageDir),
+      packageDir,
+    })
+  ).map(({ message }) => message);
 };
 
 test("an unchanged generic type is compatible with its own previous declaration", async () => {
   const root = await fixture();
   // A new export makes the reports differ, so every generic is compared.
   expect(
-    genericBreaks(root, `${GENERIC_BASE}\nexport type Added<T> = T[];`),
+    await genericBreaks(root, `${GENERIC_BASE}\nexport type Added<T> = T[];`),
   ).toEqual([]);
   // Renaming a type parameter or adding an optional member changes no contract.
   expect(
-    genericBreaks(
+    await genericBreaks(
       root,
       GENERIC_BASE.replace(
         "export type Cents<C extends string> = { readonly currency: C; amount: number };",
@@ -698,7 +725,7 @@ test.each([
     const root = await fixture();
     expect(GENERIC_BASE).toContain(from);
     expect(
-      genericBreaks(
+      await genericBreaks(
         root,
         GENERIC_BASE.replace(from, () => to),
       ),
@@ -791,12 +818,11 @@ const declarationText = (drawn: DrawnType, order: MemberOrder): string =>
 // Names, keywords and literals, in sorted order: what a printed declaration
 // says, whatever its layout, parentheses and member order.
 const declarationTokens = (text: string): string[] => {
-  const scanner = ts.createScanner(ts.ScriptTarget.Latest, true);
-  scanner.setText(text);
+  const scanner = ts.createScanner(true, undefined, text);
   const tokens: string[] = [];
   for (
     let kind = scanner.scan();
-    kind !== ts.SyntaxKind.EndOfFileToken;
+    kind !== ts.SyntaxKind.EndOfFile;
     kind = scanner.scan()
   ) {
     if (
@@ -811,20 +837,22 @@ const declarationTokens = (text: string): string[] => {
   return tokens.toSorted(compareCodeUnit);
 };
 
-test("a printed declaration does not depend on the order of any union's members or any type literal's properties", () => {
-  assertProperty(
-    "package-api-report: union member and property order never reach a printed declaration",
-    fc.property(drawnType, (drawn) => {
+test("a printed declaration does not depend on the order of any union's members or any type literal's properties", async () => {
+  await assertProperty(
+    "a printed declaration does not depend on the order of any union's members or any type literal's properties",
+    fc.asyncProperty(drawnType, async (drawn) => {
       const drawnText = declarationText(drawn, "drawn");
-      const printed = printCanonicalDeclaration("api.d.ts", drawnText);
+      const printed = await printCanonicalDeclaration("api.d.ts", drawnText);
       expect(
-        printCanonicalDeclaration(
+        await printCanonicalDeclaration(
           "api.d.ts",
           declarationText(drawn, "shuffled"),
         ),
       ).toBe(printed);
       // A fixed point, and nothing the declaration says is lost or added.
-      expect(printCanonicalDeclaration("api.d.ts", printed)).toBe(printed);
+      expect(await printCanonicalDeclaration("api.d.ts", printed)).toBe(
+        printed,
+      );
       expect(declarationTokens(printed)).toEqual(declarationTokens(drawnText));
     }),
     { numRuns: 200 },
@@ -843,7 +871,9 @@ const INFERRED_UNIONS = [
   'export const expanded = keyed(["r", "q", "p"]);',
 ].join("\n");
 
-const inferredUnionsReport = (warmOrder: readonly string[]): string => {
+const inferredUnionsReport = async (
+  warmOrder: readonly string[],
+): Promise<string> => {
   const root = mkdtempSync(path.join(tmpdir(), "package-api-order-"));
   roots.push(root);
   mkdirSync(path.join(root, "src"));
@@ -860,24 +890,24 @@ const inferredUnionsReport = (warmOrder: readonly string[]): string => {
     `export const warm = [${warmOrder.join(", ")}] as const;\n`,
   );
   return (
-    generateApiReport(root).declarations["./src/unions.d.ts"] ??
+    (await generateApiReport(root)).declarations["./src/unions.d.ts"] ??
     panic("The report has no ./src/unions.d.ts entry")
   );
 };
 
 // timeout: each run type-checks two fixture programs; five runs take
 // 10 to 25 seconds on a loaded CI runner.
-test("one module's types never reorder another module's inferred unions or expanded properties", () => {
-  const reference = inferredUnionsReport(WARM_LITERALS);
-  assertProperty(
-    "package-api-report: another module's type creation order never reorders a report entry",
-    fc.property(
+test("one module's types never reorder another module's inferred unions or expanded properties", async () => {
+  const reference = await inferredUnionsReport(WARM_LITERALS);
+  await assertProperty(
+    "one module's types never reorder another module's inferred unions or expanded properties",
+    fc.asyncProperty(
       fc.shuffledSubarray(WARM_LITERALS, {
         minLength: WARM_LITERALS.length,
         maxLength: WARM_LITERALS.length,
       }),
-      (warmOrder) => {
-        expect(inferredUnionsReport(warmOrder)).toBe(reference);
+      async (warmOrder) => {
+        expect(await inferredUnionsReport(warmOrder)).toBe(reference);
       },
     ),
     { numRuns: 5 },
@@ -993,30 +1023,42 @@ const CALL_ARITY_CASES = [
   },
 ] as const;
 
-const consumerDiagnostics = (root: string, consumer: string) => {
+const consumerDiagnostics = async (root: string, consumer: string) => {
   const file = path.join(root, "packages/fixture/src/consumer.ts");
   writeFileSync(file, consumer);
-  const program = ts.createProgram({
-    rootNames: [file],
-    options: {
-      strict: true,
-      noEmit: true,
-      skipLibCheck: true,
-      target: ts.ScriptTarget.ESNext,
-      module: ts.ModuleKind.ESNext,
-      moduleResolution: ts.ModuleResolutionKind.Bundler,
-      types: [],
-    },
-  });
-  const source =
-    program.getSourceFile(file) ?? panic("Missing API consumer fixture");
-  return [
-    ...program.getSyntacticDiagnostics(source),
-    ...program.getSemanticDiagnostics(source),
-  ].map((diagnostic) => ({
-    code: diagnostic.code,
-    message: ts.flattenDiagnosticMessageText(diagnostic.messageText, "\n"),
-  }));
+  const api = new API();
+  try {
+    const snapshot = await api.createSnapshot({
+      createPrograms: [
+        {
+          rootFiles: [file],
+          compilerOptions: {
+            strict: true,
+            noEmit: true,
+            skipLibCheck: true,
+            target: ScriptTarget.ESNext,
+            module: ModuleKind.ESNext,
+            moduleResolution: ModuleResolutionKind.Bundler,
+            types: [],
+          },
+        },
+      ],
+    });
+    try {
+      const program = snapshot.operation.createdPrograms[0];
+      return [
+        ...(await program.getSyntacticDiagnostics(file)),
+        ...(await program.getSemanticDiagnostics(file)),
+      ].map((diagnostic) => ({
+        code: diagnostic.code,
+        message: flattenDiagnosticMessage(diagnostic, "\n"),
+      }));
+    } finally {
+      await snapshot.dispose();
+    }
+  } finally {
+    await api.close();
+  }
 };
 
 const ARITY_MODEL_PREAMBLE =
@@ -1028,13 +1070,15 @@ test.each(CALL_ARITY_CASES)(
     const root = await fixture();
     const packageDir = path.join(root, "packages/fixture");
     replace(root, "src/model.ts", `${ARITY_MODEL_PREAMBLE}${before}\n`);
-    expect(consumerDiagnostics(root, consumer)).toEqual([]);
-    const previous = generateApiReport(packageDir);
+    expect(await consumerDiagnostics(root, consumer)).toEqual([]);
+    const previous = await generateApiReport(packageDir);
     replace(root, "src/model.ts", `${ARITY_MODEL_PREAMBLE}${after}\n`);
-    expect(consumerDiagnostics(root, consumer).length).toBeGreaterThan(0);
-    const changes = breakingApiChanges({
+    expect((await consumerDiagnostics(root, consumer)).length).toBeGreaterThan(
+      0,
+    );
+    const changes = await breakingApiChanges({
       before: previous,
-      after: generateApiReport(packageDir),
+      after: await generateApiReport(packageDir),
       packageDir,
     });
     expect(changes.length).toBeGreaterThan(0);
@@ -1162,14 +1206,14 @@ test.each(PRESERVED_CALL_CASES)(
     const root = await fixture();
     const packageDir = path.join(root, "packages/fixture");
     replace(root, "src/model.ts", `${ARITY_MODEL_PREAMBLE}${before}\n`);
-    expect(consumerDiagnostics(root, consumer)).toEqual([]);
-    const previous = generateApiReport(packageDir);
+    expect(await consumerDiagnostics(root, consumer)).toEqual([]);
+    const previous = await generateApiReport(packageDir);
     replace(root, "src/model.ts", `${ARITY_MODEL_PREAMBLE}${after}\n`);
-    expect(consumerDiagnostics(root, consumer)).toEqual([]);
+    expect(await consumerDiagnostics(root, consumer)).toEqual([]);
     expect(
-      breakingApiChanges({
+      await breakingApiChanges({
         before: previous,
-        after: generateApiReport(packageDir),
+        after: await generateApiReport(packageDir),
         packageDir,
       }),
     ).toEqual([]);
@@ -1186,15 +1230,15 @@ test("argument evidence preserves conditional types inspecting the original para
     "src/model.ts",
     `${ARITY_MODEL_PREAMBLE}export declare const read: (value: string) => void; ${result}`,
   );
-  const before = generateApiReport(packageDir);
+  const before = await generateApiReport(packageDir);
   replace(
     root,
     "src/model.ts",
     `${ARITY_MODEL_PREAMBLE}export declare const read: (value: string, extra?: number) => void; ${result}`,
   );
-  const changes = breakingApiChanges({
+  const changes = await breakingApiChanges({
     before,
-    after: generateApiReport(packageDir),
+    after: await generateApiReport(packageDir),
     packageDir,
   });
   expect(changes.map(({ message }) => message)).toContain(
@@ -1225,10 +1269,12 @@ test("removing an optional public argument requires a minor release before 1.0",
     '---\n"@stll/fixture": patch\n---\nRemove the optional count argument.\n',
   );
   git(root, ["add", "."]);
-  expect(run(root).join("\n")).toContain("removed accepted argument count");
+  expect((await run(root)).join("\n")).toContain(
+    "removed accepted argument count",
+  );
   writeFileSync(
     changeset,
     '---\n"@stll/fixture": minor\n---\nRemove the optional count argument.\n',
   );
-  expect(run(root)).toEqual([]);
+  expect(await run(root)).toEqual([]);
 });

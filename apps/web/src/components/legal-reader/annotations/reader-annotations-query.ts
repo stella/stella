@@ -1,6 +1,7 @@
 import { queryOptions } from "@tanstack/react-query";
 
 import type { ReaderDocumentTargetType } from "@stll/api-contract/legal-reader-annotations";
+import { pushEach } from "@stll/collections";
 
 import { api } from "@/lib/api";
 import { unwrapApiResponse } from "@/lib/errors/api";
@@ -28,7 +29,7 @@ export const collectAnnotationPages = async <T>(
   const items: T[] = [];
   const collectPage = async (cursor: string | undefined): Promise<T[]> => {
     const page = await fetchPage(cursor);
-    items.push(...page.items);
+    pushEach(items, page.items);
 
     return page.nextCursor === null ? items : collectPage(page.nextCursor);
   };

@@ -14,6 +14,7 @@ import {
   TEXT_ABSENCE_REASONS,
   TEXT_FIELD_TYPE,
 } from "@stll/api-contract/case-law-text-field";
+import { sourceAttributionSchema } from "@stll/api-contract/source-attribution";
 import {
   DECISION_IDENTIFIER_MAX_LENGTH,
   DECISION_IDENTIFIER_SHOWN_MAX_COUNT,
@@ -36,13 +37,18 @@ import {
 
 import type { readDecisionHandler } from "@/api/handlers/case-law/decisions/get";
 import { safePublicHandlerResponseSchemasWithStatusText } from "@/api/lib/api-handlers";
+import { provisionQuotationsSchema } from "@/api/lib/case-law/provision-quotations";
 import {
   DECISION_READER_PROSE_BYTES,
   projectReaderTextField,
   readerTextFields,
 } from "@/api/lib/case-law/reader-text-fields";
 import { resourceIdSchema } from "@/api/lib/custom-schema";
+import { TelemetryError } from "@/api/lib/errors/tagged-errors";
 import { LIMITS } from "@/api/lib/limits";
+import { failureSink } from "@/api/lib/observability/failure";
+import { logger } from "@/api/lib/observability/logger";
+import { observeFailure } from "@/api/lib/observability/observe-failure";
 import { responseByteBound } from "@/api/lib/search/response-byte-bound";
 import {
   boundedString,
@@ -51,6 +57,11 @@ import {
   truncateTextBytes,
 } from "@/api/lib/search/response-text-bounds";
 import { isRecord } from "@/api/lib/type-guards";
+
+import {
+  boeRelationshipsSchema,
+  projectBoeRelationships,
+} from "./boe-relationships";
 
 type ReadableDecision = Extract<
   Awaited<ReturnType<typeof readDecisionHandler>>,
@@ -269,11 +280,13 @@ const readableDecisionResponseSchema = v.object({
     ),
   ),
   sourceUrl: nullableBoundedString(DECISION_READER_TEXT_BYTES.sourceUrl),
+  sourceAttribution: v.exactOptional(sourceAttributionSchema),
   sourceAttributionUrl: nullableBoundedString(
     DECISION_READER_TEXT_BYTES.sourceAttributionUrl,
   ),
   documentUrl: nullableBoundedString(DECISION_READER_TEXT_BYTES.documentUrl),
   metadata: metadataSchema,
+  provisionQuotations: v.exactOptional(provisionQuotationsSchema),
   publisherMetadataConflicts: v.exactOptional(
     publisherMetadataConflictsWireSchema,
   ),
@@ -357,6 +370,10 @@ const readableDecisionResponseSchema = v.object({
 
 export const readDecisionSuccessResponseSchema = v.object({
   ...readableDecisionResponseSchema.entries,
+  metadataOmitted: v.exactOptional(
+    v.pipe(v.number(), v.integer(), v.minValue(1)),
+  ),
+  boeRelationships: v.exactOptional(boeRelationshipsSchema),
   // A whole read returns the complete official document; a `head` read
   // returns its opening within a fixed budget, then the headings after it.
   documentWindow: documentWindowSchema,
@@ -376,15 +393,35 @@ export const DECISION_READER_NON_DOCUMENT_MAX_BYTES = responseByteBound(
   ]),
 );
 
-// Keys that drive page-level indexing controls must survive truncation when
-// earlier nested metadata exhausts METADATA_NODES.
-const PRIORITY_METADATA_KEYS = ["publisherBlocked"] as const;
+const METADATA_OMISSION = failureSink({
+  event: "case_law.decision_metadata_omitted",
+  expected: [],
+});
 
-const projectMetadata = (metadata: Record<string, unknown>) => {
+// Valibot records discard these keys on the wire.
+const RESERVED_KEYS = new Set(["__proto__", "constructor", "prototype"]);
+const INDEXING_KEY = "publisherBlocked";
+
+/**
+ * Count a skipped subtree at its root, without walking discarded descendants.
+ * Each shortened key or scalar also counts once. The count lives outside the
+ * publisher's namespace and costs no publisher nodes.
+ */
+const projectMetadata = ({
+  metadata,
+  id,
+  country,
+}: Pick<ReadableDecision, "metadata" | "id" | "country">) => {
   let remaining = METADATA_NODES;
+  let exceptionalOmissions = 0;
+  let skippedNodes = 0;
   const project = (value: unknown, depth: number): unknown => {
     if (typeof value === "string") {
-      return truncateTextBytes(value, PROSE_BYTES);
+      const text = truncateTextBytes(value, PROSE_BYTES);
+      if (text !== value) {
+        exceptionalOmissions += 1;
+      }
+      return text;
     }
     if (
       typeof value === "number" ||
@@ -393,65 +430,89 @@ const projectMetadata = (metadata: Record<string, unknown>) => {
     ) {
       return value;
     }
-    if (depth === 0) {
-      return null;
-    }
-    if (Array.isArray(value)) {
-      const items: unknown[] = [];
-      for (const item of value) {
-        if (remaining === 0) {
-          break;
+    if (depth > 0) {
+      if (Array.isArray(value)) {
+        const items: unknown[] = [];
+        while (remaining > 0 && items.length < value.length) {
+          remaining -= 1;
+          items.push(project(value[items.length], depth - 1));
         }
-        remaining -= 1;
-        items.push(project(item, depth - 1));
+        skippedNodes += value.length - items.length;
+        return items;
       }
-      return items;
-    }
-    if (isRecord(value)) {
-      const entries: [string, unknown][] = [];
-      for (const [key, item] of Object.entries(value)) {
-        if (remaining === 0) {
-          break;
-        }
-        remaining -= 1;
-        entries.push([
-          truncateTextBytes(key, METADATA_KEY_BYTES),
-          project(item, depth - 1),
-        ]);
+      if (isRecord(value)) {
+        return record(value, depth - 1);
       }
-      return Object.fromEntries(entries);
     }
+    exceptionalOmissions += 1;
     return null;
   };
-  // Root is a metadata object, including an empty object after the node budget.
-  const entries: [string, unknown][] = [];
-  const emitted = new Set<string>();
-  const emitEntry = (key: string, value: unknown): boolean => {
-    if (remaining === 0) {
-      return false;
+
+  function record(input: Readonly<Record<string, unknown>>, depth: number) {
+    const keys = Object.keys(input);
+    // Keep the indexing control ahead of any publisher subtree.
+    const priority = depth === METADATA_DEPTH ? keys.indexOf(INDEXING_KEY) : -1;
+    if (priority > 0) {
+      keys.splice(priority, 1);
+      keys.unshift(INDEXING_KEY);
     }
-    remaining -= 1;
-    emitted.add(key);
-    entries.push([
-      truncateTextBytes(key, METADATA_KEY_BYTES),
-      project(value, METADATA_DEPTH),
-    ]);
-    return true;
-  };
-  for (const key of PRIORITY_METADATA_KEYS) {
-    if (Object.hasOwn(metadata, key) && !emitEntry(key, metadata[key])) {
-      break;
+    const shown = new Map<string, unknown>();
+    let visited = 0;
+    for (const key of keys) {
+      if (remaining === 0) {
+        break;
+      }
+      visited += 1;
+      remaining -= 1;
+      const name = truncateTextBytes(key, METADATA_KEY_BYTES);
+      // An exact sibling owns its name even when it comes later or falls
+      // outside the node budget. Never label another branch with its key.
+      if (
+        RESERVED_KEYS.has(name) ||
+        shown.has(name) ||
+        (name !== key && Object.hasOwn(input, name))
+      ) {
+        exceptionalOmissions += 1;
+        continue;
+      }
+      if (name !== key) {
+        exceptionalOmissions += 1;
+      }
+      shown.set(name, project(input[key], depth));
+      // The indexing control is visited first. A cut inside it is always
+      // exceptional, even when it only exhausted the node budget.
+      if (depth === METADATA_DEPTH && key === INDEXING_KEY) {
+        exceptionalOmissions += skippedNodes;
+        skippedNodes = 0;
+      }
     }
+    skippedNodes += keys.length - visited;
+    return Object.fromEntries(shown);
   }
-  for (const [key, value] of Object.entries(metadata)) {
-    if (emitted.has(key)) {
-      continue;
-    }
-    if (!emitEntry(key, value)) {
-      break;
-    }
+
+  const projected = record(metadata, METADATA_DEPTH);
+  const metadataOmitted = exceptionalOmissions + skippedNodes;
+  if (metadataOmitted === 0) {
+    return { metadata: projected };
   }
-  return Object.fromEntries(entries);
+  if (exceptionalOmissions > 0) {
+    observeFailure(
+      new TelemetryError({
+        message: "Decision metadata exceeded its reader projection",
+      }),
+      {
+        sink: METADATA_OMISSION,
+        ctx: { decisionId: id, jurisdiction: country },
+      },
+    );
+  } else {
+    logger.info("case_law.decision_metadata_bounded", {
+      country,
+      skippedNodes,
+      nodeLimit: METADATA_NODES,
+    });
+  }
+  return { metadata: projected, metadataOmitted };
 };
 
 /**
@@ -496,6 +557,10 @@ export const projectDecisionReader = (
     value: truncateTextBytes(value.value, DECISION_IDENTIFIER_MAX_LENGTH * 4),
   });
   const document = decisionDocument(decision, window);
+  const { metadata, boeRelationships } = projectBoeRelationships(
+    decision.source.adapterKey,
+    decision.metadata,
+  );
   // The wire carries the AST opaque, as the schema declares: clients rebuild
   // the derivable block text with `parseDocumentAst` on arrival.
   const documentAst: unknown = document.documentAst;
@@ -548,12 +613,23 @@ export const projectDecisionReader = (
         blockIndices: section.blockIndices,
       })) ?? null,
     sourceUrl: nullableText(decision.sourceUrl, text.sourceUrl),
+    ...(decision.sourceAttribution === undefined
+      ? {}
+      : { sourceAttribution: decision.sourceAttribution }),
     sourceAttributionUrl: nullableText(
       decision.sourceAttributionUrl,
       text.sourceAttributionUrl,
     ),
     documentUrl: nullableText(decision.documentUrl, text.documentUrl),
-    metadata: projectMetadata(decision.metadata),
+    ...projectMetadata({
+      metadata,
+      id: decision.id,
+      country: decision.country,
+    }),
+    ...(boeRelationships === undefined ? {} : { boeRelationships }),
+    ...(decision.provisionQuotations === undefined
+      ? {}
+      : { provisionQuotations: decision.provisionQuotations }),
     sourceLanguages:
       decision.sourceLanguages
         ?.slice(0, SOURCE_LANGUAGES_MAX)

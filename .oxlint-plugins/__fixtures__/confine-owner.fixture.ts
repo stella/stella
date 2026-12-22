@@ -53,7 +53,7 @@ export const auditIdentitySelection = { id: auditLogs.id };
 
 // oxlint-disable-next-line confine-owner/confine-owner -- fixture proves a facade re-exporting an owned binding is rejected
 export { createDocx as serialize } from "@stll/folio-core/server";
-// oxlint-disable-next-line confine-owner/confine-owner, oxc/no-barrel-file -- fixture proves a star re-export reaches every owned binding and is rejected
+// oxlint-disable-next-line confine-owner/confine-owner -- fixture proves a star re-export reaches every owned binding and is rejected
 export * from "@stll/docx-core";
 // oxlint-disable-next-line confine-owner/confine-owner -- fixture proves a re-export of a whole owned module is rejected
 export { createRedisClient as client } from "@/api/lib/redis-client";

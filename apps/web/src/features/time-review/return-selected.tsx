@@ -5,10 +5,8 @@ import { useTranslations } from "use-intl";
 import { Button } from "@stll/ui/button";
 import { Input } from "@stll/ui/input";
 
-import type {
-  ReviewTarget,
-  TimeReview,
-} from "@/features/time-review/use-time-review";
+import type { TimeReview } from "@/features/time-review/use-time-review";
+import type { TimeEntryReviewTarget } from "@/lib/workspaces/mutations/time-entries";
 
 /**
  * Returns the checked entries to their owners together, with one reason,
@@ -19,7 +17,7 @@ export const ReturnSelected = ({
   selected,
 }: {
   review: TimeReview;
-  selected: readonly ReviewTarget[];
+  selected: readonly TimeEntryReviewTarget[];
 }) => {
   const t = useTranslations();
   const [comment, setComment] = useState("");

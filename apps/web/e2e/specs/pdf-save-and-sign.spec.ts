@@ -1,11 +1,18 @@
-import { PDF } from "@libpdf/core";
 import type { Page, Request, Response, Route } from "@playwright/test";
 import { panic } from "better-result";
+import { readFile } from "node:fs/promises";
 
 import { PDF_MIME_TYPE } from "@stll/api-contract/mime-types";
 import { toSafeId } from "@stll/api-contract/safe-id";
+import init, { PdfDocument } from "@stll/pdf-engine";
 
+import { pageGeometry } from "../../src/lib/pdf/page-geometry.fixture";
 import { apiDownloadFileField, apiStatus, apiUploadDocx } from "../helpers/api";
+import {
+  findFileFieldForProperty,
+  readDocumentHistory,
+  readEntity,
+} from "../helpers/docx";
 import { apiJson, respond } from "../helpers/route-mock";
 import {
   isNon2xxStatus,
@@ -166,11 +173,12 @@ test.describe("PDF save and sign on the document route", () => {
     if (testWorkspace === null) {
       panic("Test workspace was not created");
     }
+    const original = buildMultiPagePdf();
     const uploaded = await apiUploadDocx(
       request,
       testWorkspace.id,
       testWorkspace.filePropertyId,
-      { name: FILE_NAME, mimeType: PDF_MIME_TYPE, buffer: buildMultiPagePdf() },
+      { name: FILE_NAME, mimeType: PDF_MIME_TYPE, buffer: original },
     );
     const { cookies } = await request.storageState();
     await page.context().addCookies(cookies);
@@ -198,17 +206,46 @@ test.describe("PDF save and sign on the document route", () => {
       timeout: PLAYWRIGHT_EXPECT_TIMEOUT_45_SECONDS_MS,
     });
     const expectSavedRotation = async () => {
-      const fieldId =
-        new URL(page.url()).searchParams.get("field") ??
-        panic("Missing saved PDF field");
+      // A valid rotated file at the receipt URL can still belong to a copy.
+      // Resolve the current version from the document we originally uploaded.
+      const { entityId } = uploaded;
+      const propertyId = testWorkspace.filePropertyId;
+      const entity = await readEntity(request, testWorkspace.id, entityId);
+      const current =
+        findFileFieldForProperty(entity, propertyId) ??
+        panic("Missing current PDF field");
+      const fieldId = current.id;
       expect(fieldId).not.toBe(uploaded.fieldId);
-      const pdf = await PDF.load(
+      const search = new URL(page.url()).searchParams;
+      expect(search.get("entity")).toBe(entityId);
+      expect(search.get("field")).toBe(fieldId);
+
+      const history = await readDocumentHistory(
+        request,
+        `/entities/${testWorkspace.id}/entity/${entityId}`,
+      );
+      expect(history.versions).toMatchObject([
+        { id: history.currentVersionId, versionNumber: 2, file: { fieldId } },
+        { versionNumber: 1, file: { fieldId: uploaded.fieldId } },
+      ]);
+      const archived = await apiDownloadFileField(
+        request,
+        testWorkspace.id,
+        uploaded.fieldId,
+      );
+      expect(archived.equals(original)).toBe(true);
+      await init({
+        module_or_path: await readFile(
+          new URL(import.meta.resolve("@stll/pdf-engine/darkline.wasm")),
+        ),
+      });
+      using pdf = new PdfDocument(
         await apiDownloadFileField(request, testWorkspace.id, fieldId),
       );
-      expect(pdf.getPageCount()).toBe(2);
-      expect(pdf.getPage(0)?.rotation).toBe(90);
-      expect(pdf.getPage(1)?.rotation).toBe(0);
-      return fieldId;
+      expect(pdf.pageCount).toBe(2);
+      expect(pageGeometry(pdf, 0).rotation).toBe(90);
+      expect(pageGeometry(pdf, 1).rotation).toBe(0);
+      return { entityId, fieldId, propertyId };
     };
     return { originalFieldId: uploaded.fieldId, expectSavedRotation };
   };
@@ -246,6 +283,16 @@ test.describe("PDF save and sign on the document route", () => {
 
     await openOrganizer(page);
     await rotateFirstPage(page);
+    const revealedFields = new Set<string | null>();
+    page.on("framenavigated", (frame) => {
+      if (frame !== page.mainFrame()) {
+        return;
+      }
+      const search = new URL(frame.url()).searchParams;
+      if (!search.has("pdfMode")) {
+        revealedFields.add(search.get("field"));
+      }
+    });
     await organizerSignControl(page).click();
 
     await expect(page.getByRole("list", { name: "PDF pages" })).toBeHidden();
@@ -257,8 +304,9 @@ test.describe("PDF save and sign on the document route", () => {
     );
     await placeAndConfirm(page);
     await expect.poll(() => handoffs.requests.length).toBe(1);
-    const savedFieldId = await expectSavedRotation();
-    expect(handoffs.requests.at(0)?.fieldId).toBe(savedFieldId);
+    const saved = await expectSavedRotation();
+    expect(revealedFields).toEqual(new Set([saved.fieldId]));
+    expect(handoffs.requests.at(0)).toMatchObject(saved);
   });
 
   test("saving page edits creates and opens a new current version", async ({
@@ -281,6 +329,10 @@ test.describe("PDF save and sign on the document route", () => {
     await expect(page).not.toHaveURL(
       new RegExp(`field=${originalFieldId}(?:&|$)`, "u"),
     );
+    await page.reload({ waitUntil: "domcontentloaded" });
+    await expect(page.locator("[data-text-layer]").first()).toBeVisible({
+      timeout: PLAYWRIGHT_EXPECT_TIMEOUT_45_SECONDS_MS,
+    });
     await expectSavedRotation();
     await page.getByRole("tab", { name: "Version history" }).click();
     await expect(

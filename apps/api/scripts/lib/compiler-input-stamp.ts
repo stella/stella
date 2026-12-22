@@ -564,16 +564,25 @@ const statOrUndefined = (fileName: string) =>
 
 type Check = () => boolean | Promise<boolean>;
 
+const contentMatches = async (fileName: string, hash: string | null) => {
+  const read = await Result.tryPromise(async () => await readFile(fileName));
+  return (read.isOk() ? sha256Hex(read.value) : null) === hash;
+};
+
 // The same answers the recording file system gave. Reads and real paths are
 // asked concurrently so the file system can overlap the I/O; stat calls are
 // cheap enough inline.
-function* checks(stamp: CompilerInputStamp): Generator<Check> {
+function* checks(
+  stamp: CompilerInputStamp,
+  differences: Set<string> | undefined,
+): Generator<Check> {
   for (const [fileName, hash] of Object.entries(stamp.contents)) {
     yield async () => {
-      const read = await Result.tryPromise(
-        async () => await readFile(fileName),
-      );
-      return (read.isOk() ? sha256Hex(read.value) : null) === hash;
+      const current = await contentMatches(fileName, hash);
+      if (!current) {
+        differences?.add(fileName);
+      }
+      return current;
     };
   }
   for (const [fileName, fingerprint] of Object.entries(stamp.installed)) {
@@ -625,11 +634,22 @@ const CONCURRENCY = 64;
 export const isCompilerInputStampCurrent = async (
   stamp: CompilerInputStamp,
   context: string,
+  differences?: Set<string>,
 ): Promise<boolean> => {
   if (stamp.context !== context) {
     return false;
   }
-  const pending = checks(stamp);
+  // Sibling checkouts often differ in the same few files. Probe those
+  // paths before starting thousands of reads. Only a full pass can hit.
+  if (differences !== undefined) {
+    for (const fileName of differences) {
+      const hash = stamp.contents[fileName];
+      if (hash !== undefined && !(await contentMatches(fileName, hash))) {
+        return false;
+      }
+    }
+  }
+  const pending = checks(stamp, differences);
   let current = true;
   const worker = async () => {
     for (const check of pending) {

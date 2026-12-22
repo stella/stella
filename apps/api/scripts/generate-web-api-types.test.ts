@@ -91,11 +91,15 @@ afterEach(async () => {
   }
 });
 
-const programOf = async (source: string): Promise<ContractProgram> => {
+const programOf = async (
+  source: string,
+  exactOptionalPropertyTypes = false,
+): Promise<ContractProgram> => {
   const program = await openContractProgram({
     contractPath: CONTRACT_FILE,
     compilerOptions: {
       strict: true,
+      exactOptionalPropertyTypes,
       noEmit: true,
       target: "esnext",
       module: "esnext",
@@ -111,7 +115,7 @@ const printSource = async (program: ContractProgram) =>
   await printContract({
     program,
     webDependencies: new Set(),
-    responseDates: "wire",
+    responseMode: "wire",
   });
 
 const aliasesOf = async (source: string): Promise<Map<string, string>> =>
@@ -121,6 +125,72 @@ const aliasesOf = async (source: string): Promise<Map<string, string>> =>
     ),
   );
 
+test("projects undefined at the JSON boundary without changing requests or status keys", async () => {
+  const program = await programOf(`
+    type Payload = {
+      readonly audience: string | null | undefined;
+      nested: { only: undefined; when: Date };
+      list: Array<number | undefined>;
+      tuple: readonly [undefined, number, string?];
+    };
+    export type WebApiContract = {
+      keys: { post: {
+        body: Payload; params: unknown; query: unknown; headers: unknown;
+        response: { 200: Payload; 204: undefined }
+      } }
+    };
+  `);
+  const result = await printSource(program);
+  const text = result.declarations.at(0)?.text;
+  expect(text).toContain(
+    "body: { readonly audience: (string | null | undefined)",
+  );
+  expect(text).toContain("readonly audience?: (string | null);");
+  expect(text).toContain("nested: { only?: never; when: string }");
+  expect(text).toContain("list: Array<number | null>");
+  expect(text).toContain("tuple: (readonly [null, number, (string | null)?])");
+  expect(text).toContain("204: undefined");
+  const declared = await printContract({
+    program,
+    webDependencies: new Set(),
+    responseMode: "declared",
+  });
+  expect(declared.aliases.map(({ text: alias }) => alias).join(" ")).toContain(
+    "readonly audience: (string | null | undefined)",
+  );
+});
+
+test("shares projected unions and status maps without changing request or array values", async () => {
+  const program = await programOf(`
+    type Code = "open" | "closed" | undefined;
+    type Statuses = { 200: { first: Code; second: Code; list: Code[] }; 204: undefined };
+    export type WebApiContract = {
+      keys: {
+        get: { body: unknown; params: unknown; query: unknown; headers: unknown; response: Statuses };
+        post: { body: Code; params: unknown; query: unknown; headers: unknown; response: Statuses };
+      };
+    };
+  `);
+  const { aliases, declarations } = await printSource(program);
+  const routes = declarations.at(0)?.text;
+  const statuses = aliases.find(({ text }) => text.includes("204: undefined"));
+  const codes = aliases.find(
+    ({ text }) =>
+      text.includes('"closed"') &&
+      !text.includes("null") &&
+      !text.includes("undefined"),
+  );
+  if (statuses === undefined || codes === undefined) {
+    panic("Expected shared status and code aliases");
+  }
+  expect(routes?.split(`response: ${statuses.name}`)).toHaveLength(3);
+  expect(statuses.text).toContain(
+    `first?: ${codes.name}; second?: ${codes.name}`,
+  );
+  expect(statuses.text).toContain(" | null>");
+  expect(routes).toContain(" | undefined)");
+});
+
 test("prints only the selected browser contract and refuses a missing export", async () => {
   const program = await programOf(`
     type Routes = { publicRead: { GET: { value: number } }; internalWrite: { POST: { secretField: string } } };
@@ -129,7 +199,7 @@ test("prints only the selected browser contract and refuses a missing export", a
   `);
   const options = {
     program,
-    responseDates: "wire",
+    responseMode: "wire",
     webDependencies: new Set<string>(),
     target: { exportName: "BrowserOnly", outputPath: CONTRACT_FILE },
   } as const;
@@ -146,6 +216,34 @@ test("prints only the selected browser contract and refuses a missing export", a
   );
   expect(failure).toBeInstanceOf(Error);
   expect(String(failure)).toContain("Missing is not exported");
+});
+
+test("keeps the public numbering brand when projecting a changed response", async () => {
+  const program = await programOf(
+    `
+    import type { ParagraphNumberingReference } from "@stll/docx-core/model";
+    export type WebApiContract = {
+      changes: { get: {
+        body: unknown; params: unknown; query: unknown; headers: unknown;
+        response: { 200: { numbering: ParagraphNumberingReference; when: Date } }
+      } }
+    };
+  `,
+    true,
+  );
+  for (const responseMode of ["declared", "wire"] as const) {
+    const result = await printContract({
+      program,
+      webDependencies: new Set(["@stll/docx-core"]),
+      responseMode,
+    });
+    expect(result.symbolImports).toEqual([]);
+    expect(result.typeImports).toContainEqual({
+      local: "stll_docx_core_model_ParagraphNumberingReference",
+      name: "ParagraphNumberingReference",
+      specifier: "@stll/docx-core/model",
+    });
+  }
 });
 
 test("preserves an imported generic interface behind a local alias", async () => {
@@ -174,7 +272,7 @@ export type WebApiContract = { Tool: Local<number> };
   const result = await printContract({
     program,
     webDependencies,
-    responseDates: "wire",
+    responseMode: "wire",
   });
   expect(result.declarations.at(0)?.text).toBe(
     "standard_schema_spec_StandardTypedV1<number, string>",
@@ -195,7 +293,7 @@ export type WebApiContract = { Tool: LocalTool };
   const result = await printContract({
     program,
     webDependencies,
-    responseDates: "wire",
+    responseMode: "wire",
   });
   expect(result.packageReferences.get("@tanstack/ai#ClientTool")).toBe(1);
   // Once in the input schema argument, once in the default of ClientTool's
@@ -347,7 +445,7 @@ describe("generate-web-api-types union member order", () => {
     const [routes] = (await printed(false)).result.declarations;
     const text = routes?.text ?? "";
     expect(text).toContain(
-      'impact?: "favourable" | "neutral" | "unfavourable" | "unknown" | undefined;',
+      'impact?: ("favourable" | "neutral" | "unfavourable" | "unknown" | undefined);',
     );
     expect(text).toContain("score: (1 | 2 | 3 | 10 | null | undefined);");
     expect(text).toContain("size: (2n | 10n);");

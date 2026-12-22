@@ -49,8 +49,6 @@ export const deleteRateTableInTx = async ({
     await lockLegacyRateEntryTable(tx, body.id);
     const [existing] = await tx
       .select({
-        name: rateTables.name,
-        currency: rateTables.currency,
         isDefault: rateTables.isDefault,
       })
       .from(rateTables)
@@ -73,19 +71,27 @@ export const deleteRateTableInTx = async ({
       }
     }
 
-    await tx
+    const [removed] = await tx
       .delete(rateTables)
-      .where(and(eq(rateTables.id, body.id), ownerCondition));
+      .where(and(eq(rateTables.id, body.id), ownerCondition))
+      .returning({
+        id: rateTables.id,
+        name: rateTables.name,
+        currency: rateTables.currency,
+      });
+    if (!removed) {
+      return { status: "not-found" as const };
+    }
 
     await recordAuditEvent(tx, {
       action: AUDIT_ACTION.DELETE,
       resourceType: AUDIT_RESOURCE_TYPE.RATE_TABLE,
-      resourceId: body.id,
+      resourceId: removed.id,
       changes: {
         deleted: {
           old: {
-            name: existing.name,
-            currency: existing.currency,
+            name: removed.name,
+            currency: removed.currency,
           },
           new: null,
         },

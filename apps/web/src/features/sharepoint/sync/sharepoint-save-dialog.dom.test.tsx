@@ -85,11 +85,13 @@ const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null;
 
 const mount = ({
+  fileName = FILE_NAME,
   grant = "readwrite",
   writeAllowed = true,
   refusal = null,
   accessPolicy = SHAREPOINT_ACCESS_POLICY.off,
 }: {
+  fileName?: string;
   grant?: Grant;
   /** Whether the organization lets members save files. */
   writeAllowed?: boolean;
@@ -227,7 +229,7 @@ const mount = ({
             >
               <SharepointSaveDialog
                 entityId={ENTITY_ID}
-                fileName={FILE_NAME}
+                fileName={fileName}
                 onOpenChange={(next) => {
                   openChanges.push(next);
                 }}
@@ -284,9 +286,10 @@ test("saves the document as a new file in the chosen folder and links it", async
     ),
   ).toBeDefined();
   const name = screen.getByRole("textbox", { name: save.fileName });
-  expect(name).toHaveProperty("value", FILE_NAME);
+  expect(name).toHaveProperty("value", "Engagement letter");
+  expect(screen.getByText(".docx")).toBeDefined();
   fireEvent.change(name, {
-    target: { value: "Engagement letter (signed).docx" },
+    target: { value: "Engagement letter (signed)" },
   });
   fireEvent.click(screen.getByRole("button", { name: messages.common.save }));
 
@@ -328,7 +331,7 @@ test("a name the folder already holds stays on the field and keeps the dialog op
   // A new name clears the refusal.
   await act(async () => {
     fireEvent.change(screen.getByRole("textbox", { name: save.fileName }), {
-      target: { value: "Engagement letter (2).docx" },
+      target: { value: "Engagement letter (2)" },
     });
   });
   expect(screen.queryByRole("alert")).toBeNull();
@@ -384,7 +387,7 @@ test("going back from the question saves nothing and keeps the chosen name", asy
   await choosePleadings();
   fireEvent.change(
     await screen.findByRole("textbox", { name: save.fileName }),
-    { target: { value: "Engagement letter (signed).docx" } },
+    { target: { value: "Engagement letter (signed)" } },
   );
   fireEvent.click(screen.getByRole("button", { name: messages.common.save }));
   await screen.findByRole("region", {
@@ -394,9 +397,22 @@ test("going back from the question saves nothing and keeps the chosen name", asy
 
   expect(
     await screen.findByRole("textbox", { name: save.fileName }),
-  ).toHaveProperty("value", "Engagement letter (signed).docx");
+  ).toHaveProperty("value", "Engagement letter (signed)");
   expect(server.creates).toHaveLength(1);
   expect(server.openChanges).toEqual([]);
+});
+
+test("an extensionless file cannot acquire an extension when renamed", async () => {
+  const server = mount({ fileName: "Notes" });
+  await choosePleadings();
+  const input = await screen.findByRole("textbox", { name: save.fileName });
+  fireEvent.change(input, { target: { value: "Notes.v2" } });
+  const button = screen.getByRole("button", { name: messages.common.save });
+  expect(button.getAttribute("aria-disabled")).toBe("true");
+  fireEvent.click(button);
+  expect(server.creates).toEqual([]);
+  fireEvent.change(input, { target: { value: "Notes v2" } });
+  expect(button.getAttribute("aria-disabled")).not.toBe("true");
 });
 
 test("a name SharePoint would refuse is caught before saving", async () => {

@@ -179,6 +179,10 @@
       "types": "./src/passage-locate.ts",
       "import": "./src/passage-locate.ts"
     },
+    "./provision-numbering": {
+      "types": "./src/provision-numbering.ts",
+      "import": "./src/provision-numbering.ts"
+    },
     "./provision-reference": {
       "types": "./src/provision-reference.ts",
       "import": "./src/provision-reference.ts"
@@ -288,12 +292,13 @@
     "clean": "git clean -xdf .cache .turbo node_modules",
     "test": "bun test src",
     "test:property": "bun test --preload @stll/property-testing/preload $(grep -rlE 'fc\\.assert|assertProperty' src --include='*.test.ts')",
-    "typecheck": "bun check --no-pretty --all --project=tsconfig.json",
+    "typecheck": "bun check -i --no-pretty --all --project=tsconfig.json",
     "lint": "cd ../.. && bun scripts/lint.ts packages/legal-ast",
     "lint:fix": "cd ../.. && bun scripts/lint.ts --fix packages/legal-ast"
   },
   "dependencies": {
     "@stll/agent-input": "workspace:*",
+    "@stll/collections": "workspace:*",
     "@stll/sha256": "workspace:*",
     "@stll/text-normalize": "workspace:*",
     "better-result": "catalog:",

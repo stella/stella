@@ -17,7 +17,7 @@
  *   exit 0 = success, exit 1 = extraction error
  */
 
-import { toMarkdownBytes } from "@firecrawl/anydoc";
+import { type NeedsOcrError, toMarkdownBytes } from "@firecrawl/anydoc";
 import { panic, Result, type UnhandledException } from "better-result";
 import type * as v from "valibot";
 
@@ -221,19 +221,11 @@ const ATTACHMENT_EXTENSION_MIME_TYPES = new Map<string, string>(
   }),
 );
 
-/**
- * PDFs convert through anydoc like the office formats. A scanned or
- * image-only PDF is not an extraction failure: anydoc rejects it with
- * `code: "unsupported"` and an OCR marker in the message, and the caller
- * treats the resulting empty text as the signal to request OCR. The
- * marker is pinned by fixture tests so an anydoc upgrade that rewords it
- * fails loudly instead of silently converting scans into hard errors.
- */
+// Keep routing bound to the converter's typed result even if its wording changes.
+const OCR_REQUIRED = "needsOcr" satisfies NeedsOcrError["code"];
+
 const isOcrRequiredError = (error: unknown): boolean =>
-  error instanceof Error &&
-  "code" in error &&
-  error.code === "unsupported" &&
-  error.message.includes("OCR is required");
+  error instanceof Error && "code" in error && error.code === OCR_REQUIRED;
 
 const extractPdfMarkdown = async (
   pdfBytes: Uint8Array,

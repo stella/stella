@@ -16,6 +16,7 @@ import {
   fenceTransactions,
 } from "@/api/lib/db/fenced-transaction";
 import { ConcurrentModificationError } from "@/api/lib/errors/tagged-errors";
+import { openPublisherHoldUntilMs } from "@/api/lib/legal-search/publisher-refusal-hold-read";
 import { failureSink } from "@/api/lib/observability/failure";
 import { observeFailure } from "@/api/lib/observability/observe-failure";
 
@@ -43,6 +44,8 @@ export type CaseLawSourceIngestionLease = {
   beforeDatabaseMark: () => Promise<void>;
   beforeRemoteEffect: <T>(effect: () => Promise<T>) => Promise<T>;
   leaseToken: SafeId<"caseLawSourceIngestionLease">;
+  /** The source's publisher hold, if it was open when the lease was claimed. */
+  publisherHeldUntilMs: number | undefined;
   purpose: CaseLawSourceLeasePurpose;
   release: () => Promise<void>;
   source: typeof caseLawSources.$inferSelect;
@@ -88,7 +91,7 @@ export const acquireCaseLawSourceIngestionLease = async ({
   reconciliation,
 }: AcquireCaseLawSourceIngestionLeaseOptions): Promise<CaseLawSourceIngestionLease | null> => {
   const leaseToken = createSafeId<"caseLawSourceIngestionLease">();
-  const source = await scopedDb(async (tx) => {
+  const claimedSource = await scopedDb(async (tx) => {
     claimSignal?.throwIfAborted();
     // audit: skip — ephemeral mutual-exclusion state for public ingestion
     const claimed = (
@@ -118,7 +121,10 @@ export const acquireCaseLawSourceIngestionLease = async ({
     }
     const row = (
       await tx
-        .select()
+        .select({
+          source: caseLawSources,
+          publisherHeldUntilMs: openPublisherHoldUntilMs,
+        })
         .from(caseLawSources)
         .where(eq(caseLawSources.id, sourceId))
         .limit(1)
@@ -126,7 +132,7 @@ export const acquireCaseLawSourceIngestionLease = async ({
     claimSignal?.throwIfAborted();
     return row;
   });
-  if (!source) {
+  if (!claimedSource) {
     return null;
   }
 
@@ -153,6 +159,7 @@ export const acquireCaseLawSourceIngestionLease = async ({
       return result;
     },
     leaseToken,
+    publisherHeldUntilMs: claimedSource.publisherHeldUntilMs ?? undefined,
     purpose,
     release: async () => {
       await releaseDb(async (tx) => {
@@ -175,7 +182,7 @@ export const acquireCaseLawSourceIngestionLease = async ({
           );
       });
     },
-    source,
+    source: claimedSource.source,
   };
 };
 
@@ -273,7 +280,7 @@ type RenewingSourceLeaseOptions = AcquireCaseLawSourceIngestionLeaseOptions & {
 
 export type RenewingCaseLawSourceIngestionLease = Pick<
   CaseLawSourceIngestionLease,
-  "beforeDatabaseMark" | "leaseToken" | "source"
+  "beforeDatabaseMark" | "leaseToken" | "publisherHeldUntilMs" | "source"
 > & {
   beforePublisherRequest: () => Promise<void>;
   fencedDb: FencedTransactionRunner<Transaction>;
@@ -462,6 +469,7 @@ export const withRenewingCaseLawSourceIngestionLease = async <T>(
       signal.throwIfAborted();
     };
 
+    // oxlint-disable-next-line no-retained-promise/no-retained-promise -- one ingestion unit's own renewal, shared by its heartbeat and marks
     let pending: Promise<void> | undefined;
     const renew = async (): Promise<void> => {
       // The heartbeat and immediate marks share an in-flight renewal. Once
@@ -551,6 +559,7 @@ export const withRenewingCaseLawSourceIngestionLease = async <T>(
       beforePublisherRequest,
       fencedDb: fenceWrites(signal),
       leaseToken: claimed.leaseToken,
+      publisherHeldUntilMs: claimed.publisherHeldUntilMs,
       source: claimed.source,
     };
 

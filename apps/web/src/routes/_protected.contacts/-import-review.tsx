@@ -2,7 +2,6 @@ import { useRef, useState } from "react";
 
 import { getRouteApi, Link } from "@tanstack/react-router";
 import { Result } from "better-result";
-import { useDebouncedCallback } from "use-debounce";
 import { useTranslations } from "use-intl";
 
 import {
@@ -15,6 +14,7 @@ import {
 } from "@stll/api-contract";
 import { stableStringify } from "@stll/stable-stringify";
 import { Button } from "@stll/ui/button";
+import { useDebouncedCallback } from "@stll/ui/effects";
 import { Field, FieldLabel } from "@stll/ui/field";
 import {
   AlertTriangleIcon,

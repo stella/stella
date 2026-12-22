@@ -161,6 +161,7 @@ const POST_BOOTSTRAP_SELECT_ONLY_TABLES = new Set([
   // seeding walk and the generation's lifecycle write them.
   "corpus_index_generation_seeding_passes",
   "corpus_index_route_seedings",
+  "corpus_index_route_date_walks",
   // Flip receipts: request code may read them; only the guarded flip
   // appends one.
   "corpus_index_generation_flips",
@@ -223,8 +224,12 @@ const POST_BOOTSTRAP_MUTABLE_PROJECTION_TABLES = new Set([
   // role.
   "legal_holds",
 ]);
-// A save replaces the revision's complete set of citations.
-const REPLACE_ONLY_TABLES = new Set(["agent_skill_citations"]);
+const REPLACE_ONLY_TABLES = new Set([
+  // A save replaces the revision's complete set of citations.
+  "agent_skill_citations",
+  // Named letterheads are immutable. Replacements receive a new identity.
+  "organization_letterheads",
+]);
 const REPLACE_ONLY_PRIVILEGES = new Set(["select", "insert", "delete"]);
 const MUTABLE_PROJECTION_PRIVILEGES = new Set(["select", "insert", "update"]);
 
@@ -359,6 +364,7 @@ const POST_BOOTSTRAP_DENY_STELLA_TABLES = new Set([
   "case_law_calendar_deltas",
   "case_law_calendar_projections",
   "case_law_calendar_seed_state",
+  "case_law_decision_massime",
   // Removal generations are owner/ingestion-only, beside shard staging counts.
   "case_law_isir_struck_off_proceedings",
   "case_law_isir_attachment_raw",
@@ -494,6 +500,9 @@ const POST_BOOTSTRAP_DENY_STELLA_TABLES = new Set([
   "legislation_work_changes",
   "account_deletion_effect_chunks",
   "entity_deletion_effect_chunks",
+  // Deleted matters a scheduler still finishes: the owner connection writes
+  // and reads it, never the request role.
+  "matter_deletion_remainders",
   // Provision extraction scopes: admission is read only through the owner-run
   // case_law_provision_extraction_in_scope, so no role reads the table.
   "case_law_provision_extraction_scopes",
@@ -1313,17 +1322,20 @@ describe("RLS table grants", () => {
     ).toEqual([]);
   });
 
-  test("skill citations grant only the operations needed for replacement", () => {
-    const target = "ON TABLE agent_skill_citations TO stella";
-    expect(
-      explicitStellaGrantTables(`GRANT SELECT, INSERT, DELETE ${target}`),
-    ).toEqual(["agent_skill_citations"]);
-    expect(
-      explicitStellaGrantTables(
-        `GRANT SELECT, INSERT, UPDATE, DELETE ${target}`,
-      ),
-    ).toEqual([]);
-  });
+  test.each([...REPLACE_ONLY_TABLES])(
+    "%s grants only the operations needed for replacement",
+    (table) => {
+      const target = `ON TABLE ${table} TO stella`;
+      expect(
+        explicitStellaGrantTables(`GRANT SELECT, INSERT, DELETE ${target}`),
+      ).toEqual([table]);
+      expect(
+        explicitStellaGrantTables(
+          `GRANT SELECT, INSERT, UPDATE, DELETE ${target}`,
+        ),
+      ).toEqual([]);
+    },
+  );
 
   test("post-bootstrap RLS tables explicitly grant stella table privileges", () => {
     const { explicitGrantMigrationsByTable, rlsTables } =

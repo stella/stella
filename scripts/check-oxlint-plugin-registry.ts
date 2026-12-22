@@ -3,8 +3,14 @@ import { execFileSync, spawnSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 
+import { pushEach } from "@stll/collections";
+
 import oxlintConfig from "../oxlint.config.ts";
-import { parseSource, walk } from "../packages/scripts/src/syntax-tree";
+import {
+  type Node,
+  parseSource,
+  walk,
+} from "../packages/scripts/src/syntax-tree";
 import { GENERATORS } from "./generated-files";
 import {
   GUARD_ROLLOUT_DIRECTORY,
@@ -27,6 +33,7 @@ export const NON_PLUGIN_MODULES: ReadonlySet<string> = new Set([
   "disabled-control-needs-reason.logic.ts",
   "api-client-chain.ts",
   "icon-ownership.ts",
+  "lint-source.ts",
   "module-id.ts",
   "network-call.ts",
   "no-native-ui-registry.ts",
@@ -36,6 +43,7 @@ export const NON_PLUGIN_MODULES: ReadonlySet<string> = new Set([
   "raw-hash-from-source-fingerprint-scope.ts",
   "regex-sources.ts",
   "restricted-import.ts",
+  "retained-promise-sites.ts",
   "utils.ts",
   "test-determinism-rule.ts",
   "test-time-resolver.ts",
@@ -70,9 +78,36 @@ const readme = readFileSync(README_PATH, "utf-8");
 const errors: string[] = [];
 let ruleCount = 0;
 
-export const ruleNamesFromSource = (source: string): string[] => {
+const isPluginLiteral = (node: Node): boolean =>
+  node.type === "ObjectExpression" ||
+  (node.type === "ParenthesizedExpression" && isPluginLiteral(node.expression));
+
+const isTypedPlugin = (node: Node) =>
+  node.type === "TSSatisfiesExpression" &&
+  isPluginLiteral(node.expression) &&
+  node.typeAnnotation.type === "TSTypeReference" &&
+  node.typeAnnotation.typeName.type === "Identifier" &&
+  node.typeAnnotation.typeName.name === "Plugin";
+
+export const inspectPluginSource = (source: string) => {
   const tree = parseSource("plugin.ts", source).program;
   const constants = new Map<string, string>();
+  const problems: string[] = [];
+  const hooks = new Set<string>();
+  const imports = tree.body.filter(
+    (entry) =>
+      entry.type === "ImportDeclaration" &&
+      entry.source.value === "@oxlint/plugins",
+  );
+  if (
+    imports.length === 0 ||
+    !imports.every(
+      (entry) =>
+        entry.type === "ImportDeclaration" && entry.importKind === "type",
+    )
+  ) {
+    problems.push("use import type for @oxlint/plugins");
+  }
   for (const entry of tree.body) {
     const statement =
       entry.type === "ExportNamedDeclaration" && entry.declaration
@@ -92,7 +127,20 @@ export const ruleNamesFromSource = (source: string): string[] => {
     }
   }
   const names = new Set<string>();
+  let pluginObjects = 0;
   walk(tree, (node) => {
+    if (isTypedPlugin(node)) {
+      pluginObjects += 1;
+    }
+    if (
+      node.type === "Property" &&
+      node.key.type === "Identifier" &&
+      (node.method ||
+        node.value.type === "ArrowFunctionExpression" ||
+        node.value.type === "FunctionExpression")
+    ) {
+      hooks.add(node.key.name);
+    }
     if (
       node.type !== "Property" ||
       node.computed ||
@@ -132,7 +180,18 @@ export const ruleNamesFromSource = (source: string): string[] => {
       }
     }
   });
-  return [...names];
+  if (pluginObjects === 0) {
+    problems.push("check the plugin object with satisfies Plugin");
+  }
+  if (!hooks.has("createOnce")) {
+    problems.push("no createOnce rule implementation found");
+  }
+  if (hooks.has("create")) {
+    problems.push(
+      "use createOnce with before() for per-file state instead of create()",
+    );
+  }
+  return { ruleNames: [...names], problems };
 };
 
 const DISABLE_DIRECTIVE_PREFIXES = [
@@ -287,9 +346,11 @@ const checkNewGuardRollouts = (): string[] => {
       panic(`Cannot read guard baseline: ${filename}`);
     }
     const oldRules = new Set(
-      ruleNamesFromSource(previous.status === 0 ? previous.stdout : ""),
+      inspectPluginSource(previous.status === 0 ? previous.stdout : "")
+        .ruleNames,
     );
-    for (const rule of ruleNamesFromSource(readFileSync(filename, "utf-8"))) {
+    for (const rule of inspectPluginSource(readFileSync(filename, "utf-8"))
+      .ruleNames) {
       if (!oldRules.has(rule)) {
         addedRules.push(`${path.basename(file, ".ts")}/${rule}`);
       }
@@ -316,7 +377,7 @@ for (const file of pluginFiles) {
     );
   }
   const specifier = `./${PLUGIN_DIRECTORY}/${file}`;
-  const ruleNames = ruleNamesFromSource(source);
+  const { ruleNames, problems } = inspectPluginSource(source);
   const fixtureSources = fixtureFiles
     .filter((fixture) => fixture.startsWith(`${pluginName}.fixture.`))
     .map((fixture) =>
@@ -326,17 +387,8 @@ for (const file of pluginFiles) {
   if (!config.includes(JSON.stringify(specifier))) {
     errors.push(`${file}: missing from ${CONFIG_PATH} jsPlugins`);
   }
-  if (!source.includes('from "@oxlint/plugins"')) {
-    errors.push(`${file}: missing @oxlint/plugins import`);
-  }
-  if (!source.includes("eslintCompatPlugin({")) {
-    errors.push(`${file}: default export is not wrapped in eslintCompatPlugin`);
-  }
-  if (!source.includes("createOnce(")) {
-    errors.push(`${file}: no createOnce rule implementation found`);
-  }
-  if (/\bcreate\s*\(context/u.test(source)) {
-    errors.push(`${file}: legacy per-file create(...) implementation remains`);
+  for (const problem of problems) {
+    errors.push(`${file}: ${problem}`);
   }
 
   const literalMetaName = /meta: \{ name: "(?<name>[a-z0-9-]+)" \}/u.exec(
@@ -402,7 +454,7 @@ for (const match of readme.matchAll(/\]\(\.\/(?<file>[a-z0-9-]+\.ts)\)/gu)) {
 }
 
 if (import.meta.main) {
-  errors.push(...checkNewGuardRollouts());
+  pushEach(errors, checkNewGuardRollouts());
   if (errors.length > 0) {
     console.error("Oxlint plugin registry check failed:");
     for (const error of errors) {

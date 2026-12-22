@@ -40,6 +40,7 @@ import { createSha256 } from "@stll/sha256/node";
 import { authRelationsPart } from "@/api/db/auth-schema";
 import type { ScopedDb } from "@/api/db/safe-db";
 import {
+  CASE_LAW_DECISION_ALIAS_PAIR_KIND,
   caseLawCorpusPackRefs,
   caseLawDecisionAliases,
   caseLawDecisions,
@@ -384,19 +385,11 @@ const seedLinkedPair = async () => {
     async (tx) =>
       await applyRepublishedDecisionBatch(
         tx,
+        { type: "republished" },
         [
           {
-            canonical: {
-              adapterKey: ADAPTER_KEYS.PL_TK,
-              createdAt: new Date("2026-01-01"),
-              id: canonicalId,
-            },
-            duplicate: {
-              adapterKey: ADAPTER_KEYS.PL_COURTS,
-              createdAt: new Date("2026-01-02"),
-              id: retiredId,
-            },
-            disposition: "link",
+            canonical: { id: canonicalId },
+            duplicate: { id: retiredId },
           },
         ],
         async () => undefined,
@@ -433,7 +426,12 @@ test("erasing a canonical decision removes raw objects under both original owner
   const reverseOutcome = await runExclusiveCitationGraphTransaction(
     db.transaction.bind(db),
     async (tx) =>
-      await reverseRepublishedDecisionBatch(tx, 10, async () => undefined),
+      await reverseRepublishedDecisionBatch(
+        tx,
+        CASE_LAW_DECISION_ALIAS_PAIR_KIND.republished,
+        { type: "page", limit: 10 },
+        async () => undefined,
+      ),
   );
   expect(reverseOutcome).toEqual([{ type: "refused_erased", retiredId }]);
   expect(await db.select().from(caseLawDecisionAliases)).toEqual([
@@ -530,6 +528,7 @@ test("erasing a canonical decision skips an alias whose retired row is gone", as
   await db.insert(caseLawDecisionAliases).values({
     retiredDecisionId: goneId,
     canonicalDecisionId: canonicalId,
+    pairKind: CASE_LAW_DECISION_ALIAS_PAIR_KIND.republished,
   });
   await db.delete(caseLawDecisions).where(eq(caseLawDecisions.id, goneId));
 

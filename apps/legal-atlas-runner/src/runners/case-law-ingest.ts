@@ -1,10 +1,6 @@
 import { panic, Result } from "better-result";
 
 import {
-  ADAPTER_MANIFESTS,
-  ADAPTER_SCHEDULE,
-} from "@stll/case-law-ingestion-core/adapter-manifest";
-import {
   ADAPTER_KEYS,
   type AdapterKey,
   MAX_CYCLE_MS,
@@ -28,7 +24,7 @@ import { withExceptionScope } from "@stll/errors/exception-scope-context";
  * Usage:
  *   bun --filter @stll/legal-atlas-runner start -- run case-law-ingest [adapter-key]
  *
- * Without arguments, runs all sources in independent loops.
+ * Without arguments, runs standing sources in independent loops.
  * With an adapter key, runs only that source once and exits.
  */
 import {
@@ -51,7 +47,6 @@ import { caseLawIngestionEvents } from "@/api/db/schema";
 import { corpusStorageMode } from "@/api/env-base";
 import {
   getAdapter,
-  listAdapters,
   listDeferredDocumentDrains,
   startDocumentFetchBudget,
 } from "@/api/handlers/case-law/ingestion/adapters/adapter-registry";
@@ -66,6 +61,7 @@ import {
 } from "@/api/handlers/case-law/ingestion/reconciliation-engine";
 import {
   createSourceStoredTotalMaintenanceRuntime,
+  holdSourceRefusedTotal,
   readSourceReportedTotals,
   recordSourceReportedTotalUnreadable,
   runSourceStoredTotalMaintenanceTurn,
@@ -120,7 +116,7 @@ import {
   reconciliationTurnResult,
   runCaseLawReconciliationLoop,
 } from "./case-law-reconciliation";
-import { selectCaseLawRunnerSources } from "./case-law-runner-sources";
+import type { RunnableSelection } from "./case-law-runner-sources";
 import {
   CITATION_RESOLUTION_DRAIN_TIMING,
   CITATION_RESOLUTION_STEP,
@@ -619,28 +615,6 @@ const runWithHardDeadline = async <T>(
   }
 };
 
-// Adapters to skip. Set DISABLED_ADAPTERS env var to a
-// comma-separated list of adapter keys (e.g. "sk-courts,pl-courts").
-const activation = LEGAL_ATLAS_RUNNER_ENV.adapterActivation;
-const DISABLED_ADAPTER_KEYS = activation.disabledAdapters;
-const SOURCES = selectCaseLawRunnerSources({
-  adapters: listAdapters(),
-  ...activation,
-});
-
-if (DISABLED_ADAPTER_KEYS.size > 0) {
-  logInfo(`Disabled adapters: ${[...DISABLED_ADAPTER_KEYS].join(", ")}`);
-}
-
-/**
- * The adapters the daemon runs on its own schedule. One whose manifest says
- * its cycles run on request is run only when named on the command line.
- */
-const STANDING_SOURCES = SOURCES.filter(
-  ({ adapterKey }) =>
-    ADAPTER_MANIFESTS[adapterKey].schedule === ADAPTER_SCHEDULE.STANDING,
-);
-
 const ensureSource = async (
   adapterKey: AdapterKey,
   name: string,
@@ -984,99 +958,41 @@ const runAdapterLoop = async ({ adapterKey, name }: SourceDef) =>
     }
   });
 
-type IngestCliArgs = {
-  filterKey: string | undefined;
-  maxPages: number | undefined;
-  maxDecisions: number | undefined;
-};
-
-const parseIngestArgs = (argv: readonly string[]): IngestCliArgs | null => {
-  const args: IngestCliArgs = {
-    filterKey: undefined,
-    maxPages: undefined,
-    maxDecisions: undefined,
-  };
-  for (let i = 0; i < argv.length; i += 1) {
-    const arg = argv[i];
-    if (arg === "--max-pages" || arg === "--max-decisions") {
-      const parsed = Number(argv[i + 1]);
-      if (!Number.isInteger(parsed) || parsed < 1) {
-        logError(`${arg} requires a positive integer`);
-        return null;
-      }
-      if (arg === "--max-pages") {
-        args.maxPages = parsed;
-      } else {
-        args.maxDecisions = parsed;
-      }
-      i += 1;
-      continue;
-    }
-    if (arg !== undefined && !arg.startsWith("--") && !args.filterKey) {
-      args.filterKey = arg;
-      continue;
-    }
-    logError(`Unknown option: ${arg ?? "(missing)"}`);
-    return null;
-  }
-  return args;
-};
-
-export const runCaseLawIngest = async (
-  argv: readonly string[],
+export const runSelectedCaseLawSources = async (
+  selection: RunnableSelection,
+  { maxPages, maxDecisions }: CycleBounds,
 ): Promise<number> => {
-  const parsed = parseIngestArgs(argv);
-  if (parsed === null) {
-    return 64;
-  }
-  const { filterKey, maxPages, maxDecisions } = parsed;
-
-  if ((maxPages !== undefined || maxDecisions !== undefined) && !filterKey) {
-    logError(
-      "--max-pages/--max-decisions require an adapter key (bounded sample runs are single-adapter)",
-    );
-    return 64;
-  }
-
   drainOnSigterm();
+  switch (selection.type) {
+    case "manual": {
+      const { source } = selection;
+      // Independent: separate S3 clients (distinct module-level vars in
+      // apps/api/src/lib/s3.ts), no shared state. runOneCycle depends on
+      // both completing first, so it stays sequential after.
+      await Promise.all([refreshS3(), refreshCorpusS3()]);
+      if (isDraining()) {
+        return 0;
+      }
+      const attempt = await runOneCycle(source.key, source.name, {
+        maxPages,
+        maxDecisions,
+      });
+      if (attempt.type !== "ran") {
+        return 0;
+      }
+      return attempt.cycle.outcome === CYCLE_OUTCOME.COMPLETED ||
+        attempt.cycle.outcome === CYCLE_OUTCOME.PAUSED
+        ? 0
+        : 1;
+    }
 
-  // Single adapter: run once and exit (useful for debugging and for
-  // bounded staging sample runs).
-  if (filterKey) {
-    const match = SOURCES.find((s) => s.adapterKey === filterKey);
-    if (!match) {
-      logError(
-        `Unknown adapter: ${filterKey}. ` +
-          `Valid keys: ${SOURCES.map((s) => s.adapterKey).join(", ")}`,
-      );
-      return 1;
-    }
-    // Independent: separate S3 clients (distinct module-level vars in
-    // apps/api/src/lib/s3.ts), no shared state. runOneCycle depends on
-    // both completing first, so it stays sequential after.
-    await Promise.all([refreshS3(), refreshCorpusS3()]);
-    if (isDraining()) {
-      return 0;
-    }
-    const attempt = await runOneCycle(match.adapterKey, match.name, {
-      maxPages,
-      maxDecisions,
-    });
-    if (attempt.type !== "ran") {
-      return 0;
-    }
-    return attempt.cycle.outcome === CYCLE_OUTCOME.COMPLETED ||
-      attempt.cycle.outcome === CYCLE_OUTCOME.PAUSED
-      ? 0
-      : 1;
+    case "daemon":
+      break;
+    default:
+      selection satisfies never;
+      return panic("Unhandled case-law runner mode");
   }
-
-  if (STANDING_SOURCES.length === 0) {
-    logError("No adapters enabled. Check DISABLED_ADAPTERS env var.");
-    return 1;
-  }
-
-  // All adapters: independent concurrent loops.
+  // Standing adapters run independent concurrent loops.
   daemonMode = true;
   logInfo("Ingestion daemon started.");
   startEventLoopWatchdog();
@@ -1085,7 +1001,7 @@ export const runCaseLawIngest = async (
   writeHeartbeat();
 
   const adapterLoops: Promise<void>[] = [];
-  for (const source of STANDING_SOURCES) {
+  for (const source of selection.cycles) {
     adapterLoops.push(runAdapterLoop(source));
   }
 
@@ -1576,13 +1492,17 @@ export const runCaseLawIngest = async (
                   `superseded=${summary.superseded} ` +
                   `deferred=${summary.deferred} ` +
                   `parked=${summary.parked} ` +
+                  `publisherHeld=${summary["publisher-held"]} ` +
+                  `publisherRefused=${summary["publisher-refused"]} ` +
                   `publisherStatus=${summary.failures["publisher-status"]} ` +
                   `network=${summary.failures.network} ` +
                   `tooLarge=${summary.failures["too-large"]} ` +
                   `unparseable=${summary.failures.unparseable} ` +
                   `lastFailure=${summary.lastFailureDetail ?? "none"} ` +
                   `failed=${summary.failed} ` +
-                  `lastErrorType=${summary.failed === 0 ? "none" : errorTag(summary.lastError)} ` +
+                  `lastErrorType=${summary.lastError === undefined ? "none" : errorTag(summary.lastError)} ` +
+                  `lastRefusalSource=${summary.lastRefusal?.adapterKey ?? "none"} ` +
+                  `lastRefusalRetryAfterMs=${summary.lastRefusal?.retryAfterMs ?? "none"} ` +
                   `lastErrorKind=${summary.lastErrorDiagnostic?.kind ?? "none"} ` +
                   `lastHttpStatus=${summary.lastErrorDiagnostic?.httpStatus ?? "none"} ` +
                   `lastHttpStatusClass=${summary.lastErrorDiagnostic?.httpStatusClass ?? "none"}`,
@@ -1631,7 +1551,7 @@ export const runCaseLawIngest = async (
         );
       }
     };
-    for (const { adapterKey, name } of SOURCES) {
+    for (const { adapterKey, name } of selection.reconciliation) {
       const adapter = getAdapter(adapterKey);
       const reconciliation = adapter?.reconciliation;
       // Every case-law adapter implements the capability. Absence here means
@@ -1742,21 +1662,24 @@ export const runCaseLawIngest = async (
   // publisher on boot.
   const sourceTotalLoop = (async () => {
     const now = () => Temporal.Now.instant().epochMilliseconds;
-    // The enabled set, not the registry: a poll is an external request like
-    // any other, so it must not reach a publisher an operator disabled.
-    const pollableAdapters = SOURCES.flatMap(({ adapterKey }) => {
-      const adapter = getAdapter(adapterKey);
-      if (adapter === undefined) {
-        logError(
-          `[source-totals] No adapter registered for source ${adapterKey}`,
-        );
-        return [];
-      }
-      return [adapter];
-    });
+    // A total probe can contact the publisher even without a crawl.
+    const pollableAdapters = selection.publisherTotals.flatMap(
+      ({ adapterKey }) => {
+        const adapter = getAdapter(adapterKey);
+        if (adapter === undefined) {
+          logError(
+            `[source-totals] No adapter registered for source ${adapterKey}`,
+          );
+          return [];
+        }
+        return [adapter];
+      },
+    );
 
     await runSourceTotalPoll({
       adapters: pollableAdapters,
+      holdRefusedSource: async (refused) =>
+        await holdSourceRefusedTotal({ scopedDb: ingestionDb, ...refused }),
       isDraining,
       now,
       probeHeldTotal: async (adapterKey, minimumHoldMs, probe) => {
@@ -1765,7 +1688,6 @@ export const runCaseLawIngest = async (
           return null;
         }
         return await probeSourceTotalUnderPublisherHold({
-          now,
           probe,
           withLease: async (work) =>
             await withSourceTotalProbeLease(

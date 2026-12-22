@@ -1,4 +1,4 @@
-import { eslintCompatPlugin } from "@oxlint/plugins";
+import type { Plugin } from "@oxlint/plugins";
 
 import {
   type AstNode,
@@ -59,7 +59,7 @@ const isErrorCallbackUse = (
   );
 };
 
-export default eslintCompatPlugin({
+export default {
   meta: { name: "no-discarded-toast-error" },
   rules: {
     "no-discarded-toast-error": {
@@ -125,4 +125,4 @@ export default eslintCompatPlugin({
       },
     },
   },
-});
+} satisfies Plugin;

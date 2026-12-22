@@ -159,31 +159,22 @@ test("a request from the running operation observes the already published slot",
 
 test("a settlement failure reaches its owner", async () => {
   const failure = new DrainFailure({ message: "Synthetic settlement failure" });
-  const originalWithResolvers = Promise.withResolvers.bind(Promise);
   const handled = Promise.withResolvers<unknown>();
-  const withResolvers = spyOn(Promise, "withResolvers");
-  withResolvers.mockImplementationOnce(() => {
-    const resolvers = originalWithResolvers<undefined>();
-    return {
-      ...resolvers,
-      resolve: () => {
-        throw failure;
-      },
-    };
+  const completed = Promise.resolve();
+  const request = createCoalescedDrain(async () => await completed, {
+    onSettlementFailure: handled.resolve,
+  });
+  const first = request();
+  request();
+  // Starting the pending run is part of settling the first ticket.
+  const resolve = spyOn(Promise, "resolve");
+  resolve.mockImplementationOnce(() => {
+    throw failure;
   });
   try {
-    const request = createCoalescedDrain(
-      async () => await Promise.resolve(undefined),
-      {
-        onSettlementFailure: (error) => {
-          handled.resolve(error);
-        },
-      },
-    );
-    request();
+    await first.completion;
   } finally {
-    withResolvers.mockRestore();
+    resolve.mockRestore();
   }
-
   expect(await handled.promise).toBe(failure);
 });

@@ -289,6 +289,22 @@ describe("matchCarriedDecisions when the position's rules moved", () => {
       priorPositions: [priorPosition],
     });
 
+  test("a change to review instructions reopens a finding under either grading standard", () => {
+    for (const position of [tierPosition(), referencePosition()]) {
+      const earlier = {
+        ...position,
+        guidance: "Check the agreed jurisdiction.",
+      };
+      const later = {
+        ...position,
+        guidance: "Also consider related agreements.",
+      };
+      expect(carriedAcross(earlier, earlier)).toEqual(carried);
+      expect(carriedAcross(earlier, later)).toEqual([]);
+      expect(carriedAcross(earlier, position)).toEqual([]);
+    }
+  });
+
   test("keeps the decision when the rules are unchanged", () => {
     expect(carriedAcross(base, tierPosition())).toEqual(carried);
   });
@@ -333,7 +349,14 @@ describe("matchCarriedDecisions when the position's rules moved", () => {
     expect(carriedAcross(base, edited)).toEqual(carried);
   });
 
-  test("keeps the decision on a reference position whose kind is unchanged", () => {
+  test("reopens a reference finding when the issue guiding the comparison changes", () => {
+    const position = referencePosition();
+    expect(
+      carriedAcross(position, { ...position, issue: "Foro competente" }),
+    ).toEqual([]);
+  });
+
+  test("keeps the decision on a reference position whose source is unchanged", () => {
     expect(
       carriedAcross(
         referencePosition("parameter"),

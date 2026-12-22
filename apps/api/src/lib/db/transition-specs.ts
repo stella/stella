@@ -14,6 +14,8 @@ import {
   caseLawReconciliationWalks,
   caseLawReplayBatches,
   caseLawSitemapDrainProgress,
+  chatSubagentRuns,
+  chatThreadCompactions,
   desktopEditSessions,
   desktopTimeEntryBatches,
   EU_COMPLETION_STATUSES,
@@ -385,21 +387,65 @@ const READER_ANSWER_MESSAGE_TRANSITIONS = defineScopedTransitions({
   initial: ["streaming", "complete"],
 });
 
+const CHAT_THREAD_COMPACTION_TRANSITIONS = defineScopedTransitions({
+  table: chatThreadCompactions,
+  key: "id",
+  scope: [],
+  stateColumn: "status",
+  edges: { active: ["stale"], stale: [] },
+  initial: ["active"],
+  options: {
+    stateIndependentColumns: [
+      "deltaCursor",
+      "modelProvider",
+      "modelId",
+      "memoryExtractedAt",
+      "memoryExtractionAttemptedAt",
+      "memoryExtractionOrganizationId",
+      "memoryExtractionConsentAt",
+    ],
+  },
+});
+
 const DESKTOP_EDIT_SESSION_TRANSITIONS = defineTransitions(
   desktopEditSessions,
   {
-    open: ["finalized", "cancelled", "expired"],
+    open: ["finalized", "cancelled", "revoked", "expired"],
     finalized: [],
     cancelled: [],
+    revoked: [],
     expired: [],
   },
-  { terminal: ["finalized", "cancelled", "expired"] },
+  { terminal: ["finalized", "cancelled", "revoked", "expired"] },
 );
 
 const PDF_SIGNING_SESSION_TRANSITIONS = defineTransitions(
   pdfSigningSessions,
   { open: ["finalized", "cancelled"], finalized: [], cancelled: [] },
   { terminal: ["finalized", "cancelled"] },
+);
+
+/**
+ * A subagent run is `running` while one turn holds it and settles into how
+ * it ended; a later continuation takes it back to `running`. A `running` run
+ * is retaken only once its claimant's lease lapsed (the claim's guard), and
+ * the lease token fences every settlement to the turn holding it. No status
+ * is terminal: retention deletes a run, nothing finishes it for good.
+ */
+export const CHAT_SUBAGENT_RUN_TRANSITIONS = defineTransitions(
+  chatSubagentRuns,
+  {
+    running: ["completed", "needs_input", "budget_exhausted", "failed"],
+    completed: ["running"],
+    needs_input: ["running"],
+    budget_exhausted: ["running"],
+    failed: ["running"],
+  },
+  {
+    terminal: [],
+    fence: "leaseToken",
+    stateIndependentColumns: ["workspaceId", "modelId"],
+  },
 );
 
 export const HOSTED_CUSTOMER_ERASURE_TRANSITIONS = defineTransitions(
@@ -695,7 +741,8 @@ export const TRANSITIONS = {
   caseLawSitemapDrainProgress: SITEMAP_DRAIN_TRANSITIONS,
   caseLawStatuteCitationCountState: { unmanaged: UNMANAGED_REASONS.projection },
   caseLawWithdrawalHolds: WITHDRAWAL_HOLD_TRANSITIONS,
-  chatThreadCompactions: { unmanaged: UNMANAGED_REASONS.workerRun },
+  chatSubagentRuns: CHAT_SUBAGENT_RUN_TRANSITIONS,
+  chatThreadCompactions: CHAT_THREAD_COMPACTION_TRANSITIONS,
   chatTurns: { unmanaged: UNMANAGED_REASONS.workerRun },
   contactExtractionUploads: { unmanaged: UNMANAGED_REASONS.fileLifecycle },
   contacts: CONTACT_MONITORING_TRANSITIONS,

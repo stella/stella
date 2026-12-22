@@ -47,6 +47,7 @@ describe("decision facts", () => {
       judges: [],
       keywords: ["a", "b"],
       legalAreas: ["Stavební zákon", "Baurecht"],
+      metadataOmitted: undefined,
       precedentialStatus: "Unpublished",
       source: {
         name: "Czech Supreme Administrative Court",

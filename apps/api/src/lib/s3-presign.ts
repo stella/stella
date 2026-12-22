@@ -237,14 +237,23 @@ const buildStsClient = async (): Promise<CachedStsClient> => {
  * failure to every later caller for the life of the process.
  */
 const getAwsS3Client = async (): Promise<AwsS3Client> => {
-  if (_clientPromise) {
-    const cached = await _clientPromise;
+  for (;;) {
+    const observed = _clientPromise;
+    if (!observed) {
+      break;
+    }
+    const cached = await observed;
+    // Another waiter may already have replaced this expired client.
+    if (_clientPromise !== observed) {
+      continue;
+    }
     if (
       Temporal.Now.instant().epochMilliseconds - cached.createdAt <
       CLIENT_MAX_AGE_MS
     ) {
       return cached.client;
     }
+    break;
   }
   const nextPromise = buildAwsS3Client().catch((error: unknown) => {
     if (_clientPromise === nextPromise) {
@@ -258,14 +267,23 @@ const getAwsS3Client = async (): Promise<AwsS3Client> => {
 };
 
 const getStsClient = async (): Promise<STSClient> => {
-  if (_stsClientPromise) {
-    const cached = await _stsClientPromise;
+  for (;;) {
+    const observed = _stsClientPromise;
+    if (!observed) {
+      break;
+    }
+    const cached = await observed;
+    // Another waiter may already have replaced this expired client.
+    if (_stsClientPromise !== observed) {
+      continue;
+    }
     if (
       Temporal.Now.instant().epochMilliseconds - cached.createdAt <
       CLIENT_MAX_AGE_MS
     ) {
       return cached.client;
     }
+    break;
   }
 
   const nextPromise = buildStsClient().catch((error: unknown) => {

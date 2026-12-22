@@ -1,9 +1,3 @@
-/**
- * Court weight loader with in-memory cache: the seeded per-jurisdiction rank
- * table, compiled once a minute. The cache is per source; the public corpus
- * and the local one each own an instance (`public-case-law-config.ts`,
- * `local-case-law-config.ts`).
- */
 import { type SQL, sql } from "drizzle-orm";
 
 import type { CourtTierLabel } from "@stll/api-contract/case-law-court-tiers";
@@ -12,6 +6,14 @@ import {
   DECISION_INSTANCE_METADATA_KEY,
   type DecisionInstance,
 } from "@stll/api-contract/decision-instance";
+// parser-output-unchanged: list operations retain element order, numeric bounds and predicate ordering.
+/**
+ * Court weight loader with in-memory cache: the seeded per-jurisdiction rank
+ * table, compiled once a minute. The cache is per source; the public corpus
+ * and the local one each own an instance (`public-case-law-config.ts`,
+ * `local-case-law-config.ts`).
+ */
+import { maxOf } from "@stll/collections";
 import { Temporal } from "@stll/time";
 
 import { publishedCaseLawDecisions } from "@/api/db/schema";
@@ -367,23 +369,17 @@ export type CourtWeightCache = {
 
 /**
  * A registry cache over one source's rows. The source decides which database
- * the registry comes from; the cache keeps it to one read a minute and never
- * answers from another source's rows.
+ * the registry comes from; the cache answers from a compiled read for a
+ * minute and never from another source's rows.
  *
- * Concurrent misses share one read. A caller holding no connection may wait
- * on any read in flight. A caller holding one waits only on a read that
- * already has its connection (another holder's), never on one still queued
- * for the pool.
+ * Only a compiled registry is kept. A caller that misses reads itself, under
+ * its own bounded read, so it never waits on another caller's read or
+ * inherits its failure; a failed read leaves the cache as it was.
  */
 export const createCourtWeightCache = (
   readRows: CourtWeightRead,
 ): CourtWeightCache => {
   let cached: { map: CourtWeightMap; expiresAt: number } | null = null;
-  let pending: {
-    promise: Promise<CourtWeightMap>;
-    holdsConnection: boolean;
-    token: symbol;
-  } | null = null;
 
   const fresh = (): CourtWeightMap | null =>
     cached && Temporal.Now.instant().epochMilliseconds < cached.expiresAt
@@ -404,34 +400,15 @@ export const createCourtWeightCache = (
     return map;
   };
 
-  const startRead = async (
-    read: CourtWeightRead,
-    onRead: NonNullable<LoadCourtWeightsOptions["onRead"]>,
-    holdsConnection: boolean,
-  ): Promise<CourtWeightMap> => {
-    const token = Symbol("court-weight-read");
-    const promise = readAndCache(read, onRead).finally(() => {
-      if (pending?.token === token) {
-        pending = null;
-      }
-    });
-    pending = { promise, holdsConnection, token };
-    return await promise;
-  };
-
   const load = async ({
     onRead = untimedRead,
   }: LoadCourtWeightsOptions = {}): Promise<CourtWeightMap> =>
-    fresh() ?? (await (pending?.promise ?? startRead(readRows, onRead, false)));
+    fresh() ?? (await readAndCache(readRows, onRead));
 
   const loadWithin = async (
     read: CourtWeightRead,
     { onRead = untimedRead }: LoadCourtWeightsOptions = {},
-  ): Promise<CourtWeightMap> =>
-    fresh() ??
-    (await (pending?.holdsConnection === true
-      ? pending.promise
-      : startRead(read, onRead, true)));
+  ): Promise<CourtWeightMap> => fresh() ?? (await readAndCache(read, onRead));
 
   return {
     load,
@@ -440,7 +417,6 @@ export const createCourtWeightCache = (
       arrayOrEmpty((await load()).get(country)),
     invalidate: () => {
       cached = null;
-      pending = null;
     },
   };
 };
@@ -619,8 +595,8 @@ export const decisionCourtStandingAtAnyInstance = (
   map: CourtWeightMap,
   decision: Omit<DecisionCourt, "instance">,
 ): number =>
-  Math.max(
-    ...EVERY_DECISION_INSTANCE.map((instance) =>
+  maxOf(
+    EVERY_DECISION_INSTANCE.map((instance) =>
       decisionCourtStanding(map, { ...decision, instance }),
     ),
   );

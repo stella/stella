@@ -150,11 +150,6 @@ const expression = (value: boolean | string | undefined, waived: boolean) => {
   return v.parse(v.boolean(), result);
 };
 const assertScope = (candidate = workflow) => {
-  // These existing report-only checks are independent of the named waiver.
-  const reportOnlySteps = new Set([
-    "Run staging response policy checks",
-    "Run staging API model-turn smoke",
-  ]);
   for (const [jobName, job] of Object.entries(candidate.jobs)) {
     for (const step of job.steps ?? []) {
       if (
@@ -192,7 +187,10 @@ const assertScope = (candidate = workflow) => {
       expect(
         step["continue-on-error"] ?? false,
         `${step.name} cannot inherit the corpus waiver`,
-      ).toBe(jobName === "promote-staging" && reportOnlySteps.has(step.name));
+      ).toBe(
+        jobName === "promote-staging" &&
+          step.name === "Run staging API model-turn smoke",
+      );
     }
   }
 };
@@ -228,6 +226,7 @@ const record = (overrides: Record<string, string> = {}, candidate = workflow) =>
       DEPLOY_SHA: "a".repeat(40),
       DEPLOYMENT_ID: "1",
       WEB_SMOKE: "success",
+      RESPONSE_POLICY: "success",
       DEPLOYED_JOURNEYS: "success",
       MOCK_JOURNEYS: "success",
       API_SMOKE: "success",
@@ -313,6 +312,7 @@ test("the sole named waiver validates before checkout and derives its downstream
     `\${{ steps.corpus-preflight.outcome }}`,
   );
   for (const [name, id] of [
+    ["RESPONSE_POLICY", "response-policy"],
     ["DEPLOYED_JOURNEYS", "deployed-journeys"],
     ["MOCK_JOURNEYS", "mock-journeys"],
   ] as const) {
@@ -374,6 +374,7 @@ test("a declared corpus gap succeeds only with a passed preflight and skipped MC
   for (const overrides of [
     { CORPUS_PREFLIGHT: "failure" },
     { MCP_SMOKE: "failure" },
+    { RESPONSE_POLICY: "failure" },
     { WEB_SMOKE: "failure" },
   ]) {
     expect(statuses(record({ ...declared, ...overrides })).at(0)?.state).toBe(
@@ -400,6 +401,7 @@ test("unused waiver keeps normal success and every unrelated failure remains blo
     { WEB_SMOKE: "failure" },
     { API_SMOKE: "failure" },
     ...["failure", "skipped", "cancelled", ""].flatMap((outcome) => [
+      { RESPONSE_POLICY: outcome },
       { DEPLOYED_JOURNEYS: outcome },
       { MOCK_JOURNEYS: outcome },
     ]),

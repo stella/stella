@@ -193,6 +193,9 @@ const bindOpenedFile = async ({
       case AUTOMATIC_EDIT_BINDING.bound: {
         return { ...opened, currentVersionId: bound.currentVersionId };
       }
+      case AUTOMATIC_EDIT_BINDING.sessionOpen: {
+        return { ...opened, supportsDocxEdits: false };
+      }
       case AUTOMATIC_EDIT_BINDING.withheld: {
         return {
           entityId,

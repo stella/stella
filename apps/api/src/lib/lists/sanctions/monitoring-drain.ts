@@ -1,6 +1,8 @@
 import { panic, Result, TaggedError } from "better-result";
 import { and, asc, eq, inArray, sql } from "drizzle-orm";
 
+import { pushEach } from "@stll/collections";
+
 import { sanctionsContactMarks } from "@/api/db/schema";
 import {
   AUDIT_ACTION,
@@ -101,8 +103,9 @@ const processSanctionsContactMarks = async (
     if (marks.length === 0) {
       return { claimed: 0, terminal: 0, hasMore: page.nextCursor !== null };
     }
-    attempted.push(
-      ...marks.map(({ contactId, generation }) => ({ contactId, generation })),
+    pushEach(
+      attempted,
+      marks.map(({ contactId, generation }) => ({ contactId, generation })),
     );
     const ids = marks.map(({ contactId }) => contactId);
     await tx

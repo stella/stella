@@ -40,3 +40,17 @@ file.text().catch(() => "");`,
     ),
   ).toEqual([2]);
 });
+
+test("catches bound fallback handlers, parenthesized callbacks, and .then rejection handlers", async () => {
+  expect(
+    await lintSingleRule(
+      "no-swallowed-rejection",
+      [
+        "const ignore = (_err: unknown) => null;",
+        "risky().catch(ignore);",
+        "risky().catch((() => null));",
+        "risky().then(onOk, (_err) => null);",
+      ].join("\n"),
+    ),
+  ).toEqual([2, 3, 4]);
+});

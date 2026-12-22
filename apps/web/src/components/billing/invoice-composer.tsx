@@ -382,7 +382,14 @@ export const InvoiceComposer = ({
 
   return (
     <ComposerFrame
-      navigation={<StepNav hasItems={hasItems} onStep={setStep} step={step} />}
+      navigation={
+        <StepNav
+          hasItems={hasItems}
+          onStep={setStep}
+          step={step}
+          pending={submit.isPending}
+        />
+      }
       footer={
         <ComposerFooter
           currency={currency}
@@ -661,12 +668,13 @@ export const useComposerSubmit = ({
 };
 
 type StepNavProps = {
+  pending: boolean;
   step: ComposerStep;
   hasItems: boolean;
   onStep: (step: ComposerStep) => void;
 };
 
-const StepNav = ({ step, hasItems, onStep }: StepNavProps) => {
+const StepNav = ({ step, hasItems, onStep, pending }: StepNavProps) => {
   const t = useTranslations();
   const format = useFormatter();
   const current = COMPOSER_STEPS.findIndex(({ id }) => id === step);
@@ -676,8 +684,12 @@ const StepNav = ({ step, hasItems, onStep }: StepNavProps) => {
         <li key={candidate}>
           <Button
             aria-current={candidate === step ? "step" : undefined}
-            disabled={index > current && !hasItems}
-            disabledReason={t("billing.invoiceComposer.addItemsFirst")}
+            disabled={pending || (index > current && !hasItems)}
+            disabledReason={
+              pending
+                ? t("common.saving")
+                : t("billing.invoiceComposer.addItemsFirst")
+            }
             onClick={() => onStep(candidate)}
             size="chip"
             variant={candidate === step ? "default" : "secondary"}

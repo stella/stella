@@ -347,18 +347,18 @@ export const readCapabilityCatalogFile = async (
   const text = await Result.tryPromise(
     async () => await readFile(filePath, "utf-8"),
   );
-  if (!Result.isOk(text) || hashSha256Hex(text.value) !== digest) {
-    return undefined;
+  if (Result.isOk(text) && hashSha256Hex(text.value) === digest) {
+    // A catalog in use stays among the kept ones: pruning goes by last use.
+    // Best effort; a file another process just removed is read again later.
+    const now = new Date();
+    (
+      await Result.tryPromise(async () => {
+        await utimes(filePath, now, now);
+      })
+    ).unwrapOr(undefined);
+    return text.value;
   }
-  // A catalog in use stays among the kept ones: pruning goes by last use.
-  // Best effort; a file another process just removed is read again later.
-  const now = new Date();
-  (
-    await Result.tryPromise(async () => {
-      await utimes(filePath, now, now);
-    })
-  ).unwrapOr(undefined);
-  return text.value;
+  return undefined;
 };
 
 /**

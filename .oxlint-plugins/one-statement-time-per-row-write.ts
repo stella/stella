@@ -9,7 +9,7 @@
 //   .set({ expiresAt: sql`statement_timestamp() + ${ttl}`, updatedAt: sql`statement_timestamp()` })
 //   .set({ updatedAt: sql`clock_timestamp()` })
 
-import { eslintCompatPlugin } from "@oxlint/plugins";
+import type { Plugin } from "@oxlint/plugins";
 
 const ROW_WRITE_KEYS = new Set(["set", "values"]);
 
@@ -63,7 +63,7 @@ const propertyName = (node: unknown): string | undefined => {
     : undefined;
 };
 
-export default eslintCompatPlugin({
+export default {
   meta: { name: "one-statement-time-per-row-write" },
   rules: {
     "one-statement-time-per-row-write": {
@@ -115,4 +115,4 @@ export default eslintCompatPlugin({
       },
     },
   },
-});
+} satisfies Plugin;

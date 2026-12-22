@@ -112,6 +112,18 @@
       {
         "reason": "Shorter legislation tool summaries in the discoverable tool list",
         "tokens": 40360
+      },
+      {
+        "reason": "Add read_template to the chat tool schema so stored template wording can be inspected with fields intact.",
+        "tokens": 40581
+      },
+      {
+        "reason": "spawn_subagents gains effort, document scope and run continuation",
+        "tokens": 41008
+      },
+      {
+        "reason": "Expose single-document review start and findings alongside matter-wide playbook review.",
+        "tokens": 41422
       }
     ],
     "anthropic/extended": [
@@ -226,6 +238,18 @@
       {
         "reason": "Shorter legislation tool summaries in the discoverable tool list",
         "tokens": 40861
+      },
+      {
+        "reason": "Add read_template to the chat tool schema so stored template wording can be inspected with fields intact.",
+        "tokens": 41084
+      },
+      {
+        "reason": "spawn_subagents gains effort, document scope and run continuation",
+        "tokens": 41510
+      },
+      {
+        "reason": "Expose single-document review start and findings alongside matter-wide playbook review.",
+        "tokens": 41923
       }
     ],
     "bedrock/default": [
@@ -328,6 +352,14 @@
       {
         "reason": "adds the Czech filing list and fetch, 706-785 tokens, Czech-practice organisations only",
         "tokens": 40087
+      },
+      {
+        "reason": "spawn_subagents gains effort, document scope and run continuation",
+        "tokens": 40661
+      },
+      {
+        "reason": "Expose single-document review start and findings alongside matter-wide playbook review.",
+        "tokens": 41069
       }
     ],
     "bedrock/extended": [
@@ -430,6 +462,14 @@
       {
         "reason": "adds the Czech filing list and fetch, 706-785 tokens, Czech-practice organisations only",
         "tokens": 40575
+      },
+      {
+        "reason": "spawn_subagents gains effort, document scope and run continuation",
+        "tokens": 41150
+      },
+      {
+        "reason": "Expose single-document review start and findings alongside matter-wide playbook review.",
+        "tokens": 41557
       }
     ],
     "google/default": [
@@ -528,6 +568,14 @@
       {
         "reason": "adds the Czech filing list and fetch, 706-785 tokens, Czech-practice organisations only",
         "tokens": 38791
+      },
+      {
+        "reason": "spawn_subagents gains effort, document scope and run continuation",
+        "tokens": 39338
+      },
+      {
+        "reason": "Expose single-document review start and findings alongside matter-wide playbook review.",
+        "tokens": 39740
       }
     ],
     "google/extended": [
@@ -622,6 +670,14 @@
       {
         "reason": "adds the Czech filing list and fetch, 706-785 tokens, Czech-practice organisations only",
         "tokens": 39270
+      },
+      {
+        "reason": "spawn_subagents gains effort, document scope and run continuation",
+        "tokens": 39816
+      },
+      {
+        "reason": "Expose single-document review start and findings alongside matter-wide playbook review.",
+        "tokens": 40217
       }
     ],
     "mistral/default": [
@@ -724,6 +780,14 @@
       {
         "reason": "adds the Czech filing list and fetch, 706-785 tokens, Czech-practice organisations only",
         "tokens": 41530
+      },
+      {
+        "reason": "spawn_subagents gains effort, document scope and run continuation",
+        "tokens": 42088
+      },
+      {
+        "reason": "Expose single-document review start and findings alongside matter-wide playbook review.",
+        "tokens": 42504
       }
     ],
     "mistral/extended": [
@@ -826,6 +890,14 @@
       {
         "reason": "adds the Czech filing list and fetch, 706-785 tokens, Czech-practice organisations only",
         "tokens": 42055
+      },
+      {
+        "reason": "spawn_subagents gains effort, document scope and run continuation",
+        "tokens": 42613
+      },
+      {
+        "reason": "Expose single-document review start and findings alongside matter-wide playbook review.",
+        "tokens": 43030
       }
     ],
     "openai/default": [
@@ -928,6 +1000,14 @@
       {
         "reason": "adds the Czech filing list and fetch, 706-785 tokens, Czech-practice organisations only",
         "tokens": 41083
+      },
+      {
+        "reason": "spawn_subagents gains effort, document scope and run continuation",
+        "tokens": 41636
+      },
+      {
+        "reason": "Expose single-document review start and findings alongside matter-wide playbook review.",
+        "tokens": 42047
       }
     ],
     "openai/extended": [
@@ -1030,6 +1110,14 @@
       {
         "reason": "adds the Czech filing list and fetch, 706-785 tokens, Czech-practice organisations only",
         "tokens": 41598
+      },
+      {
+        "reason": "spawn_subagents gains effort, document scope and run continuation",
+        "tokens": 42151
+      },
+      {
+        "reason": "Expose single-document review start and findings alongside matter-wide playbook review.",
+        "tokens": 42562
       }
     ],
     "openrouter-anthropic/default": [
@@ -1132,6 +1220,14 @@
       {
         "reason": "adds the Czech filing list and fetch, 706-785 tokens, Czech-practice organisations only",
         "tokens": 41431
+      },
+      {
+        "reason": "spawn_subagents gains effort, document scope and run continuation",
+        "tokens": 42034
+      },
+      {
+        "reason": "Expose single-document review start and findings alongside matter-wide playbook review.",
+        "tokens": 42455
       }
     ],
     "openrouter-anthropic/extended": [
@@ -1234,6 +1330,14 @@
       {
         "reason": "adds the Czech filing list and fetch, 706-785 tokens, Czech-practice organisations only",
         "tokens": 41942
+      },
+      {
+        "reason": "spawn_subagents gains effort, document scope and run continuation",
+        "tokens": 42546
+      },
+      {
+        "reason": "Expose single-document review start and findings alongside matter-wide playbook review.",
+        "tokens": 42966
       }
     ],
     "openrouter/default": [
@@ -1336,6 +1440,14 @@
       {
         "reason": "adds the Czech filing list and fetch, 706-785 tokens, Czech-practice organisations only",
         "tokens": 41431
+      },
+      {
+        "reason": "spawn_subagents gains effort, document scope and run continuation",
+        "tokens": 42034
+      },
+      {
+        "reason": "Expose single-document review start and findings alongside matter-wide playbook review.",
+        "tokens": 42455
       }
     ],
     "openrouter/extended": [
@@ -1438,6 +1550,14 @@
       {
         "reason": "adds the Czech filing list and fetch, 706-785 tokens, Czech-practice organisations only",
         "tokens": 41942
+      },
+      {
+        "reason": "spawn_subagents gains effort, document scope and run continuation",
+        "tokens": 42546
+      },
+      {
+        "reason": "Expose single-document review start and findings alongside matter-wide playbook review.",
+        "tokens": 42966
       }
     ]
   },

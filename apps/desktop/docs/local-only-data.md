@@ -15,6 +15,22 @@ and how long it stays is listed in the
 `src-tauri/src/activity_data_map.rs`. Its test fails when a stored field has
 no row there.
 
+## Selected pins
+
+Clips can publish a snapshot of plain text from explicitly selected groups.
+The native confirmation identifies the account, server and groups. Changing
+the selection data invalidates confirmation. Only an encrypted snapshot goes
+to stella. Each replacement uses a new code shown in a native dialog. History,
+source apps, rich content and subsequent changes stay local. Removing a
+snapshot prevents further downloads. It cannot retract text already unlocked
+on a device.
+
+A linked desktop requests the sealed snapshot only from the Clips window.
+The unlock code stays in that window. The receiver checks the linked identity,
+decrypts in memory, and closes on focus loss or account change. Viewing a
+group neither reads nor writes the system clipboard. Explicitly copying
+selected text is an ordinary system copy subject to local capture settings.
+
 ## Checklist
 
 - **Own encryption key.** Each store has its own keychain account

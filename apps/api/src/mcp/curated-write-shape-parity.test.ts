@@ -68,6 +68,9 @@ const CURATED_WRITE_CAPABILITIES = {
   remove_matter_member: {
     noCapabilityReason: "This native tool owns membership orchestration.",
   },
+  run_document_review: {
+    noCapabilityReason: "This native tool starts a review of one document.",
+  },
   run_playbook: {
     noCapabilityReason: "This native tool owns playbook execution.",
   },

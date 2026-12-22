@@ -9,6 +9,7 @@ import { useExternalSyncEffect, useLatestCallback } from "@stll/ui/effects";
 import { StellaWordmarkLatin } from "@stll/ui/stella-wordmark";
 import { Text } from "@stll/ui/text";
 
+import { FlutedBrandBackdrop } from "@/components/fluted-brand-backdrop";
 import { epochMilliseconds } from "@/connection/clock";
 import { useSession } from "@/connection/session-provider";
 import { deviceAccountStore } from "@/native/account-store";
@@ -18,6 +19,7 @@ import {
   DEVICE_PRIVACY_AVAILABLE,
   setPrivacyBlurEnabled,
 } from "@/native/device-privacy";
+import { setKeyboardPins } from "@/native/keyboard-dictation";
 import {
   DEFAULT_DEVICE_PRIVACY_PREFERENCES,
   effectivePrivacyBlur,
@@ -40,6 +42,7 @@ type GateState = {
 export const DeviceLockGate = () => {
   const t = useTranslations("devicePrivacy");
   const settingsT = useTranslations("settings");
+  const signInT = useTranslations("signIn");
   const { signOut, state } = useSession();
   const session =
     state.status === "signed-in" ? (state.source.session() ?? null) : null;
@@ -113,6 +116,9 @@ export const DeviceLockGate = () => {
 
     const subscription = AppState.addEventListener("change", (next) => {
       if (next === "background") {
+        if (prefsRef.current.appLock) {
+          setKeyboardPins(null);
+        }
         backgroundedAtRef.current = epochMilliseconds();
         return;
       }
@@ -142,6 +148,7 @@ export const DeviceLockGate = () => {
               }));
           backgroundedAtRef.current = null;
           if (shouldLock) {
+            setKeyboardPins(null);
             setGate({ signInId: session.signInId, status: "locked" });
             void attemptUnlock(session.signInId);
           }
@@ -165,10 +172,16 @@ export const DeviceLockGate = () => {
       className="bg-background items-center justify-center gap-6 px-8"
       style={StyleSheet.absoluteFill}
     >
-      <StellaWordmarkLatin height={28} />
-      {status === "locked" ? (
+      <FlutedBrandBackdrop />
+      <View className="items-center gap-3">
+        <StellaWordmarkLatin height={36} />
+        <Text className="text-center" variant="caption">
+          {signInT("headline")}
+        </Text>
+      </View>
+      {status === "locked" && !unlocking ? (
         <>
-          <View className="items-center gap-2">
+          <View className="items-center gap-1.5">
             <Text accessibilityRole="header" variant="title">
               {t("lockedTitle")}
             </Text>
@@ -178,8 +191,7 @@ export const DeviceLockGate = () => {
           </View>
           <View className="w-full max-w-xs gap-3">
             <Button
-              disabled={unlocking || signingOut}
-              loading={unlocking}
+              disabled={signingOut}
               onPress={() => {
                 void attemptUnlock(session.signInId);
               }}
@@ -188,7 +200,7 @@ export const DeviceLockGate = () => {
               {t("unlock")}
             </Button>
             <Button
-              disabled={unlocking || signingOut}
+              disabled={signingOut}
               loading={signingOut}
               onPress={() => {
                 startSignOut(async () => {

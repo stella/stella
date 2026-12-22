@@ -952,6 +952,16 @@ describe("dated waiver removal publication", () => {
 });
 
 describe("independent proposal file failures", () => {
+  test("validation parses proposals without resolving imports or executing modules", () => {
+    const files = {
+      "view.tsx": 'import View from "./absent"; export default <View />;',
+      "entry.cts": "const value: number = 1; export = value;",
+      "entry.cjs": 'throw new TypeError("validation must not run this");',
+      "types.d.ts": "export declare const value: string;",
+    };
+    expect(() => validateRemovalModules(files)).not.toThrow();
+  });
+
   test("module parsing reports every invalid file and succeeds exactly when none are invalid", async () => {
     const modules = ["one.ts", "two.js", "three.mts", "four.tsx"];
     for (const invalid of [[], ["one.ts"], ["two.js", "four.tsx"], modules]) {
@@ -965,7 +975,7 @@ describe("independent proposal file failures", () => {
       );
       files["nonmodule.txt"] = "export const value = (;";
       if (invalid.length === 0) {
-        await validateRemovalModules(files);
+        validateRemovalModules(files);
         continue;
       }
       let githubCalls = 0;

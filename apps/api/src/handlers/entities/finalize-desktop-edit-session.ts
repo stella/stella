@@ -7,8 +7,10 @@ import { workspaceAcceptsWrites } from "@stll/api-contract/workspace-status";
 import { chunk as chunkItems } from "@stll/concurrency/chunk";
 import { sha256Hex as hashSha256Hex } from "@stll/sha256/bun";
 
+import { allOf } from "@/api/db/predicates";
 import { safeDbFromScoped } from "@/api/db/safe-db";
 import {
+  bufferObjectCleanupIntents,
   cellMetadata,
   desktopEditSessions,
   entities,
@@ -22,6 +24,7 @@ import {
   AUDIT_ACTION,
   AUDIT_RESOURCE_TYPE,
   createAuditRecorder,
+  createBackgroundAuditRecorder,
 } from "@/api/lib/audit-log";
 import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
@@ -32,17 +35,28 @@ import {
   retirePublishedObjectCleanupIntentsInTransaction,
 } from "@/api/lib/buffer-intent-reconciliation";
 import { resourceIdSchema } from "@/api/lib/custom-schema";
-import { lockWorkspaceLifecycle } from "@/api/lib/db/aggregate-lock";
+import {
+  lockDesktopEditSession,
+  lockWorkspaceLifecycle,
+} from "@/api/lib/db/aggregate-lock";
+import { holdMemberAccessOnTx } from "@/api/lib/db/member-access-hold";
 import { TRANSITIONS } from "@/api/lib/db/transition-specs";
 import { transition } from "@/api/lib/db/transitions";
 import { isDeploymentFeatureEnabled } from "@/api/lib/deployment-feature";
 import { desktopEditMimeTypeForFileType } from "@/api/lib/desktop-edit-file-types";
 import { closeSessionConnections } from "@/api/lib/desktop-edit-session-notifications";
 import {
+  expiredDocxDraft,
+  liveDesktopEditSessionPredicates,
+} from "@/api/lib/desktop-edit-session-predicates";
+import {
   authorizeDesktopEditSession,
+  authorizeExpiredDocxDraft,
+  canSessionCreatorStillEdit,
   DESKTOP_EDIT_SESSION_TAKEN_OVER_CODE,
   DESKTOP_EDIT_SESSION_TAKEN_OVER_MESSAGE,
   hashDesktopEditSessionToken,
+  resolveEditVersionConflict,
 } from "@/api/lib/desktop-edit-sessions";
 import { DESKTOP_EDIT_DOCUMENT_SOURCE } from "@/api/lib/document-source";
 import {
@@ -89,6 +103,7 @@ import {
 } from "@/api/lib/s3";
 import type { S3ObjectWriteCertainty } from "@/api/lib/s3";
 import { brandPersistedUserId } from "@/api/lib/safe-id-boundaries";
+import { buildDesktopEditCheckpointCleanupIntents } from "@/api/lib/scheduler/tasks/desktop-edit-session-expiry-cleanup";
 import {
   processExtraction,
   requestNativeExtractionRun,
@@ -113,6 +128,7 @@ export const finalizeDesktopEditSessionParamsSchema = v.object({
 });
 
 export const finalizeDesktopEditSessionBodySchema = v.object({
+  onConflict: v.optional(v.literal("discard")),
   sessionToken: v.pipe(v.string(), v.minLength(64), v.maxLength(64)),
 });
 
@@ -124,15 +140,83 @@ type FinalizeDesktopEditSessionHandlerProps = {
 };
 
 export const finalizeDesktopEditSessionHandler = async ({
-  body: { sessionToken },
+  body: { sessionToken, onConflict },
   sessionId,
   request,
   server,
-}: FinalizeDesktopEditSessionHandlerProps) => {
-  const authorizedSession = await authorizeDesktopEditSession({
+}: FinalizeDesktopEditSessionHandlerProps) =>
+  await finalizeSession({
+    type: "client",
+    onConflict,
     sessionId,
-    sessionToken,
+    request,
+    server,
+    tokenHash: hashDesktopEditSessionToken(sessionToken),
+    authorizedSession: await authorizeDesktopEditSession({
+      sessionId,
+      sessionToken,
+    }),
   });
+
+export const finalizeExpiredDocxDraft = async (
+  draft: Parameters<typeof authorizeExpiredDocxDraft>[0] & {
+    signal: AbortSignal;
+  },
+  db: Parameters<typeof authorizeExpiredDocxDraft>[1],
+) =>
+  await finalizeSession({
+    ...draft,
+    authorizedSession: await authorizeExpiredDocxDraft(draft, db),
+  });
+
+type FinalizeSessionOptions = {
+  sessionId: SafeId<"desktopEditSession">;
+  tokenHash: string;
+  authorizedSession: Awaited<ReturnType<typeof authorizeDesktopEditSession>>;
+} & (
+  | ({ type: "client"; onConflict: "discard" | undefined } & Pick<
+      FinalizeDesktopEditSessionHandlerProps,
+      "request" | "server"
+    >)
+  | { type: "expiry"; cutoff: Date; signal: AbortSignal }
+);
+
+const finalizationAudit = (
+  options: FinalizeSessionOptions,
+  session: Extract<
+    FinalizeSessionOptions["authorizedSession"],
+    { status: "authorized" }
+  >["value"],
+) => {
+  const bindings = {
+    organizationId: session.organizationId,
+    workspaceId: session.workspaceId,
+    userId: brandPersistedUserId(session.userId),
+  };
+  const recordAuditEvent =
+    options.type === "client"
+      ? createAuditRecorder({
+          ...bindings,
+          request: options.request,
+          server: options.server,
+        })
+      : createBackgroundAuditRecorder({
+          ...bindings,
+          execution: {
+            performer: {
+              type: "service",
+              id: "desktop-edit-session-expiry",
+              name: "Desktop edit session expiry",
+            },
+            trigger: { type: "system", source: "desktop-edit-session-expiry" },
+          },
+        });
+
+  return { recordAuditEvent, bindings };
+};
+
+const finalizeSession = async (options: FinalizeSessionOptions) => {
+  const { sessionId, authorizedSession, tokenHash } = options;
 
   if (authorizedSession.status === "missing") {
     return status(404, {
@@ -250,13 +334,102 @@ export const finalizeDesktopEditSessionHandler = async ({
     return Result.isOk(result);
   };
 
-  const recordAuditEvent = createAuditRecorder({
-    organizationId: authorizedSession.value.organizationId,
-    workspaceId: authorizedSession.value.workspaceId,
-    userId: brandPersistedUserId(authorizedSession.value.userId),
-    request,
-    server,
-  });
+  const { recordAuditEvent, bindings } = finalizationAudit(
+    options,
+    authorizedSession.value,
+  );
+  const request =
+    options.type === "client" ? options.request : { signal: options.signal };
+  const lockFinalization = async (
+    tx: Parameters<typeof holdMemberAccessOnTx>[0],
+  ) => {
+    if (options.type === "expiry") {
+      // A scheduled publication must hold the creator's current authority
+      // through commit, including a revocation racing the initial read.
+      const access = await holdMemberAccessOnTx(tx, {
+        organizationId: bindings.organizationId,
+        userId: bindings.userId,
+        workspaceIds: [bindings.workspaceId],
+      });
+      if (
+        access.type !== "held" ||
+        !access.workspaceIds.includes(bindings.workspaceId) ||
+        !(await canSessionCreatorStillEdit(tx, sessionId))
+      ) {
+        return {
+          error: {
+            message: "Desktop edit permission was revoked.",
+            statusCode: 403,
+          },
+        } as const;
+      }
+    }
+    await lockWorkspaceLifecycle(tx, authorizedSession.value.workspaceId);
+    const workspaceRows = await tx
+      .select({ status: workspaces.status })
+      .from(workspaces)
+      .where(eq(workspaces.id, authorizedSession.value.workspaceId))
+      .limit(1)
+      .for("update");
+    if (!workspaceAcceptsWrites(workspaceRows.at(0)?.status)) {
+      return {
+        error: { message: "Workspace is not active", statusCode: 409 },
+      } as const;
+    }
+
+    const editSession = await lockDesktopEditSession(
+      tx,
+      and(
+        eq(desktopEditSessions.id, sessionId),
+        options.type === "expiry"
+          ? expiredDocxDraft(options.cutoff)
+          : allOf(liveDesktopEditSessionPredicates(new Date())),
+        eq(
+          desktopEditSessions.workspaceId,
+          authorizedSession.value.workspaceId,
+        ),
+      ),
+    );
+
+    if (!editSession) {
+      return {
+        error: {
+          message: "Desktop edit session not found.",
+          statusCode: 404,
+        },
+      } as const;
+    }
+
+    if (editSession.sessionTokenHash !== tokenHash) {
+      return {
+        error: {
+          code: DESKTOP_EDIT_SESSION_TAKEN_OVER_CODE,
+          message: DESKTOP_EDIT_SESSION_TAKEN_OVER_MESSAGE,
+          statusCode: 409,
+        },
+      } as const;
+    }
+
+    if (editSession.status !== "open") {
+      return {
+        error: {
+          message: "Desktop edit session is already closed.",
+          statusCode: 409,
+        },
+      } as const;
+    }
+
+    if (editSession.fileType !== authorizedSession.value.fileType) {
+      return {
+        error: {
+          message: "Desktop edit session file type changed while finalizing.",
+          statusCode: 409,
+        },
+      } as const;
+    }
+
+    return { editSession };
+  };
 
   try {
     // The session + entity FOR UPDATE locks are deliberately held across the
@@ -270,89 +443,11 @@ export const finalizeDesktopEditSessionHandler = async ({
     // 500 instead of a clean 409, for only a marginal lock-duration win on
     // this low-frequency, single-entity path.
     const result = await authorizedSession.value.scopedDb(async (tx) => {
-      await lockWorkspaceLifecycle(tx, authorizedSession.value.workspaceId);
-      const workspaceRows = await tx
-        .select({ status: workspaces.status })
-        .from(workspaces)
-        .where(eq(workspaces.id, authorizedSession.value.workspaceId))
-        .limit(1)
-        .for("update");
-      if (!workspaceAcceptsWrites(workspaceRows.at(0)?.status)) {
-        return {
-          error: { message: "Workspace is not active", statusCode: 409 },
-        } as const;
+      const locked = await lockFinalization(tx);
+      if (locked.error !== undefined) {
+        return { error: locked.error } as const;
       }
-
-      const lockedSessions = await tx
-        .select({
-          baseVersionId: desktopEditSessions.baseVersionId,
-          checkpointFileId: desktopEditSessions.checkpointFileId,
-          checkpointScanWarnings: desktopEditSessions.checkpointScanWarnings,
-          checkpointSha256Hex: desktopEditSessions.checkpointSha256Hex,
-          checkpointSizeBytes: desktopEditSessions.checkpointSizeBytes,
-          checkpointUpdatedAt: desktopEditSessions.checkpointUpdatedAt,
-          entityId: desktopEditSessions.entityId,
-          fileName: desktopEditSessions.fileName,
-          fileType: desktopEditSessions.fileType,
-          id: desktopEditSessions.id,
-          propertyId: desktopEditSessions.propertyId,
-          sessionTokenHash: desktopEditSessions.sessionTokenHash,
-          status: desktopEditSessions.status,
-        })
-        .from(desktopEditSessions)
-        .where(
-          and(
-            eq(desktopEditSessions.id, sessionId),
-            eq(
-              desktopEditSessions.workspaceId,
-              authorizedSession.value.workspaceId,
-            ),
-          ),
-        )
-        .for("update");
-
-      const editSession = lockedSessions.at(0);
-
-      if (!editSession) {
-        return {
-          error: {
-            message: "Desktop edit session not found.",
-            statusCode: 404,
-          },
-        } as const;
-      }
-
-      if (
-        editSession.sessionTokenHash !==
-        hashDesktopEditSessionToken(sessionToken)
-      ) {
-        return {
-          error: {
-            code: DESKTOP_EDIT_SESSION_TAKEN_OVER_CODE,
-            message: DESKTOP_EDIT_SESSION_TAKEN_OVER_MESSAGE,
-            statusCode: 409,
-          },
-        } as const;
-      }
-
-      if (editSession.status !== "open") {
-        return {
-          error: {
-            message: "Desktop edit session is already closed.",
-            statusCode: 409,
-          },
-        } as const;
-      }
-
-      if (editSession.fileType !== authorizedSession.value.fileType) {
-        return {
-          error: {
-            message: "Desktop edit session file type changed while finalizing.",
-            statusCode: 409,
-          },
-        } as const;
-      }
-
+      const { editSession } = locked;
       if (
         editSession.checkpointSha256Hex === null ||
         editSession.checkpointSizeBytes === null ||
@@ -420,6 +515,26 @@ export const finalizeDesktopEditSessionHandler = async ({
         } as const;
       }
 
+      const conflict = resolveEditVersionConflict({
+        session: editSession,
+        currentVersionId: entity.currentVersionId,
+        onConflict: options.type === "client" ? options.onConflict : undefined,
+      });
+      if (conflict === "stale") {
+        return {
+          error: { message: "The conflicting draft changed.", statusCode: 409 },
+        } as const;
+      }
+      if (conflict === "retain") {
+        return {
+          error: {
+            code: "desktop_edit_session_draft_diverged",
+            message: "The file changed while editing. Your draft was retained.",
+            statusCode: 409,
+          },
+        } as const;
+      }
+
       const checkpointKey = createFileKey({
         fileId: editSession.checkpointFileId,
         mimeType: canonicalMimeType,
@@ -428,6 +543,7 @@ export const finalizeDesktopEditSessionHandler = async ({
       });
 
       if (entity.currentVersionId !== editSession.baseVersionId) {
+        const closedAt = new Date();
         const closed = await transition({
           tx,
           spec: TRANSITIONS.desktopEditSessions,
@@ -435,9 +551,23 @@ export const finalizeDesktopEditSessionHandler = async ({
           options: {
             from: ["open"],
             to: "cancelled",
-            set: { closedAt: new Date() },
+            set: { closedAt },
           },
           recordTransitionAuditEvent: async (auditTx) => {
+            await auditTx.insert(bufferObjectCleanupIntents).values(
+              buildDesktopEditCheckpointCleanupIntents({
+                now: closedAt,
+                sessions: [
+                  {
+                    checkpointFileId: editSession.checkpointFileId,
+                    checkpointSizeBytes: editSession.checkpointSizeBytes,
+                    fileType: editSession.fileType,
+                    organizationId: authorizedSession.value.organizationId,
+                    workspaceId: authorizedSession.value.workspaceId,
+                  },
+                ],
+              }),
+            );
             await recordAuditEvent(auditTx, {
               action: AUDIT_ACTION.UPDATE,
               resourceType: AUDIT_RESOURCE_TYPE.DESKTOP_EDIT_SESSION,
@@ -445,12 +575,21 @@ export const finalizeDesktopEditSessionHandler = async ({
               changes: {
                 status: { old: editSession.status, new: "cancelled" },
               },
-              metadata: { reason: "base_version_diverged" },
+              metadata: {
+                reason:
+                  conflict === "discard"
+                    ? "divergent_draft_discarded"
+                    : "base_version_diverged",
+              },
             });
           },
         });
         switch (closed.type) {
           case "transitioned":
+            if (conflict === "discard") {
+              checkpointKeyToDelete = checkpointKey;
+              return { outcome: "no_changes" } as const;
+            }
             break;
           case "stale":
             return panic("Locked desktop edit session failed to close");
@@ -458,8 +597,6 @@ export const finalizeDesktopEditSessionHandler = async ({
             closed satisfies never;
             return panic("Unhandled desktop edit session transition");
         }
-
-        checkpointKeyToDelete = checkpointKey;
 
         return {
           error: {
@@ -548,6 +685,7 @@ export const finalizeDesktopEditSessionHandler = async ({
         } as const;
       }
 
+      // oxlint-disable-next-line no-network-in-transaction/no-network-in-transaction -- The session lock keeps the checkpoint bytes consistent with the recorded hash.
       const checkpointBytes = await readS3ObjectBounded({
         bucket: envBase.S3_BUCKET,
         key: checkpointKey,
@@ -621,6 +759,7 @@ export const finalizeDesktopEditSessionHandler = async ({
 
       if (!isDeploymentFeatureEnabled("FEATURE_FILE_USAGE_LIMITS")) {
         writeState = S3_OBJECT_WRITE_CERTAINTY.UNCERTAIN;
+        // oxlint-disable-next-line no-network-in-transaction/no-network-in-transaction -- Hold the session, entity and cleanup locks until the new version is published.
         writeState = await writeS3ObjectWithRetry(
           {
             contentType: canonicalMimeType,

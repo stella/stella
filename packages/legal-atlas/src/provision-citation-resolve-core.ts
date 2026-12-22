@@ -1357,7 +1357,7 @@ const namesFurtherProvision = (
   resolver: CompiledResolver,
 ): boolean => {
   const blank = (text: string, start: number, end: number) =>
-    `${text.slice(0, start)}${" ".repeat(end - start)}${text.slice(end)}`;
+    `${text.slice(0, start).padEnd(end)}${text.slice(end)}`;
   let residual = after.replace(
     new RegExp(resolver.gazette.source, "giu"),
     (match) => " ".repeat(match.length),

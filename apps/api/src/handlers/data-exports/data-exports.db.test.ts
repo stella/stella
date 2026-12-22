@@ -20,6 +20,7 @@ import { member } from "@/api/db/auth-schema";
 import type { Transaction } from "@/api/db/root";
 import {
   ACTIVE_DATA_EXPORT_PREDICATE,
+  auditLogs,
   contacts,
   DATA_EXPORT_MAX_FAILURES,
   entities,
@@ -62,6 +63,7 @@ import {
   DATA_EXPORT_START_OUTCOME,
   startDataExport,
 } from "@/api/handlers/data-exports/start-export";
+import { AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
 import type { SafeId } from "@/api/lib/branded-types";
 import { createSafeId, toSafeId } from "@/api/lib/branded-types";
 import {
@@ -309,6 +311,8 @@ type RunForOptions = {
   controller?: AbortController;
   recordBytesCap?: number;
   verifyPlanBeforeFirstWrite?: boolean;
+  /** A tiny target puts every matter in a part of its own. */
+  partTargetBytes?: number;
 };
 
 const runFor = async (
@@ -319,6 +323,7 @@ const runFor = async (
     controller = new AbortController(),
     recordBytesCap = DATA_EXPORT_RECORD_BYTES_CAP,
     verifyPlanBeforeFirstWrite = false,
+    partTargetBytes = 2 * 1024 ** 3,
   }: RunForOptions = {},
 ) => {
   const db = createRootMembershipScopedDb(
@@ -381,7 +386,7 @@ const runFor = async (
       },
       pace,
       signal,
-      partTargetBytes: 2 * 1024 ** 3,
+      partTargetBytes,
       recordBytesCap,
       now: () => now,
     },
@@ -1769,6 +1774,121 @@ describe("run ownership", () => {
       .where(eq(organizationDataExports.id, exportId));
   });
 
+  test("a resumed run rebuilds a part written without SHA256SUMS, and audits every part's checksums digest", async () => {
+    const exportId = await insertExport({
+      organizationId: ids.orgA,
+      requestedBy: ids.userAdmin,
+    });
+    const readParts = async () =>
+      (
+        await testDb
+          .select({ parts: organizationDataExports.parts })
+          .from(organizationDataExports)
+          .where(eq(organizationDataExports.id, exportId))
+      ).at(0)?.parts ?? panic("The export row must exist");
+    try {
+      const controller = new AbortController();
+      // Every matter is a part of its own; stop at the first matter loaded
+      // after a part has been checkpointed.
+      const first = await runFor(ids.userAdmin, exportId, {
+        controller,
+        partTargetBytes: 1,
+        wrapSource: (source) => ({
+          ...source,
+          loadMatter: async (matterId, scope) => {
+            if ((await readParts()).length > 0) {
+              controller.abort();
+            }
+            return await source.loadMatter(matterId, scope);
+          },
+        }),
+      });
+      expect(first.outcome).toBe(DATA_EXPORT_RUN_OUTCOME.RESUMABLE);
+      const checkpointed = await readParts();
+      expect(checkpointed.length).toBeGreaterThan(0);
+      // The checkpoints as a run before SHA256SUMS stored them.
+      await testDb
+        .update(organizationDataExports)
+        .set({
+          parts: checkpointed.map(
+            ({ checksumsSha256: _checksumsSha256, ...part }) => part,
+          ),
+        })
+        .where(eq(organizationDataExports.id, exportId));
+
+      const resumed = await runFor(ids.userAdmin, exportId, {
+        partTargetBytes: 1,
+      });
+      expect(resumed.outcome).toBe(DATA_EXPORT_RUN_OUTCOME.READY);
+      const parts = await readParts();
+      const resumedAttempt = (await statusOf(exportId))?.attempt;
+      // Rebuilt, not listed twice: one record per part, all from this run.
+      expect(parts.map(({ index }) => index)).toEqual(
+        parts.map((_part, position) => position + 1),
+      );
+      expect(parts.every((part) => part.attempt === resumedAttempt)).toBe(true);
+      const audited = await testDb
+        .select({ metadata: auditLogs.metadata })
+        .from(auditLogs)
+        .where(
+          and(
+            eq(auditLogs.resourceType, AUDIT_RESOURCE_TYPE.DATA_EXPORT),
+            eq(auditLogs.resourceId, exportId),
+          ),
+        );
+      expect(resumed.memory.parts.size).toBe(parts.length);
+      for (const part of parts) {
+        const chunks =
+          resumed.memory.parts.get(part.fileName) ??
+          panic(`Part ${part.index} was not stored`);
+        const zip = await ZipArchive.read(Buffer.concat(chunks));
+        const sumsPath =
+          zip.paths().find((path) => path.endsWith("/SHA256SUMS")) ??
+          panic(`Part ${part.index} has no SHA256SUMS`);
+        const sums = (await zip.entry(sumsPath)?.bytes()) ?? new Uint8Array();
+        expect(part.checksumsSha256).toBe(sha256Hex(sums));
+        expect(audited.map(({ metadata }) => metadata)).toContainEqual({
+          part: part.index,
+          checksumsSha256: sha256Hex(sums),
+        });
+      }
+      const safeDb = createSafeDb(database, [], ids.orgA, ids.userAdmin);
+      const read = await invoke(readDataExport, {
+        ...createTestHandlerContext({
+          audit: async () => {},
+          safeDb,
+          scopedDb: createRootMembershipScopedDb(
+            { organizationId: ids.orgA, userId: ids.userAdmin },
+            database,
+          ),
+          memberRole: sessionMemberRole("owner"),
+          session: { activeOrganizationId: ids.orgA },
+          user: { id: ids.userAdmin },
+        }),
+        params: { exportId },
+      });
+      expect(read).toMatchObject({
+        parts: parts.map(({ index, checksumsSha256 }) => ({
+          index,
+          checksumsSha256,
+        })),
+      });
+    } finally {
+      await testDb
+        .update(organizationDataExports)
+        .set({
+          status: "failed",
+          completedAt: new Date("2026-10-01T00:00:00.000Z"),
+        })
+        .where(
+          and(
+            eq(organizationDataExports.id, exportId),
+            inArray(organizationDataExports.status, ["queued", "running"]),
+          ),
+        );
+    }
+  });
+
   test("a graceful stop hands the run back without using up its failure budget", async () => {
     const exportId = await insertExport({
       organizationId: ids.orgA,
@@ -1990,7 +2110,7 @@ describe("stored export access", () => {
     });
   });
 
-  test("a stored download link is not replayed to a caller who lost sight of a matter in the export", async () => {
+  test("a retained download follows current matter assignments without changing the receipt", async () => {
     await withAssignedOnlyMatter(async (matterId) => {
       await testDb
         .insert(workspaceMembers)
@@ -2000,7 +2120,14 @@ describe("stored export access", () => {
         requestedBy: ids.userAdmin,
         status: "ready",
         expiresAt: NOT_YET_EXPIRED,
-        parts: [readyPart([matterId])],
+        parts: [readyPart([ids.wsA1, matterId])],
+      });
+      const unaffected = await insertExport({
+        organizationId: ids.orgA,
+        requestedBy: ids.userAdmin,
+        status: "ready",
+        expiresAt: NOT_YET_EXPIRED,
+        parts: [readyPart([ids.wsA1])],
       });
       const key = Bun.randomUUIDv7();
       const route = "/v1/data-exports/:exportId/download";
@@ -2057,9 +2184,16 @@ describe("stored export access", () => {
           headers: { "Idempotency-Key": key },
         }),
       });
-      try {
+      const expectRetainedDownload = async () => {
         const replay = await invoke(downloadDataExport, context);
-        expect(replay).toBeInstanceOf(Response);
+        if (!(replay instanceof Response)) {
+          panic("Expected the retained download response");
+        }
+        expect(replay.status).toBe(200);
+        expect(await replay.json()).toEqual(responseBody);
+      };
+      try {
+        await expectRetainedDownload();
         await testDb
           .delete(workspaceMembers)
           .where(
@@ -2090,6 +2224,19 @@ describe("stored export access", () => {
             eq(requestIdempotencyReceipts.organizationId, ids.orgA),
           ),
         ).toBe(receiptsBefore);
+        expect(audits).toBe(0);
+        expect(
+          await invoke(readDataExport, {
+            ...ownerContext(),
+            params: { exportId: unaffected },
+          }),
+        ).toMatchObject({ id: unaffected, status: "ready" });
+
+        await testDb.insert(workspaceMembers).values({
+          workspaceId: matterId,
+          userId: ids.userAdmin,
+        });
+        await expectRetainedDownload();
         expect(audits).toBe(0);
       } finally {
         await testDb

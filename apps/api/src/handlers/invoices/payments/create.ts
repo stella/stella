@@ -53,6 +53,7 @@ const recordInvoicePaymentHandler = createSafeHandler(
     effect: "write",
     moneyResponse: invoicePaymentMoneyResponse,
     contract: "patch",
+    idempotency: { type: "replay" },
     description:
       "Record a payment on a finalized or sent invoice: amount in minor units of the " +
       "invoice currency, paidOn no later than today. Reaching the total marks " +

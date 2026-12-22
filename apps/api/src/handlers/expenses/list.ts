@@ -18,6 +18,7 @@ import {
   entityContextId,
   entityContextReference,
 } from "@/api/db/entity-feature-policies";
+import { allOf } from "@/api/db/predicates";
 import { expenses } from "@/api/db/schema";
 import { ACCOUNT_ACCESS, createSafeHandler } from "@/api/lib/api-handlers";
 import type { WorkspaceHandlerConfig } from "@/api/lib/api-handlers";
@@ -186,7 +187,7 @@ const readExpenses = createSafeHandler(
             ),
           )
           .leftJoin(user, eq(user.id, member.userId))
-          .where(and(...conditions))
+          .where(allOf(conditions))
           .orderBy(asc(expenses.dateIncurred), asc(expenses.id))
           .limit(limit + 1),
       ),

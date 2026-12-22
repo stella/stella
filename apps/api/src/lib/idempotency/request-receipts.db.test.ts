@@ -157,6 +157,7 @@ test("HTTP monetary responses recheck current authority for fresh requests and s
   let authorized = true;
   let redacted = false;
   let authorizations = 0;
+  const reconciled: unknown[] = [];
   const createdIds: ReturnType<typeof createSafeId<"contact">>[] = [];
   const endpoint = createSafeRootHandler(
     {
@@ -185,6 +186,9 @@ test("HTTP monetary responses recheck current authority for fresh requests and s
       return Result.ok(status(201, { renamed: redacted ? null : cents(123) }));
     },
     {
+      reconcileWrite: async (_ctx, body) => {
+        reconciled.push(body);
+      },
       authorize: async () => {
         authorizations += 1;
         return authorized
@@ -304,4 +308,23 @@ test("HTTP monetary responses recheck current authority for fresh requests and s
   }
   expect(createdIds).toHaveLength(3);
   expect(authorizations).toBe(8);
+  expect(reconciled).toEqual([
+    { renamed: 123 },
+    { renamed: 123 },
+    { renamed: 123 },
+    { renamed: null },
+    { renamed: null },
+  ]);
+  const unkeyed = await server.fetch("https://example.test/response-fixture", {
+    method: "POST",
+  });
+  expect(unkeyed.status).toBe(201);
+  expect(reconciled).toHaveLength(6);
+  expect(reconciled.at(-1)).toEqual({ renamed: null });
+  authorized = false;
+  const refused = await server.fetch("https://example.test/response-fixture", {
+    method: "POST",
+  });
+  expect(refused.status).toBe(403);
+  expect(reconciled).toHaveLength(6);
 });

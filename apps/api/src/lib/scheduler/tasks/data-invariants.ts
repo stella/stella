@@ -1,10 +1,14 @@
+import * as maintenanceEntries from "@/api/db/online-maintenance-entries.gen";
+import { envDbLoadGate } from "@/api/env-db-load-gate";
 import { withAggregateTransaction } from "@/api/lib/db/aggregate-lock";
+import { resolveEbsConfiguration } from "@/api/lib/db/ebs-signal-reader";
 import {
   caseLawRedistributionUnlistedInvariant,
   caseLawRedistributionWithheldListedInvariant,
   type RedistributionInvariantDb,
 } from "@/api/lib/observability/data-invariants/case-law-redistribution";
 import { productionDataInvariants } from "@/api/lib/observability/data-invariants/catalog";
+import { databaseMaintenanceOwedInvariant } from "@/api/lib/observability/data-invariants/database-maintenance-owed";
 import {
   DATA_INVARIANT_ID,
   type DataInvariantOutcome,
@@ -39,6 +43,17 @@ export const checkDataInvariants: SchedulerTask = async ({
     [DATA_INVARIANT_ID.schedulerParkedJobs]: schedulerParkedJobsInvariant({
       db: systemDb,
     }),
+    [DATA_INVARIANT_ID.databaseMaintenanceOwed]:
+      databaseMaintenanceOwedInvariant({
+        db: systemDb,
+        // The launcher runs a unit only against a managed instance, so no
+        // other deployment owes one. The maintenance index alone: the full
+        // registry reaches every feature's entries.
+        entries:
+          resolveEbsConfiguration(envDbLoadGate).type === "enabled"
+            ? Object.values(maintenanceEntries)
+            : [],
+      }),
   };
   const reports = await runDataInvariants(
     productionDataInvariants(db, systemInvariants),

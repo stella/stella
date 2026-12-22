@@ -7,6 +7,7 @@ import {
   BlockRenderer,
   InlineContent,
   inlinesToPlainText,
+  ReaderNoteTargets,
 } from "./document-ast-text";
 import {
   readerHref,
@@ -153,6 +154,25 @@ describe("hyperlinks a source document carries", () => {
     expect(embedded).not.toContain("<a");
     // Still set as the published text prints it: a superscript mark.
     expect(embedded).toContain('<span class="reader-note-ref">2)</span>');
+  });
+
+  test("a superscript carrying a note marker never inserts a second link inside an explicit reference", () => {
+    const marker: Inline = {
+      type: "superscript",
+      children: [{ type: "text", text: "[1]" }],
+    };
+    const html = renderToStaticMarkup(
+      <ReaderNoteTargets value={new Map([["[1]", "fn:1"]])}>
+        <InlineContent
+          activeMatchIndex={-1}
+          inlines={[{ type: "link", href: "#printed", children: [marker] }]}
+          pieceId="p"
+          ranges={[]}
+        />
+      </ReaderNoteTargets>,
+    );
+    expect(html).toContain('href="#printed"');
+    expect(html).not.toContain('href="#fn:1"');
   });
 
   test("a bare vendor URL printed in the text is not auto-linked", () => {

@@ -39,9 +39,10 @@ import {
 import { FEEDBACK_REQUEST_ID_PATTERN } from "@/api/handlers/feedback/sanitize-report";
 import { submitFeedbackReport } from "@/api/handlers/feedback/submit";
 import type { SubmitFeedbackDependencies } from "@/api/handlers/feedback/submit";
+import { status } from "@/api/http/status";
 import { normalizeRateLimitClientAddress } from "@/api/lib/client-ip";
 import { failureSink } from "@/api/lib/observability/failure";
-import { observedResponse } from "@/api/lib/observability/server-error-answer";
+import { observedStatus } from "@/api/lib/observability/server-error-answer";
 import type { McpErrorCode } from "@/api/mcp/error-codes";
 
 const FEEDBACK_INTAKE_FAILED = failureSink({
@@ -116,18 +117,12 @@ type IntakeDeps = {
   skipRateLimit?: boolean | undefined;
 };
 
-const jsonResponse = (status: number, data: unknown): Response =>
-  new Response(JSON.stringify(data), {
-    status,
-    headers: { "content-type": "application/json" },
-  });
-
 const errorResponse = (
-  status: number,
+  httpStatus: 400 | 422 | 429,
   code: McpErrorCode,
   message: string,
   hint: string,
-): Response => jsonResponse(status, { error: { code, message, hint } });
+) => status(httpStatus, { error: { code, message, hint } });
 
 const VALIDATION_HINT =
   `Provide kind (${FEEDBACK_KINDS.join(", ")}), area ` +
@@ -135,12 +130,12 @@ const VALIDATION_HINT =
   `chars), whatHappened (1..${FEEDBACK_LIMITS.whatHappened} chars), and only ` +
   "those keys plus optional expected, steps, evidence, context and instance.";
 
-/** Parse and strictly validate the raw request body, or return an error Response. */
+/** Parse and strictly validate the raw request body, or return a refusal. */
 const parseFeedbackBody = (
   rawBody: string,
 ):
   | { ok: true; body: PublicFeedbackBody }
-  | { ok: false; response: Response } => {
+  | { ok: false; response: ReturnType<typeof errorResponse> } => {
   const decoded = Result.try({
     try: (): unknown => JSON.parse(rawBody),
     catch: (cause) => cause,
@@ -238,7 +233,7 @@ export const receivePublicFeedback = async ({
   clientIp: string | null;
   deps?: IntakeDeps;
   rawBody: string;
-}): Promise<Response> => {
+}) => {
   const parsed = parseFeedbackBody(rawBody);
   if (!parsed.ok) {
     return parsed.response;
@@ -288,18 +283,18 @@ export const receivePublicFeedback = async ({
     ...(deps?.submitDeps !== undefined ? { deps: deps.submitDeps } : {}),
   });
   if (Result.isError(submitted)) {
-    return observedResponse(
+    return observedStatus(
       { sink: FEEDBACK_INTAKE_FAILED, cause: submitted.error },
-      JSON.stringify({
+      503,
+      {
         error: {
           code: "internal_error",
           message: "Could not record the feedback report",
           hint: "Try again later.",
         },
-      }),
-      { status: 503, headers: { "content-type": "application/json" } },
+      },
     );
   }
 
-  return jsonResponse(200, submitted.value);
+  return submitted.value;
 };

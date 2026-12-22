@@ -8,6 +8,7 @@ import { panic, Result, TaggedError } from "better-result";
  *   bun run src/scripts/corpus-generation.ts serve --family case_law --generation case_law_v10 [--accept-proof-age-hours 120] [--replacing case_law_v7 --actor <id> --reason <text> --apply]
  *   bun run src/scripts/corpus-generation.ts parity --family case_law --generation case_law_v10 [--exempt-minutes 20] [--coverage-pages 2000] [--coverage-from <entity|start>] [--list]
  *   bun run src/scripts/corpus-generation.ts seed --family case_law --generation case_law_v10 [--pages 1000]
+ *   bun run src/scripts/corpus-generation.ts walk-dates --family case_law --generation case_law_v13 [--pages 1000]
  *   bun run src/scripts/corpus-generation.ts prove --family case_law --generation case_law_v10 [--hours 11] [--until-current] [--only-requested] [--concurrency 4] [--ranges 8]
  *   bun run src/scripts/corpus-generation.ts retire --family case_law --generation case_law_v8 [--defer-cleanup] [--actor <id> --reason <text> --apply]
  *   bun run src/scripts/corpus-generation.ts wake-deferred --family case_law --generation case_law_v11 [--dry-run | --apply]
@@ -50,7 +51,14 @@ import { panic, Result, TaggedError } from "better-result";
  * budget is spent. A page that loses a lock wait (a writer holds a row it
  * reads past the page's lock timeout) rolled back whole; the run backs off
  * and walks it again, and stops as busy only once locks stayed refused past
- * its patience. `retire`'s history cleanup does the same.
+ * its patience. `retire`'s history cleanup does the same. A generation that
+ * walks a route by decision date is refused until `walk-dates` has walked it.
+ *
+ * `walk-dates` advances the decision-date walk of each route the generation
+ * walks by date (`corpus-index-route-date-walk.ts`), one route after the
+ * other, by bounded pages under the same brake, resuming from the cursor the
+ * database stores, and stops when every walk has completed or the page
+ * budget is spent. `seed` then runs as for any generation.
  *
  * `prove` keeps the route proofs a flip reads current
  * (`corpus-index-route-proof-runner.ts`): it walks every route of the named
@@ -125,6 +133,7 @@ import {
   CASE_LAW_JURISDICTIONS,
   isCaseLawJurisdiction,
 } from "@stll/api-contract/case-law-jurisdictions";
+import { pushEach } from "@stll/collections";
 import {
   BackfillLockWaitError,
   type BackfillWaitRecord,
@@ -166,6 +175,7 @@ import {
   getCorpusIndexClient,
   readCorpusIndexSearchBaseUrl,
 } from "@/api/lib/legal-search/corpus-index-client";
+import { corpusIndexDateWalkedRoutes } from "@/api/lib/legal-search/corpus-index-date-walk-gate";
 import {
   CORPUS_INDEX_FLIP_LAG,
   type CorpusIndexFlipCoverageCursor,
@@ -243,6 +253,10 @@ import {
   readRetiredHistoryClearedTx,
   retiredHistoryCheckpointNames,
 } from "@/api/lib/legal-search/corpus-index-retired-history-store";
+import {
+  advanceCorpusIndexRouteDateWalkTx,
+  type CorpusIndexDateWalkAdvance,
+} from "@/api/lib/legal-search/corpus-index-route-date-walk";
 import {
   acceptCorpusIndexRouteProofAge,
   CORPUS_INDEX_ROUTE_PROOF_ACCEPTED_AGE_MAX_HOURS,
@@ -330,7 +344,13 @@ Commands:
   seed                   Walk the generation's seeding pass, giving every
                          canonical row a desired state, until every route
                          is seeded or the page budget is spent. Resumable.
-  prove                  Keep the route proofs a flip reads current: walk
+                         Refused until walk-dates has completed for a
+                         generation that walks a route by decision date.
+  walk-dates             Walk each route the generation walks by decision
+                         date, undated decisions first, giving every decision
+                         a desired state in that order, until every walk has
+                         completed or the page budget is spent. Resumable.
+  prove                Keep the route proofs a flip reads current: walk
                          every route of the generation, the serving one and
                          the one the latest flip demoted (while building),
                          or only the generation's (--only-requested), page
@@ -367,9 +387,9 @@ Commands:
                          (exact up to a cap). Probes every decision of the
                          jurisdiction the generation holds. Reads only.
 
-Options (register, serve, parity, seed, prove, retire, wake-deferred,
-         projection-quarantine, requeue-stalled-cleanup, route-mode,
-         stale-held):
+Options (register, serve, parity, seed, walk-dates, prove, retire,
+         wake-deferred, projection-quarantine, requeue-stalled-cleanup,
+         route-mode, stale-held):
   --family <family>      ${CORPUS_FAMILIES.join(" | ")}
   --generation <name>    A generation declared in code, e.g. case_law_v7.
 
@@ -432,7 +452,7 @@ Options (parity):
                          a resumed walk never proves the verdict.
   --list                 Also print up to 50 decisions of each kind by id.
 
-Options (seed):
+Options (seed, walk-dates):
   --pages <n>            Pages of ${String(SEED_PAGE_LIMIT)} canonical rows to walk (default
                          ${String(SEED_DEFAULT_PAGES)}, at most ${String(SEED_MAX_PAGES)}); the next run resumes.
 
@@ -469,7 +489,13 @@ Exit codes (parity): 0 no regression, 3 regressions, 4 undecided, 1 refused.
 Exit codes (seed): 0 every route seeded, 5 page budget spent, 6 paused by
 the database-load brake (after 15 minutes of waiting), 7 next row held by a
 writer, or locks refused past 15 minutes, 8 a route appeared after the pass
-began, 1 refused.
+began, 9 a route walked by decision date has no completed walk (run
+walk-dates), 1 refused.
+Exit codes (walk-dates): 0 every walk completed, 5 page budget spent, 6
+paused by the database-load brake (after 15 minutes of waiting), 7 next
+decision held by a writer, or locks refused past 15 minutes, 10 the
+generation held states of a route before its walk began (build the next
+generation), 1 refused.
 Exit codes (prove): 0 every route of every proven generation current, 5 hours
 spent with a route not current, 6 paused by the database-load brake, 7 locks
 refused past 15 minutes (a flip holds the projection fence), 8 a route set
@@ -603,6 +629,13 @@ type CorpusGenerationCommand =
     }
   | { type: "seed"; target: DeclaredTarget; pages: number }
   | {
+      type: "walk-dates";
+      target: DeclaredTarget;
+      /** The routes the generation walks by date, in the order walked. */
+      routes: readonly string[];
+      pages: number;
+    }
+  | {
       type: "prove";
       target: DeclaredTarget;
       hours: number;
@@ -680,6 +713,7 @@ const COMMAND_NAMES = [
   "serve",
   "parity",
   "seed",
+  "walk-dates",
   "prove",
   "retire",
   "wake-deferred",
@@ -692,7 +726,7 @@ const COMMAND_NAMES = [
 const usageError = (message: string) =>
   Result.err(new CorpusGenerationUsageError({ message }));
 
-/** Why `seed`'s options do not fit the command, or null when they do. */
+/** Why `seed`'s or `walk-dates`' options do not fit the command, or null when they do. */
 const seedOptionRefusal = (
   name: (typeof COMMAND_NAMES)[number],
   values: {
@@ -701,11 +735,13 @@ const seedOptionRefusal = (
     "dry-run"?: boolean | undefined;
   },
 ): string | null => {
-  if (name !== "seed") {
-    return values.pages === undefined ? null : "--pages belongs to seed.";
+  if (name !== "seed" && name !== "walk-dates") {
+    return values.pages === undefined
+      ? null
+      : "--pages belongs to seed and walk-dates.";
   }
   return values.apply === true || values["dry-run"] === true
-    ? "seed writes only desired states a writer owes; it takes no --apply or --dry-run."
+    ? `${name} writes only desired states a writer owes; it takes no --apply or --dry-run.`
     : null;
 };
 
@@ -1067,6 +1103,33 @@ const parseRetireCommand = (
   });
 };
 
+/** `seed` and `walk-dates`: a page budget, and for a walk the routes it walks. */
+const parseSeedingCommand = (
+  name: "seed" | "walk-dates",
+  target: DeclaredTarget,
+  values: CommandValues,
+): Result<CorpusGenerationCommand, CorpusGenerationUsageError> => {
+  const pages = parseWholeNumber(
+    values.pages,
+    SEED_DEFAULT_PAGES,
+    SEED_MAX_PAGES,
+  );
+  if (pages === null || pages === 0) {
+    return usageError(
+      `--pages must be a whole number from 1 to ${String(SEED_MAX_PAGES)}.`,
+    );
+  }
+  if (name === "seed") {
+    return Result.ok({ type: "seed", target, pages });
+  }
+  const routes = corpusIndexDateWalkedRoutes(target.manifest);
+  return routes.length === 0
+    ? usageError(
+        `${target.family}/${target.generation} walks no route by decision date; run seed.`,
+      )
+    : Result.ok({ type: "walk-dates", target, routes, pages });
+};
+
 const parseCorpusGenerationCommand = (
   args: readonly string[],
 ): Result<
@@ -1122,7 +1185,7 @@ const parseCorpusGenerationCommand = (
   );
   if (name === undefined) {
     return usageError(
-      "Name exactly one command: status, register, serve, parity, seed, prove, retire, wake-deferred, projection-quarantine, requeue-stalled-cleanup, route-mode or stale-held.",
+      "Name exactly one command: status, register, serve, parity, seed, walk-dates, prove, retire, wake-deferred, projection-quarantine, requeue-stalled-cleanup, route-mode or stale-held.",
     );
   }
   if (values.apply === true && values["dry-run"] === true) {
@@ -1231,18 +1294,9 @@ const parseCorpusGenerationCommand = (
         resultsOut,
       });
     }
-    case "seed": {
-      const pages = parseWholeNumber(
-        values.pages,
-        SEED_DEFAULT_PAGES,
-        SEED_MAX_PAGES,
-      );
-      return pages === null || pages === 0
-        ? usageError(
-            `--pages must be a whole number from 1 to ${String(SEED_MAX_PAGES)}.`,
-          )
-        : Result.ok({ type: "seed", target: target.value, pages });
-    }
+    case "seed":
+    case "walk-dates":
+      return parseSeedingCommand(name, target.value, values);
     case "prove":
       return parseProveCommand(target.value, values);
     case "projection-quarantine":
@@ -2280,6 +2334,8 @@ const SEED_EXIT = {
   busy: 7,
   /** A route appeared after the pass began; rerun to walk a new pass. */
   routeAppeared: 8,
+  /** A route walked by decision date has no completed walk; run walk-dates. */
+  dateWalkPending: 9,
 } as const;
 
 const CANONICAL_TABLES = {
@@ -2287,8 +2343,14 @@ const CANONICAL_TABLES = {
   legislation: "legislation_documents",
 } as const satisfies Record<CorpusFamily, string>;
 
+/** A seeding outcome that moved or read the generation's pass. */
+type SeedingPassOutcome = Exclude<
+  CorpusIndexSeedingAdvance,
+  { type: "inactive" | "date_walk_pending" }
+>;
+
 const describeSeedingPage = (
-  outcome: Exclude<CorpusIndexSeedingAdvance, { type: "inactive" }>,
+  outcome: SeedingPassOutcome,
   pages: number,
 ): string => {
   const { pass } = outcome;
@@ -2327,6 +2389,9 @@ export const seedRunExit = ({
           generation: target.generation,
         }),
       );
+    case "date_walk_pending":
+      write(outcome.message);
+      return Result.ok(SEED_EXIT.dateWalkPending);
     case "complete":
     case "completed":
       // A completed pass covers the routes it captured as it began; a
@@ -2395,14 +2460,17 @@ const runSeed = async (
             const advanced = outcome.type === "advanced";
             return {
               cursor:
-                outcome.type === "inactive" ? null : outcome.pass.afterEntityId,
+                outcome.type === "inactive" ||
+                outcome.type === "date_walk_pending"
+                  ? null
+                  : outcome.pass.afterEntityId,
               done: !advanced || walkedPages + 1 >= pages,
               value: outcome,
             };
           }),
         onBatch: ({ value }) => {
           progress.last = value;
-          if (value.type === "inactive") {
+          if (value.type === "inactive" || value.type === "date_walk_pending") {
             return;
           }
           walkedPages += 1;
@@ -2454,6 +2522,185 @@ const runSeed = async (
       seedings,
       write,
     });
+  });
+};
+
+/** Exit codes of `walk-dates`, shared with `seed` where the reason is the same. */
+const WALK_DATES_EXIT = {
+  completed: 0,
+  budgetSpent: SEED_EXIT.budgetSpent,
+  braked: SEED_EXIT.braked,
+  busy: SEED_EXIT.busy,
+  /**
+   * The generation held states of a route before its walk began, which no
+   * walk can number by date; build the next generation.
+   */
+  statesPredateWalk: 10,
+} as const;
+
+/** A walk outcome that read the route's walk row. */
+type DateWalkOutcome = Extract<CorpusIndexDateWalkAdvance, { walk: unknown }>;
+
+const describeDateWalkPage = (
+  { type, walk }: DateWalkOutcome,
+  pages: number,
+): string =>
+  `${walk.indexId}: ${type}; walked ${String(walk.walked)}, seeded ${String(walk.seeded)}, deferred (text not settled) ${String(walk.deferred)}, pages ${String(pages)}, last ${walk.after === null ? "-" : `${walk.after.date} ${walk.after.entityId}`}`;
+
+/** How one route's walk pass ended. */
+type DateWalkRouteRun =
+  | { type: "lock_wait"; error: BackfillLockWaitError }
+  /** The database-load brake paused the pass; its last page, if any, committed. */
+  | { type: "braked" }
+  /** The pass stopped on its own, after this outcome. */
+  | { type: "stopped"; last: CorpusIndexDateWalkAdvance };
+
+/**
+ * Walk each route the generation walks by date, one after the other, page by
+ * page under the database-load brake. Each page seeds and records its cursor
+ * in one transaction, so an interrupted run resumes where the database says,
+ * never from an argument.
+ */
+const runWalkDates = async (
+  { withSeedingDatabase, seedingBrake, write }: CommandContext,
+  {
+    target,
+    routes,
+    pages,
+  }: Extract<CorpusGenerationCommand, { type: "walk-dates" }>,
+): Promise<Result<number, CorpusGenerationRefusal>> => {
+  write(
+    `walk-dates ${target.family}/${target.generation} (routes ${routes.join(", ")}; at most ${String(pages)} pages)`,
+  );
+  write(declaredLine(target));
+  return await withSeedingDatabase(async (rootDb) => {
+    const counter = { pages: 0 };
+    const walkRoute = async (indexId: string): Promise<DateWalkRouteRun> => {
+      const runtime = seedingBrake.createRuntime({
+        slotPriority: { kind: "backfill" },
+        name: `corpus-date-walk:${target.family}:${target.generation}:${indexId}`,
+        tableName: CANONICAL_TABLES[target.family],
+        initialSize: SEED_PAGE_LIMIT,
+        db: rootDb,
+      });
+      // Written by the batch callback, read after the pass.
+      const progress: { last: CorpusIndexDateWalkAdvance | null } = {
+        last: null,
+      };
+      try {
+        const pass = await runBackfillPass({
+          step: async () =>
+            await runtime.step(async ({ tx, size }) => {
+              const outcome = await advanceCorpusIndexRouteDateWalkTx(
+                tx,
+                { ...target, indexId },
+                { limit: Math.max(1, Math.min(size, SEED_PAGE_LIMIT)) },
+              );
+              return {
+                cursor:
+                  outcome.type === "advanced"
+                    ? (outcome.walk.after?.entityId ?? null)
+                    : null,
+                done: outcome.type !== "advanced" || counter.pages + 1 >= pages,
+                value: outcome,
+              };
+            }),
+          onBatch: ({ value }) => {
+            progress.last = value;
+            if (
+              value.type === "inactive" ||
+              value.type === "undeclared" ||
+              value.type === "states_predate_walk"
+            ) {
+              return;
+            }
+            counter.pages += 1;
+            write(describeDateWalkPage(value, counter.pages));
+          },
+          sleep: Bun.sleep,
+          maxWaitMs: seedingBrake.maxWaitMs,
+          maxLockWaitMs: seedingBrake.maxLockWaitMs,
+          log: pageWaitLog(write),
+        });
+        if (pass.isErr()) {
+          if (!(pass.error instanceof BackfillLockWaitError)) {
+            throw pass.error;
+          }
+          return { type: "lock_wait", error: pass.error };
+        }
+        if (pass.value.status === "paused") {
+          return { type: "braked" };
+        }
+        return {
+          type: "stopped",
+          last:
+            progress.last ??
+            panic(`The date walk of ${indexId} stopped before its first page`),
+        };
+      } finally {
+        await runtime.close();
+      }
+    };
+    for (const indexId of routes) {
+      if (counter.pages >= pages) {
+        write("page budget spent; rerun to resume from the stored cursor");
+        return Result.ok(WALK_DATES_EXIT.budgetSpent);
+      }
+      // db-await-in-loop: one route after the other, each from its stored cursor
+      const ran = await walkRoute(indexId);
+      switch (ran.type) {
+        case "lock_wait":
+          write(lockWaitStopLine(ran.error, seedingBrake.maxLockWaitMs));
+          return Result.ok(WALK_DATES_EXIT.busy);
+        case "braked":
+          write("paused by the database-load brake; rerun to resume");
+          return Result.ok(WALK_DATES_EXIT.braked);
+        case "stopped":
+          break;
+        default:
+          ran satisfies never;
+          return panic(`Unhandled date walk run: ${String(ran)}`);
+      }
+      const { last } = ran;
+      switch (last.type) {
+        case "inactive":
+          return Result.err(
+            new CorpusGenerationRetiringError({
+              message: `${target.family}/${target.generation} is ${last.status ?? "not registered"}; only a building or serving generation is seeded`,
+              family: target.family,
+              generation: target.generation,
+            }),
+          );
+        case "undeclared":
+          return panic(
+            `${indexId} is not a date-walked route of ${target.generation}: ${last.routes.join(", ")}`,
+          );
+        case "busy":
+          write("the next decision is held by a writer; rerun to resume");
+          return Result.ok(WALK_DATES_EXIT.busy);
+        case "states_predate_walk":
+          write(last.message);
+          return Result.ok(WALK_DATES_EXIT.statesPredateWalk);
+        case "advanced":
+          write("page budget spent; rerun to resume from the stored cursor");
+          return Result.ok(WALK_DATES_EXIT.budgetSpent);
+        case "complete":
+        case "completed": {
+          const { walk } = last;
+          write(
+            `  ${indexId}: walked by date (${String(walk.walked)} decisions, created_seq ${walk.createdSeqs === null ? "none" : `${String(walk.createdSeqs.first)}..${String(walk.createdSeqs.last)}`})`,
+          );
+          break;
+        }
+        default:
+          last satisfies never;
+          return panic(`Unhandled date walk outcome: ${String(last)}`);
+      }
+    }
+    write(
+      `every date walk of the generation has completed; run seed --family ${target.family} --generation ${target.generation}`,
+    );
+    return Result.ok(WALK_DATES_EXIT.completed);
   });
 };
 
@@ -3266,7 +3513,7 @@ const readOwedIds = async (
     after,
     limit: WAKE_RECEIPT_PAGE_IDS,
   });
-  ids.push(...page);
+  pushEach(ids, page);
   const last = page.at(-1);
   return page.length < WAKE_RECEIPT_PAGE_IDS || last === undefined
     ? ids
@@ -3716,6 +3963,8 @@ export const runCorpusGenerationCommand = async ({
         return await runParity(context, command.value);
       case "seed":
         return await runSeed(context, command.value);
+      case "walk-dates":
+        return await runWalkDates(context, command.value);
       case "prove":
         return await runProve(context, command.value);
       case "retire":

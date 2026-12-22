@@ -10,9 +10,12 @@ import android.os.Handler
 import android.os.Looper
 import androidx.core.content.ContextCompat
 import java.io.File
+import java.net.URI
 import java.util.Locale
 import java.util.UUID
 import kotlin.math.log10
+import org.json.JSONArray
+import org.json.JSONObject
 
 data class ChunkRules(
   val minimumMs: Long = 10_000L,
@@ -22,13 +25,20 @@ data class ChunkRules(
   val totalMaxMs: Long = 300_000L,
 )
 
+data class CloudModel(
+  val id: String,
+  val label: String,
+)
+
 data class CapturedPiece(
   val jobId: String,
   val index: Int,
   val uri: String?,
   val language: String,
+  val modelId: String? = null,
   val durationMs: Long,
   val last: Boolean,
+  val cancelled: Boolean = false,
 )
 
 interface KeyboardDeliveryListener {
@@ -45,13 +55,20 @@ object KeyboardDictationSession {
   private const val PREFS_NAME = "stella_keyboard_dictation"
   private const val KEY_KEEP_WARM = "keepWarmSeconds"
   private const val KEY_LAYOUT = "layout"
+  private const val KEY_HAPTICS = "haptics"
+  private const val KEY_CLOUD_MODELS = "cloudModels"
+  private const val KEY_CLOUD_MODEL_ID = "cloudModelId"
   private const val KEY_LANGUAGE = "language"
   private const val KEY_MICROPHONE = "microphone"
   private const val KEY_SEEN_AT = "keyboardSeenAt"
-  private const val TICK_INTERVAL_MS = 200L
+  private const val TICK_INTERVAL_MS = 100L
+  // Require consecutive non-silent ticks (>= 300ms) so single key-click or
+  // tap transients cannot trigger a hallucinated cloud decode.
+  private const val REQUIRED_SPEECH_TICKS = 3
 
   val SUPPORTED_LANGUAGES = listOf("auto", "cs", "sk", "en", "de", "pl")
   val SUPPORTED_LAYOUTS = setOf("qwertz", "qwerty")
+  val SUPPORTED_HAPTICS = setOf("off", "light", "medium", "strong")
   val SUPPORTED_MICROPHONES = setOf("built-in", "system")
 
   @Volatile var onCapture: (() -> Unit)? = null
@@ -66,11 +83,14 @@ object KeyboardDictationSession {
   private var phase = "ready"
   private var currentJobId: String? = null
   private var currentLanguage = "auto"
+  private var currentModelId: String? = null
   private var currentRules = ChunkRules()
   private var pieceIndex = 0
   private var jobStartedAtMs = 0L
   private var pieceStartedAtMs = 0L
   private var silenceStartedAtMs: Long? = null
+  private var consecutiveSpeechTicks = 0
+  private var heardSpeechInPiece = false
   private var warmUntilMs: Long = 0L
 
   private var recorder: MediaRecorder? = null
@@ -90,11 +110,16 @@ object KeyboardDictationSession {
         }
         val db = if (amplitude > 0) 20.0 * log10(amplitude / 32767.0) else -120.0
         if (db <= currentRules.silenceDb) {
+          consecutiveSpeechTicks = 0
           if (silenceStartedAtMs == null) {
             silenceStartedAtMs = now
           }
         } else {
           silenceStartedAtMs = null
+          consecutiveSpeechTicks += 1
+          if (consecutiveSpeechTicks >= REQUIRED_SPEECH_TICKS) {
+            heardSpeechInPiece = true
+          }
         }
         val pausedLongEnough =
           silenceStartedAtMs != null && (now - (silenceStartedAtMs ?: now)) >= currentRules.pauseMs
@@ -156,6 +181,77 @@ object KeyboardDictationSession {
   }
 
   @Synchronized
+  fun setHaptics(context: Context, haptics: String): Boolean {
+    if (!SUPPORTED_HAPTICS.contains(haptics)) return false
+    appContext = context.applicationContext
+    prefs(context).edit().putString(KEY_HAPTICS, haptics).apply()
+    emitStatus()
+    return true
+  }
+
+  @Synchronized
+  fun getHaptics(context: Context): String {
+    val saved = prefs(context).getString(KEY_HAPTICS, null)
+    return if (saved != null && SUPPORTED_HAPTICS.contains(saved)) saved else "off"
+  }
+
+  @Synchronized
+  fun setCloudModels(context: Context, models: List<CloudModel>, selectedModelId: String?): Boolean {
+    appContext = context.applicationContext
+    val sanitized = models.mapNotNull { model ->
+      val id = model.id.trim()
+      val label = model.label.trim()
+      if (id.isEmpty() || label.isEmpty()) null else CloudModel(id = id, label = label)
+    }
+    val json = JSONArray()
+    for (model in sanitized) {
+      val obj = JSONObject()
+      obj.put("id", model.id)
+      obj.put("label", model.label)
+      json.put(obj)
+    }
+    val trimmedSelected = selectedModelId?.trim()?.takeIf { it.isNotEmpty() }
+    val validSelected = trimmedSelected?.takeIf { id -> sanitized.any { it.id == id } }
+    val editor = prefs(context).edit().putString(KEY_CLOUD_MODELS, json.toString())
+    if (validSelected != null) {
+      editor.putString(KEY_CLOUD_MODEL_ID, validSelected)
+    } else {
+      editor.remove(KEY_CLOUD_MODEL_ID)
+    }
+    editor.apply()
+    emitStatus()
+    return true
+  }
+
+  @Synchronized
+  fun getCloudModels(context: Context): List<CloudModel> {
+    val raw = prefs(context).getString(KEY_CLOUD_MODELS, null) ?: return emptyList()
+    return try {
+      val array = JSONArray(raw)
+      buildList {
+        for (i in 0 until array.length()) {
+          val obj = array.optJSONObject(i) ?: continue
+          val id = obj.optString("id", "").trim()
+          val label = obj.optString("label", "").trim()
+          if (id.isNotEmpty() && label.isNotEmpty()) {
+            add(CloudModel(id = id, label = label))
+          }
+        }
+      }
+    } catch (_: Exception) {
+      emptyList()
+    }
+  }
+
+  @Synchronized
+  fun getSelectedCloudModelId(context: Context): String? {
+    val saved = prefs(context).getString(KEY_CLOUD_MODEL_ID, null)?.trim()?.takeIf { it.isNotEmpty() }
+      ?: return null
+    val models = getCloudModels(context)
+    return if (models.any { it.id == saved }) saved else null
+  }
+
+  @Synchronized
   fun setMicrophone(context: Context, microphone: String): Boolean {
     if (!SUPPORTED_MICROPHONES.contains(microphone)) return false
     appContext = context.applicationContext
@@ -164,18 +260,17 @@ object KeyboardDictationSession {
   }
 
   @Synchronized
-  fun getLanguage(context: Context): String {
-    val saved = prefs(context).getString(KEY_LANGUAGE, "auto")
-    return if (saved != null && SUPPORTED_LANGUAGES.contains(saved)) saved else "auto"
+  fun setLanguage(context: Context, language: String): Boolean {
+    if (language !in SUPPORTED_LANGUAGES) return false
+    prefs(context).edit().putString(KEY_LANGUAGE, language).apply()
+    emitStatus()
+    return true
   }
 
   @Synchronized
-  fun cycleLanguage(context: Context): String {
-    val current = getLanguage(context)
-    val nextIndex = (SUPPORTED_LANGUAGES.indexOf(current) + 1) % SUPPORTED_LANGUAGES.size
-    val next = SUPPORTED_LANGUAGES[nextIndex]
-    prefs(context).edit().putString(KEY_LANGUAGE, next).apply()
-    return next
+  private fun getLanguage(context: Context): String {
+    val saved = prefs(context).getString(KEY_LANGUAGE, "auto")
+    return if (saved != null && SUPPORTED_LANGUAGES.contains(saved)) saved else "auto"
   }
 
   fun isHostAttached(): Boolean = onCapture != null
@@ -217,14 +312,15 @@ object KeyboardDictationSession {
   @Synchronized
   fun startCaptureFromIme(context: Context): String? {
     appContext = context.applicationContext
-    if (!hasRecordPermission(context)) return null
+    if (phase != "ready" || !isHostAttached() || !hasRecordPermission(context)) return null
     val jobId = UUID.randomUUID().toString()
     val language = getLanguage(context)
-    return if (startCapture(jobId, language)) jobId else null
+    val modelId = getSelectedCloudModelId(context)
+    return if (startCapture(jobId, language, modelId)) jobId else null
   }
 
   @Synchronized
-  fun startCapture(jobId: String, language: String): Boolean {
+  fun startCapture(jobId: String, language: String, modelId: String? = null): Boolean {
     val ctx = appContext ?: return false
     if (!hasRecordPermission(ctx)) return false
     if (phase == "recording") {
@@ -233,11 +329,13 @@ object KeyboardDictationSession {
     val validLanguage = if (SUPPORTED_LANGUAGES.contains(language)) language else "auto"
     currentJobId = jobId
     currentLanguage = validLanguage
+    currentModelId = modelId?.trim()?.takeIf { it.isNotEmpty() } ?: getSelectedCloudModelId(ctx)
     pieceIndex = 0
     jobStartedAtMs = System.currentTimeMillis()
     active = true
     if (!beginRecorderLocked(ctx)) {
       currentJobId = null
+      currentModelId = null
       phase = "ready"
       emitStatus()
       return false
@@ -305,8 +403,12 @@ object KeyboardDictationSession {
           put("uri", piece.uri)
         }
         put("language", piece.language)
+        if (!piece.modelId.isNullOrEmpty()) {
+          put("modelId", piece.modelId)
+        }
         put("durationMs", piece.durationMs)
         put("last", piece.last)
+        if (piece.cancelled) put("cancelled", true)
       }
     }
     pendingCaptures.clear()
@@ -319,9 +421,12 @@ object KeyboardDictationSession {
     val keepWarmSeconds = ctx?.let { prefs(it).getInt(KEY_KEEP_WARM, 0) } ?: 0
     val seenAt = ctx?.let { prefs(it).getLong(KEY_SEEN_AT, -1L) } ?: -1L
     val layout = ctx?.let { prefs(it).getString(KEY_LAYOUT, null) }
+    val haptics = ctx?.let { getHaptics(it) } ?: "off"
+    val selectedModelId = ctx?.let { getSelectedCloudModelId(it) }
     return buildMap {
       put("active", active)
       put("phase", phase)
+      ctx?.let { put("language", getLanguage(it)) }
       put("keepWarmSeconds", keepWarmSeconds)
       if (active) {
         put("warmUntil", warmUntilMs.toDouble())
@@ -332,6 +437,10 @@ object KeyboardDictationSession {
       }
       if (layout != null && SUPPORTED_LAYOUTS.contains(layout)) {
         put("layout", layout)
+      }
+      put("haptics", haptics)
+      if (selectedModelId != null) {
+        put("selectedModelId", selectedModelId)
       }
     }
   }
@@ -368,6 +477,8 @@ object KeyboardDictationSession {
       currentFile = outFile
       pieceStartedAtMs = System.currentTimeMillis()
       silenceStartedAtMs = null
+      consecutiveSpeechTicks = 0
+      heardSpeechInPiece = false
       true
     } catch (_: Exception) {
       try {
@@ -402,20 +513,24 @@ object KeyboardDictationSession {
   private fun rotatePieceLocked() {
     val ctx = appContext ?: return
     val jobId = currentJobId ?: return
+    val heardSpeech = heardSpeechInPiece
     val (file, durationMs) = stopRecorderLocked()
-    if (file != null) {
+    if (file != null && heardSpeech) {
       pendingCaptures.add(
         CapturedPiece(
           jobId = jobId,
           index = pieceIndex,
           uri = file.toURI().toString(),
           language = currentLanguage,
+          modelId = currentModelId,
           durationMs = durationMs,
           last = false,
         ),
       )
       pieceIndex += 1
       emitCapture()
+    } else {
+      file?.delete()
     }
     if (!beginRecorderLocked(ctx)) {
       finishCaptureLocked(cancelled = false)
@@ -425,20 +540,46 @@ object KeyboardDictationSession {
   private fun finishCaptureLocked(cancelled: Boolean) {
     mainHandler.removeCallbacks(tickRunnable)
     val jobId = currentJobId
+    val heardSpeech = heardSpeechInPiece
     val (file, durationMs) = stopRecorderLocked()
     if (cancelled || jobId == null) {
       file?.delete()
+      if (jobId != null && pieceIndex > 0) {
+        // Drop queued audio and release any partial job already claimed by JS.
+        pendingCaptures.removeAll { piece ->
+          if (piece.jobId != jobId) return@removeAll false
+          piece.uri?.let { File(URI(it)).delete() }
+          true
+        }
+        pendingCaptures.add(
+          CapturedPiece(
+            jobId = jobId,
+            index = pieceIndex,
+            uri = null,
+            language = currentLanguage,
+            durationMs = 0L,
+            last = true,
+            cancelled = true,
+          ),
+        )
+        emitCapture()
+      }
       phase = "ready"
       currentJobId = null
+      currentModelId = null
       emitStatus()
       return
+    }
+    if (!heardSpeech) {
+      file?.delete()
     }
     pendingCaptures.add(
       CapturedPiece(
         jobId = jobId,
         index = pieceIndex,
-        uri = file?.toURI()?.toString(),
+        uri = if (heardSpeech) file?.toURI()?.toString() else null,
         language = currentLanguage,
+        modelId = currentModelId,
         durationMs = durationMs,
         last = true,
       ),

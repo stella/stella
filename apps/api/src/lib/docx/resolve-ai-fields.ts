@@ -19,6 +19,7 @@
  * `registerItemPatchValues` picks it up natively with no loop-engine change.
  */
 
+import { pushEach } from "@stll/collections";
 import type {
   AiFieldError,
   AiFieldFailureReason,
@@ -117,8 +118,9 @@ export const resolveAiFields = async ({
 
     const boundary = findArrayBoundary(field.path, resolved);
     if (boundary !== undefined) {
-      errors.push(
-        ...(await resolveArrayField({
+      pushEach(
+        errors,
+        await resolveArrayField({
           rows: boundary.rows,
           fields,
           scopePath: boundary.scopePath,
@@ -128,7 +130,7 @@ export const resolveAiFields = async ({
           documentText: docText,
           maxLength: field.validation?.maxLength,
           generate,
-        })),
+        }),
       );
       continue;
     }

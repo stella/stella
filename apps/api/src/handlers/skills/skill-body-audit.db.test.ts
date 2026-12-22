@@ -158,7 +158,8 @@ describe("skill body audit rows", () => {
     const proposalId = await insertProposal(skillId);
     await testDb
       .update(agentSkillProposals)
-      .set({ body: NEW_BODY, status: "proposed" })
+      // Its author cannot accept it, so a member wrote it.
+      .set({ body: NEW_BODY, status: "proposed", authorId: ids.userA1 })
       .where(eq(agentSkillProposals.id, proposalId));
     const { events, recordAuditEvent } = recordingAudit();
 

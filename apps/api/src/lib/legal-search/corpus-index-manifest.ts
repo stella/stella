@@ -2026,6 +2026,38 @@ const digestedManifest = (manifest: CorpusIndexManifest): unknown => {
   }
 };
 
+/**
+ * The jurisdictions whose routes a generation seeds in decision-date order
+ * (`corpus-index-route-date-walk.ts`) before its id pass, which refuses the
+ * generation until each of those walks has completed. The order states are
+ * created in changes no document, so, like the split target, this is not in
+ * the manifest and no digest covers it. Only case-law routes are walked by
+ * date: the walk reads the decisions' date index.
+ */
+export const corpusIndexDateWalkedJurisdictions = (
+  manifest: CorpusIndexManifest,
+): readonly string[] => {
+  switch (manifest.generation) {
+    case "case_law_v13":
+      return ["USA"];
+    case "case_law_v5":
+    case "case_law_v6":
+    case "case_law_v7":
+    case "case_law_v8":
+    case "case_law_v9":
+    case "case_law_v10":
+    case "case_law_v11":
+    case "case_law_v12":
+    case "legislation_v2":
+    case "legislation_v3":
+    case "legislation_v4":
+      return [];
+    default:
+      manifest satisfies never;
+      return panic(`Unhandled manifest: ${String(manifest)}`);
+  }
+};
+
 const manifestDigestByIdentity = new WeakMap<CorpusIndexManifest, string>();
 
 export const corpusIndexManifestDigest = (
@@ -2213,6 +2245,23 @@ export const corpusIndexManifestScopeJurisdictions = (
   }
 };
 
+/**
+ * The case-law jurisdictions the manifest covers and routes into one physical
+ * index: read over the live declaration the route itself reads, not over the
+ * generation's creation topology, which a later jurisdiction never enters.
+ * Coverage only: which of them the generation upserts now is its route modes'
+ * call (`corpus-index-projected-generations.ts`).
+ */
+export const corpusIndexCaseLawRouteJurisdictions = (
+  manifest: CorpusIndexManifest,
+  indexId: string,
+): CaseLawJurisdiction[] =>
+  CASE_LAW_JURISDICTIONS.filter(
+    (jurisdiction) =>
+      corpusIndexManifestCoversJurisdiction(manifest, jurisdiction) &&
+      corpusIndexId(manifest.generation, jurisdiction) === indexId,
+  );
+
 /** How many jurisdictions this manifest routes into one physical index. */
 const manifestIndexJurisdictionCount = (
   manifest: CorpusIndexManifest,
@@ -2220,14 +2269,7 @@ const manifestIndexJurisdictionCount = (
 ): number => {
   switch (manifest.route.type) {
     case "case_law_group":
-      // Counted over the live declaration the route itself reads, not over
-      // the generation's creation topology, which a later jurisdiction never
-      // enters.
-      return CASE_LAW_JURISDICTIONS.filter(
-        (jurisdiction) =>
-          corpusIndexManifestCoversJurisdiction(manifest, jurisdiction) &&
-          corpusIndexId(manifest.generation, jurisdiction) === indexId,
-      ).length;
+      return corpusIndexCaseLawRouteJurisdictions(manifest, indexId).length;
     case "jurisdiction":
     case "recorded_jurisdiction":
       return 1;

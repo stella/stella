@@ -19,7 +19,6 @@ import { panic } from "better-result";
 import { and, desc, eq, inArray, isNull, lte, or, sql } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
 
-import { JOURNEY_PREREQUISITE_STATE } from "@stll/api-contract/journey-prerequisites";
 import type {
   JourneyPrerequisiteId,
   JourneyPrerequisiteReport,
@@ -28,6 +27,7 @@ import type {
 import { member, session, user } from "@/api/db/auth-schema";
 import { rootDb } from "@/api/db/root";
 import { schedulerJobRuns, schedulerJobs } from "@/api/db/schema";
+import { envBase } from "@/api/env-base";
 import { seedDefaultSkills } from "@/api/lib/agent-skills/default-skills";
 import { sessionCookieName } from "@/api/lib/auth/auth-cookie-name";
 import { acceptProfessionalUse } from "@/api/lib/auth/professional-use";
@@ -46,12 +46,9 @@ import {
 import {
   JOURNEY_PREREQUISITES,
   judgePrerequisiteRun,
-  unavailableSanctionsSources,
+  sanctionsPrerequisiteReport,
 } from "@/api/lib/smoke-session/journey-prerequisites";
-import type {
-  DeclaredSchedulerJobId,
-  JourneyPrerequisiteCheck,
-} from "@/api/lib/smoke-session/journey-prerequisites";
+import type { DeclaredSchedulerJobId } from "@/api/lib/smoke-session/journey-prerequisites";
 import {
   newOrganizationEvaluation,
   recordNewOrganizationAccessState,
@@ -343,17 +340,6 @@ export const bringJourneyPrerequisitesForward = async (
     sql`least(now(), (select min(${schedulerJobs.nextRunAt}) from ${schedulerJobs}) - interval '1 millisecond')`,
   );
 
-/** What the checks read, loaded once per report. */
-type PrerequisiteCheckInputs = {
-  sanctions: Awaited<ReturnType<typeof readSanctionsFreshness>>;
-};
-
-const prerequisiteCheckFailures = (
-  check: JourneyPrerequisiteCheck,
-  inputs: PrerequisiteCheckInputs,
-): string[] =>
-  unavailableSanctionsSources(inputs.sanctions, check.sanctionsSources);
-
 /** Each job's latest run still running or finished at or after `since`. */
 const readLatestPrerequisiteRuns = async (
   jobIds: readonly DeclaredSchedulerJobId[],
@@ -431,25 +417,22 @@ export const readJourneyPrerequisites = async (
       now,
     }),
   }));
-  const inputs: PrerequisiteCheckInputs = {
-    // The lists as public screening sees them, through its read-only role.
-    sanctions: verdicts.some(({ verdict }) => verdict.state === "check")
-      ? await readSanctionsFreshness({ db: sanctionsPublicReadDb })
-      : [],
-  };
+  // The lists as public screening sees them, through its read-only role.
+  const freshness = verdicts.some(({ verdict }) => verdict.state === "check")
+    ? await readSanctionsFreshness({ db: sanctionsPublicReadDb })
+    : [];
   return verdicts.map(
     ({ jobId, check, verdict }): JourneyPrerequisiteReport => {
       if (verdict.state !== "check") {
         return verdict;
       }
-      const failures = prerequisiteCheckFailures(check, inputs);
-      return failures.length === 0
-        ? { jobId, state: JOURNEY_PREREQUISITE_STATE.ready }
-        : {
-            jobId,
-            state: JOURNEY_PREREQUISITE_STATE.failed,
-            detail: `${jobId} ran, but ${failures.join("; ")}`,
-          };
+      return sanctionsPrerequisiteReport({
+        jobId,
+        check,
+        run: verdict.run,
+        euXmlUrlOverride: envBase.SANCTIONS_EU_XML_URL,
+        freshness,
+      });
     },
   );
 };

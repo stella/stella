@@ -38,6 +38,7 @@ import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 
 import { checkPoolRegistryPath } from "./ci-check-pool-registry";
+import { isRepositoryCheckoutAction } from "./ci-job-classification/checkout-actions";
 import {
   mergeWorkflowParallelProofs,
   synchronizeWorkflowBackgroundSteps,
@@ -665,9 +666,11 @@ const BUN_BUILTIN_SUBCOMMANDS = new Set([
   "build",
   "create",
   "exec",
+  "fmt",
   "info",
   "init",
   "link",
+  "lint",
   "outdated",
   "patch",
   "pm",
@@ -1271,6 +1274,75 @@ const classifyInstall = ({
   };
 };
 
+/**
+ * `bun build <entry> --target=bun --outfile <file>` bundles one entry into
+ * one file. Resolving the bundle needs exactly what running the entry needs,
+ * so it classifies as that entry; any other flag or shape fails closed.
+ */
+const classifyBunBuild = ({
+  args,
+  context,
+  cwd,
+  preloads,
+}: {
+  readonly args: readonly string[];
+  readonly context: ClassifyContext;
+  readonly cwd: string;
+  /** `--preload` flags before `build`, which a bundle never loads. */
+  readonly preloads: readonly string[];
+}): Classification => {
+  if (preloads.length > 0) {
+    return unclassified("bun build takes no --preload");
+  }
+  const entries: string[] = [];
+  const outfiles: string[] = [];
+  let targets = 0;
+  for (let index = 0; index < args.length; index++) {
+    const arg = args[index] ?? "";
+    if (arg === "--target=bun") {
+      targets++;
+      continue;
+    }
+    if (arg === "--outfile" || arg.startsWith("--outfile=")) {
+      const value =
+        arg === "--outfile" ? args[++index] : arg.slice("--outfile=".length);
+      outfiles.push(value ?? "");
+      continue;
+    }
+    if (arg.startsWith("-")) {
+      return unclassified(
+        `bun build flag ${arg.replace(/[=].*/su, "")} is not classified`,
+      );
+    }
+    entries.push(arg);
+  }
+  const [entry] = entries;
+  const [outfile] = outfiles;
+  // Only the Bun target resolves node: and bun: imports as built-ins.
+  if (
+    entries.length !== 1 ||
+    entry === undefined ||
+    outfiles.length !== 1 ||
+    outfile === undefined ||
+    outfile === "" ||
+    outfile.startsWith("-") ||
+    targets !== 1
+  ) {
+    return unclassified(
+      "bun build bundles one entry file into one --outfile with --target=bun",
+    );
+  }
+  const file = resolveRepoPath({
+    cwd,
+    root: context.root,
+    checkouts: context.checkouts,
+    target: entry,
+  });
+  return file.type === "invalid"
+    ? unclassified(file.reason)
+    : { cwd, entries: [file.path], type: "files" };
+};
+
 type ClassifyBunOptions = {
   readonly context: ClassifyContext;
   readonly cwd: string;
@@ -1331,6 +1403,11 @@ const classifyBun = ({
   }
   if (!viaRun && subcommand === "test") {
     return single(classifyBunTest({ args: rest, context, cwd: dir, preloads }));
+  }
+  if (!viaRun && subcommand === "build") {
+    return single(
+      classifyBunBuild({ args: rest, context, cwd: dir, preloads }),
+    );
   }
   if (!viaRun && BUN_BUILTIN_SUBCOMMANDS.has(subcommand)) {
     return single(unclassified(`bun ${subcommand} is not classified`));
@@ -1426,6 +1503,10 @@ const classifyShellString = ({
 };
 
 /** Classifies, in order, each Bun command that runs outside every install. */
+const isProgramLookup = (program: string, target: string | undefined) =>
+  program === "which" ||
+  (program === "command" && (target === "-v" || target === "-V"));
+
 const walkCommands = ({
   context,
   cwd,
@@ -1486,9 +1567,7 @@ const walkCommands = ({
               : "$PWD";
           break;
         }
-        const looksUp =
-          program === "which" ||
-          (program === "command" && (target === "-v" || target === "-V"));
+        const looksUp = isProgramLookup(program, target);
         if (isCovered(current) || looksUp) {
           break;
         }
@@ -1521,9 +1600,14 @@ const walkCommands = ({
           /^(?:bash|sh|zsh)$/u.test(program) &&
           words.some(isCommandStringOption)
         ) {
-          expansions.push(
-            ...classifyShellString({ context, cwd: current, words, mode }),
-          );
+          for (const item of classifyShellString({
+            context,
+            cwd: current,
+            words,
+            mode,
+          })) {
+            expansions.push(item);
+          }
         } else if (
           program !== "echo" &&
           program !== "printf" &&
@@ -1653,7 +1737,9 @@ const walkParallelSteps = ({
         prefix,
         steps: [step],
       });
-      invocations.push(...branch.invocations);
+      for (const item of branch.invocations) {
+        invocations.push(item);
+      }
       return branch.installs;
     },
   });
@@ -1678,7 +1764,7 @@ const updateCheckoutSources = (
   const uses = step["uses"];
   const condition = conditionOperands(step["if"]);
   const checkoutOptions = step["with"];
-  if (typeof uses !== "string" || !/^actions\/checkout@\S+$/u.test(uses)) {
+  if (!isRepositoryCheckoutAction(uses)) {
     return;
   }
   const repository = isRecord(checkoutOptions)
@@ -1705,7 +1791,7 @@ const updateCheckoutSources = (
     }
   }
   if (
-    /^actions\/checkout@[a-f0-9]{40}$/u.test(uses) &&
+    /^[^@]+@[a-f0-9]{40}$/u.test(uses) &&
     (repository === undefined || repository === `\${{ github.repository }}`) &&
     typeof prefix === "string" &&
     !isComputed(prefix) &&
@@ -1817,38 +1903,16 @@ const walkWorkflowStep = ({
       prefix: `${label} › `,
       steps: Array.isArray(runs["steps"]) ? runs["steps"] : [],
     });
-    invocations.push(...inner.invocations);
+    for (const item of inner.invocations) {
+      invocations.push(item);
+    }
     for (const install of inner.installs) {
       if (install.condition.length === 0 && !covered.has(install.dir)) {
         stepInstalls.push({ condition, dir: install.dir });
       }
     }
   }
-  if (
-    step["continue-on-error"] === undefined ||
-    step["continue-on-error"] === false
-  ) {
-    installs.push(...stepInstalls);
-  }
-  if (typeof step["id"] === "string") {
-    for (const { dir } of stepInstalls) {
-      installs.push({
-        condition: [`steps.${step["id"]}.outcome == 'success'`],
-        dir,
-      });
-    }
-  }
-  if (step["background"] === true) {
-    const added = installs.splice(installStart);
-    if (typeof step["id"] === "string") {
-      const records = pending.get(step["id"]);
-      if (records === undefined) {
-        pending.set(step["id"], added);
-      } else {
-        records.push(...added);
-      }
-    }
-  }
+  recordStepInstalls({ step, installs, pending, stepInstalls, installStart });
   return invocations;
 };
 
@@ -1870,7 +1934,9 @@ const walkSteps = ({
     }
     const completed = synchronizeWorkflowBackgroundSteps(step, pending);
     if (completed !== undefined) {
-      installs.push(...completed);
+      for (const item of completed) {
+        installs.push(item);
+      }
       continue;
     }
     if ("parallel" in step) {
@@ -1896,22 +1962,26 @@ const walkSteps = ({
         pending,
         siblings: step["parallel"],
       });
-      invocations.push(...parallel.invocations);
-      installs.push(...parallel.installs);
+      for (const item of parallel.invocations) {
+        invocations.push(item);
+      }
+      for (const item of parallel.installs) {
+        installs.push(item);
+      }
       continue;
     }
-    invocations.push(
-      ...walkWorkflowStep({
-        context,
-        defaults,
-        job,
-        prefix,
-        position,
-        step,
-        installs,
-        pending,
-      }),
-    );
+    for (const item of walkWorkflowStep({
+      context,
+      defaults,
+      job,
+      prefix,
+      position,
+      step,
+      installs,
+      pending,
+    })) {
+      invocations.push(item);
+    }
   }
   return { installs, invocations, pending };
 };
@@ -2089,15 +2159,17 @@ const installedBunSubprocesses = (source: string): string[] => {
       cursor += 2;
     }
     const command = args.filter((arg) => arg !== "--bun");
-    const name = command.at(0) === "run" ? command.at(1) : command.at(0);
+    const viaRun = command.at(0) === "run";
+    const name = viaRun ? command.at(1) : command.at(0);
     if (
       name !== undefined &&
       !name.startsWith("-") &&
       !name.includes("/") &&
       !SOURCE_FILE.test(name) &&
-      !BUN_BUILTIN_SUBCOMMANDS.has(name) &&
-      !INSTALL_SUBCOMMANDS.has(name) &&
-      name !== "test"
+      (viaRun ||
+        (!BUN_BUILTIN_SUBCOMMANDS.has(name) &&
+          !INSTALL_SUBCOMMANDS.has(name) &&
+          name !== "test"))
     ) {
       packages.push(name);
     }
@@ -2196,4 +2268,45 @@ export const importProblems = ({
     });
   }
   return problems;
+};
+
+const recordStepInstalls = ({
+  step,
+  installs,
+  pending,
+  stepInstalls,
+  installStart,
+}: Pick<WalkWorkflowStepOptions, "step" | "installs" | "pending"> & {
+  stepInstalls: InstallRecord[];
+  installStart: number;
+}) => {
+  if (
+    step["continue-on-error"] === undefined ||
+    step["continue-on-error"] === false
+  ) {
+    for (const item of stepInstalls) {
+      installs.push(item);
+    }
+  }
+  if (typeof step["id"] === "string") {
+    for (const { dir } of stepInstalls) {
+      installs.push({
+        condition: [`steps.${step["id"]}.outcome == 'success'`],
+        dir,
+      });
+    }
+  }
+  if (step["background"] === true) {
+    const added = installs.splice(installStart);
+    if (typeof step["id"] === "string") {
+      const records = pending.get(step["id"]);
+      if (records === undefined) {
+        pending.set(step["id"], added);
+      } else {
+        for (const item of added) {
+          records.push(item);
+        }
+      }
+    }
+  }
 };

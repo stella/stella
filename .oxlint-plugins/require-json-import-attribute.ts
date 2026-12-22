@@ -1,8 +1,8 @@
-import { eslintCompatPlugin } from "@oxlint/plugins";
+import type { Plugin } from "@oxlint/plugins";
 
 // Node loads runtime JSON modules only when their static import declares its type.
 // Erased type imports and dynamic imports have separate loading semantics.
-export default eslintCompatPlugin({
+export default {
   meta: { name: "require-json-import-attribute" },
   rules: {
     "require-json-import-attribute": {
@@ -47,4 +47,4 @@ export default eslintCompatPlugin({
       },
     },
   },
-});
+} satisfies Plugin;

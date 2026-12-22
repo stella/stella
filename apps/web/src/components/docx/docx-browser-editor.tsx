@@ -15,14 +15,17 @@ import type {
   DocxEditorCollaboration,
   DocxEditorRef,
 } from "@stll/folio-react";
-import { Button } from "@stll/ui/button";
 import {
-  CheckCircle2Icon,
-  EyeIcon,
-  GitCommitHorizontalIcon,
-  PenLineIcon,
-  XIcon,
-} from "@stll/ui/icons";
+  AlertDialog,
+  AlertDialogClose,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogPopup,
+  AlertDialogTitle,
+} from "@stll/ui/alert-dialog";
+import { Button } from "@stll/ui/button";
+import { CheckCircle2Icon, EyeIcon, PenLineIcon, XIcon } from "@stll/ui/icons";
 import { Loader } from "@stll/ui/loader";
 import { ReviewOutOfDateNotice } from "@stll/ui/review-out-of-date-notice";
 import type { ReviewOutOfDateReason } from "@stll/ui/review-out-of-date-notice";
@@ -34,9 +37,11 @@ import {
   SelectValue as StSelectValue,
 } from "@stll/ui/select";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "@stll/ui/tooltip";
+import { cn } from "@stll/ui/utils";
 import "@stll/folio-react/editor.css";
 
 import { useExternalSyncEffect } from "@stll/ui/effects";
+import { useComposedRefs } from "@stll/ui/effects-refs";
 
 import { useDocxWheelZoom } from "@/components/docx-preview-zoom";
 import { DocxEditor } from "@/components/docx/app-docx-editor";
@@ -48,7 +53,6 @@ import {
   EvidenceReferencesButton,
   EvidenceReferencesDialog,
 } from "@/components/docx/evidence-references";
-import { useDocxBlockScroll } from "@/components/docx/use-docx-block-scroll";
 import { QuerySuspenseBoundary } from "@/components/query-suspense-boundary";
 import { RenderStormRegion } from "@/components/render-storm-canary";
 import { StatusMessage } from "@/components/route-components";
@@ -61,6 +65,7 @@ import {
 } from "@/features/sharepoint/sync/use-sharepoint-push-after-publish";
 import { detached } from "@/lib/detached";
 import { folioUIComponents } from "@/lib/folio-ui-components";
+import { downloadFile } from "@/lib/utils";
 import "@/components/pdf/peek/peek-docx.css";
 
 import { TruncatedText } from "@stll/ui/truncated-text";
@@ -93,6 +98,7 @@ import {
 import type { DocxEditorSurface } from "./use-docx-editor-viewport";
 import { useDocxOpenTiming } from "./use-docx-open-timing";
 import { useDocxPreviewFile } from "./use-docx-preview-file";
+import { useDocxSessionEvents } from "./use-docx-session-events";
 import {
   useDocxEditSession,
   useDocxSessionFinish,
@@ -122,8 +128,6 @@ type DocxBrowserEditorBaseProps = {
   onClose: () => void;
   onCompatibilityChange?:
     ((compatibility: DocxCompatibility) => void) | undefined;
-  onCollaborationPublishableChange?:
-    ((publishable: boolean) => void) | undefined;
   canUnlock: boolean;
   onBlockedUnlock?: (() => void) | undefined;
   onUnlockedChange?: ((isUnlocked: boolean) => void) | undefined;
@@ -131,6 +135,7 @@ type DocxBrowserEditorBaseProps = {
   onScrollTopChange?: ((scrollTop: number) => void) | undefined;
   collaboration?: DocxEditorCollaboration | undefined;
   scaleOffset?: number | undefined;
+  hostActionsRef: RefObject<DocxBrowserEditorActions | null>;
   actionsKey?: string | undefined;
   actionsMapRef?: RefObject<Map<string, DocxBrowserEditorActions>> | undefined;
   actionsRef?: RefObject<DocxBrowserEditorActions | null> | undefined;
@@ -151,6 +156,9 @@ type DocxBrowserEditorContentProps = DocxBrowserEditorProps & {
   ) => void;
   sharepoint: SharepointPublishSync;
 };
+
+const activeEditSessionId = (state: EditSessionState) =>
+  state.status === "editing" ? state.sessionId : null;
 
 export const DocxBrowserEditor = (props: DocxBrowserEditorProps) => {
   const { entityId, errorFallback, fieldId, onError, workspaceId } = props;
@@ -198,7 +206,6 @@ const DocxBrowserEditorContent = (props: DocxBrowserEditorContentProps) => {
     isEditing = true,
     initialScrollTop,
     onClose,
-    onCollaborationPublishableChange,
     onCompatibilityChange,
     onBlockedUnlock,
     onEvidenceReferencesDialogStateChange,
@@ -219,7 +226,8 @@ const DocxBrowserEditorContent = (props: DocxBrowserEditorContentProps) => {
   const hasSessionChangesRef = useRef(false);
   const preservedLoadedBufferRef = useRef<PreservedLoadedBuffer | null>(null);
   const editTargetKey = `${workspaceId}:${entityId}:${propertyId}:${fieldId}`;
-  const [, setAutosaveStatus] = useState<AutosaveStatus>("synced");
+  const [autosaveStatus, setAutosaveStatus] =
+    useState<AutosaveStatus>("synced");
   const { composedContainerRef, find, targetZoom, zoomMode } =
     useDocxEditorViewport({
       containerRef,
@@ -244,7 +252,6 @@ const DocxBrowserEditorContent = (props: DocxBrowserEditorContentProps) => {
       isEditing &&
       !isPreviewPlaceholderData &&
       compatibility?.canSafelyEdit === true,
-    onPublishableChange: onCollaborationPublishableChange,
     onVersionPublished: props.sharepoint.pushPublishedVersion,
     propertyId,
     workspaceId,
@@ -293,10 +300,11 @@ const DocxBrowserEditorContent = (props: DocxBrowserEditorContentProps) => {
     previewFile,
   });
   const { isUnlocked, requestEditMode } = opening;
-  const { editorMode, handleEditorModeChange } = useDocxEditorMode(isUnlocked);
+  const { editorMode, handleEditorModeChange, handleReadonlyEditAttempt } =
+    useDocxEditorMode(isUnlocked, opening.handleLockedEditAttempt);
 
   useDocxWheelZoom(containerRef, editorRef);
-  useDocxBlockScroll({ editorRef, fieldId });
+  const editorHandle = useComposedRefs(attachEditor, view.attachScroll);
 
   const evidence = useEvidenceReferenceInsertion({
     canUnlock,
@@ -330,12 +338,13 @@ const DocxBrowserEditorContent = (props: DocxBrowserEditorContentProps) => {
     isUnlocked,
     markDirty: editSession.markDirty,
     saveCheckpoint: editSession.saveCheckpoint,
+    sessionId: activeEditSessionId(state),
     setAutosaveStatus,
     timingSurface: DOCX_TIMING_SURFACE[surface],
   });
   const comments = useDocxComments(autosave.handleChange);
 
-  const { handleCancel, handleFinalize } = useDocxSessionFinish({
+  const { handleFinalize } = useDocxSessionFinish({
     finishAfterCheckpoints: autosave.finishAfterCheckpoints,
     collaboration: collaborationRuntime,
     editSession,
@@ -352,14 +361,15 @@ const DocxBrowserEditorContent = (props: DocxBrowserEditorContentProps) => {
     setAutosaveStatus,
   });
 
+  useDocxSessionEvents(state, handleFinalize);
   useDocxBrowserEditorActions({
+    hostActionsRef: props.hostActionsRef,
     actionsKey,
     actionsMapRef,
     actionsRef,
     editSession,
     editorRef,
     flushPendingChanges: autosave.flushPendingChanges,
-    handleCancel,
     handleFinalize,
     isCollaborativeEditing: collaborationRuntime.isCollaborativeEditing,
     requestEditMode,
@@ -381,18 +391,17 @@ const DocxBrowserEditorContent = (props: DocxBrowserEditorContentProps) => {
   });
   /* oxlint-enable react/refs */
 
-  const toolbarExtra =
-    showActionBar || actionBarControls !== undefined ? (
-      <DocxEditorToolbarExtra
-        actionBarControls={actionBarControls}
-        canPublish={collaborationRuntime.canPublishCollaborationVersion}
-        collaborationState={collaborationState}
-        evidence={evidence}
-        onClose={handleCancel}
-        onPublish={collaborationRuntime.publishCollaborationVersion}
-        showActionBar={showActionBar}
-      />
-    ) : undefined;
+  const toolbarExtra = (
+    <DocxEditorToolbarExtra
+      actionBarControls={actionBarControls}
+      autosaveStatus={autosaveStatus}
+      showAutosave={isUnlocked && !collaborationRuntime.isCollaborativeEditing}
+      collaborationState={collaborationState}
+      evidence={evidence}
+      onClose={handleFinalize}
+      showActionBar={showActionBar}
+    />
+  );
 
   const blockingError = getDocxEditorBlockingError({
     collaborationState,
@@ -440,6 +449,9 @@ const DocxBrowserEditorContent = (props: DocxBrowserEditorContentProps) => {
         view={view.editorView}
         {...evidence.dialog}
       />
+      {editSession.conflict && (
+        <DraftConflictDialog {...editSession.conflict} />
+      )}
       <DocxEditorNotices
         document={props}
         editSession={state}
@@ -447,69 +459,58 @@ const DocxBrowserEditorContent = (props: DocxBrowserEditorContentProps) => {
       />
       <DocxSuggestionsStatus document={props} editorRef={editorRef} />
       {find.isOpen && <DocxFindBar find={find} />}
-      {/* Folio editor with AI overlay */}
-      <div
-        inert={autosave.isClosing}
-        className="min-w-0 flex-1 overflow-hidden"
-        // Auto-unlock on first click into the doc body — but only when we
-        // can actually unlock. For locked older versions (canUnlock=false)
-        // every click would otherwise pop the "latest version required"
-        // dialog and the doc becomes unselectable; fall through to the
-        // typing-based onReadonlyEditAttempt path instead, which only
-        // fires on real edit attempts (not text-selection clicks).
-        onMouseDownCapture={opening.handleReadonlySurfaceMouseDown}
+      <DocxEditorAiOverlay
+        key={`ai-${previewIdentity}`}
+        closing={autosave.isClosing}
+        onEditAttempt={opening.handleLockedEditAttempt}
+        citationCheckCard={view.citationCheckCard}
+        canSafelyEdit={compatibility?.canSafelyEdit}
+        canUnlock={canUnlock}
+        docxComments={comments.docxComments}
+        editorRef={editorRef}
+        entityId={entityId}
+        fieldId={fieldId}
+        fileName={previewFile.fileName}
+        isUnlocked={canEdit}
+        onDocxCommentsChange={comments.handleAiDocxCommentsChange}
+        requestEditMode={requestEditMode}
+        workspaceId={workspaceId}
       >
-        <DocxEditorAiOverlay
-          key={`ai-${previewIdentity}`}
-          canSafelyEdit={compatibility?.canSafelyEdit}
-          canUnlock={canUnlock}
-          docxComments={comments.docxComments}
-          editorRef={editorRef}
-          entityId={entityId}
-          fieldId={fieldId}
-          fileName={previewFile.fileName}
-          isUnlocked={canEdit}
-          onDocxCommentsChange={comments.handleAiDocxCommentsChange}
-          requestEditMode={requestEditMode}
-          workspaceId={workspaceId}
-        >
-          <DocxEditor
-            key={`docx-${previewIdentity}-${collaborationSession?.roomId ?? "local"}`}
-            ref={attachEditor}
-            accessibleName={previewFile.fileName}
-            autoOpenReviewSidebar={false}
-            // Docked, the pane has a find bar of its own and no Folio binding
-            // may answer beside it. Full view keeps Folio's bindings for a
-            // press inside the editor; the registry covers the rest.
-            keyboardShortcuts={surface === "inspector" ? "none" : "editor"}
-            className="folio-docx-preview folio-peek h-full"
-            comments={comments.docxComments}
-            onCommentsChange={comments.handleEditorDocxCommentsChange}
-            documentBuffer={editorBuffer}
-            initialZoom={zoomMode === "fit-width" ? "fit-width" : targetZoom}
-            mode={canEdit ? editorMode : "viewing"}
-            onModeChange={handleEditorModeChange}
-            onCompatibilityChange={handleCompatibilityChange}
-            {...view.editorProps}
-            plugins={evidence.plugins}
-            derivedFields={evidence.derivedFields}
-            showToolbar={showActionBar ? true : isUnlocked}
-            toolbarExtra={toolbarExtra}
-            {...(activeCollaboration !== undefined
-              ? { collaboration: activeCollaboration }
-              : {})}
-            onChange={view.editorChange(
-              isUnlocked ? autosave.handleChange : null,
-            )}
-            onReadonlyEditAttempt={opening.handleLockedEditAttempt}
-            {...(initialScrollTop !== undefined ? { initialScrollTop } : {})}
-            {...(onScrollTopChange !== undefined ? { onScrollTopChange } : {})}
-            loadingIndicator={loadingFallback}
-            preserveDocumentWhileLoading
-          />
-          {view.citationCheckCard}
-        </DocxEditorAiOverlay>
-      </div>
+        <DocxEditor
+          key={`docx-${previewIdentity}-${collaborationSession?.roomId ?? "local"}`}
+          ref={editorHandle}
+          accessibleName={previewFile.fileName}
+          autoOpenReviewSidebar={false}
+          // Docked, the pane has a find bar of its own and no Folio binding
+          // may answer beside it. Full view keeps Folio's bindings for a
+          // press inside the editor; the registry covers the rest.
+          keyboardShortcuts={surface === "inspector" ? "none" : "editor"}
+          className="folio-docx-preview folio-peek h-full"
+          comments={comments.docxComments}
+          onCommentsChange={comments.handleEditorDocxCommentsChange}
+          documentBuffer={editorBuffer}
+          initialZoom={zoomMode === "fit-width" ? "fit-width" : targetZoom}
+          mode={canEdit ? editorMode : "viewing"}
+          onModeChange={handleEditorModeChange}
+          onCompatibilityChange={handleCompatibilityChange}
+          {...view.editorProps}
+          plugins={evidence.plugins}
+          derivedFields={evidence.derivedFields}
+          showToolbar={showActionBar ? true : isUnlocked}
+          toolbarExtra={toolbarExtra}
+          {...(activeCollaboration !== undefined
+            ? { collaboration: activeCollaboration }
+            : {})}
+          onChange={view.editorChange(
+            isUnlocked ? autosave.handleChange : null,
+          )}
+          onReadonlyEditAttempt={handleReadonlyEditAttempt}
+          {...(initialScrollTop !== undefined ? { initialScrollTop } : {})}
+          {...(onScrollTopChange !== undefined ? { onScrollTopChange } : {})}
+          loadingIndicator={loadingFallback}
+          preserveDocumentWhileLoading
+        />
+      </DocxEditorAiOverlay>
     </div>
   );
 };
@@ -554,82 +555,66 @@ const resolveAndPreserveDocxEditorBuffer = ({
 };
 
 type DocxEditorToolbarExtraProps = {
+  autosaveStatus: AutosaveStatus;
+  showAutosave: boolean;
   actionBarControls: ReactNode;
-  canPublish: boolean;
   collaborationState: FolioCollaborationRoomState;
   evidence: Pick<
     EvidenceReferenceInsertion,
     "canInsert" | "hasReferences" | "onClick"
   >;
   onClose: () => Promise<boolean>;
-  onPublish: () => Promise<boolean>;
   showActionBar: boolean;
 };
 
 const DocxEditorToolbarExtra = ({
+  autosaveStatus,
+  showAutosave,
   actionBarControls,
-  canPublish,
   collaborationState,
   evidence,
   onClose,
-  onPublish,
   showActionBar,
 }: DocxEditorToolbarExtraProps) => (
   <>
-    {actionBarControls}
-    <EvidenceReferencesButton
-      canInsert={evidence.canInsert}
-      hasReferences={evidence.hasReferences}
-      onClick={evidence.onClick}
-    />
-    {showActionBar && collaborationState.room !== null && (
-      <DocxCollaborationToolbarControls
-        canPublish={canPublish}
-        collaborationState={collaborationState}
-        onClose={onClose}
-        onPublish={onPublish}
-      />
+    {showAutosave && <DocxAutosaveStatus status={autosaveStatus} />}
+    {!showActionBar && collaborationState.room !== null && (
+      <CollaborationStatusIndicator status={collaborationState.status} />
+    )}
+    {(showActionBar || actionBarControls !== undefined) && (
+      <>
+        {actionBarControls}
+        <EvidenceReferencesButton
+          canInsert={evidence.canInsert}
+          hasReferences={evidence.hasReferences}
+          onClick={evidence.onClick}
+        />
+        {showActionBar && collaborationState.room !== null && (
+          <DocxCollaborationToolbarControls
+            collaborationState={collaborationState}
+            onClose={onClose}
+          />
+        )}
+      </>
     )}
   </>
 );
 
 type DocxCollaborationToolbarControlsProps = {
-  canPublish: boolean;
   collaborationState: Extract<
     FolioCollaborationRoomState,
     { room: FolioCollaborationRoom }
   >;
   onClose: () => Promise<boolean>;
-  onPublish: () => Promise<boolean>;
 };
 
 const DocxCollaborationToolbarControls = ({
-  canPublish,
   collaborationState,
   onClose,
-  onPublish,
 }: DocxCollaborationToolbarControlsProps) => {
   const t = useTranslations();
-  const createVersionLabel = t("folio.createVersion");
-
   return (
     <>
-      <Button
-        className="min-h-11 px-3"
-        disabled={!canPublish}
-        disabledReason={t("folio.syncing")}
-        onClick={() => {
-          detached(
-            onPublish(),
-            "docx-browser-editor.publish-collaboration-version",
-          );
-        }}
-        size="sm"
-        tooltip={createVersionLabel}
-      >
-        <GitCommitHorizontalIcon />
-        <span>{createVersionLabel}</span>
-      </Button>
       <CollaborationStatusIndicator status={collaborationState.status} />
       <CollaborationPresence awareness={collaborationState.room.awareness} />
       <Button
@@ -697,6 +682,27 @@ const DocxEditorBlockingErrorMessage = ({
       description={description}
       title={title}
     />
+  );
+};
+
+const DocxAutosaveStatus = ({ status }: { status: AutosaveStatus }) => {
+  const t = useTranslations();
+  const labels = {
+    pending: t("folio.savingDocument"),
+    syncing: t("folio.savingDocument"),
+    synced: t("folio.synced"),
+    failed: t("folio.saveCheckpointFailedTitle"),
+  } satisfies Record<AutosaveStatus, string>;
+  return (
+    <span
+      className={cn(
+        "px-2 text-xs",
+        status === "failed" ? "text-destructive" : "text-foreground-muted",
+      )}
+      role={status === "failed" ? "alert" : "status"}
+    >
+      {labels[status]}
+    </span>
   );
 };
 
@@ -1017,6 +1023,55 @@ const DocxBrowserEditorErrorFallback = ({
       description={t("common.unexpectedError")}
       title={t("common.somethingWentWrong")}
     />
+  );
+};
+
+const DraftConflictDialog = ({
+  file,
+  resolve,
+}: NonNullable<ReturnType<typeof useDocxEditSession>["conflict"]>) => {
+  const t = useTranslations();
+  const [downloadRequested, setDownloadRequested] = useState(false);
+  return (
+    <AlertDialog
+      open
+      onOpenChange={(open) => {
+        if (!open) {
+          resolve(false);
+        }
+      }}
+    >
+      <AlertDialogPopup>
+        <AlertDialogHeader>
+          <AlertDialogTitle>{t("folio.editSaveFailedTitle")}</AlertDialogTitle>
+          <AlertDialogDescription>
+            {t("workspaces.files.desktopEdit.draftConflict")}
+          </AlertDialogDescription>
+        </AlertDialogHeader>
+        <AlertDialogFooter>
+          <AlertDialogClose render={<Button variant="ghost" />}>
+            {t("common.cancel")}
+          </AlertDialogClose>
+          <Button
+            variant="outline"
+            onClick={() => {
+              downloadFile(file, file.name);
+              setDownloadRequested(true);
+            }}
+          >
+            {t("common.download")}
+          </Button>
+          <Button
+            variant="destructive"
+            disabled={!downloadRequested}
+            disabledReason={t("workspaces.files.desktopEdit.draftConflict")}
+            onClick={() => resolve(true)}
+          >
+            {t("folio.discardChanges")}
+          </Button>
+        </AlertDialogFooter>
+      </AlertDialogPopup>
+    </AlertDialog>
   );
 };
 

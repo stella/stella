@@ -1,7 +1,9 @@
-// parser-output-unchanged: native NFC normalization retains the same code points and operation order.
-// parser-output-unchanged: each block is classified once, and the publisher-message check stops at a kept line holding a word no closed message can consume; classifications are unchanged.
 import { panic } from "better-result";
 
+// parser-output-unchanged: native NFC normalization retains the same code points and operation order.
+// parser-output-unchanged: lists are appended one element at a time and the token bound read in a loop (from -Infinity) instead of spread call arguments; same values.
+// parser-output-unchanged: each block is classified once, and the publisher-message check stops at a kept line holding a word no closed message can consume; classifications are unchanged.
+import { maxOf, pushEach } from "@stll/collections";
 import { DANGEROUS_CHARS } from "@stll/legal-ast/text-sanitize";
 import { normalizeUnicode } from "@stll/text-normalize";
 
@@ -55,7 +57,7 @@ const SOURCE_PLACEHOLDER_WORD_SEQUENCES = SOURCE_PLACEHOLDER_MESSAGES.map(
     const tokens: (string | PublisherSlot)[] = [];
     for (const part of message) {
       if (typeof part === "string") {
-        tokens.push(...part.split(" "));
+        pushEach(tokens, part.split(" "));
       } else {
         tokens.push(part);
       }
@@ -135,7 +137,7 @@ const publisherMessageEnds = (words: string[], start: number): number[] => {
         break;
       }
     }
-    ends.push(...positions);
+    pushEach(ends, positions);
   }
   return ends;
 };
@@ -341,8 +343,8 @@ const isPresentJudgeList = (text: string): boolean => {
 };
 
 // No production admits more tokens than its fixed words plus a full name slot.
-const NAMED_PRODUCTION_MAX_TOKENS = Math.max(
-  ...NAMED_METADATA_PRODUCTIONS.map(
+const NAMED_PRODUCTION_MAX_TOKENS = maxOf(
+  NAMED_METADATA_PRODUCTIONS.map(
     ({ prefix, suffix }) =>
       prefix.length + suffix.length + PERSON_NAME_MAX_TOKENS,
   ),

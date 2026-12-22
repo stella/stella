@@ -52,6 +52,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 
+import { trackedPaths } from "../packages/scripts/src/git-tracked-paths.ts";
 import { parseBunLockText } from "./bun-lock-text";
 import {
   readInstallPolicy,
@@ -440,7 +441,9 @@ export const checkLockfileReleaseAges = async ({
       lockfile.baseText === undefined
         ? undefined
         : format.readPins(lockfile.baseText, `${lockfile.path} (base)`);
-    report.errors.push(...head.errors);
+    for (const item of head.errors) {
+      report.errors.push(item);
+    }
     const known = new Set((base?.pins ?? []).map(pinKey));
     const added = head.pins.filter(
       (pin) =>
@@ -548,9 +551,24 @@ const gitOrExit = (args: readonly string[]): string => {
   return result.stdout;
 };
 
+/**
+ * A file as a revision holds it, or undefined when it holds none. A lockfile
+ * that cannot be read is not a missing one: its pins would go unchecked. (The
+ * guard runs before the install, so it cannot use the reader in
+ * ledger-membership.ts.)
+ */
 const readAtRef = (ref: string, file: string): string | undefined => {
   const result = git(["show", `${ref}:${file}`]);
-  return result.ok ? result.stdout : undefined;
+  if (result.ok) {
+    return result.stdout;
+  }
+  if (gitOrExit(["ls-tree", "--name-only", ref, "--", file]).trim() !== "") {
+    console.error(
+      `Cannot read ${file} at ${ref}. Make the commit's files local with \`bash scripts/prefetch-comparison-objects.sh ${ref} -- ${file}\`, then run the guard again.`,
+    );
+    process.exit(2);
+  }
+  return undefined;
 };
 
 const optionValue = (args: readonly string[], flag: string) => {
@@ -578,13 +596,16 @@ const main = async () => {
   ]).trim();
   const tracked = (
     headRef === undefined
-      ? gitOrExit(["ls-files", "-z"])
-      : gitOrExit(["ls-tree", "-r", "-z", "--name-only", headRef])
-  )
-    .split("\0")
-    .filter((file) =>
-      Object.hasOwn(LOCKFILE_FORMATS, path.posix.basename(file)),
-    );
+      ? trackedPaths(REPO_ROOT, {
+          onFailure: (message) => {
+            console.error(message);
+            process.exit(2);
+          },
+        })
+      : gitOrExit(["ls-tree", "-r", "-z", "--name-only", headRef]).split("\0")
+  ).filter((file) =>
+    Object.hasOwn(LOCKFILE_FORMATS, path.posix.basename(file)),
+  );
   const changed = new Set(
     gitOrExit([
       "diff",

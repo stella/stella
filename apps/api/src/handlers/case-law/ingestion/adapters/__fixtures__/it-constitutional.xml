@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Corte costituzionale, CC_OpenPronunce_1956_1980, CC BY-SA 3.0
+     https://dati.cortecostituzionale.it/Scarica_i_dati/Scarica_i_dati
+     Abridged, names removed and prose adapted. -->
+<elenco_pronunce>
+<pronuncia><pronuncia_testata>
+<anno_pronuncia>1956</anno_pronuncia><numero_pronuncia>1</numero_pronuncia>
+<ecli>ECLI:IT:COST:1956:1</ecli><tipologia_pronuncia>S</tipologia_pronuncia>
+<presidente>[omesso]</presidente><relatore_pronuncia>[omesso]</relatore_pronuncia><redattore_pronuncia/>
+<data_decisione>05/06/1956</data_decisione><data_deposito>14/06/1956</data_deposito>
+</pronuncia_testata><pronuncia_testo>
+<collegio><titolo>LA CORTE COSTITUZIONALE</titolo></collegio>
+<epigrafe><titolo>SENTENZA</titolo>nel giudizio di legittimità costituzionale.</epigrafe>
+<testo><fatto>Ritenuto in fatto che la questione è stata sollevata con ordinanza.</fatto>
+<diritto>Considerato in diritto il principio sancito dall'articolo 21 della Costituzione.</diritto></testo>
+<dispositivo>PER QUESTI MOTIVI
+LA CORTE COSTITUZIONALE dichiara l'illegittimità costituzionale della disposizione impugnata.</dispositivo>
+</pronuncia_testo></pronuncia>
+</elenco_pronunce>

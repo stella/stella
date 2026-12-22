@@ -1,6 +1,8 @@
 import { panic } from "better-result";
 import { fileURLToPath } from "node:url";
 
+import { trackedPaths } from "../packages/scripts/src/git-tracked-paths.ts";
+
 export const trackedMcpGeneratedFiles = (files: readonly string[]) =>
   files.filter(
     (file) =>
@@ -14,13 +16,7 @@ export const trackedMcpGeneratedFiles = (files: readonly string[]) =>
   );
 
 export const checkMcpGeneratedTracking = (root: string) => {
-  const tracked = Bun.spawnSync(["git", "ls-files", "-z"], {
-    cwd: root,
-  });
-  if (tracked.exitCode !== 0) {
-    panic(tracked.stderr.toString());
-  }
-  const files = trackedMcpGeneratedFiles(tracked.stdout.toString().split("\0"));
+  const files = trackedMcpGeneratedFiles(trackedPaths(root));
   if (files.length > 0) {
     panic(`MCP generated outputs must stay untracked:\n${files.join("\n")}`);
   }

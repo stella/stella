@@ -28,11 +28,7 @@
 //   eq(corpusIndexProjectionIntents.indexId, indexId)
 //   (states) => eq(states.workStatus, "eligible"), `states` a parameter
 
-import {
-  eslintCompatPlugin,
-  type ESTree,
-  type Variable,
-} from "@oxlint/plugins";
+import type { ESTree, Plugin, Variable } from "@oxlint/plugins";
 import { panic } from "better-result";
 
 import { guardEnforcesLine } from "../scripts/guard-rollouts.ts";
@@ -68,7 +64,7 @@ const columnsFrom = (
   return columns.size > 0 ? columns : null;
 };
 
-export default eslintCompatPlugin({
+export default {
   meta: { name: "partial-index-literal" },
   rules: {
     "partial-index-literal": {
@@ -231,4 +227,4 @@ export default eslintCompatPlugin({
       },
     },
   },
-});
+} satisfies Plugin;

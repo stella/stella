@@ -1,4 +1,5 @@
 import { useRef, useState } from "react";
+import type { RefObject } from "react";
 
 import type { HocuspocusProvider } from "@hocuspocus/provider";
 import type * as HocuspocusProviderModule from "@hocuspocus/provider";
@@ -34,6 +35,7 @@ import {
 } from "@stll/ui/effects";
 
 import { env } from "@/env";
+import { useUnsavedWork } from "@/hooks/use-unsaved-work";
 import { getAnalytics } from "@/lib/analytics/provider";
 import { api } from "@/lib/api";
 import { invokeAppOnlyWrite } from "@/lib/capabilities/capability-request";
@@ -89,6 +91,7 @@ const ROOM_UNAVAILABLE: FolioCollaborationRoomState = {
 };
 
 type UseFolioCollaborationRoomOptions = {
+  hasSessionChangesRef: RefObject<boolean>;
   enabled: boolean;
   entityId: string;
   propertyId: string;
@@ -331,6 +334,7 @@ const createRoomConnection = (): {
 };
 
 export const useFolioCollaborationRoom = ({
+  hasSessionChangesRef,
   enabled,
   entityId,
   propertyId,
@@ -393,6 +397,12 @@ export const useFolioCollaborationRoom = ({
   const [connectionState, setState] =
     useKeyedState<FolioCollaborationRoomState>(connectionKey, ROOM_CONNECTING);
   const state = canConnect ? connectionState : ROOM_UNAVAILABLE;
+  const [unsequenced, setUnsequenced] = useKeyedState(connectionKey, false);
+  useUnsavedWork({
+    surface: "docx-edit-session",
+    guard: "unload",
+    isDirty: unsequenced,
+  });
 
   useExternalSyncEffect(() => {
     if (!canConnect) {
@@ -475,8 +485,10 @@ export const useFolioCollaborationRoom = ({
 
         seedReceipt = data.shouldSeed ? "pending" : "acknowledged";
         const roomId = data.roomId;
-        let token = data.token;
-        let tokenExpiresAtMs = new Date(data.tokenExpiresAt).getTime();
+        let credentials = {
+          token: data.token,
+          expiresAt: new Date(data.tokenExpiresAt).getTime(),
+        };
         const seedDocumentBuffer = await fetchSeedDocumentBuffer(
           data.seedDownloadUrl,
         );
@@ -493,24 +505,34 @@ export const useFolioCollaborationRoom = ({
         }
 
         const refreshTokenIfNeeded = async () => {
+          const current = credentials;
           if (
-            Number.isFinite(tokenExpiresAtMs) &&
+            Number.isFinite(current.expiresAt) &&
             Temporal.Now.instant().epochMilliseconds <
-              tokenExpiresAtMs - FOLIO_COLLAB_TOKEN_REFRESH_LEEWAY_MS
+              current.expiresAt - FOLIO_COLLAB_TOKEN_REFRESH_LEEWAY_MS
           ) {
-            return token;
+            return current.token;
           }
           const refreshed = v.parse(
             refreshResponseSchema,
-            await refreshFolioCollaborationToken({ roomId, token }),
+            await refreshFolioCollaborationToken({
+              roomId,
+              token: current.token,
+            }),
           );
-          token = refreshed.token;
-          tokenExpiresAtMs = new Date(refreshed.tokenExpiresAt).getTime();
+          // A rejoin or another refresh may already have replaced this grant.
+          if (isDisposed() || credentials !== current) {
+            return credentials.token;
+          }
+          credentials = {
+            token: refreshed.token,
+            expiresAt: new Date(refreshed.tokenExpiresAt).getTime(),
+          };
           if (!refreshed.canEdit) {
             synchronizedStatus = "readOnly";
             setConnectedState("readOnly");
           }
-          return token;
+          return credentials.token;
         };
 
         const startGenerationRejoin = () => {
@@ -635,8 +657,10 @@ export const useFolioCollaborationRoom = ({
                 if (!rejoined.shouldSeed) {
                   seedReceipt = "acknowledged";
                 }
-                token = rejoined.token;
-                tokenExpiresAtMs = new Date(rejoined.tokenExpiresAt).getTime();
+                credentials = {
+                  token: rejoined.token,
+                  expiresAt: new Date(rejoined.tokenExpiresAt).getTime(),
+                };
                 activeRoom = {
                   awareness: currentRoom.awareness,
                   collaboration: currentRoom.collaboration,
@@ -836,7 +860,7 @@ export const useFolioCollaborationRoom = ({
                 }
                 await acknowledgeFolioCollaborationSeed({
                   roomId,
-                  token,
+                  token: credentials.token,
                   snapshotSha256Hex,
                 });
               },
@@ -937,8 +961,14 @@ export const useFolioCollaborationRoom = ({
                 }
                 return;
               case "pending":
+                if (disposed) {
+                  return;
+                }
                 unsequencedBatches = event.batches;
-                if (unsequencedBatches === 0) {
+                setUnsequenced(unsequencedBatches > 0);
+                if (unsequencedBatches > 0) {
+                  hasSessionChangesRef.current = true;
+                } else {
                   for (const [resolve, timer] of sequencedWaiters) {
                     clearTimeout(timer);
                     resolve();
@@ -1066,8 +1096,10 @@ export const useFolioCollaborationRoom = ({
     getEditRefusedMessage,
     getEditPermissionDeniedMessage,
     getSnapshotRecoveryMessage,
+    hasSessionChangesRef,
     propertyId,
     setState,
+    setUnsequenced,
     workspaceId,
   ]);
 

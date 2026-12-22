@@ -194,8 +194,10 @@ const ROOT_CHECK_READER_MODULES: Readonly<Record<string, readonly string[]>> = {
     "apps/api/scripts/api-test-plan.ts",
     "apps/api/scripts/test-timings.ts",
     "packages/property-testing/src/pinned-seeds.ts",
+    "packages/scripts/src/chat-matrix-scenarios.ts",
     "packages/scripts/src/generated-file-inventory.ts",
     "packages/scripts/src/generated-input-identity.ts",
+    "packages/scripts/src/git-tracked-paths.ts",
     "scripts/api-test-impact.ts",
     "scripts/check-ci-event-policy.ts",
     "scripts/check-standalone-lockfiles.ts",
@@ -223,6 +225,7 @@ const ROOT_CHECK_READER_MODULES: Readonly<Record<string, readonly string[]>> = {
     "scripts/main-heavy-plan.ts",
     "scripts/production-e2e-inputs.mjs",
     "scripts/run-unlisted-script-tests.ts",
+    "scripts/submodule-paths.ts",
     "scripts/test-input-readers.ts",
     "scripts/test-shards.ts",
     "scripts/ui-playground-selection.ts",
@@ -237,6 +240,7 @@ const ROOT_CHECK_READER_MODULES: Readonly<Record<string, readonly string[]>> = {
     "oxlint.config.ts",
     // Starts `bun fmt` at the root; bunfig.toml already plans every check.
     "packages/scripts/src/generated-artifact-format.ts",
+    "packages/scripts/src/git-tracked-paths.ts",
     "scripts/check-oxlint-rule-coverage.ts",
     "scripts/ci-check-pool-registry.ts",
     "scripts/generated-artifacts.ts",
@@ -250,8 +254,10 @@ const ROOT_CHECK_READER_MODULES: Readonly<Record<string, readonly string[]>> = {
     "scripts/result-boundary-globs.ts",
     "scripts/run-custom-lint-tests.ts",
     "scripts/schema-introspection.ts",
+    "scripts/submodule-paths.ts",
   ],
   "ci-checks-rest/Test capability shard merge and package parity": [
+    "packages/scripts/src/git-objects.ts",
     "packages/scripts/src/tree-base-revision.ts",
     "scripts/borrowed-dependencies.ts",
     "scripts/capability-catalog-revision.ts",
@@ -270,6 +276,7 @@ const ROOT_CHECK_READER_MODULES: Readonly<Record<string, readonly string[]>> = {
   "ci-checks-rest/Oxlint rule decisions": [
     "oxlint.config.ts",
     "packages/scripts/src/generated-artifact-format.ts",
+    "packages/scripts/src/git-tracked-paths.ts",
     "scripts/check-oxlint-rule-decisions.ts",
     "scripts/generated-artifacts.ts",
     "scripts/ownership-loader.ts",
@@ -280,10 +287,12 @@ const ROOT_CHECK_READER_MODULES: Readonly<Record<string, readonly string[]>> = {
     "scripts/published-packages.ts",
     "scripts/result-boundary-globs.ts",
     "scripts/schema-introspection.ts",
+    "scripts/submodule-paths.ts",
   ],
   "ci-checks-rest/Generated source artifact contract": [
     "packages/scripts/src/generated-file-inventory.ts",
     "packages/scripts/src/generated-input-identity.ts",
+    "packages/scripts/src/git-tracked-paths.ts",
     "packages/scripts/src/prepared-generated-sources.test.ts",
     "packages/scripts/src/prepared-generated-sources.ts",
     "scripts/ci-check-pool-registry.ts",
@@ -294,6 +303,7 @@ const ROOT_CHECK_READER_MODULES: Readonly<Record<string, readonly string[]>> = {
   "ci-checks-rest/Windows dry-run receipt contract": [
     "packages/scripts/src/generated-file-inventory.ts",
     "packages/scripts/src/generated-input-identity.ts",
+    "packages/scripts/src/git-tracked-paths.ts",
     "packages/scripts/src/prepared-generated-sources.ts",
     "scripts/ci-windows-dry-run-result.test.ts",
     "scripts/ci-windows-dry-run-result.ts",
@@ -316,6 +326,7 @@ const ROOT_CHECK_READER_MODULES: Readonly<Record<string, readonly string[]>> = {
     "scripts/landing-deploy-scope.ts",
   ],
   "ci-checks-rest/Workflow cache policy": [
+    "packages/scripts/src/git-tracked-paths.ts",
     "scripts/canonical-base.ts",
     "scripts/ci-check-pool-registry.ts",
     "scripts/ci-install-store.ts",
@@ -343,6 +354,8 @@ const ROOT_CHECK_READER_MODULES: Readonly<Record<string, readonly string[]>> = {
   "ci-checks-rest/Module ownership invariants": [
     ".oxlint-plugins/__tests__/lint-single-rule.ts",
     "packages/scripts/src/generated-artifact-format.ts",
+    "packages/scripts/src/git-objects.ts",
+    "packages/scripts/src/git-tracked-paths.ts",
     "scripts/generated-artefact-provenance.ts",
     "scripts/generated-artifacts.ts",
     "scripts/ownership-loader.ts",
@@ -355,7 +368,10 @@ const ROOT_CHECK_READER_MODULES: Readonly<Record<string, readonly string[]>> = {
     "scripts/generated-artifacts.ts",
   ],
   "ci-checks-rest/Schema introspection invariants": [
+    ".oxlint-plugins/retained-promise-sites.ts",
     "packages/scripts/src/generated-artifact-format.ts",
+    "packages/scripts/src/git-objects.ts",
+    "packages/scripts/src/git-tracked-paths.ts",
     "packages/scripts/src/tree-base-revision.ts",
     "packages/scripts/src/typescript-program.ts",
     "scripts/generated-artifacts.ts",
@@ -369,6 +385,7 @@ const ROOT_CHECK_READER_MODULES: Readonly<Record<string, readonly string[]>> = {
     "scripts/schema-introspection.ts",
     "scripts/source-globs.ts",
     "scripts/status-write-shapes.ts",
+    "scripts/submodule-paths.ts",
   ],
   "ci-checks-rest/Design token docs": [
     "packages/scripts/src/generated-artifact-format.ts",
@@ -432,6 +449,7 @@ const ROOT_CHECK_READER_MODULES: Readonly<Record<string, readonly string[]>> = {
   ],
   "ci-checks-rest/Test release queue history guard": [
     "packages/property-testing/src/pinned-seeds.ts",
+    "packages/scripts/src/git-tracked-paths.ts",
     "scripts/check-release-queue-history.test.ts",
     "scripts/check-release-queue-history.ts",
   ],
@@ -440,6 +458,7 @@ const ROOT_CHECK_READER_MODULES: Readonly<Record<string, readonly string[]>> = {
     "scripts/resolve-promoted-release.ts",
   ],
   "ci-checks-rest/Test route smoke change detector": [
+    "packages/scripts/src/git-tracked-paths.ts",
     "scripts/check-standalone-lockfiles.ts",
     "scripts/check-stll-quarantine-excludes.ts",
     "scripts/ci-browser-scope.ts",
@@ -456,6 +475,7 @@ const ROOT_CHECK_READER_MODULES: Readonly<Record<string, readonly string[]>> = {
     "scripts/install-free-ci.ts",
     "scripts/landing-deploy-scope.ts",
     "scripts/production-e2e-inputs.mjs",
+    "scripts/submodule-paths.ts",
     "scripts/test-input-readers.ts",
     "scripts/ui-playground-selection.ts",
   ],
@@ -485,11 +505,14 @@ const ROOT_CHECK_READER_MODULES: Readonly<Record<string, readonly string[]>> = {
     "scripts/install-free-ci.ts",
   ],
   "ci-checks-rest/Test CI service image workflow contracts": [
+    "packages/scripts/src/git-tracked-paths.ts",
     "scripts/ci-service-workflows.test.ts",
   ],
   "ci-checks-rest/Test CI workflow invariants": [
     "packages/scripts/src/generated-file-inventory.ts",
     "packages/scripts/src/generated-input-identity.ts",
+    "packages/scripts/src/git-objects.ts",
+    "packages/scripts/src/git-tracked-paths.ts",
     "scripts/autofix-workflow.test.ts",
     "scripts/capability-catalog-sources.ts",
     "scripts/changeset-guard.ts",
@@ -519,6 +542,7 @@ const ROOT_CHECK_READER_MODULES: Readonly<Record<string, readonly string[]>> = {
     "scripts/network-baseline-scope.test.ts",
     "scripts/network-baseline-scope.ts",
     "scripts/production-e2e-inputs.mjs",
+    "scripts/submodule-paths.ts",
     "scripts/test-input-readers.ts",
     "scripts/ui-playground-selection.ts",
   ],
@@ -533,6 +557,7 @@ const ROOT_CHECK_READER_MODULES: Readonly<Record<string, readonly string[]>> = {
     "scripts/ci-check-pool-registry.ts",
   ],
   "ci-checks-rest/Test autofix protected paths": [
+    "packages/scripts/src/git-tracked-paths.ts",
     "scripts/autofix-protected-paths.test.ts",
     "scripts/autofix-protected-paths.ts",
   ],
@@ -542,7 +567,9 @@ const ROOT_CHECK_READER_MODULES: Readonly<Record<string, readonly string[]>> = {
     "scripts/ci-check-pool-registry.ts",
   ],
   "ci-checks-rest/Test local workflow verification": [
+    "packages/scripts/src/git-tracked-paths.ts",
     "scripts/ci-check-pool-registry.ts",
+    "scripts/generated-files.ts",
     "scripts/prepare-typecheck-base.test.ts",
     "scripts/verify-admission.ts",
     "scripts/verify-fast.ts",
@@ -567,6 +594,7 @@ const ROOT_CHECK_READER_MODULES: Readonly<Record<string, readonly string[]>> = {
     "packages/property-testing/src/pinned-seeds.ts",
     "packages/scripts/src/generated-file-inventory.ts",
     "packages/scripts/src/generated-input-identity.ts",
+    "packages/scripts/src/git-tracked-paths.ts",
     "packages/scripts/src/process-memory.ts",
     "packages/scripts/src/process-spawn.ts",
     "packages/scripts/src/tree-base-revision.ts",
@@ -580,6 +608,7 @@ const ROOT_CHECK_READER_MODULES: Readonly<Record<string, readonly string[]>> = {
     "scripts/oxlint-config-scopes.ts",
     "scripts/run-custom-lint-tests.ts",
     "scripts/stella-shared-ref.ts",
+    "scripts/submodule-paths.ts",
   ],
   "ci-checks-rest/Task result cache contract": [
     "scripts/check-test-input-coverage.ts",
@@ -604,6 +633,7 @@ const ROOT_CHECK_READER_MODULES: Readonly<Record<string, readonly string[]>> = {
   ],
   "ci-checks-rest/Test CLI release coupling gate": [
     "packages/property-testing/src/pinned-seeds.ts",
+    "packages/scripts/src/git-objects.ts",
     "scripts/borrowed-dependencies.ts",
     "scripts/capability-catalog-revision.ts",
     "scripts/capability-catalog-sources.ts",
@@ -619,6 +649,7 @@ const ROOT_CHECK_READER_MODULES: Readonly<Record<string, readonly string[]>> = {
     "scripts/product-media.ts",
   ],
   "ci-checks-rest/Test CLI contract changeset guard": [
+    "packages/scripts/src/git-objects.ts",
     "scripts/borrowed-dependencies.ts",
     "scripts/capability-catalog-revision.ts",
     "scripts/capability-catalog-sources.ts",
@@ -629,6 +660,7 @@ const ROOT_CHECK_READER_MODULES: Readonly<Record<string, readonly string[]>> = {
     "scripts/generated-files.ts",
   ],
   "ci-checks-rest/Test CLI contract changeset guard over derived catalogs": [
+    "packages/scripts/src/git-objects.ts",
     "scripts/borrowed-dependencies.ts",
     "scripts/capability-catalog-revision.ts",
     "scripts/capability-catalog-sources.ts",
@@ -645,6 +677,9 @@ const ROOT_CHECK_READER_MODULES: Readonly<Record<string, readonly string[]>> = {
     "packages/property-testing/src/pinned-seeds.ts",
     "packages/scripts/src/generated-file-inventory.ts",
     "packages/scripts/src/generated-input-identity.ts",
+    "packages/scripts/src/git-objects.ts",
+    "packages/scripts/src/git-tracked-paths.ts",
+    "scripts/blobless-clone.test-support.ts",
     "scripts/capability-catalog-sources.ts",
     "scripts/changeset-guard.test.ts",
     "scripts/changeset-guard.ts",
@@ -670,12 +705,14 @@ const ROOT_CHECK_READER_MODULES: Readonly<Record<string, readonly string[]>> = {
   ],
   "ci-checks-rest/Test migration identity logic": [
     "packages/property-testing/src/pinned-seeds.ts",
+    "packages/scripts/src/git-tracked-paths.ts",
     "scripts/check-migration-order.test.ts",
     "scripts/check-migration-order.ts",
     "scripts/migration-order-refs.ts",
     "scripts/migration-stamps.ts",
   ],
   "ci-checks-rest/Check migration identity against the base branch": [
+    "packages/scripts/src/git-tracked-paths.ts",
     "scripts/check-migration-order.ts",
     "scripts/migration-order-refs.ts",
     "scripts/migration-stamps.ts",
@@ -688,6 +725,7 @@ const ROOT_CHECK_READER_MODULES: Readonly<Record<string, readonly string[]>> = {
     "scripts/check-projection-totality.ts",
   ],
   "ci-checks-rest/Test aggregate inventories": [
+    "packages/scripts/src/git-tracked-paths.ts",
     "scripts/oxlint-config-scopes.ts",
     "scripts/run-custom-lint-tests.ts",
   ],
@@ -698,6 +736,7 @@ const ROOT_CHECK_READER_MODULES: Readonly<Record<string, readonly string[]>> = {
     "scripts/sparse-checkout-dependencies.test.ts",
   ],
   "ci-checks-policy/Dependabot group guard (installed packages)": [
+    "packages/scripts/src/git-tracked-paths.ts",
     "scripts/dependabot-grouping.test.ts",
   ],
   "ci-checks-policy/Web raw JSON API census self-test": [

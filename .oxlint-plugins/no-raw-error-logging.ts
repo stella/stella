@@ -1,4 +1,4 @@
-import { eslintCompatPlugin } from "@oxlint/plugins";
+import type { Plugin } from "@oxlint/plugins";
 // Disallow raw error values in production log sinks.
 // Stella logs privileged legal workflows. Production logs should carry
 // structural error information, read once by the failure owner, and
@@ -214,7 +214,7 @@ const checkLoggerAttributeObject = (context, objectNode) => {
   }
 };
 
-export default eslintCompatPlugin({
+export default {
   meta: { name: "no-raw-error-logging" },
   rules: {
     "no-raw-error-logging": {
@@ -275,4 +275,4 @@ export default eslintCompatPlugin({
       },
     },
   },
-});
+} satisfies Plugin;

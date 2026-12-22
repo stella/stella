@@ -1,7 +1,7 @@
 import { panic } from "better-result";
 
 import type { PDFSearchBox } from "@/lib/pdf/pdf-search";
-import type { PageViewport } from "@/lib/pdf/pdfjs-loader";
+import type { PageViewport } from "@/lib/pdf/viewer-loader";
 
 /**
  * A rectangle over a displayed PDF page, as fractions of the page box with the
@@ -37,10 +37,10 @@ export type ManualRedactionPageRect = {
 
 // A page-relative threshold remains stable when the reader zoom changes.
 const MIN_NORMALIZED_EDGE = 0.002;
-// Displayed page sizes come from the same PDF.js viewport math on both sides.
+// Displayed page sizes come from the same PDF viewport math on both sides.
 const PAGE_SIZE_TOLERANCE_PT = 0.01;
 
-/** The PDF.js fingerprints of a document, as one comparable key. */
+/** The PDF fingerprints of a document, as one comparable key. */
 export const pdfDocumentKey = (
   fingerprints: readonly (string | null)[],
 ): string => fingerprints.map((fingerprint) => fingerprint ?? "").join("/");

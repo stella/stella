@@ -40,7 +40,7 @@
 //   // oxlint-disable-next-line no-direct-property-table-write/no-direct-property-table-write
 //   // SAFETY: <reason this write cannot affect a derived column>
 
-import { eslintCompatPlugin } from "@oxlint/plugins";
+import type { Plugin } from "@oxlint/plugins";
 
 import {
   filenameForContext,
@@ -80,7 +80,7 @@ const isApiTestSupportFile = (filename: string): boolean =>
   filename.includes("apps/api/src/test/") ||
   filename.endsWith("rls-helpers.ts");
 
-export default eslintCompatPlugin({
+export default {
   meta: { name: "no-direct-property-table-write" },
   rules: {
     "no-direct-property-table-write": {
@@ -161,4 +161,4 @@ export default eslintCompatPlugin({
       },
     },
   },
-});
+} satisfies Plugin;

@@ -19,6 +19,7 @@ import { Result } from "better-result";
 import * as v from "valibot";
 
 import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
+import { documentToDocx } from "@stll/docx-authoring/document";
 import { markdownToStellaDocument } from "@stll/docx-authoring/markdown";
 import { Temporal } from "@stll/time";
 
@@ -33,7 +34,6 @@ import {
   sourceDocumentsToCitations,
   trustedSourceDocumentsForExport,
 } from "@/api/handlers/chat/export/citation-footnotes";
-import { createChatExportDocx } from "@/api/handlers/chat/export/create-chat-export-docx";
 import {
   assembleMessageMarkdown,
   composeExportMarkdown,
@@ -233,7 +233,7 @@ const createMessageExport = createSafeRootHandler(
           );
           return {
             citationCounts: styled.citationCounts,
-            docx: await createChatExportDocx(styled.document),
+            docx: await documentToDocx(styled.document),
           };
         },
         catch: (cause) =>

@@ -3,29 +3,27 @@ import path from "node:path";
 
 import { mapWithConcurrency } from "../packages/concurrency/src/index";
 import { repoRelativePath } from "../packages/portable-path/src/index";
+import { trackedPaths } from "../packages/scripts/src/git-tracked-paths";
 
 const REPO_ROOT = path.resolve(import.meta.dir, "..");
 
-// The repository depends on no `typescript` package: what resolves there is
-// whichever copy a linter peers on. The classic API is `typescript6`, the
-// TypeScript 7 API is `tsrs/*`. The lint rule covers static imports in linted files;
-// this census also covers `require`, dynamic `import()`, and files the linter
-// never reads (shell scripts that embed `bun -e` programs, plain .mjs).
+// The repository depends on no root `typescript` or `typescript6` package:
+// what resolves at `typescript` is whichever copy a linter peers on. The
+// TypeScript 7 compiler API is `tsrs/*`. The lint rule covers static imports in
+// linted files; this census also covers `require`, dynamic `import()`, and
+// files the linter never reads (shell scripts that embed `bun -e` programs,
+// plain .mjs).
 const CLASSIC_API_IMPORT =
-  /(?:\bfrom\s*|\bimport\s*\(\s*|\brequire\s*\(\s*|^\s*import\s+)(["'])typescript\1/mu;
+  /(?:\bfrom\s*|\bimport\s*\(\s*|\brequire\s*\(\s*|^\s*import\s+)(["'])typescript6?\1/mu;
 
 const SCANNED = /\.(?:[cm]?[jt]sx?|sh)$/u;
 // This file names the forbidden forms as fixtures.
 const SELF = repoRelativePath(REPO_ROOT, import.meta.path);
 
 const trackedFiles = (): readonly string[] => {
-  const result = Bun.spawnSync(["git", "ls-files"], {
-    cwd: REPO_ROOT,
-    stdout: "pipe",
-    stderr: "pipe",
-  });
-  expect(result.exitCode).toBe(0);
-  return result.stdout.toString().split("\n").filter(Boolean);
+  const files = trackedPaths(REPO_ROOT);
+  expect(files).toContain("package.json");
+  return files;
 };
 
 test("the pattern recognizes every import form", () => {
@@ -37,11 +35,11 @@ test("the pattern recognizes every import form", () => {
     'const ts = await import("typescript");',
     'const ts = require("typescript");',
     'import "typescript";',
+    'import ts from "typescript6";',
   ]) {
     expect(CLASSIC_API_IMPORT.test(source)).toBe(true);
   }
   for (const source of [
-    'import ts from "typescript6";',
     'import { API } from "tsrs/sync";',
     'const language = "typescript";',
   ]) {

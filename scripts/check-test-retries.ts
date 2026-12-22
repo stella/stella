@@ -1,17 +1,18 @@
 /** Prevent automated retries from hiding flaky test behavior. */
 
 import { panic } from "better-result";
-import { execFileSync } from "node:child_process";
 import { readFileSync, realpathSync } from "node:fs";
 import path from "node:path";
 import { parseSync } from "oxc-parser";
 
+import { pushEach } from "@stll/collections";
 import { isPathInside, repoRelativePath } from "@stll/portable-path";
 
 import {
   devices,
   isDevicePresetName,
 } from "../packages/playwright-tools/src/devices";
+import { trackedPaths } from "../packages/scripts/src/git-tracked-paths.ts";
 import {
   type ArrayExpression,
   type CallExpression,
@@ -355,7 +356,7 @@ const commandArray = (
     if (element.type === "SpreadElement") {
       const spread = commandArray(element.argument, source, visited);
       if (spread !== undefined) {
-        parts.push(...spread);
+        pushEach(parts, spread);
       }
       continue;
     }
@@ -1105,7 +1106,10 @@ const scanTestSource = (
     }
     const command = processCommand(node, source);
     if (command !== undefined) {
-      findings.push(...scanCommand(file, command, "TS/JS process invocation"));
+      pushEach(
+        findings,
+        scanCommand(file, command, "TS/JS process invocation"),
+      );
     }
     const callee = node.callee;
     const isConfigure =
@@ -1250,7 +1254,7 @@ const scanWorkflow = (file: string, sourceText: string): TestRetryFinding[] => {
       }
     }
     const commands = inputs.join("\n");
-    findings.push(...scanCommand(file, commands, "workflow/action step"));
+    pushEach(findings, scanCommand(file, commands, "workflow/action step"));
     const uses = value["uses"];
     if (
       typeof uses === "string" &&
@@ -1280,43 +1284,37 @@ export const findTestRetryViolations = (
   const findings: TestRetryFinding[] = [];
   for (const [file, source] of sources) {
     if (isPlaywrightConfig(file)) {
-      findings.push(...scanConfig(file, source, root));
+      pushEach(findings, scanConfig(file, source, root));
     }
     if (isSourceFile(file) && hasRetryRelevantSyntax(source)) {
-      findings.push(...scanTestSource(file, source, root));
+      pushEach(findings, scanTestSource(file, source, root));
     }
     if (file.endsWith(".sh")) {
       const commands = source
         .split("\n")
         .filter((line) => !line.trimStart().startsWith("#"))
         .join("\n");
-      findings.push(...scanCommand(file, commands, "shell launcher"));
+      pushEach(findings, scanCommand(file, commands, "shell launcher"));
     }
     if (PACKAGE_FILE.test(file)) {
-      findings.push(...scanPackage(file, source));
+      pushEach(findings, scanPackage(file, source));
     }
     if (WORKFLOW_FILE.test(file)) {
-      findings.push(...scanWorkflow(file, source));
+      pushEach(findings, scanWorkflow(file, source));
     }
   }
   return findings;
 };
 
 const trackedSources = (root: string): Map<string, string> => {
-  const files = execFileSync("git", ["ls-files", "-z"], {
-    maxBuffer: 2 ** 30,
-    cwd: root,
-    encoding: "utf-8",
-  })
-    .split("\0")
-    .filter(
-      (file) =>
-        isPlaywrightConfig(file) ||
-        isSourceFile(file) ||
-        file.endsWith(".sh") ||
-        PACKAGE_FILE.test(file) ||
-        WORKFLOW_FILE.test(file),
-    );
+  const files = trackedPaths(root).filter(
+    (file) =>
+      isPlaywrightConfig(file) ||
+      isSourceFile(file) ||
+      file.endsWith(".sh") ||
+      PACKAGE_FILE.test(file) ||
+      WORKFLOW_FILE.test(file),
+  );
   const sources = new Map<string, string>();
   for (const file of files) {
     const source = readFileSync(path.join(root, file), "utf-8");

@@ -214,8 +214,8 @@ describe.serial("no-computed-key-record-assignment", () => {
 
   test("names object spread as the one record-copy form", () => {
     expect(
-      plugin.rules["no-computed-key-record-assignment"]?.meta?.messages
-        ?.assignedSource,
+      plugin.rules["no-computed-key-record-assignment"].meta.messages
+        .assignedSource,
     ).toBe(
       "Copy dynamic entries with object spread ({ ...target, ...source }).",
     );

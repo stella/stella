@@ -45,7 +45,17 @@ test("the JSON import fixture reports exactly its marked runtime imports", async
       })};`,
     );
     const process = Bun.spawn(
-      ["bun", "--bun", "oxlint", "-c", config, "--format", "json", input],
+      [
+        "bun",
+        "lint",
+        "--no-script",
+        "--flavor=oxlint",
+        "-c",
+        config,
+        "--format",
+        "json",
+        input,
+      ],
       { cwd: repositoryRoot, stdout: "pipe", stderr: "pipe" },
     );
     const [stdout, stderr, exitCode] = await Promise.all([

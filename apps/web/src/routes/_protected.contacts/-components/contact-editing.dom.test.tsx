@@ -307,6 +307,91 @@ for (const currency of ["EUR", "JPY", "KWD", null]) {
   });
 }
 
+test("the rate and its currency cannot reopen on a stale value while the detail refreshes", async () => {
+  const client = createClient();
+  const original = {
+    ...contact(A, null),
+    currency: "GBP",
+    taxId: "ABC",
+    defaultHourlyRate: cents(100),
+  };
+  client.setQueryData(contactOptions(ORGANIZATION, A).queryKey, original);
+  const BillingRows = () => {
+    const { data } = useSuspenseQuery(contactOptions(ORGANIZATION, A));
+    return (
+      <>
+        <RatePage />
+        <EditableRow
+          contact={data}
+          field="currency"
+          label="Currency"
+          value={data.currency}
+        />
+        <EditableRow
+          contact={data}
+          field="taxId"
+          label="Tax ID"
+          value={data.taxId}
+        />
+      </>
+    );
+  };
+  const initial = await mountPage(BillingRows, client);
+  testing.fireEvent.click(initial.view.getByRole("button", { name: "1.00" }));
+  const input = initial.view.getByRole("textbox");
+  testing.fireEvent.change(input, { target: { value: "150.50" } });
+  testing.fireEvent.blur(input);
+  const first = await nextPost();
+  expect(first.body).toEqual({ defaultHourlyRate: 15_050 });
+  initial.view.unmount();
+
+  const { view } = await mountPage(BillingRows, client);
+  const button = (name: string) => view.getByRole("button", { name });
+  const expectPending = () => {
+    expect(button("1.00").getAttribute("aria-disabled")).toBe("true");
+    expect(button("GBP").getAttribute("aria-disabled")).toBe("true");
+    expect(button("ABC").getAttribute("aria-disabled")).toBeNull();
+    testing.fireEvent.click(button("1.00"));
+    expect(view.queryByRole("textbox") === null).toBe(true);
+  };
+  expectPending();
+  const held = {
+    requested: Promise.withResolvers<undefined>(),
+    response: Promise.withResolvers<Response>(),
+  };
+  heldContactReads.set(A, held);
+  await testing.act(async () => {
+    first.response.resolve(Response.json({ id: A }));
+    await held.requested.promise;
+  });
+  expectPending();
+  heldContactReads.delete(A);
+  await testing.act(async () => {
+    held.response.resolve(
+      Response.json({ ...original, defaultHourlyRate: cents(15_050) }),
+    );
+  });
+  await testing.waitFor(() =>
+    expect(button("150.50").getAttribute("aria-disabled")).toBeNull(),
+  );
+  testing.fireEvent.click(button("150.50"));
+  const revert = view.getByRole("textbox");
+  testing.fireEvent.change(revert, { target: { value: "1.00" } });
+  testing.fireEvent.blur(revert);
+  const second = await nextPost(1);
+  expect(second.body).toEqual({ defaultHourlyRate: 100 });
+  serverContacts.set(A, original);
+  await testing.act(async () => {
+    second.response.resolve(Response.json({ id: A }));
+  });
+  await testing.waitFor(() =>
+    expect(button("1.00").getAttribute("aria-disabled")).toBeNull(),
+  );
+  expect(posts).toHaveLength(2);
+  view.unmount();
+  client.clear();
+});
+
 test("ordinary page unmount commits an active hourly-rate draft", async () => {
   const client = createClient();
   client.setQueryData(contactOptions(ORGANIZATION, A).queryKey, {
@@ -328,6 +413,54 @@ test("ordinary page unmount commits an active hourly-rate draft", async () => {
   client.clear();
 });
 
+test.each(["Call after the filing deadline", ""])(
+  "a rejected note edit survives a refetch and retries unchanged on blur: %s",
+  async (draft) => {
+    const client = createClient();
+    const options = contactOptions(ORGANIZATION, A);
+    client.setQueryData(options.queryKey, contact(A, "Call before filing"));
+    const toast = spyOn(stellaToast, "add").mockReturnValue("notes-save-error");
+    const { view } = await mountPage(NotesPage, client);
+    const notes = view.getByRole("textbox");
+    testing.fireEvent.change(notes, { target: { value: draft } });
+    testing.fireEvent.blur(notes);
+    const first = await nextPost();
+    expect(first.body).toEqual({ notes: draft === "" ? null : draft });
+    await testing.act(async () => {
+      first.response.resolve(
+        Response.json(
+          { message: "Contact update unavailable" },
+          { status: 500 },
+        ),
+      );
+    });
+    await testing.waitFor(() => expect(toast).toHaveBeenCalledTimes(1));
+    await testing.waitFor(() =>
+      expect(notes).toHaveProperty("disabled", false),
+    );
+    await testing.act(async () => {
+      await client.query({
+        ...options,
+        staleTime: 0,
+        queryFn: async () => contact(A, "Call before filing"),
+      });
+    });
+    expect(view.getByRole("textbox")).toHaveProperty("value", draft);
+    testing.fireEvent.blur(view.getByRole("textbox"));
+    const retry = await nextPost(1);
+    expect(retry.body).toEqual(first.body);
+    expect(retry.url).toBe(first.url);
+    serverContacts.set(A, contact(A, draft === "" ? null : draft));
+    await testing.act(async () => {
+      retry.response.resolve(Response.json({ success: true }));
+    });
+    await testing.waitFor(() => expect(client.isMutating()).toBe(0));
+    view.unmount();
+    expect(posts).toHaveLength(2);
+    client.clear();
+  },
+);
+
 test("a same-contact refetch preserves an active notes draft", async () => {
   const client = createClient();
   client.setQueryData(
@@ -345,14 +478,63 @@ test("a same-contact refetch preserves an active notes draft", async () => {
       queryFn: async () => contact(A, "refetched"),
     });
   });
+
+  expect((await view.findByRole("alert")).textContent).toContain("refetched");
   expect(view.getByRole("textbox")).toHaveProperty("value", "active draft");
   testing.fireEvent.blur(view.getByRole("textbox"));
+  expect(posts).toHaveLength(0);
+  testing.fireEvent.click(
+    view.getByRole("button", { name: messages.clauses.keepMyText }),
+  );
   const post = await nextPost();
   expect(post.body).toEqual({ notes: "active draft" });
   view.unmount();
   await testing.act(async () =>
     post.response.resolve(Response.json({ success: true })),
   );
+  client.clear();
+});
+
+test("taking a concurrent update retires the local draft without publishing it on leave", async () => {
+  const client = createClient();
+  const options = contactOptions(ORGANIZATION, A);
+  client.setQueryData(options.queryKey, contact(A, "original"));
+  const { view, appRouter } = await mountPage(NotesPage, client);
+  testing.fireEvent.change(view.getByRole("textbox"), {
+    target: { value: "" },
+  });
+  await testing.act(async () => {
+    await client.query({
+      ...options,
+      staleTime: 0,
+      queryFn: async () => contact(A, "another device"),
+    });
+  });
+
+  expect((await view.findByRole("alert")).textContent).toContain(
+    "another device",
+  );
+  testing.fireEvent.blur(view.getByRole("textbox"));
+  await testing.act(async () => appRouter.history.push(`/contacts/${B}`));
+  const dialog = await view.findByRole("alertdialog");
+  expect(Object.hasOwn(dialog.dataset, "open")).toBe(true);
+  const stay = await view.findByRole("button", {
+    name: messages.common.goBackToEditing,
+  });
+  await testing.act(async () => {
+    testing.fireEvent.click(stay);
+  });
+  await testing.waitFor(() =>
+    expect(Object.hasOwn(dialog.dataset, "open")).toBe(false),
+  );
+  expect(appRouter.history.location.pathname).toBe(`/contacts/${A}`);
+  expect(view.getByRole("textbox")).toHaveProperty("value", "");
+  testing.fireEvent.click(
+    view.getByRole("button", { name: messages.clauses.takeTheirText }),
+  );
+  expect(view.getByRole("textbox")).toHaveProperty("value", "another device");
+  view.unmount();
+  expect(posts).toHaveLength(0);
   client.clear();
 });
 
@@ -701,7 +883,7 @@ const warmPage = (client: Client) => {
     client.setQueryData(contactOptions(ORGANIZATION, id).queryKey, data);
   }
 };
-const dirtyPage = (view: ReturnType<typeof testing.render>) => {
+const editBirthYear = (view: ReturnType<typeof testing.render>) => {
   testing.fireEvent.click(
     view.getByRole("combobox", { name: messages.contacts.datePrecision }),
   );
@@ -714,6 +896,9 @@ const dirtyPage = (view: ReturnType<typeof testing.render>) => {
   );
   const year = view.getByPlaceholderText(messages.contacts.fields.year);
   testing.fireEvent.change(year, { target: { value: "1990" } });
+};
+const dirtyPage = (view: ReturnType<typeof testing.render>) => {
+  editBirthYear(view);
   testing.fireEvent.click(view.getByRole("button", { name: "Alice" }));
   testing.fireEvent.change(view.getByDisplayValue("Alice"), {
     target: { value: "Edited Alice" },
@@ -734,6 +919,166 @@ const settlePosts = async (client: Client) => {
   });
   await testing.waitFor(() => expect(client.isMutating()).toBe(0));
 };
+test.each(["untouched", "year", "clear", "reverted", "nationality"])(
+  "personal details only submit local edits after a refresh (%s)",
+  async (edit) => {
+    const client = createClient();
+    warmPage(client);
+    const key = contactOptions(ORGANIZATION, A).queryKey;
+    const initial = {
+      ...contact(A, "A notes"),
+      firstName: "Alice",
+      dateOfBirth: { precision: "year", year: 1985 },
+    } satisfies ContactData;
+    serverContacts.set(A, initial);
+    client.setQueryData(key, initial);
+    const { view, appRouter } = await mountPage(RealPage, client);
+    const year = view.getByPlaceholderText(messages.contacts.fields.year);
+    const editsYear = edit === "year" || edit === "clear";
+    if (editsYear || edit === "reverted") {
+      testing.fireEvent.change(year, {
+        target: { value: edit === "clear" ? "" : "1990" },
+      });
+      if (edit === "reverted") {
+        testing.fireEvent.change(year, { target: { value: "1985" } });
+      }
+    }
+    if (edit === "nationality") {
+      const search = view.getByRole("combobox", {
+        name: messages.contacts.fields.nationalities,
+      });
+      testing.fireEvent.focus(search);
+      testing.fireEvent.change(search, { target: { value: "Slovak" } });
+      testing.fireEvent.click(
+        await view.findByRole("option", { name: /Slovakia/u }),
+      );
+    }
+    serverContacts.set(A, {
+      ...initial,
+      dateOfBirth: editsYear
+        ? initial.dateOfBirth
+        : { precision: "year", year: 1986 },
+      nationalityCodes: edit === "nationality" ? [] : ["CZ"],
+    });
+    await testing.act(
+      async () => await client.refetchQueries({ queryKey: key }),
+    );
+    if (editsYear) {
+      await testing.waitFor(() =>
+        expect(client.getQueryData(key)?.nationalityCodes).toEqual(["CZ"]),
+      );
+    } else {
+      await testing.waitFor(() => expect(year).toHaveProperty("value", "1986"));
+    }
+    await testing.act(async () => appRouter.history.push(`/contacts/${B}`));
+    await testing.waitFor(() =>
+      expect(view.getByRole("button", { name: "Bob" })).toBeDefined(),
+    );
+    if (edit === "untouched" || edit === "reverted") {
+      expect(posts).toHaveLength(0);
+    } else {
+      const post = await nextPost();
+      expect(post.url.split("/").at(-1)).toBe(A);
+      expect(post.body).toEqual(
+        edit === "nationality"
+          ? { nationalityCodes: ["SK"] }
+          : {
+              dateOfBirth:
+                edit === "clear" ? null : { precision: "year", year: 1990 },
+            },
+      );
+      await settlePosts(client);
+      expect(posts).toHaveLength(1);
+    }
+    view.unmount();
+    client.clear();
+  },
+);
+test("a concurrent change to the edited detail blocks navigation until resolved", async () => {
+  const client = createClient();
+  warmPage(client);
+  const { view, appRouter } = await mountPage(RealPage, client);
+  editBirthYear(view);
+  const remote = {
+    ...contact(A, "A notes"),
+    firstName: "Alice",
+    dateOfBirth: { precision: "year", year: 2000 },
+  } satisfies ContactData;
+  serverContacts.set(A, remote);
+  await testing.act(
+    async () =>
+      await client.refetchQueries({
+        queryKey: contactOptions(ORGANIZATION, A).queryKey,
+      }),
+  );
+  await testing.waitFor(() =>
+    expect(view.getByRole("alert").textContent).toContain(
+      messages.errors.apiCodes.versionConflict,
+    ),
+  );
+  expect(view.getByDisplayValue("1990")).toBeDefined();
+  await testing.act(async () => appRouter.history.push(`/contacts/${B}`));
+  await view.findByRole("alertdialog");
+  testing.fireEvent.click(
+    view.getByRole("button", { name: messages.common.goBackToEditing }),
+  );
+  const reload = await view.findByRole("button", {
+    name: messages.common.reload,
+  });
+  testing.fireEvent.click(reload);
+  await testing.waitFor(() =>
+    expect(view.getByDisplayValue("2000")).toBeDefined(),
+  );
+  view.unmount();
+  await testing.act(async () => undefined);
+  expect(posts).toHaveLength(0);
+  client.clear();
+});
+
+test("personal details retain a refused change and never repeat a pending retry on exit", async () => {
+  const client = createClient();
+  warmPage(client);
+  const { view, appRouter } = await mountPage(RealPage, client);
+  editBirthYear(view);
+  const save = () =>
+    testing.fireEvent.click(
+      view.getByRole("button", { name: messages.common.save }),
+    );
+  save();
+  const first = await nextPost();
+  expect(first.body).toEqual({
+    dateOfBirth: { precision: "year", year: 1990 },
+  });
+  await testing.act(async () =>
+    first.response.resolve(
+      Response.json({ message: "Unavailable" }, { status: 400 }),
+    ),
+  );
+  await testing.waitFor(() => expect(client.isMutating()).toBe(0));
+  expect(view.getByDisplayValue("1990")).toBeDefined();
+  await testing.act(async () => appRouter.history.push(`/contacts/${B}`));
+  await view.findByRole("alertdialog");
+  expect(posts).toHaveLength(1);
+  testing.fireEvent.click(
+    view.getByRole("button", { name: messages.common.goBackToEditing }),
+  );
+  await testing.waitFor(() =>
+    expect(view.queryByRole("alertdialog") === null).toBe(true),
+  );
+  save();
+  const retry = await nextPost(1);
+  expect(retry.body).toEqual(first.body);
+  await testing.waitFor(() =>
+    expect(view.getByDisplayValue("1990").closest("fieldset")?.disabled).toBe(
+      true,
+    ),
+  );
+  view.unmount();
+  await settlePosts(client);
+  expect(posts).toHaveLength(2);
+  client.clear();
+});
+
 test.each(["link", "history"])(
   "real contact page flushes its drafts on %s navigation",
   async (navigation) => {
@@ -789,7 +1134,6 @@ test.each(["link", "history"])(
         { notes: "Edited notes" },
         {
           dateOfBirth: { precision: "year", year: 1990 },
-          nationalityCodes: [],
         },
       ]),
     );

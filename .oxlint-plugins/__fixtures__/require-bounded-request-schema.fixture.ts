@@ -83,7 +83,8 @@ createSafeHandler(
 );
 
 // Pipe steps the rule cannot see into are not provably unbounded.
-declare const stringSteps: [v.MaxLengthAction<string, number, undefined>];
+declare const stringStep: v.MaxLengthAction<string, number, undefined>;
+const stringSteps = [stringStep] as const;
 const optionsQuerySchema = v.object({
   spread: v.pipe(v.string(), ...stringSteps),
 });

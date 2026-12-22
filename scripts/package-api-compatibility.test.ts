@@ -1,11 +1,11 @@
 import { expect, test } from "bun:test";
 import path from "node:path";
-import ts from "typescript6";
+import { API, flattenDiagnosticMessage, ScriptTarget } from "tsrs/async";
 
 import { normalizeCompatibilityDeclarations } from "./package-api-compatibility";
 import { type ApiReport, breakingApiChanges } from "./package-api-report";
 
-const report = (declaration: string) =>
+const report = async (declaration: string) =>
   ({
     package: "@stll/fixture",
     entrypoints: {
@@ -16,16 +16,16 @@ const report = (declaration: string) =>
       },
     },
     declarations: {
-      "./src/index.d.ts": normalizeCompatibilityDeclarations(declaration),
+      "./src/index.d.ts": await normalizeCompatibilityDeclarations(declaration),
     },
   }) as const satisfies ApiReport;
 
 // The comparison parses the installed libraries and dependency types once per
 // process. Doing it here keeps that one-time cost out of the first case's
 // time limit.
-breakingApiChanges({
-  before: report("export interface Client { warm(): string; }"),
-  after: report("export interface Client { warm(): number; }"),
+await breakingApiChanges({
+  before: await report("export interface Client { warm(): string; }"),
+  after: await report("export interface Client { warm(): number; }"),
   packageDir: process.cwd(),
 });
 
@@ -36,11 +36,13 @@ test.each([
   "export type Client = { convert(input: INPUT): string; };",
   "export interface Client { convert?(input: INPUT): string; }",
   "export interface Client { convert<T extends INPUT>(input: T): string; }",
-])("method input narrowing is rejected: %s", (declaration) => {
-  const broad = report(declaration.replaceAll("INPUT", "string | number"));
-  const narrow = report(declaration.replaceAll("INPUT", "string"));
+])("method input narrowing is rejected: %s", async (declaration) => {
+  const broad = await report(
+    declaration.replaceAll("INPUT", "string | number"),
+  );
+  const narrow = await report(declaration.replaceAll("INPUT", "string"));
   expect(
-    breakingApiChanges({
+    await breakingApiChanges({
       before: broad,
       after: narrow,
       packageDir: process.cwd(),
@@ -54,15 +56,15 @@ test.each([
   );
 });
 
-test("overloaded methods retain every call signature", () => {
-  const before = report(
+test("overloaded methods retain every call signature", async () => {
+  const before = await report(
     "export interface Client { convert(input: string): string; convert(input: number): number; }",
   );
-  const after = report(
+  const after = await report(
     "export interface Client { convert(input: string): string; }",
   );
   expect(
-    breakingApiChanges({ before, after, packageDir: process.cwd() }),
+    await breakingApiChanges({ before, after, packageDir: process.cwd() }),
   ).toContainEqual(
     expect.objectContaining({
       type: "signature",
@@ -72,68 +74,61 @@ test("overloaded methods retain every call signature", () => {
   );
 });
 
-test("normalization is stable and preserves unchanged overloaded contracts", () => {
+test("normalization is stable and preserves unchanged overloaded contracts", async () => {
   const declaration =
     "export declare class Client { static convert<T extends string>(input: T): T; static convert(input: number): number; optional?(input: string): string; }";
-  const normalized = normalizeCompatibilityDeclarations(declaration);
-  expect(normalizeCompatibilityDeclarations(normalized)).toBe(normalized);
+  const normalized = await normalizeCompatibilityDeclarations(declaration);
+  expect(await normalizeCompatibilityDeclarations(normalized)).toBe(normalized);
   expect(
-    breakingApiChanges({
-      before: report(declaration),
-      after: report(normalized),
+    await breakingApiChanges({
+      before: await report(declaration),
+      after: await report(normalized),
       packageDir: process.cwd(),
     }),
   ).toEqual([]);
 });
 
-// The consumer programs share one set of options, so the TypeScript library
-// files parse once for the file instead of once per program.
-const consumerOptions: ts.CompilerOptions = {
-  strict: true,
-  noEmit: true,
-  types: [],
-  target: ts.ScriptTarget.ESNext,
-};
-const parsedLibraries = new Map<string, ts.SourceFile>();
-
-const consumerDiagnostics = (declaration: string, consumer: string) => {
+const consumerDiagnostics = async (declaration: string, consumer: string) => {
   const file = path.join(import.meta.dir, "__api-consumer__.ts");
-  const source = ts.createSourceFile(
-    file,
-    `${declaration}\n${consumer}`,
-    ts.ScriptTarget.ESNext,
-    true,
-  );
-  const options = consumerOptions;
-  const host = ts.createCompilerHost(options);
-  const getSourceFile = host.getSourceFile.bind(host);
-  host.getSourceFile = (name, ...args) => {
-    if (name === file) {
-      return source;
+  const api = new API();
+  try {
+    const snapshot = await api.createSnapshot({
+      fileSystem: {
+        kind: "layer",
+        files: { [file]: `${declaration}\n${consumer}` },
+      },
+      createPrograms: [
+        {
+          rootFiles: [file],
+          compilerOptions: {
+            strict: true,
+            noEmit: true,
+            types: [],
+            target: ScriptTarget.ESNext,
+          },
+        },
+      ],
+    });
+    try {
+      const program = snapshot.operation.createdPrograms[0];
+      return [
+        ...(await program.getSyntacticDiagnostics(file)),
+        ...(await program.getSemanticDiagnostics(file)),
+      ].map((diagnostic) => ({
+        code: diagnostic.code,
+        message: flattenDiagnosticMessage(diagnostic, "\n"),
+      }));
+    } finally {
+      await snapshot.dispose();
     }
-    const cached = parsedLibraries.get(name);
-    if (cached !== undefined) {
-      return cached;
-    }
-    const parsed = getSourceFile(name, ...args);
-    if (parsed !== undefined) {
-      parsedLibraries.set(name, parsed);
-    }
-    return parsed;
-  };
-  const program = ts.createProgram({ rootNames: [file], options, host });
-  return [
-    ...program.getSyntacticDiagnostics(source),
-    ...program.getSemanticDiagnostics(source),
-  ].map((diagnostic) => ({
-    code: diagnostic.code,
-    message: ts.flattenDiagnosticMessageText(diagnostic.messageText, "\n"),
-  }));
+  } finally {
+    await api.close();
+  }
 };
 
 test.each(["interface", "declare class"])(
   "overloaded %s methods preserve polymorphic receivers and last-signature inference",
-  (kind) => {
+  async (kind) => {
     const declaration = `export ${kind} Client<T extends { id: number }> {
       convert(value: T, peer: this): this;
       convert(value: number): number;
@@ -146,21 +141,25 @@ test.each(["interface", "declare class"])(
       interface Specialized extends Client<{ id: number; label: string }> { marker: true }
       declare const specialized: Specialized;
       const subtype: Specialized = specialized.convert({ id: 1, label: "a" }, specialized);`;
-    expect(consumerDiagnostics(declaration, consumer)).toEqual([]);
-    const normalized = normalizeCompatibilityDeclarations(declaration);
-    expect(consumerDiagnostics(normalized, consumer)).toEqual([]);
+    expect(await consumerDiagnostics(declaration, consumer)).toEqual([]);
+    const normalized = await normalizeCompatibilityDeclarations(declaration);
+    expect(await consumerDiagnostics(normalized, consumer)).toEqual([]);
     const invalidReceiver = `${consumer}\nspecialized.convert({ id: 1, label: "a" }, client);`;
     expect(
-      consumerDiagnostics(declaration, invalidReceiver).length,
+      (await consumerDiagnostics(declaration, invalidReceiver)).length,
     ).toBeGreaterThan(0);
     expect(
-      consumerDiagnostics(normalized, invalidReceiver).length,
+      (await consumerDiagnostics(normalized, invalidReceiver)).length,
     ).toBeGreaterThan(0);
-    expect(normalizeCompatibilityDeclarations(normalized)).toBe(normalized);
+    expect(await normalizeCompatibilityDeclarations(normalized)).toBe(
+      normalized,
+    );
     expect(
-      breakingApiChanges({
-        before: report(declaration),
-        after: report(`${declaration}\nexport declare const added: number;`),
+      await breakingApiChanges({
+        before: await report(declaration),
+        after: await report(
+          `${declaration}\nexport declare const added: number;`,
+        ),
         packageDir: process.cwd(),
       }),
     ).toEqual([]);
@@ -169,7 +168,7 @@ test.each(["interface", "declare class"])(
 
 test.each(["interface", "declare class"])(
   "overloaded %s receiver methods still reject narrower inputs",
-  (kind) => {
+  async (kind) => {
     const declaration = `export ${kind} Client {
       convert(value: INPUT, peer: this): this;
       convert(value: boolean): boolean;
@@ -177,12 +176,14 @@ test.each(["interface", "declare class"])(
     const broad = declaration.replace("INPUT", "string | number");
     const narrow = declaration.replace("INPUT", "string");
     const consumer = "declare const client: Client; client.convert(1, client);";
-    expect(consumerDiagnostics(broad, consumer)).toEqual([]);
-    expect(consumerDiagnostics(narrow, consumer).length).toBeGreaterThan(0);
+    expect(await consumerDiagnostics(broad, consumer)).toEqual([]);
     expect(
-      breakingApiChanges({
-        before: report(broad),
-        after: report(narrow),
+      (await consumerDiagnostics(narrow, consumer)).length,
+    ).toBeGreaterThan(0);
+    expect(
+      await breakingApiChanges({
+        before: await report(broad),
+        after: await report(narrow),
         packageDir: process.cwd(),
       }),
     ).toContainEqual(
@@ -215,19 +216,21 @@ test.each([
   ["private constructor", receiverClass("private constructor();")],
 ])(
   "unchanged generic receiver %s retains its full value contract",
-  (_name, declaration) => {
-    expect(consumerDiagnostics(declaration, "")).toEqual([]);
+  async (_name, declaration) => {
+    expect(await consumerDiagnostics(declaration, "")).toEqual([]);
     expect(
-      breakingApiChanges({
-        before: report(declaration),
-        after: report(`${declaration}\nexport declare const added: number;`),
+      await breakingApiChanges({
+        before: await report(declaration),
+        after: await report(
+          `${declaration}\nexport declare const added: number;`,
+        ),
         packageDir: process.cwd(),
       }),
     ).toEqual([]);
   },
 );
 
-test("generic receiver constructor overloads can reorder without losing calls", () => {
+test("generic receiver constructor overloads can reorder without losing calls", async () => {
   const before = receiverClass(
     'constructor(mode: "short"); constructor(mode: "long", count: number);',
   );
@@ -235,12 +238,12 @@ test("generic receiver constructor overloads can reorder without losing calls", 
     'constructor(mode: "long", count: number); constructor(mode: "short");',
   );
   const consumer = 'new Client("short"); new Client("long", 1);';
-  expect(consumerDiagnostics(before, consumer)).toEqual([]);
-  expect(consumerDiagnostics(after, consumer)).toEqual([]);
+  expect(await consumerDiagnostics(before, consumer)).toEqual([]);
+  expect(await consumerDiagnostics(after, consumer)).toEqual([]);
   expect(
-    breakingApiChanges({
-      before: report(before),
-      after: report(after),
+    await breakingApiChanges({
+      before: await report(before),
+      after: await report(after),
       packageDir: process.cwd(),
     }),
   ).toEqual([]);
@@ -340,15 +343,19 @@ test.each([
   },
 ])(
   "generic receiver comparisons reject loss of $name",
-  ({ before, after, consumer }) => {
-    expect(consumerDiagnostics(before, consumer)).toEqual([]);
-    expect(consumerDiagnostics(after, consumer).length).toBeGreaterThan(0);
+  async ({ before, after, consumer }) => {
+    expect(await consumerDiagnostics(before, consumer)).toEqual([]);
+    expect((await consumerDiagnostics(after, consumer)).length).toBeGreaterThan(
+      0,
+    );
     expect(
-      breakingApiChanges({
-        before: report(before),
-        after: report(after),
-        packageDir: process.cwd(),
-      }).length,
+      (
+        await breakingApiChanges({
+          before: await report(before),
+          after: await report(after),
+          packageDir: process.cwd(),
+        })
+      ).length,
     ).toBeGreaterThan(0);
   },
 );
@@ -360,24 +367,28 @@ test.each([
   "protected get state(): string; protected set state(value: string);",
 ])(
   "unrelated additions preserve a class with nonpublic state: %s",
-  (members) => {
+  async (members) => {
     const declaration = `export declare class Client { ${members} public read(): string; }`;
-    const before = report(declaration);
-    const after = report(`${declaration}\nexport declare const added: number;`);
+    const before = await report(declaration);
+    const after = await report(
+      `${declaration}\nexport declare const added: number;`,
+    );
     expect(before.declarations).not.toEqual(after.declarations);
     expect(
-      breakingApiChanges({ before, after, packageDir: process.cwd() }),
+      await breakingApiChanges({ before, after, packageDir: process.cwd() }),
     ).toEqual([]);
   },
 );
 
-test("moving a public class member to protected is visible", () => {
-  const before = report("export declare class Client { read(): string; }");
-  const after = report(
+test("moving a public class member to protected is visible", async () => {
+  const before = await report(
+    "export declare class Client { read(): string; }",
+  );
+  const after = await report(
     "export declare class Client { protected read(): string; }",
   );
   expect(
-    breakingApiChanges({ before, after, packageDir: process.cwd() }),
+    await breakingApiChanges({ before, after, packageDir: process.cwd() }),
   ).toContainEqual(
     expect.objectContaining({
       type: "signature",
@@ -387,8 +398,8 @@ test("moving a public class member to protected is visible", () => {
   );
 });
 
-test("private constructors retain their construction restriction", () => {
-  const normalized = normalizeCompatibilityDeclarations(
+test("private constructors retain their construction restriction", async () => {
+  const normalized = await normalizeCompatibilityDeclarations(
     "export declare class Client { private constructor(); private state: string; }",
   );
   expect(normalized).toContain("private constructor()");
@@ -416,11 +427,11 @@ test.each([
     "export declare class Client { get value(): number; }",
     "member value became readonly",
   ],
-])("assignable member narrowing is visible: %s", (old, next, message) => {
+])("assignable member narrowing is visible: %s", async (old, next, message) => {
   expect(
-    breakingApiChanges({
-      before: report(old),
-      after: report(next),
+    await breakingApiChanges({
+      before: await report(old),
+      after: await report(next),
       packageDir: process.cwd(),
     }),
   ).toContainEqual(
@@ -432,10 +443,10 @@ test.each([
   );
 });
 
-test("an optional member removed from an exported value's type is visible", () => {
-  const value = (declaration: string) =>
+test("an optional member removed from an exported value's type is visible", async () => {
+  const value = async (declaration: string) =>
     ({
-      ...report(""),
+      ...(await report("")),
       entrypoints: {
         ".": {
           type: "module",
@@ -444,13 +455,14 @@ test("an optional member removed from an exported value's type is visible", () =
         },
       },
       declarations: {
-        "./src/index.d.ts": normalizeCompatibilityDeclarations(declaration),
+        "./src/index.d.ts":
+          await normalizeCompatibilityDeclarations(declaration),
       },
     }) as const satisfies ApiReport;
   expect(
-    breakingApiChanges({
-      before: value("export declare const options: { value?: string };"),
-      after: value("export declare const options: {};"),
+    await breakingApiChanges({
+      before: await value("export declare const options: { value?: string };"),
+      after: await value("export declare const options: {};"),
       packageDir: process.cwd(),
     }),
   ).toContainEqual(
@@ -460,20 +472,22 @@ test("an optional member removed from an exported value's type is visible", () =
   );
 });
 
-test("adding members and widening readonly to writable stay compatible", () => {
-  const before = report("export interface Client { readonly value: number; }");
-  const after = report(
+test("adding members and widening readonly to writable stay compatible", async () => {
+  const before = await report(
+    "export interface Client { readonly value: number; }",
+  );
+  const after = await report(
     "export interface Client { value: number; extra?: string; }",
   );
   expect(
-    breakingApiChanges({ before, after, packageDir: process.cwd() }),
+    await breakingApiChanges({ before, after, packageDir: process.cwd() }),
   ).toEqual([]);
 });
 
-test("two aliases of one namespace are compared against each new target", () => {
-  const aliases = (declaration: string) =>
+test("two aliases of one namespace are compared against each new target", async () => {
+  const aliases = async (declaration: string) =>
     ({
-      ...report(""),
+      ...(await report("")),
       entrypoints: {
         ".": {
           type: "module",
@@ -485,17 +499,18 @@ test("two aliases of one namespace are compared against each new target", () => 
         },
       },
       declarations: {
-        "./src/index.d.ts": normalizeCompatibilityDeclarations(declaration),
+        "./src/index.d.ts":
+          await normalizeCompatibilityDeclarations(declaration),
       },
     }) as const satisfies ApiReport;
-  const before = aliases(
+  const before = await aliases(
     "declare namespace Model { type Input = string; const value = 1; }\nexport { Model as One, Model as Two };\n",
   );
-  const after = aliases(
+  const after = await aliases(
     "declare namespace Model { type Input = string; const value = 1; }\ndeclare namespace Other { const value = 1; }\nexport { Model as One, Other as Two };\n",
   );
   expect(
-    breakingApiChanges({ before, after, packageDir: process.cwd() }),
+    await breakingApiChanges({ before, after, packageDir: process.cwd() }),
   ).toContainEqual(
     expect.objectContaining({
       type: "removal",
@@ -504,22 +519,22 @@ test("two aliases of one namespace are compared against each new target", () => 
   );
 });
 
-test("a brand keyed on a unique symbol compares equal to itself across the two trees", () => {
-  const branded = (tag: string) =>
+test("a brand keyed on a unique symbol compares equal to itself across the two trees", async () => {
+  const branded = async (tag: string) =>
     report(
       `declare const __brand: unique symbol;\nexport type Client = number & { readonly [__brand]: "${tag}" };\n`,
     );
   expect(
-    breakingApiChanges({
-      before: branded("Client"),
-      after: { ...branded("Client"), package: "@stll/fixture-next" },
+    await breakingApiChanges({
+      before: await branded("Client"),
+      after: { ...(await branded("Client")), package: "@stll/fixture-next" },
       packageDir: process.cwd(),
     }),
   ).toEqual([]);
   expect(
-    breakingApiChanges({
-      before: branded("Client"),
-      after: branded("Other"),
+    await breakingApiChanges({
+      before: await branded("Client"),
+      after: await branded("Other"),
       packageDir: process.cwd(),
     }),
   ).toContainEqual(
@@ -581,13 +596,13 @@ test.each([
   },
 ])(
   "generic default comparison preserves $name",
-  ({ before, after, consumer }) => {
-    expect(consumerDiagnostics(before, consumer)).toEqual([]);
-    expect(consumerDiagnostics(after, consumer)).toEqual([]);
+  async ({ before, after, consumer }) => {
+    expect(await consumerDiagnostics(before, consumer)).toEqual([]);
+    expect(await consumerDiagnostics(after, consumer)).toEqual([]);
     expect(
-      breakingApiChanges({
-        before: report(before),
-        after: report(after),
+      await breakingApiChanges({
+        before: await report(before),
+        after: await report(after),
         packageDir: process.cwd(),
       }),
     ).toEqual([]);
@@ -617,22 +632,26 @@ test.each([
   },
 ])(
   "generic default comparison rejects $name",
-  ({ before, after, consumer }) => {
-    expect(consumerDiagnostics(before, consumer)).toEqual([]);
-    expect(consumerDiagnostics(after, consumer).length).toBeGreaterThan(0);
+  async ({ before, after, consumer }) => {
+    expect(await consumerDiagnostics(before, consumer)).toEqual([]);
+    expect((await consumerDiagnostics(after, consumer)).length).toBeGreaterThan(
+      0,
+    );
     expect(
-      breakingApiChanges({
-        before: report(before),
-        after: report(after),
-        packageDir: process.cwd(),
-      }).length,
+      (
+        await breakingApiChanges({
+          before: await report(before),
+          after: await report(after),
+          packageDir: process.cwd(),
+        })
+      ).length,
     ).toBeGreaterThan(0);
   },
 );
 
 test.each(["interface-first", "class-first"])(
   "merged generic declarations retain their value contract: %s",
-  (order) => {
+  async (order) => {
     const declarations = [
       "export interface Client<T = string> { value: T }",
       "export declare class Client<T> { constructor(value: T); }",
@@ -642,11 +661,13 @@ test.each(["interface-first", "class-first"])(
     ).join("\n");
     const consumer =
       'const client: Client = new Client("value"); const value: string = client.value;';
-    expect(consumerDiagnostics(declaration, consumer)).toEqual([]);
+    expect(await consumerDiagnostics(declaration, consumer)).toEqual([]);
     expect(
-      breakingApiChanges({
-        before: report(declaration),
-        after: report(`${declaration}\nexport declare const added: number;`),
+      await breakingApiChanges({
+        before: await report(declaration),
+        after: await report(
+          `${declaration}\nexport declare const added: number;`,
+        ),
         packageDir: process.cwd(),
       }),
     ).toEqual([]);
@@ -655,7 +676,7 @@ test.each(["interface-first", "class-first"])(
 
 test.each(["interface-first", "class-first"])(
   "merged constructor inputs reject broken consumers: %s",
-  (order) => {
+  async (order) => {
     const declarations = [
       "export interface Client<T> { value: T }",
       "export declare class Client<T> { constructor(value: INPUT); }",
@@ -666,14 +687,18 @@ test.each(["interface-first", "class-first"])(
     const before = shape.replace("INPUT", "string | number");
     const after = shape.replace("INPUT", "string");
     const consumer = "new Client(1);";
-    expect(consumerDiagnostics(before, consumer)).toEqual([]);
-    expect(consumerDiagnostics(after, consumer).length).toBeGreaterThan(0);
+    expect(await consumerDiagnostics(before, consumer)).toEqual([]);
+    expect((await consumerDiagnostics(after, consumer)).length).toBeGreaterThan(
+      0,
+    );
     expect(
-      breakingApiChanges({
-        before: report(before),
-        after: report(after),
-        packageDir: process.cwd(),
-      }).length,
+      (
+        await breakingApiChanges({
+          before: await report(before),
+          after: await report(after),
+          packageDir: process.cwd(),
+        })
+      ).length,
     ).toBeGreaterThan(0);
   },
 );
@@ -754,15 +779,19 @@ const MERGED_DEFAULT_CASES = [
 
 test.each(MERGED_DEFAULT_CASES)(
   "merged and inherited contracts reject loss of $name",
-  ({ before, after, consumer }) => {
-    expect(consumerDiagnostics(before, consumer)).toEqual([]);
-    expect(consumerDiagnostics(after, consumer).length).toBeGreaterThan(0);
+  async ({ before, after, consumer }) => {
+    expect(await consumerDiagnostics(before, consumer)).toEqual([]);
+    expect((await consumerDiagnostics(after, consumer)).length).toBeGreaterThan(
+      0,
+    );
     expect(
-      breakingApiChanges({
-        before: report(before),
-        after: report(after),
-        packageDir: process.cwd(),
-      }).length,
+      (
+        await breakingApiChanges({
+          before: await report(before),
+          after: await report(after),
+          packageDir: process.cwd(),
+        })
+      ).length,
     ).toBeGreaterThan(0);
   },
 );
@@ -794,12 +823,14 @@ test.each([
   },
 ])(
   "merged and inherited contracts preserve $name",
-  ({ declaration, consumer }) => {
-    expect(consumerDiagnostics(declaration, consumer)).toEqual([]);
+  async ({ declaration, consumer }) => {
+    expect(await consumerDiagnostics(declaration, consumer)).toEqual([]);
     expect(
-      breakingApiChanges({
-        before: report(declaration),
-        after: report(`${declaration}\nexport declare const added: number;`),
+      await breakingApiChanges({
+        before: await report(declaration),
+        after: await report(
+          `${declaration}\nexport declare const added: number;`,
+        ),
         packageDir: process.cwd(),
       }),
     ).toEqual([]);

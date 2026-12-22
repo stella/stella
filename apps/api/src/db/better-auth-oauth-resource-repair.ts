@@ -155,6 +155,79 @@ const readStoredOrigin = async (
   return origin ?? null;
 };
 
+const parseOrigin = (value: string) => {
+  const url = URL.parse(value);
+  if (
+    !url ||
+    (value !== url.origin && value !== `${url.origin}/`) ||
+    (url.protocol !== "https:" && url.protocol !== "http:")
+  ) {
+    return panic("Expected a canonical HTTP(S) origin without a path");
+  }
+  return url.origin;
+};
+
+/** Explicit operator cutover only. Deployment repairs never infer a move. */
+export const moveBetterAuthOAuthOrigin = async (
+  connection: OnlineMigrationConnection,
+  origins: { from: string; to: string },
+) => {
+  const from = parseOrigin(origins.from);
+  const to = parseOrigin(origins.to);
+  if (from === to) {
+    panic("OAuth origins must differ");
+  }
+  const moved = await runRawTransaction(connection, "BEGIN", async () => {
+    await connection.execute(`SET LOCAL lock_timeout = '${LOCK_TIMEOUT}'`);
+    await connection.execute(
+      `SET LOCAL statement_timeout = '${STATEMENT_TIMEOUT}'`,
+    );
+    // The operator drains all writers before this offline command. The DML
+    // below also enforces both sides of each FK in the same statement.
+    const stored = await readStoredOrigin(connection);
+    if (stored !== from && stored !== to) {
+      return panic("Stored OAuth origin does not match the requested move");
+    }
+    const transaction = bindTo(connection);
+    if (stored === from) {
+      const current = buildBetterAuthOAuthResources(from);
+      await assertBetterAuthOAuthPolicyCensus(transaction, current);
+      const moves = current.map(({ identifier }) => ({
+        source: identifier,
+        destination: new URL(new URL(identifier).pathname, to).href,
+      }));
+      // The FK is checked at statement end. Move both sides together while
+      // preserving registration identities, policies and the exact client set.
+      await transaction.execute(sql`
+        WITH moves AS (
+          SELECT source, destination FROM jsonb_to_recordset(${JSON.stringify(moves)}::text::jsonb)
+            AS pair(source text, destination text)
+        ),
+        changed AS (
+          UPDATE oauth_resource AS resource
+             SET identifier = moves.destination, updated_at = now()
+            FROM moves WHERE resource.identifier = moves.source
+          RETURNING moves.source, resource.identifier
+        )
+        UPDATE oauth_client_resource AS link
+           SET resource_id = changed.identifier
+          FROM changed WHERE link.resource_id = changed.source
+      `);
+      if ((await readStoredOrigin(connection)) !== to) {
+        return panic("Unexpected OAuth resource after origin move");
+      }
+    }
+    await assertBetterAuthOAuthPolicyCensus(
+      transaction,
+      buildBetterAuthOAuthResources(to),
+    );
+    return { end: "commit", value: undefined };
+  });
+  if (moved.isErr()) {
+    abortTransaction(moved.error);
+  }
+};
+
 type BoundTransaction = ReturnType<typeof bindTo>;
 
 const sortedScopes = (scopes: readonly string[]) =>
@@ -399,25 +472,32 @@ const repair = async (connection: OnlineMigrationConnection): Promise<void> => {
       expectedResources,
     );
 
-    const seeded = await seedOAuthResources(transaction, verifiedResources);
-    if (Result.isError(seeded)) {
-      throw seeded.error;
-    }
+    const written = await (async () => {
+      const seeded = await seedOAuthResources(transaction, verifiedResources);
+      if (Result.isError(seeded)) {
+        return Result.err(seeded.error);
+      }
 
-    const linked = await backfillOAuthClients(
-      transaction,
-      CLIENT_PAGE_SIZE,
-      buildEveryClientOAuthResources(origin),
-    );
-    if (Result.isError(linked)) {
-      throw linked.error;
-    }
+      const linked = await backfillOAuthClients(
+        transaction,
+        CLIENT_PAGE_SIZE,
+        buildEveryClientOAuthResources(origin),
+      );
+      if (Result.isError(linked)) {
+        return Result.err(linked.error);
+      }
 
-    await linkOwnNativeClientResources(transaction, origin);
-    return { end: "commit", value: undefined };
+      await linkOwnNativeClientResources(transaction, origin);
+      return Result.ok();
+    })();
+    // A refusal rolls back whatever seeding wrote before it.
+    return { end: written.isOk() ? "commit" : "rollback", value: written };
   });
   if (repaired.isErr()) {
     abortTransaction(repaired.error);
+  }
+  if (repaired.value.isErr()) {
+    abortTransaction(repaired.value.error);
   }
 };
 

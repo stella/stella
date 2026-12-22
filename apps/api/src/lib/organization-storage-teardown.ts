@@ -1,5 +1,15 @@
 import { TaggedError } from "better-result";
-import { and, asc, eq, gt, inArray, isNotNull, ne, or, sql } from "drizzle-orm";
+import {
+  and,
+  asc,
+  eq,
+  getTableName,
+  gt,
+  inArray,
+  isNotNull,
+  ne,
+  sql,
+} from "drizzle-orm";
 import { getTableConfig } from "drizzle-orm/pg-core";
 import type { PgTable } from "drizzle-orm/pg-core";
 
@@ -10,12 +20,9 @@ import { member, organization } from "@/api/db/auth-schema";
 import { entityFeatureGateMetadata } from "@/api/db/entity-feature-gate-metadata";
 import { SETTING_ORGANIZATION_DELETION_IDS } from "@/api/db/rls";
 import {
-  aiMemories,
-  chatThreadCompactions,
   chatThreads,
   desktopEditSessions,
   documentProcessingRuns,
-  docxSuggestions,
   entityDeletionCleanupRequests,
   expenses,
   fields,
@@ -43,6 +50,7 @@ import {
   preserveBufferObjectCleanupIntents,
   releaseObjectCleanupIntentsForLifecycle,
 } from "@/api/lib/buffer-intent-reconciliation";
+import { invalidateChatCompactionChains } from "@/api/lib/chat/compaction-chain";
 import { lockOrganizationObjectIntentsForLifecycle } from "@/api/lib/db/aggregate-lock";
 import { abortTransaction } from "@/api/lib/db/transaction-abort";
 import { desktopEditMimeTypeForFileType } from "@/api/lib/desktop-edit-file-types";
@@ -66,7 +74,15 @@ import {
 } from "@/api/lib/pending-upload-keys";
 import { brandPersistedUserId } from "@/api/lib/safe-id-boundaries";
 import { fileComparisonObjectKey } from "@/api/lib/uploads/file-comparison/uploads";
-import { requireNoHold } from "@/api/lib/workspaces/legal-holds/holds";
+import {
+  MATTER_DERIVED_RECORDS,
+  matterOwnedChatThread,
+  requireNoHold,
+} from "@/api/lib/workspaces/legal-holds/holds";
+import {
+  matterDerivedRecordsDeletion,
+  threadsCompactedFrom,
+} from "@/api/lib/workspaces/legal-holds/matter-derived-records";
 import {
   lockMattersForSealing,
   sealMattersForDeletion,
@@ -294,23 +310,37 @@ export const WORKSPACE_STORAGE_REFERENCE_DISPOSITION = {
   "user_files.thumbnail_file_id": "cleanup-request",
 } as const;
 
+/**
+ * What the deletion does with a column that names matters, other than delete
+ * its rows for drawing on one: those belong in `MATTER_DERIVED_RECORDS`, with
+ * the hold rule that keeps them, so no value here says "delete the row".
+ */
+type DerivedReferenceDisposition =
+  | "attenuation-only"
+  | "delete-derived-thread"
+  | "prune-reference"
+  | "retain-history";
+
 const WORKSPACE_DERIVED_REFERENCE_DISPOSITION = {
   "account_deletion_requests.workspace_ids": "retain-history",
-  "ai_memories.source_data_workspace_ids": "delete-derived-row-and-trigger",
-  "chat_thread_compactions.memory_extraction_data_workspace_ids":
-    "delete-derived-row",
   "chat_threads.context_matter_ids": "prune-reference",
+  // A chat a hold retains refuses the deletion (`matterOwnedChatThread`).
   "chat_threads.data_workspace_ids": "delete-derived-thread",
   // A run's MCP token only narrows the live access set; an id of a deleted
   // workspace in it grants nothing.
   "desktop_runner_runs.workspace_ids": "attenuation-only",
-  "docx_suggestions.source_data_workspace_ids": "delete-derived-row",
-} as const;
+} as const satisfies Record<string, DerivedReferenceDisposition>;
 
 export const workspaceDerivedReferenceDisposition = (
   tables: readonly PgTable[],
 ) => ({
   ...WORKSPACE_DERIVED_REFERENCE_DISPOSITION,
+  ...Object.fromEntries(
+    Object.values(MATTER_DERIVED_RECORDS).map(({ sources, table }) => [
+      `${getTableName(table)}.${sources.name}`,
+      "delete-derived-row-unless-held",
+    ]),
+  ),
   ...Object.fromEntries(
     entityFeatureGateMetadata(tables)
       .filter(({ needsWorkspace }) => needsWorkspace)
@@ -458,7 +488,7 @@ const recordOcrDerivatives = async (
             ocrDerivativeCursorFilter(cursor),
           ),
         )
-        .orderBy(...ocrDerivativePageOrder())
+        .orderBy(() => [...ocrDerivativePageOrder()])
         .limit(limit),
     onPage: async (runs) =>
       await record(
@@ -661,12 +691,6 @@ type ChatAttachmentTeardownScope =
   | { type: "organization" }
   | { type: "workspace"; workspaceId: SafeId<"workspace"> };
 
-const workspaceOwnedChatThread = (workspaceId: SafeId<"workspace">) =>
-  or(
-    eq(chatThreads.workspaceId, workspaceId),
-    sql`${chatThreads.dataWorkspaceIds} @> ARRAY[${workspaceId}]::uuid[]`,
-  );
-
 /**
  * Chat attachments and their thumbnails. The key is minted from the user id, so
  * it names no matter and the page is recorded against the organization itself.
@@ -692,7 +716,7 @@ const recordChatAttachmentPage = async (
       and(
         eq(chatThreads.organizationId, scope.organizationId),
         teardownScope.type === "workspace"
-          ? workspaceOwnedChatThread(teardownScope.workspaceId)
+          ? matterOwnedChatThread(teardownScope.workspaceId)
           : undefined,
         cursor === null ? undefined : gt(userFiles.id, cursor),
       ),
@@ -1085,7 +1109,7 @@ export const completeWorkspaceDeletion = async ({
   const hold = await requireNoHold({
     tx,
     organizationId,
-    target: { type: "matter", workspaceId },
+    target: { type: "matterDeletion", workspaceId },
   });
   if (hold.isErr()) {
     abortTransaction(hold.error);
@@ -1103,7 +1127,7 @@ export const completeWorkspaceDeletion = async ({
     .where(
       and(
         eq(chatThreads.organizationId, organizationId),
-        workspaceOwnedChatThread(workspaceId),
+        matterOwnedChatThread(workspaceId),
       ),
     );
 
@@ -1116,7 +1140,7 @@ export const completeWorkspaceDeletion = async ({
     .where(
       and(
         eq(chatThreads.organizationId, organizationId),
-        workspaceOwnedChatThread(workspaceId),
+        matterOwnedChatThread(workspaceId),
       ),
     );
   await tx
@@ -1130,33 +1154,12 @@ export const completeWorkspaceDeletion = async ({
         sql`${chatThreads.contextMatterIds} @> ARRAY[${workspaceId}]::uuid[]`,
       ),
     );
-  await tx
-    .delete(aiMemories)
-    .where(
-      and(
-        eq(aiMemories.organizationId, organizationId),
-        sql`${aiMemories.sourceDataWorkspaceIds} @> ARRAY[${workspaceId}]::uuid[]`,
-      ),
-    );
-  await tx
-    .delete(chatThreadCompactions)
-    .where(
-      and(
-        inArray(
-          chatThreadCompactions.threadId,
-          tx
-            .select({ id: chatThreads.id })
-            .from(chatThreads)
-            .where(eq(chatThreads.organizationId, organizationId)),
-        ),
-        sql`${chatThreadCompactions.memoryExtractionDataWorkspaceIds} @> ARRAY[${workspaceId}]::uuid[]`,
-      ),
-    );
-  await tx
-    .delete(docxSuggestions)
-    .where(
-      sql`${docxSuggestions.sourceDataWorkspaceIds} @> ARRAY[${workspaceId}]::uuid[]`,
-    );
+  const matter = { organizationId, workspaceId };
+  await tx.execute(matterDerivedRecordsDeletion(matter));
+  await invalidateChatCompactionChains({
+    threadIds: threadsCompactedFrom(matter),
+    tx,
+  });
   await tx
     .delete(propertyDependencies)
     .where(eq(propertyDependencies.workspaceId, workspaceId));

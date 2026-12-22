@@ -2,6 +2,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import path from "node:path";
 
+import { childExitStatus } from "../packages/scripts/src/child-exit-status";
 import { VerifyError } from "./verify-error";
 
 export const BOTH_GATES_REFUSED = 75;
@@ -161,20 +162,24 @@ export const admitLocal = ({
   if (config.localGate === null) {
     return 0;
   }
-  return Bun.spawnSync([...config.localGate, ...command], {
-    cwd: repo,
-    stdout: "inherit",
-    stderr: "inherit",
-  }).exitCode;
+  return childExitStatus(
+    Bun.spawnSync([...config.localGate, ...command], {
+      cwd: repo,
+      stdout: "inherit",
+      stderr: "inherit",
+    }),
+  );
 };
 
 export const probeRemote = (config: HostConfig, repo: string): number => {
   if (config.remote === null) {
     return BOTH_GATES_REFUSED;
   }
-  return Bun.spawnSync([...config.remote, "--probe"], {
-    cwd: repo,
-    stdout: "inherit",
-    stderr: "inherit",
-  }).exitCode;
+  return childExitStatus(
+    Bun.spawnSync([...config.remote, "--probe"], {
+      cwd: repo,
+      stdout: "inherit",
+      stderr: "inherit",
+    }),
+  );
 };

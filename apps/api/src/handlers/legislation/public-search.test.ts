@@ -610,3 +610,42 @@ test("public pagination preserves the corpus phase cursor in both directions", a
   const forwarded = calls.at(0)?.at(0);
   expect(forwarded).toMatchObject({ cursor });
 });
+
+test("a statute search over HTTP hands the search its request's cancellation", async () => {
+  const entered = Promise.withResolvers<undefined>();
+  const left = Promise.withResolvers<"left" | "no signal">();
+  await using app = testSearchRoute(async (_body, _db, _observer, options) => {
+    entered.resolve(undefined);
+    const signal = options?.signal;
+    if (signal === undefined) {
+      left.resolve("no signal");
+      return result;
+    }
+    const aborted = Promise.withResolvers<undefined>();
+    signal.addEventListener(
+      "abort",
+      () => {
+        aborted.resolve(undefined);
+      },
+      { once: true },
+    );
+    await aborted.promise;
+    left.resolve("left");
+    return result;
+  });
+  const client = new AbortController();
+  const response = rejectionOf(
+    app.fetch(
+      new Request("http://localhost/law/statutes/search", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ query: "náhrada", country: "CZ" }),
+        signal: client.signal,
+      }),
+    ),
+  );
+  await entered.promise;
+  client.abort();
+  await response;
+  expect(await left.promise).toBe("left");
+});

@@ -1,5 +1,7 @@
 import { Result } from "better-result";
 
+import { maxOf, pushEach } from "@stll/collections";
+
 import type { Transaction } from "@/api/db/types";
 import {
   corpusIndexClusterForGeneration,
@@ -70,10 +72,10 @@ export const readServedGenerationsForCensusTx = async (
 export const splitCensusAttributes = (
   counts: readonly CorpusIndexPublishedSplitCount[],
 ) => ({
-  maxPublishedSplits: Math.max(
+  maxPublishedSplits: maxOf([
     0,
     ...counts.map(({ publishedSplits }) => publishedSplits),
-  ),
+  ]),
   servingIndexes: counts.length,
   splitsByIndex: counts
     .map(({ indexId, publishedSplits }) => `${indexId}=${publishedSplits}`)
@@ -109,7 +111,7 @@ export const reportCorpusIndexSplitCensus = async (
       observeFailure(read.error, { sink: SPLIT_CENSUS_SINK });
       return;
     }
-    counts.push(...read.value);
+    pushEach(counts, read.value);
   }
   if (counts.length > 0) {
     logger.info("corpus_index.split_census", splitCensusAttributes(counts));

@@ -32,7 +32,13 @@ import {
 import { useSession } from "@/connection/session-provider";
 import type { SignInError } from "@/connection/sign-in";
 import { DEFAULT_SERVER_URL } from "@/env";
-import { MailIcon, MoreHorizontalIcon, SsoIcon } from "@/icons.gen";
+import {
+  CircleAlertIcon,
+  InfoIcon,
+  MailIcon,
+  MoreHorizontalIcon,
+  SsoIcon,
+} from "@/icons.gen";
 import { useUiColors } from "@/theme";
 
 /** The widest the sign-in panel grows. */
@@ -108,11 +114,11 @@ const SignInScreen = () => {
   );
 
   const sessionEnded = state.status === "signed-out" && state.ended;
-  let notice: string | null = null;
+  let notice: SignInNotice | null = null;
   if (failure !== null) {
-    notice = t(`errors.${failure}`);
+    notice = { kind: "error", message: t(`errors.${failure}`) };
   } else if (sessionEnded) {
-    notice = t("sessionEnded");
+    notice = { kind: "info", message: t("sessionEnded") };
   }
 
   return (
@@ -149,11 +155,7 @@ const SignInScreen = () => {
           <Text variant="caption">{t("subtitle")}</Text>
         </View>
         <View className="gap-4">
-          {notice === null ? null : (
-            <Text accessibilityLiveRegion="polite" variant="error">
-              {notice}
-            </Text>
-          )}
+          {notice === null ? null : <SignInNoticeBanner notice={notice} />}
           {directProviders.length === 0 ? (
             <Button
               disabled={pending || serverUrl.trim() === ""}
@@ -254,6 +256,45 @@ const SignInScreen = () => {
 };
 
 export default SignInScreen;
+
+type SignInNotice =
+  | { readonly kind: "error"; readonly message: string }
+  | { readonly kind: "info"; readonly message: string };
+
+const SignInNoticeBanner = ({ notice }: { readonly notice: SignInNotice }) => {
+  const ui = useUiColors();
+  switch (notice.kind) {
+    case "info":
+      return (
+        <View className="border-border/60 bg-background/75 flex-row items-center gap-2.5 rounded-xl border px-3.5 py-2.5">
+          <InfoIcon color={ui.mutedForeground} size={16} />
+          <Text
+            accessibilityLiveRegion="polite"
+            className="text-foreground flex-1"
+            variant="caption"
+          >
+            {notice.message}
+          </Text>
+        </View>
+      );
+    case "error":
+      return (
+        <View className="border-destructive/20 bg-destructive/10 flex-row items-center gap-2.5 rounded-xl border px-3.5 py-2.5">
+          <CircleAlertIcon color={ui.destructiveForeground} size={16} />
+          <Text
+            accessibilityLiveRegion="polite"
+            className="flex-1"
+            variant="error"
+          >
+            {notice.message}
+          </Text>
+        </View>
+      );
+    default:
+      notice satisfies never;
+      return panic("Unhandled sign-in notice kind");
+  }
+};
 
 type SignInFailure = "address" | "unreachable" | "denied" | "failed";
 

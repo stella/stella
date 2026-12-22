@@ -12,8 +12,8 @@ export default {
     names: ["admitWork"],
     allowed: [
       {
-        path: "apps/api/src/lib/file-delivery/text.ts",
-        reason: "Admits bounded parser work for requested file text windows.",
+        path: "apps/api/src/lib/files/read-untrusted-file.ts",
+        reason: "Admits bounded parser work for files read on request.",
       },
       {
         path: "apps/api/src/lib/files/office-evidence.ts",
@@ -30,6 +30,11 @@ export default {
       {
         path: "apps/api/src/lib/files/file-thumbnail.ts",
         reason: "PDF first-page thumbnail renders hold the pdf-render pool.",
+      },
+      {
+        path: "apps/api/src/lib/web-search/native-reader.ts",
+        reason:
+          "PDF text of a page the chat reads holds the heavy-sidecar pool.",
       },
     ],
   },

@@ -3,6 +3,8 @@ import { chmod, mkdir, mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
+import { childExitStatus } from "../packages/scripts/src/child-exit-status";
+
 // Execute workflow scripts against fixture boundaries so an off staging
 // cannot report success and status writes use the selected deploy commit.
 
@@ -160,7 +162,7 @@ const runDecision = async ({
   return {
     deploy: deploy ?? "",
     wake: wake ?? "",
-    exitCode: result.exitCode,
+    exitCode: childExitStatus(result),
     summary: await Bun.file(summaryPath).text(),
     calls: await Bun.file(callsPath).text(),
   };
@@ -207,7 +209,7 @@ const runProbe = async ({
 
   return {
     calls: await Bun.file(callsPath).text(),
-    exitCode: result.exitCode,
+    exitCode: childExitStatus(result),
     output: await Bun.file(outputPath).text(),
   };
 };
@@ -247,7 +249,7 @@ const resolve = (requested: string) => {
     { cwd: fixtureRepo },
   );
   return {
-    exitCode: result.exitCode,
+    exitCode: childExitStatus(result),
     stderr: result.stderr.toString(),
     stdout: result.stdout.toString(),
   };
@@ -280,13 +282,14 @@ const runRecord = async (deploySha: string, statusOwnerRun = 9) => {
       STUB_CALLS_PATH: callsPath,
       STUB_STATUS_OWNER_RUN: String(statusOwnerRun),
       WEB_SMOKE: "success",
+      RESPONSE_POLICY: "success",
       DEPLOYED_JOURNEYS: "success",
       MOCK_JOURNEYS: "success",
     },
   });
   return {
     calls: await Bun.file(callsPath).text(),
-    exitCode: result.exitCode,
+    exitCode: childExitStatus(result),
   };
 };
 

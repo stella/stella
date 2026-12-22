@@ -10,6 +10,7 @@ import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
 import type { AuditRecorder } from "@/api/lib/audit-log";
 import type { SafeId } from "@/api/lib/branded-types";
 import { createSafeId } from "@/api/lib/branded-types";
+import { lockStyleSetForEdit } from "@/api/lib/db/aggregate-lock";
 import { isDeploymentFeatureEnabled } from "@/api/lib/deployment-feature";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import type { ScannedFile } from "@/api/lib/file-scan/scanned-file";
@@ -308,9 +309,7 @@ export const replaceStoredStyleSet = async ({
     try {
       const replaced = yield* Result.await(
         safeDb(async (tx) => {
-          await tx.execute(
-            sql`SELECT pg_advisory_xact_lock(hashtext(${styleSetId}))`,
-          );
+          await lockStyleSetForEdit(tx, styleSetId);
           const [locked] = await tx
             .select({
               name: styleSets.name,

@@ -1,9 +1,11 @@
 import type { Page } from "@playwright/test";
 
-import { apiStatus } from "../helpers/api";
+import { CORE_WORKFLOW } from "../core/workflows";
+import { apiGet, apiStatus } from "../helpers/api";
 import { createProfileTestSession } from "../helpers/profile-session";
 import type { ApiOk } from "../helpers/route-mock";
 import { apiJson, respond } from "../helpers/route-mock";
+import { createdTaskId, expectOnlyTask } from "../helpers/task-creation";
 import { expect, test } from "../helpers/test";
 import {
   PLAYWRIGHT_EXPECT_TIMEOUT_10_SECONDS_MS,
@@ -240,49 +242,103 @@ test.describe("global create actions", () => {
     await expect(input).toHaveValue("");
   });
 
-  test("matter actions create a task and keep upload scoped to the current matter", async ({
-    page,
-    request,
-  }) => {
-    const testWorkspace = workspace;
-    if (testWorkspace === null) {
-      throw new Error("Test workspace was not created");
-    }
-    const { cookies } = await request.storageState();
-    await page.context().addCookies(cookies);
-    await page.goto(`/workspaces/${testWorkspace.id}/${testWorkspace.viewId}`, {
-      waitUntil: "domcontentloaded",
-    });
-    await expect(page.locator('[data-slot="sidebar"]')).toBeVisible({
-      timeout: PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS,
-    });
+  test(
+    "matter actions create a task and keep upload scoped to the current matter",
+    { tag: CORE_WORKFLOW.searchTask },
+    async ({ page, request }) => {
+      const testWorkspace = workspace;
+      if (testWorkspace === null) {
+        throw new Error("Test workspace was not created");
+      }
+      const { cookies } = await request.storageState();
+      await page.context().addCookies(cookies);
+      await page.goto(
+        `/workspaces/${testWorkspace.id}/${testWorkspace.viewId}`,
+        {
+          waitUntil: "domcontentloaded",
+        },
+      );
+      await expect(page.locator('[data-slot="sidebar"]')).toBeVisible({
+        timeout: PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS,
+      });
 
-    const input = await openSearch(page, `/workspaces/${testWorkspace.id}`);
-    const taskAction = page.locator(
-      '[data-search-empty-row][data-command-action-id="new-task"]',
-    );
-    await expect(taskAction).toBeVisible();
-    await expect(input).toHaveValue("");
-    await taskAction.click();
-    await expect(page.getByPlaceholder("Untitled task")).toBeVisible({
-      timeout: PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS,
-    });
+      const input = await openSearch(page, `/workspaces/${testWorkspace.id}`);
+      const taskAction = page.locator(
+        '[data-search-empty-row][data-command-action-id="new-task"]',
+      );
+      await expect(taskAction).toBeVisible();
+      await expect(input).toHaveValue("");
+      const ready = { timeout: PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS };
+      const entityId = await createdTaskId(
+        page,
+        testWorkspace.id,
+        async () => await taskAction.click(),
+      );
+      const name = `Review ${testWorkspace.name}`;
+      const pane = page.locator('[data-slot="inspector-dock-pane"]');
+      const taskName = pane.getByPlaceholder("Untitled task");
+      await expect(taskName).toBeVisible(ready);
+      await taskName.fill(name);
+      const updated = page.waitForResponse(
+        (response) =>
+          response.request().method() === "PATCH" &&
+          new URL(response.url()).pathname.replace(/\/$/u, "") ===
+            `/v1/tasks/${testWorkspace.id}`,
+        ready,
+      );
+      await taskName.press("Enter");
+      const title = pane.locator('[data-slot="inspector-title"]');
+      await expect(title).toHaveText(name, ready);
+      const close = pane.getByRole("button", { name: "Close", exact: true });
+      await close.click();
+      await expect(title).toBeHidden(ready);
+      expect((await updated).ok()).toBe(true);
+      await expect
+        .poll(async () => {
+          const saved = await apiGet<
+            ApiOk<"v1/tasks/:workspaceId/:taskId", "get">
+          >(request, `/tasks/${testWorkspace.id}/${entityId}`);
+          return saved.name;
+        }, ready)
+        .toBe(name);
 
-    const uploadInput = await openSearch(
-      page,
-      `/workspaces/${testWorkspace.id}`,
-    );
-    const uploadAction = page.locator(
-      '[data-search-empty-row][data-command-action-id="upload-document"]',
-    );
-    await expect(uploadAction).toBeVisible();
-    await expect(uploadInput).toHaveValue("");
-    await uploadAction.click();
-    const dialog = page.getByRole("dialog");
-    await expect(dialog).toBeVisible();
-    await expect(dialog.getByRole("combobox")).toHaveCount(0);
-    await expect(dialog.getByText(testWorkspace.name)).toBeVisible();
-  });
+      await page.reload({ waitUntil: "commit" });
+      const upcoming = page.locator("section").filter({
+        has: page.getByRole("heading", {
+          name: "Upcoming agenda",
+          exact: true,
+        }),
+      });
+      // The row's accessible name can also include the assignee.
+      await upcoming
+        .getByRole("button")
+        .filter({ has: page.getByText(name, { exact: true }) })
+        .click(ready);
+      await expect(title).toHaveText(name, ready);
+      await close.click();
+      await expect(title).toBeHidden(ready);
+
+      await expectOnlyTask(request, {
+        workspaceId: testWorkspace.id,
+        entityId,
+        name,
+      });
+      const uploadInput = await openSearch(
+        page,
+        `/workspaces/${testWorkspace.id}`,
+      );
+      const uploadAction = page.locator(
+        '[data-search-empty-row][data-command-action-id="upload-document"]',
+      );
+      await expect(uploadAction).toBeVisible();
+      await expect(uploadInput).toHaveValue("");
+      await uploadAction.click();
+      const dialog = page.getByRole("dialog");
+      await expect(dialog).toBeVisible();
+      await expect(dialog.getByRole("combobox")).toHaveCount(0);
+      await expect(dialog.getByText(testWorkspace.name)).toBeVisible();
+    },
+  );
   test("fixed matter upload recovers when its name is missing from navigation", async ({
     page,
     request,

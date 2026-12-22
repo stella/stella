@@ -9,6 +9,7 @@ import { statuteAnchorSchemeFor } from "@stll/api-contract/statute-anchor-scheme
 import { DecisionIdentity } from "@stll/decision-reader/decision-identity";
 import { BlockRenderer } from "@stll/decision-reader/document-ast-text";
 import type { TextAnchor } from "@stll/decision-reader/document-ast-text";
+import { PublisherCredit } from "@stll/decision-reader/publisher-credit";
 import { ReaderPresentationProvider } from "@stll/decision-reader/reader-adapters";
 import { ReaderDisclosure } from "@stll/decision-reader/reader-disclosure";
 import type { Block } from "@stll/legal-ast/document-ast";
@@ -400,6 +401,19 @@ export const ReaderView = ({
                   ),
               )}
             </article>
+          )}
+          {metadata?.sourceAttribution && (
+            <footer className="text-muted-foreground mt-4 text-sm">
+              <PublisherCredit
+                credit={metadata.sourceAttribution}
+                onOpenLicence={(url) =>
+                  host.bridge.detached(
+                    host.bridge.openLink(url),
+                    "decisionReader.openLicence",
+                  )
+                }
+              />
+            </footer>
           )}
           <McpReaderStatus
             state={state}

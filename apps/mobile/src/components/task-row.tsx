@@ -26,11 +26,13 @@ import { useUiColors } from "@/theme";
  * done; holding it offers that too, or opening its matter.
  */
 export const TaskRow = ({
+  last = false,
   overdue,
   showMatter,
   source,
   task,
 }: {
+  last?: boolean;
   overdue: boolean;
   /** Whether it names its matter: not in the matter's own list. */
   showMatter: boolean;
@@ -104,15 +106,29 @@ export const TaskRow = ({
               size="row"
               variant="ghost"
             >
-              <Separator className="absolute inset-x-0 bottom-0" />
+              {last ? null : (
+                <Separator className="absolute inset-x-0 bottom-0" />
+              )}
               <View className="flex-1 flex-row gap-3">
-                <View className="pt-0.5">
+                <Button
+                  accessibilityLabel={statusLabel}
+                  accessibilityRole="checkbox"
+                  accessibilityState={{ checked: closed }}
+                  className="self-start border-0 pt-0.5"
+                  disabled={saving || !canEdit}
+                  hitSlop={10}
+                  onPress={(event) => {
+                    event.stopPropagation();
+                    change();
+                  }}
+                  variant="plain"
+                >
                   {closed ? (
                     <CircleCheckIcon color={ui.successForeground} size={18} />
                   ) : (
                     <CircleIcon color={ui.mutedForeground} size={18} />
                   )}
-                </View>
+                </Button>
                 <View className="flex-1 gap-0.5">
                   <TaskName
                     name={task.name}

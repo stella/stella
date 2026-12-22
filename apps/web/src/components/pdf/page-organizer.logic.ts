@@ -296,8 +296,11 @@ const movePages = ({
     return [...pages];
   }
   const insertionIndex = edge === "before" ? targetIndex : targetIndex + 1;
-  remaining.splice(insertionIndex, 0, ...selected);
-  return remaining;
+  return [
+    ...remaining.slice(0, insertionIndex),
+    ...selected,
+    ...remaining.slice(insertionIndex),
+  ];
 };
 
 type GetPageMoveDestinationOptions = {

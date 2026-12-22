@@ -19,6 +19,7 @@ import { CapabilityAction } from "@/lib/organization/feature-access/capability-a
  */
 export type PageOrganizerSign = {
   flow: PdfSignFlow;
+  openSavedField: (fieldId: string) => void;
   /** The version the editor opened, resolved like every other sign entry point. */
   target: PdfSignTarget;
 };
@@ -53,7 +54,7 @@ export const PageOrganizerSignAction = ({
   beginRequest,
   operation,
   saveVersion,
-  sign: { flow: pdfSignFlow, target },
+  sign: { flow: pdfSignFlow, target, openSavedField },
 }: PageOrganizerSignActionProps) => {
   const tPageEditor = useTranslations("workspaces.pdf.pageEditor");
   return (
@@ -77,7 +78,7 @@ export const PageOrganizerSignAction = ({
                 pdfSignFlow.transferToSigning(
                   request,
                   savedTarget,
-                  closeEditor,
+                  () => openSavedField(savedTarget.fieldId),
                   true,
                 );
                 return null;

@@ -16,6 +16,7 @@
  * it. Only that text is sent for extraction.
  */
 
+import { maxOf, minOf, pushEach } from "@stll/collections";
 import { isHeadingTitleShape } from "@stll/legal-ast/case-law-heading";
 import {
   COURT_PARAGRAPH_NUMBERING_LIMITS,
@@ -184,7 +185,7 @@ const documentParagraphs = (
   const paragraphs: DocumentParagraph[] = [];
   let pdfRun: number[] = [];
   const flushPdf = () => {
-    paragraphs.push(...pdfParagraphs(blocks, pdfRun));
+    pushEach(paragraphs, pdfParagraphs(blocks, pdfRun));
     pdfRun = [];
   };
   for (const [blockIndex, block] of blocks.entries()) {
@@ -305,7 +306,7 @@ const availableRange = (
     return null;
   }
   const numbers = counted.map(({ number }) => number);
-  return { from: Math.min(...numbers), to: Math.max(...numbers) };
+  return { from: minOf(numbers), to: maxOf(numbers) };
 };
 
 const comesBefore = (a: TextPoint, b: TextPoint): boolean =>
@@ -550,10 +551,15 @@ export const resolveParagraphScope = (
   ) {
     return { type: "empty", numbering };
   }
+  const source = blocks[start.blockIndex]?.source;
   return {
     type: "resolved",
     scope: {
       kind: "paragraphs",
+      ...(source?.type === "pdf-page" &&
+        source.pdfOffsetVersion && {
+          pdfOffsetVersion: source.pdfOffsetVersion,
+        }),
       from,
       to,
       numbering,
@@ -576,6 +582,29 @@ export const scopePassages = (
   if (scope.kind === "whole") {
     return wholeDocumentPassages(blocks);
   }
+  // Re-resolve a queued range against the new reader from its paragraph
+  // numbers. Never apply old offsets or silently widen the selected range.
+  let range = scope;
+  const source = blocks[0]?.source;
+  if (
+    source?.type === "pdf-page" &&
+    source.pdfOffsetVersion &&
+    source.pdfOffsetVersion !== scope.pdfOffsetVersion
+  ) {
+    const resolved = resolveParagraphScope(blocks, {
+      from: scope.from,
+      to: scope.to,
+    });
+    if (
+      resolved.type !== "resolved" ||
+      resolved.scope.numbering !== scope.numbering ||
+      resolved.scope.start.blockId !== scope.start.blockId ||
+      resolved.scope.end.blockId !== scope.end.blockId
+    ) {
+      return null;
+    }
+    range = resolved.scope;
+  }
   const pointOf = (edge: VerificationScopeEdge): TextPoint | null => {
     const blockIndex = blocks.findIndex((block) => block.id === edge.blockId);
     const block = blocks[blockIndex];
@@ -586,8 +615,8 @@ export const scopePassages = (
       ? null
       : { blockIndex, offset: edge.offset };
   };
-  const start = pointOf(scope.start);
-  const end = pointOf(scope.end);
+  const start = pointOf(range.start);
+  const end = pointOf(range.end);
   if (start === null || end === null || !comesBefore(start, end)) {
     return null;
   }

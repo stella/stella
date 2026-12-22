@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import nodePath from "node:path";
 
 import { sourceFileIndex } from "@stll/scripts/src/source-file-index";
+import { locator } from "@stll/scripts/src/syntax-tree";
 
 // A sign-in destination can carry an OAuth request in its fragment, and a
 // navigation by `to` drops the fragment: the client then never gets its code.
@@ -28,11 +29,12 @@ const sources = sourceFileIndex(SOURCE)
   }));
 
 /** Each navigation by `to` in a text, as `<file>:<line>` with the hint. */
-const navigationsByTo = (file: string, text: string) =>
-  [...text.matchAll(byTo())].map(
-    (match) =>
-      `${file}:${text.slice(0, match.index).split("\n").length} ${HINT}`,
+const navigationsByTo = (file: string, text: string) => {
+  const locate = locator(text);
+  return [...text.matchAll(byTo())].map(
+    (match) => `${file}:${locate(match.index).line} ${HINT}`,
   );
+};
 
 describe("navigation to a sign-in destination", () => {
   test("the scan recognises a navigation by `to`", () => {

@@ -3,7 +3,12 @@ import { useTranslations } from "use-intl";
 
 import type { LoadedCatalogueEntry } from "@stll/catalogue";
 import { BidiText } from "@stll/ui/bidi-text";
-import { BookOpenCheckIcon, DatabaseIcon, PlugIcon } from "@stll/ui/icons";
+import {
+  DatabaseIcon,
+  type LucideIcon,
+  PlugIcon,
+  SkillIcon,
+} from "@stll/ui/icons";
 import { TruncatedText } from "@stll/ui/truncated-text";
 import { cn } from "@stll/ui/utils";
 
@@ -101,6 +106,12 @@ export const ToolCatalogueCard = ({ entry }: ToolCatalogueCardProps) => {
   );
 };
 
+const KIND_ICONS = {
+  skill: SkillIcon,
+  mcp: PlugIcon,
+  "native-tool": DatabaseIcon,
+} as const satisfies Record<LoadedCatalogueEntry["kind"], LucideIcon>;
+
 function PublicToolIcon({ entry }: { entry: LoadedCatalogueEntry }) {
   const hasCatalogueIcon =
     entry.icon !== null ||
@@ -113,6 +124,7 @@ function PublicToolIcon({ entry }: { entry: LoadedCatalogueEntry }) {
         <CatalogueEntryIcon
           icon={entry.icon}
           iconUrl={entry.iconUrl ?? null}
+          kind={entry.kind}
           size={24}
           slug={entry.slug}
           tone="muted"
@@ -121,12 +133,7 @@ function PublicToolIcon({ entry }: { entry: LoadedCatalogueEntry }) {
     );
   }
 
-  let Icon = DatabaseIcon;
-  if (entry.kind === "skill") {
-    Icon = BookOpenCheckIcon;
-  } else if (entry.kind === "mcp") {
-    Icon = PlugIcon;
-  }
+  const Icon = KIND_ICONS[entry.kind];
 
   return (
     <div className="bg-muted/45 flex size-10 shrink-0 items-center justify-center rounded-lg">

@@ -227,6 +227,35 @@
       "newApiKeyDescription": "Elle remplacera la clé enregistrée lors de l’enregistrement.",
       "noModelResults": "Aucun modèle proposé correspondant",
       "noProviders": "Aucune clé de fournisseur ajoutée.",
+      "openAICompatible": {
+        "addModel": "Ajouter un modèle",
+        "checkFailed": "Le serveur n’a pas passé la vérification. Vérifiez son URL de base, sa clé et ses modèles.",
+        "contextWindowFor": "Fenêtre de contexte de {model}, en tokens",
+        "contextWindowInvalid": "Saisissez la fenêtre de contexte de {model}, de {min} à {max} tokens.",
+        "endpointHint": "La racine de l’API du serveur, qui se termine par /v1. Un serveur sur un réseau privé n’est joignable que sur une instance auto-hébergée dont l’opérateur autorise son adresse.",
+        "keyOptional": "La clé API est facultative. Laissez-la vide pour un serveur qui n’en demande pas.",
+        "keyRemovedOnSave": "Enregistrer avec le champ de clé vide supprime la clé enregistrée.",
+        "modelDuplicate": "{model} figure déjà dans la liste.",
+        "modelIdPlaceholder": "ID du modèle",
+        "modelInvalid": "Un ID de modèle commence par une lettre ou un chiffre et ne contient que des lettres, des chiffres et les caractères . _ : / @ + -, jusqu’à 256 caractères.",
+        "modelLimit": "La liste est pleine. Retirez un modèle pour en ajouter un autre.",
+        "models": "Modèles de ce serveur",
+        "modelsHint": "Saisissez chaque ID de modèle exactement tel que le serveur l’indique.",
+        "needsValidation": "L’adresse de ce serveur n’est plus autorisée. Saisissez une URL de base autorisée et enregistrez pour la valider. D’ici là, les requêtes d’IA vers ce serveur échouent.",
+        "noModels": "Aucun modèle pour l’instant.",
+        "provider": "Serveur compatible OpenAI",
+        "replyStart": {
+          "answer": "Commence par la réponse",
+          "reasoning": "Commence par le raisonnement"
+        },
+        "replyStartFor": "Début de la réponse de {model}",
+        "replyStartHint": "Certains modèles de raisonnement ouvrent le bloc de raisonnement dès le prompt lui-même, si bien que leurs réponses commencent par le raisonnement.",
+        "toolCalling": {
+          "supported": "Appelle des outils",
+          "unsupported": "Aucun appel d’outil"
+        },
+        "toolCallingFor": "Appels d’outils de {model}"
+      },
       "openaiInsufficientQuota": "Vérifiez le budget de votre projet OpenAI et la facturation de l’API. Ajoutez des crédits ou augmentez la limite concernée, puis réessayez.",
       "openaiProjectOrganizationMismatch": "Utilisez une clé API du projet et de l’organisation OpenAI souhaités. Vérifiez leurs paramètres d’accès, puis réessayez.",
       "openrouterNoCredits": "Ajoutez des crédits dans la rubrique de facturation OpenRouter, puis réessayez.",
@@ -614,7 +643,12 @@
       "privateCredentialOnly": "Identifiant privé uniquement",
       "searchPlaceholder": "Rechercher des connexions",
       "title": "Connexions",
-      "turnedOff": "Désactivée"
+      "turnedOff": "Désactivée",
+      "writePolicyAllowWrites": "Autoriser l'écriture",
+      "writePolicyAskBeforeWriting": "Demander avant d'écrire",
+      "writePolicyLabel": "Accès en écriture pour {name}",
+      "writePolicyReadOnly": "Lecture seule",
+      "writePolicyUpdateError": "Impossible de mettre à jour l'accès en écriture"
     },
     "organization": {
       "activeMembers": "Membres actifs",
@@ -987,7 +1021,6 @@
           "certificateLoaded": "Chargé",
           "clientIdLabel": "ID client",
           "clientSecretLabel": "Secret client",
-          "importPhotos": "Importer les photos de profil à la première connexion (User.Read)",
           "connectionCheck": "Votre fournisseur d’identité doit avoir exactement ces valeurs. Elles contiennent l’ID de cette connexion, conservé par une configuration reprise depuis le lien d’un autre administrateur.",
           "connectionIdLabel": "ID de connexion",
           "discoveryEndpointLabel": "Point de terminaison de découverte (facultatif)",
@@ -1002,6 +1035,7 @@
           "idpCertLabel": "Certificat de signature X.509 (PEM)",
           "idpEntityIdLabel": "Entity ID du fournisseur d'identité",
           "idpSignInUrlLabel": "URL de connexion du fournisseur d'identité",
+          "importPhotos": "Importer les photos de profil à la première connexion (User.Read)",
           "issuerLabel": "URL de l'émetteur (Issuer)",
           "keepPrevious": "Conserver les informations précédentes",
           "load": "Charger",

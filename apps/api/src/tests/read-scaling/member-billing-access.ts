@@ -52,20 +52,23 @@ export const seedMemberBillingScaling = async (
       emailVerified: true,
     })),
   );
-  await db.insert(member).values(
-    users.map((userId) => ({
-      id: userId === targetUserId ? targetMemberId : mintAuthProviderIdValue(),
-      organizationId,
-      userId,
-      role: userId === actorUserId ? "owner" : "member",
-      createdAt: new Date(),
-    })),
-  );
+  const members = users.map((userId) => ({
+    id: userId === targetUserId ? targetMemberId : mintAuthProviderIdValue(),
+    userId,
+    role: userId === actorUserId ? "owner" : "member",
+  }));
+  await db
+    .insert(member)
+    .values(
+      members.map((row) => ({ ...row, organizationId, createdAt: new Date() })),
+    );
   return {
     db,
     organizationId,
     actorUserId,
     targetMemberId,
+    targetUserId,
+    members,
     cleanup: async () => {
       await deleteOrganizationsForTest(db, [organizationId]);
       await db.delete(user).where(inArray(user.id, users));

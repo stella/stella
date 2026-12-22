@@ -42,13 +42,12 @@ type VisibleSkill = {
  * skills of that organization plus the caller's own private ones, so a skill
  * the caller may not see is indistinguishable from one that does not exist.
  *
- * Aborts the surrounding transaction with a 404, so call it inside
- * `abortableTx`, where the thrown `HandlerError` becomes the handler failure.
+ * Answers a 404 when the skill is not visible.
  */
 export const loadVisibleSkill = async (
   tx: Transaction,
   { skillId, organizationId, lock }: LoadVisibleSkillOptions,
-): Promise<VisibleSkill> => {
+): Promise<Result<VisibleSkill, HandlerError>> => {
   const query = tx
     .select({
       boundClientId: agentSkills.boundClientId,
@@ -76,10 +75,12 @@ export const loadVisibleSkill = async (
 
   const skill = rows.at(0);
   if (!skill) {
-    throw new HandlerError({ status: 404, message: "Skill not found" });
+    return Result.err(
+      new HandlerError({ status: 404, message: "Skill not found" }),
+    );
   }
 
-  return skill;
+  return Result.ok(skill);
 };
 
 type CanManageSkillOptions = {

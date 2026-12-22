@@ -29,3 +29,20 @@ internalFailureResult(error);`,
     ),
   ).toEqual([]);
 });
+
+test("rejects fallback, template, local-const, and aliased errorResult calls", async () => {
+  expect(
+    await lintSingleRule(
+      "no-raw-mcp-error-result",
+      [
+        'import { errorResult as fail } from "@/api/mcp/tool-utils";',
+        "const msg = result.error.message;",
+        'errorResult(error?.message ?? "Request failed");',
+        `errorResult(\`Failed: \${err.message}\`);`,
+        "errorResult(msg);",
+        "fail(error.message);",
+      ].join("\n"),
+      { sourcePath: "apps/api/src/mcp/sample.ts", cwd: "scratch" },
+    ),
+  ).toEqual([3, 4, 5, 6]);
+});

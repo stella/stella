@@ -33,7 +33,7 @@ export const agent = {
     {
       type: "source",
       path: "apps/web/src/components/docx/use-docx-block-scroll.ts",
-      contains: ["exact-passage"],
+      contains: ["editor.highlightPassage({ blockId, text })"],
     },
   ],
   cta: {

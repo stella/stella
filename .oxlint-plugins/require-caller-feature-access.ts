@@ -1,4 +1,4 @@
-import { eslintCompatPlugin } from "@oxlint/plugins";
+import type { Plugin } from "@oxlint/plugins";
 
 import { CALLER_FEATURE } from "../apps/web/src/lib/organization/feature-access/surfaces.ts";
 import type { AstNode } from "./utils.ts";
@@ -78,7 +78,7 @@ const withinAdmissionCallback = (
   return false;
 };
 
-export default eslintCompatPlugin({
+export default {
   meta: { name: "require-caller-feature-access" },
   rules: {
     "require-caller-feature-access": {
@@ -285,4 +285,4 @@ export default eslintCompatPlugin({
       },
     },
   },
-});
+} satisfies Plugin;

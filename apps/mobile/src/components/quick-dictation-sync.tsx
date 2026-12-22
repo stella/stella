@@ -1,6 +1,6 @@
 import * as Linking from "expo-linking";
 import { usePathname, useRouter } from "expo-router";
-import { AppState } from "react-native";
+import { Alert, AppState } from "react-native";
 import { useTranslations } from "use-intl";
 
 import { useExternalSyncEffect, useLatestCallback } from "@stll/ui/effects";
@@ -16,6 +16,7 @@ import {
 import {
   DICTATION_ROUTE,
   quickDictationConfiguration,
+  quickDictationOpener,
 } from "@/state/quick-dictation";
 import { DictationActivity } from "@/widgets/dictation-activity";
 
@@ -33,7 +34,7 @@ export const QuickDictationSync = () => {
   const chat = useTranslations("chat");
   const router = useRouter();
   const pathname = usePathname();
-  const signedIn = state.status === "signed-in";
+  const source = state.status === "signed-in" ? state.source : null;
   // Registers the activity's layout, which the native side starts by name.
   const available = QUICK_DICTATION_AVAILABLE && DictationActivity !== null;
 
@@ -41,8 +42,10 @@ export const QuickDictationSync = () => {
     if (!available) {
       return;
     }
-    if (!signedIn) {
-      void clearQuickDictation().catch(() => undefined);
+    if (source === null) {
+      void clearQuickDictation().catch(() => {
+        Alert.alert(t("discardFailed"));
+      });
       return;
     }
     configureQuickDictation(
@@ -58,44 +61,52 @@ export const QuickDictationSync = () => {
         link: Linking.createURL(DICTATION_ROUTE),
       }),
     );
-  }, [available, chat, signedIn, t]);
+  }, [available, chat, source, t]);
 
-  const openWhenFinished = useLatestCallback(async () => {
-    if (
-      !signedIn ||
-      AppState.currentState !== "active" ||
-      pathname === `/${DICTATION_ROUTE}`
-    ) {
-      return;
-    }
-    if ((await quickDictationPhase()) === "finished") {
-      router.push(`/${DICTATION_ROUTE}`);
-    }
-  });
-
+  const canOpen = useLatestCallback(
+    () =>
+      AppState.currentState === "active" && pathname !== `/${DICTATION_ROUTE}`,
+  );
   useExternalSyncEffect(() => {
-    if (!available) {
+    if (!available || source === null) {
       return undefined;
     }
+    const opener = quickDictationOpener({
+      canOpen: () => source.session() !== undefined && canOpen(),
+      finished: async () => (await quickDictationPhase()) === "finished",
+      open: () => {
+        router.navigate(`/${DICTATION_ROUTE}`);
+      },
+      failed: () => {
+        Alert.alert(t("openFailed"));
+      },
+    });
     const check = () => {
-      void openWhenFinished().catch(() => undefined);
+      void opener.check().catch(() => {
+        Alert.alert(t("openFailed"));
+      });
     };
-    check();
     const returns = AppState.addEventListener("change", (next) => {
       if (next === "active") {
         check();
+      } else {
+        opener.invalidate();
       }
     });
     const changes = watchQuickDictation((phase) => {
       if (phase === "finished") {
         check();
+      } else {
+        opener.invalidate();
       }
     });
+    check();
     return () => {
+      opener.invalidate();
       returns.remove();
       changes?.remove();
     };
-  }, [available, openWhenFinished]);
+  }, [available, canOpen, router, source, t]);
 
   return null;
 };

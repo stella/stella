@@ -29,7 +29,7 @@
 // - `page-module-shell` (`*.page.tsx` with a sibling `.pending` module): the
 //   page imports and renders the shell that sibling exports.
 
-import { eslintCompatPlugin } from "@oxlint/plugins";
+import type { Plugin } from "@oxlint/plugins";
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 
@@ -557,11 +557,11 @@ const pageModuleShell = {
   },
 };
 
-export default eslintCompatPlugin({
+export default {
   meta: { name: "route-pending-component" },
   rules: {
     "route-pending-component": routePendingComponent,
     "pending-module-imports": pendingModuleImports,
     "page-module-shell": pageModuleShell,
   },
-});
+} satisfies Plugin;

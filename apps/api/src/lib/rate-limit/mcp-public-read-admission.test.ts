@@ -3,6 +3,7 @@ import { describe, expect, spyOn, test } from "bun:test";
 import { setImmediate } from "node:timers/promises";
 
 import { toSafeId } from "@/api/lib/branded-types";
+import { ActionAdmissionError } from "@/api/lib/errors/action-admission-error";
 import {
   getPublicReadStatementTimeoutMs,
   runWithPublicReadScope,
@@ -24,6 +25,7 @@ import {
   RENEW_SCRIPT,
 } from "./concurrency-lease";
 import {
+  PUBLIC_READ_RETRY_CAP_MS,
   type PublicReadSlotWait,
   withMcpPublicReadAdmission,
 } from "./mcp-public-read-admission";
@@ -718,6 +720,30 @@ describe("a read that finds no free slot", () => {
     await holder.outcome;
   });
 
+  test("a refused read is told when a slot may free, not when the held lease expires", async () => {
+    const { read, advance } = setup();
+    const holder = read({ limit: 1 });
+    // Renewals keep the holder's lease about 30 s ahead the whole time it reads.
+    await advance(10_000);
+    const retryAfterOf = async ({ outcome }: ReturnType<typeof read>) => {
+      const refused = await outcome;
+      return Result.isError(refused) && ActionAdmissionError.is(refused.error)
+        ? refused.error.retryAfterMs
+        : panic("Expected a busy refusal");
+    };
+    const unwaited = read({ limit: 1, wait: { type: "none" } });
+    await advance(0);
+    const waiting = read({ limit: 1 });
+    await advance(WAIT_MS);
+    for (const refused of [unwaited, waiting]) {
+      expect(await retryAfterOf(refused)).toBe(PUBLIC_READ_RETRY_CAP_MS);
+    }
+    // A read that has just waited is not told to come back sooner.
+    expect(PUBLIC_READ_RETRY_CAP_MS).toBeGreaterThan(WAIT_MS);
+    holder.finish();
+    await holder.outcome;
+  });
+
   test("a read behind a full line is refused at once", async () => {
     const { read, advance, slots } = setup();
     const holders = Array.from({ length: LIMIT }, () => read());
@@ -726,18 +752,15 @@ describe("a read that finds no free slot", () => {
     expect(slots.waiting()).toBe(LIMIT * 4);
 
     const beyond = read();
-    // Work no request waits on outwaits the line instead.
-    const detachedRead = read({ wait: { type: "until_aborted" } });
     await advance(0);
     expect(await beyond.outcome).toMatchObject(busy);
     expect(beyond.state).toEqual({ waitedMs: 0, answeredAfterMs: 0 });
-    expect(slots.waiting()).toBe(LIMIT * 4 + 1);
+    expect(slots.waiting()).toBe(LIMIT * 4);
 
-    for (const { finish } of [...holders, ...line, detachedRead]) {
+    for (const { finish } of [...holders, ...line]) {
       finish();
     }
     await advance(WAIT_MS);
-    expect(await detachedRead.outcome).toMatchObject({ status: "ok" });
     await Promise.all(
       [...holders, ...line].map(async ({ outcome }) => await outcome),
     );
@@ -970,7 +993,7 @@ describe("a read that finds no free slot", () => {
     const controller = new AbortController();
     const work = read({
       limit: 1,
-      wait: { type: "until_aborted" },
+      wait: { type: "bounded", maxMs: 4 * WAIT_MS },
       signal: controller.signal,
     });
     await advance(10);
@@ -980,6 +1003,34 @@ describe("a read that finds no free slot", () => {
     release();
     await advance(0);
     expect(slots.leased()).toBe(0);
+  });
+
+  test("a request with no time to wait asks once, and answers busy when its time is out", async () => {
+    const { read, advance, slots, started } = setup();
+    const release = slots.holdReplies();
+    const only = read({ limit: 1, wait: { type: "once", withinMs: 50 } });
+    await advance(49);
+    expect(only.state).toEqual({});
+    await advance(1);
+    // Not once the store command's own timeout lets go.
+    expect(only.state).toEqual({ waitedMs: 50, answeredAfterMs: 50 });
+    expect(await only.outcome).toMatchObject(busy);
+    release();
+    await advance(0);
+    expect(slots.leased()).toBe(0);
+    expect(slots.waiting()).toBe(0);
+    expect(started).toEqual([]);
+  });
+
+  test("a request with no time to wait still takes a free slot", async () => {
+    const { read, advance } = setup();
+    const only = read({ limit: 1, wait: { type: "once", withinMs: 50 } });
+    await advance(0);
+    only.finish();
+    expect(await only.outcome).toEqual(
+      Result.ok({ status: "leased", value: only.id }),
+    );
+    expect(only.state.waitedMs).toBe(0);
   });
 
   test("without a wait the only attempt has the store command's own time", async () => {
@@ -1101,33 +1152,11 @@ describe("a read that finds no free slot", () => {
     for (const wait of [
       { type: "none" },
       { type: "bounded", maxMs: WAIT_MS },
-      { type: "until_aborted" },
     ] as const) {
       const cancelled = read({ wait, signal: AbortSignal.abort(reason) });
       expect(await cancelled.outcome).toEqual(Result.err(reason));
     }
     expect(slots.attempts()).toBe(0);
     expect(started).toEqual([]);
-  });
-
-  test("detached work waits past a request's bound and ends with its signal", async () => {
-    const { read, advance, slots } = setup();
-    const holder = read({ limit: 1 });
-    const controller = new AbortController();
-    const work = read({
-      limit: 1,
-      wait: { type: "until_aborted" },
-      signal: controller.signal,
-    });
-    await advance(4 * WAIT_MS);
-    expect(work.state).toEqual({});
-    expect(slots.waiting()).toBe(1);
-    controller.abort();
-    await advance(0);
-    // Still the typed refusal: nothing ran, so the caller reads it as capacity.
-    expect(await work.outcome).toMatchObject(busy);
-    expect(slots.waiting()).toBe(0);
-    holder.finish();
-    await holder.outcome;
   });
 });

@@ -1,4 +1,4 @@
-import { eslintCompatPlugin } from "@oxlint/plugins";
+import type { Plugin } from "@oxlint/plugins";
 
 import {
   type AstNode,
@@ -118,7 +118,7 @@ const hasCollectionPredicate = (
   );
 };
 
-export default eslintCompatPlugin({
+export default {
   meta: { name: "query-invalidation-scope" },
   rules: {
     "query-invalidation-scope": {
@@ -151,4 +151,4 @@ export default eslintCompatPlugin({
       },
     },
   },
-});
+} satisfies Plugin;

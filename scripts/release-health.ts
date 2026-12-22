@@ -452,6 +452,7 @@ const findRegressions = ({
 // --- Verdict ------------------------------------------------------------------
 
 const INCONCLUSIVE_CAUSES = [
+  "runtime_unverified",
   "query_failed",
   "result_invalid",
   "result_truncated",
@@ -479,6 +480,7 @@ type ReleaseHealthVerdict =
     };
 
 type EvaluateOptions = {
+  readonly runtime: "verified" | "unverified";
   readonly release: string;
   /** The release the query compared against, or null when there is none. */
   readonly baselineRelease: string | null;
@@ -493,6 +495,7 @@ type Evaluation = {
 };
 
 export const evaluateRelease = ({
+  runtime,
   release,
   baselineRelease,
   response,
@@ -527,6 +530,18 @@ export const evaluateRelease = ({
         release,
         baselineRelease,
       });
+      // Preserve application findings even if the independent runtime check fails.
+      if (findings.length === 0 && runtime === "unverified") {
+        return {
+          verdict: {
+            verdict: "inconclusive",
+            release,
+            checkedAt,
+            cause: "runtime_unverified",
+          },
+          findings,
+        };
+      }
       return {
         verdict:
           findings.length === 0
@@ -776,7 +791,7 @@ const spawnGitHub: GitHubCall = (args) => {
     ["bash", path.join(import.meta.dir, "gh-retry.sh"), ...args],
     { stdout: "pipe", stderr: "pipe" },
   );
-  return { exitCode: result.exitCode, stdout: result.stdout.toString() };
+  return { exitCode: result.exitCode ?? 1, stdout: result.stdout.toString() };
 };
 
 // Never echo API response bodies on failure: even errors can contain private data.
@@ -1052,6 +1067,7 @@ const CLI_OPTIONS = {
   "previous-published-at": { type: "string" },
   until: { type: "string" },
   now: { type: "string" },
+  runtime: { type: "string" },
   result: { type: "string" },
   verdict: { type: "string" },
   "previous-release": { type: "string" },
@@ -1121,6 +1137,7 @@ const run = (argv: readonly string[]): number => {
               ),
             };
       const evaluation = evaluateRelease({
+        runtime: values.runtime === "success" ? "verified" : "unverified",
         release: requireStableRef(required(values.release, "release")),
         baselineRelease: optionalRef(values.previous),
         response: readOptionalJsonFile(values.result),

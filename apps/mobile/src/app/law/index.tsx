@@ -47,14 +47,23 @@ const LawSearchField = () => {
         headerSearchBarOptions: {
           autoCapitalize: "none",
           hideWhenScrolling: false,
-          onClose: () => {
+          onCancelButtonPress: () => {
             setSearching(false);
           },
           onChangeText: (event) => {
             setQuery(event.nativeEvent.text);
           },
+          onClose: () => {
+            setSearching(false);
+          },
+          onFocus: () => {
+            setSearching(true);
+          },
           onOpen: () => {
             setSearching(true);
+          },
+          onSearchButtonPress: (event) => {
+            setQuery(event.nativeEvent.text);
           },
           placeholder: header("search"),
           ref: searchBar,

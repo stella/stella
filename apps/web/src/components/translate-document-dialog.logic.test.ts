@@ -152,6 +152,7 @@ describe("document translation output handoff", () => {
     const events: string[] = [];
 
     await openDocumentTranslationOutput({
+      isCurrent: () => true,
       closeDialog: () => {
         events.push("closed");
       },
@@ -166,12 +167,33 @@ describe("document translation output handoff", () => {
     expect(events).toEqual(["prepared", "closed", "navigated"]);
   });
 
+  test("a retired dialog cannot close its successor or navigate after preparation", async () => {
+    const ready = Promise.withResolvers<undefined>();
+    let current = true;
+    const events: string[] = [];
+    const opening = openDocumentTranslationOutput({
+      isCurrent: () => current,
+      prepareDestination: async () => await ready.promise,
+      closeDialog: () => {
+        events.push("closed");
+      },
+      navigate: async () => {
+        events.push("navigated");
+      },
+    });
+    current = false;
+    ready.resolve(undefined);
+    await opening;
+    expect(events).toEqual([]);
+  });
+
   test("does not navigate when the destination cannot be prepared", async () => {
     let navigated = false;
     let closed = false;
 
     const rejection = await rejectionOf(
       openDocumentTranslationOutput({
+        isCurrent: () => true,
         closeDialog: () => {
           closed = true;
         },

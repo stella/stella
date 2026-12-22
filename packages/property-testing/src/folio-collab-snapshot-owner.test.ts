@@ -1,11 +1,14 @@
-import { panic } from "better-result";
 import { expect, test } from "bun:test";
-import { mkdir, mkdtemp, rm } from "node:fs/promises";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
 import { repoRelativePath } from "@stll/portable-path";
 
+import {
+  repositoryGitEnv,
+  workingTreePaths,
+} from "../../scripts/src/git-tracked-paths";
 import { rejectionOf } from "./rejection";
 
 const ROOT = path.join(import.meta.dir, "../../..");
@@ -14,28 +17,8 @@ const ROOT = path.join(import.meta.dir, "../../..");
 const OWNER = "apps/api/src/lib/folio-collab-rooms.ts";
 const LOAD = "loadPersistedFolioSnapshot(";
 
-const git = (root: string, args: readonly string[]): string => {
-  const result = Bun.spawnSync(["git", ...args], { cwd: root });
-  if (result.exitCode !== 0) {
-    return panic("Folio snapshot source inventory requires a Git checkout");
-  }
-  return new TextDecoder().decode(result.stdout);
-};
-
 const sourceFiles = (root: string): string[] =>
-  [
-    ...new Set(
-      git(root, [
-        "ls-files",
-        "--cached",
-        "--others",
-        "--exclude-standard",
-        "-z",
-        "--",
-        "apps",
-      ]).split("\0"),
-    ),
-  ]
+  workingTreePaths(root, { pathspecs: ["apps"] })
     .filter(
       (file) =>
         !path.basename(file).includes(".test.") && /\.tsx?$/u.test(file),
@@ -43,68 +26,61 @@ const sourceFiles = (root: string): string[] =>
     .toSorted()
     .map((file) => path.join(root, file));
 
-const expectSnapshotOwner = async (root: string) => {
+const loadSites = async (root: string, sources: readonly string[]) => {
   const rawLoadSites: string[] = [];
-  for (const sourcePath of sourceFiles(root)) {
+  for (const sourcePath of sources) {
     const source = await Bun.file(sourcePath).text();
     if (source.includes(LOAD)) {
       rawLoadSites.push(repoRelativePath(root, sourcePath));
     }
   }
-  expect(rawLoadSites).toEqual([OWNER]);
+  return rawLoadSites;
 };
 
 test("persisted Folio snapshots can only enter through the load owner", async () => {
-  await expectSnapshotOwner(ROOT);
+  expect(await loadSites(ROOT, sourceFiles(ROOT))).toEqual([OWNER]);
 });
 
 test("the load-owner scan ignores temporary trees but rejects real extra owners and unreadable sources", async () => {
-  const root = await mkdtemp(path.join(tmpdir(), "folio-source-inventory-"));
+  const root = mkdtempSync(path.join(tmpdir(), "folio-source-inventory-"));
+  const git = (...args: string[]) => {
+    const result = Bun.spawnSync(["git", ...args], {
+      cwd: root,
+      env: repositoryGitEnv(),
+    });
+    expect(result.exitCode, result.stderr.toString()).toBe(0);
+  };
+  const writeSite = (file: string) => {
+    const target = path.join(root, file);
+    mkdirSync(path.dirname(target), { recursive: true });
+    writeFileSync(target, `${LOAD}{ snapshotBytes });\n`);
+  };
   try {
-    git(root, ["init", "--quiet"]);
-    await mkdir(path.dirname(path.join(root, OWNER)), { recursive: true });
-    await Bun.write(path.join(root, OWNER), `${LOAD}{ snapshotBytes });\n`);
-    git(root, ["add", "--", OWNER]);
-    await Bun.write(
+    git("init", "--quiet", "--template=");
+    const tracked = "apps/new.test.client/src/extra-owner.tsx";
+    const untracked = "apps/web/src/untracked.ts";
+    const temporaryTree = "apps/landing/.base-check-fixture";
+    writeSite(OWNER);
+    writeSite(tracked);
+    git("add", "--", OWNER, tracked);
+    writeFileSync(
       path.join(root, ".gitignore"),
-      "apps/landing/.base-check-*/\n",
+      `apps/landing/.base-check-*/\n${tracked}\n`,
     );
-    const temporaryTree = path.join(root, "apps/landing/.base-check-fixture");
-    await mkdir(path.join(temporaryTree, "src"), { recursive: true });
-    await Bun.write(
-      path.join(temporaryTree, "src/copied-owner.ts"),
-      `${LOAD}{ snapshotBytes });\n`,
-    );
+    writeSite(untracked);
+    writeSite(`${temporaryTree}/src/copied-owner.ts`);
 
-    // An ignored checkout may disappear while another package's tests run.
-    expect(sourceFiles(root)).toEqual([path.join(root, OWNER)]);
-    await rm(temporaryTree, { recursive: true });
-    await expectSnapshotOwner(root);
+    // Check tracked and untracked sites in one inventory. A temporary tree
+    // may disappear between listing the sources and opening them.
+    const sources = sourceFiles(root);
+    rmSync(path.join(root, temporaryTree), { recursive: true });
+    expect(await loadSites(root, sources)).toEqual([OWNER, tracked, untracked]);
 
-    const extraOwner = "apps/new.test.client/src/extra-owner.tsx";
-    await mkdir(path.dirname(path.join(root, extraOwner)), { recursive: true });
-    await Bun.write(
-      path.join(root, extraOwner),
-      `${LOAD}{ snapshotBytes });\n`,
-    );
-    expect(await rejectionOf(expectSnapshotOwner(root))).toMatchObject({
-      message: expect.stringContaining(extraOwner),
-    });
-    git(root, ["add", "--", extraOwner]);
-    await Bun.write(
-      path.join(root, ".gitignore"),
-      `apps/landing/.base-check-*/\n${extraOwner}\n`,
-    );
-    expect(await rejectionOf(expectSnapshotOwner(root))).toMatchObject({
-      message: expect.stringContaining(extraOwner),
-    });
-
-    // A missing real source must still fail, rather than hiding an owner.
-    await rm(path.join(root, extraOwner));
-    expect(await rejectionOf(expectSnapshotOwner(root))).toMatchObject({
+    rmSync(path.join(root, tracked));
+    expect(await rejectionOf(loadSites(root, sources))).toMatchObject({
       code: "ENOENT",
     });
   } finally {
-    await rm(root, { recursive: true, force: true });
+    rmSync(root, { recursive: true, force: true });
   }
 });

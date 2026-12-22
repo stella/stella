@@ -1,3 +1,4 @@
+import { panic } from "better-result";
 // Design-system lint backlog guard.
 //
 // `oxlint.config.ts` enables the tracked rules (the `@shadcn/lint` pair, the
@@ -10,7 +11,7 @@
 // except the ones this baseline lists per rule (scripts/design-lint-policy.ts
 // turns the rule off there, or down to its ceiling for a size limit). Those files carry merged-code debt; this guard holds each file's
 // count at its baseline by running the rule-only pass
-// (`oxlint.design.config.ts`) over them. A rise fails, a file that reaches
+// (`lint/design/oxlint.config.ts`) over them. A rise fails, a file that reaches
 // zero fails until it is pruned (an override on a clean file would hide the
 // next finding), and a fall fails until the baseline is regenerated: a count
 // left above the tree's would let that file regress back up unnoticed.
@@ -27,8 +28,6 @@
 //
 // Wired into .github/workflows/ci.yml and scripts/verify.sh beside the other
 // baseline guards.
-
-import { panic } from "better-result";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -37,6 +36,7 @@ import * as v from "valibot";
 import { compareCodeUnit } from "@stll/collation";
 import { repoRelativePath } from "@stll/portable-path";
 
+import { trackedPaths } from "../packages/scripts/src/git-tracked-paths.ts";
 import { BASELINE_PATHS } from "./baseline-paths";
 import {
   DESIGN_LINT_BACKLOG_RULES,
@@ -64,15 +64,8 @@ const TOOLING_PATHSPECS = [
 
 const REPOSITORY_ROOT = path.resolve(import.meta.dir, "..");
 
-const gitFiles = (pathspecs: readonly string[]): string[] => {
-  const result = Bun.spawnSync(["git", "ls-files", "--", ...pathspecs], {
-    cwd: REPOSITORY_ROOT,
-  });
-  if (result.exitCode !== 0) {
-    panic(`git ls-files exited with ${result.exitCode}`);
-  }
-  return result.stdout.toString().split("\n").filter(Boolean);
-};
+const gitFiles = (pathspecs: readonly string[]): string[] =>
+  trackedPaths(REPOSITORY_ROOT, { pathspecs });
 const WRITE_HINT = "bun scripts/design-lint-baseline.ts --write";
 /** Cap each entry list so a large prune stays readable in CI logs. */
 const ENTRY_PREVIEW = 10;
@@ -180,7 +173,7 @@ const lint = (paths: readonly string[]): DesignLintBacklog => {
   // Exit code 1 is "findings reported"; anything else is a broken run.
   if (result.exitCode !== 0 && result.exitCode !== 1) {
     panic(
-      `oxlint -c ${CONFIG_PATH} exited with ${result.exitCode}:\n${result.stderr.toString()}`,
+      `oxlint -c ${CONFIG_PATH} exited with ${result.exitCode ?? result.signalCode ?? "unknown"}:\n${result.stderr.toString()}`,
     );
   }
   const { diagnostics } = v.parse(LintOutput, JSON.parse(report));

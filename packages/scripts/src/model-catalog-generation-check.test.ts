@@ -162,6 +162,23 @@ describe("model catalog newer-generation guard", () => {
     ]);
   });
 
+  test("unnumbered Helium precedes numbered releases", () => {
+    const upstreamIds = emptyProviderMap();
+    upstreamIds.google.push("gemini-helium", "gemini-1-helium");
+    const offered = emptyProviderMap();
+    offered.google.push("gemini-4-neon", "gemini-helium");
+
+    expect(
+      findNewerGenerationModels({ upstreamIds, offered, asOf: "2026-12-19" }),
+    ).toEqual([
+      {
+        type: "newer-generation",
+        provider: "google",
+        modelId: "gemini-1-helium",
+      },
+    ]);
+  });
+
   test("a date suffix is not a minor version", () => {
     const upstreamIds = emptyProviderMap();
     upstreamIds.anthropic.push("claude-haiku-5-6");
@@ -248,6 +265,23 @@ describe("model catalog newer-generation guard", () => {
         type: "newer-generation",
         provider: "mistral",
         modelId: "mistral-large-4-1-0",
+      },
+    ]);
+  });
+
+  test("a newer generation-first Mistral tier is reported", () => {
+    const upstreamIds = emptyProviderMap();
+    upstreamIds.mistral.push("mistral-5-flash", "mistral-6-flash");
+    const offered = emptyProviderMap();
+    offered.mistral.push("mistral-5-flash");
+
+    expect(
+      findNewerGenerationModels({ upstreamIds, offered, asOf: "2026-10-10" }),
+    ).toEqual([
+      {
+        type: "newer-generation",
+        provider: "mistral",
+        modelId: "mistral-6-flash",
       },
     ]);
   });

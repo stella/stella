@@ -315,17 +315,22 @@ describe("a run folder's checkpoint", () => {
       const STEP_MS = 20;
       // A few readings and one lock poll past the deadline.
       const SLACK_MS = 200;
-      const budget = CHECKPOINT_LIMITS.maxCaptureMs;
+      // Spend the injected budget in a short walk, independent of host disk speed.
+      const budget = 800;
+      const entries = Math.ceil(budget / STEP_MS) + 1;
       for (const releasedAt of [0, budget - 300, Number.POSITIVE_INFINITY]) {
         const { workspaceDir } = place();
-        for (const index of Array.from({ length: 300 }, (_, at) => at)) {
+        for (const index of Array.from({ length: entries }, (_, at) => at)) {
           write(workspaceDir, `case-${String(index)}.txt`, String(index));
         }
         const store = checkpointStoreOf(workspaceDir);
         mkdirSync(store, { recursive: true, mode: 0o700 });
         const lock = path.join(store, ".lock");
+        // Release only the simulated holder, never the capture's replacement lock.
+        let held = true;
         const releaseBy = (now: number) => {
-          if (now >= releasedAt) {
+          if (held && now >= releasedAt) {
+            held = false;
             rmSync(lock, { force: true });
           }
         };
@@ -353,15 +358,17 @@ describe("a run folder's checkpoint", () => {
             }
           },
         };
-        const { report } = await capture(workspaceDir, { clock });
+        const { report } = await capture(workspaceDir, {
+          clock,
+          limits: { maxCaptureMs: budget },
+        });
         expect({ releasedAt, report }).toEqual({
           releasedAt,
           report: unavailable("too_slow"),
         });
-        expect({ releasedAt, held: now <= budget + SLACK_MS }).toEqual({
-          releasedAt,
-          held: true,
-        });
+        expect(now).toBeGreaterThanOrEqual(budget);
+        expect(now).toBeLessThanOrEqual(budget + SLACK_MS);
+        expect(existsSync(lock)).toBe(releasedAt > budget);
         expect(manifestIds(workspaceDir)).toEqual([]);
         rmSync(lock, { force: true });
       }

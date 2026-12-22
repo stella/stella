@@ -23,6 +23,11 @@ automatically so multiple worktrees can coexist without port clashes.
 
 ### Testing
 
+To reuse text, select pin groups in Clips and confirm the snapshot. Open
+More → Synced pins on mobile or Clips → Synced pins on another desktop
+signed into the same account and organization. Enable keyboard access
+separately on mobile. Repeat the selection and confirmation to publish changes.
+
 One search field filters clipboard history locally. The bottom-bar **Search external
 registry…** action explicitly starts registry search in the same panel; typing
 an identifier never switches automatically. The registry defaults to the saved

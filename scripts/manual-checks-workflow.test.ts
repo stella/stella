@@ -446,7 +446,7 @@ test("missing, non-test, excessive, or inapplicable targets are rejected", () =>
 test("lists of tests separated by anything but spaces are rejected", () => {
   const root = fixtureRoot();
   assertProperty(
-    "test lists separated by anything but spaces are rejected",
+    "lists of tests separated by anything but spaces are rejected",
     fc.property(fc.constantFrom("\n", "\r\n", "\t", " \n "), (separator) => {
       expect(
         validateManualCheckInput(

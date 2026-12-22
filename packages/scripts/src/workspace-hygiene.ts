@@ -3,6 +3,7 @@ import { Result } from "better-result";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 
+import { pushEach } from "@stll/collections";
 import { repoRelativePath } from "@stll/portable-path";
 
 import {
@@ -11,6 +12,7 @@ import {
 } from "./api-typecheck-projects";
 import { childExitStatus } from "./child-exit-status";
 import { INSTALL_OWNED_IGNORED_GENERATED_OUTPUTS } from "./generated-files";
+import { locator } from "./syntax-tree";
 import { validateWorkspaceAppBoundaries } from "./workspace-app-boundaries";
 import type { AppBoundaryOptions } from "./workspace-app-boundaries";
 
@@ -118,27 +120,23 @@ const BABEL_TOOLCHAINS = [
 ] as const;
 // `bun check` embeds the TypeScript 7 checker, so no workspace installs a
 // `typescript` package for it. Tools that need the TypeScript 7 compiler API
-// use `tsrs`; tools not yet ported import TypeScript 6 through the
-// `typescript6` alias, and Astro's checker, which supports only TypeScript 5
-// and 6, gets its own pinned copy.
+// use `tsrs`, and Astro's checker, which supports only TypeScript 5 and 6,
+// gets its own pinned copy in `catalogs.ts6`.
 /**
  * The toolchain's versions live in the root package.json alone, so an update
  * edits one manifest. Hygiene holds each to an exact pin and to the oldest
  * major the repository is written against: oxlint.config.ts imports the API
- * of major 4 of the shared Oxlint config, and major 7 of oxlint-tsgolint is
- * the Go port that replaced the deprecated 0.x line.
+ * of major 4 of the shared Oxlint config. Bun runs the type-aware lint pass.
  */
 const TYPESCRIPT_TOOLCHAIN_PINS = [
   { field: "devDependencies", dependency: "@stll/oxlint-config", major: 4 },
-  { field: "devDependencies", dependency: "oxlint-tsgolint", major: 7 },
-  { field: "catalog", dependency: "oxlint", major: 1 },
 ] as const;
 // tsrs serves the TypeScript 7 compiler API; its major and minor are the
 // TypeScript 7 release it ports, with a tsrs counter on that release's beta or
 // RC (7.2.0-beta.1, 7.1.0-rc.2) and its own patch number once it is stable
 // (7.1.0, 7.1.1).
 const TSRS_TYPESCRIPT7_PATTERN = /^7\.\d+\.\d+(?:-(?:beta|rc)\.\d+)?$/u;
-const TYPESCRIPT6_ALIAS_PATTERN = /^npm:typescript@(?<version>6\.\d+\.\d+)$/u;
+const TYPESCRIPT6_VERSION_PATTERN = /^6\.\d+\.\d+$/u;
 const TYPESCRIPT6_COMPATIBILITY = {
   astro: {
     dependency: "typescript",
@@ -150,13 +148,6 @@ const TYPESCRIPT6_COMPATIBILITY = {
     dependency: "@astrojs/check",
     packagePath: "apps/landing/package.json",
     specifier: "^0.9.12",
-  },
-  // Only root scripts still import the TypeScript 6 compiler API; every
-  // workspace reads syntax with oxc and programs with tsrs.
-  compilerApi: {
-    dependency: "typescript6",
-    packagePath: "package.json",
-    specifier: "catalog:",
   },
 } as const;
 
@@ -462,7 +453,7 @@ const findResolvedPackageJson = (
     const candidate = path.join(
       cursor,
       "node_modules",
-      ...dependencyName.split("/"),
+      dependencyName,
       "package.json",
     );
     if (existsSync(candidate)) {
@@ -545,17 +536,11 @@ const rootToolchainIssues = (
 ): string[] => {
   const messages: string[] = [];
   const report = (message: string) => messages.push(message);
-  for (const dependency of ["typescript6", "tsrs"] as const) {
-    const actual = readStringProperty(
-      rootPackage,
-      "devDependencies",
-      dependency,
+  const tsrsDev = readStringProperty(rootPackage, "devDependencies", "tsrs");
+  if (tsrsDev !== "catalog:") {
+    report(
+      `devDependencies.tsrs must be catalog:; found ${tsrsDev ?? "missing"}`,
     );
-    if (actual !== "catalog:") {
-      report(
-        `devDependencies.${dependency} must be catalog:; found ${actual ?? "missing"}`,
-      );
-    }
   }
 
   for (const { field, dependency, major } of TYPESCRIPT_TOOLCHAIN_PINS) {
@@ -582,18 +567,18 @@ const rootToolchainIssues = (
     );
   }
 
-  const typescript6 = readStringProperty(rootPackage, "catalog", "typescript6");
-  const typescript6Version =
-    typescript6 === null
-      ? undefined
-      : TYPESCRIPT6_ALIAS_PATTERN.exec(typescript6)?.groups?.["version"];
-  if (typescript6Version === undefined) {
+  const typescript6Catalog = readStringProperty(
+    rootPackage,
+    "catalog",
+    "typescript6",
+  );
+  if (typescript6Catalog !== null) {
     report(
-      `catalog.typescript6 must be npm:typescript@<exact 6.x version>; found ${typescript6 ?? "missing"}`,
+      `catalog.typescript6 must be removed; all compiler-API tools use tsrs (found ${typescript6Catalog})`,
     );
   }
 
-  // Astro's checker and the root scripts' compiler API are one TypeScript 6.
+  // Astro's checker still requires TypeScript 6 until Astro adopts TS 7.1 content mappers.
   const catalogs = rootPackage?.["catalogs"];
   const astroTypeScript = readStringProperty(
     isRecord(catalogs) ? catalogs : null,
@@ -601,11 +586,11 @@ const rootToolchainIssues = (
     "typescript",
   );
   if (
-    typescript6Version !== undefined &&
-    astroTypeScript !== typescript6Version
+    astroTypeScript === null ||
+    !TYPESCRIPT6_VERSION_PATTERN.test(astroTypeScript)
   ) {
     report(
-      `catalogs.ts6.typescript must match catalog.typescript6 (${typescript6Version}); found ${astroTypeScript ?? "missing"}`,
+      `catalogs.ts6.typescript must be an exact 6.x version for Astro's checker; found ${astroTypeScript ?? "missing"}`,
     );
   }
   return messages;
@@ -617,6 +602,13 @@ const validateTypeScriptToolchain = (rootDir: string): WorkspaceIssue[] => {
   const rootPackage = readPackageJson(rootPackagePath);
   for (const message of rootToolchainIssues(rootPackage)) {
     issues.push({ message, path: "package.json" });
+  }
+  if (declaresTypescript6Compiler(rootPackagePath)) {
+    issues.push({
+      message:
+        "The TypeScript 6 compiler API has been removed; use tsrs for the TypeScript 7 compiler API",
+      path: "package.json",
+    });
   }
 
   for (const exception of Object.values(TYPESCRIPT6_COMPATIBILITY)) {
@@ -677,11 +669,13 @@ const validateTypeScriptToolchain = (rootDir: string): WorkspaceIssue[] => {
         !typecheck
           .split("&&")
           .some((command) =>
-            command.trim().startsWith("bun check --no-pretty --all --project="),
+            command
+              .trim()
+              .startsWith("bun check -i --no-pretty --all --project="),
           )
       ) {
         issues.push({
-          message: `scripts.typecheck must use bun check --no-pretty --all --project=<tsconfig>; found ${typecheck}`,
+          message: `scripts.typecheck must use bun check -i --no-pretty --all --project=<tsconfig>; found ${typecheck}`,
           path: relativePackagePath,
         });
       }
@@ -711,7 +705,7 @@ const validateTypeScriptToolchain = (rootDir: string): WorkspaceIssue[] => {
       if (declaresTypescript6Compiler(packageJsonPath)) {
         issues.push({
           message:
-            "The TypeScript 6 compiler API is compatibility-only and may only be declared by the root",
+            "The TypeScript 6 compiler API has been removed; use tsrs for the TypeScript 7 compiler API",
           path: relativePackagePath,
         });
       }
@@ -815,7 +809,7 @@ const findCssFiles = (directoryPath: string): string[] => {
         continue;
       }
 
-      cssFiles.push(...findCssFiles(path.join(directoryPath, entry.name)));
+      pushEach(cssFiles, findCssFiles(path.join(directoryPath, entry.name)));
       continue;
     }
 
@@ -826,9 +820,6 @@ const findCssFiles = (directoryPath: string): string[] => {
 
   return cssFiles;
 };
-
-const lineNumberForIndex = (content: string, index: number) =>
-  content.slice(0, index).split("\n").length;
 
 const stripCssComments = (content: string) =>
   content.replaceAll(CSS_COMMENT_PATTERN, (comment) =>
@@ -845,6 +836,7 @@ const validateCssImportOwnership = (
   for (const cssFilePath of findCssFiles(workspacePath)) {
     const content = stripCssComments(readFileSync(cssFilePath, "utf-8"));
 
+    const locate = locator(content);
     for (const match of content.matchAll(CSS_IMPORT_PATTERN)) {
       const specifier = match.groups?.["specifier"];
       if (!specifier) {
@@ -858,7 +850,7 @@ const validateCssImportOwnership = (
 
       issues.push({
         message: `CSS import ${specifier} resolves to package ${packageSpecifier}, but ${packageSpecifier} is not declared in this workspace package.json`,
-        path: `${relativeWorkspacePath}/${cssFilePath.slice(workspacePath.length + 1)}:${lineNumberForIndex(content, match.index)}`,
+        path: `${relativeWorkspacePath}/${cssFilePath.slice(workspacePath.length + 1)}:${locate(match.index).line}`,
       });
     }
   }
@@ -882,8 +874,9 @@ const findFiles = (
         continue;
       }
 
-      files.push(
-        ...findFiles(path.join(directoryPath, entry.name), shouldInclude),
+      pushEach(
+        files,
+        findFiles(path.join(directoryPath, entry.name), shouldInclude),
       );
       continue;
     }
@@ -946,12 +939,13 @@ const validateTurboInstallPins = (rootDir: string): WorkspaceIssue[] => {
 
   for (const filePath of findTurboInstallPinFiles(rootDir)) {
     const content = readFileSync(filePath, "utf-8");
+    const locate = locator(content);
     for (const match of content.matchAll(TURBO_INSTALL_PATTERN)) {
       // The pattern ends at the version, and `turbo@` is its only `@`.
       const installVersion = match[0].slice(match[0].lastIndexOf("@") + 1);
       issues.push({
         message: `turbo install version must derive from root package.json; found mirrored pin ${installVersion}`,
-        path: `${repoRelativePath(rootDir, filePath)}:${lineNumberForIndex(content, match.index)}`,
+        path: `${repoRelativePath(rootDir, filePath)}:${locate(match.index).line}`,
       });
     }
   }
@@ -1032,10 +1026,11 @@ const validateBunCwdRunForm = (rootDir: string): WorkspaceIssue[] =>
     .filter((filePath) => existsSync(filePath))
     .flatMap((filePath) => {
       const content = readFileSync(filePath, "utf-8");
+      const locate = locator(content);
       return [...content.matchAll(BUN_SPACED_CWD_RUN_PATTERN)].map((match) => ({
         message:
           "`bun --cwd <dir> run <script>` exits 0 without running the script; use `bun run --cwd <dir> <script>`",
-        path: `${repoRelativePath(rootDir, filePath)}:${lineNumberForIndex(content, match.index)}`,
+        path: `${repoRelativePath(rootDir, filePath)}:${locate(match.index).line}`,
       }));
     });
 
@@ -1126,7 +1121,7 @@ export const validateWorkspaceRoot = async (
         });
       }
 
-      issues.push(
+      pushEach(issues, [
         ...validateDeniedNpmDependencies(
           `${relativePath}/package.json`,
           readPackageJson(packageJsonPath),
@@ -1151,7 +1146,7 @@ export const validateWorkspaceRoot = async (
           `${relativePath}/package.json`,
           readPackageJson(packageJsonPath),
         ),
-      );
+      ]);
     }
   }
 

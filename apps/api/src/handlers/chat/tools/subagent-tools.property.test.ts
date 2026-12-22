@@ -3,6 +3,7 @@ import fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 
+import { createSubagentReadLedger } from "@/api/handlers/chat/subagent-runs";
 import {
   createSubagentProposalBuffer,
   projectToolMapForSubagent,
@@ -41,7 +42,14 @@ test("subagent tool projection retains every eligible own entry and its input", 
           }),
         );
         const buffer = createSubagentProposalBuffer();
-        const projected = projectToolMapForSubagent(tools, buffer.sink);
+        const projected = projectToolMapForSubagent(tools, {
+          proposalSink: buffer.sink,
+          reads: createSubagentReadLedger({
+            type: "attributed",
+            documentIds: [],
+            workspaceIds: [],
+          }),
+        });
         expect(Object.keys(projected).toSorted()).toEqual(names.toSorted());
         const args = Object.fromEntries([
           ...Object.entries(input),

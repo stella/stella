@@ -1,6 +1,7 @@
 import { Result } from "better-result";
 import * as v from "valibot";
 
+import { AGENT_INPUT_REFUSAL_REASON } from "@stll/agent-input";
 import { browserSiteGrantOrigin } from "@stll/api-contract/browser-site-grants";
 import {
   BROWSER_SITE_NOTE_REFUSAL_CODE,
@@ -101,10 +102,19 @@ const handleReadSiteNotes: TypedMcpToolHandler<
   }
   const origin = browserSiteGrantOrigin(parsed.output.url);
   if (origin === null) {
+    const message =
+      "The address is not a plain HTTPS one, so it names no website.";
     return structuredErrorResult({
       code: "validation_error",
-      message: "The address is not a plain HTTPS one, so it names no website.",
+      message,
       hint: NOT_HTTPS_HINT,
+      issues: [
+        {
+          path: "url",
+          message,
+          reason: AGENT_INPUT_REFUSAL_REASON.notAdmitted,
+        },
+      ],
     });
   }
   const notes = await (
@@ -149,6 +159,15 @@ const handleSaveSiteNotes: TypedMcpToolHandler<
           code: "validation_error",
           message: `${BROWSER_SITE_NOTE_REFUSAL_CODE.notHttps}: the address is not a plain HTTPS one, so it names no website.`,
           hint: NOT_HTTPS_HINT,
+          issues: [
+            {
+              path: "url",
+              code: BROWSER_SITE_NOTE_REFUSAL_CODE.notHttps,
+              message:
+                "The address is not a plain HTTPS one, so it names no website.",
+              reason: AGENT_INPUT_REFUSAL_REASON.notAdmitted,
+            },
+          ],
         })
       : structuredErrorResult({
           code: "permission_denied",

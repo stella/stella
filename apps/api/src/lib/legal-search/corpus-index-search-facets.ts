@@ -176,6 +176,7 @@ const DECISIONS_AGGREGATION = "decisions";
 
 /** Top-level aggregation name for the whole query's decision count. */
 const TOTAL_AGGREGATION = "total";
+const COURT_YEAR_AGGREGATION = "courtYear";
 
 type FacetAggregationsOptions = {
   decisionCountField: string;
@@ -241,7 +242,7 @@ const facetAggregations = ({
   }
   if (withCourtYear) {
     aggs.set(
-      "courtYear",
+      COURT_YEAR_AGGREGATION,
       courtYearAggregation({
         decisionCountField,
         yearRanges,
@@ -438,6 +439,39 @@ export type CorpusAggregate = (
   input: Pick<CorpusIndexAggregateInput, "query" | "aggs">,
 ) => Promise<Result<CorpusIndexAggregations, CorpusIndexError>>;
 
+type IsReadableCorpusAggregationOptions = {
+  /** The aggregation's name in the engine request. */
+  name: string;
+  answer: unknown;
+  currentYear: number;
+};
+
+/**
+ * Whether `readCorpusSearchFacets` reads this named answer as an answer. A
+ * cache keeps only these: an answer it would refuse, or a court-by-year
+ * matrix it would report not counted, is asked again rather than replayed.
+ */
+export const isReadableCorpusAggregation = ({
+  name,
+  answer,
+  currentYear,
+}: IsReadableCorpusAggregationOptions): boolean => {
+  if (name === TOTAL_AGGREGATION) {
+    return readCardinality(answer) !== null;
+  }
+  const yearRanges = corpusYearRanges(currentYear);
+  if (name === COURT_YEAR_AGGREGATION) {
+    return (
+      parseCourtYearAggregation({ aggregation: answer, yearRanges }) !== null
+    );
+  }
+  const facet = CORPUS_SEARCH_FACET_NAMES.find((known) => known === name);
+  return (
+    facet !== undefined &&
+    parseFacetAggregation(facet, answer, yearRanges) !== null
+  );
+};
+
 type ReadCorpusSearchFacetsOptions = {
   aggregate: CorpusAggregate;
   requestedFacets?: readonly (CorpusSearchFacetName | "courtYear")[];
@@ -530,7 +564,7 @@ export const readCorpusSearchFacets = async ({
     }
     if (request.withCourtYear) {
       courtYear = parseCourtYearAggregation({
-        aggregation: answer.value["courtYear"],
+        aggregation: answer.value[COURT_YEAR_AGGREGATION],
         yearRanges,
       });
     }

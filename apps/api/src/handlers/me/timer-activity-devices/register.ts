@@ -22,7 +22,7 @@ const config = {
     "timer, or replace its registration: the tokens that start and update " +
     "the timer's Live Activity, and whether updates may name the timer's " +
     "description and matter. Asked for, it answers a new key the phone's " +
-    "Lock Screen buttons pause and resume the caller's own timers with, " +
+    "phone buttons start, pause and resume the caller's own timers with, " +
     "for 24 hours or until sign-out. Idempotent per device id.",
   // permissions-exempt: the write touches only the caller's own phone rows
   // (user-scoped RLS); workspace:read is the access floor every member has.

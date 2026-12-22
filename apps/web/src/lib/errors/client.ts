@@ -1,6 +1,7 @@
 import { TaggedError } from "better-result";
 
 export const USER_SAFE_CLIENT_OPERATIONS = {
+  applyDraftLetterhead: "apply-draft-letterhead",
   uploadVersion: "upload-version",
 } as const;
 

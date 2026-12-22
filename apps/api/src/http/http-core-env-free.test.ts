@@ -27,7 +27,7 @@ const API_ROOT = path.resolve(import.meta.dir, "../..");
 const CORE_GLOB = "src/http/**/*.{ts,tsx}";
 /** Modules that read and validate the environment when imported. */
 const ENV_MODULES = new Set(["src/env.ts", "src/env-base.ts"]);
-const ENV_VALIDATOR_PACKAGE = "@t3-oss/env-core";
+const ENV_VALIDATOR_PACKAGE = "@stll/env";
 const ARTIFACT_TEST = "src/lib/compiled-http-validation.artifact.test.ts";
 
 /** A string literal's or substitution-free template literal's text. */

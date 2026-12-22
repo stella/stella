@@ -24,7 +24,10 @@ import {
   scanUpload,
 } from "@/api/lib/file-scan/scan-upload";
 import { scanUploadForHandler } from "@/api/lib/file-scan/scan-upload-handler";
-import { yaraScanner, yaraWindowedRules } from "@/api/lib/file-scan/yara";
+import {
+  signatureScanner,
+  signatureWindowedRules,
+} from "@/api/lib/file-scan/signatures";
 import {
   largeDocx,
   largeXlsx,
@@ -58,25 +61,25 @@ const attachedTemplateDocx = async (): Promise<Uint8Array> => {
 setDefaultTimeout(120_000);
 
 describe("shared upload bytes", () => {
-  test("native scan views respect subrange boundaries and preserve the backing bytes", async () => {
+  test("signature scan views respect subrange boundaries and preserve the backing bytes", async () => {
     const content = new TextEncoder().encode("AutoOpen CreateObject");
     const backing = new Uint8Array(content.length + 26);
     backing.set(content, 13);
     const before = new Uint8Array(backing);
     const view = backing.subarray(13, 13 + content.length);
-    const expected = await yaraScanner.scan(content);
+    const expected = await signatureScanner.scan(content);
     expect(
       expected.some(({ rule }) => rule === "office_macro_suspicious_words"),
     ).toBe(true);
-    expect(await yaraScanner.scan(view)).toEqual(expected);
-    expect(await yaraScanner.scan(view.subarray(0, 8))).toEqual([]);
-    expect(yaraWindowedRules.occurrences(view)).toEqual(
-      yaraWindowedRules.occurrences(content),
+    expect(await signatureScanner.scan(view)).toEqual(expected);
+    expect(await signatureScanner.scan(view.subarray(0, 8))).toEqual([]);
+    expect(signatureWindowedRules.occurrences(view)).toEqual(
+      signatureWindowedRules.occurrences(content),
     );
     expect(
-      yaraWindowedRules.evaluate("office_macro_suspicious_words", view),
+      signatureWindowedRules.evaluate("office_macro_suspicious_words", view),
     ).toEqual(
-      yaraWindowedRules.evaluate("office_macro_suspicious_words", content),
+      signatureWindowedRules.evaluate("office_macro_suspicious_words", content),
     );
     expect(backing).toEqual(before);
   });
@@ -142,7 +145,7 @@ describe("shared upload bytes", () => {
       const expected = Result.unwrap(
         await scanFile({ buffer: bytes, declaredMimeType, fileName }),
       );
-      // Composed scanners borrow the same bytes read-only, including native YARA.
+      // Composed scanners borrow the same bytes read-only, including the signature scanner.
       expect(bytes).toEqual(original);
       expect(expected.verdict).toBe(flagged ? "reject" : "pass");
       const result = await scanUpload({

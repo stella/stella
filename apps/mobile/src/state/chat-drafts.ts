@@ -1,0 +1,220 @@
+import { Result } from "better-result";
+
+import type { StoredSession } from "@/connection/session";
+import type { BeforeSessionEnd } from "@/connection/session-end";
+
+import {
+  type ComposerDraft,
+  type ComposerDrafts,
+  createComposerDrafts,
+} from "./composer-drafts";
+import type { DraftContent } from "./draft-content";
+
+type Owner = Pick<StoredSession, "serverUrl" | "userId" | "signInId">;
+type Destination = {
+  owner: string;
+  slot: string;
+};
+
+export type DraftStorage = {
+  read: (
+    destination: Destination,
+  ) => Promise<DraftContent | { type: "key-unavailable" }>;
+  write: (destination: Destination, text: DraftContent) => Promise<void>;
+  forget: (owner: string) => Promise<void>;
+};
+
+// Each OAuth grant belongs to one organization. Rotation retains signInId,
+// while even signing back into the same server and account replaces it.
+const ownerOf = ({ serverUrl, userId, signInId }: Owner) =>
+  JSON.stringify([serverUrl, userId, signInId]);
+
+export type DraftSnapshot = {
+  drafts: ComposerDrafts;
+  accepted: () => void;
+  storage: "available" | "failed" | "unreadable";
+};
+type Slot = {
+  snapshot: DraftSnapshot | undefined;
+  listeners: Set<() => void>;
+};
+
+const publish = (slot: Slot, snapshot: DraftSnapshot | undefined) => {
+  slot.snapshot = snapshot;
+  for (const listener of slot.listeners) {
+    listener();
+  }
+};
+
+type OpenDraft = {
+  session: Owner;
+  matterId: string | undefined;
+  // A new conversation gets another random id on each launch. Until the
+  // first send it has one scratch draft per matter.
+  threadId: string | undefined;
+  fresh?: boolean;
+};
+
+/** One writer also orders a remount's read and session cleanup after a save. */
+export const createChatDrafts = (storage: DraftStorage) => {
+  const active = new Map<string, Map<string, Slot>>();
+  const ended = new Set<string>();
+  let tail = Promise.resolve();
+  const schedule = (operation: () => Promise<void>) => {
+    tail = tail.then(operation);
+  };
+
+  const forget: BeforeSessionEnd = async (_reason, session) => {
+    const owner = ownerOf(session);
+    ended.add(owner);
+    const slots = active.get(owner);
+    active.delete(owner);
+    if (slots) {
+      for (const slot of slots.values()) {
+        publish(slot, undefined);
+      }
+    }
+    const removal = tail.then(async () => await storage.forget(owner));
+    tail = Promise.allSettled([removal]).then(() => undefined);
+    await removal;
+  };
+
+  const open = ({ session, matterId, threadId, fresh }: OpenDraft) => {
+    const owner = ownerOf(session);
+    const slot = JSON.stringify([matterId, threadId]);
+    const savedThread = { owner, slot };
+    let destination = fresh
+      ? { owner, slot: JSON.stringify([matterId, undefined]) }
+      : savedThread;
+    const current = () => active.get(owner)?.get(slot);
+    const subscribe = (listener: () => void) => {
+      if (ended.has(owner)) {
+        return () => undefined;
+      }
+      const slots = active.get(owner) ?? new Map<string, Slot>();
+      active.set(owner, slots);
+      let entry = slots.get(slot);
+      if (!entry) {
+        const created: Slot = { listeners: new Set(), snapshot: undefined };
+        slots.set(slot, created);
+        entry = created;
+        schedule(async () => {
+          if (current() !== created) {
+            return;
+          }
+          const read = await Result.tryPromise(
+            async () => await storage.read(destination),
+          );
+          if (current() !== created) {
+            return;
+          }
+          const content = Result.isError(read) ? undefined : read.value;
+          const loaded =
+            typeof content === "string"
+              ? { text: content, pending: [] }
+              : content;
+          const saved = loaded && "text" in loaded ? loaded : undefined;
+          const drafts = createComposerDrafts(
+            saved?.text,
+            saved?.pending,
+            handBack,
+          );
+          drafts.subscribe(() => {
+            if (current() === created) {
+              save(created);
+            }
+          });
+          publish(created, {
+            drafts,
+            accepted,
+            storage: saved ? "available" : "unreadable",
+          });
+        });
+      }
+      entry.listeners.add(listener);
+      return () => {
+        entry.listeners.delete(listener);
+        if (entry.listeners.size === 0) {
+          slots.delete(slot);
+          if (slots.size === 0) {
+            active.delete(owner);
+          }
+        }
+      };
+    };
+
+    // A refusal after navigation reopens only the original slot, preserving
+    // both the message and anything entered since as separate drafts.
+    const handBack = (draft: ComposerDraft) => {
+      if (ended.has(owner)) {
+        return;
+      }
+      const existing = current()?.snapshot;
+      if (existing) {
+        existing.drafts.keep(draft);
+        return;
+      }
+      const release = subscribe(() => {
+        const ready = current()?.snapshot;
+        if (ready) {
+          ready.drafts.keep(draft);
+          release();
+        }
+      });
+    };
+
+    let newest = 0;
+    const save = (entry: Slot, clear?: Destination) => {
+      const previous = entry.snapshot;
+      if (!previous || previous.storage === "unreadable") {
+        return;
+      }
+      const version = ++newest;
+      const writeTo = destination;
+      const {
+        active: { text },
+        pending,
+      } = previous.drafts.read();
+      const waiting = pending
+        .map((draft) => draft.text)
+        .filter((message) => message !== "");
+      const content = waiting.length === 0 ? text : { text, pending: waiting };
+      schedule(async () => {
+        if (ended.has(owner) || (version !== newest && !clear)) {
+          return;
+        }
+        const saved = await Result.tryPromise(async () => {
+          await storage.write(writeTo, content);
+          if (clear) {
+            await storage.write(clear, "");
+          }
+        });
+        if (current() !== entry || version !== newest) {
+          return;
+        }
+        const status = Result.isError(saved) ? "failed" : "available";
+        if (entry.snapshot?.storage !== status) {
+          publish(entry, { ...previous, storage: status });
+        }
+      });
+    };
+
+    const accepted = () => {
+      const entry = current();
+      if (entry && destination !== savedThread) {
+        const scratch = destination;
+        destination = savedThread;
+        save(entry, scratch);
+      }
+    };
+    return { subscribe, snapshot: () => current()?.snapshot };
+  };
+  const settled = async () => {
+    let pending;
+    do {
+      pending = tail;
+      await pending;
+    } while (pending !== tail);
+  };
+  return { open, forget, settled };
+};

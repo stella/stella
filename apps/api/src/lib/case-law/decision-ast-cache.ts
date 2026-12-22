@@ -1,5 +1,6 @@
 import { panic } from "better-result";
 
+import { decisionReadTiming } from "@/api/lib/case-law/decision-read-timing";
 import type { DecisionTextAvailabilityColumns } from "@/api/lib/case-law/decision-text-availability";
 import {
   decisionPayloadKey,
@@ -27,17 +28,27 @@ const decisionAstCache = createCorpusAstCache({
       readTombstones,
       report,
     }: CorpusAstCacheReadOptions<CaseLawPayloadOwner>,
-  ) =>
-    await readAdmittedCaseLawSizedAst(
-      owner ?? panic("Decision AST cache requires its caller's payload owner"),
-      key,
-      {
-        readTombstones:
-          readTombstones ??
-          panic("Decision AST cache requires its caller's denial reader"),
-        ...(report === undefined ? {} : { report }),
-      },
-    ),
+  ) => {
+    const started = performance.now();
+    try {
+      return await readAdmittedCaseLawSizedAst(
+        owner ??
+          panic("Decision AST cache requires its caller's payload owner"),
+        key,
+        {
+          readTombstones:
+            readTombstones ??
+            panic("Decision AST cache requires its caller's denial reader"),
+          ...(report === undefined ? {} : { report }),
+        },
+      );
+    } finally {
+      const timing = decisionReadTiming();
+      if (timing) {
+        timing.astLoadMs += Math.round(performance.now() - started);
+      }
+    }
+  },
 });
 
 type DecisionAstCacheScope = DecisionPayloadVersion &
@@ -62,6 +73,12 @@ export const readCachedDecisionAst = async (
         readTombstones,
         report: { documentId: scope.id },
         context: owner,
+        onLookup: (result) => {
+          const timing = decisionReadTiming();
+          if (timing) {
+            timing[result === "hit" ? "astHits" : "astMisses"] += 1;
+          }
+        },
       }),
   );
 };

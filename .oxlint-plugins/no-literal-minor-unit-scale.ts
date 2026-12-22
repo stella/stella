@@ -1,4 +1,4 @@
-import { eslintCompatPlugin } from "@oxlint/plugins";
+import type { Plugin } from "@oxlint/plugins";
 
 import type { AstNode } from "./utils.ts";
 import { filenameForContext, isAstNode } from "./utils.ts";
@@ -128,7 +128,7 @@ const isHundred = (node: unknown): boolean =>
   node.type === "Literal" &&
   (node.value === HUNDRED || node.value === HUNDRED_BIGINT);
 
-export default eslintCompatPlugin({
+export default {
   meta: { name: "no-literal-minor-unit-scale" },
   rules: {
     "no-literal-minor-unit-scale": {
@@ -166,4 +166,4 @@ export default eslintCompatPlugin({
       },
     },
   },
-});
+} satisfies Plugin;

@@ -1,5 +1,7 @@
-import { type QueryClient, useQuery } from "@tanstack/react-query";
+import { skipToken, useQuery } from "@tanstack/react-query";
 import { panic, Result } from "better-result";
+
+import { pushEach } from "@stll/collections";
 
 import { useInspectorAnonymizationStore } from "@/components/inspector/inspector-anonymization-store";
 import {
@@ -7,8 +9,12 @@ import {
   type PipelineRun,
 } from "@/components/inspector/pipeline-run-registry.logic";
 import { fetchPrintPdf } from "@/components/pdf/peek/peek-pdf-print";
-import { detectFileAnonymizationTerms } from "@/lib/anonymize/file-anonymization-policy";
+import {
+  detectFileAnonymizationTerms,
+  type FilePreviewPolicy,
+} from "@/lib/anonymize/file-anonymization-policy";
 import { extractPdfAnonymizationText } from "@/lib/anonymize/pdf-anonymization-geometry";
+import { useDocumentMaskPolicy } from "@/lib/anonymize/use-document-mask-policy";
 import { ClientOperationError } from "@/lib/errors/client";
 import { captureQueryError, readQueryResult } from "@/lib/errors/query-result";
 import {
@@ -24,10 +30,6 @@ import type {
   EntityOverlay,
   FileAnonymization,
 } from "@/lib/pdf/anonymization-types";
-import { queryView } from "@/lib/query-view.logic";
-import { useQueryViewError } from "@/lib/use-query-view";
-import { anonymizationAllowlistOptions } from "@/lib/workspaces/queries/anonymization-allowlist";
-import { anonymizationTermsOptions } from "@/lib/workspaces/queries/anonymization-terms";
 
 /** How a finished run ended: its terms were committed, or there was no text
  *  to look for them in. */
@@ -37,13 +39,13 @@ const pipelineRuns = createPipelineRunRegistry();
 const anonymizePdf = async ({
   workspaceId,
   fieldId,
-  entityId,
-  queryClient,
+  policy,
+  signal,
 }: {
   workspaceId: string;
   fieldId: string;
-  entityId: string | null;
-  queryClient: QueryClient;
+  policy: FilePreviewPolicy;
+  signal: AbortSignal;
 }) => {
   const run = pipelineRuns.start(fieldId);
   // Tell the inspector facet a producer is in flight so
@@ -57,12 +59,12 @@ const anonymizePdf = async ({
       await runPipelineAndCommit({
         workspaceId,
         fieldId,
-        entityId,
-        queryClient,
+        policy,
+        signal,
         run,
       }),
   );
-  if (pipelineRuns.canCommit(fieldId, run)) {
+  if (!signal.aborted && pipelineRuns.canCommit(fieldId, run)) {
     const store = useInspectorAnonymizationStore.getState();
     if (Result.isError(result)) {
       store.markAnonymizationPipelineFailed(fieldId);
@@ -109,42 +111,38 @@ export const useFileAnonymizationPipeline = ({
     (state) => state.anonymizationPipelineStatusByFieldId[fieldId] ?? "idle",
   );
   const normalizedMimeType = mimeType ?? null;
-  const vocabularyQuery = useQuery({
-    ...anonymizationTermsOptions(workspaceId),
+  const { policy } = useDocumentMaskPolicy({
+    workspaceId,
+    fieldId,
+    entityId,
     enabled,
   });
-  const vocabularyQueryView = queryView(vocabularyQuery);
-  useQueryViewError(vocabularyQueryView, "useFileAnonymizationPipeline:query");
-  const allowlistQuery = useQuery({
-    ...anonymizationAllowlistOptions({ workspaceId, entityId }),
-    enabled,
-  });
-  const allowlistQueryView = queryView(allowlistQuery);
-  useQueryViewError(allowlistQueryView, "useFileAnonymizationPipeline:query-2");
   useQuery({
-    enabled:
-      enabled &&
-      pipelineStatus !== "error" &&
-      vocabularyQuery.status === "success" &&
-      allowlistQuery.status === "success",
-    queryFn: async ({ client: queryClient }) => {
-      const result = await runPipeline({
-        workspaceId,
-        fieldId,
-        entityId,
-        queryClient,
-      });
-      if (Result.isError(result)) {
-        captureQueryError(result.error, {
-          fingerprintKey: "useFileAnonymizationPipeline.queryFn:failure",
-          scope: {
-            type: "handler",
-            handlerId: "useFileAnonymizationPipeline.queryFn:failure",
+    enabled: enabled && pipelineStatus !== "error" && policy !== null,
+    queryFn:
+      policy === null
+        ? skipToken
+        : async ({ signal }) => {
+            const result = await runPipeline({
+              workspaceId,
+              fieldId,
+              policy,
+              signal,
+            });
+            if (signal.aborted) {
+              return "cancelled";
+            }
+            if (Result.isError(result)) {
+              captureQueryError(result.error, {
+                fingerprintKey: "useFileAnonymizationPipeline.queryFn:failure",
+                scope: {
+                  type: "handler",
+                  handlerId: "useFileAnonymizationPipeline.queryFn:failure",
+                },
+              });
+            }
+            return readQueryResult(result);
           },
-        });
-      }
-      return readQueryResult(result);
-    },
     queryKey: [
       "file-anonymization",
       {
@@ -153,11 +151,15 @@ export const useFileAnonymizationPipeline = ({
         mimeType: normalizedMimeType,
         retry,
         workspaceId,
-        vocabulary: vocabularyQuery.data,
-        exclusions: allowlistQuery.data,
+        policy,
       },
     ],
-    staleTime: Infinity,
+    // The cached outcome cannot restore the viewer's single overlay slot.
+    // Re-entering a policy must scan again, even if it succeeded before.
+    staleTime: 0,
+    gcTime: 0,
+    refetchOnWindowFocus: false,
+    refetchOnReconnect: false,
     retryOnMount: false,
     retry: false,
   });
@@ -166,30 +168,26 @@ export const useFileAnonymizationPipeline = ({
 const runPipelineAndCommit = async ({
   workspaceId,
   fieldId,
-  entityId,
-  queryClient,
+  policy,
+  signal,
   run,
 }: {
   workspaceId: string;
   fieldId: string;
-  entityId: string | null;
-  queryClient: QueryClient;
+  policy: FilePreviewPolicy;
+  signal: AbortSignal;
   run: PipelineRun;
 }): Promise<AnonymizePdfOutcome> => {
-  const [buffer, { PDF }] = await Promise.all([
-    fetchPrintPdf({ workspaceId, fieldId }),
-    import("@libpdf/core"),
-  ]);
-  const pdf = await PDF.load(new Uint8Array(buffer));
-  const extraction = extractPdfAnonymizationText(pdf.getPages());
+  const buffer = await fetchPrintPdf({ workspaceId, fieldId, signal });
+  const extraction = await extractPdfAnonymizationText(buffer);
   if (!extraction.text.trim()) {
     return "no-text";
   }
   const terms = await detectFileAnonymizationTerms({
+    purpose: "preview",
     text: extraction.text,
     workspaceId,
-    entityId,
-    queryClient,
+    policy,
   });
   const overlayEntities: EntityOverlay[] = [];
   const seenRanges = new Set<string>();
@@ -212,10 +210,10 @@ const runPipelineAndCommit = async ({
         }),
       );
     }
-    overlayEntities.push(...located.value);
+    pushEach(overlayEntities, located.value);
   }
 
-  if (!pipelineRuns.canCommit(fieldId, run)) {
+  if (signal.aborted || !pipelineRuns.canCommit(fieldId, run)) {
     return "complete";
   }
 

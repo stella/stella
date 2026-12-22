@@ -1,71 +1,39 @@
-// Built-in oxlint rules as the installed binary reports them, and one
+// Built-in Bun rules as the installed binary reports them, and one
 // canonical id per config spelling (`no-non-null-assertion`,
 // `typescript/no-non-null-assertion` and `@typescript-eslint/...` name the
 // same rule).
 
 import { panic } from "better-result";
-import { spawnSync } from "node:child_process";
-import {
-  closeSync,
-  mkdtempSync,
-  openSync,
-  readFileSync,
-  rmSync,
-  writeFileSync,
-} from "node:fs";
+import { execFileSync } from "node:child_process";
 import { tmpdir } from "node:os";
-import path from "node:path";
-import { fileURLToPath } from "node:url";
 
-import { childExitStatus } from "../packages/scripts/src/child-exit-status.ts";
 import { isRecord } from "./oxlint-config-scopes.ts";
 
 export type BuiltinRule = {
   scope: string;
   value: string;
-  category: string;
+  category: string | null;
 };
 
-export const builtinRules = (): BuiltinRule[] => {
-  // The listing goes to a file: a piped stdout from the Node shim can be cut
-  // short when the process exits before the pipe drains.
-  const directory = mkdtempSync(path.join(tmpdir(), "oxlint-rules-"));
-  const output = path.join(directory, "rules.json");
-  // The catalog loads independently of the project config.
-  const config = path.join(directory, "oxlint.config.json");
-  writeFileSync(config, "{}");
-  const descriptor = openSync(output, "w");
-  const result = spawnSync(
-    process.execPath,
-    [
-      fileURLToPath(
-        new URL("../node_modules/oxlint/bin/oxlint", import.meta.url),
-      ),
-      "-c",
-      config,
-      "--rules",
-      "-f",
-      "json",
-    ],
-    { maxBuffer: 2 ** 30, stdio: ["ignore", descriptor, "pipe"] },
+type NativeRule = BuiltinRule & { id: string };
+
+export const builtinRules = (): NativeRule[] => {
+  const text = execFileSync(
+    "bun",
+    ["lint", "--no-script", "--no-config-lookup", "--rules", "--format=json"],
+    { cwd: tmpdir(), encoding: "utf-8", maxBuffer: 8 * 1024 * 1024 },
   );
-  closeSync(descriptor);
-  const text =
-    childExitStatus(result) === 0 ? readFileSync(output, "utf-8") : undefined;
-  rmSync(directory, { recursive: true, force: true });
-  if (text === undefined) {
-    return panic("oxlint --rules failed; cannot resolve built-in rules");
-  }
   const parsed: unknown = JSON.parse(text);
   if (!Array.isArray(parsed)) {
-    return panic("oxlint --rules returned an unexpected shape");
+    return panic("bun lint --rules returned an unexpected shape");
   }
   return parsed.filter(
-    (rule): rule is BuiltinRule =>
+    (rule): rule is NativeRule =>
       isRecord(rule) &&
+      typeof rule["id"] === "string" &&
       typeof rule["scope"] === "string" &&
       typeof rule["value"] === "string" &&
-      typeof rule["category"] === "string",
+      (rule["category"] === null || typeof rule["category"] === "string"),
   );
 };
 

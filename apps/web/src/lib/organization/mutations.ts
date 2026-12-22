@@ -7,13 +7,39 @@ import { getCoreTranslator } from "@/i18n/translator";
 import { useAnalytics } from "@/lib/analytics/provider";
 import { authClient } from "@/lib/auth-client";
 import type { Role } from "@/lib/auth-client";
+import { detached } from "@/lib/detached";
 import { toAuthClientError } from "@/lib/errors/auth";
+import {
+  isNativeFetchFailure,
+  isNativeFetchTimeout,
+} from "@/lib/errors/native-fetch-failure";
 import { notifyUserError } from "@/lib/errors/user-toast";
 import { organizationKeys } from "@/lib/organization/queries";
 
+// Better Auth exposes native fetch rejections. An interrupted reply can
+// follow a committed membership change, so reconcile without replaying it.
+const useDirectorySettlement = () => {
+  const queryClient = useQueryClient();
+  return async (_data: unknown, error: unknown) => {
+    if (
+      error === null ||
+      isNativeFetchFailure(error) ||
+      isNativeFetchTimeout(error)
+    ) {
+      // Group discovery is independent and can stay pending while the
+      // refreshed directory already allows an explicit retry.
+      detached(
+        queryClient.invalidateQueries({ queryKey: organizationKeys.groups }),
+        "organization.refresh-groups",
+      );
+      await queryClient.invalidateQueries({ queryKey: organizationKeys.all });
+    }
+  };
+};
+
 export const useRemoveMember = () => {
   const analytics = useAnalytics();
-  const queryClient = useQueryClient();
+  const onSettled = useDirectorySettlement();
   const t = useTranslations();
 
   return useMutation({
@@ -23,21 +49,17 @@ export const useRemoveMember = () => {
       });
 
       if (result.error) {
-        notifyUserError(
-          toAuthClientError(result.error),
-          t("errors.actionFailed"),
-        );
         throw toAuthClientError(result.error);
       }
 
       return result.data;
     },
-    onSuccess: async () => {
+    onSettled,
+    onSuccess: () => {
       stellaToast.add({
         title: t("success.memberRemoved"),
         type: "success",
       });
-      await queryClient.invalidateQueries({ queryKey: organizationKeys.all });
     },
     onError: (error) => {
       analytics.captureError(error, {
@@ -55,13 +77,11 @@ type InviteMemberVars = {
   resend?: boolean;
 };
 
-/**
- * `isShownInline` is asked when a failure arrives, not when the request
- * starts: a form closed in between can no longer show it, so a toast does.
- */
-export const useInviteMember = (isShownInline: () => boolean = () => false) => {
+// The dialog chooses inline feedback or a toast against the submitted draft.
+// Resends have no field to own an error.
+export const useInviteMember = (errorOwner: "dialog" | "toast" = "toast") => {
   const analytics = useAnalytics();
-  const queryClient = useQueryClient();
+  const onSettled = useDirectorySettlement();
 
   return useMutation({
     mutationFn: async ({ email, role, resend }: InviteMemberVars) => {
@@ -77,15 +97,13 @@ export const useInviteMember = (isShownInline: () => boolean = () => false) => {
 
       return result.data;
     },
-    onSuccess: async () => {
-      await queryClient.invalidateQueries({ queryKey: organizationKeys.all });
-    },
+    onSettled,
     onError: (error) => {
       analytics.captureError(error, {
         fingerprintKey: "useInviteMember:failure",
         scope: { type: "handler", handlerId: "useInviteMember:failure" },
       });
-      if (!isShownInline()) {
+      if (errorOwner === "toast") {
         notifyUserError(error, getCoreTranslator()("errors.actionFailed"));
       }
     },
@@ -95,7 +113,7 @@ export const useInviteMember = (isShownInline: () => boolean = () => false) => {
 export const useCancelInvitation = () => {
   const t = useTranslations();
   const analytics = useAnalytics();
-  const queryClient = useQueryClient();
+  const onSettled = useDirectorySettlement();
 
   return useMutation({
     mutationFn: async (invitationId: string) => {
@@ -109,8 +127,8 @@ export const useCancelInvitation = () => {
 
       return result.data;
     },
-    onSuccess: async () => {
-      await queryClient.invalidateQueries({ queryKey: organizationKeys.all });
+    onSettled,
+    onSuccess: () => {
       stellaToast.add({
         title: t("success.invitationCanceled"),
         type: "success",
@@ -129,7 +147,7 @@ export const useCancelInvitation = () => {
 export const useUpdateMemberRole = (memberId: string) => {
   const t = useTranslations();
   const analytics = useAnalytics();
-  const queryClient = useQueryClient();
+  const onSettled = useDirectorySettlement();
 
   return useMutation({
     mutationFn: async (role: Role) => {
@@ -139,22 +157,21 @@ export const useUpdateMemberRole = (memberId: string) => {
       });
 
       if (result.error) {
-        analytics.captureError(toAuthClientError(result.error), {
-          fingerprintKey: "useUpdateMemberRole.mutationFn:failure",
-          scope: {
-            type: "handler",
-            handlerId: "useUpdateMemberRole.mutationFn:failure",
-          },
-        });
-        notifyUserError(
-          toAuthClientError(result.error),
-          t("errors.actionFailed"),
-        );
         throw toAuthClientError(result.error);
       }
     },
-    onSuccess: async () => {
-      await queryClient.invalidateQueries({ queryKey: organizationKeys.all });
+    onSettled,
+    onError: (error) => {
+      analytics.captureError(error, {
+        fingerprintKey: "useUpdateMemberRole.mutationFn:failure",
+        scope: {
+          type: "handler",
+          handlerId: "useUpdateMemberRole.mutationFn:failure",
+        },
+      });
+      notifyUserError(error, t("errors.actionFailed"));
+    },
+    onSuccess: () => {
       stellaToast.add({ title: t("success.roleUpdated"), type: "success" });
     },
   });

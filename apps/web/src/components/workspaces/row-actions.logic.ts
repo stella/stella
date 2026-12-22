@@ -312,38 +312,42 @@ export const getDesktopEditLockState = (
   return activeEditBy.isMe ? "locked-by-me" : "locked-by-other";
 };
 
-/**
- * Asks the holder of a desktop edit lock to hand it over. `requestTakeover`
- * resolves true once the request reaches the holder, and false when there is
- * no one to ask (e.g. no active session); a thrown request is reported. In
- * both of the latter cases the takeover is forced; `forceTakeover` owns its
- * own failure feedback.
- */
+/** Only a confirmed native session can use the desktop bridge. */
 export const requestDesktopEditTakeover = async ({
   requestTakeover,
   forceTakeover,
   awaitConsent,
   reportError,
+  refresh,
 }: {
-  requestTakeover: () => Promise<boolean>;
+  requestTakeover: () => Promise<"expire" | "finalize" | "released">;
   forceTakeover: () => Promise<void>;
-  awaitConsent: () => void;
+  awaitConsent: (afterWait: () => Promise<void>) => void;
   reportError: (error: unknown) => void;
-}): Promise<void> => {
-  const requested = await Result.tryPromise({
+  refresh: () => Promise<void>;
+}) => {
+  const result = await Result.tryPromise({
     try: requestTakeover,
-    catch: (cause) => cause,
+    catch: (error) => error,
   });
-  if (Result.isError(requested)) {
-    reportError(requested.error);
-    await forceTakeover();
+  if (Result.isError(result)) {
+    reportError(result.error);
     return;
   }
-  if (!requested.value) {
-    await forceTakeover();
-    return;
+  switch (result.value) {
+    case "released":
+      await refresh();
+      return;
+    case "expire":
+      awaitConsent(forceTakeover);
+      return;
+    case "finalize":
+      awaitConsent(refresh);
+      return;
+    default:
+      result.value satisfies never;
+      panic("Unknown lock owner");
   }
-  awaitConsent();
 };
 
 type FolderFromSelectionPlan = {

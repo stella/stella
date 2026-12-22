@@ -348,6 +348,10 @@ const ALWAYS_ON_ROUTE_PREFIXES: ReadonlyMap<string, string> = new Map([
     "Desktop feature access answers per-caller decisions on every deployment",
   ],
   [
+    "/v1/desktop/pin-sync",
+    "Personal encrypted pin snapshots are available to authenticated members on every deployment",
+  ],
+  [
     "/v1/desktop/presence",
     "Desktop account presence supports handoff on every deployment",
   ],

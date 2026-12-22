@@ -273,7 +273,7 @@ describe.skipIf(!enabled)("public corpus owner behaviour", () => {
         const canonical = createSafeId<"caseLawDecision">();
         const sourceId = createSafeId<"caseLawSource">();
         await seedDecision(client, canonical, sourceId);
-        await client`INSERT INTO case_law_decision_aliases (retired_decision_id, canonical_decision_id) VALUES (${retired}, ${canonical})`;
+        await client`INSERT INTO case_law_decision_aliases (retired_decision_id, canonical_decision_id, pair_kind) VALUES (${retired}, ${canonical}, 'republished')`;
         expect(
           await rejectionOf(
             asOwner(

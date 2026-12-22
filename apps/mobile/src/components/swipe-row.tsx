@@ -14,6 +14,7 @@ import type { GestureResponderEvent, ViewProps } from "react-native";
 import { Button } from "@stll/ui/button";
 import { Text } from "@stll/ui/text";
 
+import { SCREEN_HORIZONTAL_PADDING } from "@/components/screen-content";
 import type { LucideIcon } from "@/icons.gen";
 import {
   claimsSwipe,
@@ -179,6 +180,7 @@ export const SwipeRow = ({
       onLayout={(event) => {
         setWidth(event.nativeEvent.layout.width);
       }}
+      style={styles.bleed}
       {...responder}
     >
       {SIDES.map((side) => {
@@ -198,7 +200,7 @@ export const SwipeRow = ({
         );
       })}
       <Animated.View style={{ transform: [{ translateX: offset }] }}>
-        <View className="bg-background">
+        <View className="bg-background" style={styles.content}>
           {children({
             accessibilityActions: offered.map(({ label, name }) => ({
               label,
@@ -288,3 +290,13 @@ const ActionUnder = ({
     </Animated.View>
   );
 };
+
+const styles = StyleSheet.create({
+  /** Extend swipe actions flush to the screen edges past the list's horizontal inset. */
+  bleed: {
+    marginHorizontal: -SCREEN_HORIZONTAL_PADDING,
+  },
+  content: {
+    paddingHorizontal: SCREEN_HORIZONTAL_PADDING,
+  },
+});

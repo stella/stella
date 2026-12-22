@@ -1,3 +1,14 @@
+import {
+  existsSync,
+  lstatSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 // Resolve generated, proven indentation-only, and independent bun.lock conflicts.
 //
 // When main moves under a same-repository pull request and the two sides
@@ -22,23 +33,12 @@
 //    verifies source bytes and frozen lock pins, and requires the identical tree. `push` then creates the merge commit and
 //    moves the branch with a compare-and-swap on the resolved head.
 //
-// It imports nothing outside this directory and needs no dependencies.
-
-import {
-  existsSync,
-  lstatSync,
-  mkdirSync,
-  mkdtempSync,
-  readdirSync,
-  readFileSync,
-  realpathSync,
-  rmSync,
-  writeFileSync,
-} from "node:fs";
+// The trusted checkout needs only repository sources and built-ins.
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { isDeepStrictEqual } from "node:util";
 
+import { untrackedPaths } from "../packages/scripts/src/git-tracked-paths.ts";
 import { isAutofixProtectedPath } from "./autofix-protected-paths";
 import { parseBunLockText } from "./bun-lock-text";
 import {
@@ -1201,7 +1201,7 @@ export const apply = ({
   const shapes = [
     treeModes(gitDir, headTree),
     treeModes(gitDir, planned.baseline),
-  ];
+  ] as const;
   const conflicted = new Set(planned.conflicts.map(({ path: file }) => file));
   const uncovered = new Set(conflicted);
   const seen = new Set<string>();
@@ -1630,42 +1630,23 @@ export const resolveDerived = ({
     const selected = orderGenerators(
       generators.filter(({ id }) => planned.ids.includes(id)),
     );
-    const ignoredBefore = new Set(
-      run([
-        "ls-files",
-        "--others",
-        "--ignored",
-        "--exclude-standard",
-        "-z",
-        "--",
-        ".",
-      ])
-        .stdout.toString()
-        .split("\0")
-        .filter(Boolean),
-    );
-    const failed = runGenerators(
-      selected,
-      (command) =>
-        Bun.spawnSync([...command], {
-          cwd: repo,
-          stdout: "inherit",
-          stderr: "inherit",
-          env: { ...process.env, STELLA_LOCAL_AUTOFIX: "true" },
-        }).exitCode,
-    );
-    const generatedCaches = run([
-      "ls-files",
-      "--others",
-      "--ignored",
-      "--exclude-standard",
-      "-z",
-      "--",
-      ".",
-    ])
-      .stdout.toString()
-      .split("\0")
-      .filter(
+    const ignoredFiles = () =>
+      untrackedPaths(repo, { ignored: true, pathspecs: ["."] });
+    const ignoredBefore = new Set(ignoredFiles());
+    let failed: Generator | null;
+    try {
+      failed = runGenerators(
+        selected,
+        (command) =>
+          Bun.spawnSync([...command], {
+            cwd: repo,
+            stdout: "inherit",
+            stderr: "inherit",
+            env: { ...process.env, STELLA_LOCAL_AUTOFIX: "true" },
+          }).exitCode ?? fail("Generator process terminated by a signal"),
+      );
+    } finally {
+      const generatedCaches = ignoredFiles().filter(
         (file) =>
           file !== "" &&
           !ignoredBefore.has(file) &&
@@ -1673,36 +1654,26 @@ export const resolveDerived = ({
             cacheOutputs.some((output) => matchesGeneratedGlob(output, file)),
           ),
       );
-    for (const file of generatedCaches) {
-      rmSync(path.join(repo, file));
+      for (const file of generatedCaches) {
+        rmSync(path.join(repo, file));
+      }
+      // Stage even a failed generator's writes so ordinary merge --abort can
+      // restore tracked files rather than refusing unstaged output edits.
+      run(["add", "-A", "--", "."]);
     }
-    // Stage even a failed generator's writes so ordinary merge --abort can
-    // restore tracked files rather than refusing unstaged output edits.
-    run(["add", "-A", "--", "."]);
     if (failed !== null) {
       fail(
         `Generator ${failed.id} failed; merge remains pending for inspection or git merge --abort`,
       );
     }
-    const unexpectedIgnored = run([
-      "ls-files",
-      "--others",
-      "--ignored",
-      "--exclude-standard",
-      "-z",
-      "--",
-      ".",
-    ])
-      .stdout.toString()
-      .split("\0")
-      .filter(
-        (file) =>
-          file !== "" &&
-          !ignoredBefore.has(file) &&
-          !selected.some(({ outputs }) =>
-            outputs.some((output) => matchesGeneratedGlob(output, file)),
-          ),
-      );
+    const unexpectedIgnored = ignoredFiles().filter(
+      (file) =>
+        file !== "" &&
+        !ignoredBefore.has(file) &&
+        !selected.some(({ outputs }) =>
+          outputs.some((output) => matchesGeneratedGlob(output, file)),
+        ),
+    );
     if (unexpectedIgnored.length > 0) {
       fail(
         `Regeneration created ignored files outside the owning generators' outputs: ${unexpectedIgnored.join(", ")}; merge remains pending`,

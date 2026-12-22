@@ -1,6 +1,6 @@
 import * as v from "valibot";
 
-export const MCP_HANDOFF_STEP_UP_REQUIRED = "step_up_required";
+export { MCP_HANDOFF_STEP_UP_REQUIRED } from "./mcp-web-handoff-codes";
 
 export const mcpHandoffSessionsSchema = v.strictObject({
   sessions: v.array(

@@ -1,14 +1,34 @@
 import type { ChatAnonPair } from "@stll/anonymize-chat";
 import { normalizeForExclusion } from "@stll/anonymize-chat/normalization";
 
+export type FileAnonymizationVocabulary = readonly {
+  enabled: boolean;
+  canonical: string;
+  label: string;
+  variants: readonly string[];
+}[];
+
+// Folio reports a match under the group's canonical. When that spelling
+// is excluded, the remaining aliases must report under their own names.
+export const activeFileVocabulary = (
+  vocabulary: FileAnonymizationVocabulary,
+  excluded: ReadonlySet<string>,
+) => {
+  const included = (text: string) => !excluded.has(normalizeForExclusion(text));
+  return vocabulary.flatMap(({ enabled, canonical, label, variants }) => {
+    if (!enabled) {
+      return [];
+    }
+    const aliases = variants.filter(included);
+    return included(canonical)
+      ? [{ canonical, label, variants: aliases }]
+      : aliases.map((alias) => ({ canonical: alias, label, variants: [] }));
+  });
+};
+
 type CollectFileAnonymizationTermsOptions = {
   detected: readonly Pick<ChatAnonPair, "original" | "label">[];
-  vocabulary: readonly {
-    enabled: boolean;
-    canonical: string;
-    label: string;
-    variants: readonly string[];
-  }[];
+  vocabulary: FileAnonymizationVocabulary;
   excludedCanonicals: readonly string[];
 };
 
@@ -25,15 +45,12 @@ export const collectFileAnonymizationTerms = ({
       terms.set(key, { text: original, label });
     }
   }
-  for (const entry of vocabulary) {
-    if (!entry.enabled) {
-      continue;
-    }
-    for (const value of [entry.canonical, ...entry.variants]) {
-      const key = normalizeForExclusion(value);
-      if (!excluded.has(key)) {
-        terms.set(key, { text: value, label: entry.label });
-      }
+  for (const { canonical, variants, label } of activeFileVocabulary(
+    vocabulary,
+    excluded,
+  )) {
+    for (const text of [canonical, ...variants]) {
+      terms.set(normalizeForExclusion(text), { text, label });
     }
   }
   return [...terms.values()];

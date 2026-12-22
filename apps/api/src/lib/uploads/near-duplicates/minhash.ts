@@ -69,7 +69,7 @@ export const minHashSeeds = (key: string): MinHashSeeds => ({
 });
 
 /** The text's distinct 5-word shingles, or `null` when it is too short to compare. */
-export const shingleTexts = (text: string): Set<string> | null => {
+const shingleTexts = (text: string): Set<string> | null => {
   const words = Array.from(
     foldSearchMatchText(text).matchAll(WORD_RE),
     ([word]) => word,
@@ -115,6 +115,15 @@ const signatureOf = (
   return signature;
 };
 
+/**
+ * The signature of a shingle set the caller built itself, for a caller that
+ * owns its shingle size and length bound (case-law twins).
+ */
+export const minHashSignatureOfShingles = (
+  shingles: ReadonlySet<string>,
+  seeds: MinHashSeeds,
+): Uint32Array => signatureOf(shingles, seeds);
+
 /** `null` when the text is too short to compare. */
 export const minHashSignature = (
   text: string,
@@ -122,23 +131,6 @@ export const minHashSignature = (
 ): Uint32Array | null => {
   const shingles = shingleTexts(text);
   return shingles && signatureOf(shingles, seeds);
-};
-
-/**
- * The signature and the size of the shingle set from one pass over the text,
- * for callers that turn the Jaccard estimate into containment.
- */
-export const minHashSketch = (
-  text: string,
-  seeds: MinHashSeeds,
-): { signature: Uint32Array; shingleCount: number } | null => {
-  const shingles = shingleTexts(text);
-  return (
-    shingles && {
-      shingleCount: shingles.size,
-      signature: signatureOf(shingles, seeds),
-    }
-  );
 };
 
 /** Little-endian, so stored signatures do not depend on the host. */

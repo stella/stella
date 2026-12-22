@@ -95,6 +95,7 @@ export const createFakePublicReadSlots = (now: () => number) => {
     const id = argument(args, 2);
     const placeMs = Number(argument(args, 3));
     const lineLength = Number(argument(args, 4));
+    const retryCapMs = Number(argument(args, 5));
     const order = line.get(id);
     const ahead =
       order === undefined
@@ -106,8 +107,13 @@ export const createFakePublicReadSlots = (now: () => number) => {
       return 1;
     }
     const oldest = leases.size === 0 ? places : leases;
-    const retry =
-      oldest.size === 0 ? 1 : Math.max(1, Math.min(...oldest.values()) - now());
+    const retry = Math.max(
+      1,
+      Math.min(
+        retryCapMs,
+        oldest.size === 0 ? 0 : Math.min(...oldest.values()) - now(),
+      ),
+    );
     if (placeMs > 0 && (order !== undefined || line.size < lineLength)) {
       if (order === undefined) {
         line.set(id, Math.max(0, ...line.values()) + 1);

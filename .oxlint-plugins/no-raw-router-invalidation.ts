@@ -7,7 +7,7 @@
 // a broad cache refresh. The workspace boundary is additionally constrained by
 // its total `WorkspaceUpdate["type"] -> refresh scope` policy.
 
-import { eslintCompatPlugin } from "@oxlint/plugins";
+import type { Plugin } from "@oxlint/plugins";
 
 import {
   getImportedName,
@@ -28,7 +28,7 @@ const OWNED_INVALIDATION_FILES = [
   "apps/web/src/lib/workspaces/mutations.ts",
 ];
 
-export default eslintCompatPlugin({
+export default {
   meta: { name: "no-raw-router-invalidation" },
   rules: {
     "no-raw-router-invalidation": {
@@ -45,11 +45,13 @@ export default eslintCompatPlugin({
         const useRouterNames = new Set<string>();
         const routerObjectNames = new Set<string>();
         const invalidateFunctionNames = new Set<string>();
-        let isOwnedFile = false;
 
         return {
           before() {
-            isOwnedFile = isFileIn(context, OWNED_INVALIDATION_FILES);
+            useRouterNames.clear();
+            routerObjectNames.clear();
+            invalidateFunctionNames.clear();
+            return !isFileIn(context, OWNED_INVALIDATION_FILES);
           },
           ImportDeclaration(node) {
             if (
@@ -113,10 +115,7 @@ export default eslintCompatPlugin({
               isIdentifier(node.callee.object) &&
               routerObjectNames.has(node.callee.object.name) &&
               getPropertyName(node.callee.property) === "invalidate";
-            if (
-              isOwnedFile ||
-              (!callsDestructuredInvalidation && !callsRouterInvalidation)
-            ) {
+            if (!callsDestructuredInvalidation && !callsRouterInvalidation) {
               return;
             }
             context.report({ node, messageId: "rawInvalidation" });
@@ -125,4 +124,4 @@ export default eslintCompatPlugin({
       },
     },
   },
-});
+} satisfies Plugin;

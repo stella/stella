@@ -1,18 +1,3 @@
-// parser-output-unchanged: [cz-uohs] The instance code list moves to cz-uohs-instance.ts, shared with the stored-row repair; an entry is matched by its exact IRI, and every stored record states one of the list's two IRIs, so parsed output is unchanged.
-// parser-output-unchanged: [cz-uohs] Declare the reconciliation listing's existing one-page bound without changing reads or parsed records.
-// parser-output-unchanged: The checked publisher boundary classifies non-data responses and retains the existing projection of served records.
-// parser-output-unchanged: [cz-uohs] extracted pure adapter runtime, PL, and AT-RIS modules into @stll/case-law-adapters; parsed output is unchanged.
-// parser-output-unchanged: extracted pure adapter runtime, PL, and AT-RIS modules into @stll/case-law-adapters; parsed output is unchanged.
-// parser-output-unchanged: pure helper and publisher-gate hook imports moved to @stll/case-law-ingestion-core; parser output unchanged.
-// parser-output-unchanged: imports moved to @stll/case-law-ingestion-core; runtime behavior unchanged.
-// parser-output-unchanged: jurisdiction parser imports moved to @stll/case-law-parsers.
-// parser-output-unchanged: imports moved unchanged to @stll/case-law-parsers.
-// parser-output-unchanged: [cz-uohs] exports the printed decision-type set for the type census; parsing is unchanged.
-// parser-output-unchanged: adds an explicit exact-document recovery capability; standing crawl and stored replay outputs are unchanged.
-// parser-output-unchanged: A null list now reads as empty; records that parsed before keep their exact output.
-// parser-output-unchanged: a page states whether the publisher was asked; parsed decision output is unchanged.
-// parser-output-unchanged: imports ingestion bindings directly from their existing owner.
-// parser-output-unchanged: Stored-object replay reuses the ingestion PDF parser and assembly without changing their output.
 import { panic, Result } from "better-result";
 import * as v from "valibot";
 
@@ -78,6 +63,24 @@ import {
 import type { PdfRun } from "@stll/case-law-parsers/pdf-bands";
 import { isRtf, readRtf } from "@stll/case-law-parsers/rtf-reader";
 import { runContentVisibleText } from "@stll/case-law-parsers/run-content-text";
+// parser-output-unchanged: list operations retain element order, numeric bounds and predicate ordering.
+// parser-output-unchanged: [cz-uohs] a failed source total keeps the refusal behind it; no decision it builds changes.
+// parser-output-unchanged: [cz-uohs] The instance code list moves to cz-uohs-instance.ts, shared with the stored-row repair; an entry is matched by its exact IRI, and every stored record states one of the list's two IRIs, so parsed output is unchanged.
+// parser-output-unchanged: [cz-uohs] Declare the reconciliation listing's existing one-page bound without changing reads or parsed records.
+// parser-output-unchanged: The checked publisher boundary classifies non-data responses and retains the existing projection of served records.
+// parser-output-unchanged: [cz-uohs] extracted pure adapter runtime, PL, and AT-RIS modules into @stll/case-law-adapters; parsed output is unchanged.
+// parser-output-unchanged: extracted pure adapter runtime, PL, and AT-RIS modules into @stll/case-law-adapters; parsed output is unchanged.
+// parser-output-unchanged: pure helper and publisher-gate hook imports moved to @stll/case-law-ingestion-core; parser output unchanged.
+// parser-output-unchanged: imports moved to @stll/case-law-ingestion-core; runtime behavior unchanged.
+// parser-output-unchanged: jurisdiction parser imports moved to @stll/case-law-parsers.
+// parser-output-unchanged: imports moved unchanged to @stll/case-law-parsers.
+// parser-output-unchanged: [cz-uohs] exports the printed decision-type set for the type census; parsing is unchanged.
+// parser-output-unchanged: adds an explicit exact-document recovery capability; standing crawl and stored replay outputs are unchanged.
+// parser-output-unchanged: A null list now reads as empty; records that parsed before keep their exact output.
+// parser-output-unchanged: a page states whether the publisher was asked; parsed decision output is unchanged.
+// parser-output-unchanged: imports ingestion bindings directly from their existing owner.
+// parser-output-unchanged: Stored-object replay reuses the ingestion PDF parser and assembly without changing their output.
+import { pushEach } from "@stll/collections";
 import type {
   BlockContent as FolioBlockContent,
   Document as FolioDocument,
@@ -509,7 +512,7 @@ const readCzUohsFolio = (document: FolioDocument): CzUohsText => {
             const note = notes.at(-1);
             if (note?.noteId === noteId) {
               // A note of several paragraphs is one note.
-              note.runs.push({ text: " ", bold: false }, ...value);
+              pushEach(note.runs, [{ text: " ", bold: false }, ...value]);
             } else if (textOfRuns(value).trim().length > 0) {
               notes.push({ label, noteId, runs: value });
             }
@@ -1965,8 +1968,14 @@ export const czUohsAdapter = defineSourceAdapter({
       return sourceTotalListed(listing.value.records.length);
     }
     return listing.error.httpStatus === undefined
-      ? sourceTotalProbeFailed(SOURCE_TOTAL_PROBE_FAILURE.UNREADABLE_PAYLOAD)
-      : sourceTotalProbeFailed(SOURCE_TOTAL_PROBE_FAILURE.HTTP_STATUS);
+      ? sourceTotalProbeFailed(
+          SOURCE_TOTAL_PROBE_FAILURE.UNREADABLE_PAYLOAD,
+          listing.error,
+        )
+      : sourceTotalProbeFailed(
+          SOURCE_TOTAL_PROBE_FAILURE.HTTP_STATUS,
+          listing.error,
+        );
   },
   buildStoredDocument: async ({ stored, signal }) => {
     const read = readStoredRawListing({

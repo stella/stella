@@ -3,7 +3,7 @@ import { and, asc, eq } from "drizzle-orm";
 import * as v from "valibot";
 
 import type { Transaction } from "@/api/db/root";
-import { abortableTx } from "@/api/db/safe-db";
+import { resultTx } from "@/api/db/safe-db";
 import { agentSkillComments } from "@/api/db/schema";
 import { loadVisibleSkill } from "@/api/lib/agent-skills/access";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
@@ -99,13 +99,16 @@ const listSkillComments = createSafeRootHandler(
   config,
   async function* ({ params, safeDb, session }) {
     const items = yield* Result.await(
-      abortableTx(safeDb, async (tx) => {
-        await loadVisibleSkill(tx, {
+      resultTx(safeDb, async (tx) => {
+        const skill = await loadVisibleSkill(tx, {
           skillId: params.skillId,
           organizationId: session.activeOrganizationId,
         });
+        if (skill.isErr()) {
+          return Result.err(skill.error);
+        }
 
-        return await selectSkillCommentListRows(tx)
+        const rows = await selectSkillCommentListRows(tx)
           .where(
             and(
               eq(agentSkillComments.skillId, params.skillId),
@@ -120,6 +123,8 @@ const listSkillComments = createSafeRootHandler(
             asc(agentSkillComments.id),
           )
           .limit(LIMITS.agentSkillCommentsPageSizeMax);
+
+        return Result.ok(rows);
       }),
     );
 

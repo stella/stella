@@ -7,12 +7,7 @@
 // Stable local aliases and object spreads are followed so a temporary const
 // cannot launder the update bag before `.set(...)`.
 
-import {
-  type Definition,
-  eslintCompatPlugin,
-  type ESTree,
-  type Variable,
-} from "@oxlint/plugins";
+import type { Definition, ESTree, Plugin, Variable } from "@oxlint/plugins";
 
 import {
   getPropertyName,
@@ -80,7 +75,7 @@ const isVariableDefinition = (
   definition.type === "Variable" &&
   definition.node.type === "VariableDeclarator";
 
-export default eslintCompatPlugin({
+export default {
   meta: { name: "no-untyped-updates" },
   rules: {
     "no-untyped-updates": {
@@ -648,4 +643,4 @@ export default eslintCompatPlugin({
       },
     },
   },
-});
+} satisfies Plugin;

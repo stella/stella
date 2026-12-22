@@ -432,6 +432,21 @@ function RouteComponentInner({
       return false;
     }
 
+    // Back to panel claims the same live editor before history navigation.
+    // The host will finish it if the panel never mounts.
+    const inspector = useInspectorTabsStore.getState();
+    if (
+      inspector.activeId === fieldId &&
+      inspector.tabs.some(
+        (tab) =>
+          tab.type === "pdf" &&
+          tab.id === fieldId &&
+          tab.metadataLane === "closed",
+      )
+    ) {
+      return false;
+    }
+
     const actions = docxActionsRef.current;
     if (!actions) {
       return true;
@@ -439,14 +454,15 @@ function RouteComponentInner({
 
     isLeavingDocxRef.current = true;
     const leaveResult = await Result.tryPromise(actions.leave);
-    isLeavingDocxRef.current = false;
     if (Result.isError(leaveResult)) {
+      isLeavingDocxRef.current = false;
       getAnalytics().captureError(leaveResult.error, {
         fingerprintKey: "RouteComponentInner:failure",
         scope: { type: "handler", handlerId: "RouteComponentInner:failure" },
       });
       return true;
     }
+    isLeavingDocxRef.current = leaveResult.value;
     return !leaveResult.value;
   });
   useUnsavedWork({
@@ -504,6 +520,23 @@ function RouteComponentInner({
       }) satisfies DocxEditorSlotBindings,
     [handleDocxBlockedUnlock, handleDocxClose, handleDocxSaved],
   );
+  // Exit the organizer and reveal the upload receipt in one navigation.
+  // Closing on the old field first lets a later version refresh choose the target.
+  const openSavedPdfField = (savedFieldId: string) => {
+    useInspectorTabsStore.getState().replaceFileFieldId(fieldId, savedFieldId);
+    detached(
+      navigate({
+        replace: true,
+        search: (previous) => ({
+          ...previous,
+          field: savedFieldId,
+          pdfMode: undefined,
+          pdfPage: undefined,
+        }),
+      }),
+      "document.navigate",
+    );
+  };
   const setIsPDFPageOrganizerOpen = (open: boolean) => {
     detached(
       navigate({
@@ -693,6 +726,11 @@ function RouteComponentInner({
       latestFileFieldForProperty.propertyId,
       latestFileFieldForProperty.id,
     );
+    // Consume a peer publication once, even while the open room owns the view.
+    // Losing write access later must never replay it as a new navigation.
+    if (docxUnlocked || isLeavingDocxRef.current) {
+      return;
+    }
     // The route owns the field id: the navigation below remounts this page
     // (keyed on the `field` param) on the newest version.
     useInspectorTabsStore
@@ -709,7 +747,13 @@ function RouteComponentInner({
       }),
       "document.navigate",
     );
-  }, [fieldId, isPDFPageOrganizerOpen, latestFileFieldForProperty, navigate]);
+  }, [
+    docxUnlocked,
+    fieldId,
+    isPDFPageOrganizerOpen,
+    latestFileFieldForProperty,
+    navigate,
+  ]);
 
   return (
     <DocumentPageFrame
@@ -1018,6 +1062,7 @@ function RouteComponentInner({
                           ? null
                           : {
                               flow: editorPdfSignFlow,
+                              openSavedField: openSavedPdfField,
                               target: pdfSignTarget,
                             }
                       }

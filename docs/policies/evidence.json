@@ -101,8 +101,8 @@
           "path": "scripts/verify-workflow.ts",
           "contains": [
             "const VERIFY_MARKER = \"STELLA_VERIFY\"",
-            "const phase = phaseFromMarker(environment[marker], mode, label)",
-            "const run = staticString(step[\"run\"],",
+            "entry?.phase ?? phaseFromMarker(environment[marker], mode, label)",
+            "const script = staticString(step[\"run\"],",
             "mode === \"verify\" ? \"ci.yml\" : \"autofix.yml\""
           ]
         },

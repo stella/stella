@@ -23,9 +23,11 @@ import { DAY_IN_MS } from "@stll/time";
 
 import { metadataUrlSchemaForAdapter } from "@/api/handlers/case-law/ingestion/metadata-url-schemas";
 import {
+  currentPageFilename,
   loadPageFixtures,
   PAGE_FIXTURE_MAX_AGE_DAYS,
-  stalePageFixtures,
+  PAGE_FIXTURE_WARNING_AGE_DAYS,
+  pageFixtureAlerts,
 } from "@/api/tests/case-law/page-fixtures";
 import { ukFclFixture } from "@/api/tests/helpers/case-law-enrolled-fixtures";
 
@@ -113,6 +115,43 @@ describe("fixture validation", () => {
     }
   });
 
+  test("a refresh covers only its own adapter and expires independently of the parser recording", async () => {
+    const fixtures = await loadPageFixtures();
+    const [original, other] = fixtures.filter(
+      ({ filename }) => !filename.includes("/"),
+    );
+    if (!original || !other) {
+      throw new TypeError("Expected distinct recorded publishers");
+    }
+    const now = new Date("2026-10-01T00:00:00Z");
+    const recordedAt = new Date(
+      now.getTime() - PAGE_FIXTURE_MAX_AGE_DAYS * DAY_IN_MS,
+    ).toISOString();
+    const pinned = [original, other].map(({ filename, data }) => ({
+      filename,
+      data: { ...data, recordedAt },
+    }));
+    const refresh = {
+      filename: currentPageFilename(original.data.adapter),
+      data: { ...original.data, recordedAt: now.toISOString() },
+    };
+    for (const inventory of [
+      [...pinned, refresh],
+      [refresh, ...pinned],
+    ]) {
+      expect(
+        pageFixtureAlerts(inventory, now).map(({ filename }) => filename),
+      ).toEqual([other.filename]);
+      expect(
+        pageFixtureAlerts(
+          inventory,
+          new Date(now.getTime() + PAGE_FIXTURE_MAX_AGE_DAYS * DAY_IN_MS),
+        ).map(({ filename }) => filename),
+      ).toEqual([other.filename, refresh.filename]);
+    }
+    expect(pageFixtureAlerts(pinned, now)).toHaveLength(2);
+  });
+
   test("a fixture turns due for re-recording on its maximum age, not a day before", async () => {
     const fixtures = await loadPageFixtures();
     expect(fixtures.length).toBeGreaterThan(0);
@@ -121,15 +160,27 @@ describe("fixture validation", () => {
       const recorded = new Date(fixture.data.recordedAt).getTime();
       const at = (days: number) => new Date(recorded + days * DAY_IN_MS);
       expect(
-        stalePageFixtures([fixture], at(PAGE_FIXTURE_MAX_AGE_DAYS - 1)),
+        pageFixtureAlerts([fixture], at(PAGE_FIXTURE_WARNING_AGE_DAYS - 1)),
       ).toEqual([]);
+      for (const days of [
+        PAGE_FIXTURE_WARNING_AGE_DAYS,
+        PAGE_FIXTURE_MAX_AGE_DAYS - 1,
+      ]) {
+        expect(
+          pageFixtureAlerts([fixture], at(days)).map(({ level }) => level),
+        ).toEqual(["warning"]);
+      }
       expect(
-        stalePageFixtures([fixture], at(PAGE_FIXTURE_MAX_AGE_DAYS)),
+        pageFixtureAlerts([fixture], at(-1)).map(({ level }) => level),
+      ).toEqual(["error"]);
+      expect(
+        pageFixtureAlerts([fixture], at(PAGE_FIXTURE_MAX_AGE_DAYS)),
       ).toEqual([
         {
           filename: fixture.filename,
           adapter: fixture.data.adapter,
           ageDays: PAGE_FIXTURE_MAX_AGE_DAYS,
+          level: "error",
         },
       ]);
     }

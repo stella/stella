@@ -87,6 +87,7 @@
       "passed": "A források alapján ellenőrizve",
       "revised": "A források alapján ellenőrizve. A javított változat alább következik."
     },
+    "draftStorageFailed": "A piszkozatok visszaállítása nem érhető el ezen az eszközön.",
     "edit": {
       "action": "Szerkesztés",
       "cancel": "Mégse",
@@ -122,8 +123,9 @@
     },
     "elsewhereBrowser": "Ez a lépés a számítógépe böngészőjében fut, a stella bővítményen keresztül. A befejezéshez nyissa meg ott ezt a beszélgetést a stella alkalmazásban.",
     "elsewhereConnector": "Ez a lépés egy alkalmazást kapcsol össze. Biztonsági okból az alkalmazásokat a számítógépen, a stella alkalmazásban lehet összekapcsolni, nem a mobilalkalmazásban.",
-    "elsewhereOther": "Erre a lépésre az alkalmazás ezen verziójában nem lehet válaszolni. Fejezze be a számítógépen, a stella alkalmazásban.",
+    "elsewhereReview": "Ellenőrizze a javasolt módosításokat a dokumentumszerkesztőben. Ezután térjen vissza ide, és frissítse a beszélgetést.",
     "elsewhereSecret": "Ehhez a lépéshez kulcs kell. Biztonsági okból a kulcsokat a számítógépen, a stella alkalmazásban lehet hozzáadni, nem a mobilalkalmazásban.",
+    "elsewhereUnreadable": "Az alkalmazás nem tudta betölteni a következő lépést. A folytatáshoz frissítse a beszélgetést, vagy nyissa meg a böngészőben.",
     "emptyDescription": "Az új beszélgetések és a legutóbbi szálak itt jelennek meg.",
     "emptyTitle": "Még nincsenek beszélgetések",
     "failure": {
@@ -248,6 +250,7 @@
     "newChat": "Új beszélgetés",
     "noMatchesDescription": "Egyik csevegés címe vagy ügy sem tartalmazza ezt: „{search}”.",
     "noMatchesTitle": "Nincs egyező csevegés",
+    "openChatWeb": "Beszélgetés megnyitása böngészőben",
     "pickDescription": "Válasszon szálat a listából, vagy kezdjen újat a + gombbal.",
     "pickFailed": "A fájlválasztót nem sikerült megnyitni. Próbálja újra.",
     "pickTitle": "Válasszon beszélgetést",
@@ -302,6 +305,7 @@
       "sendNow": "Küldés most"
     },
     "reasoning": "Érvelés",
+    "refreshChat": "Beszélgetés frissítése",
     "removeAttachment": "{name} eltávolítása",
     "resend": "Újraküldés",
     "retry": "Újrapróbálás",
@@ -485,6 +489,7 @@
       "resolve_comment": "Megjegyzés megoldása",
       "review_folder_consistency": "Mappa konzisztenciájának ellenőrzése",
       "run-stella-query": "Ügyadatok olvasása",
+      "run_document_review": "Dokumentumellenőrzés indítása",
       "run_playbook": "Playbook futtatása",
       "save_clause": "Kikötés mentése",
       "save_contact": "Kapcsolat mentése",
@@ -501,6 +506,7 @@
       "search-chat-history": "Keresés a csevegési előzményekben",
       "search-memory": "Keresés a memóriában",
       "search-past-chats": "Keresés a korábbi csevegésekben",
+      "search_library": "Keresés a könyvtárban",
       "set_field_value": "Mezőérték beállítása",
       "set_practice_jurisdictions": "Joghatóságok beállítása",
       "show_app": "Interaktív nézet megjelenítése",
@@ -556,27 +562,43 @@
     },
     "details": "Részletek",
     "edit": {
+      "cancel": "Jelenlegi mód megtartása",
+      "closeUnconfirmed": "Nincs mentendő módosítás. Nem sikerült megerősíteni, hogy a szerkesztési munkamenet véget ért.",
       "done": "Kész",
-      "finishFailed": "A módosításai mentve vannak, de még nem lett belőlük új verzió. Koppintson újra a Kész gombra, vagy lépjen ki: a következő szerkesztés innen folytatódik.",
+      "finishFailed": "A módosításokat mentettük. Nem sikerült ellenőrizni, hogy létrejött-e új verzió. Az újrapróbálkozáshoz koppintson a Kész gombra, vagy nyissa meg újra a dokumentumot az ellenőrzéshez.",
+      "leaseLost": "A szerkesztés leállt. A folytatáshoz nyissa meg újra a dokumentumot. Ha kilép, a nem mentett módosítások elvesznek.",
       "leave": "Kilépés",
+      "mode": "Szerkesztési mód",
       "newerVersion": "Időközben a dokumentum egy újabb verzióját mentették, ezért a szerkesztés abból folytatódik. Amit az imént beírt, nem maradt meg.",
       "notSaved": "Még nincs mentve",
       "notStored": "A legutóbbi módosításokat nem sikerült menteni. Maradjon, és próbálja újra, vagy lépjen ki nélkülük.",
       "openFailed": "Ez a dokumentum most nem szerkeszthető",
+      "read": "Csak olvasás",
+      "releaseRequest": "Valaki más is szerkesztené ezt a dokumentumot. Befejezi a szerkesztést, hogy ő is elkezdhesse?",
       "resumed": "Ennek a dokumentumnak van befejezetlen szerkesztése, ezért onnan folytatódik. Amit az imént beírt, nem maradt meg.",
       "saved": "Mentve",
       "saving": "Mentés…",
+      "start": "Közvetlen szerkesztés",
       "stay": "Maradok",
-      "takenOver": "Valaki más szerkeszti most ezt a dokumentumot. A legutóbbi mentés óta végzett módosításai nem maradtak meg."
+      "takenOver": "Valaki más szerkeszti most ezt a dokumentumot. Ha kilép, a nem mentett módosítások elvesznek.",
+      "track": "Változások követése"
     },
     "failedTitle": "A dokumentumot nem sikerült megnyitni",
     "failure": {
-      "android": "Az Android-alkalmazásban még nem lehet dokumentumokat megnyitni.",
+      "android": "Ez a fájl nem tekinthető meg előnézetben Androidon.",
       "dataBoxUnreadable": "A fájl sem adatfiók-üzenetként, sem kézbesítési igazolásként nem olvasható.",
       "failed": "Hiba történt a megnyitáskor. Próbálja újra egy kis idő múlva.",
       "noFile": "Ehhez a dokumentumhoz még nincs fájl.",
       "offline": "Nincs internetkapcsolat. Csatlakozzon az internethez, és próbálja újra.",
-      "unsupported": "Frissítse az alkalmazást a dokumentumok megnyitásához."
+      "unsupported": "Frissítse a stella alkalmazást, hogy fájlokat nyithasson meg ezen az eszközön."
+    },
+    "find": {
+      "close": "Keresés bezárása",
+      "failed": "Sikertelen keresés",
+      "next": "Következő találat",
+      "noMatches": "Nincs találat",
+      "previous": "Előző találat",
+      "title": "Keresés a dokumentumban"
     },
     "fit": "Szélesség",
     "openOriginal": "Eredeti megnyitása",
@@ -585,7 +607,7 @@
     "previewDescription": "Ez a fájl a rendszer előnézetében nyílik meg.",
     "retry": "Újra",
     "title": "Dokumentum",
-    "unrendered": "Ez a dokumentum itt nem jeleníthető meg, de a rendszer előnézete talán meg tudja nyitni.",
+    "unrendered": "Nem sikerült megjeleníteni a dokumentumot. Próbálja meg újra megnyitni.",
     "unscannedContent": {
       "encrypted": "Néhány benne lévő fájl jelszóval védett, ezért nem ellenőriztük őket fenyegetések szempontjából.",
       "unsupportedCompression": "Néhány benne lévő fájl olyan formátumban van tömörítve, amelyet a stella nem tud beolvasni, ezért nem ellenőriztük őket fenyegetések szempontjából."
@@ -705,13 +727,19 @@
     "languageAuto": "Automatikus",
     "languageAutoShort": "Auto",
     "letters": "Betűk",
+    "model": "Diktálási modell",
+    "modelDefault": "Szerver alapértelmezett",
     "moreSymbols": "További szimbólumok",
     "newLine": "Új sor",
     "nextKeyboard": "Következő billentyűzet",
-    "openToDictate": "Koppintson a diktáláshoz. Megnyílik a stella, és bekapcsolja a mikrofont.",
+    "noEmoji": "Nincs megfelelő emoji",
+    "openToDictate": "Diktálás a stella alkalmazásban",
     "paste": "Diktálás beillesztése",
+    "pins": "Szinkronizált kitűzések",
+    "pinsExpired": "stella → Továbbiak → Szinkronizált kitűzések → Használat a billentyűzeten 5 percig",
     "ready": "Koppintson a diktáláshoz, vagy tartsa lenyomva, és beszéljen",
     "recording": "Figyelek… koppintson a leállításhoz",
+    "searchEmoji": "Emojik keresése",
     "shift": "Shift",
     "silent": "Nem hallatszott semmi.",
     "space": "szóköz",
@@ -719,17 +747,34 @@
     "starting": "Indítás…",
     "stop": "Leállítás",
     "symbols": "Számok és szimbólumok",
-    "transcribing": "Átírás…"
+    "timerChoose": "Válasszon időzítőt a stella alkalmazásban",
+    "timerDenied": "Hozzáférés megtagadva az időzítőkhöz",
+    "timerFailed": "Az időzítőművelet sikertelen",
+    "timerOffline": "Ellenőrizze a kapcsolatot",
+    "timerPaused": "Az időzítő szünetel",
+    "timerResumed": "Az időzítő újra fut",
+    "timerSetup": "Az időzítők engedélyezéséhez nyissa meg a stella alkalmazást",
+    "timerStarted": "Az időzítő elindult",
+    "timerUnknown": "Újrapróbálkozás előtt ellenőrizze az időzítőket",
+    "transcribing": "Átírás…",
+    "undo": "Visszavonás"
   },
   "keyboardDictation": {
     "androidSetupEnable": "Koppintson a Billentyűzet beállításainak megnyitása gombra, és kapcsolja be a stella billentyűzetet.",
     "androidSetupMic": "Engedélyezze a mikrofonhoz való hozzáférést, hogy a billentyűzet közvetlenül rögzíthessen.",
     "androidSetupSwitch": "Koppintson a Billentyűzet váltása gombra vagy bármely alkalmazásban a billentyűzet ikonra, és válassza a stella lehetőséget.",
-    "fullAccessBody": "A billentyűzetek nem használhatják a mikrofont, ezért a stella alkalmazás rögzít és ír át helyettük, ugyanúgy, mint egy beszélgetésben. A teljes hozzáféréssel a billentyűzet és az alkalmazás ezen az iPhone-on átadhatja egymásnak a diktálás kezdetét, végét és szövegét. A billentyűzet semmit nem tárol abból, amit gépel, és saját maga nem kapcsolódik a hálózathoz.",
+    "fullAccessBody": "Teljes hozzáféréssel a billentyűzet időzítőparancsokat küldhet a stella alkalmazásnak, használhatja az Ön által engedélyezett kitűzött elemeket, és diktálás közben kommunikálhat az alkalmazással. Ha a mikrofont készenlétben tartja, vagy az alkalmazásban diktál, a hangfelvétel átírásra a szerverre kerül. Ha a mikrofon ki van kapcsolva, az alkalmazásban való kezdéshez válassza a „Diktálás a stella alkalmazásban” lehetőséget. A billentyűzet nem tárolja a begépelt szöveget.",
     "fullAccessNotSeen": "A billentyűzet még nem futott teljes hozzáféréssel.",
     "fullAccessOn": "A billentyűzet teljes hozzáféréssel fut.",
     "fullAccessTitle": "Miért kell teljes hozzáférés",
-    "layoutHint": "A stella billentyűzettel gépelt betűk. Egy betűt lenyomva tartva választhatja ki az ékezetes változatát: ě š č ř ž ý á í é ú ů ď ť ň, valamint a szlovák ä ô ľ ĺ ŕ. Teljes hozzáférés nélkül is lehet gépelni; csak a diktáláshoz kell, és a billentyűzet ekkor az iPhone nyelvének kiosztását használja.",
+    "handoffFailed": "Nyisd meg a billentyűzetet, és koppints újra a mikrofonra.",
+    "hapticsHint": "Billentyű- és diktálási rezgések. A Ki beállítás minden rezgést kikapcsol.",
+    "hapticsLight": "Gyenge",
+    "hapticsMedium": "Közepes",
+    "hapticsOff": "Ki",
+    "hapticsStrong": "Erős",
+    "hapticsTitle": "Haptikus visszajelzés",
+    "layoutHint": "Az ékezetes változatokhoz tartsa lenyomva a betűt. Teljes hozzáférés nélkül is gépelhet az iPhone nyelvének megfelelő kiosztással.",
     "layoutQwerty": "Angol (QWERTY)",
     "layoutQwertz": "Cseh (QWERTZ)",
     "layoutTitle": "Billentyűzetkiosztás",
@@ -747,7 +792,7 @@
     "switchKeyboard": "Billentyűzet váltása",
     "title": "stella billentyűzet",
     "warmActive": "A mikrofon eddig marad készenlétben: {time}.",
-    "warmHint": "Ennyi ideig a stella diktálás után a háttérben nyitva tartja a mikrofont, így a következő diktálás közvetlenül a billentyűzetről indul. Az iOS közben mutatja a mikrofon jelzőjét. Semmit nem rögzít és nem küld el, amíg nem koppint a billentyűzet mikrofonjára. Kikapcsolva a billentyűzet minden diktáláshoz megnyitja a stella alkalmazást.",
+    "warmHint": "Ennyi ideig a stella diktálás után a háttérben nyitva tartja a mikrofont, így a következő diktálás közvetlenül a billentyűzetről indul. Az iOS közben mutatja a mikrofon jelzőjét. Semmit nem rögzít és nem küld el, amíg nem koppint a billentyűzet mikrofonjára. Ha a mikrofon ki van kapcsolva, az alkalmazásban való kezdéshez válassza a „Diktálás a stella alkalmazásban” lehetőséget.",
     "warmHours": "{hours, plural, one {# óra} other {# óra}}",
     "warmMinutes": "{minutes, plural, one {# perc} other {# perc}}",
     "warmOff": "Ki",
@@ -804,6 +849,20 @@
     "documents": "Dokumentumok",
     "emptyDescription": "Az ügy dokumentumai és feladatai itt jelennek meg.",
     "emptyTitle": "Még nincs itt semmi",
+    "fileActions": {
+      "current": "Jelenlegi hely",
+      "loadFailed": "Nem sikerült betölteni a mappákat.",
+      "move": "Áthelyezés…",
+      "moveHere": "Áthelyezés ide",
+      "name": "Fájlnév",
+      "rename": "Átnevezés",
+      "root": "Legfelső szint"
+    },
+    "filters": {
+      "all": "Mind",
+      "empty": "Nincs megfelelő elem",
+      "reset": "Összes megjelenítése"
+    },
     "kind": {
       "document": "Dokumentum",
       "folder": "Mappa",
@@ -933,6 +992,9 @@
   "more": {
     "timers": "Időmérők"
   },
+  "network": {
+    "offline": "Offline · a módosítások csatlakozáskor szinkronizálódnak"
+  },
   "palette": {
     "noResults": "Semmi sem felel meg ennek: „{query}”",
     "placeholder": "Ügyek és beszélgetések keresése, vagy parancs futtatása"
@@ -941,18 +1003,37 @@
     "hideList": "Lista elrejtése",
     "showList": "Lista megjelenítése"
   },
+  "pinSync": {
+    "disable": "Eltávolítás a billentyűzetről",
+    "enable": "Használat a billentyűzeten 5 percig",
+    "enabled": "Ezek a kitűzött elemek legfeljebb 5 percig érhetők el a stella billentyűzetén.",
+    "failed": "Nem sikerült betölteni a szinkronizált kitűzéseket. Próbáld meg újra megosztani a csoportokat az asztali alkalmazásból.",
+    "keyboardFailed": "Nem sikerült módosítani a billentyűzet hozzáférését.",
+    "unavailable": "Még nincs szinkronizált csoport."
+  },
   "quickDictation": {
     "activityReady": "A diktálás kész",
     "activityReadyDetail": "Koppints, és nézd át a szöveget a stella alkalmazásban",
     "activityRecording": "Diktálás folyamatban",
     "activityRecordingDetail": "Koppints a Kész gombra a szöveg átnézéséhez",
+    "cleanupFailed": "Nem sikerült javítani a szöveget. A piszkozatod változatlan maradt.",
     "copied": "Kimásolva",
     "copy": "Másolás",
+    "copyFailed": "Nem sikerült kimásolni a szöveget.",
+    "discardFailed": "Nem sikerült törölni a felvételt. Próbáld újra.",
     "documentName": "Diktálás {when}",
+    "export": "Exportálás",
+    "exportMarkdown": "Markdown-fájl (.md)",
+    "exportText": "Szövegfájl (.txt)",
     "none": "Nincs váró diktálás. Indíts egyet a Művelet gombbal, a Sirivel vagy a Vezérlőközpontból.",
     "noneTitle": "Nincs mit átnézni",
+    "openFailed": "Nem sikerült megnyitni a felvételt. Próbáld újra.",
+    "raw": "Nyers",
+    "record": "Diktálás rögzítése",
+    "saveDocx": "Word-dokumentum (.docx)",
     "saveFailed": "A szöveget nem sikerült előkészíteni a mentéshez. Próbáld újra.",
     "sendToChat": "Küldés csevegésbe",
+    "shareFailed": "Nem sikerült megosztani a szöveget.",
     "text": "Diktált szöveg"
   },
   "role": {
@@ -1173,6 +1254,7 @@
     "loadMoreFailed": "További feladatokat nem sikerült betölteni.",
     "loadOneFailed": "Ezt a feladatot nem sikerült betölteni.",
     "markDone": "Késznek jelölés",
+    "markedDone": "Feladat kész",
     "matterTitle": "Ügy",
     "mattersFailed": "Az ügyeit nem sikerült betölteni.",
     "membersFailed": "Az ügy tagjait nem sikerült betölteni.",
@@ -1192,6 +1274,7 @@
     "priorityTitle": "Prioritás",
     "readOnly": "Ez a feladat egy csatlakoztatott naptárból származik, itt nem módosítható.",
     "reopen": "Újranyitás",
+    "reopened": "Feladat újranyitva",
     "retry": "Újra",
     "saveFailed": "A módosítást nem sikerült menteni. Próbálja újra.",
     "show": {
@@ -1228,6 +1311,10 @@
     "startTimer": "Időzítő indítása",
     "title": "Időzítők",
     "unavailable": "Az időrögzítés nincs bekapcsolva a szervezetében."
+  },
+  "updates": {
+    "ready": "Frissítés áll rendelkezésre",
+    "restart": "Újraindítás"
   },
   "writes": {
     "consentNeeded": "Ahhoz, hogy az alkalmazásból módosíthasson, a stella alkalmazásnak szüksége van az engedélyére. Jelentkezzen be újra a megadásához.",

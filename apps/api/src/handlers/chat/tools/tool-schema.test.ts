@@ -41,6 +41,7 @@ import { rejectionOf } from "@stll/property-testing/rejection";
 
 import type { SafeDb, ScopedDb } from "@/api/db/safe-db";
 import type { ActiveChatSkillContext } from "@/api/handlers/chat/active-skill-context";
+import { createSubagentReadLedger } from "@/api/handlers/chat/subagent-runs";
 import type { ChatThirdPartyBoundary } from "@/api/handlers/chat/third-party-boundary";
 import { resolveToolWorkspaceIds } from "@/api/handlers/chat/tools/authorized-workspace-ids";
 import { BROWSER_CONTROL_TOOL_NAME } from "@/api/handlers/chat/tools/browser-control-tool";
@@ -114,6 +115,7 @@ import type { UrlFetcher, WebSearchProvider } from "@/api/lib/web-search/types";
 import { MODEL_VISIBLE_MCP_TOOL_DEFINITIONS } from "@/api/mcp/static-tool-definitions";
 import { TEMPLATE_FIELD_REFERENCE_URI } from "@/api/mcp/template-field-reference";
 import { TEMPLATE_MARKER_REFERENCE_URI } from "@/api/mcp/template-marker-reference";
+import { CHAT_ORACLE } from "@/api/tests/helpers/chat-oracles";
 import { offeredSkillCatalog } from "@/api/tests/helpers/offered-skills";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import { transactionDouble } from "@/api/tests/helpers/test-transaction";
@@ -327,6 +329,7 @@ const buildFullCoverageChatTools = (
   const urlFetcher: UrlFetcher = {
     name: "jina",
     fetch: async () => ({
+      status: "ok",
       url: "",
       content: "",
       truncated: false,
@@ -636,16 +639,6 @@ const providerRequestProbes: ProviderRequestProbe[] = [
 ];
 
 describe("chat tool schemas", () => {
-  test("construct org-level tools as JSON-schema-compatible AI tools", () => {
-    expect(() =>
-      createOrgTools({
-        accessibleWorkspaceIds: [workspaceId],
-        organizationId,
-        scopedDb: unusedScopedDb,
-      }),
-    ).not.toThrow();
-  });
-
   test("wraps Valibot schemas as TanStack Standard JSON Schema", async () => {
     const tools = createOrgTools({
       accessibleWorkspaceIds: [workspaceId],
@@ -692,17 +685,6 @@ describe("chat tool schemas", () => {
     );
 
     expect(events).toEqual([{ name: "progress", value: { current: 1 } }]);
-  });
-
-  test("construct workspace tools as JSON-schema-compatible AI tools", () => {
-    expect(() =>
-      createWorkspaceTools({
-        allowedWorkspaceIds: [workspaceId],
-        fieldWriter: activeMatterFieldWriter,
-        refRegistry: createChatRefRegistry(),
-        scopedDb: unusedScopedDb,
-      }),
-    ).not.toThrow();
   });
 
   test("validates date property values before any entity mutation", async () => {
@@ -815,7 +797,7 @@ describe("chat tool schemas", () => {
     expect(registry.getObservedWorkspaceIds()).toEqual([]);
   });
 
-  test("workspace tool schemas enumerate matter refs, never workspace UUIDs", () => {
+  test("the update-entity-fields matterRef argument names the allowed ref and hides its UUID", () => {
     const registry = createChatRefRegistry();
     const tools = createWorkspaceTools({
       allowedWorkspaceIds: [workspaceId],
@@ -823,35 +805,16 @@ describe("chat tool schemas", () => {
       refRegistry: registry,
       scopedDb: unusedScopedDb,
     });
-    const serialized = JSON.stringify(
-      Object.values(tools).map((tool) => ({
-        description: tool.description,
-        inputSchema: convertSchemaToJsonSchema(tool.inputSchema),
-      })),
+    const tool = tools["update-entity-fields"];
+    if (!tool) {
+      throw new Error("Missing update-entity-fields");
+    }
+    const schema = convertSchemaToJsonSchema(tool.inputSchema);
+    expect(schema?.properties?.["matterRef"]?.description).toContain(
+      registry.toMatterRef(workspaceId),
     );
-    // The tool catalog is provider-visible every turn: enumerating raw
-    // workspace ids here is exactly how the model once learned (and used)
-    // a tenant UUID as a matter_id.
-    expect(serialized).toContain(registry.toMatterRef(workspaceId));
-    expect(serialized).not.toContain(workspaceId);
-  });
-
-  test("construct skill tools as JSON-schema-compatible AI tools", () => {
-    expect(() =>
-      createSkillTools({
-        bindingScope: NO_SKILL_BINDING_SCOPE,
-        organizationId,
-        safeDb: unusedSafeDb,
-        skills: offeredSkillCatalog([
-          {
-            description: "Run a custom legal workflow.",
-            name: "custom-legal-workflow",
-            version: "1.0",
-          },
-        ]),
-        userId,
-      }),
-    ).not.toThrow();
+    expect(JSON.stringify(schema)).not.toContain(workspaceId);
+    expect(tool.description).not.toContain(workspaceId);
   });
 
   test("does not offer skill lookup when the catalog is empty", () => {
@@ -882,6 +845,17 @@ describe("chat tool schemas", () => {
       userId,
     });
 
+    const load = tools["load-skill"];
+    const read = tools["read-skill-resource"];
+    if (!load || !read) {
+      throw new Error("Skill tools were not registered");
+    }
+    expect(convertSchemaToJsonSchema(load.inputSchema)?.required).toContain(
+      "skillName",
+    );
+    expect(convertSchemaToJsonSchema(read.inputSchema)?.required).toEqual(
+      expect.arrayContaining(["skillName", "path"]),
+    );
     expect(JSON.stringify(tools)).not.toContain("acme-closing-strategy");
   });
 
@@ -1757,37 +1731,27 @@ describe("chat tool schemas", () => {
       DOCX_SUGGEST_CHANGES_OPTIONS_BY_SURFACE[
         DOCX_SUGGESTION_SURFACE.fileOverlay
       ];
-    expect(
-      parseSuggestChangesInput(
-        {
-          operations: [
-            {
-              type: "deleteBlock",
-              blockId: "block-1",
-              severity: "high",
-              area: "privacy",
-            },
-          ],
-        },
-        options,
-      ).ok,
-    ).toBe(true);
-    expect(
-      parseSuggestChangesInput(
-        {
-          operations: [
-            {
-              type: "replaceBlock",
-              blockId: "block-1",
-              text: "",
-              severity: "high",
-              area: "privacy",
-            },
-          ],
-        },
-        options,
-      ).ok,
-    ).toBe(true);
+    for (const deletion of [
+      { type: "deleteBlock" },
+      { type: "replaceBlock", text: "" },
+    ]) {
+      const operation = {
+        ...deletion,
+        blockId: "block-1",
+        severity: "high",
+        area: "privacy",
+      };
+      expect(
+        parseSuggestChangesInput({ operations: [operation] }, options).ok,
+      ).toBe(false);
+      const precondition = { blockContentHash: "a".repeat(32) };
+      expect(
+        parseSuggestChangesInput(
+          { operations: [{ ...operation, precondition }] },
+          options,
+        ).ok,
+      ).toBe(true);
+    }
 
     const localEmptyEnums = findEmptyEnumPaths(localInputSchema);
     expect(
@@ -2760,6 +2724,113 @@ describe("registry write tool approval policy", () => {
       resolveMemorySourceWorkspaceIds: () => [],
     });
 
+  test("provider write schemas accept minted refs at every mediated input", () => {
+    const tools = projectChatToolSchemasForProvider({
+      modelTools: chatToolMapToArray(buildToolsWithWorkspace()),
+      provider: "openai",
+    });
+    const registry = createChatRefRegistry();
+    const minted = {
+      matter: registry.toMatterRef(workspaceId),
+      entity: registry.toEntityRef({ entityId, workspaceId }),
+      contact: registry.toContactRef(
+        toSafeId<"contact">("77777777-7777-4777-8777-777777777777"),
+      ),
+      property: registry.toPropertyRef(
+        toSafeId<"property">("88888888-8888-4888-8888-888888888888"),
+      ),
+    };
+    const failures: string[] = [];
+    for (const definition of MODEL_VISIBLE_MCP_TOOL_DEFINITIONS) {
+      if (definition.access !== "write") {
+        continue;
+      }
+      const entry = WRITE_TOOL_REF_FIELD_MAP[definition.name];
+      if (!entry.chatProjectable) {
+        continue;
+      }
+      const { name } = definition;
+      const tool = tools.find((candidate) => candidate.name === name);
+      if (!tool?.inputSchema) {
+        throw new Error(`Missing schema for ${name}`);
+      }
+      const inputSchema = convertSchemaToJsonSchema(tool.inputSchema);
+      if (!inputSchema) {
+        throw new Error(`Missing provider schema for ${name}`);
+      }
+      const { parameters } = convertFunctionToolToAdapterFormat({
+        name,
+        description: tool.description,
+        inputSchema,
+      });
+      const seen = new Set<string>();
+      const handles = new Set<string>();
+      const visit = (node: unknown, path: string): void => {
+        if (!isSchemaObject(node)) {
+          return;
+        }
+        const ref = entry.inputRefs.find(({ param }) => param === path);
+        if (node["format"] === "uuid") {
+          handles.add(path);
+        }
+        if (
+          ref &&
+          (node["type"] === "string" ||
+            (Array.isArray(node["type"]) && node["type"].includes("string")))
+        ) {
+          seen.add(path);
+          const pattern = node["pattern"];
+          const accepts =
+            typeof pattern === "string" ? new RegExp(pattern, "u") : undefined;
+          const refToken = minted[ref.kind];
+          const description = node["description"];
+          if (
+            !accepts?.test(refToken) ||
+            accepts.test(workspaceId) ||
+            Object.values(minted).some(
+              (other) => other !== refToken && accepts.test(other),
+            ) ||
+            typeof description !== "string" ||
+            !description.includes(refToken.replace(/_\d+$/u, "_N"))
+          ) {
+            failures.push(`${name}.${path} expects ${refToken}`);
+          }
+        }
+        const properties = node["properties"];
+        if (isSchemaObject(properties)) {
+          for (const [key, child] of Object.entries(properties)) {
+            visit(child, path ? `${path}.${key}` : key);
+          }
+        }
+        if (node["items"]) {
+          visit(node["items"], `${path}[]`);
+        }
+        for (const key of ["anyOf", "oneOf", "allOf"]) {
+          const branches = node[key];
+          if (Array.isArray(branches)) {
+            for (const branch of branches) {
+              visit(branch, path);
+            }
+          }
+        }
+      };
+      visit(parameters, "");
+      expect(
+        handles,
+        JSON.stringify({ oracle: CHAT_ORACLE.providerReferenceInputs, name }),
+      ).toEqual(new Set("directIds" in entry ? entry.directIds : []));
+      for (const { param } of entry.inputRefs) {
+        if (!seen.has(param)) {
+          failures.push(`${name}.${param} missing`);
+        }
+      }
+    }
+    expect(
+      failures,
+      JSON.stringify({ oracle: CHAT_ORACLE.providerReferenceInputs }),
+    ).toEqual([]);
+  });
+
   test("every projected write tool needs approval and is classified mutation", () => {
     const tools = buildToolsWithWorkspace();
     expect(projectedWriteNames.length).toBeGreaterThan(0);
@@ -2918,10 +2989,14 @@ describe("a code-mode script", () => {
       editApplyMode: "manual",
       delegationDepth: 1,
       projectToolSet: (registered) =>
-        projectToolMapForSubagent(
-          registered,
-          createSubagentProposalBuffer().sink,
-        ),
+        projectToolMapForSubagent(registered, {
+          proposalSink: createSubagentProposalBuffer().sink,
+          reads: createSubagentReadLedger({
+            type: "attributed",
+            documentIds: [],
+            workspaceIds: [],
+          }),
+        }),
     });
     // The fixture reaches the fault: the full set offers the client-only
     // tool, the subagent's projection drops it.

@@ -19,6 +19,7 @@ import type {
 import type { DataExportVersionScope } from "@/api/handlers/data-exports/manifest-schema";
 import type { PlannedPart } from "@/api/handlers/data-exports/part-plan";
 import {
+  DATA_EXPORT_CHECKSUMS_FILE_NAME,
   DATA_EXPORT_MATTER_RECORD_NAMES,
   DATA_EXPORT_ORGANIZATION_RECORD_NAMES,
 } from "@/api/lib/data-export/archive-plan";
@@ -263,6 +264,8 @@ export const planArchivePaths = async ({
       "parts",
       `part-${String(part.index).padStart(width, "0")}`,
     );
+    // Reserved, so no planned entry can take the checksums file's name.
+    allocator.reserve(`${directory}/${DATA_EXPORT_CHECKSUMS_FILE_NAME}`);
     return {
       ...part,
       paths: {

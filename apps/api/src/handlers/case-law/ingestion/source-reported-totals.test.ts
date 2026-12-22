@@ -1,6 +1,17 @@
-import { afterAll, beforeAll, expect, test } from "bun:test";
+import {
+  afterAll,
+  afterEach,
+  beforeAll,
+  expect,
+  setSystemTime,
+  test,
+} from "bun:test";
 import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
+
+import { ADAPTER_KEYS } from "@stll/case-law-ingestion-core/ingestion-constants";
+import { PUBLISHER_REFUSAL_UNTIL } from "@stll/case-law-ingestion-core/publisher-refusal-hold";
+import { publisherSourceRefusalError } from "@stll/case-law-ingestion-core/publisher-refusal.test-helper";
 
 import { databaseRelations } from "@/api/db/database-relations";
 import type { ScopedDb } from "@/api/db/safe-db";
@@ -14,6 +25,7 @@ import { testTransaction } from "@/api/tests/helpers/test-transaction";
 import { createTestPglite } from "@/api/tests/pglite-test-db";
 
 import {
+  holdSourceRefusedTotal,
   readSourceReportedTotals,
   setSourceReportedTotal,
   SourceReportedTotalError,
@@ -32,6 +44,12 @@ beforeAll(async () => {
 }, 120_000);
 afterAll(async () => {
   await client.close();
+});
+
+/** The test database follows the system time where a test sets it. */
+const HOLD_NOW_MS = Date.UTC(2026, 7, 12);
+afterEach(() => {
+  setSystemTime();
 });
 
 const seedSource = async (): Promise<string> => {
@@ -76,6 +94,55 @@ test("a set lands as the whole trio and reads back", async () => {
     reportedTotalAsOf: asOf,
     reportedTotalOrigin: SOURCE_TOTAL_ORIGIN.OPERATOR,
   });
+});
+
+test("a held source states the deadline its total waits for until it passes", async () => {
+  const adapterKey = await seedSource();
+  const readWith = async (deadline: unknown) => {
+    await db
+      .update(caseLawSources)
+      .set({ config: { [PUBLISHER_REFUSAL_UNTIL]: deadline } })
+      .where(eq(caseLawSources.adapterKey, adapterKey));
+    const rows = await readSourceReportedTotals(scopedDb);
+    return rows.find((row) => row.adapterKey === adapterKey);
+  };
+  const unheld = {
+    adapterKey,
+    reportedTotal: null,
+    reportedTotalAsOf: null,
+    reportedTotalOrigin: null,
+  };
+  setSystemTime(new Date(HOLD_NOW_MS));
+  const publisherHeldUntilMs = HOLD_NOW_MS + 1;
+  expect(await readWith(publisherHeldUntilMs)).toEqual({
+    ...unheld,
+    publisherHeldUntilMs,
+  });
+  expect(await readWith(HOLD_NOW_MS)).toEqual(unheld);
+  expect(await readWith("not a deadline")).toEqual(unheld);
+});
+
+test("a refused count holds its source, and no other", async () => {
+  const adapterKey = await seedSource();
+  const other = await seedSource();
+  const error = await publisherSourceRefusalError({
+    adapterKey: ADAPTER_KEYS.CZ_US,
+    message: "Count refused",
+  });
+
+  setSystemTime(new Date(HOLD_NOW_MS));
+  await holdSourceRefusedTotal({ scopedDb, adapterKey, error });
+  await holdSourceRefusedTotal({
+    scopedDb,
+    adapterKey: "no-such-source",
+    error,
+  });
+
+  const rows = await readSourceReportedTotals(scopedDb);
+  const heldUntil = (key: string) =>
+    rows.find((row) => row.adapterKey === key)?.publisherHeldUntilMs;
+  expect(heldUntil(adapterKey)).toBe(HOLD_NOW_MS + 15 * 60_000);
+  expect(heldUntil(other)).toBeUndefined();
 });
 
 test("a later set replaces every member, origin included", async () => {

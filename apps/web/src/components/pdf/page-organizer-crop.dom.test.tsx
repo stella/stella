@@ -4,8 +4,8 @@ import { afterAll, afterEach, expect, test } from "bun:test";
 
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
-import type { PageViewport } from "@/lib/pdf/pdfjs-loader";
 import { fakeRenderTask } from "@/lib/pdf/render-task.test-fixtures";
+import type { PageViewport } from "@/lib/pdf/viewer-loader";
 
 import type {
   CropPanelPage,
@@ -46,17 +46,10 @@ const makeViewport = ({
   const heightPt = (heightMm * 72) / 25.4;
   const rotated = rotation === 90 || rotation === 270;
   return {
-    viewBox: [0, 0, widthPt, heightPt],
-    userUnit: 1,
     scale,
     rotation,
-    offsetX: 0,
-    offsetY: 0,
-    transform: [scale, 0, 0, -scale, 0, heightPt * scale],
     width: (rotated ? heightPt : widthPt) * scale,
     height: (rotated ? widthPt : heightPt) * scale,
-    rawDims: { pageWidth: widthPt, pageHeight: heightPt, pageX: 0, pageY: 0 },
-    clone: () => makeViewport({ widthMm, heightMm, scale, rotation }),
     convertToViewportPoint: (x, y) => [x * scale, y * scale],
     convertToPdfPoint: (x, y) => [x / scale, y / scale],
   };
@@ -94,8 +87,8 @@ const makePage = ({
           makeViewport({
             widthMm,
             heightMm,
-            scale: options?.scale ?? 1,
-            rotation: options?.rotation ?? rotation,
+            scale: options.scale,
+            rotation: options.rotation ?? rotation,
           }),
         render: () => {
           calls.renders += 1;

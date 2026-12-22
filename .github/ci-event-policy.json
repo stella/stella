@@ -200,10 +200,12 @@
     "ci.yml/generated-sources": "pr-fast",
     "ci.yml/docker-checks": "queue",
     "ci.yml/ci-checks-generated": "pr-fast",
+    "ci.yml/ci-checks-generated-cancel": "queue",
     "ci.yml/ci-checks-policy": "pr-fast",
     "ci.yml/ci-checks-rest": "pr-fast",
     "ci.yml/ci-tests": "pr-fast",
     "ci.yml/ci-browser": "pr-fast",
+    "ci.yml/ci-browser-cancel": "queue",
     "ci.yml/code-quality-api": "pr-fast",
     "ci.yml/code-quality-api-cancel": "pr-fast",
     "ci.yml/service-suites": "pr-opt-in",
@@ -296,8 +298,8 @@
       "cancelInProgress": true
     },
     "local-run-e2e.yml": {
-      "role": "analysis",
-      "cancelInProgress": true
+      "role": "per-run-analysis",
+      "cancelInProgress": false
     },
     "publish-npm.yml": {
       "role": "publish",
@@ -332,8 +334,8 @@
       "cancelInProgress": false
     },
     "release-rehearsal.yml": {
-      "role": "analysis",
-      "cancelInProgress": true
+      "role": "per-run-analysis",
+      "cancelInProgress": false
     }
   },
   "periodicJobs": ["ci.yml/release-typecheck"]

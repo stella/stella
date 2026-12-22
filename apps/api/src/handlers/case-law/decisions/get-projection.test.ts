@@ -18,4 +18,5 @@ test("decision metadata selects payload presence without transferring AST or sec
   expect("documentAst" in fields).toBe(false);
   expect("sections" in fields).toBe(false);
   expect(query.sql).toContain('"document_ast" IS NOT NULL');
+  expect(query.sql).toContain('"sections" IS NOT NULL');
 });

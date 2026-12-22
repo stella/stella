@@ -566,13 +566,12 @@ describe("clause body preconditions", () => {
       });
     }
     expect(audits).toBe(0);
-    expect(
-      (
-        await testDb.query.clauses.findFirst({
-          where: { id: { eq: clauseId } },
-        })
-      )?.body,
-    ).toEqual(initialBody);
+    const readHead = async () =>
+      await testDb.query.clauses.findFirst({
+        where: { id: { eq: clauseId } },
+      });
+    const before = await readHead();
+    expect(before?.body).toEqual(initialBody);
     const equivalent = await Result.gen(() =>
       updateClauseHandler({
         editorId: ids.userA1,
@@ -596,7 +595,8 @@ describe("clause body preconditions", () => {
         eq(clauseVersions.clauseId, clauseId),
       ),
     ).toBe(LIMITS.clauseVersionsPerClause);
-    expect(audits).toBe(1);
+    expect(audits).toBe(0);
+    expect(await readHead()).toEqual(before);
   });
 
   test("restore at the version cap keeps the working body and history unchanged", async () => {

@@ -7,10 +7,15 @@ import { valkeyChannel } from "@stll/redis-config/channels";
 import { valkeyInfoMemoryReplyWithPolicy } from "@stll/redis-config/info-memory.test-support";
 import { coordinationKey } from "@stll/redis-config/keys";
 import { StoreUnavailableError } from "@stll/redis-config/store-policy";
+import { waitFor } from "@stll/test-kit";
 
 import { createFeedbackIntakeGuards } from "@/api/handlers/feedback/intake-guards";
 import { createAuthRateLimitStorage } from "@/api/lib/rate-limit/auth-storage";
-import { RedisRateLimitContext } from "@/api/lib/rate-limit/redis-context";
+import {
+  closeRateLimitStore,
+  connectRateLimitStore,
+  RedisRateLimitContext,
+} from "@/api/lib/rate-limit/redis-context";
 import { LimiterStoreUnavailableError } from "@/api/lib/rate-limit/store-unavailable";
 import {
   createBullMqConnection,
@@ -37,8 +42,15 @@ const key = coordinationKey({
 
 const withReportedPolicy = async (run: (sent: string[]) => Promise<void>) => {
   const sent: string[] = [];
-  const connect = spyOn(RedisClient.prototype, "connect").mockResolvedValue(
-    undefined,
+  // A connect that opens the socket, as the policy reads it.
+  const connect = spyOn(RedisClient.prototype, "connect").mockImplementation(
+    async function (this: RedisClient) {
+      Object.defineProperty(this, "connected", {
+        configurable: true,
+        value: true,
+      });
+      await Promise.resolve();
+    },
   );
   const send = spyOn(RedisClient.prototype, "send").mockImplementation(
     async (command) => {
@@ -150,6 +162,7 @@ for (const failurePolicy of ["fail_open_local", "fail_closed"] as const) {
   test(`a refused store retains the rate limiter's ${failurePolicy} policy`, async () => {
     await withReportedPolicy(async (sent) => {
       const errors: unknown[] = [];
+      closeRateLimitStore();
       const context = new RedisRateLimitContext({
         failurePolicy,
         onRedisError: (error) => {
@@ -157,6 +170,12 @@ for (const failurePolicy of ["fail_open_local", "fail_closed"] as const) {
         },
       });
       try {
+        // The process connects at startup; the refused store fails it.
+        connectRateLimitStore();
+        await waitFor(
+          () => (context.storeStatus() === "failed" ? true : undefined),
+          { description: "the startup connect is refused" },
+        );
         const increment = context.increment("store-policy-test");
         if (failurePolicy === "fail_open_local") {
           expect((await increment).count).toBe(1);
@@ -171,6 +190,7 @@ for (const failurePolicy of ["fail_open_local", "fail_closed"] as const) {
         expect(sent).toEqual(["INFO"]);
       } finally {
         context.kill();
+        closeRateLimitStore();
       }
     });
   });

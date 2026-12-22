@@ -3,22 +3,86 @@ import {
   SHAREPOINT_REFUSAL_CODE,
   type SharepointRefusalCode,
 } from "@stll/api-contract/sharepoint";
-import { parseSuggestChangesInput } from "@stll/folio-agents";
+import {
+  type FOLIO_AGENT_TOOL_NAMES,
+  parseSuggestChangesInput,
+} from "@stll/folio-agents";
+import type { FolioAgentToolInputByName } from "@stll/folio-agents/tool-contract";
 import { FOLIO_DOCUMENT_OPERATION_TYPES } from "@stll/folio-core";
+import { slugify } from "@stll/text-normalize";
 
 import { describeSuggestionChange } from "@/components/ai-suggestions/review-operation-labels";
 import { summarizeOperation } from "@/components/ai-suggestions/review-suggestion-builder";
 import {
   isApprovalOnceChatToolName,
+  isExternalMcpToolName,
   isToolApprovedByGrant,
 } from "@/components/chat/chat-ui-tools";
 import type {
   ApprovalToolName,
   ToolApprovalGrant,
 } from "@/components/chat/chat-ui-tools";
+import type { McpConnectionsResponse } from "@/lib/knowledge/queries";
+
+const EXTERNAL_MCP_SLUG_MAX_LENGTH = 64;
+
+const sanitizeExternalMcpSlug = (slug: string): string =>
+  slugify(slug, {
+    charset: "ascii",
+    fallback: "tool",
+    maxLength: EXTERNAL_MCP_SLUG_MAX_LENGTH,
+    separator: "_",
+  });
+
+type ExternalMcpGrantConnection = Pick<
+  McpConnectionsResponse["connections"][number],
+  "connectorSlug" | "enabled" | "readOnlyExposedToolNames" | "writePolicy"
+>;
+
+/**
+ * Whether a standing grant (`conversation` or `always`) can cover an external
+ * MCP tool. Mirrors the server's `writePolicy` rules:
+ * - `allow_writes`: standing grants cover every tool on the connector.
+ * - `ask_before_writing` / `read_only`: standing grants cover only tools that
+ *   explicitly declared `readOnlyHint: true`.
+ * Fails closed when connections are not loaded yet or match ambiguously.
+ */
+export const canGrantExternalMcpTool = ({
+  connections,
+  toolName,
+}: {
+  connections: readonly ExternalMcpGrantConnection[] | undefined;
+  toolName: ApprovalToolName;
+}): boolean => {
+  if (!isExternalMcpToolName(toolName)) {
+    return true;
+  }
+  if (connections === undefined) {
+    return false;
+  }
+  const matches = connections.filter(
+    (connection) =>
+      connection.enabled &&
+      toolName.startsWith(
+        `mcp__${sanitizeExternalMcpSlug(connection.connectorSlug)}__`,
+      ),
+  );
+  if (matches.length !== 1) {
+    return false;
+  }
+  const matched = matches[0];
+  if (matched === undefined) {
+    return false;
+  }
+  if (matched.writePolicy === "allow_writes") {
+    return true;
+  }
+  return matched.readOnlyExposedToolNames.includes(toolName);
+};
 
 type HasAutomaticApprovalOptions = {
   alwaysApprovedTools: ReadonlySet<ToolApprovalGrant>;
+  canAllowInConversation: boolean;
   canAlwaysAllow: boolean;
   conversationApprovedTools: ReadonlySet<ToolApprovalGrant>;
   name: ApprovalToolName;
@@ -26,13 +90,15 @@ type HasAutomaticApprovalOptions = {
 
 export const hasAutomaticApproval = ({
   alwaysApprovedTools,
+  canAllowInConversation,
   canAlwaysAllow,
   conversationApprovedTools,
   name,
 }: HasAutomaticApprovalOptions) =>
   !requiresPerCallChatApproval(name) &&
   !isApprovalOnceChatToolName(name) &&
-  (isToolApprovedByGrant(conversationApprovedTools, name) ||
+  ((canAllowInConversation &&
+    isToolApprovedByGrant(conversationApprovedTools, name)) ||
     (canAlwaysAllow && isToolApprovedByGrant(alwaysApprovedTools, name)));
 
 /**
@@ -109,6 +175,9 @@ export type ProposedDocxEdit = {
   text: string | null;
 };
 
+export type ProposedDocxInput =
+  FolioAgentToolInputByName[typeof FOLIO_AGENT_TOOL_NAMES.suggestChanges];
+
 // Every type, whatever the surface allowed: the card only words the call.
 const DESCRIBABLE_OPERATIONS = {
   operationTypes: FOLIO_DOCUMENT_OPERATION_TYPES,
@@ -121,12 +190,20 @@ const DESCRIBABLE_OPERATIONS = {
  * rest; one it cannot read is left out (the card's count still includes it).
  */
 export const describeProposedDocxEdits = (
-  operations: readonly unknown[],
-): ProposedDocxEdit[] =>
-  operations.flatMap((raw) => {
+  input: ProposedDocxInput,
+): ProposedDocxEdit[] => {
+  // A version-pinned batch may omit per-block hashes. The preview only
+  // decodes that proposal. The reviewer checks the live version on apply.
+  const options = input.documentVersion
+    ? {
+        ...DESCRIBABLE_OPERATIONS,
+        documentVersion: { current: input.documentVersion },
+      }
+    : DESCRIBABLE_OPERATIONS;
+  return input.operations.flatMap((raw) => {
     const parsed = parseSuggestChangesInput(
-      { operations: [raw] },
-      DESCRIBABLE_OPERATIONS,
+      { ...input, operations: [raw] },
+      options,
     );
     const operation = parsed.ok ? parsed.operations.at(0) : undefined;
     if (operation === undefined) {
@@ -140,3 +217,4 @@ export const describeProposedDocxEdits = (
         : null;
     return [{ summary: summarizeOperation(operation), text }];
   });
+};

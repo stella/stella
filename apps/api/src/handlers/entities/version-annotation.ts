@@ -6,6 +6,7 @@ import { entities, entityVersions } from "@/api/db/schema";
 import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
 import type { AuditRecorder } from "@/api/lib/audit-log";
 import type { SafeId } from "@/api/lib/branded-types";
+import { withAggregateRowQuery } from "@/api/lib/db/aggregate-lock";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 
 const VERSION_ANNOTATION_COLUMNS = {
@@ -45,31 +46,36 @@ export const updateVersionAnnotation = async function* ({
 }: UpdateVersionAnnotationOptions) {
   const outcome = yield* Result.await(
     safeDb(async (tx) => {
-      const existing = await tx
-        .select({
-          entityName: entities.name,
-          kind: entities.kind,
-          annotation: VERSION_ANNOTATION_COLUMNS[field],
-          readOnly: entities.readOnly,
-        })
-        .from(entityVersions)
-        .innerJoin(
-          entities,
-          and(
-            eq(entities.id, entityVersions.entityId),
-            eq(entities.workspaceId, entityVersions.workspaceId),
-          ),
-        )
-        .where(
-          and(
-            eq(entityVersions.id, versionId),
-            eq(entityVersions.entityId, entityId),
-            eq(entityVersions.workspaceId, workspaceId),
-            isNull(entityVersions.deletedAt),
-          ),
-        )
-        .limit(1);
-      const previous = existing.at(0);
+      // Lock in deletion order so the audit predecessor and the read-only
+      // decision stay current through the write.
+      const locked = await withAggregateRowQuery({
+        tx,
+        aggregate: "entity",
+        id: { id: entityId, workspaceId },
+        mode: "update",
+        children: [
+          { aggregate: "entityVersion", id: { id: versionId, workspaceId } },
+        ],
+        select: (lockTx) =>
+          lockTx
+            .select({
+              entityId: entities.id,
+              workspaceId: entities.workspaceId,
+              versionId: entityVersions.id,
+              versionWorkspaceId: entityVersions.workspaceId,
+              entityName: entities.name,
+              kind: entities.kind,
+              readOnly: entities.readOnly,
+              annotation: VERSION_ANNOTATION_COLUMNS[field],
+            })
+            .from(entities)
+            .innerJoin(
+              entityVersions,
+              eq(entityVersions.entityId, entities.id),
+            ),
+        where: isNull(entityVersions.deletedAt),
+      });
+      const previous = locked.rows.at(0);
       if (!previous) {
         return { status: "not-found" as const };
       }
@@ -77,11 +83,6 @@ export const updateVersionAnnotation = async function* ({
         return { status: "read-only" as const };
       }
 
-      // Gate the write on liveness too, not just the pre-read: a delete-version
-      // tombstoning this version between the SELECT and this UPDATE would
-      // otherwise still let the annotation land on a withdrawn version. With the
-      // predicate in the WHERE, the update affects zero rows in that race and
-      // the handler returns 404.
       const updated = await tx
         .update(entityVersions)
         .set(field === "label" ? { label: value } : { description: value })

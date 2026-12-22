@@ -7,9 +7,10 @@
  */
 
 import { Result } from "better-result";
-import { and, asc, desc, eq, inArray, or, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, sql } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
 
+import { anyOf } from "@/api/db/predicates";
 import type { SafeDb, SafeDbError } from "@/api/db/safe-db-types";
 import {
   fields,
@@ -354,8 +355,8 @@ export const listLatestRunSummaries = async ({
   // A run belongs to one file of a document, so two files of one document
   // each have their own latest run.
   const entityIds = [...new Set(documents.map((doc) => doc.entityId))];
-  const namedFiles = or(
-    ...documents.map((doc) =>
+  const namedFiles = anyOf(
+    documents.map((doc) =>
       and(
         eq(legalListVerificationRuns.entityId, doc.entityId),
         eq(legalListVerificationRuns.fileFieldId, doc.fileFieldId),

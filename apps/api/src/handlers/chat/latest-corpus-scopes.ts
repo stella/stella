@@ -8,6 +8,7 @@ import {
   parseChatCorpusHref,
 } from "@stll/api-contract";
 import { isChatPastedTextPart } from "@stll/api-contract/chat";
+import { pushEach } from "@stll/collections";
 
 import { isChatTextPart } from "@/api/handlers/chat/chat-message-parts";
 import type { PersistableChatMessage } from "@/api/handlers/chat/types";
@@ -25,12 +26,12 @@ const corpusScopesInMarkdown = (markdown: string): ChatCorpusScope[] => {
       definitions.set(node.identifier, node.url);
     }
     if ("children" in node) {
-      nodes.push(...node.children.toReversed());
+      pushEach(nodes, node.children.toReversed());
     }
   }
 
   const scopes: ChatCorpusScope[] = [];
-  nodes.push(...tree.children.toReversed());
+  pushEach(nodes, tree.children.toReversed());
   for (let node = nodes.pop(); node !== undefined; node = nodes.pop()) {
     let href: string | undefined;
     if (node.type === "link") {
@@ -43,7 +44,7 @@ const corpusScopesInMarkdown = (markdown: string): ChatCorpusScope[] => {
       scopes.push(scope);
     }
     if ("children" in node) {
-      nodes.push(...node.children.toReversed());
+      pushEach(nodes, node.children.toReversed());
     }
   }
   return scopes;

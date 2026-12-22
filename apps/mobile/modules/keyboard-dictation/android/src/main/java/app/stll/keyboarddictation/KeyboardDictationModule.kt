@@ -17,25 +17,62 @@ class ChunkRulesRecord : Record {
   @Field var totalMaxMs: Double = 300_000.0
 }
 
+class CloudModelRecord : Record {
+  @Field var id: String = ""
+  @Field var label: String = ""
+}
+
 /**
  * Android counterpart to `KeyboardDictationModule.swift`: bridges the
  * in-process `StellaInputMethodService` and `KeyboardDictationSession` to the
  * shared React Native `KeyboardDictationHost` transcription pipeline.
  */
 class KeyboardDictationModule : Module() {
+  private val capture: () -> Unit = { sendEvent("onCapture", emptyMap<String, Any>()) }
+  private val status: () -> Unit = { sendEvent("onStatus", emptyMap<String, Any>()) }
+  private val timer: () -> Unit = { sendEvent("onTimerRequest", emptyMap<String, Any>()) }
+
   override fun definition() = ModuleDefinition {
     Name("KeyboardDictation")
 
-    Events("onCapture", "onStatus")
+    Events("onCapture", "onStatus", "onTimerRequest")
 
     OnCreate {
       appContext.reactContext?.let { KeyboardDictationSession.configure(it) }
-      KeyboardDictationSession.onCapture = {
-        sendEvent("onCapture", emptyMap<String, Any>())
-      }
-      KeyboardDictationSession.onStatus = {
-        sendEvent("onStatus", emptyMap<String, Any>())
-      }
+      KeyboardDictationSession.onStatus = status
+    }
+
+    OnStartObserving("onCapture") {
+      KeyboardDictationSession.onCapture = capture
+    }
+    OnStopObserving("onCapture") {
+      if (KeyboardDictationSession.onCapture === capture) KeyboardDictationSession.onCapture = null
+    }
+
+    OnStartObserving("onTimerRequest") { KeyboardTimer.attach(timer) }
+    OnStopObserving("onTimerRequest") { KeyboardTimer.detach(timer) }
+    Function("takeTimerRequest") { KeyboardTimer.take() }
+    Function("finishTimerRequest") { id: String, notice: String, chooser: String? ->
+      KeyboardTimer.finish(id, notice, chooser)
+    }
+
+    OnDestroy {
+      KeyboardTimer.detach(timer)
+      if (KeyboardDictationSession.onCapture === capture) KeyboardDictationSession.onCapture = null
+      if (KeyboardDictationSession.onStatus === status) KeyboardDictationSession.onStatus = null
+      KeyboardPins.clear()
+    }
+
+    AsyncFunction("openPins") { code: String, ciphertext: String, context: String ->
+      KeyboardPins.open(code, ciphertext, context)
+    }
+
+    Function("setPins") { json: String? ->
+      KeyboardPins.offer(appContext.reactContext, json)
+    }
+
+    Function("pinsActive") {
+      appContext.reactContext?.let { KeyboardPins.active(it) != null } ?: false
     }
 
     Function("configure") { _: String ->
@@ -51,6 +88,25 @@ class KeyboardDictationModule : Module() {
     Function("setLayout") { layout: String ->
       val context = appContext.reactContext ?: return@Function false
       KeyboardDictationSession.setLayout(context, layout)
+    }
+
+    Function("setLanguage") { language: String ->
+      val context = appContext.reactContext ?: return@Function false
+      KeyboardDictationSession.setLanguage(context, language)
+    }
+
+    Function("setHaptics") { haptics: String ->
+      val context = appContext.reactContext ?: return@Function false
+      KeyboardDictationSession.setHaptics(context, haptics)
+    }
+
+    Function("setCloudModels") { models: List<CloudModelRecord>, selectedModelId: String? ->
+      val context = appContext.reactContext ?: return@Function false
+      KeyboardDictationSession.setCloudModels(
+        context,
+        models.map { CloudModel(id = it.id, label = it.label) },
+        selectedModelId,
+      )
     }
 
     Function("setMicrophone") { microphone: String ->
@@ -82,8 +138,8 @@ class KeyboardDictationModule : Module() {
       false
     }
 
-    Function("startCapture") { jobId: String, language: String ->
-      KeyboardDictationSession.startCapture(jobId, language)
+    Function("startCapture") { jobId: String, language: String, modelId: String? ->
+      KeyboardDictationSession.startCapture(jobId, language, modelId)
     }
 
     Function("stopCapture") { jobId: String ->

@@ -2,7 +2,6 @@ import { useCallback, useRef, useState } from "react";
 import type { ReactNode } from "react";
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useDebouncedCallback } from "use-debounce";
 import { useTranslations } from "use-intl";
 
 import { CLAUSE_DIRECTIVES_INVALID_CODE } from "@stll/api-contract";
@@ -27,7 +26,7 @@ import {
   DialogPopup,
   DialogTitle,
 } from "@stll/ui/dialog";
-import { useExternalSyncEffect } from "@stll/ui/effects";
+import { useDebouncedCallback, useExternalSyncEffect } from "@stll/ui/effects";
 import {
   ChevronDownIcon,
   ChevronUpIcon,
@@ -1036,7 +1035,6 @@ const ClauseInlineTextField = ({
       return { data, error };
     },
     onRefresh,
-    onError: () => setDraft(value ?? ""),
   });
 
   if (!canEdit) {
@@ -1059,7 +1057,7 @@ const ClauseInlineTextField = ({
       <Input
         id={`clause-${field}`}
         onBlur={() => {
-          detached(commit(draft), "clause-detail.commit");
+          commit(draft);
         }}
         onChange={(e) => setDraft(e.target.value)}
         placeholder={placeholder}
@@ -1097,7 +1095,7 @@ const ClauseUsageNotesField = ({
   });
 
   const debouncedSave = useDebouncedCallback((text: string) => {
-    detached(save(text), "clause-detail.save");
+    save(text);
   }, 1200);
 
   if (!canEdit) {
@@ -1122,7 +1120,7 @@ const ClauseUsageNotesField = ({
         id="clause-usage-notes"
         onBlur={() => {
           debouncedSave.cancel();
-          detached(save(draft), "clause-detail.save");
+          save(draft);
         }}
         onChange={(e) => {
           setDraft(e.target.value);

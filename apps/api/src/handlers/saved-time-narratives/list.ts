@@ -4,6 +4,7 @@ import * as v from "valibot";
 
 import { numberFromString } from "@stll/api-contract/http-input";
 
+import { allOf } from "@/api/db/predicates";
 import { savedTimeNarratives } from "@/api/db/schema";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
@@ -114,7 +115,7 @@ const listSavedTimeNarratives = createSafeRootHandler(
             updatedAt: savedTimeNarratives.updatedAt,
           })
           .from(savedTimeNarratives)
-          .where(and(...conditions))
+          .where(allOf(conditions))
           .orderBy(asc(savedTimeNarratives.name), asc(savedTimeNarratives.id))
           .limit(limit + 1),
       ),

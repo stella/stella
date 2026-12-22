@@ -35,6 +35,9 @@ export const prepareMonitoringContacts = async ({
     practiceJurisdictions: [],
     now,
     resultMode: "complete",
+    // Monitoring diffs each contact against the active edition, so it waits
+    // for the process's build of it rather than screen an older index.
+    indexEdition: "active",
     indexCache,
   });
   return contactRows.map((contact, index) => {

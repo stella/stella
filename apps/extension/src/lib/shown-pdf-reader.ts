@@ -284,6 +284,7 @@ export const readShownPdf = async (
     return read;
   }
   const blob = new Blob(read.chunks, { type: "application/pdf" });
+  // oxlint-disable-next-line no-object-url-leak/no-object-url-leak -- revoked by releaseKeptBytes(downloadUrl) below
   const downloadUrl = URL.createObjectURL(blob);
   keptBlobs.set(downloadUrl, blob);
   return {

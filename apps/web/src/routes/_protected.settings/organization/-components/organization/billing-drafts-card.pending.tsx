@@ -31,16 +31,14 @@ export const BillingDraftsCardFrame = ({
 );
 
 /** The billing drafts card while its configuration is read. */
-export const BillingDraftsCardPending = () => (
-  <BillingDraftsCardFrame>
-    <FieldFace layout="inline">
-      <SwitchFace />
-      <LabelFace>
-        <PendingText
-          barClassName="w-32"
-          id="settings.organization.billingDrafts.title"
-        />
-      </LabelFace>
-    </FieldFace>
-  </BillingDraftsCardFrame>
+export const BillingDraftsControlsPending = () => (
+  <FieldFace layout="inline">
+    <SwitchFace />
+    <LabelFace>
+      <PendingText
+        barClassName="w-32"
+        id="settings.organization.billingDrafts.title"
+      />
+    </LabelFace>
+  </FieldFace>
 );

@@ -1,4 +1,4 @@
-import { eslintCompatPlugin } from "@oxlint/plugins";
+import type { Plugin } from "@oxlint/plugins";
 // Detect physical directional Tailwind CSS properties that should
 // use logical equivalents for RTL support.
 //
@@ -82,7 +82,7 @@ const reportPhysicalProperty = (context, node) => {
   });
 };
 
-export default eslintCompatPlugin({
+export default {
   meta: { name: "no-physical-properties" },
   rules: {
     "no-physical-properties": {
@@ -119,4 +119,4 @@ export default eslintCompatPlugin({
       },
     },
   },
-});
+} satisfies Plugin;

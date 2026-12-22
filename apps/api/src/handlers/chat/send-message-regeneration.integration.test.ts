@@ -1,14 +1,28 @@
+import { panic } from "better-result";
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { asc, eq, inArray } from "drizzle-orm";
+import { arrayContains, asc, eq, inArray } from "drizzle-orm";
 
 import { CHAT_SEND_MODE } from "@stll/anonymize-chat";
 import { CHAT_TURN_INTENT } from "@stll/api-contract/chat-turn-request";
+import type { ChatTurnIntent } from "@stll/api-contract/chat-turn-request";
 
 import type { SafeDb, ScopedDb } from "@/api/db/safe-db";
-import { chatMessages, chatThreads, chatTurns } from "@/api/db/schema";
+import {
+  chatMessages,
+  chatThreads,
+  chatTurns,
+  entityDeletionCleanupRequests,
+  userFiles,
+} from "@/api/db/schema";
 import { createScopedDb } from "@/api/db/scoped";
-import { toPersistedChatMessageContentV3 } from "@/api/handlers/chat/chat-message-parts";
+import {
+  chatMessageFromPersisted,
+  getChatAttachmentUrl,
+  isChatAttachmentPart,
+  toPersistedChatMessageContentV3,
+} from "@/api/handlers/chat/chat-message-parts";
 import type { ChatSendRequest } from "@/api/handlers/chat/chat-schema";
+import { urlsOfMessage } from "@/api/handlers/chat/latest-user-urls";
 import { createSendMessage } from "@/api/handlers/chat/send-message";
 import { compactMessagesForContext } from "@/api/handlers/chat/send-message-compaction";
 import {
@@ -21,8 +35,12 @@ import type { OrgAIConfig } from "@/api/lib/ai-config";
 import { toSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
 import { createChatRefRegistry } from "@/api/lib/chat/ref-registry";
+import { toDataUrl } from "@/api/lib/data-url";
 import { sessionMemberRole } from "@/api/lib/permission-authorization";
+import { toUserFileUrl } from "@/api/lib/user-files/types";
 import { createChatStreamMock } from "@/api/tests/helpers/chat-stream-mock";
+import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
+import type { FakeS3 } from "@/api/tests/helpers/fake-s3";
 import { createTestOrgAISettingsGetter } from "@/api/tests/helpers/handler-context";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import { driverScopedDb } from "@/api/tests/helpers/test-transaction";
@@ -78,7 +96,9 @@ let testDb: TestDatabase;
 let ids: TestIds;
 let safeDb: SafeDb;
 let scopedDb: ScopedDb;
+let fakeS3: FakeS3;
 const seededThreadIds: SafeId<"chatThread">[] = [];
+const cleanupRequestIds: SafeId<"entityDeletionCleanupRequest">[] = [];
 
 beforeAll(async () => {
   const fixture = await getRlsFixture();
@@ -88,10 +108,20 @@ beforeAll(async () => {
     createScopedDb(testDb, [ids.wsA1, ids.wsA2], ids.orgA, ids.userA1),
   );
   safeDb = toSafeDbMock(scopedDb);
+  fakeS3 = startFakeS3();
 });
 
 afterAll(async () => {
+  fakeS3.stop();
+  if (cleanupRequestIds.length > 0) {
+    await testDb
+      .delete(entityDeletionCleanupRequests)
+      .where(inArray(entityDeletionCleanupRequests.id, cleanupRequestIds));
+  }
   if (seededThreadIds.length > 0) {
+    await testDb
+      .delete(userFiles)
+      .where(inArray(userFiles.threadId, seededThreadIds));
     await testDb
       .delete(chatThreads)
       .where(inArray(chatThreads.id, seededThreadIds));
@@ -133,20 +163,35 @@ const seedThread = async ({
   return threadId;
 };
 
+/** The turn intent each kind of send carries; a new message carries none. */
+const SEND_TURN_INTENT = {
+  edit: CHAT_TURN_INTENT.edit,
+  newMessage: undefined,
+  regenerate: CHAT_TURN_INTENT.regenerate,
+} as const satisfies Record<string, ChatTurnIntent | undefined>;
+
 const createContext = ({
   message,
   threadId,
+  send = "regenerate",
 }: {
   message: ChatSendRequest["message"];
   threadId: SafeId<"chatThread">;
+  send?: keyof typeof SEND_TURN_INTENT;
 }): SendMessageCtx => {
+  const turnIntent = SEND_TURN_INTENT[send];
   const forwardedProps = {
     contextMatterIds: [],
     message,
     runId: `run-${message.id}`,
     sendMode: CHAT_SEND_MODE.rawOverride,
     threadId,
-    turnIntent: CHAT_TURN_INTENT.regenerate,
+    // An edit names the message it rewrites; a regeneration names it only
+    // as the message it carries.
+    ...(turnIntent === CHAT_TURN_INTENT.edit
+      ? { truncateAfterMessageId: message.id }
+      : {}),
+    ...(turnIntent === undefined ? {} : { turnIntent }),
   };
   return asTestRaw<SendMessageCtx>({
     body: {
@@ -270,4 +315,209 @@ describe("explicit chat regeneration", () => {
         .where(eq(chatMessages.threadId, threadId)),
     ).toHaveLength(3);
   });
+
+  test("answers the stored message, whatever text the client sends with it", async () => {
+    const userMessageId = toSafeId<"chatMessage">(Bun.randomUUIDv7());
+    const storedText = "Shrň https://zadana-adresa.invalid/clanky/plne-moci";
+    const threadId = await seedThread({
+      messages: [
+        { id: userMessageId, role: "user", text: storedText },
+        {
+          id: toSafeId<"chatMessage">(Bun.randomUUIDv7()),
+          role: "assistant",
+          text: "Old summary",
+        },
+      ],
+    });
+
+    streamChatMock.mockClear();
+    const result = await sendMessage.handler(
+      createContext({
+        message: {
+          id: userMessageId,
+          parts: [
+            {
+              content: "Shrň https://vlozena-adresa.invalid/sber",
+              type: "text",
+            },
+          ],
+          role: "user",
+        },
+        threadId,
+      }),
+    );
+    expect(result).toBeInstanceOf(Response);
+
+    const stored = await testDb
+      .select({
+        content: chatMessages.content,
+        id: chatMessages.id,
+        role: chatMessages.role,
+      })
+      .from(chatMessages)
+      .where(eq(chatMessages.id, userMessageId));
+    const message = chatMessageFromPersisted(
+      stored.at(0) ?? panic("The regenerated message stays stored"),
+    );
+    expect(message.parts).toEqual([{ content: storedText, type: "text" }]);
+    // The links a later turn may read are still the ones the author wrote.
+    expect(urlsOfMessage(message)).toEqual([
+      "https://zadana-adresa.invalid/clanky/plne-moci",
+    ]);
+  });
+
+  test("stores nothing from a file part the regenerated message carries", async () => {
+    const userMessageId = toSafeId<"chatMessage">(Bun.randomUUIDv7());
+    const threadId = await seedThread({
+      messages: [
+        { id: userMessageId, role: "user", text: "Summarize the lease" },
+        {
+          id: toSafeId<"chatMessage">(Bun.randomUUIDv7()),
+          role: "assistant",
+          text: "Old summary",
+        },
+      ],
+    });
+    const writesBefore = storedObjectWrites();
+
+    streamChatMock.mockClear();
+    await sendMessage.handler(
+      createContext({
+        message: {
+          id: userMessageId,
+          parts: [
+            { content: "Summarize the lease", type: "text" },
+            attachedTextFile("The tenant pays monthly."),
+          ],
+          role: "user",
+        },
+        threadId,
+      }),
+    );
+
+    expect(storedObjectWrites()).toBe(writesBefore);
+    expect(await storedFileIds(threadId)).toEqual([]);
+    expect(await storedAttachmentUrls(userMessageId)).toEqual([]);
+  });
+
+  test("stores a file part an edit adds", async () => {
+    const userMessageId = toSafeId<"chatMessage">(Bun.randomUUIDv7());
+    const threadId = await seedThread({
+      messages: [
+        { id: userMessageId, role: "user", text: "Summarize the lease" },
+        {
+          id: toSafeId<"chatMessage">(Bun.randomUUIDv7()),
+          role: "assistant",
+          text: "Old summary",
+        },
+      ],
+    });
+    const writesBefore = storedObjectWrites();
+
+    streamChatMock.mockClear();
+    const result = await sendMessage.handler(
+      createContext({
+        message: {
+          id: userMessageId,
+          parts: [
+            { content: "Summarize this lease", type: "text" },
+            attachedTextFile("The tenant pays monthly."),
+          ],
+          role: "user",
+        },
+        threadId,
+        send: "edit",
+      }),
+    );
+
+    expect(result).toBeInstanceOf(Response);
+    expect(storedObjectWrites()).toBe(writesBefore + 1);
+    const fileIds = await storedFileIds(threadId);
+    expect(fileIds).toHaveLength(1);
+    expect(await storedAttachmentUrls(userMessageId)).toEqual(
+      fileIds.map((id) => toUserFileUrl(id)),
+    );
+  });
+
+  test("removes the files of a send that stores no message", async () => {
+    const userMessageId = toSafeId<"chatMessage">(Bun.randomUUIDv7());
+    const threadId = await seedThread({
+      messages: [
+        { id: userMessageId, role: "user", text: "Summarize the lease" },
+      ],
+    });
+    const requestsBefore = fakeS3.requests.length;
+
+    streamChatMock.mockClear();
+    // A plain send of a message the thread already stores writes nothing.
+    await sendMessage.handler(
+      createContext({
+        message: {
+          id: userMessageId,
+          parts: [
+            { content: "Summarize the lease", type: "text" },
+            attachedTextFile("The tenant pays monthly."),
+          ],
+          role: "user",
+        },
+        send: "newMessage",
+        threadId,
+      }),
+    );
+
+    // The send stored the file before it read the thread; its rollback
+    // removed the row and handed the object to the deletion cleanup.
+    const uploadedKeys = fakeS3.requests
+      .slice(requestsBefore)
+      .flatMap(({ key, method }) => (method === "PUT" ? [key] : []));
+    expect(uploadedKeys).toHaveLength(1);
+    expect(await storedFileIds(threadId)).toEqual([]);
+    const cleanups = await testDb
+      .select({ id: entityDeletionCleanupRequests.id })
+      .from(entityDeletionCleanupRequests)
+      .where(arrayContains(entityDeletionCleanupRequests.s3Keys, uploadedKeys));
+    expect(cleanups).toHaveLength(1);
+    cleanupRequestIds.push(...cleanups.map(({ id }) => id));
+    expect(await storedAttachmentUrls(userMessageId)).toEqual([]);
+  });
 });
+
+const storedObjectWrites = () =>
+  fakeS3.requests.filter(({ method }) => method === "PUT").length;
+
+const attachedTextFile = (text: string) =>
+  ({
+    type: "document",
+    source: {
+      type: "url",
+      value: toDataUrl(new TextEncoder().encode(text), "text/plain"),
+      mimeType: "text/plain",
+    },
+    metadata: { filename: "lease.txt" },
+  }) as const;
+
+const storedFileIds = async (threadId: SafeId<"chatThread">) =>
+  (
+    await testDb
+      .select({ id: userFiles.id })
+      .from(userFiles)
+      .where(eq(userFiles.threadId, threadId))
+  ).map(({ id }) => id);
+
+/** The attachment URLs of the stored message, as the thread reloads it. */
+const storedAttachmentUrls = async (messageId: SafeId<"chatMessage">) => {
+  const [row] = await testDb
+    .select({
+      content: chatMessages.content,
+      id: chatMessages.id,
+      role: chatMessages.role,
+    })
+    .from(chatMessages)
+    .where(eq(chatMessages.id, messageId));
+  if (row === undefined) {
+    return panic("The regenerated message is no longer stored");
+  }
+  return chatMessageFromPersisted(row).parts.flatMap((part) =>
+    isChatAttachmentPart(part) ? [getChatAttachmentUrl(part)] : [],
+  );
+};

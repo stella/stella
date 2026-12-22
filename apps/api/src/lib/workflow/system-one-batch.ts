@@ -15,13 +15,14 @@
  * citation rather than with an invented one.
  */
 
-import { PDF } from "@libpdf/core";
 import { panic, Result } from "better-result";
 
 import { classifyFailure } from "@stll/errors";
 
 import type { SafeId } from "@/api/lib/branded-types";
 import { WorkflowIntegrationError } from "@/api/lib/errors/tagged-errors";
+import { readIsolatedPdfTextPages } from "@/api/lib/files/pdf-text-lines";
+import { LIMITS } from "@/api/lib/limits";
 import type { WorkflowDataOutput } from "@/api/lib/workflow/ai-generate-batch";
 import type {
   AnswerOutcome,
@@ -50,7 +51,7 @@ import type { AIJustificationOutput } from "@/api/lib/workflow/parse-justificati
 export const SYSTEM_ONE_BATCH_LANGUAGE = "en";
 
 /**
- * The page stamp `addBatesNumbers` draws, and the citation the justification
+ * The page stamp `labelPdfForModel` draws, and the citation the justification
  * validators parse back. Owned here because the System One sources cite the
  * same stamp: one format, one definition.
  */
@@ -74,15 +75,26 @@ type LocatedSource = { source: AnswerSource; locator: SourceLocator };
 
 const pdfPageSources = async (
   file: PreparedPdfFile,
-): Promise<LocatedSource[]> => {
-  const pdf = await PDF.load(file.content);
+): Promise<Result<LocatedSource[], WorkflowIntegrationError>> => {
+  const pages = await readIsolatedPdfTextPages(
+    file.content,
+    LIMITS.extractionTimeoutMs,
+  );
+  if (pages.isErr()) {
+    return Result.err(
+      new WorkflowIntegrationError({
+        message: "Workflow PDF page extraction failed",
+        cause: pages.error,
+      }),
+    );
+  }
   const located: LocatedSource[] = [];
-  for (const page of pdf.extractText()) {
-    const stamp = batesStamp(file.simplifiedName, page.pageIndex);
+  for (const [pageIndex, page] of pages.value.entries()) {
+    const stamp = batesStamp(file.simplifiedName, pageIndex);
     // The prepared bytes carry the stamp drawn in all four corners, so it
     // reads back as page text; dropping it keeps it out of the date and
     // number candidates the plan offers.
-    const text = page.text.replaceAll(stamp, " ").trim();
+    const text = page.replaceAll(stamp, " ").trim();
     if (text.length === 0) {
       continue;
     }
@@ -91,7 +103,7 @@ const pdfPageSources = async (
       locator: { type: "cited", file: file.simplifiedName, citation: stamp },
     });
   }
-  return located;
+  return Result.ok(located);
 };
 
 const PARAGRAPH_BREAK = /\n\s*\n/u;
@@ -100,12 +112,10 @@ const PARAGRAPH_BREAK = /\n\s*\n/u;
 const docxSourceId = (simplifiedName: string, blockId: string): string =>
   `${simplifiedName}#${blockId}`;
 
-const fileSources = async (
-  file: PreparedInputFile,
-): Promise<LocatedSource[]> => {
+const fileSources = (
+  file: Exclude<PreparedInputFile, PreparedPdfFile>,
+): LocatedSource[] => {
   switch (file.kind) {
-    case "pdf":
-      return await pdfPageSources(file);
     case "docx":
       return file.blocks.flatMap((block) =>
         block.text.trim().length === 0
@@ -152,9 +162,21 @@ const fileSources = async (
 export const sourcesFromPreparedFiles = async (
   files: readonly PreparedInputFile[],
   textInputs: readonly TextInput[],
-): Promise<BatchSources> => {
-  const perFile = await Promise.all(files.map(fileSources));
-  const located: LocatedSource[] = perFile.flat();
+): Promise<Result<BatchSources, WorkflowIntegrationError>> => {
+  // Each PDF starts an isolated parser. Bound the number alive per batch.
+  const located: LocatedSource[] = [];
+  for (const file of files) {
+    const entries =
+      file.kind === "pdf"
+        ? await pdfPageSources(file)
+        : Result.ok(fileSources(file));
+    if (entries.isErr()) {
+      return Result.err(entries.error);
+    }
+    for (const source of entries.value) {
+      located.push(source);
+    }
+  }
   for (const { propertyId, value } of textInputs) {
     const text = value.trim();
     if (text.length === 0) {
@@ -177,7 +199,7 @@ export const sourcesFromPreparedFiles = async (
     sources.push(entry.source);
     locators.set(entry.source.id, entry.locator);
   }
-  return { sources, locators };
+  return Result.ok({ sources, locators });
 };
 
 /** Named facts about the row; the file names the prompt already uses, nothing else. */

@@ -15,6 +15,7 @@ import {
 import type { AnyPgColumn, PgTable } from "drizzle-orm/pg-core";
 
 import { compareCodeUnit } from "@stll/collation";
+import { pushEach } from "@stll/collections";
 import { Temporal } from "@stll/time";
 
 import { ACCOUNT_ERASURE_USER_SETTING } from "@/api/db/account-erasure-policies";
@@ -40,6 +41,7 @@ import {
   ssoProvider,
   twoFactor,
 } from "@/api/db/auth-schema";
+import { allOf } from "@/api/db/predicates";
 import { WORKSPACE_ACCESS_MODE } from "@/api/db/rls";
 import {
   accountDeletionEffectChunks,
@@ -52,7 +54,9 @@ import {
   bufferObjectCleanupIntents,
   chatBrowserSiteNotes,
   chatMessages,
+  chatSubagentRuns,
   chatThreads,
+  clipboardPinEnvelopes,
   contacts,
   correspondence,
   correspondenceAllowedSenders,
@@ -154,6 +158,7 @@ import { FOLIO_COLLAB_YJS_UPDATE_MIME_TYPE } from "@/api/lib/folio-collab-mime";
 import { LIMITS } from "@/api/lib/limits";
 import {
   clearMemberAssignments,
+  clearPersonalDesktopData,
   tryLockAccountMemberCleanup,
 } from "@/api/lib/member-assignment-offboarding";
 import { pendingUploadS3KeysForDeletion } from "@/api/lib/pending-upload-keys";
@@ -162,8 +167,15 @@ import {
   brandPersistedUserId,
   brandPersistedWorkspaceId,
 } from "@/api/lib/safe-id-boundaries";
+import { UNLANDED_DESKTOP_CHECKPOINT_RETENTION_MS } from "@/api/lib/scheduler/tasks/desktop-edit-session-expiry-cleanup";
 import { sqlCaseFragment } from "@/api/lib/sql-case-expression";
 import { fileComparisonObjectKey } from "@/api/lib/uploads/file-comparison/uploads";
+import {
+  aiMemoryHeld,
+  chatSubagentRunHeld,
+  chatThreadHeld,
+  pdfSigningSessionHeld,
+} from "@/api/lib/workspaces/legal-holds/holds";
 import { outsideRetainedMatters } from "@/api/lib/workspaces/legal-holds/retained-matters";
 
 // ── Extracted steps for verifyAndDeleteUser ─────────────────────────────
@@ -891,8 +903,11 @@ type RetainedMatterContentOptions = {
 const erasableChatThreads = (
   retainedWorkspaceIds: readonly SafeId<"workspace">[],
 ) =>
-  and(
+  allOf([
     outsideRetainedMatters(chatThreads.workspaceId, retainedWorkspaceIds),
+    // Also a thread whose own content is not held: a held subagent run in
+    // it, of any member, would go with it through the cascade.
+    not(chatThreadHeld),
     ...(retainedWorkspaceIds.length === 0
       ? []
       : [
@@ -911,7 +926,7 @@ const erasableChatThreads = (
             sql`(SELECT ${fileChatThreads.chatThreadId} FROM ${fileChatThreads} WHERE ${inArray(fileChatThreads.workspaceId, [...retainedWorkspaceIds])})`,
           ),
         ]),
-  );
+  ]);
 
 const RESET_FOLIO_COLLAB_USER_STATE_TABLES = [
   folioCollabRoomTokens,
@@ -942,7 +957,7 @@ export const resetFolioCollabUserState = async ({
         .from(folioCollabRooms)
         .innerJoin(workspaces, eq(workspaces.id, folioCollabRooms.workspaceId))
         .where(
-          and(
+          allOf([
             eq(folioCollabRooms.seedClaimedBy, currentUserId),
             eq(folioCollabRooms.seedState, "claimed"),
             outsideRetainedMatters(
@@ -952,7 +967,7 @@ export const resetFolioCollabUserState = async ({
             ...(candidateIds === undefined
               ? []
               : [inArray(folioCollabRooms.id, candidateIds)]),
-          ),
+          ]),
         )
     ).map((claim) => ({
       ...claim,
@@ -1154,11 +1169,17 @@ export const deleteDesktopEditSessionsAndHandoffs = async ({
           desktopEditSessions.workspaceId,
           retainedWorkspaceIds,
         ),
-        isNotNull(desktopEditSessions.checkpointUpdatedAt),
+        // An expired session's row no longer names its checkpoint, but the
+        // object is kept for the retention period.
+        or(
+          isNotNull(desktopEditSessions.checkpointUpdatedAt),
+          sql`${desktopEditSessions.closedAt} > now() - (${UNLANDED_DESKTOP_CHECKPOINT_RETENTION_MS} * interval '1 millisecond')`,
+        ),
       ),
     );
-  s3KeysToDelete.push(
-    ...desktopCheckpointRows.map((row) =>
+  pushEach(
+    s3KeysToDelete,
+    desktopCheckpointRows.map((row) =>
       createFileKey({
         fileId: row.checkpointFileId,
         mimeType: desktopEditMimeTypeForFileType(row.fileType),
@@ -1202,22 +1223,22 @@ const DELETE_PDF_SIGNING_SESSIONS_TABLES = [
  *
  * These rows hold the signer's certificate, so they are personal data rather
  * than a workflow trace: they are deleted outright instead of anonymized.
- * Nothing of theirs lives in object storage.
+ * Nothing of theirs lives in object storage. A session a legal hold retains
+ * stays with its tokens expired, as it does when a member leaves.
  */
 export const deletePdfSigningSessions = async ({
   tx,
   currentUserId,
-  retainedWorkspaceIds,
-}: RetainedMatterContentOptions): Promise<void> => {
+}: Omit<
+  RetainedMatterContentOptions,
+  "retainedWorkspaceIds"
+>): Promise<void> => {
   await tx
     .delete(pdfSigningSessions)
     .where(
       and(
         eq(pdfSigningSessions.createdBy, currentUserId),
-        outsideRetainedMatters(
-          pdfSigningSessions.workspaceId,
-          retainedWorkspaceIds,
-        ),
+        not(pdfSigningSessionHeld),
       ),
     );
 };
@@ -1247,8 +1268,9 @@ export const deletePendingUploads = async ({
     currentUserId,
     retainedWorkspaceIds,
   });
-  s3KeysToDelete.push(
-    ...stagedUploadRows.flatMap(pendingUploadS3KeysForDeletion),
+  pushEach(
+    s3KeysToDelete,
+    stagedUploadRows.flatMap(pendingUploadS3KeysForDeletion),
   );
 
   const recoverableRows = stagedUploadRows.filter(
@@ -1317,8 +1339,9 @@ export const deleteFileComparisonUploads = async ({
     .from(fileComparisonUploads)
     .where(eq(fileComparisonUploads.userId, currentUserId))
     .for("update");
-  s3KeysToDelete.push(
-    ...stagedRows.map((row) =>
+  pushEach(
+    s3KeysToDelete,
+    stagedRows.map((row) =>
       fileComparisonObjectKey({
         organizationId: row.organizationId,
         uploadId: row.id,
@@ -1380,7 +1403,7 @@ export const deleteUserFiles = async ({
         ),
     });
   for (const { keys } of exportObjects) {
-    s3KeysToDelete.push(...keys);
+    pushEach(s3KeysToDelete, keys);
   }
   const files = await tx
     .select({
@@ -1400,8 +1423,9 @@ export const deleteUserFiles = async ({
     );
 
   if (files.length > 0) {
-    s3KeysToDelete.push(
-      ...files
+    pushEach(
+      s3KeysToDelete,
+      files
         .flatMap((file) =>
           file.thumbnailFileId
             ? [
@@ -1441,12 +1465,15 @@ export const deleteUserFiles = async ({
 const DELETE_CHAT_THREADS_TABLES = [
   fileChatThreads,
   outboundActions,
+  chatSubagentRuns,
   chatThreads,
 ] as const satisfies readonly PgTable[];
 
 /**
  * 10. AI chat threads — messages and fileChatThreads cascade on thread
- * deletion.
+ * deletion. Subagent runs go by their member first: a run in a thread
+ * shared with the account outlives that thread's owner. A run a legal hold
+ * retains stays (`chatSubagentRunHeld`), as it does through its retention.
  */
 export const deleteChatThreadsAndFileLinks = async ({
   tx,
@@ -1507,6 +1534,11 @@ export const deleteChatThreadsAndFileLinks = async ({
     })),
   });
   await tx
+    .delete(chatSubagentRuns)
+    .where(
+      and(eq(chatSubagentRuns.userId, currentUserId), not(chatSubagentRunHeld)),
+    );
+  await tx
     .delete(chatThreads)
     .where(
       and(
@@ -1554,43 +1586,31 @@ const DELETE_PERSONAL_AI_MEMORIES_TABLES = [
  * 11. Assistant memory. The user row is soft-deleted, so the FK cascade on
  * `user_id` and the set-null on `created_by` never fire: remove personal
  * memories and the suggestions only this user could review, and clear their
- * attribution on memories others already rely on.
+ * attribution on memories others already rely on. A memory a legal hold
+ * retains stays as it is (`aiMemoryHeld`).
  */
-export const deletePersonalAiMemories = async ({
-  tx,
-  currentUserId,
-  retainedWorkspaceIds,
-}: RetainedMatterContentOptions): Promise<void> => {
+export const deletePersonalAiMemories = async (
+  tx: Transaction,
+  currentUserId: string,
+): Promise<void> => {
   const userId = brandPersistedUserId(currentUserId);
 
-  const erasableMemory = and(
-    outsideRetainedMatters(aiMemories.workspaceId, retainedWorkspaceIds),
-    ...(retainedWorkspaceIds.length === 0
-      ? []
-      : [
-          not(
-            arrayOverlaps(aiMemories.sourceDataWorkspaceIds, [
-              ...retainedWorkspaceIds,
-            ]),
-          ),
-        ]),
-  );
   await tx
     .delete(aiMemories)
-    .where(and(eq(aiMemories.userId, userId), erasableMemory));
+    .where(and(eq(aiMemories.userId, userId), not(aiMemoryHeld)));
   await tx
     .delete(aiMemories)
     .where(
       and(
         eq(aiMemories.createdBy, userId),
         eq(aiMemories.status, "suggested"),
-        erasableMemory,
+        not(aiMemoryHeld),
       ),
     );
   await tx
     .update(aiMemories)
     .set({ createdBy: null })
-    .where(and(eq(aiMemories.createdBy, userId), erasableMemory));
+    .where(and(eq(aiMemories.createdBy, userId), not(aiMemoryHeld)));
 };
 
 const DELETE_WORKSPACE_VIEW_TEMPLATES_TABLES = [
@@ -1791,12 +1811,13 @@ const DELETE_PERSONAL_RECORDS_TABLES = [
   templateLookupFormatUserDefaults,
   userProfessionalUseAcceptances,
   feedbackReports,
+  clipboardPinEnvelopes,
   dictationLearnedFixes,
   chatBrowserSiteNotes,
 ] as const satisfies readonly PgTable[];
 
 /**
- * 17. Personal records the account export returns: private reader notes,
+ * 17. Personal records including encrypted clipboard pins, private reader notes,
  * saved narratives and searches, billing-draft and template preferences, the
  * dictation fixes learned from the member's corrections, the research notes
  * the agent kept about websites, and the professional-use acceptance. Shared reader notes stay with the
@@ -1842,10 +1863,7 @@ export const deletePersonalRecords = async (
   await tx
     .delete(userProfessionalUseAcceptances)
     .where(eq(userProfessionalUseAcceptances.userId, currentUserId));
-  // audit: skip - the account deletion request records this erasure
-  await tx
-    .delete(dictationLearnedFixes)
-    .where(eq(dictationLearnedFixes.userId, currentUserId));
+  await clearPersonalDesktopData(tx, currentUserId, { type: "account" });
   // audit: skip - the account deletion request records this erasure
   await tx
     .delete(chatBrowserSiteNotes)

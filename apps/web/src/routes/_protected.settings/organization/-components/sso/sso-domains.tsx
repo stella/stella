@@ -1,6 +1,7 @@
 import { useState } from "react";
 
 import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { Result } from "better-result";
 import { useTranslations } from "use-intl";
 
 import type { OrganizationSsoDomainSummary } from "@stll/api-contract/sso";
@@ -28,6 +29,7 @@ import {
   removeOrgSsoDomain,
   verifyOrgSsoDomain,
 } from "@/features/sso/sso-api";
+import { useTextSubmission } from "@/hooks/use-text-submission";
 import { notifyUserError } from "@/lib/errors/user-toast";
 import { formatFullTimestamp } from "@/lib/relative-time";
 import { resourceMutation } from "@/lib/workspace-realtime";
@@ -253,7 +255,6 @@ const AddDomain = ({
   const t = useTranslations();
   const queryClient = useQueryClient();
   const [open, setOpen] = useState(false);
-  const [newDomain, setNewDomain] = useState("");
 
   const createDomainMutationFn = resourceMutation({
     mutation: "addOrganizationSsoDomain",
@@ -263,13 +264,8 @@ const AddDomain = ({
   });
   const createDomainMutation = useMutation({
     mutationFn: createDomainMutationFn,
-    onSuccess: async (_created, submitted) => {
+    onSuccess: async () => {
       await onChanged();
-      // This render's draft: one typed after the submit stays as it is.
-      if (newDomain.trim() === submitted) {
-        setNewDomain("");
-        setOpen(false);
-      }
       stellaToast.add({
         title: t("settings.organization.sso.domains.added"),
         type: "success",
@@ -279,8 +275,20 @@ const AddDomain = ({
       notifyUserError(error, t("errors.actionFailed"));
     },
   });
+  const draft = useTextSubmission({
+    onSubmit: async (value) => {
+      if (!value) {
+        return false;
+      }
+      const result = await Result.tryPromise(
+        async () => await createDomainMutation.mutateAsync(value),
+      );
+      return Result.isOk(result);
+    },
+    onAcknowledged: () => setOpen(false),
+  });
 
-  if (hasDomains && !open) {
+  if (hasDomains && !open && draft.text === "") {
     return (
       <div>
         <Button
@@ -295,16 +303,14 @@ const AddDomain = ({
     );
   }
 
-  const trimmed = newDomain.trim();
+  const trimmed = draft.text.trim();
   return (
     <Form
       density="compact"
       layout="inline"
       onSubmit={(event) => {
         event.preventDefault();
-        if (trimmed !== "") {
-          createDomainMutation.mutate(trimmed);
-        }
+        draft.save();
       }}
     >
       <Input
@@ -312,18 +318,18 @@ const AddDomain = ({
         autoComplete="off"
         className="min-w-48 flex-1"
         dir="ltr"
-        onChange={(event) => setNewDomain(event.target.value)}
+        onChange={(event) => draft.edit(event.target.value)}
         placeholder="firm.example"
-        value={newDomain}
+        value={draft.text}
       />
       <Button
-        disabled={createDomainMutation.isPending || trimmed === ""}
+        disabled={draft.saving || trimmed === ""}
         disabledReason={
-          createDomainMutation.isPending
+          draft.saving
             ? t("common.loading")
             : t("errors.apiCodes.validationRequired")
         }
-        loading={createDomainMutation.isPending}
+        loading={draft.saving}
         type="submit"
         variant="outline"
       >
@@ -333,7 +339,7 @@ const AddDomain = ({
         <Button
           onClick={() => {
             setOpen(false);
-            setNewDomain("");
+            draft.edit("");
           }}
           type="button"
           variant="ghost"

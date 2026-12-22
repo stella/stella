@@ -87,6 +87,7 @@
       "passed": "Patikrinta pagal šaltinius",
       "revised": "Patikrinta pagal šaltinius. Toliau pateikiama pataisyta versija."
     },
+    "draftStorageFailed": "Šiame įrenginyje negalima atkurti juodraščių.",
     "edit": {
       "action": "Redaguoti",
       "cancel": "Atšaukti",
@@ -122,8 +123,9 @@
     },
     "elsewhereBrowser": "Šis žingsnis vyksta jūsų kompiuterio naršyklėje, per stella plėtinį. Norėdami jį užbaigti, atidarykite šį pokalbį ten, stella.",
     "elsewhereConnector": "Šis žingsnis prijungia programą. Saugumo sumetimais programos prijungiamos stella kompiuteryje, ne programėlėje.",
-    "elsewhereOther": "Į šį žingsnį šioje programėlės versijoje atsakyti negalima. Užbaikite jį stella kompiuteryje.",
+    "elsewhereReview": "Peržiūrėkite siūlomus pakeitimus dokumentų rengyklėje. Tada grįžkite čia ir atnaujinkite pokalbį.",
     "elsewhereSecret": "Šiam žingsniui reikia rakto. Saugumo sumetimais raktai pridedami stella kompiuteryje, ne programėlėje.",
+    "elsewhereUnreadable": "Programėlei nepavyko įkelti kito veiksmo. Norėdami tęsti, atnaujinkite pokalbį arba atverkite jį naršyklėje.",
     "emptyDescription": "Čia bus rodomi nauji pokalbiai ir naujausios gijos.",
     "emptyTitle": "Pokalbių dar nėra",
     "failure": {
@@ -248,6 +250,7 @@
     "newChat": "Naujas pokalbis",
     "noMatchesDescription": "Nė vieno pokalbio pavadinime ar byloje nėra „{search}“.",
     "noMatchesTitle": "Atitinkančių pokalbių nėra",
+    "openChatWeb": "Atverti pokalbį naršyklėje",
     "pickDescription": "Pasirinkite giją iš sąrašo arba pradėkite naują mygtuku +.",
     "pickFailed": "Nepavyko atidaryti failų parinkiklio. Bandykite dar kartą.",
     "pickTitle": "Pasirinkite pokalbį",
@@ -302,6 +305,7 @@
       "sendNow": "Siųsti dabar"
     },
     "reasoning": "Mąstymas",
+    "refreshChat": "Atnaujinti pokalbį",
     "removeAttachment": "Pašalinti {name}",
     "resend": "Siųsti dar kartą",
     "retry": "Bandyti dar kartą",
@@ -485,6 +489,7 @@
       "resolve_comment": "Išsprendžiamas komentaras",
       "review_folder_consistency": "Tikrinamas aplanko nuoseklumas",
       "run-stella-query": "Skaitomi bylos duomenys",
+      "run_document_review": "Pradėti dokumento peržiūrą",
       "run_playbook": "Vykdyti peržiūros vadovą",
       "save_clause": "Išsaugoti sąlygą",
       "save_contact": "Išsaugoti kontaktą",
@@ -501,6 +506,7 @@
       "search-chat-history": "Ieškoma pokalbio istorijoje",
       "search-memory": "Ieškoma atmintyje",
       "search-past-chats": "Ieškoma ankstesniuose pokalbiuose",
+      "search_library": "Ieškoti bibliotekoje",
       "set_field_value": "Nustatyti lauko reikšmę",
       "set_practice_jurisdictions": "Nustatyti praktikos jurisdikcijas",
       "show_app": "Rodomas interaktyvus vaizdas",
@@ -556,27 +562,43 @@
     },
     "details": "Išsami informacija",
     "edit": {
+      "cancel": "Palikti dabartinį režimą",
+      "closeUnconfirmed": "Nėra pakeitimų, kuriuos reikėtų išsaugoti. Nepavyko patvirtinti, kad redagavimo seansas baigėsi.",
       "done": "Atlikta",
-      "finishFailed": "Jūsų pakeitimai išsaugoti, bet iš jų dar nesukurta nauja versija. Dar kartą bakstelėkite Atlikta arba išeikite: kitas redagavimas tęsis nuo jų.",
+      "finishFailed": "Jūsų pakeitimai išsaugoti. Nepavyko patvirtinti, ar sukurta nauja versija. Bakstelėkite „Atlikta“, kad bandytumėte dar kartą, arba iš naujo atverkite dokumentą ir patikrinkite.",
+      "leaseLost": "Redagavimas sustabdytas. Norėdami tęsti, iš naujo atidarykite dokumentą. Jei išeisite, prarasite neįrašytus pakeitimus.",
       "leave": "Išeiti",
+      "mode": "Redagavimo režimas",
       "newerVersion": "Tuo metu buvo išsaugota naujesnė šio dokumento versija, todėl redagavimas tęsiamas nuo jos. Tai, ką ką tik įvedėte, nebuvo išsaugota.",
       "notSaved": "Dar neišsaugota",
       "notStored": "Paskutinių pakeitimų išsaugoti nepavyko. Likite ir bandykite dar kartą arba išeikite be jų.",
       "openFailed": "Šio dokumento dabar negalima redaguoti",
+      "read": "Tik skaityti",
+      "releaseRequest": "Kitas asmuo nori redaguoti šį dokumentą. Ar norite baigti redaguoti, kad jis galėtų pradėti?",
       "resumed": "Šio dokumento redagavimas nebaigtas, todėl tęsiamas nuo ten. Tai, ką ką tik įvedėte, nebuvo išsaugota.",
       "saved": "Išsaugota",
       "saving": "Saugoma…",
+      "start": "Redaguoti tiesiogiai",
       "stay": "Likti",
-      "takenOver": "Šį dokumentą dabar redaguoja kažkas kitas. Jūsų pakeitimai po paskutinio išsaugojimo nebuvo išlaikyti."
+      "takenOver": "Šį dokumentą dabar redaguoja kažkas kitas. Jei išeisite, prarasite neįrašytus pakeitimus.",
+      "track": "Sekti keitimus"
     },
     "failedTitle": "Nepavyko atidaryti šio dokumento",
     "failure": {
-      "android": "Android programėlėje dokumentų dar negalima atidaryti.",
+      "android": "Šio failo peržiūra sistemoje „Android“ negalima.",
       "dataBoxUnreadable": "Failo nepavyko perskaityti nei kaip duomenų dėžutės pranešimo, nei kaip pristatymo patvirtinimo.",
       "failed": "Atidarant kažkas nepavyko. Po akimirkos bandykite dar kartą.",
       "noFile": "Šis dokumentas dar neturi failo.",
       "offline": "Esate neprisijungę. Prisijunkite prie interneto ir bandykite dar kartą.",
-      "unsupported": "Atnaujinkite programėlę, kad galėtumėte atidaryti dokumentus."
+      "unsupported": "Atnaujinkite programėlę „stella“, kad galėtumėte atidaryti failus šiame įrenginyje."
+    },
+    "find": {
+      "close": "Uždaryti paiešką",
+      "failed": "Paieška nepavyko",
+      "next": "Kitas atitikmuo",
+      "noMatches": "Atitikmenų nėra",
+      "previous": "Ankstesnis atitikmuo",
+      "title": "Ieškoti dokumente"
     },
     "fit": "Plotis",
     "openOriginal": "Atidaryti originalą",
@@ -585,7 +607,7 @@
     "previewDescription": "Šis failas atidaromas sistemos peržiūroje.",
     "retry": "Bandyti dar kartą",
     "title": "Dokumentas",
-    "unrendered": "Šio dokumento čia parodyti negalima, bet sistemos peržiūra gali jį atidaryti.",
+    "unrendered": "Nepavyko parodyti dokumento. Pabandykite jį atidaryti dar kartą.",
     "unscannedContent": {
       "encrypted": "Kai kurie viduje esantys failai apsaugoti slaptažodžiu, todėl jie nebuvo patikrinti dėl grėsmių.",
       "unsupportedCompression": "Kai kurie viduje esantys failai suglaudinti formatu, kurio stella negali perskaityti, todėl jie nebuvo patikrinti dėl grėsmių."
@@ -705,13 +727,19 @@
     "languageAuto": "Automatiškai",
     "languageAutoShort": "Auto",
     "letters": "Raidės",
+    "model": "Diktavimo modelis",
+    "modelDefault": "Serverio numatytasis",
     "moreSymbols": "Daugiau simbolių",
     "newLine": "Nauja eilutė",
     "nextKeyboard": "Kita klaviatūra",
-    "openToDictate": "Bakstelėkite, kad diktuotumėte. Atsivers programa stella ir įjungs mikrofoną.",
+    "noEmoji": "Atitinkančių jaustukų nėra",
+    "openToDictate": "Diktuoti programėlėje stella",
     "paste": "Įklijuoti diktavimą",
+    "pins": "Sinchronizuoti prisegti elementai",
+    "pinsExpired": "stella → Daugiau → Sinchronizuoti prisegti elementai → Naudoti klaviatūroje 5 minutes",
     "ready": "Bakstelėkite ir diktuokite arba palaikykite ir kalbėkite",
     "recording": "Klausausi… bakstelėkite, kad sustabdytumėte",
+    "searchEmoji": "Ieškoti jaustukų",
     "shift": "Didžioji raidė",
     "silent": "Nieko nebuvo girdėti.",
     "space": "tarpas",
@@ -719,17 +747,34 @@
     "starting": "Paleidžiama…",
     "stop": "Sustabdyti",
     "symbols": "Skaičiai ir simboliai",
-    "transcribing": "Verčiama tekstu…"
+    "timerChoose": "Pasirinkite laikmatį programėlėje „stella“",
+    "timerDenied": "Prieiga prie laikmačių uždrausta",
+    "timerFailed": "Nepavyko atlikti veiksmo su laikmačiu",
+    "timerOffline": "Patikrinkite ryšį",
+    "timerPaused": "Laikmatis pristabdytas",
+    "timerResumed": "Laikmatis vėl veikia",
+    "timerSetup": "Norėdami įjungti laikmačius, atidarykite stella",
+    "timerStarted": "Laikmatis paleistas",
+    "timerUnknown": "Prieš bandydami dar kartą patikrinkite laikmačius",
+    "transcribing": "Verčiama tekstu…",
+    "undo": "Atšaukti"
   },
   "keyboardDictation": {
     "androidSetupEnable": "Bakstelėkite Atidaryti klaviatūros nustatymus ir įjunkite stella.",
     "androidSetupMic": "Leiskite prieigą prie mikrofono, kad klaviatūra galėtų įrašyti tiesiogiai.",
     "androidSetupSwitch": "Bakstelėkite Perjungti klaviatūrą arba klaviatūros piktogramą bet kurioje programoje ir pasirinkite stella.",
-    "fullAccessBody": "Klaviatūra negali naudoti mikrofono, todėl už ją įrašo ir tekstu paverčia programa stella, kaip ir pokalbyje. Visiška prieiga leidžia šio iPhone klaviatūrai ir programai perduoti viena kitai diktavimo pradžią, pabaigą ir jo tekstą. Klaviatūra nesaugo nieko, ką rašote, ir pati neprisijungia prie tinklo.",
+    "fullAccessBody": "Visiška prieiga leidžia klaviatūrai siųsti laikmačių komandas programėlei stella, naudoti jūsų leistus prisegtus elementus ir susisiekti su programėle diktuojant. Jei mikrofonas palaikomas parengtas arba diktuojate programėlėje, garsas siunčiamas į serverį transkribuoti. Kai mikrofonas išjungtas, pasirinkite „Diktuoti programėlėje stella“ ir pradėkite diktuoti programėlėje. Klaviatūra neišsaugo to, ką įvedate.",
     "fullAccessNotSeen": "Klaviatūra dar neveikė su visiška prieiga.",
     "fullAccessOn": "Klaviatūra veikia su visiška prieiga.",
     "fullAccessTitle": "Kodėl reikia visiškos prieigos",
-    "layoutHint": "Raidės, kurias rašo stella klaviatūra. Palaikykite raidę, kad pasirinktumėte jos variantą su diakritiniu ženklu: ě š č ř ž ý á í é ú ů ď ť ň ir slovakų ä ô ľ ĺ ŕ. Be visiškos prieigos raidės vis tiek rašomos; jos reikia tik diktavimui, o klaviatūra tada naudoja jūsų iPhone kalbos išdėstymą.",
+    "handoffFailed": "Atverkite klaviatūrą ir dar kartą bakstelėkite mikrofoną.",
+    "hapticsHint": "Klavišų ir diktavimo vibracija. Išjungta visiškai išjungia haptinį atsaką.",
+    "hapticsLight": "Lengva",
+    "hapticsMedium": "Vidutinė",
+    "hapticsOff": "Išjungta",
+    "hapticsStrong": "Stipri",
+    "hapticsTitle": "Haptinis atsakas",
+    "layoutHint": "Palaikykite nuspaudę raidę, kad pasirinktumėte diakritinį ženklą. Be visiškos prieigos galite rašyti naudodami iPhone kalbą atitinkantį klaviatūros išdėstymą.",
     "layoutQwerty": "Anglų (QWERTY)",
     "layoutQwertz": "Čekų (QWERTZ)",
     "layoutTitle": "Klaviatūros išdėstymas",
@@ -747,7 +792,7 @@
     "switchKeyboard": "Perjungti klaviatūrą",
     "title": "stella klaviatūra",
     "warmActive": "Mikrofonas liks parengtas iki {time}.",
-    "warmHint": "Pasirinktą laiką po diktavimo stella laiko mikrofoną atidarytą fone, todėl kitas diktavimas prasideda iškart iš klaviatūros. Tuo metu iOS rodo mikrofono indikatorių. Niekas neįrašoma ir nesiunčiama, kol nebakstelėsite klaviatūros mikrofono. Kai parinktis išjungta, klaviatūra kiekvienam diktavimui atidaro stella.",
+    "warmHint": "Pasirinktą laiką po diktavimo stella laiko mikrofoną atidarytą fone, todėl kitas diktavimas prasideda iškart iš klaviatūros. Tuo metu iOS rodo mikrofono indikatorių. Niekas neįrašoma ir nesiunčiama, kol nebakstelėsite klaviatūros mikrofono. Kai mikrofonas išjungtas, pasirinkite „Diktuoti programėlėje stella“ ir pradėkite diktuoti programėlėje.",
     "warmHours": "{hours, plural, one {# valanda} few {# valandos} many {# valandos} other {# valandų}}",
     "warmMinutes": "{minutes, plural, one {# minutė} few {# minutės} many {# minutės} other {# minučių}}",
     "warmOff": "Išjungta",
@@ -804,6 +849,20 @@
     "documents": "Dokumentai",
     "emptyDescription": "Čia bus rodomi šios bylos dokumentai ir užduotys.",
     "emptyTitle": "Kol kas čia nieko nėra",
+    "fileActions": {
+      "current": "Dabartinė vieta",
+      "loadFailed": "Nepavyko įkelti aplankų.",
+      "move": "Perkelti…",
+      "moveHere": "Perkelti čia",
+      "name": "Failo pavadinimas",
+      "rename": "Pervadinti",
+      "root": "Aukščiausias lygis"
+    },
+    "filters": {
+      "all": "Visi",
+      "empty": "Nėra atitinkančių elementų",
+      "reset": "Rodyti visus"
+    },
     "kind": {
       "document": "Dokumentas",
       "folder": "Aplankas",
@@ -933,6 +992,9 @@
   "more": {
     "timers": "Laikmačiai"
   },
+  "network": {
+    "offline": "Neprisijungus · pakeitimai sinchronizuojami prisijungus"
+  },
   "palette": {
     "noResults": "Niekas neatitinka „{query}“",
     "placeholder": "Ieškokite bylų ir pokalbių arba paleiskite komandą"
@@ -941,18 +1003,37 @@
     "hideList": "Slėpti sąrašą",
     "showList": "Rodyti sąrašą"
   },
+  "pinSync": {
+    "disable": "Pašalinti iš klaviatūros",
+    "enable": "Naudoti klaviatūroje 5 minutes",
+    "enabled": "Šie prisegti elementai pasiekiami stella klaviatūroje iki 5 minučių.",
+    "failed": "Nepavyko įkelti sinchronizuotų prisegtų elementų. Pabandykite dar kartą bendrinti grupes kompiuterio programoje.",
+    "keyboardFailed": "Nepavyko pakeisti klaviatūros prieigos.",
+    "unavailable": "Nesinchronizuota nė viena grupė."
+  },
   "quickDictation": {
     "activityReady": "Diktavimas paruoštas",
     "activityReadyDetail": "Bakstelėkite, kad peržiūrėtumėte tekstą stella",
     "activityRecording": "Diktuojama",
     "activityRecordingDetail": "Bakstelėkite Baigta, kad peržiūrėtumėte tekstą",
+    "cleanupFailed": "Nepavyko patobulinti teksto. Jūsų juodraštis liko nepakeistas.",
     "copied": "Nukopijuota",
     "copy": "Kopijuoti",
+    "copyFailed": "Nepavyko nukopijuoti teksto.",
+    "discardFailed": "Nepavyko ištrinti įrašo. Bandykite dar kartą.",
     "documentName": "Diktavimas {when}",
+    "export": "Eksportuoti",
+    "exportMarkdown": "„Markdown“ failas (.md)",
+    "exportText": "Teksto failas (.txt)",
     "none": "Nėra laukiančio diktavimo. Pradėkite veiksmo mygtuku, Siri arba valdymo centre.",
     "noneTitle": "Nėra ką peržiūrėti",
+    "openFailed": "Nepavyko atidaryti įrašo. Bandykite dar kartą.",
+    "raw": "Neredaguotas",
+    "record": "Įrašyti diktavimą",
+    "saveDocx": "Word dokumentas (.docx)",
     "saveFailed": "Teksto nepavyko paruošti išsaugoti. Bandykite dar kartą.",
     "sendToChat": "Siųsti į pokalbį",
+    "shareFailed": "Nepavyko bendrinti teksto.",
     "text": "Padiktuotas tekstas"
   },
   "role": {
@@ -1173,6 +1254,7 @@
     "loadMoreFailed": "Daugiau užduočių įkelti nepavyko.",
     "loadOneFailed": "Šios užduoties įkelti nepavyko.",
     "markDone": "Pažymėti kaip atliktą",
+    "markedDone": "Užduotis atlikta",
     "matterTitle": "Byla",
     "mattersFailed": "Nepavyko įkelti jūsų bylų.",
     "membersFailed": "Nepavyko įkelti bylos narių.",
@@ -1192,6 +1274,7 @@
     "priorityTitle": "Prioritetas",
     "readOnly": "Ši užduotis gauta iš prijungto kalendoriaus, todėl čia jos keisti negalima.",
     "reopen": "Atidaryti iš naujo",
+    "reopened": "Užduotis vėl atidaryta",
     "retry": "Bandyti dar kartą",
     "saveFailed": "Pakeitimo išsaugoti nepavyko. Bandykite dar kartą.",
     "show": {
@@ -1228,6 +1311,10 @@
     "startTimer": "Paleisti laikmatį",
     "title": "Laikmačiai",
     "unavailable": "Jūsų organizacijoje laiko apskaita neįjungta."
+  },
+  "updates": {
+    "ready": "Atnaujinimas paruoštas",
+    "restart": "Paleisti iš naujo"
   },
   "writes": {
     "consentNeeded": "Kad galėtumėte keisti duomenis programėlėje, stella reikia jūsų leidimo. Prisijunkite iš naujo, kad jį suteiktumėte.",

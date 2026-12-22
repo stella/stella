@@ -11,6 +11,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 
 import { RELEASE_HEALTH_ASSET } from "./release-health";
+import { sourceLineNumber } from "./source-line-number.ts";
 
 const WORKFLOWS = path.join(import.meta.dir, "../.github/workflows");
 
@@ -276,9 +277,8 @@ printf '%s\\n' "\${published#-}"
           CALLS: path.join(root, "calls"),
         },
       });
-      const calls = readFileSync(path.join(root, "calls"), "utf-8")
-        .trim()
-        .split("\n").length;
+      const log = readFileSync(path.join(root, "calls"), "utf-8").trim();
+      const calls = sourceLineNumber(log, log.length);
       return {
         exitCode: result.exitCode,
         stdout: result.stdout.toString(),
@@ -309,4 +309,69 @@ printf '%s\\n' "\${published#-}"
     expect(result.calls).toBe(6);
     expect(result.stdout).toContain("is not a published release");
   });
+});
+
+test("only the requested successful runtime step can clear the release check", () => {
+  const { jobs } = workflow("release-health.yml");
+  const window = job(jobs, "window");
+  const run = stepRun(window, "Verify the deployed runtime");
+  expect(stepRun(window, "Evaluate the release")).toContain(
+    '--runtime "$RUNTIME_OUTCOME"',
+  );
+  expect(window["steps"]).toContainEqual(
+    expect.objectContaining({
+      id: "evaluate",
+      env: expect.objectContaining({
+        RUNTIME_OUTCOME: `\${{ steps.runtime.outcome }}`,
+      }),
+    }),
+  );
+  const root = mkdtempSync(path.join(tmpdir(), "release-runtime-"));
+  try {
+    mkdirSync(path.join(root, "scripts"));
+    writeFileSync(
+      path.join(root, "scripts/gh-dispatch-workflow.sh"),
+      'printf "%s" "$4" > title\n',
+    );
+    writeFileSync(
+      path.join(root, "retry.sh"),
+      `set -eu
+if [[ "$2" == */jobs ]]; then
+  jq -n --arg step "$STEP" '{jobs:[{conclusion:"success",steps:[{name:"Verify release runtime",conclusion:$step}]}]}'
+else
+  jq -n --arg title "$(cat title)" --arg result "$RESULT" --argjson count "$COUNT" '{workflow_runs:[range($count) | {id:123,display_title:$title,head_branch:"main",event:"workflow_dispatch",status:"completed",conclusion:$result}]}'
+fi
+`,
+    );
+    writeFileSync(path.join(root, "sleep"), "#!/bin/sh\nexit 1\n", {
+      mode: 0o755,
+    });
+    for (const [result, step, count] of [
+      ["success", "success", "1"],
+      ["failure", "success", "1"],
+      ["success", "skipped", "1"],
+      ["success", "success", "0"],
+      ["success", "success", "2"],
+    ] as const) {
+      const probe = Bun.spawnSync({
+        cmd: ["bash", "-c", run],
+        cwd: root,
+        env: {
+          PATH: `${root}:${process.env["PATH"] ?? ""}`,
+          GH_RETRY_SCRIPT: path.join(root, "retry.sh"),
+          GITHUB_RUN_ID: "1",
+          GITHUB_RUN_ATTEMPT: "2",
+          STORE: "example/store",
+          RESULT: result,
+          STEP: step,
+          COUNT: count,
+        },
+      });
+      expect(probe.exitCode === 0).toBe(
+        result === "success" && step === "success" && count === "1",
+      );
+    }
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
 });

@@ -194,6 +194,7 @@ type AdapterCoverage =
   | {
       readonly disposition: "exercised";
       readonly exhaustedSource: ExhaustedSource;
+      readonly clockMs?: number;
       /** Adapter-specific count of cursors in one legitimate lap. */
       readonly maxSteadyStateCursors: number;
       /** Adapter-specific cost of one legitimate steady-state lap. */
@@ -365,6 +366,15 @@ const ADAPTER_CONFORMANCE = {
     maxSteadyStateCursors: 4,
     maxSteadyStatePositions: 1,
   },
+  [ADAPTER_KEYS.ES_TC_BOE]: {
+    disposition: "exercised",
+    // The walk reads a day per request. Place the clock two days after
+    // the first slice so it reaches the live frontier within the step cap.
+    clockMs: Date.parse("1981-01-03T12:00:00Z"),
+    exhaustedSource: () => new Response(null, { status: 404 }),
+    maxSteadyStateCursors: 1,
+    maxSteadyStatePositions: 0,
+  },
   [ADAPTER_KEYS.PL_TK]: {
     disposition: "exercised",
     // Every stage lists one ruling on one page, and its case page states no
@@ -391,6 +401,11 @@ const ADAPTER_CONFORMANCE = {
       "a pinned dataset revision read shard by shard, each shard checked against its published digest before a row is read, which no stub can answer; pl-nsa.test.ts walks the cursor to its park over a recorded shard and asserts the park reads nothing",
   },
   [ADAPTER_KEYS.AT_COURTS]: AT_RIS_COVERAGE,
+  [ADAPTER_KEYS.IT_CONSTITUTIONAL]: {
+    disposition: "excluded",
+    reason:
+      "The archive advances by complete paired annual ZIP members. An empty HTTP page is a broken archive, never a successful exhausted listing.",
+  },
   [ADAPTER_KEYS.AT_VFGH]: AT_RIS_COVERAGE,
   [ADAPTER_KEYS.AT_VWGH]: AT_RIS_COVERAGE,
   [ADAPTER_KEYS.AT_BVWG]: AT_RIS_COVERAGE,
@@ -697,10 +712,13 @@ const describeFootprint = (positions: readonly string[]): string =>
 describe("an exhausted source leaves every adapter parked", () => {
   const originalSleep = Bun.sleep;
   let fixtureClock = FIXTURE_CLOCK_MS;
+  const setFixtureClock = (time: number) => {
+    fixtureClock = time;
+    setSystemTime(time);
+  };
 
   beforeEach(() => {
-    fixtureClock = FIXTURE_CLOCK_MS;
-    setSystemTime(fixtureClock);
+    setFixtureClock(FIXTURE_CLOCK_MS);
     // Keep calendar windows deterministic and spend pacing delays on the
     // fixture clock, so the walk never waits for a live publisher interval.
     Bun.sleep = async (duration) => {
@@ -733,7 +751,10 @@ describe("an exhausted source leaves every adapter parked", () => {
     test(
       `${key}: parks within a bounded window`,
       async () => {
-        expect(Date.now()).toBe(FIXTURE_CLOCK_MS);
+        if (coverage.clockMs !== undefined) {
+          setFixtureClock(coverage.clockMs);
+        }
+        expect(Date.now()).toBe(coverage.clockMs ?? FIXTURE_CLOCK_MS);
         const adapter = getAdapter(key);
         expect(adapter, `${key} is declared but not registered`).toBeDefined();
         if (adapter === undefined) {

@@ -26,6 +26,14 @@ export const organizationSettingsKeys = {
     ...organizationSettingsKeys.all,
     organizationId,
   ],
+  letterhead: (caller: OrganizationSettingsCaller) => [
+    ...organizationSettingsKeys.byCaller(caller),
+    "letterhead",
+  ],
+  documentDesigns: (caller: OrganizationSettingsCaller) => [
+    ...organizationSettingsKeys.letterhead(caller),
+    "designs",
+  ],
   byCaller: ({
     organizationId,
     userId,

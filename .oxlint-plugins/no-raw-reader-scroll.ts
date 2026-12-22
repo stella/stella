@@ -19,7 +19,7 @@
 // Scoped by the config's file globs to the reader modules; the owner is
 // excluded there.
 
-import { eslintCompatPlugin } from "@oxlint/plugins";
+import type { Plugin } from "@oxlint/plugins";
 
 import { getPropertyName } from "./utils.ts";
 
@@ -31,7 +31,7 @@ const MESSAGE =
 const isDocumentStart = (node: { type: string; value?: unknown }): boolean =>
   node.type === "Literal" && node.value === 0;
 
-export default eslintCompatPlugin({
+export default {
   meta: { name: "no-raw-reader-scroll" },
   rules: {
     "no-raw-reader-scroll": {
@@ -82,4 +82,4 @@ export default eslintCompatPlugin({
       },
     },
   },
-});
+} satisfies Plugin;

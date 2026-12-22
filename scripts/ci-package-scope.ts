@@ -11,6 +11,7 @@ import {
 
 import { compareCodeUnit } from "../packages/collation/src/collation";
 import { childExitStatus } from "../packages/scripts/src/child-exit-status";
+import { trackedPaths } from "../packages/scripts/src/git-tracked-paths.ts";
 import { checkPoolRegistryPath } from "./ci-check-pool-registry";
 import { GENERATORS } from "./generated-files";
 import {
@@ -20,6 +21,7 @@ import {
   parseLockfile,
   workspaceClosure,
 } from "./landing-deploy-scope";
+import { submodulePaths } from "./submodule-paths.ts";
 import {
   maskSourceNonCode,
   readCallArguments,
@@ -531,13 +533,19 @@ const pathExpression = ({
     });
     if (resolved.kind !== "repository") {
       if (resolved.kind === "unresolved" && parts.length > 0) {
-        return { kind: "unresolved", prefix: path.posix.join(...parts) };
+        return {
+          kind: "unresolved",
+          prefix: path.posix.normalize(parts.filter(Boolean).join("/")),
+        };
       }
       return resolved;
     }
     parts.push(resolved.value);
   }
-  return { kind: "repository", value: path.posix.join(...parts) };
+  return {
+    kind: "repository",
+    value: path.posix.normalize(parts.filter(Boolean).join("/")),
+  };
 };
 
 // One READDIR declaration covers every listing in the file. An empty list
@@ -616,7 +624,9 @@ const declaredMarkdownInputs = (
     if (values === undefined) {
       return undefined;
     }
-    expressions.push(...values);
+    for (const item of values) {
+      expressions.push(item);
+    }
   }
   const results = expressions.map((value) =>
     declaredMarkdownInputs({ ...options, expression: value, seen }),
@@ -844,26 +854,13 @@ export const isReaderSource = (source: string) =>
   /\bconst\s+CI_MARKDOWN_READER_INPUTS(?:_[A-Za-z_$][\w$]*)?\b/u.test(source) ||
   /\b(?:from|import)\s*["'][^"'\n]+\.mdx?["']/u.test(source);
 
-const trackedSourceFiles = (root: string) => {
-  const tracked = Bun.spawnSync(["git", "ls-files", "-z"], {
-    maxBuffer: 2 ** 30,
-    cwd: root,
-    stdout: "pipe",
-    stderr: "pipe",
-  });
-  if (tracked.exitCode !== 0) {
-    return undefined;
-  }
-  return tracked.stdout
-    .toString()
-    .split("\0")
-    .filter(
-      (file) =>
-        SOURCE_DIRECTORIES.some((directory) =>
-          file.startsWith(`${directory}/`),
-        ) && SOURCE_FILE.test(file),
-    );
-};
+const trackedSourceFiles = (root: string) =>
+  trackedPaths(root).filter(
+    (file) =>
+      SOURCE_DIRECTORIES.some((directory) =>
+        file.startsWith(`${directory}/`),
+      ) && SOURCE_FILE.test(file),
+  );
 
 const readerSource = (
   root: string,
@@ -899,20 +896,12 @@ export const readerCandidateFiles = (root: string) =>
 const sourceFiles = (root: string): readonly string[] => {
   // Tracked sources avoid traversing installed dependency trees. Temporary
   // repositories in selector tests have no Git metadata and use a small glob.
-  const tracked = trackedSourceFiles(root);
-  if (tracked !== undefined) {
-    return tracked;
+  if (existsSync(path.join(root, ".git"))) {
+    return trackedSourceFiles(root);
   }
   // Gitlinks belong to a separate source repository. An exported checkout
   // must enumerate the same first-party files as git ls-files above.
-  const modules = path.join(root, ".gitmodules");
-  const gitlinks = existsSync(modules)
-    ? readFileSync(modules, "utf-8")
-        .split("\n")
-        .map((line) => line.trim())
-        .filter((line) => line.startsWith("path ="))
-        .map((line) => line.slice("path =".length).trim())
-    : [];
+  const gitlinks = submodulePaths(root);
   return [
     ...new Bun.Glob(
       "{scripts,apps,packages,.oxlint-plugins,.claude}/**/*.{ts,tsx,js,mjs,cjs}",
@@ -1684,7 +1673,9 @@ const collectMarkdownReaders = (
     let first: { position: number; error: string } | undefined;
     for (const [offset, reply] of replies.entries()) {
       if ("readers" in reply) {
-        readers.push(...reply.readers);
+        for (const item of reply.readers) {
+          readers.push(item);
+        }
       } else {
         // Invert the interleaving to recover sequential diagnostic order.
         const position = reply.index * count + offset;

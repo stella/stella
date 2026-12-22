@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { useRef, useState } from "react";
+import { useId, useRef, useState } from "react";
 
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
@@ -39,6 +39,7 @@ import { VisibilitySection } from "@/components/workspaces/visibility-section";
 import { usePermissions } from "@/hooks/use-permissions";
 import { TOOLBAR_ROW_HEIGHT } from "@/lib/consts";
 import { detached } from "@/lib/detached";
+import { userErrorFromThrown } from "@/lib/errors/user-safe";
 import { notifyUserError } from "@/lib/errors/user-toast";
 import { queryView } from "@/lib/query-view.logic";
 import {
@@ -112,14 +113,17 @@ const MatterMetadataForm = ({
   const [duplicateMode, setDuplicateMode] = useState<DuplicateMode | null>(
     null,
   );
+  const nameErrorId = useId();
+  const referenceErrorId = useId();
   // An edit holds only what was typed; `null` shows the saved value, so a
   // refetch comes through while the field is untouched.
   const [nameDraft, setNameDraft] = useState<string | null>(null);
+  const [nameError, setNameError] = useState<string | null>(null);
   const nameValue = nameDraft ?? workspace.name;
   const escapedNameRef = useRef(false);
   const [referenceDraft, setReferenceDraft] = useState<string | null>(null);
   const referenceValue = referenceDraft ?? workspace.reference;
-  const [referenceError, setReferenceError] = useState("");
+  const [referenceError, setReferenceError] = useState<string | null>(null);
   const [referenceConfirmation, setReferenceConfirmation] =
     useState<ReferenceConfirmation>({ status: "closed" });
 
@@ -131,6 +135,7 @@ const MatterMetadataForm = ({
   const referenceConflictMessage = useReferenceConflictMessage();
 
   const handleSaveName = () => {
+    setNameError(null);
     if (escapedNameRef.current) {
       escapedNameRef.current = false;
       setNameDraft(null);
@@ -153,15 +158,14 @@ const MatterMetadataForm = ({
           setNameDraft(null);
         },
         onError: (error) => {
-          notifyUserError(error, t("errors.actionFailed"));
-          setNameDraft(null);
+          setNameError(userErrorFromThrown(error, t("errors.actionFailed")));
         },
       },
     );
   };
 
   const saveReference = (reference: string) => {
-    setReferenceError("");
+    setReferenceError(null);
 
     updateWorkspace.mutate(
       {
@@ -179,13 +183,10 @@ const MatterMetadataForm = ({
           );
         },
         onError: (error) => {
-          const conflict = referenceConflictMessage(error, reference);
-          if (conflict !== null) {
-            setReferenceError(conflict);
-            return;
-          }
-          notifyUserError(error, t("errors.actionFailed"));
-          setReferenceDraft(null);
+          setReferenceError(
+            referenceConflictMessage(error, reference) ??
+              userErrorFromThrown(error, t("errors.actionFailed")),
+          );
         },
       },
     );
@@ -193,7 +194,7 @@ const MatterMetadataForm = ({
 
   const revertReference = () => {
     setReferenceDraft(null);
-    setReferenceError("");
+    setReferenceError(null);
   };
 
   const handleSaveReference = () => {
@@ -208,7 +209,7 @@ const MatterMetadataForm = ({
         revertReference();
         return;
       case "confirm":
-        setReferenceError("");
+        setReferenceError(null);
         setReferenceConfirmation({
           status: "confirming",
           newReference: edit.reference,
@@ -334,33 +335,47 @@ const MatterMetadataForm = ({
         {/* Name */}
         <section
           className={cn(
-            "grid shrink-0 grid-cols-[8rem_minmax(0,1fr)] items-center gap-3 border-b px-3",
-            TOOLBAR_ROW_HEIGHT,
+            "grid shrink-0 grid-cols-[8rem_minmax(0,1fr)] items-center gap-x-3 border-b px-3",
+            nameError !== null && "pb-2",
           )}
         >
           <TruncatedText className="text-muted-foreground text-sm font-medium">
             {t("common.name")}
           </TruncatedText>
-          <Input
-            className="rounded-md shadow-none"
-            disabled={updateWorkspace.isPending}
-            onBlur={handleSaveName}
-            maxLength={DEFAULT_VARCHAR_MAX_LENGTH}
-            onChange={(e) => {
-              setNameDraft(e.target.value);
-            }}
-            onKeyDown={(e) => {
-              if (e.key === "Enter") {
-                e.currentTarget.blur();
-              }
-              if (e.key === "Escape") {
-                escapedNameRef.current = true;
-                e.currentTarget.blur();
-              }
-            }}
-            size="sm"
-            value={nameValue}
-          />
+          <div className={cn("flex min-w-0 items-center", TOOLBAR_ROW_HEIGHT)}>
+            <Input
+              aria-describedby={nameError !== null ? nameErrorId : undefined}
+              aria-invalid={nameError !== null}
+              className="rounded-md shadow-none"
+              disabled={updateWorkspace.isPending}
+              maxLength={DEFAULT_VARCHAR_MAX_LENGTH}
+              onBlur={handleSaveName}
+              onChange={(e) => {
+                setNameDraft(e.target.value);
+                setNameError(null);
+              }}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") {
+                  e.currentTarget.blur();
+                }
+                if (e.key === "Escape") {
+                  escapedNameRef.current = true;
+                  e.currentTarget.blur();
+                }
+              }}
+              size="sm"
+              value={nameValue}
+            />
+          </div>
+          {nameError !== null && (
+            <p
+              className="text-destructive col-start-2 text-xs text-pretty"
+              id={nameErrorId}
+              role="alert"
+            >
+              {nameError}
+            </p>
+          )}
         </section>
 
         {/* Reference. The field takes the control column like every other
@@ -373,6 +388,10 @@ const MatterMetadataForm = ({
           </TruncatedText>
           <div className={cn("flex min-w-0 items-center", TOOLBAR_ROW_HEIGHT)}>
             <Input
+              aria-describedby={
+                referenceError !== null ? referenceErrorId : undefined
+              }
+              aria-invalid={referenceError !== null}
               className="rounded-md shadow-none"
               // Held closed until the save settles: the mutation only resolves
               // after the matter refetch, so the field cannot blur again while
@@ -382,7 +401,7 @@ const MatterMetadataForm = ({
               onBlur={handleSaveReference}
               onChange={(e) => {
                 setReferenceDraft(e.target.value);
-                setReferenceError("");
+                setReferenceError(null);
               }}
               onKeyDown={(e) => {
                 if (e.key === "Enter") {
@@ -394,12 +413,21 @@ const MatterMetadataForm = ({
               value={referenceValue}
             />
           </div>
-          <MatterNumberHint
-            className="col-start-2 mt-0 min-w-0"
-            error={referenceError}
-            value={referenceValue}
-            variant="inline"
-          />
+          {referenceError !== null ? (
+            <p
+              className="text-destructive col-start-2 text-xs text-pretty"
+              id={referenceErrorId}
+              role="alert"
+            >
+              {referenceError}
+            </p>
+          ) : (
+            <MatterNumberHint
+              className="col-start-2 mt-0 min-w-0"
+              value={referenceValue}
+              variant="inline"
+            />
+          )}
           {/* A long reference has no break of its own; it wraps anywhere
               rather than widening the sheet. */}
           <p className="text-muted-foreground col-start-2 mt-1 text-xs text-pretty wrap-anywhere">

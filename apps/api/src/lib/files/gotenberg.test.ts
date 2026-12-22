@@ -1,4 +1,3 @@
-import { PDF } from "@libpdf/core";
 import { Result } from "better-result";
 import { describe, expect, mock, spyOn, test } from "bun:test";
 
@@ -49,6 +48,7 @@ import {
   withJpegComponents,
 } from "@/api/tests/helpers/image-fixtures";
 import { legacyWordFile } from "@/api/tests/helpers/legacy-word-fixture";
+import { inspectPdfPages } from "@/api/tests/helpers/pdf-pages";
 import { testScannedFile } from "@/api/tests/helpers/scanned-file";
 import { createTestFetch } from "@/api/tests/helpers/test-fetch";
 import { asFetchMock } from "@/api/tests/helpers/test-tool-set";
@@ -486,7 +486,7 @@ const convertWithConverterStub = async (
 
 /** The page count of a PDF conversion result. */
 const pageCountOf = async (buffer: ArrayBuffer) =>
-  (await PDF.load(new Uint8Array(buffer))).getPageCount();
+  (await inspectPdfPages(new Uint8Array(buffer))).length;
 
 describe("HEIC/HEIF photos", () => {
   const noPreview = (cause: "decoding_off" | "unreadable", format = "HEIC") =>

@@ -46,6 +46,13 @@ export type DataExportPartRecord = {
   fileName: string;
   sizeBytes: number;
   sha256: string;
+  /**
+   * SHA-256 of the part's SHA256SUMS file, also in the audit log. Absent on
+   * parts written before parts carried one: a resumed run builds such a
+   * part again, and a ready export shows none. Optional while such export
+   * rows exist.
+   */
+  checksumsSha256?: string;
   matterIds: string[];
   fileCount: number;
   totals: {

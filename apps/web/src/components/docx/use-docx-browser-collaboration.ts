@@ -4,7 +4,6 @@ import type { RefObject } from "react";
 import { panic } from "better-result";
 
 import type { DocxEditorCollaboration } from "@stll/folio-react";
-import { useExternalSyncEffect } from "@stll/ui/effects";
 
 import { env } from "@/env";
 import { holdingSharepointSave } from "@/features/sharepoint/sync/sharepoint-save-underway";
@@ -21,7 +20,6 @@ type UseDocxBrowserCollaborationOptions = {
   /** Cleared once a published version captures the session's changes. */
   hasSessionChangesRef: RefObject<boolean>;
   initiallyRequested: boolean;
-  onPublishableChange: ((publishable: boolean) => void) | undefined;
   /**
    * Runs once a version is published; `leaveRoom` leaves the collaboration
    * room, as when another version replaced the one the room was based on.
@@ -50,7 +48,6 @@ export const useDocxBrowserCollaboration = ({
   externalCollaboration,
   hasSessionChangesRef,
   initiallyRequested,
-  onPublishableChange,
   onVersionPublished,
   propertyId,
   workspaceId,
@@ -89,6 +86,7 @@ export const useDocxBrowserCollaboration = ({
     env.VITE_FEATURE_FOLIO_COLLAB && env.VITE_COLLAB_URL !== undefined;
   const collaborationState = useFolioCollaborationRoom({
     enabled: collaborationEnabled && requested && canUnlock,
+    hasSessionChangesRef,
     entityId,
     propertyId,
     user: currentUser
@@ -117,26 +115,19 @@ export const useDocxBrowserCollaboration = ({
         : { status: "requested", targetKey },
     );
   };
-  const { canPublishCollaborationVersion, publishCollaborationVersion } =
-    useCollaborationVersionPublisher({
-      userId: currentUser?.id ?? null,
-      collaborationSession,
-      collaborationStatus: collaborationState.status,
-      hasSessionChangesRef,
-      onPublished: () => onVersionPublished(cancelCollaboration),
-      workspaceId,
-    });
-
-  useExternalSyncEffect(() => {
-    onPublishableChange?.(canPublishCollaborationVersion);
-    return () => onPublishableChange?.(false);
-  }, [canPublishCollaborationVersion, onPublishableChange]);
+  const publishCollaborationVersion = useCollaborationVersionPublisher({
+    userId: currentUser?.id ?? null,
+    collaborationSession,
+    collaborationStatus: collaborationState.status,
+    hasSessionChangesRef,
+    onPublished: () => onVersionPublished(cancelCollaboration),
+    workspaceId,
+  });
 
   return {
     activeCollaboration:
       collaborationSession?.collaboration ?? externalCollaboration,
     cancelCollaboration,
-    canPublishCollaborationVersion,
     collaborationEnabled,
     collaborationSession,
     collaborationState,

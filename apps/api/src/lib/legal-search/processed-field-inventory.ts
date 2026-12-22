@@ -1,3 +1,4 @@
+// parser-output-unchanged: The new ITA entry leaves existing jurisdictions and their outputs unchanged.
 // parser-output-unchanged: the paragraph-number reader declarations are read by the conformance suite and typed into the extractor subject; no parser output changes.
 // parser-output-unchanged: the cz-ns-sbirka adapter entry is new; existing adapters read only their own keys, so their parsed output is unchanged.
 // parser-output-unchanged: the br-tjdft adapter entry is new; existing adapters read only their own keys, so their parsed output is unchanged.
@@ -271,6 +272,15 @@ export const PROCESSED_FIELD_INVENTORY = {
       ),
     ),
   },
+  [ADAPTER_KEYS.ES_TC_BOE]: {
+    "court-paragraph-numbers": skippedField(
+      PROCESSED_FIELD_SKIP_REASONS.SOURCE_LACKS,
+      "The BOE numbers sections within Antecedentes and Fundamentos jurídicos separately. Each can span multiple paragraphs without individual paragraph identifiers.",
+      recordedEvidence(
+        "src/handlers/case-law/ingestion/adapters/__fixtures__/es-tc-boe.html",
+      ),
+    ),
+  },
   [ADAPTER_KEYS.PL_TK]: {
     "court-paragraph-numbers": providedField(
       "parsePlTkText takes the publisher's .wyrok_akapitNr cell as ParagraphBlock.number",
@@ -299,6 +309,15 @@ export const PROCESSED_FIELD_INVENTORY = {
   },
   [ADAPTER_KEYS.AT_COURTS]: {
     "court-paragraph-numbers": AT_RIS_PARAGRAPH_NUMBERS,
+  },
+  [ADAPTER_KEYS.IT_CONSTITUTIONAL]: {
+    "court-paragraph-numbers": skippedField(
+      PROCESSED_FIELD_SKIP_REASONS.SOURCE_LACKS,
+      "The decision XML marks sections and titles without a paragraph identifier. Section labels stay in the published text.",
+      recordedEvidence(
+        "src/handlers/case-law/ingestion/adapters/__fixtures__/it-constitutional.xml",
+      ),
+    ),
   },
   [ADAPTER_KEYS.AT_VFGH]: {
     "court-paragraph-numbers": AT_RIS_PARAGRAPH_NUMBERS,
@@ -493,6 +512,7 @@ export const COURT_PARAGRAPH_NUMBERING_CONVENTIONS = {
   [ADAPTER_KEYS.PL_UOKIK]: COURT_PARAGRAPH_READERS.LEADING_MARKER,
   [ADAPTER_KEYS.EU_ECJ]: COURT_PARAGRAPH_READERS.PUBLISHER_STRUCTURE,
   [ADAPTER_KEYS.UK_FCL]: COURT_PARAGRAPH_READERS.PUBLISHER_STRUCTURE,
+  [ADAPTER_KEYS.ES_TC_BOE]: COURT_PARAGRAPH_READERS.NONE,
   [ADAPTER_KEYS.PL_TK]: COURT_PARAGRAPH_READERS.PUBLISHER_STRUCTURE,
   [ADAPTER_KEYS.PL_UODO]: COURT_PARAGRAPH_READERS.PUBLISHER_STRUCTURE,
   [ADAPTER_KEYS.HU_BHGY]: COURT_PARAGRAPH_READERS.OWN_MARKER,
@@ -501,6 +521,7 @@ export const COURT_PARAGRAPH_NUMBERING_CONVENTIONS = {
   [ADAPTER_KEYS.PL_NSA]: COURT_PARAGRAPH_READERS.NONE,
   [ADAPTER_KEYS.PL_KIS]: COURT_PARAGRAPH_READERS.NONE,
   [ADAPTER_KEYS.AT_COURTS]: COURT_PARAGRAPH_READERS.NONE,
+  [ADAPTER_KEYS.IT_CONSTITUTIONAL]: COURT_PARAGRAPH_READERS.NONE,
   [ADAPTER_KEYS.AT_VFGH]: COURT_PARAGRAPH_READERS.NONE,
   [ADAPTER_KEYS.AT_VWGH]: COURT_PARAGRAPH_READERS.NONE,
   [ADAPTER_KEYS.AT_BVWG]: COURT_PARAGRAPH_READERS.NONE,

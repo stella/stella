@@ -271,6 +271,12 @@
       }
     },
     {
+      "id": "deepseek/deepseek-v4.1-flash-1214:tee",
+      "reasoning": {
+        "default_effort": "high"
+      }
+    },
+    {
       "id": "deepseek/deepseek-v4.1-flash:batch",
       "reasoning": {
         "default_effort": "high"
@@ -463,6 +469,18 @@
       }
     },
     {
+      "id": "google/gemini-helium",
+      "reasoning": {
+        "default_effort": "medium"
+      }
+    },
+    {
+      "id": "google/gemini-helium:batch",
+      "reasoning": {
+        "default_effort": "medium"
+      }
+    },
+    {
       "id": "google/gemini-nano-banana-2.1",
       "reasoning": {
         "default_effort": "minimal"
@@ -505,9 +523,15 @@
       }
     },
     {
-      "id": "meta/muse-ember-1.1:free",
+      "id": "meta/muse-ember-1.1",
       "reasoning": {
         "default_effort": "max"
+      }
+    },
+    {
+      "id": "meta/muse-glimmer-1.5",
+      "reasoning": {
+        "default_effort": "medium"
       }
     },
     {
@@ -535,19 +559,7 @@
       }
     },
     {
-      "id": "meta/muse-spark-1.2-contributor",
-      "reasoning": {
-        "default_effort": "medium"
-      }
-    },
-    {
       "id": "meta/muse-spark-1.3",
-      "reasoning": {
-        "default_effort": "medium"
-      }
-    },
-    {
-      "id": "meta/muse-spark-1.3-contributor",
       "reasoning": {
         "default_effort": "medium"
       }
@@ -574,6 +586,18 @@
       "id": "minimax/minimax-m4",
       "reasoning": {
         "default_effort": "max"
+      }
+    },
+    {
+      "id": "mistralai/mistral-5-flash",
+      "reasoning": {
+        "default_effort": "high"
+      }
+    },
+    {
+      "id": "mistralai/mistral-5-nano",
+      "reasoning": {
+        "default_effort": "high"
       }
     },
     {
@@ -626,6 +650,12 @@
     },
     {
       "id": "moonshotai/kimi-k3:batch",
+      "reasoning": {
+        "default_effort": "max"
+      }
+    },
+    {
+      "id": "moonshotai/kimi-k3:tee",
       "reasoning": {
         "default_effort": "max"
       }
@@ -1105,6 +1135,18 @@
       }
     },
     {
+      "id": "prime-intellect/intellect-4",
+      "reasoning": {
+        "default_effort": "max"
+      }
+    },
+    {
+      "id": "prime-intellect/intellect-4:free",
+      "reasoning": {
+        "default_effort": "max"
+      }
+    },
+    {
       "id": "prism-ml/ternary-bonsai-2-27b",
       "reasoning": {
         "default_effort": "xhigh"
@@ -1154,6 +1196,12 @@
     },
     {
       "id": "qwen/qwen4-35b-a3b",
+      "reasoning": {
+        "default_effort": "high"
+      }
+    },
+    {
+      "id": "qwen/qwen4-35b-a3b:batch",
       "reasoning": {
         "default_effort": "high"
       }
@@ -1244,6 +1292,12 @@
     },
     {
       "id": "thinkingmachines/inkling-2-small",
+      "reasoning": {
+        "default_effort": "high"
+      }
+    },
+    {
+      "id": "thinkingmachines/inkling-2-small:tee",
       "reasoning": {
         "default_effort": "high"
       }
@@ -1453,7 +1507,7 @@
       }
     },
     {
-      "id": "~google/gemini-hydrogen-latest",
+      "id": "~google/gemini-helium-latest",
       "reasoning": {
         "default_effort": "medium"
       }
@@ -1472,6 +1526,12 @@
     },
     {
       "id": "~moonshotai/kimi-latest",
+      "reasoning": {
+        "default_effort": "max"
+      }
+    },
+    {
+      "id": "~moonshotai/kimi-latest:tee",
       "reasoning": {
         "default_effort": "max"
       }

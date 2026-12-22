@@ -182,6 +182,7 @@ jobs:
 
       - name: Push candidate tag once
         if: ${{ !inputs.dry_run }}
+        timeout-minutes: 10
         env:
           RELEASE_SHA: ${{ steps.candidate.outputs.sha }}
           VERSION: ${{ steps.candidate.outputs.value }}

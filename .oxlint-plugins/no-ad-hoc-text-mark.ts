@@ -15,7 +15,7 @@
 // is tokenized, so a utility in a `cn()` argument or a variant map is read like
 // one written on the element.
 
-import { eslintCompatPlugin } from "@oxlint/plugins";
+import type { Plugin } from "@oxlint/plugins";
 
 import { classBaseName, classTokens, classVariants, jsxName } from "./utils.ts";
 
@@ -35,7 +35,7 @@ const messageIdIn = (value: string): MessageId | undefined => {
   return undefined;
 };
 
-export default eslintCompatPlugin({
+export default {
   meta: { name: "no-ad-hoc-text-mark" },
   rules: {
     "no-ad-hoc-text-mark": {
@@ -81,4 +81,4 @@ export default eslintCompatPlugin({
       },
     },
   },
-});
+} satisfies Plugin;

@@ -38,8 +38,10 @@ pub struct Segmenter {
   judged: usize,
   /// Whether `pending` holds a loud frame.
   heard: bool,
-  /// Samples of loud frames since the last pause.
-  loud: usize,
+  /// Consecutive samples of loud frames in the current run.
+  loud_run: usize,
+  /// Longest consecutive run of loud frames since the last pause.
+  max_loud_run: usize,
   /// Where in `pending` the quiet run after the last loud frame began.
   quiet_since: Option<usize>,
   /// Whether any sample at all was not exactly zero.
@@ -68,8 +70,8 @@ pub struct Rest {
   /// Whether the microphone delivered anything but exact zeros, which a
   /// denied microphone delivers instead of an error.
   pub signal: bool,
-  /// Whether the pause gate heard speech in `samples`: loud frames since
-  /// the last pause adding up to [`GATED_SPEECH_MILLIS`], more than a click.
+  /// Whether the pause gate heard speech in `samples`: a consecutive run of
+  /// loud frames since the last pause reaching [`GATED_SPEECH_MILLIS`].
   pub heard: bool,
 }
 
@@ -99,7 +101,8 @@ impl Segmenter {
       pending: Vec::new(),
       judged: 0,
       heard: false,
-      loud: 0,
+      loud_run: 0,
+      max_loud_run: 0,
       quiet_since: None,
       signal: false,
       gate: FrameGate::default(),
@@ -150,11 +153,13 @@ impl Segmenter {
       self.drop_front(start.saturating_sub(self.lead));
     }
     self.heard = true;
-    self.loud += self.frame;
+    self.loud_run += self.frame;
+    self.max_loud_run = self.max_loud_run.max(self.loud_run);
     self.quiet_since = None;
   }
 
   fn on_quiet(&mut self, start: usize, stretches: &mut Vec<SpannedStretch>) {
+    self.loud_run = 0;
     if !self.heard {
       // Silence before any speech is dropped in whole seconds as it
       // arrives, so a silent hold never piles up audio.
@@ -168,7 +173,7 @@ impl Segmenter {
     if self.judged - since >= self.pause && since >= self.min_stretch {
       stretches.push(self.cut(since + self.pause / 2));
       self.heard = false;
-      self.loud = 0;
+      self.max_loud_run = 0;
     }
   }
 
@@ -223,7 +228,8 @@ impl Segmenter {
     }
     let stretch = self.cut(since + self.pause / 2).samples;
     self.heard = false;
-    self.loud = 0;
+    self.loud_run = 0;
+    self.max_loud_run = 0;
     Some(stretch)
   }
 
@@ -249,7 +255,7 @@ impl Segmenter {
       samples: self.pending,
       start_sample: self.offset,
       signal: self.signal,
-      heard: self.loud >= self.gated_speech,
+      heard: self.max_loud_run >= self.gated_speech,
     }
   }
 }
@@ -568,6 +574,23 @@ mod tests {
     after.extend(tone_at_dbfs(-72.0, 150, RATE));
     let rest = rest_after_a_pause(&after);
     assert!(!rest.heard);
+    assert!(!holds_speech(&rest.samples, rest.speech()));
+  }
+
+  #[test]
+  fn scattered_clicks_after_the_last_pause_are_not_speech() {
+    use crate::dictation_audio::{holds_speech, tone_at_dbfs};
+
+    // Four separate 40 ms clicks exceed GATED_SPEECH_MILLIS in total,
+    // but no single consecutive run reaches it.
+    let mut after = tone_at_dbfs(-72.0, 200, RATE);
+    for _ in 0..4 {
+      after.extend(tone_at_dbfs(-40.0, 40, RATE));
+      after.extend(tone_at_dbfs(-72.0, 100, RATE));
+    }
+    let rest = rest_after_a_pause(&after);
+    assert!(!rest.heard);
+    assert_eq!(rest.speech(), Speech::Sustained);
     assert!(!holds_speech(&rest.samples, rest.speech()));
   }
 

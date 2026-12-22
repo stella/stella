@@ -5,8 +5,11 @@ import {
   createZipBombGuard,
 } from "@/api/lib/file-scan/scanner";
 import type { Match } from "@/api/lib/file-scan/scanner";
+import {
+  signatureScanner,
+  signatureWindowedRules,
+} from "@/api/lib/file-scan/signatures";
 import type { ScanFinding, ScanVerdict } from "@/api/lib/file-scan/types";
-import { yaraScanner, yaraWindowedRules } from "@/api/lib/file-scan/yara";
 
 const MAX_ZIP_ENTRIES = 1000;
 const MAX_INFLATED_BYTES = 500 * 1024 * 1024;
@@ -22,7 +25,7 @@ export const zipBombGuard = createZipBombGuard({
 // bounds what inspecting it may hold and take. The time budget stays well
 // inside the upload finalize claim (FINALIZE_CLAIM_TIMEOUT_MS).
 const archiveContentScanner = createArchiveContentScanner({
-  rules: yaraWindowedRules,
+  rules: signatureWindowedRules,
   budget: {
     windowBytes: 1024 * 1024,
     maxEvidenceBytes: MAX_INSPECTION_BUFFER_BYTES,
@@ -36,7 +39,7 @@ const archiveContentScanner = createArchiveContentScanner({
 export const scanner = composeScanners(
   zipBombGuard,
   attachedTemplateScanner,
-  yaraScanner,
+  signatureScanner,
   archiveContentScanner,
 );
 

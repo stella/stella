@@ -23,6 +23,7 @@
 import { readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 
+import { pushEach } from "@stll/collections";
 import { repoRelativePath } from "@stll/portable-path";
 
 import {
@@ -52,14 +53,8 @@ const SEMANTIC_REWRITES: Readonly<Record<string, SemanticRewrite>> = {
   WandSparkles: { default: "AiActionIcon" },
   MessageSquarePlus: { default: "NewChatIcon" },
   MessageSquareQuote: { default: "AddCommentIcon" },
-  BookOpen: {
-    default: null,
-    byFile: {
-      "apps/web/src/components/workspace-primary-nav.ts": "CaseLawIcon",
-      "apps/web/src/routes/law/index.tsx": "CaseLawIcon",
-      "apps/web/src/routes/tools/-index.pending.tsx": "CaseLawIcon",
-    },
-  },
+  BookOpen: { default: "CaseLawIcon" },
+  GraduationCap: { default: "SkillIcon" },
 };
 
 const lucide: Readonly<Record<string, unknown>> = await import(
@@ -452,7 +447,7 @@ const modulePath = path.join(REPO_ROOT, ICON_MODULE);
 const moduleSource = readFileSync(modulePath, "utf-8");
 
 // The semantic entries the module declares by hand, e.g.
-// `export { BookOpenIcon as SkillIcon } from "lucide-react";`.
+// `export { GraduationCapIcon as SkillIcon } from "lucide-react";`.
 const semanticEntries = Array.from(
   moduleSource.matchAll(
     /^export \{ (?<glyph>\w+) as (?<name>\w+) \} from "lucide-react";$/gmu,
@@ -528,10 +523,10 @@ const renderGeneratedBlock = (
     `${GENERATED_START} by scripts/codemod-icons.ts: edit by importing a lucide name and rerunning it`,
   ];
   if (types.size > 0) {
-    lines.push(...renderExport("export type", [...types].toSorted()));
+    pushEach(lines, renderExport("export type", [...types].toSorted()));
   }
   if (values.size > 0) {
-    lines.push(...renderExport("export", [...values].toSorted()));
+    pushEach(lines, renderExport("export", [...values].toSorted()));
   }
   lines.push(GENERATED_END);
   return lines.join("\n");

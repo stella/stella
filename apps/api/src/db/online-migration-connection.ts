@@ -5,7 +5,6 @@ import type { Signal } from "@stll/db-load-gate/health";
 import type { RdsFreeStorageReading } from "../lib/db/ebs-balance-reader";
 import type { RequiredMigrationIndex } from "../lib/db/required-migration-index";
 import type { OnlineTableGate } from "./online-ddl";
-import type { RunMaintenanceWriterWindow } from "./online-maintenance-writer-window";
 
 /**
  * The connection the online phase of a migration runs on, and the shape of a
@@ -145,23 +144,27 @@ export type OnlineRepair = {
   ) => Promise<OnlineMigrationOutcome>;
 };
 
-export type OnlineMaintenanceUnit = Omit<OnlineRepair, "repair"> & {
+/**
+ * Work only an operator starts, by name. A rebuild runs to completion and
+ * waits for writers' open transactions; the gate still cancels it on disk
+ * health and on a snapshot wait past its watchdog.
+ */
+export type OnlineMaintenanceUnit = Omit<
+  OnlineRepair,
+  "repair" | "readCompletion"
+> & {
   /**
-   * How long one rebuild may run. `bounded` cancels it at the maintenance
-   * wall-clock budget and waits at most a quarter second for each lock, so it
-   * suits a small index on a table whose writers it can pause. `unbounded`
-   * lets a rebuild of a large table run to completion and wait for writers'
-   * open transactions; the gate still cancels it on disk health and on a
-   * snapshot wait past its watchdog.
+   * Whether the receipt the unit last recorded (null before its first run)
+   * says nothing is left. Decided from the receipt alone, so the runner and
+   * the check for unstarted maintenance cannot disagree.
    */
-  rebuildBudget: "bounded" | "unbounded";
+  isComplete: (receipt: string | null) => boolean;
   repair: (
     connection: OnlineMigrationConnection,
     operations: {
       markStep: (step: string) => void;
       /** Records a step whose work committed, for a later deferral to report. */
       markCompleted: (step: string) => void;
-      writerWindow: RunMaintenanceWriterWindow;
       readFreeStorage: () => Promise<RdsFreeStorageReading>;
       reindex: (
         index: RequiredMigrationIndex,

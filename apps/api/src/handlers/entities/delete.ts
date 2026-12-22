@@ -183,6 +183,22 @@ export const deleteEntitiesHandler = async function* ({
               mode: "update",
               limit: deletionEntityIds.length,
             });
+      // A folder's descendants can conceal a missing selection in a count
+      // comparison. Check each requested root against the locked tree.
+      const lockedIds = new Set(lockedEntities.map(({ id }) => id));
+      if (
+        lockedIds.size !== deletionEntityIds.length ||
+        body.entityIds.some((id) => !lockedIds.has(id))
+      ) {
+        return {
+          status: "rejected" as const,
+          error: new HandlerError({
+            status: 404,
+            code: "entity_not_found",
+            message: "Entity not found",
+          }),
+        };
+      }
       if (lockedEntities.some(({ readOnly }) => readOnly)) {
         return {
           status: "rejected" as const,
@@ -301,7 +317,7 @@ export const deleteEntitiesHandler = async function* ({
                 ocrDerivativeCursorFilter(cursor),
               ),
             )
-            .orderBy(...ocrDerivativePageOrder())
+            .orderBy(() => [...ocrDerivativePageOrder()])
             .limit(limit),
         onPage: async (runs) =>
           await recordCleanupRequest(

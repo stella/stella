@@ -1,9 +1,9 @@
 import { describe, expect, test } from "bun:test";
 import { sql } from "drizzle-orm";
-import { AsyncLocalStorage } from "node:async_hooks";
 import { setImmediate } from "node:timers/promises";
 
 import { createDatabase } from "@/api/db/sql-client";
+import { contextStore } from "@/api/lib/async-context/context-stores";
 import {
   queryCountLogger,
   runWithQueryCounter,
@@ -82,7 +82,7 @@ if (!databaseUrl || !runPostgresTests) {
         const client = runTransactionsInCallerContext(
           openClient({ max: 1 }).sql,
         );
-        const caller = new AsyncLocalStorage<number>();
+        const caller = contextStore<number>("tests.pool-caller-context");
         const seen = await Promise.all(
           Array.from(
             { length: CONCURRENT_REQUESTS },

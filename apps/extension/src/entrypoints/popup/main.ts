@@ -9,14 +9,13 @@ import {
 import { readBrowserController } from "../../lib/controller";
 import { readDesktopLinkState } from "../../lib/desktop-link";
 import { downloadNoticeMessage } from "../../lib/download-guard";
-import { parseControllableUrl } from "../../lib/origin-policy";
 import { type PopupTab, runPopupAction } from "../../lib/popup-actions";
 import { type PopupResponse, sendPopupRequest } from "../../lib/popup-request";
 import {
+  activeTabKind,
   containedTabRows,
   desktopLineStatus,
   type PopupAction,
-  type PopupActiveTab,
   type PopupLineStatus,
   type PopupMessageKey,
   type PopupView,
@@ -25,7 +24,6 @@ import {
 } from "../../lib/popup-view";
 import { BROWSER_DESKTOP_LINK_STORAGE_KEY } from "../../lib/storage-keys";
 import { containedTabIds, readContainedTabs } from "../../lib/tab-containment";
-import { trustedStellaOriginFromUrl } from "../../lib/trusted-origin";
 
 const element = <T extends Element>(selector: string, type: new () => T): T => {
   const found = document.querySelector(selector);
@@ -73,20 +71,6 @@ const readActiveTab = async (): Promise<PopupTab | null> =>
   (await chrome.tabs.query({ active: true, currentWindow: true })).at(0) ??
   null;
 
-const activeTabKind = (tab: PopupTab | null): PopupActiveTab => {
-  const url = tab?.url ?? "";
-  const stellaOrigin = trustedStellaOriginFromUrl(url);
-  if (stellaOrigin !== null) {
-    return tab?.id !== undefined
-      ? { kind: "stella", origin: stellaOrigin, tabId: tab.id }
-      : { kind: "unsupported" };
-  }
-  if (parseControllableUrl(url) !== null) {
-    return { kind: "controllable" };
-  }
-  return { kind: "unsupported" };
-};
-
 /** The tabs stella keeps contained: the controlled one first. */
 const readContainedTabsList = async (): Promise<chrome.tabs.Tab[]> => {
   const tabIds = containedTabIds(await readContainedTabs());
@@ -99,23 +83,23 @@ const readContainedTabsList = async (): Promise<chrome.tabs.Tab[]> => {
 const renderContainedTabs = (tabs: readonly chrome.tabs.Tab[]): void => {
   const rows = containedTabRows(tabs);
   containedTabsElement.hidden = rows.length === 0;
-  containedTabList.replaceChildren(
-    ...rows.map(({ host, name }) => {
-      const item = document.createElement("li");
-      const nameElement = document.createElement("span");
-      nameElement.className = "tab-name";
-      nameElement.textContent = name;
-      nameElement.title = name;
-      item.append(nameElement);
-      if (host !== null) {
-        const hostElement = document.createElement("span");
-        hostElement.className = "tab-host";
-        hostElement.textContent = host;
-        item.append(hostElement);
-      }
-      return item;
-    }),
-  );
+  const items = document.createDocumentFragment();
+  for (const { host, name } of rows) {
+    const item = document.createElement("li");
+    const nameElement = document.createElement("span");
+    nameElement.className = "tab-name";
+    nameElement.textContent = name;
+    nameElement.title = name;
+    item.append(nameElement);
+    if (host !== null) {
+      const hostElement = document.createElement("span");
+      hostElement.className = "tab-host";
+      hostElement.textContent = host;
+      item.append(hostElement);
+    }
+    items.append(item);
+  }
+  containedTabList.replaceChildren(items);
 };
 
 const renderNotice = (text: string): void => {
@@ -175,18 +159,18 @@ const render = (
   }
   renderContainedTabs(origin === null ? [] : containedTabs);
   adoptButton.hidden = !view.offerTab;
-  footerElement.replaceChildren(
-    ...view.footer.map((link) => {
-      const button = document.createElement("button");
-      button.className = "link";
-      button.type = "button";
-      button.textContent = message(link.messageKey);
-      button.addEventListener("click", () =>
-        execute(button, { action: link.action }),
-      );
-      return button;
-    }),
-  );
+  const buttons = document.createDocumentFragment();
+  for (const link of view.footer) {
+    const button = document.createElement("button");
+    button.className = "link";
+    button.type = "button";
+    button.textContent = message(link.messageKey);
+    button.addEventListener("click", () =>
+      execute(button, { action: link.action }),
+    );
+    buttons.append(button);
+  }
+  footerElement.replaceChildren(buttons);
 };
 
 /**

@@ -53,6 +53,7 @@ export {
   MODEL_TASK_OVERRIDE_GROUP,
   MODEL_OVERRIDE_GROUP_TASK,
   inheritedOverrideGroup,
+  isOptionalModelOverrideGroup,
   resolveDefaultModel,
   resolveDefaultOverrideModels,
 } from "./model-defaults-ledger";
@@ -113,10 +114,7 @@ export type AIProvider = (typeof AI_PROVIDERS)[number];
  * gaining a runtime (its row in `AI_PROVIDER_RUNTIME`) or by leaving
  * `AI_PROVIDERS`.
  */
-export const AI_PROVIDERS_WITHOUT_RUNTIME = [
-  "openai_compatible",
-  "huggingface",
-] as const;
+export const AI_PROVIDERS_WITHOUT_RUNTIME = ["huggingface"] as const;
 
 export type AIProviderWithoutRuntime =
   (typeof AI_PROVIDERS_WITHOUT_RUNTIME)[number];
@@ -138,7 +136,7 @@ export const AI_PROVIDER_RUNTIME = {
   anthropic: "catalog",
   bedrock: "catalog",
   mistral: "catalog",
-  openai_compatible: "without-runtime",
+  openai_compatible: "deployment",
   huggingface: "without-runtime",
 } as const satisfies {
   [TProvider in AIProvider]: TProvider extends AIProviderWithoutRuntime
@@ -188,6 +186,7 @@ export type TanStackDeploymentAIProvider = {
 /** Providers whose model ids are the organization's validated deployments. */
 export const TANSTACK_DEPLOYMENT_AI_PROVIDERS = [
   "azure_foundry",
+  "openai_compatible",
 ] as const satisfies readonly TanStackDeploymentAIProvider[];
 
 type MissingTanStackDeploymentAIProvider = Exclude<
@@ -205,6 +204,21 @@ true satisfies MissingTanStackDeploymentAIProvider extends never ? true : never;
 export const AZURE_FOUNDRY_DEPLOYMENT_NAME_PATTERN =
   "^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$";
 export const AZURE_FOUNDRY_MAX_DEPLOYMENTS = 16;
+
+/**
+ * OpenAI-compatible server limits the settings form and the API both
+ * enforce: a model id as such servers name models (`qwen3:32b`,
+ * `meta-llama/Llama-3.1-8B-Instruct`, `hf.co/org/model:Q4_K_M`), how many
+ * models one organization registers, and the context window an admin may
+ * declare for one.
+ */
+export const OPENAI_COMPATIBLE_MODEL_ID_PATTERN =
+  "^[A-Za-z0-9][A-Za-z0-9._:/@+-]{0,255}$";
+export const OPENAI_COMPATIBLE_MAX_MODELS = 16;
+export const OPENAI_COMPATIBLE_CONTEXT_WINDOW_TOKENS = {
+  min: 2048,
+  max: 10_000_000,
+} as const;
 
 export const isTanStackDeploymentAIProvider = (
   provider: string,
@@ -423,6 +437,7 @@ export const BYOK_DEFAULT_MODELS = {
  */
 export const BYOK_MODEL_OPTIONS = {
   google: [
+    "gemini-helium",
     "gemini-4-neon",
     "gemini-4-hydrogen",
     "gemini-4-carbon",
@@ -463,6 +478,7 @@ export const BYOK_MODEL_OPTIONS = {
     ...GPT_61_OPENROUTER_MODEL_IDS,
     ...GPT_6_OPENROUTER_MODEL_IDS,
     ...GPT_56_OPENROUTER_MODEL_IDS,
+    "google/gemini-helium",
     "google/gemini-4-neon",
     "google/gemini-4-hydrogen",
     "google/gemini-4-carbon",
@@ -478,6 +494,8 @@ export const BYOK_MODEL_OPTIONS = {
     "anthropic/claude-sonnet-4.6",
     "openai/gpt-5.5",
     "openai/gpt-5.4-mini",
+    "mistralai/mistral-5-flash",
+    "mistralai/mistral-5-nano",
   ],
   bedrock: [
     "us.anthropic.claude-sonnet-4-5-20250929-v1:0",
@@ -489,7 +507,13 @@ export const BYOK_MODEL_OPTIONS = {
     "openai.gpt-oss-120b-1:0",
     "openai.gpt-oss-20b-1:0",
   ],
-  mistral: ["mistral-large-4", "mistral-large-latest", "mistral-small-latest"],
+  mistral: [
+    "mistral-5-flash",
+    "mistral-5-nano",
+    "mistral-large-4",
+    "mistral-large-latest",
+    "mistral-small-latest",
+  ],
 } as const satisfies Record<TanStackAIProvider, readonly string[]>;
 
 export type BYOKProvider = keyof typeof BYOK_MODEL_OPTIONS;
@@ -665,6 +689,10 @@ export const RECOMMENDED_CHAT_MODELS = [
  * creator's icon while their routing provider remains available separately.
  */
 export const MODEL_DISPLAY_METADATA = {
+  "gemini-helium": {
+    displayName: "Gemini Helium",
+    iconProvider: "google",
+  },
   "gemini-4-neon": {
     displayName: "Gemini 4 Neon",
     iconProvider: "google",
@@ -874,6 +902,10 @@ export const MODEL_DISPLAY_METADATA = {
     iconProvider: "openai",
     supersededBy: GPT_61_MODEL_IDS.terra.openrouter,
   },
+  "google/gemini-helium": {
+    displayName: "Gemini Helium",
+    iconProvider: "google",
+  },
   "google/gemini-4-neon": {
     displayName: "Gemini 4 Neon",
     iconProvider: "google",
@@ -970,6 +1002,22 @@ export const MODEL_DISPLAY_METADATA = {
     displayName: "GPT OSS 20B",
     iconProvider: "openai",
   },
+  "mistralai/mistral-5-flash": {
+    displayName: "Mistral 5 Flash",
+    iconProvider: "mistral",
+  },
+  "mistralai/mistral-5-nano": {
+    displayName: "Mistral 5 Nano",
+    iconProvider: "mistral",
+  },
+  "mistral-5-flash": {
+    displayName: "Mistral 5 Flash",
+    iconProvider: "mistral",
+  },
+  "mistral-5-nano": {
+    displayName: "Mistral 5 Nano",
+    iconProvider: "mistral",
+  },
   "mistral-large-4": {
     displayName: "Mistral Large 4",
     iconProvider: "mistral",
@@ -1063,7 +1111,12 @@ export const isBYOKModelRoleSupported = ({
  */
 export const CHAT_PDF_ATTACHMENT_MODEL_OPTIONS = {
   ...BYOK_DOCUMENT_INPUT_MODEL_OPTIONS,
-  mistral: ["mistral-large-4", "mistral-small-latest"],
+  mistral: [
+    "mistral-5-flash",
+    "mistral-5-nano",
+    "mistral-large-4",
+    "mistral-small-latest",
+  ],
 } as const satisfies {
   [TProvider in BYOKProvider]: readonly BYOKModelIdByProvider[TProvider][];
 };
@@ -1321,6 +1374,7 @@ export const MODEL_STREAMING_TOOL_USE = {
   "anthropic/claude-haiku-5.5": "supported",
   "us.anthropic.claude-haiku-5-5": "supported",
   "claude-haiku-5-5": "supported",
+  "gemini-helium": "supported",
   "gemini-4-neon": "supported",
   "gemini-4-hydrogen": "supported",
   "gemini-4-carbon": "supported",
@@ -1339,6 +1393,7 @@ export const MODEL_STREAMING_TOOL_USE = {
   "openai/gpt-5.6-sol": "supported",
   "openai/gpt-5.6-terra": "supported",
   "openai/gpt-5.6-luna": "supported",
+  "google/gemini-helium": "supported",
   "google/gemini-4-neon": "supported",
   "google/gemini-4-hydrogen": "supported",
   "google/gemini-4-carbon": "supported",
@@ -1387,6 +1442,10 @@ export const MODEL_STREAMING_TOOL_USE = {
   "us.amazon.nova-micro-v1:0": "supported",
   "openai.gpt-oss-120b-1:0": "supported",
   "openai.gpt-oss-20b-1:0": "supported",
+  "mistralai/mistral-5-flash": "supported",
+  "mistralai/mistral-5-nano": "supported",
+  "mistral-5-flash": "supported",
+  "mistral-5-nano": "supported",
   "mistral-large-4": "supported",
   "mistral-large-latest": "supported",
   "mistral-small-latest": "supported",
@@ -1631,6 +1690,7 @@ export const CONTEXT_WINDOW_TOKENS = {
   "gemini-3.5-flash-lite": 1_048_576,
   "gemini-3.6-flash": 1_048_576,
   "gemini-3.8-flash": 1_048_576,
+  "gemini-helium": 1_048_576,
   "gemini-4-neon": 1_048_576,
   "gemini-4-hydrogen": 1_048_576,
   "gemini-4-carbon": 1_048_576,
@@ -1670,10 +1730,13 @@ export const CONTEXT_WINDOW_TOKENS = {
   // Mistral: 128K across the offered text/vision models; Large 4 is 512K.
   "mistral-small-latest": 128_000,
   "mistral-large-4": 524_288,
+  "mistral-5-flash": 1_048_576,
+  "mistral-5-nano": 1_048_576,
   "mistral-large-latest": 128_000,
   "mistral-medium-3-5": 128_000,
   "magistral-small-latest": 128_000,
   // OpenRouter provider-prefixed slugs mirror their upstream windows.
+  "google/gemini-helium": 1_048_576,
   "google/gemini-4-neon": 1_048_576,
   "google/gemini-4-hydrogen": 1_048_576,
   "google/gemini-4-carbon": 1_048_576,
@@ -1681,6 +1744,8 @@ export const CONTEXT_WINDOW_TOKENS = {
   "google/gemini-3.6-flash": 1_048_576,
   "google/gemini-3.5-flash-lite": 1_048_576,
   "google/gemini-3.1-pro-preview": 1_048_576,
+  "mistralai/mistral-5-flash": 1_048_576,
+  "mistralai/mistral-5-nano": 1_048_576,
   "anthropic/claude-sonnet-5.5": 1_000_000,
   "anthropic/claude-sonnet-5": 1_000_000,
   "anthropic/claude-opus-5": 1_000_000,

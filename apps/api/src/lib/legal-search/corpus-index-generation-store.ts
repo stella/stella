@@ -1,21 +1,27 @@
 import { panic, Result, TaggedError } from "better-result";
-import { and, eq, or, sql } from "drizzle-orm";
+import { and, count, eq, or, sql } from "drizzle-orm";
 
 import {
   caseLawSources,
   corpusIndexGenerations,
   corpusIndexProjectionIntents,
   corpusIndexProjectionStates,
+  legislationDocuments,
   legislationSources,
 } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
 import { createSafeId } from "@/api/lib/branded-types";
 import { executedRows } from "@/api/lib/db/executed-rows";
+import { abortTransaction } from "@/api/lib/db/transaction-abort";
 import {
   type CorpusFamily,
   parseCorpusIndexClusterForGeneration,
   type QuickwitCluster,
 } from "@/api/lib/legal-search/corpus-generation-contract";
+import {
+  beginCorpusIndexDateWalksTx,
+  corpusIndexDateWalkedRoutes,
+} from "@/api/lib/legal-search/corpus-index-date-walk-gate";
 import { clearJurisdictionServingTx } from "@/api/lib/legal-search/corpus-index-jurisdiction-serving-store";
 import {
   type CorpusIndexManifest,
@@ -23,6 +29,7 @@ import {
   corpusIndexManifestIsPartial,
   requireCorpusIndexManifest,
 } from "@/api/lib/legal-search/corpus-index-manifest";
+import { corpusIndexProjectionErasureIsPending } from "@/api/lib/legal-search/corpus-index-projection-sql";
 import { recordSystemAudit } from "@/api/lib/system-audit/record";
 import { isRecord } from "@/api/lib/type-guards";
 
@@ -176,7 +183,9 @@ const requireActiveGenerationTarget = (
 
 /**
  * Register one immutable final-generation contract before any writer targets
- * it. Replays converge; an existing retired or mismatched binding fails closed.
+ * it, and begin each walk by decision date it declares
+ * (`corpus-index-route-date-walk.ts`). Replays converge; an existing retired
+ * or mismatched binding fails closed.
  */
 export const registerCorpusIndexGenerationTx = async (
   tx: Transaction,
@@ -244,7 +253,63 @@ export const registerCorpusIndexGenerationTx = async (
       `Active corpus generation registration failed: ${target.family}/${target.generation}`,
     );
   }
+  // Before any writer can give one of their decisions a state.
+  await beginCorpusIndexDateWalksTx(
+    tx,
+    manifest,
+    corpusIndexDateWalkedRoutes(manifest),
+  );
   return requireRegisteredCorpusIndexManifest(row);
+};
+
+const ORPHAN_ERASE_POLICY = {
+  // Decisions can be removed on desired erase alone. Continuous removals
+  // can keep erases pending indefinitely, and the reader joins canonical rows.
+  case_law: "reader_join",
+  legislation: "require_applied",
+} as const satisfies Record<CorpusFamily, "reader_join" | "require_applied">;
+
+export class CorpusOrphanErasesPendingError extends TaggedError(
+  "CorpusOrphanErasesPendingError",
+)<{ message: string; pending: number }> {}
+
+// A generation can have many historical erases. Walk the pending index
+// in key order and keep the existence test correlated (OFFSET 0), so a
+// cardinality overestimate cannot turn it into a hash of the whole corpus.
+export const pendingLegislationOrphanErases = (
+  tx: Transaction,
+  generation: string,
+) => {
+  const states = corpusIndexProjectionStates;
+  return tx.select({ pending: count() }).from(sql`(
+    SELECT ${states.entityId} AS entity_id FROM ${states}
+    WHERE ${states.family} = 'legislation' AND ${states.generation} = ${generation}
+      AND ${corpusIndexProjectionErasureIsPending(states)}
+    ORDER BY ${states.updatedAt}, ${states.entityId}
+  ) AS pending`).where(sql`NOT EXISTS (SELECT 1 FROM ${legislationDocuments}
+    WHERE ${legislationDocuments.id} = pending.entity_id OFFSET 0)`);
+};
+
+/** Dry runs hold the projection fence but cannot take row locks (those assign an XID). */
+export const requireRemovedDocumentsErasedTx = async (
+  tx: Transaction,
+  target: { family: CorpusFamily; generation: string },
+) => {
+  if (ORPHAN_ERASE_POLICY[target.family] === "require_applied") {
+    const [row] = await pendingLegislationOrphanErases(tx, target.generation);
+    if (!row || !Number.isSafeInteger(row.pending) || row.pending < 0) {
+      panic("Invalid pending legislation erase count");
+    }
+    if (row.pending > 0) {
+      // Both callers must abort their transaction before writing a receipt.
+      abortTransaction(
+        new CorpusOrphanErasesPendingError({
+          pending: row.pending,
+          message: `${row.pending} erases for removed legislation documents are pending. Wait for projection cleanup to settle, then retry the switch.`,
+        }),
+      );
+    }
+  }
 };
 
 /**
@@ -298,6 +363,7 @@ export const setServingCorpusIndexGenerationTx = async (
   if (targetRow.status === "serving") {
     return requireServingCorpusIndexGeneration(targetRow, target.family);
   }
+  await requireRemovedDocumentsErasedTx(tx, target);
   // A whole generation holds every jurisdiction itself, so no jurisdiction is
   // served by another generation once it serves.
   await clearJurisdictionServingTx(tx, target.family);

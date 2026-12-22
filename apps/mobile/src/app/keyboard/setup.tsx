@@ -3,30 +3,42 @@ import { useState, useTransition } from "react";
 import { panic } from "better-result";
 import { requestRecordingPermissionsAsync } from "expo-audio";
 import * as Linking from "expo-linking";
-import { Stack } from "expo-router";
-import { Platform, ScrollView, View } from "react-native";
+import { ActionSheetIOS, Platform, ScrollView, View } from "react-native";
 import { useFormatter, useLocale, useTranslations } from "use-intl";
 
+import { displayLanguageName } from "@stll/locales";
 import { Button } from "@stll/ui/button";
 import { Text } from "@stll/ui/text";
 
 import { screenStyles } from "@/components/empty-state-screen";
+import { LinkedScreenHeader } from "@/components/linked-screen-header";
+import { PickerRow } from "@/components/picker-row";
 import { useKeyboardStatus } from "@/components/use-keyboard-status";
-import { CheckIcon } from "@/icons.gen";
+import { CheckIcon, ChevronDownIcon } from "@/icons.gen";
 import {
   endKeyboardSession,
   openKeyboardInputMethodSettings,
   setKeepWarm,
+  setKeyboardHaptics,
+  setKeyboardLanguage,
   setKeyboardLayout,
   showKeyboardInputMethodPicker,
   startKeyboardSession,
 } from "@/native/keyboard-dictation";
 import {
+  ANDROID_KEYBOARD_LAYOUTS,
   defaultKeyboardLayout,
   KEEP_WARM_CHOICES,
+  KEYBOARD_HAPTICS,
+  KEYBOARD_LANGUAGES,
   KEYBOARD_LAYOUTS,
 } from "@/state/keyboard-dictation";
-import type { KeepWarm, KeyboardLayout } from "@/state/keyboard-dictation";
+import type {
+  KeepWarm,
+  KeyboardHaptics,
+  KeyboardLanguage,
+  KeyboardLayout,
+} from "@/state/keyboard-dictation";
 import { useUiColors } from "@/theme";
 
 /**
@@ -49,7 +61,7 @@ const KeyboardSetupScreen = () => {
       contentContainerStyle={screenStyles.content}
       contentInsetAdjustmentBehavior="automatic"
     >
-      <Stack.Screen options={{ title: t("title") }} />
+      <LinkedScreenHeader presentation="modal" title={t("title")} />
       <View className="gap-2">
         <View className="px-1">
           <Text accessibilityRole="header" variant="section">
@@ -119,7 +131,13 @@ const KeyboardSetupScreen = () => {
         </View>
       )}
       {status === null ? null : (
+        <HapticsSetting haptics={status.haptics} onChange={refresh} />
+      )}
+      {status === null ? null : (
         <LayoutSetting layout={status.layout} onChange={refresh} />
+      )}
+      {status === null ? null : (
+        <LanguageSetting language={status.language} onChange={refresh} />
       )}
       {isAndroid || status === null ? null : (
         <KeepWarmSetting
@@ -134,12 +152,130 @@ const KeyboardSetupScreen = () => {
   );
 };
 
-const LAYOUT_LABELS = {
-  qwertz: "layoutQwertz",
-  qwerty: "layoutQwerty",
-} as const satisfies Record<KeyboardLayout, string>;
+const HAPTICS_LABELS = {
+  off: "hapticsOff",
+  light: "hapticsLight",
+  medium: "hapticsMedium",
+  strong: "hapticsStrong",
+} as const satisfies Record<KeyboardHaptics, string>;
 
-/** The letters the keyboard types; before a pick, the one for the app's language. */
+const HapticsSetting = ({
+  haptics,
+  onChange,
+}: {
+  haptics: KeyboardHaptics;
+  onChange: () => void;
+}) => {
+  const t = useTranslations("keyboardDictation");
+  const ui = useUiColors();
+  return (
+    <View className="gap-2">
+      <View className="px-1">
+        <Text accessibilityRole="header" variant="section">
+          {t("hapticsTitle")}
+        </Text>
+      </View>
+      <View className="border-border bg-card rounded-xl border px-3">
+        {KEYBOARD_HAPTICS.map((choice, index) => (
+          <PickerRow
+            accessibilityRole="radio"
+            accessibilityState={{ selected: choice === haptics }}
+            key={choice}
+            onPress={() => {
+              setKeyboardHaptics(choice);
+              onChange();
+            }}
+            last={index === KEYBOARD_HAPTICS.length - 1}
+          >
+            <Text className="flex-1" variant="rowTitle">
+              {t(HAPTICS_LABELS[choice])}
+            </Text>
+            {choice === haptics ? (
+              <CheckIcon color={ui.foreground} size={18} />
+            ) : null}
+          </PickerRow>
+        ))}
+      </View>
+      <View className="px-1">
+        <Text variant="caption">{t("hapticsHint")}</Text>
+      </View>
+    </View>
+  );
+};
+
+const LanguageSetting = ({
+  language,
+  onChange,
+}: {
+  language: KeyboardLanguage;
+  onChange: () => void;
+}) => {
+  const t = useTranslations("keyboard");
+  const ui = useUiColors();
+  const label = (code: KeyboardLanguage) =>
+    code === "auto" ? t("languageAuto") : displayLanguageName(code);
+  const select = (choice: KeyboardLanguage) => {
+    if (setKeyboardLanguage(choice)) {
+      onChange();
+    }
+  };
+  if (Platform.OS === "android") {
+    return (
+      <View className="gap-2">
+        <Text accessibilityRole="header" variant="section">
+          {t("language")}
+        </Text>
+        <View className="border-border bg-card rounded-xl border px-3">
+          {KEYBOARD_LANGUAGES.map((choice, index) => (
+            <PickerRow
+              accessibilityRole="radio"
+              accessibilityState={{ selected: choice === language }}
+              key={choice}
+              onPress={() => select(choice)}
+              last={index === KEYBOARD_LANGUAGES.length - 1}
+            >
+              <Text className="flex-1" variant="rowTitle">
+                {label(choice)}
+              </Text>
+              {choice === language ? (
+                <CheckIcon color={ui.foreground} size={18} />
+              ) : null}
+            </PickerRow>
+          ))}
+        </View>
+      </View>
+    );
+  }
+  const choose = () => {
+    ActionSheetIOS.showActionSheetWithOptions(
+      {
+        title: t("language"),
+        options: [...KEYBOARD_LANGUAGES.map(label), t("cancel")],
+        cancelButtonIndex: KEYBOARD_LANGUAGES.length,
+      },
+      (index) => {
+        const choice = KEYBOARD_LANGUAGES.at(index);
+        if (choice !== undefined) {
+          select(choice);
+        }
+      },
+    );
+  };
+  return (
+    <View className="border-border bg-card rounded-xl border px-3">
+      <Button onPress={choose} size="row" variant="ghost">
+        <View className="flex-1 flex-row items-center gap-3">
+          <Text className="flex-1" variant="rowTitle">
+            {t("language")}
+          </Text>
+          <Text variant="caption">{label(language)}</Text>
+          <ChevronDownIcon color={ui.foreground} size={18} />
+        </View>
+      </Button>
+    </View>
+  );
+};
+
 const LayoutSetting = ({
   layout,
   onChange,
@@ -150,7 +286,36 @@ const LayoutSetting = ({
   const t = useTranslations("keyboardDictation");
   const locale = useLocale();
   const ui = useUiColors();
+  const keyboard = useTranslations("keyboard");
   const selected = layout ?? defaultKeyboardLayout(locale);
+  const label = (choice: KeyboardLayout) => {
+    if (choice === "qwertz") {
+      return t("layoutQwertz");
+    }
+    if (choice === "qwerty") {
+      return t("layoutQwerty");
+    }
+    return displayLanguageName(choice);
+  };
+  const select = (choice: KeyboardLayout) => {
+    setKeyboardLayout(choice);
+    onChange();
+  };
+  const chooseLayout = () => {
+    ActionSheetIOS.showActionSheetWithOptions(
+      {
+        title: t("layoutTitle"),
+        options: [...KEYBOARD_LAYOUTS.map(label), keyboard("cancel")],
+        cancelButtonIndex: KEYBOARD_LAYOUTS.length,
+      },
+      (index) => {
+        const choice = KEYBOARD_LAYOUTS.at(index);
+        if (choice !== undefined) {
+          select(choice);
+        }
+      },
+    );
+  };
   return (
     <View className="gap-2">
       <View className="px-1">
@@ -159,34 +324,33 @@ const LayoutSetting = ({
         </Text>
       </View>
       <View className="border-border bg-card rounded-xl border px-3">
-        {KEYBOARD_LAYOUTS.map((choice, index) => (
-          <Button
-            accessibilityRole="radio"
-            accessibilityState={{ selected: choice === selected }}
-            key={choice}
-            onPress={() => {
-              setKeyboardLayout(choice);
-              onChange();
-            }}
-            size="row"
-            variant="ghost"
-          >
-            <View
-              className={`flex-1 flex-row items-center gap-3 ${
-                index === KEYBOARD_LAYOUTS.length - 1
-                  ? ""
-                  : "border-border border-b"
-              }`}
+        {Platform.OS === "ios" ? (
+          <Button onPress={chooseLayout} size="row" variant="ghost">
+            <View className="flex-1 flex-row items-center gap-3">
+              <Text className="flex-1" variant="rowTitle">
+                {label(selected)}
+              </Text>
+              <ChevronDownIcon color={ui.foreground} size={18} />
+            </View>
+          </Button>
+        ) : (
+          ANDROID_KEYBOARD_LAYOUTS.map((choice, index) => (
+            <PickerRow
+              accessibilityRole="radio"
+              accessibilityState={{ selected: choice === selected }}
+              key={choice}
+              onPress={() => select(choice)}
+              last={index === ANDROID_KEYBOARD_LAYOUTS.length - 1}
             >
               <Text className="flex-1" variant="rowTitle">
-                {t(LAYOUT_LABELS[choice])}
+                {label(choice)}
               </Text>
               {choice === selected ? (
                 <CheckIcon color={ui.foreground} size={18} />
               ) : null}
-            </View>
-          </Button>
-        ))}
+            </PickerRow>
+          ))
+        )}
       </View>
       <View className="px-1">
         <Text variant="caption">{t("layoutHint")}</Text>
@@ -239,7 +403,7 @@ const KeepWarmSetting = ({
       </View>
       <View className="border-border bg-card rounded-xl border px-3">
         {KEEP_WARM_CHOICES.map((choice, index) => (
-          <Button
+          <PickerRow
             accessibilityRole="radio"
             accessibilityState={{ selected: choice === keepWarm }}
             key={choice}
@@ -247,24 +411,15 @@ const KeepWarmSetting = ({
               setKeepWarm(choice);
               onChange();
             }}
-            size="row"
-            variant="ghost"
+            last={index === KEEP_WARM_CHOICES.length - 1}
           >
-            <View
-              className={`flex-1 flex-row items-center gap-3 ${
-                index === KEEP_WARM_CHOICES.length - 1
-                  ? ""
-                  : "border-border border-b"
-              }`}
-            >
-              <Text className="flex-1" variant="rowTitle">
-                {label(choice)}
-              </Text>
-              {choice === keepWarm ? (
-                <CheckIcon color={ui.foreground} size={18} />
-              ) : null}
-            </View>
-          </Button>
+            <Text className="flex-1" variant="rowTitle">
+              {label(choice)}
+            </Text>
+            {choice === keepWarm ? (
+              <CheckIcon color={ui.foreground} size={18} />
+            ) : null}
+          </PickerRow>
         ))}
       </View>
       <View className="px-1">

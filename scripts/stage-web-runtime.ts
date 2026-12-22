@@ -45,17 +45,8 @@ export const stageWorkspacePackage = async ({
   // Validate the source shape before spending a build on it.
   sourceExportTargets(rawManifest);
 
-  // Build with the package's own `build` script so the staged artifact is the
-  // same one `bun publish` ships — the build config stays the package's
-  // single source of truth. Do not replace this with Bun.build: independent
-  // of parity, Bun's bundler currently drops re-exported implementations
-  // when the entry package declares sideEffects (empty bundle with dangling
-  // exports; oven-sh/bun#27709, regression in 1.3.10, still present in
-  // 1.4.0-canary as of 2026-08). scripts/stage-web-runtime.test.ts fails on
-  // hollow output from any builder, so a future switch stays honest.
-  // --bun: run the build's node-shebang binaries (tsdown) under Bun — the
-  // Docker builder image has no Node, and Bun loads .ts configs natively.
-  await run([process.execPath, "run", "--bun", "build"], pkgDir);
+  // Stage the same artifacts the package ships, including its entry points and assets.
+  await run([process.execPath, "run", "build"], pkgDir);
 
   const manifest = toPublishedManifest(rawManifest);
   await rm(stagedDir, { force: true, recursive: true });

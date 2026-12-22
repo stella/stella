@@ -8,7 +8,7 @@ import type { ContactType } from "@stll/api-contract/workspace-contacts";
 import type { Fetch } from "@/connection/http";
 import type { AccessTokenSource } from "@/connection/session";
 import { requestApi } from "@/state/api-request";
-import type { ApiError } from "@/state/api-request";
+import type { ApiError, PutIntent } from "@/state/api-request";
 
 /** The address book's lookup by name, the web's contact picker's own. */
 const SEARCH_PATH = "/v1/contacts/search";
@@ -59,27 +59,27 @@ export const searchContacts = async ({
 
 /**
  * Adds `displayName` to the address book as a person or an organization,
- * as the web's picker does when no contact matches. `requestId` names the
+ * as the web's picker does when no contact matches. `intent` names the
  * write, so pressing again after a lost answer gets the same contact back
  * rather than a second one.
  */
 export const createContact = async ({
   displayName,
   fetch,
-  requestId,
+  intent,
   source,
   type,
 }: {
   readonly displayName: string;
   readonly fetch: Fetch;
-  readonly requestId: string;
+  readonly intent: PutIntent;
   readonly source: AccessTokenSource;
   readonly type: ContactType;
 }): Promise<Result<ContactChoice, ApiError>> =>
   await requestApi({
     body: { displayName: displayName.trim(), type },
     fetch,
-    idempotencyKey: requestId,
+    intent,
     method: "PUT",
     path: CONTACTS_PATH,
     schema: contactSchema,

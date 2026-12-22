@@ -23,6 +23,7 @@ export default {
     names: [
       "unresolvedCandidateDecisionRowsStatement",
       "unresolvedPageDecisionRowsStatement",
+      "servableCandidateRevisionsStatement",
       "rehydrateCorpusIndexProviderCandidatesStatement",
       "legislationCandidateRowsStatement",
     ],

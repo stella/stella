@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import fc from "fast-check";
 import * as v from "valibot";
 
+import { parseChatLocalRunToolResult } from "@stll/api-contract/chat-local-run-tool";
 import { assertProperty } from "@stll/property-testing";
 
 import { harnessBoundary, type HarnessEvent } from "../events";
@@ -260,6 +261,57 @@ describe("Codex items that only add to what chat shows", () => {
       }),
     );
   });
+
+  test.each([
+    null,
+    0,
+    -1,
+    Number.MAX_SAFE_INTEGER,
+    Number.MAX_SAFE_INTEGER + 1,
+    Number.MIN_SAFE_INTEGER - 1,
+    -Number.MIN_VALUE,
+    1.5,
+  ])(
+    "a command completion with exit code %s respects the local step contract",
+    async (exitCode) => {
+      const events = await eventsOf((notify) => {
+        notify("item/completed", {
+          threadId: MAIN_THREAD,
+          turnId: MAIN_TURN,
+          item: {
+            type: "commandExecution",
+            ...WELL_FORMED.commandExecution,
+            exitCode,
+          },
+        });
+      });
+      if (exitCode !== null && !Number.isSafeInteger(exitCode)) {
+        expect(events.at(-1)).toMatchObject({
+          type: "turn.failed",
+          failure: { type: "protocol_violation" },
+        });
+        return;
+      }
+      const results = events.flatMap((event) =>
+        event.type === "tool.completed" &&
+        event.toolCall.name === HARNESS_TOOL_NAMES.commandExecution
+          ? [
+              parseChatLocalRunToolResult(
+                HARNESS_TOOL_NAMES.commandExecution,
+                event.result.content,
+              )?.result,
+            ]
+          : [],
+      );
+      expect(results).toEqual([
+        {
+          ...(exitCode === null ? {} : { exit_code: exitCode }),
+          status: "completed",
+        },
+      ]);
+      expect(events.at(-1)?.type).toBe("turn.completed");
+    },
+  );
 
   test("a main-thread item the turn depends on still ends it when it cannot be read", async () => {
     const events = await eventsOf((notify) => {

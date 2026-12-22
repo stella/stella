@@ -21,7 +21,7 @@ import {
 } from "./model";
 import { parseStatuteTimelineHistory } from "./parse";
 import type { ProvisionVersion, StatuteTimelineHistory } from "./parse";
-import { TimelineChart, VersionLabel } from "./presentation";
+import { TimelineChart, TimelineEmpty, VersionLabel } from "./presentation";
 import "../shared/generated/style.css";
 
 const bridge = createPresentationBridge({
@@ -122,7 +122,7 @@ const Timeline = ({
         <bdi>{history.anchor}</bdi>
       </p>
       {history.items.length === 0 ? (
-        <p>{t("timelineEmpty")}</p>
+        <TimelineEmpty history={history} />
       ) : (
         <>
           <TimelineChart history={history} today={today} onSelect={select} />

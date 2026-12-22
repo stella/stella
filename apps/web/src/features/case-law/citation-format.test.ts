@@ -31,14 +31,17 @@ const EXPECTED_STATUTE_QUOTATIONS = {
   cze: EXPECTED_QUOTATIONS.CZE,
   svk: EXPECTED_QUOTATIONS.SVK,
   hun: EXPECTED_QUOTATIONS.HUN,
+  pol: EXPECTED_QUOTATIONS.POL,
 } as const satisfies Record<StatuteCountry, string>;
 
 const EXPECTED_JURISDICTION_QUOTATIONS = {
   ...EXPECTED_QUOTATIONS,
   AUT: "„text“",
   BRA: "“text”",
+  ESP: "«text»",
   COE: "“text”",
   GBR: "“text”",
+  ITA: "«text»",
   USA: "“text”",
 } as const satisfies Record<CaseLawJurisdiction, string>;
 

@@ -1,0 +1,6 @@
+{
+  "capture": "recorded",
+  "sha256": "6bd379efabb1a7e1eb73eef2eaddbedfeb0313256de43a79ba9dd08b00929bee",
+  "sourceUrl": "https://data.bka.gv.at/ris/api/v2.6/Judikatur?Applikation=Justiz&Dokumenttyp.SucheInEntscheidungstexten=true&DokumenteProSeite=OneHundred&Seitennummer=1&Sortierung.SortDirection=Ascending&Sortierung.SortedByColumn=Datum&EntscheidungsdatumVon=2026-11-01&EntscheidungsdatumBis=2026-11-30",
+  "capturedAt": "2026-12-19T03:40:21.889Z"
+}

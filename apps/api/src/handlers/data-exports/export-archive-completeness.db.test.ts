@@ -175,6 +175,7 @@ const TABLE_CLASSIFICATIONS = {
   caseLawDecisionIdentifierBackfills: RESEARCH_CORPUS_EXCLUSION,
   caseLawDecisionIdentifiers: RESEARCH_CORPUS_EXCLUSION,
   caseLawDecisionJudges: RESEARCH_CORPUS_EXCLUSION,
+  caseLawDecisionMassime: RESEARCH_CORPUS_EXCLUSION,
   caseLawDecisionReviews: RESEARCH_CORPUS_EXCLUSION,
   caseLawDecisionSourceIdentities: RESEARCH_CORPUS_EXCLUSION,
   caseLawDecisionSupplements: RESEARCH_CORPUS_EXCLUSION,
@@ -254,6 +255,7 @@ const TABLE_CLASSIFICATIONS = {
   chatRunLogEntries: FORMAT_SCOPE_EXCLUSION,
   chatRunLogs: FORMAT_SCOPE_EXCLUSION,
   chatSecrets: FORMAT_SCOPE_EXCLUSION,
+  chatSubagentRuns: FORMAT_SCOPE_EXCLUSION,
   chatThreadCompactions: FORMAT_SCOPE_EXCLUSION,
   chatThreadNames: FORMAT_SCOPE_EXCLUSION,
   chatThreadSearchDocuments: FORMAT_SCOPE_EXCLUSION,
@@ -267,6 +269,7 @@ const TABLE_CLASSIFICATIONS = {
   clauseVariants: "included",
   clauseVersions: "included",
   clauses: "included",
+  clipboardPinEnvelopes: FORMAT_SCOPE_EXCLUSION,
   conflictCheckMatters: FORMAT_SCOPE_EXCLUSION,
   conflictChecks: FORMAT_SCOPE_EXCLUSION,
   contactExtractionUploads: FORMAT_SCOPE_EXCLUSION,
@@ -290,6 +293,7 @@ const TABLE_CLASSIFICATIONS = {
   corpusIndexProjectionIntents: RESEARCH_CORPUS_EXCLUSION,
   corpusIndexProjectionRevisions: RESEARCH_CORPUS_EXCLUSION,
   corpusIndexProjectionStates: RESEARCH_CORPUS_EXCLUSION,
+  corpusIndexRouteDateWalks: RESEARCH_CORPUS_EXCLUSION,
   corpusIndexRouteProofs: RESEARCH_CORPUS_EXCLUSION,
   corpusIndexRouteSeedings: RESEARCH_CORPUS_EXCLUSION,
   correspondence: FORMAT_SCOPE_EXCLUSION,
@@ -369,6 +373,7 @@ const TABLE_CLASSIFICATIONS = {
   keptTranscriptDeletions: FORMAT_SCOPE_EXCLUSION,
   legalGraphEdges: FORMAT_SCOPE_EXCLUSION,
   legalHolds: FORMAT_SCOPE_EXCLUSION,
+  matterDeletionRemainders: FORMAT_SCOPE_EXCLUSION,
   legalListClaimCarryOutcomes: FORMAT_SCOPE_EXCLUSION,
   legalListClaimReviewEvents: FORMAT_SCOPE_EXCLUSION,
   legalListClaims: FORMAT_SCOPE_EXCLUSION,
@@ -443,6 +448,7 @@ const TABLE_CLASSIFICATIONS = {
   organizationFileUsage: FORMAT_SCOPE_EXCLUSION,
   organizationGroups: FORMAT_SCOPE_EXCLUSION,
   organizationGroupMembers: FORMAT_SCOPE_EXCLUSION,
+  organizationLetterheads: FORMAT_SCOPE_EXCLUSION,
   organizationProfessionalUseAcceptances: FORMAT_SCOPE_EXCLUSION,
   organizationSettings: FORMAT_SCOPE_EXCLUSION,
   outboundActions: FORMAT_SCOPE_EXCLUSION,
@@ -676,7 +682,13 @@ type ArchiveMatterRows = {
   invoices: JsonRow[];
 };
 
+type InvoiceChildren = Record<
+  "lines" | "payments" | "advanceDeductions",
+  JsonRow[]
+>;
+
 type ArchiveRows = {
+  invoices: JsonRow[];
   part: PartManifest;
   actualIds: Record<string, readonly string[]>;
   templateVersionIds: string[];
@@ -787,6 +799,7 @@ const readArchiveRows = async (
   };
   return {
     part,
+    invoices: invoiceRows,
     actualIds,
     templateVersionIds: organization.templateFiles.map(
       (file) => file.templateVersionId,
@@ -800,6 +813,7 @@ const readArchiveRows = async (
 };
 
 type DatabaseRows = {
+  children: InvoiceChildren;
   eligibleMatterIds: string[];
   expectedIds: Record<string, readonly string[]>;
   templateVersionIds: string[];
@@ -923,7 +937,7 @@ const readDatabaseRows = async (
     taskAssigneeRows,
   ] = await Promise.all([
     db
-      .select({ id: schema.invoiceLines.id })
+      .select()
       .from(schema.invoiceLines)
       .where(
         and(
@@ -932,7 +946,7 @@ const readDatabaseRows = async (
         ),
       ),
     db
-      .select({ id: schema.invoicePayments.id })
+      .select()
       .from(schema.invoicePayments)
       .where(
         and(
@@ -941,7 +955,7 @@ const readDatabaseRows = async (
         ),
       ),
     db
-      .select({ id: schema.invoiceAdvanceDeductions.id })
+      .select()
       .from(schema.invoiceAdvanceDeductions)
       .where(
         and(
@@ -1067,6 +1081,11 @@ const readDatabaseRows = async (
   };
   return {
     eligibleMatterIds,
+    children: {
+      lines: invoiceLineRows,
+      payments: invoicePaymentRows,
+      advanceDeductions: invoiceAdvanceDeductionRows,
+    },
     expectedIds,
     templateVersionIds: templateVersionRows.map((row) => row.id),
     documentFileIds: fileFieldRows.flatMap((row) =>
@@ -1171,12 +1190,40 @@ type AssertArchiveCompletenessOptions = {
   fixture: DataExportCompletenessFixture;
 };
 
+// An ID census alone cannot detect a dropped reference or a child filed
+// under the wrong invoice. Compare the stored values independently of the
+// exporter. Only the organization scope is omitted from these three tables.
+const assertInvoiceChildren = (
+  invoices: JsonRow[],
+  children: InvoiceChildren,
+) => {
+  for (const [kind, rows] of Object.entries(children)) {
+    const byId = new Map(rows.map((row) => [row["id"], row]));
+    for (const invoice of invoices) {
+      for (const child of nestedRows([invoice], kind)) {
+        const stored = required(byId.get(child["id"]), kind);
+        expect(stored["invoiceId"]).toBe(invoice["id"]);
+        const expected = Object.fromEntries(
+          Object.entries(stored)
+            .filter(([key]) => key !== "organizationId")
+            .map(([key, value]) => [
+              key,
+              value instanceof Date ? value.toISOString() : value,
+            ]),
+        );
+        expect(child, kind).toStrictEqual(expected);
+      }
+    }
+  }
+};
+
 const assertArchiveCompleteness = ({
   archive,
   database,
   sourceTables,
   fixture,
 }: AssertArchiveCompletenessOptions): void => {
+  assertInvoiceChildren(archive.invoices, database.children);
   expect(archive.part.matters.map((matter) => matter.id).toSorted()).toEqual(
     database.eligibleMatterIds.toSorted(),
   );

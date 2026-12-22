@@ -279,9 +279,13 @@ const evaluateCallPath = ({
     }
     const segments = values.map((value) => value ?? "__dynamic__");
     if (name === "join") {
-      return path.join(...segments);
+      return path.normalize(segments.filter(Boolean).join(path.sep));
     }
-    return path.resolve(packageRoot, ...segments);
+    let resolved = packageRoot;
+    for (const segment of segments) {
+      resolved = path.resolve(resolved, segment);
+    }
+    return resolved;
   }
   const first = values.at(0);
   if (first === undefined) {

@@ -29,7 +29,7 @@ import {
 import { listDecisionsPageQuery } from "@/api/handlers/case-law/decisions/list";
 import {
   absorbedCitationCountSql,
-  decisionIdsByIdentityQuery,
+  decisionIdsByIdentitiesQuery,
   servableCandidateRevisionsStatement,
   unresolvedCandidateDecisionRowsStatement,
   unresolvedPageDecisionRowsStatement,
@@ -77,14 +77,20 @@ import {
   SITEMAP_SHARD_FILE_PLAN_LIMIT,
   sitemapShardFileCandidatesSql,
 } from "@/api/lib/case-law/sitemap-shard-files";
-import { sitemapMonthCountSql } from "@/api/lib/case-law/sitemap-shard-refresh";
+import {
+  sitemapCountryMonthsSql,
+  sitemapMonthCountSql,
+} from "@/api/lib/case-law/sitemap-shard-refresh";
 import {
   getShardConditions,
   SITEMAP_SHARD_DECISIONS_ORDER,
   sitemapShardDecisionsQuery,
 } from "@/api/lib/case-law/sitemap-shard-render";
 import { SITEMAP_RANGES_PER_MONTH_MAX } from "@/api/lib/case-law/sitemap-shard-sql";
-import { sourceArrivalsRefreshQuery } from "@/api/lib/case-law/source-arrivals-refresh";
+import {
+  sourceArrivalsSpanCountQuery,
+  sourceArrivalsSpans,
+} from "@/api/lib/case-law/source-arrivals-refresh";
 import {
   corpusProjectionQueryOnlyReplacementClaimQuery,
   corpusProjectionQueryOnlyReplacementIndexIdsQuery,
@@ -390,14 +396,18 @@ export const QUERY_PLAN_REGISTRY = [
     class: "point",
     role: "public-law-reader",
     build: (tx) =>
-      decisionIdsByIdentityQuery({
+      decisionIdsByIdentitiesQuery({
         country: QUERY_PLAN_SAMPLE.caseLaw.country,
-        familyKey: null,
-        identity: {
-          type: "identifier",
-          kind: "ecli",
-          value: QUERY_PLAN_SAMPLE.caseLaw.sharedEcli,
-        },
+        reads: [
+          {
+            familyKey: null,
+            identity: {
+              type: "identifier",
+              kind: "ecli",
+              value: QUERY_PLAN_SAMPLE.caseLaw.sharedEcli,
+            },
+          },
+        ],
         tx,
       }),
     seed: "case-law",
@@ -412,17 +422,21 @@ export const QUERY_PLAN_REGISTRY = [
     class: "point",
     role: "public-law-reader",
     build: (tx) =>
-      decisionIdsByIdentityQuery({
+      decisionIdsByIdentitiesQuery({
         country: QUERY_PLAN_SAMPLE.caseLaw.country,
-        familyKey: null,
-        identity: {
-          type: "identifier",
-          kind: "docket",
-          jurisdiction: "CZE",
-          value: "12 Cdo 3456/2021-7",
-          family: "12 Cdo 3456/2021",
-          selector: { kind: "sheet", value: "7" },
-        },
+        reads: [
+          {
+            familyKey: null,
+            identity: {
+              type: "identifier",
+              kind: "docket",
+              jurisdiction: "CZE",
+              value: "12 Cdo 3456/2021-7",
+              family: "12 Cdo 3456/2021",
+              selector: { kind: "sheet", value: "7" },
+            },
+          },
+        ],
         tx,
       }),
     seed: "case-law",
@@ -436,23 +450,38 @@ export const QUERY_PLAN_REGISTRY = [
     class: "point",
     role: "root",
     build: (tx) =>
-      decisionIdsByIdentityQuery({
+      decisionIdsByIdentitiesQuery({
         country: QUERY_PLAN_SAMPLE.caseLaw.country,
-        familyKey:
-          docketFamilyKeyOf("12 Cdo 3456/2021", "CZE") ??
-          panic("The sample docket has no case-file key"),
-        identity: {
-          type: "identifier",
-          kind: "docket",
-          jurisdiction: "CZE",
-          value: "12 Cdo 3456/2021",
-          family: "12 Cdo 3456/2021",
-          selector: { kind: "none" },
-        },
+        reads: [
+          {
+            familyKey:
+              docketFamilyKeyOf("12 Cdo 3456/2021", "CZE") ??
+              panic("The sample docket has no case-file key"),
+            identity: {
+              type: "identifier",
+              kind: "docket",
+              jurisdiction: "CZE",
+              value: "12 Cdo 3456/2021",
+              family: "12 Cdo 3456/2021",
+              selector: { kind: "none" },
+            },
+          },
+        ],
         tx,
       }),
     seed: "case-law",
     contract: planContracts["case-law.docket-family-key-identity"],
+  },
+  {
+    id: "case-law.sitemap-country-months",
+    class: "aggregate",
+    role: "root",
+    build: () =>
+      sitemapCountryMonthsSql(QUERY_PLAN_SAMPLE.caseLaw.country, "typed"),
+    seed: "case-law",
+    planMode: "covering-index",
+    heapFetchMitigation: { type: "batched", pageSize: 1 },
+    contract: planContracts["case-law.sitemap-country-months"],
   },
   {
     id: "case-law.sitemap-month-count",
@@ -1091,12 +1120,17 @@ export const QUERY_PLAN_REGISTRY = [
     contract: planContracts[PUBLIC_LAW_SHARED_QUERY.caseLawCoverageArrivals],
   },
   {
-    // The scheduler scans one created_at range, then groups by source.
+    // Each span of the scheduler's week scans one created_at range, then
+    // groups by source.
     id: "case-law.source-arrivals-refresh",
     class: "aggregate",
     role: "root",
     build: () =>
-      sourceArrivalsRefreshQuery(new Date(QUERY_PLAN_SAMPLE.systemAudit.now)),
+      sourceArrivalsSpanCountQuery(
+        sourceArrivalsSpans(new Date(QUERY_PLAN_SAMPLE.systemAudit.now)).at(
+          -1,
+        ) ?? panic("A week has at least one arrivals span"),
+      ),
     seed: "case-law",
     contract: planContracts["case-law.source-arrivals-refresh"],
   },

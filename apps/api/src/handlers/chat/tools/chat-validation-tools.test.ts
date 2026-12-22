@@ -27,6 +27,10 @@ import {
   READ_DOCUMENT_TOOL_NAME,
   SUGGEST_CHANGES_TOOL_NAME,
 } from "@/api/handlers/chat/tools/folio-agent-tools";
+import {
+  READ_LIBRARY_SECTION_TOOL_NAME,
+  SEARCH_LIBRARY_TOOL_NAME,
+} from "@/api/handlers/chat/tools/library-tools";
 import { createNormattivaTools } from "@/api/handlers/chat/tools/normattiva-tools";
 import {
   PAST_CHAT_SCOPE_TYPE,
@@ -94,6 +98,7 @@ const webSearchProvider: WebSearchProvider = {
 const urlFetcher: UrlFetcher = {
   name: "jina",
   fetch: async () => ({
+    status: "ok",
     url: "",
     content: "",
     truncated: false,
@@ -185,6 +190,7 @@ const RUN_ONLY_OPTIONS = Object.values(SKILL_CATALOGS).flatMap(
     Object.values(DOCX_SURFACES).flatMap((surface) =>
       THIRD_PARTY_BOUNDARIES.map((thirdPartyBoundary) => ({
         ...surface,
+        libraryReadable: true,
         skillMetadata,
         thirdPartyBoundary,
       })),
@@ -298,6 +304,7 @@ const validationToolsFor = ({
   docxSuggestionSurface: _docxSuggestionSurface,
   hasActiveDocxEditClient: _hasActiveDocxEditClient,
   hasActiveDocxFileClient: _hasActiveDocxFileClient,
+  libraryReadable: _libraryReadable,
   purpose: _purpose,
   skillMetadata: _skillMetadata,
   thirdPartyBoundary: _thirdPartyBoundary,
@@ -386,6 +393,8 @@ describe("chat validation tool set", () => {
       READ_DOCUMENT_TOOL_NAME,
       REMEMBER_TOOL_NAME,
       SEARCH_MEMORY_TOOL_NAME,
+      SEARCH_LIBRARY_TOOL_NAME,
+      READ_LIBRARY_SECTION_TOOL_NAME,
       REVIEW_FOLDER_CONSISTENCY_TOOL_NAME,
       SEARCH_ALL_PAST_CHATS_TOOL_NAME,
       SPAWN_SUBAGENTS_TOOL_NAME,
@@ -395,6 +404,47 @@ describe("chat validation tool set", () => {
       expect(exposedByRuns, gatedToolName).toContain(gatedToolName);
     }
     expect([...missing]).toEqual([]);
+  });
+
+  test("a readable library adds its two tools and changes no other", () => {
+    const described = (tools: ReturnType<typeof getChatTools>) =>
+      Object.entries(tools).flatMap(([name, tool]) =>
+        tool === undefined
+          ? []
+          : [
+              JSON.stringify({
+                name,
+                description: tool.description,
+                inputSchema: tool.inputSchema,
+              }),
+            ],
+      );
+    const libraryNames = [
+      SEARCH_LIBRARY_TOOL_NAME,
+      READ_LIBRARY_SECTION_TOOL_NAME,
+    ];
+    for (const { libraryReadable: _libraryReadable, ...run } of [
+      buildRunScenarios().at(0) ?? expect.unreachable("No chat scenario"),
+      buildRunScenarios().at(-1) ?? expect.unreachable("No chat scenario"),
+    ]) {
+      const before = described(getChatTools(run));
+      expect(
+        described(getChatTools({ ...run, libraryReadable: false })),
+      ).toEqual(before);
+      const offered = getChatTools({ ...run, libraryReadable: true });
+      expect(registeredToolNames(offered)).toEqual(
+        expect.arrayContaining(libraryNames),
+      );
+      expect(
+        described(
+          Object.fromEntries(
+            Object.entries(offered).filter(
+              ([name]) => !libraryNames.some((library) => library === name),
+            ),
+          ),
+        ),
+      ).toEqual(before);
+    }
   });
 
   test("offers counterparty checks only across a raw boundary", () => {

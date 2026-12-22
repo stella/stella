@@ -41,6 +41,13 @@ const FACT_ROWS = {
     label: "caseLaw.viewer.legalArea",
     render: (facts) => facts.legalAreas.join(" · "),
   },
+  metadataOmitted: {
+    label: "common.metadata",
+    render: (facts) =>
+      facts.metadataOmitted === undefined ? null : (
+        <MetadataOmissions count={facts.metadataOmitted} />
+      ),
+  },
   precedentialStatus: {
     label: "caseLaw.viewer.precedentialStatus",
     render: (facts) => facts.precedentialStatus,
@@ -99,6 +106,11 @@ export const DecisionFacts = ({
       ))}
     </DetailsGrid>
   );
+};
+
+const MetadataOmissions = ({ count }: { count: number }) => {
+  const t = useTranslations();
+  return t("caseLaw.viewer.metadataOmitted", { count });
 };
 
 const SourceLink = ({ source }: { source: DecisionFactValues["source"] }) => {

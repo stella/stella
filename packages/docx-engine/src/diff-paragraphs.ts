@@ -6,7 +6,7 @@
  * tokenization so tracked changes align to word boundaries.
  */
 
-import { diffArrays } from "diff";
+import { pushEach } from "@stll/collections";
 
 import type {
   DiffResult,
@@ -82,8 +82,9 @@ const mergeAdjacentWordChanges = (diffs: readonly Diff[]): Diff[] => {
  * arrays, then merges adjacent small changes.
  */
 const wordDiff = (oldText: string, newText: string): Diff[] => {
-  const rawDiffs = diffArrays(tokenize(oldText), tokenize(newText)).map(
-    (change): Diff => {
+  const rawDiffs = Bun.diff
+    .arrays(tokenize(oldText), tokenize(newText))
+    .map((change): Diff => {
       let kind: Diff["kind"] = "equal";
       if (change.added) {
         kind = "insert";
@@ -94,20 +95,17 @@ const wordDiff = (oldText: string, newText: string): Diff[] => {
         kind,
         text: change.value.join(""),
       };
-    },
-  );
+    });
 
   return mergeAdjacentWordChanges(rawDiffs);
 };
 
 // ── Diff → DocxEdit conversion ───────────────────────────
 
-const diffSingleParagraph = (
+const editsFromDiff = (
   paragraphIndex: number,
-  oldText: string,
-  newText: string,
+  diffs: readonly Diff[],
 ): DocxEdit[] => {
-  const diffs = wordDiff(oldText, newText);
   const edits: DocxEdit[] = [];
   let charOffset = 0;
 
@@ -186,7 +184,6 @@ export const diffParagraphs = (
       continue;
     }
 
-    // Count word-level changes from the raw diff
     const diffs = wordDiff(para.text, rewrite.newText);
     for (const d of diffs) {
       if (d.kind === "insert") {
@@ -196,13 +193,7 @@ export const diffParagraphs = (
       }
     }
 
-    edits.push(
-      ...diffSingleParagraph(
-        rewrite.paragraphIndex,
-        para.text,
-        rewrite.newText,
-      ),
-    );
+    pushEach(edits, editsFromDiff(rewrite.paragraphIndex, diffs));
   }
 
   return { edits, skippedRewrites, stats };

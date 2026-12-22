@@ -1,21 +1,13 @@
-import type { PdfRef } from "@libpdf/core";
-import {
-  ops,
-  PDF,
-  PdfDict,
-  PDFImage,
-  PdfName,
-  PdfNumber,
-  PdfStream,
-} from "@libpdf/core";
 import { panic } from "better-result";
 import { deflateSync } from "node:zlib";
 
-import type {
-  ImageHeader,
-  ImageOrientation,
+import { createPdfSources } from "@/api/lib/files/darkline-page-editor";
+import {
+  type ImageHeader,
+  type ImageOrientation,
+  readImageHeader,
 } from "@/api/lib/files/image-header";
-import { saveCreatedPdf } from "@/api/lib/files/pdf-signatures";
+import { type PngPixels, readPngPixels } from "@/api/lib/files/png-pixels";
 
 /** Image formats embedded into a PDF directly, without a converter. */
 const EMBEDDABLE_IMAGE_MIME_TYPES = {
@@ -178,91 +170,43 @@ const pickChannels = (rgba: Uint8Array, channels: readonly number[]) => {
   return out;
 };
 
-/** An image stream added to the PDF, and how many bytes it holds. */
-type EmbeddedImage = { image: PDFImage; bytes: number };
-
-const flateImage = (
-  pdf: PDF,
-  {
-    colorSpace,
-    height,
-    samples,
-    smask,
-    width,
-  }: {
-    colorSpace: "DeviceGray" | "DeviceRGB";
-    height: number;
-    samples: Uint8Array;
-    smask?: PdfRef;
-    width: number;
-  },
-): { ref: PdfRef; bytes: number } => {
-  const data = deflateSync(samples);
-  const ref = pdf.context.registry.register(
-    new PdfStream(
-      PdfDict.of({
-        Type: PdfName.of("XObject"),
-        Subtype: PdfName.of("Image"),
-        Width: PdfNumber.of(width),
-        Height: PdfNumber.of(height),
-        ColorSpace: PdfName.of(colorSpace),
-        BitsPerComponent: PdfNumber.of(8),
-        Filter: PdfName.of("FlateDecode"),
-        ...(smask === undefined ? {} : { SMask: smask }),
-      }),
-      data,
-    ),
-  );
-  return { ref, bytes: data.byteLength };
-};
-
-/**
- * Decoded pixels as an image XObject: grey when every pixel is, with a soft
- * mask only when some pixel is not opaque, so a scanned page costs one
- * channel and no mask.
- */
-const embedRgba = (
-  pdf: PDF,
-  page: Extract<ImagePage, { kind: "rgba" }>,
-): EmbeddedImage => {
-  const { height, rgba, width } = page;
+/** Compress only the channels present. A grey scan needs one stream. */
+const compressPixels = ({ height, rgba, width }: PngPixels) => {
   if (rgba.length !== width * height * RGBA_CHANNELS) {
     return panic("Decoded pixels do not match the declared size");
   }
   const { grey, opaque } = pixelShape(rgba);
-  const smask = opaque
-    ? undefined
-    : flateImage(pdf, {
-        colorSpace: "DeviceGray",
-        height,
-        samples: pickChannels(rgba, [3]),
-        width,
-      });
-  const color = flateImage(pdf, {
-    colorSpace: grey ? "DeviceGray" : "DeviceRGB",
-    height,
-    samples: pickChannels(rgba, grey ? [0] : [0, 1, 2]),
-    width,
-    ...(smask === undefined ? {} : { smask: smask.ref }),
-  });
   return {
-    image: new PDFImage(color.ref, width, height),
-    bytes: color.bytes + (smask?.bytes ?? 0),
+    height,
+    width,
+    grey,
+    jpeg: false,
+    data: deflateSync(pickChannels(rgba, grey ? [0] : [0, 1, 2])),
+    alpha: opaque ? new Uint8Array() : deflateSync(pickChannels(rgba, [3])),
   };
 };
 
-const embedPage = (pdf: PDF, page: ImagePage): EmbeddedImage => {
+const encodePage = (page: ImagePage) => {
   if (page.kind === "rgba") {
-    return embedRgba(pdf, page);
+    return compressPixels(page);
+  }
+  if (page.mimeType === "image/png") {
+    const pixels = readPngPixels(page.bytes);
+    return pixels === null
+      ? panic("Invalid PNG image")
+      : compressPixels(pixels);
+  }
+  const header = readImageHeader(page.bytes, page.mimeType);
+  if (header?.encoding?.format !== "jpeg" || !canEmbedInProcess(header)) {
+    return panic("Unsupported JPEG encoding");
   }
   return {
-    image:
-      page.mimeType === "image/jpeg"
-        ? pdf.embedJpeg(page.bytes)
-        : pdf.embedPng(page.bytes),
-    // A JPEG is stored as it is; a PNG's pixels are deflated again, to
-    // about the size they had.
-    bytes: page.bytes.byteLength,
+    width: header.width,
+    height: header.height,
+    grey: header.encoding.components === 1,
+    jpeg: true,
+    data: page.bytes,
+    alpha: new Uint8Array(),
   };
 };
 
@@ -272,8 +216,8 @@ type ImagePagesOptions = {
    * this; the result is then `too-large` and no further page is decoded.
    */
   maxBytes?: number;
-  /** Adds pages after the images, before the PDF is written. */
-  finish?: (pdf: PDF) => void;
+  /** Single-page notice for a truncated scan. */
+  notice?: Uint8Array;
 };
 
 export type ImagePagesPdf =
@@ -287,43 +231,53 @@ export type ImagePagesPdf =
  */
 export const imagePagesToPdf = async (
   pages: Iterable<ImagePage>,
-  { finish, maxBytes = Number.POSITIVE_INFINITY }: ImagePagesOptions = {},
+  { notice, maxBytes = Number.POSITIVE_INFINITY }: ImagePagesOptions = {},
 ): Promise<ImagePagesPdf> => {
-  const pdf = PDF.create();
-  let held = 0;
-  // Pages are taken one at a time: a lazily decoded source holds only the
-  // page being embedded.
-  for (const source of pages) {
-    const { bytes, image } = embedPage(pdf, source);
-    held += bytes;
-    if (held > maxBytes) {
-      return { type: "too-large" };
+  using sources = await createPdfSources();
+  const end = notice === undefined ? undefined : sources.source(notice);
+  const output = sources.output();
+  let saving = false;
+  try {
+    let held = 0;
+    let count = 0;
+    for (const source of pages) {
+      const image = encodePage(source);
+      held += image.data.byteLength + image.alpha.byteLength;
+      if (held > maxBytes) {
+        return { type: "too-large" };
+      }
+      const width = image.width * POINTS_PER_PIXEL;
+      const height = image.height * POINTS_PER_PIXEL;
+      const swapsSides = source.orientation >= 5;
+      output.imagePage(
+        image.width,
+        image.height,
+        image.grey,
+        image.jpeg,
+        image.data,
+        image.alpha,
+        new Float64Array([
+          swapsSides ? height : width,
+          swapsSides ? width : height,
+          ...orientationMatrix(source.orientation, width, height),
+        ]),
+      );
+      count++;
     }
-    const width = image.width * POINTS_PER_PIXEL;
-    const height = image.height * POINTS_PER_PIXEL;
-    const swapsSides = source.orientation >= 5;
-    const page = pdf.addPage({
-      width: swapsSides ? height : width,
-      height: swapsSides ? width : height,
-    });
-    const name = page.registerImage(image);
-    const [a, b, c, d, e, f] = orientationMatrix(
-      source.orientation,
-      width,
-      height,
-    );
-    page.drawOperators([
-      ops.pushGraphicsState(),
-      ops.concatMatrix(a, b, c, d, e, f),
-      ops.paintXObject(name),
-      ops.popGraphicsState(),
-    ]);
+    if (count === 0) {
+      return panic("An image PDF needs at least one page");
+    }
+    if (end !== undefined) {
+      output.page(end, 0, 0, new Float64Array(), undefined, new Float64Array());
+    }
+    // save consumes the Wasm object, including on failure.
+    saving = true;
+    return { type: "pdf", bytes: output.save() };
+  } finally {
+    if (!saving) {
+      output.free();
+    }
   }
-  if (pdf.getPageCount() === 0) {
-    return panic("An image PDF needs at least one page");
-  }
-  finish?.(pdf);
-  return { type: "pdf", bytes: await saveCreatedPdf(pdf) };
 };
 
 /** A one-page PDF showing an embeddable JPEG or PNG at its own size. */

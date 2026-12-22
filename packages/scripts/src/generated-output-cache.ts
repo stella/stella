@@ -17,6 +17,7 @@ import { repoRelativePath } from "@stll/portable-path";
 import { createSha256, sha256Hex } from "@stll/sha256/bun";
 
 import { withGenerationLock } from "./generation-lock";
+import { untrackedPaths } from "./git-tracked-paths";
 
 const cacheManifestSchema = v.record(
   v.string(),
@@ -31,33 +32,13 @@ const ATOMIC_GENERATED_FILE_TEMP_SUFFIX =
 // target directory, for one), so hashing them would race those writers and
 // refuse a clean generation. A checkout answers from its ignore rules; a
 // source archive without one has only the caller's explicit exclusions.
-// `ls-files --directory` names a wholly ignored directory once (`target/`)
+// Directory mode names a wholly ignored directory once (`target/`)
 // and, unlike `check-ignore`, accepts a tree that holds submodules.
-const gitIgnoredPredicate = (
-  root: string,
-  name: string,
-): ((file: string) => boolean) => {
+const gitIgnoredPredicate = (root: string): ((file: string) => boolean) => {
   if (!existsSync(path.join(root, ".git"))) {
     return () => false;
   }
-  const listed = Bun.spawnSync(
-    [
-      "git",
-      "ls-files",
-      "-z",
-      "--others",
-      "--ignored",
-      "--exclude-standard",
-      "--directory",
-    ],
-    { cwd: root, stdout: "pipe", stderr: "pipe" },
-  );
-  if (listed.exitCode !== 0) {
-    panic(
-      `git ls-files failed for generator ${name}: ${listed.stderr.toString()}`,
-    );
-  }
-  const entries = listed.stdout.toString().split("\0").filter(Boolean);
+  const entries = untrackedPaths(root, { ignored: true, directory: true });
   const files = new Set(entries.filter((entry) => !entry.endsWith("/")));
   const directories = new Set(entries.filter((entry) => entry.endsWith("/")));
   return (file) => {
@@ -114,7 +95,7 @@ export const withGeneratedOutputCache = async ({
     hash.update(
       JSON.stringify([Bun.version, environment, name, inputs, outputs]),
     );
-    const ignored = gitIgnoredPredicate(root, name);
+    const ignored = gitIgnoredPredicate(root);
     for (const file of scan(included)) {
       if (ignored(file)) {
         continue;

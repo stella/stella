@@ -9,11 +9,7 @@ import {
 } from "../db/online-migrations";
 import { HAPPY_PATH_TIMEOUT_MS } from "../tests/test-timeouts";
 
-test("the maintenance writer window and migration runner load without application environment", () => {
-  const writerWindow = new URL(
-    "../db/online-maintenance-writer-window.ts",
-    import.meta.url,
-  ).href;
+test("the migration runner loads without application environment", () => {
   const migrationRunner = new URL("../db/online-migrations.ts", import.meta.url)
     .href;
   const child = Bun.spawnSync({
@@ -21,7 +17,7 @@ test("the maintenance writer window and migration runner load without applicatio
       process.execPath,
       "--no-env-file",
       "--eval",
-      `await import(${JSON.stringify(writerWindow)}); await import(${JSON.stringify(migrationRunner)});`,
+      `await import(${JSON.stringify(migrationRunner)});`,
     ],
     env: {},
     stdout: "pipe",
@@ -32,18 +28,17 @@ test("the maintenance writer window and migration runner load without applicatio
 });
 
 test.each(
-  (["corpus-projection-revision-space", "space-reclaim"] as const).flatMap(
-    (unit) =>
-      (
+  (["space-reclaim"] as const).flatMap((unit) =>
+    (
+      [
+        ["disabled storage signal", { DB_LOAD_GATE_EBS_SIGNAL: "disabled" }],
+        ["database URL override", { DATABASE_URL: "postgres://fixture/db" }],
         [
-          ["disabled storage signal", { DB_LOAD_GATE_EBS_SIGNAL: "disabled" }],
-          ["database URL override", { DATABASE_URL: "postgres://fixture/db" }],
-          [
-            "different metric target",
-            { DB_LOAD_GATE_RDS_INSTANCE_IDENTIFIER: "other" },
-          ],
-        ] as const
-      ).map(([label, settings]) => [unit, label, settings] as const),
+          "different metric target",
+          { DB_LOAD_GATE_RDS_INSTANCE_IDENTIFIER: "other" },
+        ],
+      ] as const
+    ).map(([label, settings]) => [unit, label, settings] as const),
   ),
 )(
   "the %s maintenance entrypoint rejects %s at configuration",
@@ -171,9 +166,7 @@ test("the help says what a deferred run reports and why it may be dispatched aga
   );
   expect(help).toContain("skips an index that a previous run already rebuilt");
   expect(help).toContain("1   a step failed");
-  expect(help).toContain(
-    "Maintenance units: corpus-projection-revision-space, space-reclaim.",
-  );
+  expect(help).toContain("Maintenance units: space-reclaim.");
 });
 
 test("an unknown maintenance unit is refused before any configuration is read", () => {

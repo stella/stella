@@ -2,8 +2,7 @@
 // surface them; tests must assert outcomes or explain an intentional swallow
 // on the catch line or directly above it. Reasons document intent, not proof
 // that an arbitrary handler observes every failure.
-import type { ESTree } from "@oxlint/plugins";
-import { eslintCompatPlugin } from "@oxlint/plugins";
+import type { ESTree, Plugin } from "@oxlint/plugins";
 import { panic } from "better-result";
 
 import { createSha256 } from "@stll/sha256/node";
@@ -192,7 +191,33 @@ const swallowedBody = (node: unknown): boolean => {
   );
 };
 
-export default eslintCompatPlugin({
+const hasSwallowedRejectionCallback = (
+  node: ESTree.CallExpression,
+): boolean => {
+  const callee = unwrapExpression(node.callee);
+  if (!isAstNode(callee) || callee.type !== "MemberExpression") {
+    return false;
+  }
+  const method = memberPropertyName(callee);
+  const targetIndex = method === "catch" ? 0 : method === "then" ? 1 : -1;
+  if (targetIndex < 0) {
+    return false;
+  }
+  const hasPrecedingSpread = node.arguments
+    .slice(0, targetIndex + 1)
+    .some((arg) => isAstNode(arg) && arg.type === "SpreadElement");
+  if (hasPrecedingSpread) {
+    return false;
+  }
+  const callback = unwrapExpression(node.arguments.at(targetIndex));
+  return (
+    isAstNode(callback) &&
+    FUNCTION_TYPES.has(callback.type) &&
+    swallowedBody(callback.body)
+  );
+};
+
+export default {
   meta: { name: RULE_NAME },
   rules: {
     "no-test-swallowed-error": {
@@ -265,16 +290,7 @@ export default eslintCompatPlugin({
             }
           },
           CallExpression(node) {
-            const callee = unwrapExpression(node.callee);
-            const callback = unwrapExpression(node.arguments.at(0));
-            if (
-              isAstNode(callee) &&
-              callee.type === "MemberExpression" &&
-              memberPropertyName(callee) === "catch" &&
-              isAstNode(callback) &&
-              FUNCTION_TYPES.has(callback.type) &&
-              swallowedBody(callback.body)
-            ) {
+            if (hasSwallowedRejectionCallback(node)) {
               report(node);
             }
           },
@@ -332,17 +348,7 @@ export default eslintCompatPlugin({
             }
           },
           CallExpression(node) {
-            const callee = unwrapExpression(node.callee);
-            const callback = unwrapExpression(node.arguments.at(0));
-            if (
-              isAstNode(callee) &&
-              callee.type === "MemberExpression" &&
-              memberPropertyName(callee) === "catch" &&
-              isAstNode(callback) &&
-              FUNCTION_TYPES.has(callback.type) &&
-              insideItemLoop(node) &&
-              swallowedBody(callback.body)
-            ) {
+            if (hasSwallowedRejectionCallback(node) && insideItemLoop(node)) {
               record(node);
             }
           },
@@ -361,4 +367,4 @@ export default eslintCompatPlugin({
       },
     },
   },
-});
+} satisfies Plugin;

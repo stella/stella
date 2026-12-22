@@ -1,7 +1,7 @@
 // Design-system lint policy: the `@shadcn/lint` rules loaded through the
 // Ultracite `shadcn` preset, plus the local rules whose debt is ratcheted
 // beside them. Both `oxlint.config.ts` (the repository lint) and
-// `oxlint.design.config.ts` (the rule-only pass the backlog guard runs) spread
+// `lint/design/oxlint.config.ts` (the rule-only pass the backlog guard runs) spread
 // these exports, so the policy cannot drift between the two.
 //
 // Three of the six upstream rules overlap guards this repository already
@@ -18,7 +18,7 @@
 //     `@stll/oxlint-config`. The shadcn rule keeps the SVG attribute surface
 //     (`fill`, `stroke`, `stopColor`) that the class rule does not read.
 
-import type { DummyRuleMap, ExternalPluginEntry, OxlintOverride } from "oxlint";
+import type { LintPlugin, LintRules, LintScope } from "./lint-config.ts";
 
 const SHADCN_PLUGIN = "shadcn";
 
@@ -28,7 +28,7 @@ const SHADCN_PLUGIN = "shadcn";
  */
 export const SHADCN_LINT_JS_PLUGINS = [
   { name: SHADCN_PLUGIN, specifier: "@shadcn/lint" },
-] satisfies ExternalPluginEntry[];
+] satisfies LintPlugin[];
 
 /**
  * Function shape limits: how many independent branches, lines, and positional
@@ -53,13 +53,13 @@ type SizeLintBacklogRule = (typeof SIZE_LINT_BACKLOG_RULES)[number];
 
 type SizeLintRule = SizeLintBacklogRule | "eslint/max-params";
 
-type SizeLintRuleMap = Record<SizeLintRule, DummyRuleMap[string]>;
+type SizeLintRuleMap = Record<SizeLintRule, LintRules[string]>;
 
 const sizeLintFunctionLines = (max: number) =>
   [
     "error",
     { max, skipBlankLines: true, skipComments: true },
-  ] satisfies DummyRuleMap[string];
+  ] satisfies LintRules[string];
 
 export const SIZE_LINT_RULES = {
   "eslint/complexity": ["error", { max: 30, variant: "modified" }],
@@ -104,7 +104,7 @@ const SIZE_LINT_EXEMPT_FILES = [
  */
 export const sizeLintPolicyOverrides = (
   exempt: SizeLintRuleMap,
-): OxlintOverride[] => [
+): LintScope[] => [
   {
     files: ["**/*.tsx"],
     rules: {
@@ -233,7 +233,7 @@ const DESIGN_LINT_LOCAL_RULES: ReadonlySet<string> = new Set(
  * from a backlog entry: `designLintBacklogOverrides` turns the same rules off
  * over the files this pass exists to re-measure.
  */
-export const isDesignLintLocalRuleScope = (override: OxlintOverride): boolean =>
+export const isDesignLintLocalRuleScope = (override: LintScope): boolean =>
   Object.entries(override.rules ?? {}).some(
     ([rule, severity]) =>
       DESIGN_LINT_LOCAL_RULES.has(rule) && severity !== "off",
@@ -341,7 +341,7 @@ export const SHADCN_LINT_RULES = {
   "shadcn/no-raw-colors": ["error", { deny: [] }],
   "shadcn/no-inline-styles": "off",
   "shadcn/no-unknown-classes": "off",
-} satisfies DummyRuleMap;
+} satisfies LintRules;
 
 export const SHADCN_LINT_SETTINGS = {
   // The icon module re-exports lucide glyphs, which take their colour, size
@@ -396,7 +396,7 @@ export const SHADCN_LINT_POLICY_OVERRIDES = [
     files: [...THIRD_PARTY_ARTWORK_FILES],
     rules: { "shadcn/no-raw-colors": "off" },
   },
-] as const satisfies readonly OxlintOverride[];
+] as const satisfies readonly LintScope[];
 
 /**
  * What the measuring pass enables: the tracked shadcn rules under the same
@@ -423,8 +423,8 @@ export const DESIGN_LINT_MEASURED_RULES = {
   ...Object.fromEntries(
     NO_NATIVE_UI_BACKLOG_RULES.map((rule) => [rule, "off"] as const),
   ),
-} satisfies DummyRuleMap &
-  Record<keyof typeof SHADCN_LINT_RULES, DummyRuleMap[string]>;
+} satisfies LintRules &
+  Record<keyof typeof SHADCN_LINT_RULES, LintRules[string]>;
 
 /**
  * One override per backlog rule switching it off in the files the baseline
@@ -437,7 +437,7 @@ export const DESIGN_LINT_MEASURED_RULES = {
  */
 export const designLintBacklogOverrides = (
   backlog: DesignLintBacklog,
-): OxlintOverride[] =>
+): LintScope[] =>
   DESIGN_LINT_BACKLOG_RULES.flatMap((rule) => {
     const files = Object.keys(backlog[rule]).toSorted();
     const severity = isSizeLintRule(rule) ? SIZE_LINT_CEILINGS[rule] : "off";

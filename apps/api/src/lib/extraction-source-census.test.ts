@@ -3,6 +3,8 @@ import { describe, expect, test } from "bun:test";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
+import { locator } from "@stll/scripts/src/syntax-tree";
+
 const SOURCE_ROOT = fileURLToPath(new URL("../", import.meta.url));
 const EXCLUDED_CREATORS = new Map([
   [
@@ -51,7 +53,10 @@ describe("document extraction source census", () => {
       const source = await Bun.file(
         path.join(SOURCE_ROOT, relativePath),
       ).text();
-      if (!/insert\(entityVersions\)|insertEntityVersion\(/u.test(source)) {
+      const insertion = source.search(
+        /insert\(entityVersions\)|insertEntityVersion\(/u,
+      );
+      if (insertion === -1) {
         continue;
       }
       if (EXCLUDED_CREATORS.has(relativePath)) {
@@ -63,12 +68,7 @@ describe("document extraction source census", () => {
         !/writeFileVersion\s*\(/u.test(source) &&
         !relativePath.endsWith("insert-entity-version.ts")
       ) {
-        const line = source
-          .slice(
-            0,
-            source.search(/insert\(entityVersions\)|insertEntityVersion\(/u),
-          )
-          .split("\n").length;
+        const { line } = locator(source)(insertion);
         uncovered.push(`${relativePath}:${line}`);
       }
     }

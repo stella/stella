@@ -206,7 +206,7 @@ export const OAUTH_CLIENT_REGISTRATION_FIXTURES = {
       connectorSlug: "example-connector",
       redirectUri: "https://app.example.com/api/mcp-upstream/callback",
       requestedScopes: ["openid", "profile", "offline_access"],
-    }),
+    }).unwrap(),
   },
   microsoftEnterpriseTokenStore: {
     /**

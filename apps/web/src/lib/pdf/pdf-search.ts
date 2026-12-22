@@ -1,20 +1,21 @@
-import type { PDF, PDFPage } from "@libpdf/core";
-
 import {
   mergePdfTextBoxes,
-  readPdfPageGlyphText,
+  unpackPageGlyphs,
 } from "@stll/api-contract/pdf-mark-placement";
 import type {
+  PdfPageAnchorText,
   PdfPageGlyphText,
-  PdfTextBox,
 } from "@stll/api-contract/pdf-mark-placement";
+import type { PdfTextBox } from "@stll/api-contract/pdf-page-lines";
 import { locateDocumentPassage } from "@stll/legal-ast/passage-locate";
+import type { PdfDocument } from "@stll/pdf-engine";
 import { findSearchMatchRanges } from "@stll/text-normalize";
 
+import { portfolioFiles } from "@/lib/pdf/parse-attachments";
 import { resolvePDFPageSource } from "@/lib/pdf/pdf-page-source";
 import type { PDFPageSource } from "@/lib/pdf/pdf-page-source";
 import type { PDFSearchQuery } from "@/lib/pdf/pdf-search-query";
-import type { PageViewport } from "@/lib/pdf/pdfjs-loader";
+import type { PageViewport } from "@/lib/pdf/viewer-loader";
 import { MAX_SEARCH_PREVIEW_MATCHES } from "@/lib/search-match-navigation";
 import {
   getSearchTextCandidates,
@@ -51,13 +52,14 @@ type FindPDFSearchResultsOptions = {
 };
 
 type ViewerSearchPage = {
-  page: PDFPage;
+  document: PdfDocument;
+  index: number;
   pageIndex: number;
 };
 
 /**
- * A page's text as LibPDF extracts it, with the glyph box behind each UTF-16
- * unit; see `readPdfPageGlyphText`.
+ * Live matches use Darkline geometry. Stored ranges still use their original
+ * extraction order in extractPDFPageSearchTexts.
  */
 export type PageSearchText = PdfPageGlyphText;
 
@@ -141,62 +143,12 @@ const findPageMatches = ({
     pageIndex,
   });
 
-type GetViewerSearchPagesOptions = {
-  pdf: PDF;
-  signal: AbortSignal;
-  pageSource: PDFPageSource;
-};
-
-const getViewerSearchPages = async ({
-  pdf,
-  signal,
-  pageSource,
-}: GetViewerSearchPagesOptions): Promise<ViewerSearchPage[]> => {
-  const rootPages = pdf.getPages();
-  const pdfAttachments: Uint8Array[] = [];
-
-  const attachmentEntries =
-    pageSource === "portfolio" ? pdf.getAttachments() : [];
-  for (const [name, attachment] of attachmentEntries) {
-    signal.throwIfAborted();
-    if (!attachment.filename.trim().toLowerCase().endsWith(".pdf")) {
-      continue;
-    }
-    const content = pdf.getAttachment(name);
-    if (content) {
-      pdfAttachments.push(content);
-    }
-  }
-
-  if (
-    resolvePDFPageSource({
-      pageSource,
-      documentPageCount: rootPages.length,
-      attachmentCount: pdfAttachments.length,
-    }) === "document"
-  ) {
-    return rootPages.map((page, pageIndex) => ({ page, pageIndex }));
-  }
-
-  const { PDF } = await import("@libpdf/core");
-  const pages: ViewerSearchPage[] = [];
-  const attachments = await Promise.all(
-    pdfAttachments.map(async (content) => {
-      signal.throwIfAborted();
-      // Embedded portfolio PDFs are loaded without the container password,
-      // just like the viewer's attachment loading path. Promise.all preserves
-      // the name-tree order used by the viewer.
-      return await PDF.load(content);
-    }),
-  );
-  signal.throwIfAborted();
-  for (const attachment of attachments) {
-    for (const page of attachment.getPages()) {
-      signal.throwIfAborted();
-      pages.push({ page, pageIndex: pages.length });
-    }
-  }
-  return pages;
+const readSearchPage = ({
+  document,
+  index,
+}: ViewerSearchPage): PageSearchText => {
+  using page = document.searchPage(index);
+  return unpackPageGlyphs(page);
 };
 
 type FindPassageMatchOptions = {
@@ -215,9 +167,10 @@ const findPassageMatch = ({
   signal,
   text,
 }: FindPassageMatchOptions): PDFSearchResult | null => {
-  for (const { page, pageIndex } of pages) {
+  for (const page of pages) {
+    const { pageIndex } = page;
     signal.throwIfAborted();
-    const pageSearchText = readPdfPageGlyphText(page.extractText());
+    const pageSearchText = readSearchPage(page);
     const span = locateDocumentPassage(pageSearchText.text, text);
     if (span === null) {
       continue;
@@ -235,33 +188,58 @@ const findPassageMatch = ({
   return null;
 };
 
-export const findPDFSearchResults = async ({
-  bytes,
-  password,
-  pageSource,
-  searchText,
-  signal,
-}: FindPDFSearchResultsOptions): Promise<PDFSearchResult | null> => {
+export const findPDFSearchResults = async (
+  options: FindPDFSearchResultsOptions,
+): Promise<PDFSearchResult | null> => {
+  const { signal, pageSource, bytes, password } = options;
   signal.throwIfAborted();
-  const { PDF } = await import("@libpdf/core");
+  const { PdfDocument } = await import("@stll/pdf-engine");
   signal.throwIfAborted();
-  const pdf = await PDF.load(
-    bytes,
-    password ? { credentials: password } : undefined,
-  );
+  using root = new PdfDocument(bytes, password);
+  const files = pageSource === "portfolio" ? portfolioFiles(root) : [];
   signal.throwIfAborted();
+  const attachments: PdfDocument[] = [];
+  try {
+    if (
+      resolvePDFPageSource({
+        pageSource,
+        documentPageCount: root.pageCount,
+        attachmentCount: files.length,
+      }) === "portfolio"
+    ) {
+      for (const file of files) {
+        signal.throwIfAborted();
+        attachments.push(new PdfDocument(file.content));
+      }
+    }
+    const pages: ViewerSearchPage[] = [];
+    for (const document of attachments.length > 0 ? attachments : [root]) {
+      for (let index = 0; index < document.pageCount; index++) {
+        pages.push({ document, index, pageIndex: pages.length });
+      }
+    }
+    return searchPages(pages, options);
+  } finally {
+    for (const document of attachments) {
+      document.free();
+    }
+  }
+};
 
-  const pages = await getViewerSearchPages({ pdf, signal, pageSource });
-  signal.throwIfAborted();
+const searchPages = (
+  pages: ViewerSearchPage[],
+  { signal, searchText }: FindPDFSearchResultsOptions,
+): PDFSearchResult | null => {
   if (typeof searchText !== "string" && searchText.type === "passage") {
     return findPassageMatch({ pages, signal, text: searchText.text });
   }
   const candidates = getSearchTextCandidates(searchText);
-  const pageSearchTextCache = new WeakMap<PDFPage, PageSearchText>();
+  const pageSearchTextCache = new WeakMap<ViewerSearchPage, PageSearchText>();
 
   const collectCandidateMatches = (candidate: string) => {
     const matches = new Map<string, PDFSearchMatch>();
-    for (const { page, pageIndex } of pages) {
+    for (const page of pages) {
+      const { pageIndex } = page;
       signal.throwIfAborted();
       const remainingMatchLimit = MAX_SEARCH_PREVIEW_MATCHES + 1 - matches.size;
       if (remainingMatchLimit <= 0) {
@@ -269,7 +247,7 @@ export const findPDFSearchResults = async ({
       }
       let pageSearchText = pageSearchTextCache.get(page);
       if (!pageSearchText) {
-        pageSearchText = readPdfPageGlyphText(page.extractText());
+        pageSearchText = readSearchPage(page);
         pageSearchTextCache.set(page, pageSearchText);
       }
       for (const match of findPageMatches({
@@ -375,8 +353,9 @@ export const toPDFSearchViewportBox = (
   };
 };
 
-/** One page's search text, by its 1-based number in the document. */
-export type NumberedPageSearchText = PageSearchText & { pageNumber: number };
+/** One page's text for resolving stored anchors (`readPdfPageAnchorText`),
+ *  by its 1-based number in the document. */
+export type NumberedPageSearchText = PdfPageAnchorText & { pageNumber: number };
 
 type ExtractPDFPageSearchTextsOptions = {
   bytes: Uint8Array;
@@ -385,30 +364,27 @@ type ExtractPDFPageSearchTextsOptions = {
   signal: AbortSignal;
 };
 
-/**
- * The search text of the document's own pages, read the way the server reads
- * a PDF for verification (`PDF.load(bytes)`, then each page's
- * `extractText()`), so a server offset into page N's text indexes the same
- * unit here. Embedded portfolio PDFs are not opened.
- */
+/** Current glyphs for both current and historical references. */
 export const extractPDFPageSearchTexts = async ({
   bytes,
   pageNumbers,
   signal,
 }: ExtractPDFPageSearchTextsOptions): Promise<NumberedPageSearchText[]> => {
   signal.throwIfAborted();
-  const { PDF } = await import("@libpdf/core");
-  const pdf = await PDF.load(bytes);
+  const { PdfDocument } = await import("@stll/pdf-engine");
   signal.throwIfAborted();
-  const pages = pdf.getPages();
-  const texts: NumberedPageSearchText[] = [];
+  using doc = new PdfDocument(bytes);
+  const selected: NumberedPageSearchText[] = [];
   for (const pageNumber of new Set(pageNumbers)) {
     signal.throwIfAborted();
-    const page = pages.at(pageNumber - 1);
-    if (pageNumber < 1 || page === undefined) {
-      continue;
+    if (pageNumber >= 1 && pageNumber <= doc.pageCount) {
+      using page = doc.searchPage(pageNumber - 1);
+      selected.push({
+        pageNumber,
+        ...unpackPageGlyphs(page),
+        lineOrder: null,
+      });
     }
-    texts.push({ pageNumber, ...readPdfPageGlyphText(page.extractText()) });
   }
-  return texts;
+  return selected;
 };

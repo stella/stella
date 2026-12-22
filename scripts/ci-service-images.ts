@@ -14,6 +14,7 @@ import {
   repoRelativePath,
 } from "../packages/portable-path/src/index";
 import { childExitStatus } from "../packages/scripts/src/child-exit-status";
+import { trackedPaths } from "../packages/scripts/src/git-tracked-paths.ts";
 import mirrorImages from "./ci-service-images.json" with { type: "json" };
 import {
   IMAGE_PULL_SCHEDULE,
@@ -553,12 +554,11 @@ const LARGE_IMAGE_PULL_BUDGET_MS = pullScheduleBudgetMs(
  */
 export const trustedStageCount = (dockerfile: string | undefined): number => {
   if (dockerfile === undefined) {
-    return Math.max(
-      0,
-      ...Object.values(TRUSTED_STAGE_IMAGES).map(
-        (stages) => Object.keys(stages).length,
-      ),
-    );
+    let count = 0;
+    for (const stages of Object.values(TRUSTED_STAGE_IMAGES)) {
+      count = Math.max(count, Object.keys(stages).length);
+    }
+    return count;
   }
   return Object.hasOwn(TRUSTED_STAGE_IMAGES, dockerfile)
     ? Object.keys(TRUSTED_STAGE_IMAGES[dockerfile] ?? {}).length
@@ -1520,20 +1520,14 @@ if (import.meta.main) {
       mirrorImages.map(({ source }) => source),
       mirrorImages,
     );
-    problems.push(...compareCiMirrorReferences(references, mirrorImages));
+    for (const item of compareCiMirrorReferences(references, mirrorImages)) {
+      problems.push(item);
+    }
     if (mode !== "--list") {
-      const tracked = Bun.spawn(["git", "ls-files", "-z"], {
-        cwd: root,
-        stdout: "pipe",
-        stderr: "inherit",
-      });
-      const files = (await new Response(tracked.stdout).text())
-        .split("\0")
-        .filter(Boolean);
-      if ((await tracked.exited) !== 0) {
-        process.exit(1);
+      const files = trackedPaths(root);
+      for (const item of await compareProductMirrorReferences(root, files)) {
+        problems.push(item);
       }
-      problems.push(...(await compareProductMirrorReferences(root, files)));
     }
     if (problems.length > 0) {
       process.stderr.write(`${problems.join("\n")}\n`);

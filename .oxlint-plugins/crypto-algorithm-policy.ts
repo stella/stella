@@ -62,11 +62,7 @@
 // Scoped to touched lines while the rollout lasts
 // (scripts/guard-rollouts/crypto-algorithm-policy.json).
 
-import {
-  eslintCompatPlugin,
-  type ESTree,
-  type Variable,
-} from "@oxlint/plugins";
+import type { ESTree, Plugin, Variable } from "@oxlint/plugins";
 import { panic, Result } from "better-result";
 import { readFileSync } from "node:fs";
 import nodePath from "node:path";
@@ -864,7 +860,9 @@ const stringsFrom = (
       known = false;
     }
     if (parts !== null) {
-      values.push(...parts.values);
+      for (const item of parts.values) {
+        values.push(item);
+      }
       known &&= parts.complete;
     }
   }
@@ -897,7 +895,9 @@ const algorithmNamesFrom = (
       node.type === "ObjectExpression"
         ? stringsFrom(context, propertyValues(context, node, "name"))
         : stringsFrom(context, { nodes: [node], complete: true });
-    values.push(...names.values);
+    for (const item of names.values) {
+      values.push(item);
+    }
     known &&= names.complete;
   }
   return { values, complete: known };
@@ -926,8 +926,13 @@ const staticNumbers = ({
 
 // The smallest known candidate, so a short branch is never hidden by a long
 // one.
-const smallest = (values: readonly number[]): number | null =>
-  values.length === 0 ? null : Math.min(...values);
+const smallest = (values: readonly number[]): number | null => {
+  let least = Infinity;
+  for (const value of values) {
+    least = Math.min(least, value);
+  }
+  return values.length === 0 ? null : least;
+};
 
 const isTrueLiteral = (node: AstNode) =>
   node.type === "Literal" && node.value === true;
@@ -1322,7 +1327,9 @@ const builderCalls = (context: CryptoContext, node: AstNode): HeaderCalls => {
     const identifier: unknown = reference.identifier;
     if (isAstNode(identifier) && identifier !== declarator.id) {
       const more = chainCalls(identifier);
-      calls.headers.push(...more.headers);
+      for (const item of more.headers) {
+        calls.headers.push(item);
+      }
       calls.signatures += more.signatures;
     }
   }
@@ -1346,7 +1353,9 @@ const protectedHeaders = (
       context,
       Array.isArray(call.arguments) ? call.arguments.at(0) : undefined,
     );
-    headers.push(...header.nodes);
+    for (const item of header.nodes) {
+      headers.push(item);
+    }
     complete &&= header.complete;
   }
   return { headers, complete };
@@ -1365,7 +1374,9 @@ const propertyStrings = (
       continue;
     }
     const strings = stringsFrom(context, read);
-    values.push(...strings.values);
+    for (const item of strings.values) {
+      values.push(item);
+    }
     complete &&= strings.complete;
   }
   return { values, complete };
@@ -1385,7 +1396,9 @@ const arrayStringsFrom = (
     }
     for (const element of node.elements) {
       const strings = stringsOf(context, element);
-      values.push(...strings.values);
+      for (const item of strings.values) {
+        values.push(item);
+      }
       known &&= strings.complete;
     }
   }
@@ -1442,15 +1455,19 @@ const joseAlgorithms = (
         propertyValues(context, option, optionKey),
       );
       complete &&= listed.complete;
-      algorithms.push(...listed.values);
+      for (const item of listed.values) {
+        algorithms.push(item);
+      }
       if (optionKey === "keyManagementAlgorithms") {
-        encryption.push(
+        for (const item of [
           ...listed.values,
           ...arrayStringsFrom(
             context,
             propertyValues(context, option, "contentEncryptionAlgorithms"),
           ).values,
-        );
+        ]) {
+          encryption.push(item);
+        }
       }
     }
     return {
@@ -1827,7 +1844,9 @@ const checkOaepHash = ({ checker, node, method, args }: CallCheck) => {
       continue;
     }
     const strings = stringsFrom(context, read);
-    names.push(...strings.values);
+    for (const item of strings.values) {
+      names.push(item);
+    }
     complete &&= strings.complete;
   }
   checkDigestNames({
@@ -2013,7 +2032,9 @@ const checkSubtle = (check: CallCheck) => {
       }
     }
     const resolved = algorithmNamesFrom(context, algorithms);
-    names.push(...resolved.values);
+    for (const item of resolved.values) {
+      names.push(item);
+    }
     complete &&= resolved.complete;
   }
   const confined = [...new Set(names)].filter(
@@ -2853,7 +2874,7 @@ const ownersOption = (options: unknown): Owners | null => {
   return new Map(entries);
 };
 
-export default eslintCompatPlugin({
+export default {
   meta: { name: RULE_NAME },
   rules: {
     [RULE_NAME]: {
@@ -3005,4 +3026,4 @@ export default eslintCompatPlugin({
       },
     },
   },
-});
+} satisfies Plugin;

@@ -12,6 +12,7 @@
   "docxCitationCheck.heldAsOtherKind": "The case-law database holds {citation} only as:",
   "docxCitationCheck.noPassage": "No single passage in the decision carries this reading.",
   "docxCitationCheck.notFound": "No decision matching {citation} in the case-law database",
+  "docxCitationCheck.notFullyChecked": "{citation} was not fully checked against the case-law database.",
   "docxCitationCheck.probability": "{probability, number, percent} likely",
   "docxCitationCheck.showPassage": "Show the passage",
   "docxCitationCheck.supports": "Supports",

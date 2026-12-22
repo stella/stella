@@ -67,14 +67,6 @@ const localeDecimalMark = (locale: string): string | null => {
   return parts.value.find((part) => part.type === "decimal")?.value ?? null;
 };
 
-/** Which of `,` and `.` marks the fraction, given both appear: whichever comes
- *  last, because the other one has to be grouping. */
-const lastSeparator = (body: string): string => {
-  const comma = body.lastIndexOf(",");
-  const dot = body.lastIndexOf(".");
-  return comma > dot ? "," : ".";
-};
-
 const toNumber = (body: string, decimalMark: string | null): number =>
   Number(
     decimalMark === null
@@ -194,20 +186,19 @@ export const normalizeNumber = (
 
   const sign = stripped.startsWith("-") ? -1 : 1;
   const body = stripped.replace(/^[+-]/u, "");
-  const commas = body.split(",").length - 1;
-  const dots = body.split(".").length - 1;
+  const comma = body.lastIndexOf(",");
+  const dot = body.lastIndexOf(".");
+  const separator = comma > dot ? "," : ".";
 
   const decimalMark = ((): string | null | typeof AMBIGUOUS => {
-    if (commas > 0 && dots > 0) {
-      return lastSeparator(body);
+    // When both appear, the last separator marks the fraction.
+    if (comma !== -1 && dot !== -1) {
+      return separator;
     }
-    if (commas + dots === 0) {
+    const last = Math.max(comma, dot);
+    if (last === -1 || body.indexOf(separator) !== last) {
       return null;
     }
-    if (commas > 1 || dots > 1) {
-      return null;
-    }
-    const separator = commas === 1 ? "," : ".";
     if (!THREE_DIGIT_TAIL_RE.test(body)) {
       return separator;
     }
@@ -220,7 +211,7 @@ export const normalizeNumber = (
   })();
 
   if (decimalMark === AMBIGUOUS) {
-    return ambiguousAsk(input, body, commas === 1 ? "," : ".");
+    return ambiguousAsk(input, body, separator);
   }
 
   const magnitude = toNumber(body, decimalMark);

@@ -5,6 +5,7 @@ import {
   observeRegistryRequest,
   type RegistryRequestObservation,
 } from "@stll/business-registries/shared/request-observer";
+import { maxOf, minOf } from "@stll/collections";
 import type { FetchWithTimeoutInit } from "@stll/fetch";
 import { readCappedBytes } from "@stll/skills/streaming";
 import { Temporal } from "@stll/time";
@@ -1877,7 +1878,7 @@ const judgeDeleteSettlement = (
     excludedSplits: view.excludedSplits,
     laggingSplits: laggingProvingSplits.length,
     minAppliedOpstamp:
-      appliedOpstamps.length === 0 ? null : Math.min(...appliedOpstamps),
+      appliedOpstamps.length === 0 ? null : minOf(appliedOpstamps),
     settled: laggingProvingSplits.length === 0,
     laggingProvingSplits,
     laggingExcludedSplits: [...view.excluded.values()].filter(isLagging),
@@ -2908,12 +2909,12 @@ export const corpusSearchHasRoomFor = (
 };
 
 export const estimatedCorpusSearchWaitMs = (): number =>
-  Math.max(
+  maxOf([
     0,
     ...[...searchAdmissions.values()].map((admission) =>
       admission.estimatedWaitMs(),
     ),
-  );
+  ]);
 
 /**
  * A client of its own whose ingest retry reads `ingestSchedule` instead of

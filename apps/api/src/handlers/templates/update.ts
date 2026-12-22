@@ -1,5 +1,5 @@
 import { panic, Result } from "better-result";
-import { and, eq } from "drizzle-orm";
+import { deepEquals } from "bun";
 import * as v from "valibot";
 
 import { TEMPLATE_GUIDANCE_MAX_LENGTH } from "@stll/api-contract/limits";
@@ -12,6 +12,7 @@ import type { AuditRecorder } from "@/api/lib/audit-log";
 import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
 import type { SafeId } from "@/api/lib/branded-types";
 import { displayNameSchema, resourceIdSchema } from "@/api/lib/custom-schema";
+import { lockTemplateForMetadataEdit } from "@/api/lib/db/aggregate-lock";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { libraryEdit } from "@/api/lib/library/last-editor";
 import { pickDefined } from "@/api/lib/pick-defined";
@@ -101,17 +102,15 @@ const updateTemplateHandler = async function* ({
 
   const updateResult = yield* Result.await(
     safeDb(async (tx) => {
+      const locked = await lockTemplateForMetadataEdit(tx, {
+        organizationId,
+        templateId,
+      });
+      const current = locked.rows.at(0);
+      if (!current) {
+        return { status: "template-not-found" as const };
+      }
       if (categoryId !== undefined && categoryId !== null) {
-        const existing = await tx.query.templates.findFirst({
-          where: {
-            id: { eq: templateId },
-            organizationId: { eq: organizationId },
-          },
-          columns: { id: true },
-        });
-        if (!existing) {
-          return { status: "template-not-found" as const };
-        }
         const category = await tx.query.templateCategories.findFirst({
           where: {
             id: { eq: categoryId },
@@ -124,15 +123,24 @@ const updateTemplateHandler = async function* ({
         }
       }
 
+      // Compare after normalization so equivalent input cannot claim a later edit.
+      const previous: Record<string, unknown> =
+        current satisfies Required<TemplateMetadataUpdate>;
+      const changed = Object.entries(updates).filter(
+        ([field, next]) => !deepEquals(previous[field], next),
+      );
+      if (changed.length === 0) {
+        const { id, name, fieldCount, updatedAt } = current;
+        return {
+          status: "ok" as const,
+          row: { id, name, fieldCount, updatedAt },
+        };
+      }
+
       const [row] = await tx
         .update(templates)
         .set({ ...updates, ...libraryEdit(editorId) })
-        .where(
-          and(
-            eq(templates.id, templateId),
-            eq(templates.organizationId, organizationId),
-          ),
-        )
+        .where(locked.where())
         .returning({
           id: templates.id,
           name: templates.name,
@@ -141,23 +149,20 @@ const updateTemplateHandler = async function* ({
         });
 
       if (!row) {
-        return { status: "template-not-found" as const };
+        return panic("Locked template update returned no row");
       }
-
-      const changes: Record<string, { old: unknown; new: unknown }> =
-        Object.fromEntries(
-          Object.entries(updates).map(([key, newValue]) => [
-            key,
-            { old: null, new: newValue },
-          ]),
-        );
 
       await recordAuditEvent(tx, {
         action: AUDIT_ACTION.UPDATE,
         resourceType: AUDIT_RESOURCE_TYPE.TEMPLATE,
         resourceId: templateId,
         workspaceId: null,
-        changes,
+        changes: Object.fromEntries(
+          changed.map(([field, next]) => [
+            field,
+            { old: previous[field], new: next },
+          ]),
+        ),
       });
 
       return { status: "ok" as const, row };

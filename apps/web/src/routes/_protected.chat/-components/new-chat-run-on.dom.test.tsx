@@ -12,6 +12,7 @@ import {
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
 import { aiAvailableResponse } from "@/__fixtures__/ai-availability";
+import { EMPTY_CHAT_CONTEXT } from "@/__fixtures__/chat-context";
 import { isDisabledControl } from "@/__fixtures__/disabled-control";
 import type { WebApiRoutes } from "@/lib/api-contract";
 
@@ -115,6 +116,9 @@ const OFFLINE: ChatLocalRunReadiness = {
 type ThreadResponse =
   WebApiRoutes["chat"]["threads"][":threadId"]["messages"]["get"]["response"][200];
 
+const storedLocalTarget = ({ folder, ...target }: ChatLocalRunTarget) =>
+  folder === undefined ? target : { ...target, folder };
+
 /** A thread nobody has written to yet, as the server reads a new chat's draft. */
 const draftThread = ({
   runTarget,
@@ -133,20 +137,7 @@ const draftThread = ({
   activeTurnId: null,
   activeTurnSteering: "not_steerable",
   attachedFiles: { fileCount: 0, files: [] },
-  context: {
-    source: "estimate",
-    estimatedTokens: 0,
-    triggerTokens: 0,
-    cacheStableTokens: 0,
-    summarizedMessageCount: 0,
-    breakdown: {
-      promptTokens: 0,
-      toolTokens: 0,
-      summaryTokens: 0,
-      attachmentTokens: 0,
-      conversationTokens: 0,
-    },
-  },
+  context: EMPTY_CHAT_CONTEXT,
   contextMatterIds: [],
   forkProvenance: { type: "none" },
   lastActivityAt: null,
@@ -154,7 +145,10 @@ const draftThread = ({
   model: null,
   olderCursor: null,
   reasoningEffort: null,
-  runTarget: runTarget ?? { kind: "cloud", approvals: "ask" },
+  runTarget:
+    runTarget === null
+      ? { kind: "cloud", approvals: "ask" }
+      : storedLocalTarget(runTarget),
   threadExists: exists,
   threadRevision: "2026-10-10T12:00:00.000Z",
   usedAnonymization: false,

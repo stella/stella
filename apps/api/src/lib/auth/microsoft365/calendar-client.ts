@@ -15,6 +15,7 @@ import {
   MICROSOFT365_CALENDAR_TOTAL_CAP as CALENDAR_TOTAL_CAP,
   microsoft365CalendarRangeEntries,
 } from "@stll/api-contract/microsoft365";
+import { pushEach } from "@stll/collections";
 import { Temporal } from "@stll/time";
 
 import { safeOutboundFetchBytes } from "@/api/lib/auth/authorized-outbound-fetch";
@@ -160,9 +161,11 @@ const schedulesSchema = v.object({
   ),
 });
 
+const [calendarRangeCheck] =
+  MICROSOFT365_CALENDAR_RUNTIME_ONLY_CHECKS satisfies readonly [unknown];
 const calendarRangeSchema = v.pipe(
   v.object(microsoft365CalendarRangeEntries),
-  ...MICROSOFT365_CALENDAR_RUNTIME_ONLY_CHECKS,
+  calendarRangeCheck,
 );
 export const calendarEventsInputSchema = v.intersect([
   calendarRangeSchema,
@@ -340,7 +343,7 @@ const readCalendarView = async <TEvent>(
       if (parsed === null) {
         return Result.err(upstreamError("Invalid calendar response"));
       }
-      events.push(...parsed.events.slice(0, range.limit - events.length));
+      pushEach(events, parsed.events.slice(0, range.limit - events.length));
       const { next } = parsed;
       if (!next) {
         return Result.ok({

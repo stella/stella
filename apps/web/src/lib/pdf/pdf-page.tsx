@@ -87,8 +87,8 @@ export const PDFPage = ({
       style={{
         "--total-scale-factor": "var(--scale-factor)",
         backgroundColor: "var(--document-preview-page, var(--background))",
-        width: `round(down, var(--total-scale-factor) * ${page.originalWidth}px, var(--scale-round-x))`,
-        height: `round(down, var(--total-scale-factor) * ${page.originalHeight}px, var(--scale-round-y))`,
+        width: `calc(var(--total-scale-factor) * ${page.originalWidth}px)`,
+        height: `calc(var(--total-scale-factor) * ${page.originalHeight}px)`,
       }}
     >
       <PDFErrorBoundary

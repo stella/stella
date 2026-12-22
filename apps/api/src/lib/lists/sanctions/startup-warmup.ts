@@ -63,6 +63,7 @@ export const createSanctionsStartupWarmup = ({
   }) => void;
 }) => {
   let state: SanctionsStartupWarmupStatus = { status: "warming" };
+  // oxlint-disable-next-line no-retained-promise/no-retained-promise -- the process warm-up loop; requests answer from its state and never await it
   let running: Promise<void> | null = null;
 
   const start = (): void => {

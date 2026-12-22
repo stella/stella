@@ -125,7 +125,10 @@ const CitationCheckBody = ({
     case "not_found": {
       const held = result.heldDecisions;
       return held === undefined || held.length === 0 ? (
-        <NotFound citation={result.citation} />
+        <NotFound
+          completeness={result.completeness}
+          citation={result.citation}
+        />
       ) : (
         <HeldAsOtherKind
           citation={result.citation}
@@ -166,7 +169,13 @@ const EarlierResult = ({ result }: { result: CitationCheckResult }) => {
         result.heldDecisions === undefined ||
         result.heldDecisions.length === 0
       ) {
-        return <NotFound citation={result.citation} className="text-xs" />;
+        return (
+          <NotFound
+            completeness={result.completeness}
+            citation={result.citation}
+            className="text-xs"
+          />
+        );
       }
       // Held as another kind: not an absence, and not decided either.
       return (
@@ -206,15 +215,27 @@ const EarlierResult = ({ result }: { result: CitationCheckResult }) => {
   }
 };
 
+type NotFoundResult = Extract<CitationCheckResult, { status: "not_found" }>;
+
+/** Only a lookup that read everything it covers says there is no decision. */
 const NotFound = ({
   citation,
   className = "text-sm",
+  completeness,
 }: {
   citation: string;
   className?: string;
+  completeness: NotFoundResult["completeness"];
 }) => {
   const t = citationCheckCatalog.useTranslations();
 
+  if (completeness !== "complete") {
+    return (
+      <BidiText as="p" className={cn("text-muted-foreground", className)}>
+        {t("docxCitationCheck.notFullyChecked", { citation })}
+      </BidiText>
+    );
+  }
   return (
     <BidiText as="p" className={cn("text-destructive", className)}>
       {t("docxCitationCheck.notFound", { citation })}

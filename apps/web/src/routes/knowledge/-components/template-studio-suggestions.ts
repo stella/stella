@@ -1,3 +1,8 @@
+import {
+  type ChatClientState,
+  parsePartialJSON,
+  type ToolCallPart,
+} from "@tanstack/ai-client";
 import type { Node as PMNode } from "@tiptap/pm/model";
 /**
  * Spec → in-document AISuggestion mapping for the Template Studio chat.
@@ -9,10 +14,14 @@ import type { Node as PMNode } from "@tiptap/pm/model";
  */
 import { panic } from "better-result";
 
+import { docxReviewScopeError } from "@stll/api-contract/chat-docx-suggestions";
+import { createFolioAIEditSnapshot } from "@stll/folio-core/ai-edits";
 import type {
   FolioAIEditOperation,
+  FolioAIEditPrecondition,
   FolioAIEditSeverity,
   FolioAIEditSkipReason,
+  FolioAIEditSnapshot,
 } from "@stll/folio-core/ai-edits";
 import { buildPositionalText } from "@stll/folio-react";
 import type { AISuggestion } from "@stll/folio-react";
@@ -20,6 +29,7 @@ import { stableStringify } from "@stll/stable-stringify";
 import { scanMarkers } from "@stll/template-conditions";
 import { findSearchMatchKeyRanges } from "@stll/text-normalize/search-match-key";
 
+import { snapshotPreconditionFailed } from "@/components/ai-suggestions/snapshot-blocks";
 import { createUuid } from "@/lib/uuid";
 
 /** Surrounding text shown alongside the proposed change. */
@@ -43,11 +53,52 @@ export type ReplacementSpec = {
    * document is searched.
    */
   scopeText?: string;
+  /** A block-addressed edit never falls back to another paragraph with matching text. */
+  target?: Pick<StudioAnchor, "from" | "to">;
 };
 
 export type StudioSuggestion = AISuggestion & {
   sourceText: string;
   offset: number;
+  previewCallId?: string;
+};
+
+// Streamed operations can precede batch-level restrictions. They may
+// decorate the document but cannot be accepted until the whole call parses.
+export const isReviewableStudioSuggestion = (item: StudioSuggestion) =>
+  item.previewCallId === undefined;
+
+export const reviewableStudioSuggestions = (items: StudioSuggestion[]) =>
+  items.filter(isReviewableStudioSuggestion);
+
+/** Only a fresh result from the validated batch may become actionable.
+ * An OK tool response without an executed batch retires every preview. */
+export const replaceStudioPreviews = (
+  items: StudioSuggestion[],
+  toolCallId: string,
+  replacements: StudioSuggestion[],
+) => {
+  if (
+    !replacements.length &&
+    !items.some((item) => item.previewCallId === toolCallId)
+  ) {
+    return items;
+  }
+  // A validated decision displaces only the provisional spans it claims.
+  // Never promote another call's preview or discard a ready decision.
+  const claimed = replacements.filter(isReviewableStudioSuggestion);
+  const retained = items.filter((item) => {
+    if (isReviewableStudioSuggestion(item)) {
+      return true;
+    }
+    if (item.previewCallId === toolCallId) {
+      return false;
+    }
+    return !claimed.some(
+      ({ range }) => range.from < item.range.to && range.to > item.range.from,
+    );
+  });
+  return [...retained, ...replacements];
 };
 
 // Canonical edits can recreate the entire paragraph, including its marks.
@@ -144,6 +195,9 @@ export const buildReplacementSuggestions = (
     for (const matchRange of matchRanges) {
       const from = positional.pmPositionAt(matchRange.start);
       const to = positional.pmPositionAt(matchRange.end - 1) + 1;
+      if (spec.target && (from <= spec.target.from || to >= spec.target.to)) {
+        continue;
+      }
       const overlaps = occupied.some((r) => from < r.to && to > r.from);
       if (!overlaps) {
         occupied.push({ from, to });
@@ -187,6 +241,7 @@ export const buildReplacementSuggestions = (
 type TemplateEditOperationMeta = {
   /** folio's operation id once parsed; absent on ops read from the input stream. */
   id?: string;
+  precondition?: FolioAIEditPrecondition;
   blockId: string;
   comment?: { text: string };
   severity?: FolioAIEditSeverity;
@@ -219,6 +274,9 @@ export const toTemplateEditOperation = (
 ): DocxEditOperation | null => {
   const meta: TemplateEditOperationMeta = {
     id: operation.id,
+    ...(operation.precondition !== undefined && {
+      precondition: operation.precondition,
+    }),
     blockId:
       "blockId" in operation ? operation.blockId : operation.range.blockId,
     ...(operation.severity !== undefined && { severity: operation.severity }),
@@ -276,6 +334,8 @@ export const toTemplateEditOperation = (
   }
 };
 
+type StudioAnchor = FolioAIEditSnapshot["anchors"][string];
+
 const operationAnchorBlockId = (operation: DocxEditOperation): string =>
   operation.blockId;
 
@@ -289,9 +349,6 @@ export type BuildReplaceSpecArgs = {
   id: string;
   find: string;
   replace: string;
-  /** Snapshot text of the targeted block; undefined widens the literal
-   *  search to the whole document. */
-  scopeText: string | undefined;
   comment: string | undefined;
   area: string;
 };
@@ -301,9 +358,8 @@ export type BuildOperationSpecsOptions = {
   /** Index of `operations[0]` within the full tool input, so spec ids
    *  stay stable when ops are processed in sub-batches. */
   startIndex?: number;
-  /** Snapshot block text by id; the ops' `find`/scope texts were
-   *  written against these. */
-  blockTextById: ReadonlyMap<string, string>;
+  sent: FolioAIEditSnapshot | null;
+  live: FolioAIEditSnapshot;
   /** Builds the replacement spec for replace-type ops; the caller owns
    *  the field-proposal enrichment (badges, accept-time registration)
    *  so this module stays pure. */
@@ -315,21 +371,11 @@ export type BuildOperationSpecsResult = {
   skipped: SkippedOperation[];
 };
 
-/**
- * `suggest_changes` operations → replacement specs.
- *
- * A `replaceInBlock` whose blockId matches no snapshot block is NOT
- * rejected: the op still carries the literal to find, so the spec is
- * built without `scopeText` and the search degrades to the whole
- * document (stale snapshot refs and editor remounts must not discard
- * otherwise-anchorable edits). `replaceBlock`/`deleteBlock` need the
- * block's text as the search literal, so those do skip when the block
- * reference cannot be resolved.
- */
 export const buildOperationSpecs = ({
   operations,
   startIndex = 0,
-  blockTextById,
+  sent,
+  live,
   buildReplaceSpec,
 }: BuildOperationSpecsOptions): BuildOperationSpecsResult => {
   const specs: ReplacementSpec[] = [];
@@ -337,59 +383,72 @@ export const buildOperationSpecs = ({
 
   for (const [offset, operation] of operations.entries()) {
     const id = operationSpecId(operation, startIndex + offset);
-    const blockText = blockTextById.get(operationAnchorBlockId(operation));
+    const blockId = operationAnchorBlockId(operation);
+    // A remount can leave a live document without the snapshot this turn read.
+    // Never manufacture the model's view from the editor at placement time.
+    if (!sent) {
+      skipped.push({ id, reason: "changedBlock" });
+      continue;
+    }
+    const original = Object.hasOwn(sent.anchors, blockId)
+      ? sent.anchors[blockId]
+      : undefined;
+    const anchor = Object.hasOwn(live.anchors, blockId)
+      ? live.anchors[blockId]
+      : undefined;
+    if (!anchor || !original) {
+      skipped.push({ id, reason: "missingBlock" });
+      continue;
+    }
+    const guarded = { ...operation, id };
+    if (
+      snapshotPreconditionFailed(guarded, sent.anchors) ||
+      snapshotPreconditionFailed(guarded, live.anchors)
+    ) {
+      skipped.push({ id, reason: "preconditionFailed" });
+      continue;
+    }
+    if (original.contentHash !== anchor.contentHash) {
+      skipped.push({ id, reason: "changedBlock" });
+      continue;
+    }
+    const { text: blockText, from, to } = anchor;
+    const target = { from, to };
     const commentText = operation.comment?.text;
     switch (operation.type) {
-      case "replaceInBlock": {
-        if (operation.find === operation.replace) {
-          skipped.push({ id, reason: "noopOperation" });
-          break;
-        }
-        specs.push(
-          buildReplaceSpec({
-            id,
-            find: operation.find,
-            replace: operation.replace,
-            scopeText: blockText,
-            comment: commentText,
-            area: operation.area ?? "",
-          }),
-        );
-        break;
-      }
+      case "replaceInBlock":
       case "replaceBlock": {
-        if (blockText === undefined) {
-          skipped.push({ id, reason: "missingBlock" });
-          break;
-        }
-        if (operation.text === blockText) {
+        const find =
+          operation.type === "replaceBlock" ? blockText : operation.find;
+        const replace =
+          operation.type === "replaceBlock"
+            ? operation.text
+            : operation.replace;
+        if (find === replace) {
           skipped.push({ id, reason: "noopOperation" });
           break;
         }
-        specs.push(
-          buildReplaceSpec({
+        // Display enrichment cannot redirect a block-addressed operation.
+        specs.push({
+          ...buildReplaceSpec({
             id,
-            find: blockText,
-            replace: operation.text,
-            scopeText: blockText,
+            find,
+            replace,
             comment: commentText,
             area: operation.area ?? "",
           }),
-        );
+          target,
+        });
         break;
       }
       case "deleteBlock": {
-        if (blockText === undefined) {
-          skipped.push({ id, reason: "missingBlock" });
-          break;
-        }
         specs.push({
           id,
           literalText: blockText,
           suggestedText: "",
           topic: commentText ?? operation.area ?? "",
           rationale: commentText ?? "",
-          scopeText: blockText,
+          target,
         });
         break;
       }
@@ -401,6 +460,105 @@ export const buildOperationSpecs = ({
   }
 
   return { specs, skipped };
+};
+
+type StudioPlacementOptions = Pick<
+  BuildOperationSpecsOptions,
+  "operations" | "sent" | "buildReplaceSpec"
+> & {
+  doc: PMNode;
+  toolCallId: string;
+  decorations: readonly StudioSuggestion[];
+};
+
+/** Only validated decisions reserve space against a final batch. While
+ * streaming, respect sibling previews too so decorations never overlap. */
+export const placeStudioOperations = (
+  {
+    doc,
+    toolCallId,
+    sent,
+    operations,
+    decorations,
+    buildReplaceSpec,
+  }: StudioPlacementOptions,
+  phase: "preview" | "final" = "final",
+) => {
+  const { specs, skipped } = buildOperationSpecs({
+    operations,
+    sent,
+    live: createFolioAIEditSnapshot(doc),
+    buildReplaceSpec,
+  });
+  const occupiedRanges = decorations.flatMap((item) =>
+    item.status === "pending" &&
+    (isReviewableStudioSuggestion(item) ||
+      (phase === "preview" && item.previewCallId !== toolCallId))
+      ? [item.range]
+      : [],
+  );
+  const { suggestions, placedSpecIds } = buildReplacementSuggestions(
+    doc,
+    specs,
+    { occupiedRanges },
+  );
+  const queued: { id: string }[] = [];
+  for (const { id } of specs) {
+    if (placedSpecIds.has(id)) {
+      queued.push({ id });
+    } else {
+      skipped.push({ id, reason: "missingFind" });
+    }
+  }
+  return { suggestions, queued, skipped };
+};
+
+export type StudioPreview = {
+  doc: PMNode;
+  fingerprints: string[];
+  occupied: string;
+};
+
+/** Ignore repeated emissions, but a new document or changed prefix always
+ * invalidates the entire provisional placement, including occupied spans. */
+export const prepareStudioPreview = (
+  options: StudioPlacementOptions,
+  prior: StudioPreview | undefined,
+) => {
+  const fingerprints = options.operations.map(operationFingerprint);
+  const occupied = JSON.stringify(
+    options.decorations.flatMap((item) =>
+      item.status === "pending" && item.previewCallId !== options.toolCallId
+        ? [item.range]
+        : [],
+    ),
+  );
+  if (
+    prior?.doc === options.doc &&
+    prior.occupied === occupied &&
+    prior.fingerprints.length === fingerprints.length &&
+    fingerprints.every((key, index) => prior.fingerprints.at(index) === key)
+  ) {
+    return null;
+  }
+  const { suggestions } = placeStudioOperations(
+    {
+      ...options,
+      buildReplaceSpec: (args) => {
+        const { registerMeta: _registerMeta, ...preview } =
+          options.buildReplaceSpec(args);
+        return preview;
+      },
+    },
+    "preview",
+  );
+  return {
+    preview: { doc: options.doc, fingerprints, occupied },
+    decorations: suggestions.map((item) => ({
+      ...item,
+      previewCallId: options.toolCallId,
+    })),
+  };
 };
 
 /**
@@ -435,6 +593,43 @@ export const extractCompletedStreamingOperations = (
   return operations;
 };
 
+// An incomplete JSON token can temporarily produce no parsed value. Keep
+// earlier previews then, but retire them if a forbidden option appears.
+export const streamedStudioOperations = (
+  {
+    status,
+    turnAbandoned,
+  }: { status: ChatClientState; turnAbandoned: boolean },
+  {
+    state,
+    input,
+    arguments: raw,
+  }: Pick<ToolCallPart, "state" | "input" | "arguments">,
+  waitingForView: boolean,
+) => {
+  if (turnAbandoned || status === "error") {
+    return null;
+  }
+  if (
+    state === "input-complete" &&
+    (status === "streaming" || waitingForView)
+  ) {
+    return [];
+  }
+  if (status !== "streaming" || state !== "input-streaming") {
+    return null;
+  }
+  const payload: unknown = input ?? raw;
+  const partial: unknown =
+    typeof payload === "string" ? parsePartialJSON(payload) : payload;
+  if (partial === undefined) {
+    return [];
+  }
+  return docxReviewScopeError(partial)
+    ? null
+    : extractCompletedStreamingOperations(partial);
+};
+
 /**
  * The tool contract lets the model write `comment` as a plain string (folio's
  * parser wraps it into `{ text }`); a streamed op is read before that parse,
@@ -464,6 +659,15 @@ const isStreamedOperation = (value: unknown): value is DocxEditOperation => {
   }
   const type: unknown = Reflect.get(value, "type");
   const severity: unknown = Reflect.get(value, "severity");
+  const precondition: unknown = Reflect.get(value, "precondition");
+  if (
+    precondition !== undefined &&
+    (typeof precondition !== "object" ||
+      precondition === null ||
+      !isNonEmptyString(Reflect.get(precondition, "blockContentHash")))
+  ) {
+    return false;
+  }
   if (
     !isNonEmptyString(Reflect.get(value, "blockId")) ||
     !isNonEmptyString(Reflect.get(value, "area")) ||
@@ -487,18 +691,12 @@ const isStreamedOperation = (value: unknown): value is DocxEditOperation => {
   }
 };
 
-/**
- * Fingerprint of what a placement depends on, so an operation captured
- * from the input stream and its folio-parsed counterpart compare equal:
- * the parsed op carries a minted id and a wrapped comment the streamed
- * one lacks, so only the placement-relevant fields take part. A mismatch
- * means the finalized op no longer matches what was provisionally placed
- * and the provisional suggestion must be replaced.
- */
+/** Stable across input deltas that leave a completed preview unchanged. */
 export const operationFingerprint = (operation: DocxEditOperation): string =>
   stableStringify({
     type: operation.type,
     blockId: operation.blockId,
+    precondition: operation.precondition ?? null,
     severity: operation.severity ?? null,
     area: operation.area ?? null,
     comment: operation.comment?.text ?? null,

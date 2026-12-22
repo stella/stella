@@ -5,6 +5,8 @@ import { executedRows } from "@/api/lib/db/executed-rows";
 import { isRecord } from "@/api/lib/type-guards";
 import type { GatedTestDb } from "@/api/tests/gated-test-database";
 
+import { QUERY_PERF_FULL_SAMPLE_ROWS } from "./settings";
+
 const RELATION_KIND = {
   TABLE: "r",
   MATERIALIZED_VIEW: "m",
@@ -126,4 +128,65 @@ export const withSeededTableMaintenance = async <T>(
   }
   lap("autovacuum off and VACUUM (ANALYZE) of every seeded relation");
   return value;
+};
+
+/** Heap tuples an 8 kB page can hold (`MaxHeapTuplesPerPage`). */
+const HEAP_TUPLES_PER_PAGE_MAX = 291;
+
+const isSampledRelation = (
+  row: unknown,
+): row is { name: string; pages: number } =>
+  isRecord(row) &&
+  typeof row["name"] === "string" &&
+  typeof row["pages"] === "number";
+
+/**
+ * Fails the profile when a relation is too large for ANALYZE to read whole
+ * at the committed statistics target: its statistics would come from a
+ * random sample. Only a relation with more pages than the target's rows can
+ * fill is counted, so the check reads a few large tables at most.
+ */
+export const assertWholeTableStatistics = async (database: GatedTestDb) => {
+  const candidates = executedRows(
+    await database.execute(sql`SELECT c.relname AS name,
+        (pg_relation_size(c.oid) / current_setting('block_size')::bigint)::integer AS pages
+      FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+      WHERE n.nspname = 'public'
+        AND c.relkind IN (${RELATION_KIND.TABLE}, ${RELATION_KIND.MATERIALIZED_VIEW})
+        AND c.relispopulated
+        AND pg_relation_size(c.oid) / current_setting('block_size')::bigint
+          > ${Math.floor(QUERY_PERF_FULL_SAMPLE_ROWS / HEAP_TUPLES_PER_PAGE_MAX)}
+      ORDER BY c.relname`),
+  );
+  if (!candidates.every(isSampledRelation)) {
+    panic("Could not decode relation sizes");
+  }
+  const sampled: string[] = [];
+  for (const { name, pages } of candidates) {
+    // db-await-in-loop: one count per relation large enough to need it.
+    const row = executedRows(
+      await database.execute(
+        sql`SELECT count(*)::bigint::text AS rows FROM ${sql.identifier(name)}`,
+      ),
+    ).at(0);
+    const counted = isRecord(row) ? row["rows"] : undefined;
+    const rows =
+      typeof counted === "string" && /^[0-9]+$/u.test(counted)
+        ? Number(counted)
+        : Number.NaN;
+    if (!Number.isSafeInteger(rows)) {
+      panic(`Could not count the rows of ${name}`);
+    }
+    if (
+      rows > QUERY_PERF_FULL_SAMPLE_ROWS ||
+      pages > QUERY_PERF_FULL_SAMPLE_ROWS
+    ) {
+      sampled.push(`${name} (${String(rows)} rows, ${String(pages)} pages)`);
+    }
+  }
+  if (sampled.length > 0) {
+    panic(
+      `Query perf statistics would be sampled for ${sampled.join(", ")}: ANALYZE reads ${String(QUERY_PERF_FULL_SAMPLE_ROWS)} rows whole; raise default_statistics_target in planner-settings.json`,
+    );
+  }
 };

@@ -6,12 +6,14 @@
  * isir.justice.cz they reach. The corpus walk spends its share through the
  * `isir-justice-cz` gate: one request every 40 s, 2,160 a day and under two a
  * minute. A lookup (`cz-insolvency`, behind `cz.isir.proceedings` and the
- * counterparty checks) spends from what is left, with margin: one request
- * every 2 s at most, and 600 a day. A lookup the day's budget cannot pay for
- * is refused before it asks, never sent.
+ * counterparty checks), the public page of a proceeding someone looks up and a
+ * filing's document someone asks to read spend from what is left, with margin:
+ * one request every 2 s at most, and 600 a day. A request the day's budget
+ * cannot pay for is refused, never sent.
  */
 import { Result, TaggedError } from "better-result";
 
+import { withTimeout } from "@stll/concurrency/with-timeout";
 import { declareFingerprintFields } from "@stll/errors";
 import { coordinationKey } from "@stll/redis-config/keys";
 import { DAY_IN_MS, todayFor } from "@stll/time";
@@ -26,6 +28,9 @@ import { isLocalDevOpen } from "@/api/runtime-mode";
 
 /** The least gap between two lookup requests: 30 a minute at most. */
 const ISIR_LOOKUP_INTERVAL_MS = 2000;
+
+/** The longest the day's count may take to answer before nothing is sent. */
+const DAY_COUNT_TIMEOUT_MS = 5000;
 
 /** The lookup requests a day may spend beside the corpus walk. */
 export const ISIR_LOOKUP_DAILY_REQUESTS = 600;
@@ -73,6 +78,7 @@ export type IsirLookupBudgetDependencies = {
     day: string,
     requests: number,
     limit: number,
+    signal?: AbortSignal,
   ) => Promise<boolean>;
   /** Waits for one request's slot. */
   reserveSlot: (signal?: AbortSignal) => Promise<void>;
@@ -94,8 +100,11 @@ const sharedClient = async (): Promise<PublisherGateClient | null> =>
 
 const defaultDependencies: IsirLookupBudgetDependencies = {
   reserves: publisherGateReserves,
-  takeFromDay: async (day, requests, limit) => {
+  takeFromDay: async (day, requests, limit, signal) => {
     const client = await sharedClient();
+    if (signal?.aborted) {
+      return false;
+    }
     if (client === null) {
       // One process alone in local development keeps its own count.
       const used = (localDays.get(day) ?? 0) + requests;
@@ -124,22 +133,32 @@ const defaultDependencies: IsirLookupBudgetDependencies = {
 };
 
 /**
- * Pays for one lookup before it is sent: its requests from the day's budget,
- * then a slot for each, so lookups never come closer than the interval.
+ * Pays for requests before they are sent: from the day's budget at once, then
+ * a slot for each, so lookups never come closer than the interval.
  */
-export const reserveIsirLookup = async (
+const reserveIsirRequests = async (
+  requests: number,
   signal: AbortSignal | undefined,
-  dependencies: IsirLookupBudgetDependencies = defaultDependencies,
+  dependencies: IsirLookupBudgetDependencies,
 ): Promise<Result<void, IsirLookupBudgetError>> => {
   if (!dependencies.reserves()) {
     return Result.ok(undefined);
   }
   const taken = await Result.tryPromise(
     async () =>
-      await dependencies.takeFromDay(
-        dependencies.today(),
-        ISIR_LOOKUP_REQUESTS,
-        ISIR_LOOKUP_DAILY_REQUESTS,
+      await withTimeout(
+        async (operationSignal) =>
+          await dependencies.takeFromDay(
+            dependencies.today(),
+            requests,
+            ISIR_LOOKUP_DAILY_REQUESTS,
+            operationSignal,
+          ),
+        {
+          label: "isir-lookup-day-count",
+          signal,
+          timeoutMs: DAY_COUNT_TIMEOUT_MS,
+        },
       ),
   );
   if (Result.isError(taken)) {
@@ -159,7 +178,7 @@ export const reserveIsirLookup = async (
       }),
     );
   }
-  for (let request = 0; request < ISIR_LOOKUP_REQUESTS; request += 1) {
+  for (let request = 0; request < requests; request += 1) {
     // Each request waits for its own slot, in order.
     const slot = await Result.tryPromise(
       async () => await dependencies.reserveSlot(signal),
@@ -176,3 +195,17 @@ export const reserveIsirLookup = async (
   }
   return Result.ok(undefined);
 };
+
+/** Pays for one lookup of proceedings. */
+export const reserveIsirLookup = async (
+  signal: AbortSignal | undefined,
+  dependencies: IsirLookupBudgetDependencies = defaultDependencies,
+): Promise<Result<void, IsirLookupBudgetError>> =>
+  await reserveIsirRequests(ISIR_LOOKUP_REQUESTS, signal, dependencies);
+
+/** Pays for one proceeding's public page. */
+export const reserveIsirPage = async (
+  signal: AbortSignal | undefined,
+  dependencies: IsirLookupBudgetDependencies = defaultDependencies,
+): Promise<Result<void, IsirLookupBudgetError>> =>
+  await reserveIsirRequests(1, signal, dependencies);

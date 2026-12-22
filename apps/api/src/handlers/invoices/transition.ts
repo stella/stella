@@ -418,7 +418,8 @@ const resolveVatRate = async (
   rateSource: VatRateSource,
 ): Promise<Result<ResolvedVatRate | null, HandlerError>> => {
   // An issued invoice keeps the rate it was first issued with.
-  if (invoice === undefined || invoice.finalizedAt !== null) {
+  const unissued = invoice?.finalizedAt === null;
+  if (!unissued) {
     return Result.ok(null);
   }
   const conversion = vatConversionOf(invoice);
@@ -593,7 +594,7 @@ const linkedRecordsRefusal = async (
     workspaceId: SafeId<"workspace">;
   },
 ): Promise<HandlerError | null> => {
-  if (await invoiceHasCreditedLines(tx, invoiceId)) {
+  if (await invoiceHasCreditedLines(tx, invoiceId, "full")) {
     return new HandlerError({
       status: 409,
       code: "credit_note_released_work",

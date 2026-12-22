@@ -1,0 +1,19 @@
+{
+  "id": "no-retained-promise",
+  "rules": ["no-retained-promise/no-retained-promise"],
+  "type": "full",
+  "check": [
+    "bun",
+    "lint",
+    "--no-script",
+    "--flavor=oxlint",
+    "-c",
+    "oxlint.config.ts",
+    "--allow",
+    "all",
+    "--deny",
+    "no-retained-promise/no-retained-promise",
+    "apps/api/src",
+    "packages"
+  ]
+}

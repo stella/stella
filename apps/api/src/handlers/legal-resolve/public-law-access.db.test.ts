@@ -100,6 +100,7 @@ const decision = {
     decisionDate: null,
     language: "en",
     languageAlternates: [],
+    identityMatch: "only_held",
     readerUrl: "/case/fixture",
     text: {
       status: "readable",
@@ -117,7 +118,10 @@ const provision = {
     title: "Fixture statute",
     section: "1",
     readerUrl: "/law/fixture",
+    versionValidFrom: null,
+    versionValidTo: null,
     inForce: { from: null, to: null },
+    documentStatus: "current",
     wordingCheck: "date_unchecked",
     versionStatus: "date_unchecked",
     blocks: [{ text: "Public provision text" }],

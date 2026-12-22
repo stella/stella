@@ -1,4 +1,4 @@
-import { eslintCompatPlugin } from "@oxlint/plugins";
+import type { Plugin } from "@oxlint/plugins";
 
 import { SAFE_HANDLER_FACTORIES } from "../apps/api/src/lib/safe-handler-factories.ts";
 import type { AstNode, ScopeContext } from "./utils.ts";
@@ -136,7 +136,7 @@ const configProperty = (
   return found;
 };
 
-export default eslintCompatPlugin({
+export default {
   meta: { name: "require-write-contract" },
   rules: {
     "require-write-contract": {
@@ -209,4 +209,4 @@ export default eslintCompatPlugin({
       },
     },
   },
-});
+} satisfies Plugin;

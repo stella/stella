@@ -1,4 +1,4 @@
-import { panic, Result } from "better-result";
+import { Result } from "better-result";
 import { Temporal } from "temporal-polyfill/full";
 
 import { parseIntegerToken } from "@stll/agent-input/numeric-token";
@@ -33,16 +33,9 @@ const clean = (text: string): string => text.replaceAll(/\s+/gu, " ").trim();
 export const parseSbirkaHtml = (
   html: string,
 ): Result<CheerioAPI, "invalid_page"> =>
-  Result.try({
-    try: () =>
-      loadWithAllocationBudget(html, {
-        maxDomAllocations: MAX_DOM_ALLOCATIONS,
-        // The parser stops only by throwing; the catch below reads that
-        // stop as a page this adapter will not read.
-        reject: () => panic("Register page exceeds the HTML parse budget"),
-      }),
-    catch: () => "invalid_page" as const,
-  });
+  loadWithAllocationBudget(html, MAX_DOM_ALLOCATIONS).mapError(
+    () => "invalid_page" as const,
+  );
 
 // Every page this adapter reads carries one of the register's result containers.
 const RESULT_CONTAINER = `#SearchResults, .search-results, ${LISTING_TABLE}, table th.title`;

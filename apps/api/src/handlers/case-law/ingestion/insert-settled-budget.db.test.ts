@@ -386,7 +386,7 @@ const expectPointsIntoLanded = async (
   }
 };
 
-test("refreshing settled decisions without moving pointers issues no pack reference statements", async () => {
+test("refreshing settled decisions verifies pack references without rewriting them", async () => {
   const { corpus } = transfer();
   const { sourceId, decisions, ids } = await applyNewDecisions(corpus, 25);
   await expectSettledOnce(ids);
@@ -429,11 +429,16 @@ test("refreshing settled decisions without moving pointers issues no pack refere
     ),
   ).toEqual([]);
   expect(statements.length).toBeGreaterThan(0);
-  expect(
-    statements.filter((query) =>
-      query.includes(getTableName(caseLawCorpusPackRefs)),
-    ),
-  ).toEqual([]);
+  const referenceStatements = statements.filter((query) =>
+    query.includes(getTableName(caseLawCorpusPackRefs)),
+  );
+  // Planning and the commit fence each check all members in one indexed read.
+  expect(referenceStatements.length).toBeGreaterThan(0);
+  expect(referenceStatements.length).toBeLessThanOrEqual(2 * ids.length);
+  for (const statement of referenceStatements) {
+    expect(statement).toMatch(/^select /iu);
+    expect(statement).not.toMatch(/\b(insert|update|delete)\b/iu);
+  }
 });
 
 describe("a new decision in object-storage mode", () => {

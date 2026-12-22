@@ -137,11 +137,7 @@ describe("account deletion assistant memory", () => {
         // The fixture must reach the fault: every seeded row exists first.
         expect(await selectSeeded()).toHaveLength(seededIds.length);
 
-        await deletePersonalAiMemories({
-          tx: testTransaction(tx),
-          currentUserId: ids.userA1,
-          retainedWorkspaceIds: [],
-        });
+        await deletePersonalAiMemories(testTransaction(tx), ids.userA1);
 
         const remaining = await selectSeeded();
         expect(remaining).toHaveLength(3);

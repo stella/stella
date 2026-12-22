@@ -1,6 +1,6 @@
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { panic, Result } from "better-result";
-import { afterAll, afterEach, describe, expect, mock, test } from "bun:test";
+import { afterAll, afterEach, describe, expect, test } from "bun:test";
 
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
@@ -15,14 +15,6 @@ Object.assign(import.meta.env, {
   VITE_PUBLIC_APP_URL: APP_ORIGIN,
 });
 GlobalRegistrator.register({ url: `${APP_ORIGIN}/chat` });
-
-// The renderer is the MCP Apps client; the host's decision is what it is
-// handed: the sandbox that frames the app.
-await mock.module("@mcp-ui/client", () => ({
-  AppRenderer: ({ sandbox }: { sandbox: { url: URL } }) => (
-    <output aria-label="App sandbox">{sandbox.url.href}</output>
-  ),
-}));
 
 // The web app does not depend on the app bundles package; the stored part
 // carries this URI and the bundle endpoint answers with it.
@@ -141,7 +133,7 @@ describe("stella app parts in a chat thread", () => {
     expect(trigger.getAttribute("aria-expanded")).toBe("false");
     expect(trigger.textContent).toContain("výpověď · výpovědní doba");
     expect(trigger.textContent).toContain("3 decisions");
-    expect(view.queryByLabelText("App sandbox")).toBeNull();
+    expect(view.container.querySelector("iframe")).toBeNull();
     expect(bundleRequests).toEqual([]);
     expect(fingerprints).toEqual([]);
   });
@@ -150,12 +142,12 @@ describe("stella app parts in a chat thread", () => {
     const { view } = renderPart(appPart);
 
     await openCaseLaw(view);
-    await waitFor(() => view.getByLabelText("App sandbox"));
+    await waitFor(() => view.getByTitle(messages.chat.richContentTitle));
     expect(caseLawTrigger(view).getAttribute("aria-expanded")).toBe("true");
 
     await openCaseLaw(view);
     expect(caseLawTrigger(view).getAttribute("aria-expanded")).toBe("false");
-    expect(view.container.querySelector("output")).not.toBeNull();
+    expect(view.container.querySelector("iframe")).not.toBeNull();
     expect(bundleRequests).toHaveLength(1);
   });
 
@@ -164,7 +156,9 @@ describe("stella app parts in a chat thread", () => {
     await openCaseLaw(view);
 
     const sandbox = await waitFor(
-      () => view.getByLabelText("App sandbox").textContent,
+      () =>
+        view.getByTitle(messages.chat.richContentTitle).getAttribute("src") ??
+        panic("Missing sandbox URL"),
     );
     expect(new URL(sandbox).origin).toBe("https://api.example.test");
     expect(bundleRequests).toHaveLength(1);
@@ -172,6 +166,80 @@ describe("stella app parts in a chat thread", () => {
       messages.chat.richContentUnavailable,
     );
     expect(fingerprints).toEqual([]);
+  });
+
+  test("initializes the opened app and delivers the stored call once", async () => {
+    const { view } = renderPart(appPart);
+    await openCaseLaw(view);
+    const frame = await waitFor(() => {
+      const element = view.container.querySelector("iframe");
+      if (!element?.src) {
+        panic("Missing sandbox URL");
+      }
+      return element;
+    });
+    expect(frame.sandbox.contains("allow-same-origin")).toBe(false);
+    const nonce = new URLSearchParams(new URL(frame.src).hash.slice(1)).get(
+      "channel",
+    );
+    expect(nonce).toBeTruthy();
+    // happy-dom leaves a frame without a browsing context when loads are disabled.
+    Object.defineProperty(frame, "contentWindow", { value: window });
+    const { port1, port2 } = new MessageChannel();
+    const received: unknown[] = [];
+    port2.addEventListener("message", (event: MessageEvent<unknown>) => {
+      received.push(event.data);
+    });
+    port2.start();
+    window.dispatchEvent(
+      new MessageEvent("message", {
+        origin: "null",
+        source: window,
+        data: nonce,
+        ports: [port1],
+      }),
+    );
+    port2.postMessage({
+      jsonrpc: "2.0",
+      method: "ui/notifications/sandbox-proxy-ready",
+      params: {},
+    });
+    await waitFor(() =>
+      expect(received.at(0)).toMatchObject({
+        method: "ui/notifications/sandbox-resource-ready",
+        params: { html: "<!doctype html><title>Case law</title>" },
+      }),
+    );
+    port2.postMessage({
+      jsonrpc: "2.0",
+      id: 1,
+      method: "ui/initialize",
+      params: {
+        appInfo: { name: "results", version: "1.0.0" },
+        appCapabilities: {},
+        protocolVersion: "2026-01-26",
+      },
+    });
+    await waitFor(() =>
+      expect(received.at(1)).toMatchObject({
+        id: 1,
+        result: { hostInfo: { name: "stella" } },
+      }),
+    );
+    for (let i = 0; i < 2; i += 1) {
+      port2.postMessage({
+        jsonrpc: "2.0",
+        method: "ui/notifications/initialized",
+        params: {},
+      });
+    }
+    await waitFor(() =>
+      expect(received.slice(2)).toMatchObject([
+        { method: "ui/notifications/tool-input" },
+        { method: "ui/notifications/tool-result" },
+      ]),
+    );
+    port2.close();
   });
 
   test("reports a part the host refuses instead of hiding it", async () => {

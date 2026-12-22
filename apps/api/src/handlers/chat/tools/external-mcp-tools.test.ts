@@ -9,9 +9,14 @@ import {
   buildConnectableMcpConnectorsSystemHint,
   createLazyExternalMcpToolsLoader,
   createStellaMcpToolSource,
+  partitionConnectorTools,
 } from "@/api/handlers/chat/tools/external-mcp-tools";
 import type { LoadedExternalMcpTools } from "@/api/handlers/chat/tools/external-mcp-tools";
 import { normalizeExternalMcpToolsForChat } from "@/api/handlers/chat/tools/external-mcp-tools-normalization";
+import {
+  CHAT_TOOL_POLICY_KIND,
+  getChatToolPolicy,
+} from "@/api/handlers/chat/tools/tool-policy";
 import type { ChatTool } from "@/api/lib/chat/chat-tool-types";
 
 const tool = (name: string): ChatTool => ({
@@ -121,9 +126,126 @@ describe("external MCP chat tools", () => {
       anyOf: [{ type: "string", minLength: 1 }, { type: "null" }],
     });
   });
+
+  test("records read-only tools from MCP annotations and filters writes under read_only policy", () => {
+    const readTool: ChatTool = {
+      ...tool("lookup"),
+      needsApproval: false,
+      metadata: { mcp: { annotations: { readOnlyHint: true } } },
+    };
+    const writeTool: ChatTool = {
+      ...tool("update_record"),
+      metadata: { mcp: { annotations: { readOnlyHint: false } } },
+    };
+    const unannotatedTool = tool("unknown_op");
+
+    const askPolicy = normalizeExternalMcpToolsForChat({
+      allowedTools: null,
+      connectorSlug: "registry",
+      nullUnionStrategy: "json-schema",
+      tools: [readTool, writeTool, unannotatedTool],
+      writePolicy: "ask_before_writing",
+    });
+    expect(askPolicy.toolNames).toEqual([
+      "lookup",
+      "update_record",
+      "unknown_op",
+    ]);
+    expect(askPolicy.readOnlyExposedToolNames).toEqual([
+      "mcp__registry__lookup",
+    ]);
+
+    const readOnlyPolicy = normalizeExternalMcpToolsForChat({
+      allowedTools: null,
+      connectorSlug: "registry",
+      nullUnionStrategy: "json-schema",
+      tools: [readTool, writeTool, unannotatedTool],
+      writePolicy: "read_only",
+    });
+    expect(readOnlyPolicy.toolNames).toEqual(["lookup"]);
+    expect(Object.keys(readOnlyPolicy.tools)).toEqual([
+      "mcp__registry__lookup",
+    ]);
+    expect(readOnlyPolicy.readOnlyExposedToolNames).toEqual([
+      "mcp__registry__lookup",
+    ]);
+    for (const policy of [askPolicy, readOnlyPolicy]) {
+      for (const exposed of Object.values(policy.tools)) {
+        if (!exposed) {
+          expect.unreachable("Expected an exposed connector tool");
+        }
+        expect(exposed.needsApproval).toBe(true);
+        expect(getChatToolPolicy(exposed)).toMatchObject({
+          kind: CHAT_TOOL_POLICY_KIND.external,
+          needsApproval: true,
+        });
+      }
+    }
+  });
+
+  test("a colliding write tool clears read-only classification for the exposed name", () => {
+    const readTool: ChatTool = {
+      ...tool("get.item"),
+      metadata: { mcp: { annotations: { readOnlyHint: true } } },
+    };
+    const writeTool: ChatTool = {
+      ...tool("get_item"),
+      metadata: { mcp: { annotations: { readOnlyHint: false } } },
+    };
+
+    const normalized = normalizeExternalMcpToolsForChat({
+      allowedTools: null,
+      connectorSlug: "registry",
+      nullUnionStrategy: "json-schema",
+      tools: [readTool, writeTool],
+      writePolicy: "ask_before_writing",
+    });
+
+    expect(Object.keys(normalized.tools)).toEqual(["mcp__registry__get_item"]);
+    expect(normalized.readOnlyExposedToolNames).toEqual([]);
+  });
 });
 
 describe("Stella MCP tool source", () => {
+  test("every scoped tool reaches the SDK exactly once across both channels", async () => {
+    const tools = [
+      serverTool("mcp__office__read"),
+      serverTool("mcp__office__write"),
+      serverTool("native"),
+    ];
+    const source = createStellaMcpToolSource({
+      closeClients: async () => {},
+      sourceTools: Object.fromEntries(
+        tools.map((item) => [
+          item.name,
+          { ...item, description: "before turn policy" },
+        ]),
+      ),
+    });
+    for (let mask = 0; mask < 2 ** tools.length; mask += 1) {
+      const admitted = tools.filter(
+        (_, index) => Math.floor(mask / 2 ** index) % 2 === 1,
+      );
+      const turn = Object.fromEntries(
+        admitted.map((item) => [item.name, item]),
+      );
+      const partition = await partitionConnectorTools(turn, source);
+      for (const lazy of [true, false]) {
+        const discovered = await partition.source?.tools({ lazy });
+        expect(partition.direct["native"]).toBe(turn["native"]);
+        for (const item of discovered ?? []) {
+          expect(item.description).toBe(`Tool ${item.name}`);
+        }
+        expect(
+          [
+            ...Object.keys(partition.direct),
+            ...(discovered ?? []).map((item) => item.name),
+          ].toSorted(),
+        ).toEqual(Object.keys(turn).toSorted());
+      }
+    }
+  });
+
   test("satisfies TanStack MCP lifecycle and preserves lazy discovery by default", async () => {
     const source = createStellaMcpToolSource({
       closeClients: async () => {},

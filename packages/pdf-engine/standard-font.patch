@@ -1,0 +1,21 @@
+--- a/upstream/vendor/hayro-font/src/standard_font.rs
++++ b/upstream/vendor/hayro-font/src/standard_font.rs
+@@ -6,3 +6,3 @@
+ use crate::{
+-    Encoding, FallbackFontQuery, FontQuery, glyph_fit, glyph_name_to_unicode, normalized_glyph_name,
++    Encoding, FontQuery, glyph_fit, glyph_name_to_unicode, normalized_glyph_name,
+     strip_subset_prefix,
+@@ -360,8 +360,7 @@
+                 let font = substitute.get_or_init(|| {
+-                    let mut query = FallbackFontQuery::new(dict);
+-                    query.is_bold |= base_font.is_bold();
+-                    query.is_italic |= base_font.is_italic();
+-                    query.is_serif |= base_font.is_serif();
+-                    query.is_fixed_pitch |= base_font.is_monospace();
+-                    loader.resolve(&FontQuery::Fallback(query))
++                    // Wasm has no system font service. Supply the supplementary face locally.
++                    static FONT: std::sync::OnceLock<Option<FontProgram>> = std::sync::OnceLock::new();
++                    FONT.get_or_init(|| {
++                        FontProgram::new(std::sync::Arc::new(include_bytes!("../assets/DejaVuSans.ttf")), 0)
++                    }).clone()
+                 });

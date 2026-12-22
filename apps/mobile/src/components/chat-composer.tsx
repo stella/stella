@@ -1,5 +1,4 @@
-import { use, useImperativeHandle, useState } from "react";
-import type { Ref } from "react";
+import { use, useState, useSyncExternalStore } from "react";
 
 import { GlassView } from "expo-glass-effect";
 import { Platform, ScrollView, StyleSheet, View } from "react-native";
@@ -23,13 +22,12 @@ import {
   KeptDictationBar,
 } from "@/components/dictate-button";
 import { useSharedChatRefusalText } from "@/components/shared-chat-refusal";
+import { useThreadDrafts } from "@/components/thread-drafts";
 import { ThreadMatter } from "@/components/thread-matter";
-import { useChatAttachments } from "@/components/use-chat-attachments";
 import type { AttachmentNotice } from "@/components/use-chat-attachments";
 import { HOLD_TO_TALK_MS, useDictation } from "@/components/use-dictation";
 import type { DictationNotice } from "@/components/use-dictation";
 import { useDictationField } from "@/components/use-dictation-field";
-import { useSharedDraft } from "@/components/use-shared-draft";
 import { useSession } from "@/connection/session-provider";
 import {
   ArrowUpIcon,
@@ -44,16 +42,15 @@ import { deviceAccountStore } from "@/native/account-store";
 import { canScan, canTakePhoto } from "@/native/document-scanner";
 import {
   asWrittenGetsPast,
-  attachmentsSendable,
   CHAT_FILES_PER_MESSAGE,
-  readyFiles,
 } from "@/state/chat-attachments";
 import type {
   ChatAttachment,
-  ChatDraft,
   DraftSendMode,
   SendRefusal,
 } from "@/state/chat-attachments";
+import { canSubmit } from "@/state/composer-drafts";
+import type { ComposerDraft, TakeDraft } from "@/state/composer-drafts";
 import { DICTATION_TOTAL_MAX_MS } from "@/state/dictation-chunks";
 import { readDictationChoice } from "@/state/dictation-preferences";
 import { sizeInUnits } from "@/state/scan-pages";
@@ -79,50 +76,32 @@ import { useUiColors } from "@/theme";
  * until the person taps done (or for a minute at most), and the transcribed
  * text lands in the box to read over before sending.
  */
-/** What the thread may do to its composer. */
-export type ChatComposerHandle = {
-  /** Puts text taken back into the box, such as a queued message to edit,
-   *  before what is typed. */
-  readonly handBack: (text: string) => void;
-};
-
 export const ChatComposer = ({
   busy,
   canStop,
-  dictated,
-  handle,
   onQueue,
   onSend,
   onSteer,
   onStop,
   placeholder,
   sendError,
-  shareId,
   steerRefusal,
 }: {
   busy: boolean;
   canStop: boolean;
-  /** Dictated text the box starts with, to read over before sending. */
-  dictated: string | undefined;
-  /** What the thread may do to the box from outside it. */
-  handle?: Ref<ChatComposerHandle> | undefined;
   /**
    * Queues the draft behind the answer arriving now (the web's queue
    * button); undefined where the conversation keeps no queue.
    */
-  onQueue?: ((draft: ChatDraft, onRefused: () => void) => boolean) | undefined;
+  onQueue?: TakeDraft | undefined;
   /** Sends the draft; returns false when it was not taken, so it stays in the box. */
-  onSend: (
-    draft: ChatDraft,
-    onRefused: () => void,
-    mode: DraftSendMode,
-  ) => boolean;
+  onSend: TakeDraft;
   /**
    * Hands the draft to the turn answering now, while one that can take it
    * runs (where a plain send steers, `chatSendIntent`); returns false when
    * it was not taken.
    */
-  onSteer: ((draft: ChatDraft, onRefused: () => void) => boolean) | undefined;
+  onSteer: TakeDraft | undefined;
   onStop: () => void;
   /** What the empty box asks for, where it is not the usual question to stella. */
   placeholder?: string | undefined;
@@ -130,29 +109,16 @@ export const ChatComposer = ({
   sendError: SendRefusal | undefined;
   /** Why the agent did not take the last steered message, if it did not. */
   steerRefusal: ChatLocalRunSteerRefusal | undefined;
-  /** A share from another app the conversation starts with (`src/app/share`). */
-  shareId: string | undefined;
 }) => {
   const t = useTranslations("chat");
   const dictationEnabled = useDictationEnabled();
   useActiveTurnStopRegistration(busy && canStop, onStop);
   const prompt = placeholder ?? t("composerPlaceholder");
-  const [draft, setDraft] = useState(dictated ?? "");
-  useImperativeHandle(handle, () => ({
-    handBack: (text: string) => {
-      setDraft((typed) => (typed === "" ? text : `${text}\n\n${typed}`));
-    },
-  }));
-  const files = useChatAttachments();
-  useSharedDraft({
-    addFiles: files.addFiles,
-    onFailed: files.shareFailed,
-    onText: (text) => {
-      setDraft((typed) => (typed === "" ? text : `${typed}\n\n${text}`));
-    },
-    shareId,
-  });
-  const field = useDictationField(draft, setDraft);
+  const { drafts, files, refreshing, storage } = useThreadDrafts();
+  const composer = useSyncExternalStore(drafts.subscribe, drafts.read);
+  const { active, pending, importing } = composer;
+  const { text: draft, attachments } = active;
+  const field = useDictationField(draft, drafts.setText);
   const dictation = useDictation(field.insert, {
     field: "chat",
     matterId: use(ThreadMatter),
@@ -162,83 +128,27 @@ export const ChatComposer = ({
   const notice = useNoticeText({
     notice: files.notice,
     dictationNotice: dictation.notice,
-    sendError,
+    sendError: active.refusal ?? sendError,
     steerRefusal,
   });
-  const hasDraft = message !== "" || files.attachments.length > 0;
-  const canSend = hasDraft && attachmentsSendable(files.attachments);
+  const hasDraft = message !== "" || attachments.length > 0;
+  const canChange = canChangeDraft({ dictation, refreshing, importing });
+  const canSend = canSubmit(composer, canChange);
 
-  const send = (mode: DraftSendMode) => {
+  const submit = (take: TakeDraft, mode: DraftSendMode) => {
     if (!canSend) {
       return;
     }
-    // A refusal of this send is what the composer shows next, not an older
-    // dictation's failure.
     dictation.settleForSend();
     const learned = field.learnOnceSent(message);
-    const taken = files.attachments;
-    const accepted = onSend(
-      { text: message, files: readyFiles(taken) },
-      () => {
-        // Handed back only into an empty box, so nothing typed or attached
-        // since is lost.
-        setDraft((typed) => (typed === "" ? message : typed));
-        files.restore(taken);
-      },
-      mode,
-    );
-    if (accepted) {
+    if (drafts.submit(active, take, mode)) {
       learned();
-      setDraft("");
-      files.clear();
-    }
-  };
-
-  const queue = () => {
-    if (onQueue === undefined || !canSend) {
-      return;
-    }
-    const learned = field.learnOnceSent(message);
-    const taken = files.attachments;
-    const accepted = onQueue(
-      { text: message, files: readyFiles(taken) },
-      () => {
-        // Refused after the box was freed, often once the member typed on:
-        // what comes back goes before what is in the box, never instead.
-        setDraft((typed) =>
-          typed === "" ? message : `${message}\n\n${typed}`,
-        );
-        files.restore(taken);
-      },
-    );
-    if (accepted) {
-      learned();
-      setDraft("");
-      files.clear();
+      files.clearNotice();
     }
   };
 
   // Only text goes to an agent while it works.
-  const canSteer =
-    onSteer !== undefined && message !== "" && files.attachments.length === 0;
-  const steer = () => {
-    if (onSteer === undefined || !canSteer) {
-      return;
-    }
-    const learned = field.learnOnceSent(message);
-    if (
-      onSteer({ text: message, files: [] }, () => {
-        // A steer is settled later than a send, often after the member typed
-        // on: what comes back goes before what is in the box, never instead.
-        setDraft((typed) =>
-          typed === "" ? message : `${message}\n\n${typed}`,
-        );
-      })
-    ) {
-      learned();
-      setDraft("");
-    }
-  };
+  const canSteer = canSend && onSteer !== undefined && attachments.length === 0;
 
   // The round button: done while dictating, stop while an answer arrives,
   // send once there is something to send (or when dictation is off), else mic.
@@ -247,10 +157,10 @@ export const ChatComposer = ({
     canSend,
     canStop,
     dictation,
-    dictationEnabled,
+    dictationEnabled: dictationEnabled && !importing,
     hasDraft,
     onSend: () => {
-      send("as-thread");
+      submit(onSend, "as-thread");
     },
     onStop,
     t,
@@ -262,19 +172,33 @@ export const ChatComposer = ({
   const glass = Platform.OS === "ios";
 
   return (
-    <View className={`${glass ? "" : "bg-background"} gap-1 px-3 pt-1 pb-2`}>
+    <View className={`${glass ? "" : "bg-background"} gap-1 px-4 pt-1 pb-2`}>
+      {storage !== "available" ? (
+        <Text accessibilityLiveRegion="polite" className="px-1" variant="error">
+          {t("draftStorageFailed")}
+        </Text>
+      ) : null}
       {notice === undefined ? null : (
         <Text accessibilityLiveRegion="polite" className="px-1" variant="error">
           {notice.text}
         </Text>
       )}
+      <ReturnedDraft
+        returned={pending.at(0)}
+        disabled={!canChange}
+        onEdit={(returned) => {
+          field.reset(returned.text);
+          files.clearNotice();
+          drafts.edit(returned);
+        }}
+      />
       {/* The refused draft is back in the box; this sends it as written. */}
-      {notice?.of === "send" && asWrittenGetsPast(sendError) && !busy ? (
+      {notice?.of === "send" && asWrittenGetsPast(active.refusal) && !busy ? (
         <Button
           className="self-start"
           disabled={!canSend}
           onPress={() => {
-            send("as-written");
+            submit(onSend, "as-written");
           }}
           size="sm"
           variant="outline"
@@ -285,14 +209,14 @@ export const ChatComposer = ({
       <KeptDictationBar dictation={dictation} />
       <ComposerFrame
         attachments={
-          files.attachments.length === 0 ? null : (
+          attachments.length === 0 ? null : (
             <ScrollView
               contentContainerStyle={styles.chips}
               horizontal
               keyboardShouldPersistTaps="handled"
               showsHorizontalScrollIndicator={false}
             >
-              {files.attachments.map((attachment) => (
+              {attachments.map((attachment) => (
                 <DraftChip
                   attachment={attachment}
                   key={attachment.id}
@@ -364,7 +288,9 @@ export const ChatComposer = ({
                 filled={false}
                 Icon={SendIcon}
                 label={t("steerPrompt")}
-                onPress={steer}
+                onPress={() => {
+                  submit(onSteer, "as-thread");
+                }}
               />
             ) : null}
             {busy && !canSteer && onQueue !== undefined && hasDraft ? (
@@ -373,13 +299,63 @@ export const ChatComposer = ({
                 filled={false}
                 Icon={SendIcon}
                 label={t("queue.prompt")}
-                onPress={queue}
+                onPress={() => {
+                  submit(onQueue, "as-thread");
+                }}
               />
             ) : null}
             <RoundButton {...action} />
           </>
         }
       />
+    </View>
+  );
+};
+
+// Only this field’s own retained audio can insert text automatically.
+const canChangeDraft = ({
+  dictation: { phase, waiting },
+  refreshing,
+  importing,
+}: {
+  dictation: Pick<ReturnType<typeof useDictation>, "phase" | "waiting">;
+  refreshing: boolean;
+  importing: boolean;
+}) =>
+  !refreshing && !importing && phase === "idle" && waiting?.earlier !== false;
+
+const ReturnedDraft = ({
+  returned,
+  disabled,
+  onEdit,
+}: {
+  returned: ComposerDraft | undefined;
+  disabled: boolean;
+  onEdit: (draft: ComposerDraft) => void;
+}) => {
+  const t = useTranslations("chat");
+  return returned === undefined ? null : (
+    <View className="flex-row items-center gap-2 px-1">
+      <View className="flex-1">
+        <Text numberOfLines={1} variant="body">
+          {returned.text.trim() || returned.attachments.at(0)?.name}
+        </Text>
+        {returned.attachments.length === 0 ? null : (
+          <Text variant="caption">
+            {t("queue.attachments", { count: returned.attachments.length })}
+          </Text>
+        )}
+      </View>
+      <Button
+        size="sm"
+        variant="outline"
+        disabled={disabled}
+        onPress={() => {
+          onEdit(returned);
+        }}
+      >
+        {t("queue.edit")}
+      </Button>
     </View>
   );
 };

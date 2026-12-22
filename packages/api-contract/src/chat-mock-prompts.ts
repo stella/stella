@@ -3,6 +3,13 @@ export const MOCK_CHAT_PROMPT = {
   cancel: "Stream until stopped please",
   continuous: "Stream continuously please",
   consultPartialFailure: "Combine models with one worker failing please",
+  editDocument: "Replace test document with revised agreement in this DOCX",
+  editDocumentAgain:
+    "Replace revised agreement with final contract in this DOCX",
+  reviewDocument:
+    "Propose replacing test document with revised agreement in this DOCX",
+  editTemplate:
+    "Suggest replacing test document with revised agreement in this template",
   createDocument: "Draft it as a document please",
   streamToolArguments: "streaming the arguments",
   emptyCompletion: "Return an empty completion please",
@@ -20,3 +27,8 @@ export const MOCK_AI_STREAM_KIND_MARKERS = {
 } as const;
 
 export type MockAiStreamKind = keyof typeof MOCK_AI_STREAM_KIND_MARKERS;
+
+export const MOCK_CHAT_REPLY =
+  "Based on the documents in this workspace, the notice periods, governing " +
+  "law, and liability caps are the provisions that differ most. Ask a " +
+  "follow-up to open any of them at the cited passage.";

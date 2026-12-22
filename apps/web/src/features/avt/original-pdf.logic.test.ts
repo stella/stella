@@ -1,6 +1,9 @@
-import { PDF } from "@libpdf/core";
 import { panic } from "better-result";
-import { describe, expect, test } from "bun:test";
+import { beforeAll, describe, expect, test } from "bun:test";
+
+import init, { PdfDocument } from "@stll/pdf-engine";
+import enginePath from "@stll/pdf-engine/darkline.wasm" with { type: "file" };
+import { PdfFixture } from "@stll/pdf-engine/test-fixture";
 
 import {
   claimId,
@@ -17,12 +20,12 @@ import {
 } from "@/features/avt/original-pdf.logic";
 import type { VerificationRun } from "@/features/avt/types";
 import { extractPDFPageSearchTexts } from "@/lib/pdf/pdf-search";
-import type { PageSearchText } from "@/lib/pdf/pdf-search";
+import type { NumberedPageSearchText } from "@/lib/pdf/pdf-search";
 
 /** Two pages with several lines, mixed font sizes on one line and a gap
- *  LibPDF turns into a synthetic space. */
+ *  between the words on the last line. */
 const createStatementPDF = async () => {
-  const pdf = PDF.create();
+  const pdf = new PdfFixture();
   const first = pdf.addPage({ size: "letter" });
   first.drawText("Witness statement", { x: 72, y: 700, size: 18 });
   first.drawText("The lease was signed on", { x: 72, y: 660, size: 12 });
@@ -35,7 +38,7 @@ const createStatementPDF = async () => {
     y: 680,
     size: 12,
   });
-  return await pdf.save();
+  return pdf.bytes();
 };
 
 /** A real court ruling: published text, dense pages. */
@@ -47,11 +50,17 @@ const readRulingPDF = async () =>
     ),
   ).bytes();
 
-/** The page text the server stores, read exactly as the API reads it. */
-const serverPageTexts = async (bytes: Uint8Array) =>
-  (await PDF.load(bytes))
-    .extractText()
-    .map((page) => ({ pageNumber: page.pageIndex + 1, text: page.text }));
+beforeAll(async () => {
+  await init({ module_or_path: await Bun.file(enginePath).arrayBuffer() });
+});
+
+const serverPageTexts = (bytes: Uint8Array) => {
+  using document = new PdfDocument(bytes);
+  return Array.from({ length: document.pageCount }, (_, index) => {
+    using page = document.searchPage(index);
+    return { pageNumber: index + 1, text: page.text };
+  });
+};
 
 const viewerPages = async (bytes: Uint8Array, pageNumbers: number[]) =>
   new Map(
@@ -61,7 +70,7 @@ const viewerPages = async (bytes: Uint8Array, pageNumbers: number[]) =>
         pageNumbers,
         signal: new AbortController().signal,
       })
-    ).map((page): [number, PageSearchText] => [page.pageNumber, page]),
+    ).map((page): [number, NumberedPageSearchText] => [page.pageNumber, page]),
   );
 
 const storedBlocks = (
@@ -95,7 +104,7 @@ describe("server and viewer page text parity", () => {
     "%s: the viewer's page text is the stored text, unit for unit",
     async (_name, read) => {
       const bytes = await read();
-      const server = await serverPageTexts(bytes);
+      const server = serverPageTexts(bytes);
       const viewer = await viewerPages(
         bytes,
         server.map((page) => page.pageNumber),
@@ -121,9 +130,60 @@ describe("server and viewer page text parity", () => {
 });
 
 describe("locateClaimsOnPages", () => {
+  test("a run stored before reading order keeps its claims on a page in columns", async () => {
+    const pdf = new PdfFixture();
+    const page = pdf.addPage({ size: "letter" });
+    const columns = [
+      [
+        "The lease was signed by both parties",
+        "on 3 March 2021 and registered with",
+        "the land registry in the same month.",
+      ],
+      [
+        "Rent fell due on the first day of each",
+        "month and the tenant paid it on time",
+        "until the lender refused an extension.",
+      ],
+    ] as const;
+    for (const [column, lines] of columns.entries()) {
+      for (const [row, text] of lines.entries()) {
+        page.drawText(text, {
+          x: 72 + column * 250,
+          y: 700 - row * 14,
+          size: 11,
+        });
+      }
+    }
+    const bytes = pdf.bytes();
+    // What the server stored before reading order: LibPDF's own lines,
+    // which join the columns line by line.
+    const legacy = columns[0]
+      .map(
+        (line, index) =>
+          `${line} ${columns[1][index] ?? panic("Missing right column")}`,
+      )
+      .join("\n");
+    const words = "both parties Rent fell due";
+    const start = legacy.indexOf(words);
+    expect(start).toBeGreaterThan(0);
+    const pages = await viewerPages(bytes, [1]);
+    const locations = locateClaimsOnPages({
+      pages,
+      blocks: storedBlocks([{ pageNumber: 1, text: legacy }]),
+      claims: [pdfClaim(1, 1, start, start + words.length)],
+    });
+
+    // A changed column order must not place this quote on unrelated words.
+    if (pages.get(1)?.text.includes(words)) {
+      expect(locations.located[0]?.boxes.length).toBeGreaterThan(0);
+    } else {
+      expect(locations.unlocated).toEqual([claimId(1)]);
+    }
+  });
+
   test("a stored offset range becomes boxes over exactly its words", async () => {
     const bytes = await createStatementPDF();
-    const server = await serverPageTexts(bytes);
+    const server = serverPageTexts(bytes);
     const second = server.at(1) ?? panic("Missing second page");
     const words = "lender refused the extension";
     const start = second.text.indexOf(words);
@@ -163,7 +223,7 @@ describe("locateClaimsOnPages", () => {
 
   test("claims with no place in the original are reported in reading order", async () => {
     const bytes = await createStatementPDF();
-    const server = await serverPageTexts(bytes);
+    const server = serverPageTexts(bytes);
     const pages = await viewerPages(bytes, [1, 2]);
     const blocks = storedBlocks(server);
     const changed = blocks.map((block) =>
@@ -194,6 +254,15 @@ describe("locateClaimsOnPages", () => {
       claimId(3),
       claimId(4),
     ]);
+  });
+
+  test("historical offsets never pick between repeated words after a text change", () => {
+    const range = { stored: "old rent", start: 4, end: 8, historical: true };
+    expect(translatePageRange({ ...range, page: "rent rent" })).toBeNull();
+    expect(translatePageRange({ ...range, page: "the rent" })).toEqual({
+      start: 4,
+      end: 8,
+    });
   });
 
   test("the pages to read are the claims' pages, once each", () => {

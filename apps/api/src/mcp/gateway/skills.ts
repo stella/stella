@@ -39,9 +39,9 @@ import { isMcpDescriptorFeatureEnabled } from "@/api/mcp/feature-access";
 import {
   modeAllowsSkillTools,
   servesBuiltInSkillTools,
+  SKILL_TOOL_SCOPE,
 } from "@/api/mcp/gateway/mode-policy";
 import {
-  hasGrantedScope,
   loadOfferedStaticMcpToolDefinitions,
   usableStaticMcpToolNames,
 } from "@/api/mcp/gateway/static-tool-visibility";
@@ -178,10 +178,16 @@ export const resolveSkillTool = async ({
   context: McpRequestResources;
   mode: McpMode;
   toolName: string;
-}): Promise<ResolvedSkillTool | null> =>
-  (await loadSkillTools({ context, mode, scopes: context.grantedScopes })).find(
-    (skill) => skill.exposedName === toolName,
-  ) ?? null;
+}): Promise<ResolvedSkillTool | null> => {
+  if (!context.grantedScopes.includes(SKILL_TOOL_SCOPE)) {
+    return null;
+  }
+  return (
+    (
+      await loadSkillTools({ context, mode, scopes: context.grantedScopes })
+    ).find((skill) => skill.exposedName === toolName) ?? null
+  );
+};
 
 export const SKILL_TOOL_READ_TYPE = {
   resource: "resource",
@@ -362,18 +368,23 @@ export const loadServedSkillTools = async ({
   mode: McpMode;
   scopes?: readonly string[] | undefined;
 }): Promise<readonly ResolvedSkillTool[]> => {
+  const effectiveScopes =
+    scopes === undefined
+      ? context.grantedScopes
+      : context.grantedScopes.filter((scope) => scopes.includes(scope));
   if (
     !modeAllowsSkillTools(mode, context) ||
-    !hasGrantedScope(scopes, "stella:skills")
+    !effectiveScopes.includes(SKILL_TOOL_SCOPE)
   ) {
     return [];
   }
-  return (await loadVisibleSkillTools({ context, mode, scopes })).filter(
-    (skill) =>
-      isMcpDescriptorFeatureEnabled({
-        context,
-        kind: "tools",
-        id: skill.exposedName,
-      }),
+  return (
+    await loadVisibleSkillTools({ context, mode, scopes: effectiveScopes })
+  ).filter((skill) =>
+    isMcpDescriptorFeatureEnabled({
+      context,
+      kind: "tools",
+      id: skill.exposedName,
+    }),
   );
 };

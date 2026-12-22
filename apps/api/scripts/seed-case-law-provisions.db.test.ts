@@ -462,6 +462,7 @@ test("§ 51 of the labour code lists every linked decision with its mention coun
   }
   expect(counts).toEqual({
     status: "ready",
+    tracking: "partly_tracked",
     provisions: expect.arrayContaining([
       { anchor: SECTION_51, decisionCount: linkedCaseNumbers.length },
     ]),

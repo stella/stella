@@ -3,7 +3,6 @@ import type * as React from "react";
 
 import { useQuery } from "@tanstack/react-query";
 import { panic } from "better-result";
-import { useDebouncedCallback } from "use-debounce";
 import { useTranslations } from "use-intl";
 
 import type { ContactType } from "@stll/api-contract";
@@ -20,6 +19,7 @@ import {
   ComboboxPopup,
 } from "@stll/ui/combobox";
 import { ContactMark } from "@stll/ui/contact-mark";
+import { useDebouncedCallback } from "@stll/ui/effects";
 import { PlusIcon, SearchIcon } from "@stll/ui/icons";
 
 import { contactPickerSearchOptions } from "@/components/contact-picker-queries";

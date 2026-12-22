@@ -677,15 +677,8 @@ export const nonIsoDateDescriptions = (
 
 // --- cursors -------------------------------------------------------------
 
-/**
- * Inputs that continue something other than the next page: a search that was
- * still running hands back a token to collect the same page, not the
- * following one, and an approval token is a person's consent.
- */
-const NON_PAGING_TOKENS: ReadonlySet<string> = new Set([
-  "approval_token",
-  "continuation_token",
-]);
+/** An approval token is a person's consent, not the next page. */
+const NON_PAGING_TOKENS: ReadonlySet<string> = new Set(["approval_token"]);
 
 const INPUT_CURSOR_NAME = /^(?:[a-z]+_)*cursor$/u;
 const OUTPUT_CURSOR_NAME = /^next(?:[A-Z][a-z]+)*Cursor$/u;
@@ -971,7 +964,6 @@ export const nonCalendarDateCapabilityInputs = (
 
 const NON_PAGING_CAPABILITY_TOKENS: ReadonlySet<string> = new Set([
   "approvalToken",
-  "continuationToken",
 ]);
 
 const CAPABILITY_CURSOR_NAME = /^(?:cursor|[a-z]+(?:[A-Z][a-z]+)*Cursor)$/u;

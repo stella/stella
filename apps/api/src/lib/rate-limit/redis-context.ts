@@ -1,10 +1,12 @@
-import { Result, TaggedError } from "better-result";
+import { panic, Result, TaggedError } from "better-result";
 
 import { LIMITER_STORE_UNAVAILABLE } from "@stll/api-contract/action-admission";
 import type { ValkeySend, ValkeySendCall } from "@stll/redis-config/commands";
 import { type CoordinationKey, coordinationKey } from "@stll/redis-config/keys";
 import { Temporal } from "@stll/time";
 
+import { detached } from "@/api/lib/analytics/capture";
+import { runInProcessScope } from "@/api/lib/async-context/context-stores";
 import { TimeoutError } from "@/api/lib/errors/tagged-errors";
 import { connectionErrorFields, errorTag } from "@/api/lib/errors/utils";
 import { logger } from "@/api/lib/observability/logger";
@@ -105,14 +107,21 @@ type RedisRateLimitOperation =
 
 type RedisRateLimitContextOptions = {
   commandTimeoutMs?: number;
-  createRedis?: () => RedisRateLimitClient;
   failurePolicy: RedisRateLimitFailurePolicy;
   localMax?: number;
   onLocalFallback?: () => void;
   onRedisError?: (error: unknown, operation: RedisRateLimitOperation) => void;
-  replaceClosedAfterMs?: number;
   scheduleTimeout?: ScheduleTimeout;
-};
+} &
+  // Without a client factory the context counts in the process's store,
+  // whose replacement interval is the process's own.
+  (
+    | { createRedis?: undefined; replaceClosedAfterMs?: undefined }
+    | {
+        createRedis: () => RedisRateLimitClient;
+        replaceClosedAfterMs?: number;
+      }
+  );
 
 type CreateRedisRateLimitOptions = {
   counterKeyGenerator?: RateLimitGenerator;
@@ -124,14 +133,232 @@ type CreateRedisRateLimitOptions = {
 
 type RedisRateLimitBinding = Pick<RateLimitOptions, "context" | "generator">;
 
+/**
+ * Where a store connection stands. Only its owner waits for `connecting` to
+ * end; a command meanwhile answers unavailable at once. `failed` keeps its
+ * client: one that reconnects by itself answers again, and one that does not
+ * rejects a command at once (the offline queue is off).
+ */
+type RedisConnectionState =
+  { status: "connecting" } | { status: "ready" } | { status: "failed" };
+
 type RedisConnection = {
   client: RedisRateLimitClient;
+  /** When the client closed for good, or null while it may still answer. */
   closedAt: number | null;
-  ready: Promise<RedisConnectOutcome> | null;
+  state: RedisConnectionState;
 };
 
-type RedisConnectOutcome =
-  { status: "connected" } | { error: unknown; status: "failed" };
+/** What a command finds when it asks for the store. */
+type RateLimitStoreStatus =
+  "absent" | RedisConnectionState["status"] | "closed";
+
+class RateLimitStoreConnectingError extends TaggedError(
+  "RateLimitStoreConnectingError",
+)<{ message: string }> {}
+
+type RateLimitStoreOptions = {
+  commandTimeoutMs: number;
+  createRedis: () => RedisRateLimitClient;
+  onConnectError: (error: unknown) => void;
+  replaceClosedAfterMs: number;
+  scheduleTimeout: ScheduleTimeout;
+};
+
+/**
+ * One connection to the limiter store and its lifecycle. The process owns
+ * one for every limiter it runs and connects it at startup; a context given
+ * its own client factory owns its own. No command waits for a connect.
+ */
+class RateLimitStore {
+  private connection: RedisConnection | null = null;
+  private readonly options: RateLimitStoreOptions;
+
+  constructor(options: RateLimitStoreOptions) {
+    this.options = options;
+  }
+
+  /**
+   * Open the connection, unless one is open or still connecting. The connect
+   * runs outside every request scope and nothing awaits it. A client that
+   * closed for good is replaced once `replaceClosedAfterMs` has passed, so a
+   * long outage costs one connect per interval rather than one per command.
+   */
+  connect(): void {
+    const current = this.connection;
+    if (
+      current !== null &&
+      (current.closedAt === null ||
+        Temporal.Now.instant().epochMilliseconds - current.closedAt <
+          this.options.replaceClosedAfterMs)
+    ) {
+      return;
+    }
+    const client = this.options.createRedis();
+    const connection: RedisConnection = {
+      client,
+      closedAt: null,
+      state:
+        client.connect === undefined
+          ? { status: "ready" }
+          : { status: "connecting" },
+    };
+    this.connection = connection;
+    client.onClose?.(() => {
+      connection.closedAt = Temporal.Now.instant().epochMilliseconds;
+    });
+    this.open(connection);
+  }
+
+  /** Run a connection's connect as the process's work; nothing awaits it. */
+  private open(connection: RedisConnection): void {
+    const { connect } = connection.client;
+    if (connect === undefined) {
+      return;
+    }
+    runInProcessScope(() => {
+      detached(async () => {
+        const outcome = await Result.tryPromise({
+          try: async () =>
+            await withCommandTimeout({
+              command: Promise.resolve().then(async () => await connect()),
+              commandTimeoutMs: this.options.commandTimeoutMs,
+              label: "api-rate-limit-redis-connect",
+              scheduleTimeout: this.options.scheduleTimeout,
+            }),
+          catch: (error: unknown) => error,
+        });
+        // A connection the store already let go of (closed, replaced)
+        // settles unseen: closing it is what rejected its connect.
+        if (this.connection !== connection) {
+          return;
+        }
+        if (Result.isError(outcome)) {
+          this.options.onConnectError(outcome.error);
+        }
+        connection.state = Result.isOk(outcome)
+          ? { status: "ready" }
+          : { status: "failed" };
+      }, "rate-limit.redis-connect");
+    });
+  }
+
+  status(): RateLimitStoreStatus {
+    const { connection } = this;
+    if (connection === null) {
+      return "absent";
+    }
+    return connection.closedAt === null ? connection.state.status : "closed";
+  }
+
+  /**
+   * The client a command may use now, never a wait: a store still
+   * connecting, or one whose client reports its socket closed, answers
+   * unavailable at once and the command takes its context's outage policy,
+   * while the process connects again.
+   */
+  client(): Result<RedisRateLimitClient, unknown> {
+    this.connect();
+    const { connection } = this;
+    if (connection === null) {
+      return panic("connect() leaves a connection in place");
+    }
+    const unavailable = Result.err(
+      new RateLimitStoreConnectingError({
+        message: "Rate-limit store is connecting",
+      }),
+    );
+    if (connection.client.connected === true) {
+      return Result.ok(connection.client);
+    }
+    switch (connection.state.status) {
+      case "connecting":
+        return unavailable;
+      case "ready":
+      case "failed":
+        // A client that reports its socket closed lost it after connecting:
+        // the process opens it again, and commands meanwhile do not wait.
+        if (connection.client.connected === false) {
+          connection.state = { status: "connecting" };
+          this.open(connection);
+          return unavailable;
+        }
+        return Result.ok(connection.client);
+      default:
+        connection.state satisfies never;
+        return panic("Unhandled rate-limit store connection state");
+    }
+  }
+
+  /** Drop a client that stopped answering; the next command connects anew. */
+  replace(client: RedisRateLimitClient): void {
+    if (this.connection?.client === client) {
+      this.connection = null;
+    }
+    client.close?.();
+  }
+
+  close(): void {
+    // Disown before closing: closing rejects a still-pending connect, and the
+    // client may settle that promise within the close call itself, so the
+    // connect must already see this client as replaced.
+    const { connection } = this;
+    this.connection = null;
+    connection?.client.close?.();
+  }
+}
+
+type RedisFailureFields = {
+  failurePolicy?: RedisRateLimitFailurePolicy;
+  operation: RedisRateLimitOperation;
+};
+
+/**
+ * The limiter's store failure log. It only ever sees connection, timeout and
+ * reply-shape errors, so the message is safe to surface (see
+ * connectionErrorFields); the key is `error.msg` to survive the logger's
+ * attribute sanitizer.
+ */
+const reportRedisFailure = (error: unknown, fields: RedisFailureFields) => {
+  logger.warn("api.rate_limit.redis_failed", {
+    ...connectionErrorFields(error),
+    "error.type": errorTag(error),
+    ...fields,
+  });
+};
+
+let processStore: RateLimitStore | undefined;
+const getProcessStore = (): RateLimitStore =>
+  (processStore ??= new RateLimitStore({
+    commandTimeoutMs: REDIS_COMMAND_TIMEOUT_MS,
+    createRedis: () =>
+      createRedisClient({
+        storeClass: "durable-coordination",
+        overrides: {
+          connectionTimeout: REDIS_COMMAND_TIMEOUT_MS,
+          enableOfflineQueue: false,
+        },
+      }),
+    onConnectError: (error) => {
+      reportRedisFailure(error, { operation: "connect" });
+    },
+    replaceClosedAfterMs: REDIS_REPLACE_CLOSED_AFTER_MS,
+    scheduleTimeout: defaultScheduleTimeout,
+  }));
+
+/** Open the process's limiter store connection; at server startup. */
+export const connectRateLimitStore = (): void => {
+  getProcessStore().connect();
+};
+
+/**
+ * Close the process's limiter store connection, at server shutdown. A later
+ * command opens a new one, so a test can start from a cold process store.
+ */
+export const closeRateLimitStore = (): void => {
+  processStore?.close();
+  processStore = undefined;
+};
 
 type RateLimitCounter = {
   count: number;
@@ -164,7 +391,6 @@ class RedisRateLimitReplyError extends TaggedError("RedisRateLimitReplyError")<{
 /** Replica-safe fixed-window context with a bounded, explicit outage policy. */
 export class RedisRateLimitContext implements ReadableRateLimitContext {
   private readonly commandTimeoutMs: number;
-  private readonly createRedis: () => RedisRateLimitClient;
   private readonly failurePolicy: RedisRateLimitFailurePolicy;
   private readonly localMax: number | undefined;
   private readonly onLocalFallback: (() => void) | undefined;
@@ -173,10 +399,10 @@ export class RedisRateLimitContext implements ReadableRateLimitContext {
     error: unknown,
     operation: RedisRateLimitOperation,
   ) => void;
-  private readonly replaceClosedAfterMs: number;
   private readonly scheduleTimeout: ScheduleTimeout;
   private durationMs = 60_000;
-  private redisConnection: RedisConnection | null = null;
+  /** This context's own store when it was given a client factory. */
+  private readonly ownStore: RateLimitStore | null;
   private readonly refundProvenanceByRequest = new Map<
     string,
     RefundProvenance
@@ -185,14 +411,7 @@ export class RedisRateLimitContext implements ReadableRateLimitContext {
 
   constructor({
     commandTimeoutMs = REDIS_COMMAND_TIMEOUT_MS,
-    createRedis = () =>
-      createRedisClient({
-        storeClass: "durable-coordination",
-        overrides: {
-          connectionTimeout: commandTimeoutMs,
-          enableOfflineQueue: false,
-        },
-      }),
+    createRedis,
     failurePolicy,
     localMax,
     onLocalFallback,
@@ -203,29 +422,43 @@ export class RedisRateLimitContext implements ReadableRateLimitContext {
     this.commandTimeoutMs = commandTimeoutMs;
     this.localMax = localMax;
     this.onLocalFallback = onLocalFallback;
-    this.createRedis = createRedis;
     this.failurePolicy = failurePolicy;
     this.onRedisError =
       onRedisError ??
       ((error, operation) => {
-        // This sink only ever sees connection, timeout, and reply-shape
-        // errors, so the message is safe to surface (see
-        // connectionErrorFields); the key is `error.msg` to survive the
-        // logger's attribute sanitizer.
-        logger.warn("api.rate_limit.redis_failed", {
-          ...connectionErrorFields(error),
-          "error.type": errorTag(error),
-          failurePolicy,
-          operation,
-        });
+        reportRedisFailure(error, { failurePolicy, operation });
       });
-    this.replaceClosedAfterMs = replaceClosedAfterMs;
     this.scheduleTimeout = scheduleTimeout;
+    this.ownStore =
+      createRedis === undefined
+        ? null
+        : new RateLimitStore({
+            commandTimeoutMs,
+            createRedis,
+            onConnectError: (error) => this.onRedisError(error, "connect"),
+            replaceClosedAfterMs,
+            scheduleTimeout,
+          });
     this.refundProvenanceCleanupTimer = setInterval(
       () => this.evictExpiredRefundProvenance(),
       REFUND_PROVENANCE_CLEANUP_INTERVAL_MS,
     );
     this.refundProvenanceCleanupTimer.unref();
+  }
+
+  /** The store this context counts in: its own, or the process's. */
+  private store(): RateLimitStore {
+    return this.ownStore ?? getProcessStore();
+  }
+
+  /** Open this context's store connection; the process's store is opened at startup. */
+  connect(): void {
+    this.store().connect();
+  }
+
+  /** Where this context's store connection stands. */
+  storeStatus(): RateLimitStoreStatus {
+    return this.store().status();
   }
 
   init(options: RateLimitContextConfig): void {
@@ -450,12 +683,8 @@ export class RedisRateLimitContext implements ReadableRateLimitContext {
     this.fallback.kill();
     clearInterval(this.refundProvenanceCleanupTimer);
     this.refundProvenanceByRequest.clear();
-    // Disown before closing: closing rejects a still-pending connect, and the
-    // client may settle that promise within the close call itself, so the
-    // handler must already see this client as replaced.
-    const connection = this.redisConnection;
-    this.redisConnection = null;
-    connection?.client.close?.();
+    // The process's store outlives any one limiter; the server closes it.
+    this.ownStore?.close();
   }
 
   private evictExpiredRefundProvenance(): void {
@@ -475,59 +704,9 @@ export class RedisRateLimitContext implements ReadableRateLimitContext {
     }
   }
 
-  private async getRedis() {
-    let connection = this.redisConnection;
-    // Bun closes a client for good when its handshake stalls. Until it is
-    // replaced its commands reject at once, so a long stall costs one connect
-    // wait per interval rather than one per command.
-    if (
-      connection !== null &&
-      connection.closedAt !== null &&
-      Temporal.Now.instant().epochMilliseconds - connection.closedAt >=
-        this.replaceClosedAfterMs
-    ) {
-      connection = null;
-    }
-    if (connection === null) {
-      const client = this.createRedis();
-      const createdConnection: RedisConnection = {
-        client,
-        closedAt: null,
-        ready: null,
-      };
-      connection = createdConnection;
-      this.redisConnection = createdConnection;
-      client.onClose?.(() => {
-        createdConnection.closedAt = Temporal.Now.instant().epochMilliseconds;
-      });
-      if (client.connect !== undefined) {
-        createdConnection.ready = withCommandTimeout({
-          command: Promise.resolve().then(async () => await client.connect?.()),
-          commandTimeoutMs: this.commandTimeoutMs,
-          label: "api-rate-limit-redis-connect",
-          scheduleTimeout: this.scheduleTimeout,
-        })
-          .then((): RedisConnectOutcome => ({ status: "connected" }))
-          .catch((error: unknown): RedisConnectOutcome => ({
-            error,
-            status: "failed",
-          }));
-      }
-    }
-    if (connection.ready !== null) {
-      const outcome = await connection.ready;
-      if (this.redisConnection === connection) {
-        connection.ready = null;
-      }
-      if (outcome.status === "failed") {
-        return Result.err(outcome.error);
-      }
-    }
-    return Result.ok(connection.client);
-  }
-
   private async sendCommand(...call: ValkeySendCall): Promise<unknown> {
-    const redisResult = await this.getRedis();
+    const store = this.store();
+    const redisResult = store.client();
     const redis = Result.isOk(redisResult) ? redisResult.value : null;
     const result =
       redis === null
@@ -551,10 +730,7 @@ export class RedisRateLimitContext implements ReadableRateLimitContext {
         redis.connected !== false &&
         TimeoutError.is(result.error)
       ) {
-        if (this.redisConnection?.client === redis) {
-          this.redisConnection = null;
-        }
-        redis.close?.();
+        store.replace(redis);
       }
       throw result.error;
     }

@@ -48,7 +48,9 @@ type WalkEntry = {
  */
 const policy = (
   ...walks: Readonly<Record<string, unknown>>[]
-): Record<string, unknown> => ({ walks });
+): Record<string, unknown> => ({
+  walks,
+});
 
 const dateWindow = (name: string, from?: string, to?: string): WalkEntry => ({
   name,
@@ -476,8 +478,9 @@ describe("SAOS listing response bounds", () => {
     );
     expect(
       await plCourtsAdapter.getTotalCount(new AbortController().signal),
-    ).toEqual({
+    ).toMatchObject({
       type: "probe-failed",
+      refusal: undefined,
       errorTag: "BodyByteLimitError",
     });
     expect(BodyByteLimitError.is(cancelledWith)).toBe(true);

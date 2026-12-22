@@ -28,6 +28,25 @@ describe("migrate arguments", () => {
     ).toEqual({ reportPath: "report.json", onlineScope: ONLINE_SCOPE.all });
   });
 
+  test("requires an explicit, standalone OAuth origin move", () => {
+    const args = [
+      "--move-oauth-origin",
+      "https://old.example",
+      "https://new.example",
+    ] as const;
+    expect(parseMigrateArguments(args).moveOAuthOrigin).toEqual({
+      from: args[1],
+      to: args[2],
+    });
+    for (const invalid of [
+      args.slice(0, 2),
+      [...args, "--online=all"],
+      ["--online=all", ...args],
+    ]) {
+      expect(() => parseMigrateArguments(invalid)).toThrow("Usage: migrate.ts");
+    }
+  });
+
   test.each([
     [["--online=pending"], "Usage: migrate.ts"],
     [["--online="], "Usage: migrate.ts"],

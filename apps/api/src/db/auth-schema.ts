@@ -87,6 +87,8 @@ export const user = pgTable(
     emailUndeliverableAddress: text("email_undeliverable_address"),
     emailUndeliverableReason: text("email_undeliverable_reason"),
     emailUndeliverableAt: timestamptz("email_undeliverable_at"),
+    // A resume must name this exact pause, even after a later pause of the same account.
+    accessPauseId: text("access_pause_id"),
     deletedAt: timestamptz("deleted_at"),
     createdAt: timestamptz("created_at").defaultNow().notNull(),
     updatedAt: timestamptz("updated_at")
@@ -148,6 +150,7 @@ export const AUTH_USER_STELLA_SELECT_COLUMNS = {
   emailUndeliverableAddress: "email_undeliverable_address",
   emailUndeliverableReason: "email_undeliverable_reason",
   emailUndeliverableAt: "email_undeliverable_at",
+  accessPauseId: "access_pause_id",
   deletedAt: "deleted_at",
   createdAt: "created_at",
   updatedAt: "updated_at",

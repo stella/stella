@@ -4,7 +4,7 @@ import { readFile } from "node:fs/promises";
 import path from "node:path";
 
 import { LATEST_CACHE_TTL_MS } from "@/api/handlers/case-law/decisions/latest";
-import { CASE_LAW_SEARCH_COALESCER_TTL_MS } from "@/api/handlers/case-law/decisions/search";
+import { CASE_LAW_SEARCH_ANSWERS_TTL_MS } from "@/api/handlers/case-law/decisions/search";
 
 import {
   DECISION_TEXT_BOUNDED_DELAYS,
@@ -98,7 +98,7 @@ describe("decision text surfaces", () => {
       ),
     ).toEqual({
       "latest-decisions-shelf": LATEST_CACHE_TTL_MS,
-      "search-answers": CASE_LAW_SEARCH_COALESCER_TTL_MS,
+      "search-answers": CASE_LAW_SEARCH_ANSWERS_TTL_MS,
     });
   });
 

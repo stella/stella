@@ -8,7 +8,6 @@ import {
   SHAREPOINT_LINK_KEEPER,
   SHAREPOINT_LINK_PUSH_RESULT,
   SHAREPOINT_LINK_SYNC_RESULT,
-  SHAREPOINT_REFUSAL_CODE,
   SHAREPOINT_SYNC_AVAILABILITY,
 } from "@stll/api-contract/sharepoint";
 import {
@@ -32,7 +31,12 @@ const { IntlProvider } = await import("use-intl");
 const { FormattingProvider } = await import("@/i18n/formatting-context");
 const { AuthenticatedUserProvider } =
   await import("@/lib/authenticated-user-context");
+const { MEMBER_SESSION } =
+  await import("@/lib/account/auth-session.test-fixtures");
+const { sessionOptions } = await import("@/lib/auth-query-options");
 const { roleOptions } = await import("@/lib/auth-queries");
+const { Menu, MenuTrigger, MenuPopup } = await import("@stll/ui/menu");
+const { SharepointSaveMenuItem } = await import("../sharepoint-menu-item");
 const { SharepointLinkStatus } = await import("./sharepoint-link-status");
 const { holdSharepointSave } = await import("./sharepoint-save-underway");
 const { stellaToast } = await import("@stll/ui/toast");
@@ -93,6 +97,7 @@ const mount = (
   stored: Stored,
   {
     currentFileName = FILE_NAME,
+    onSelect,
     accessPolicy = SHAREPOINT_ACCESS_POLICY.off,
     granted = ["files.read", "files.readwrite"],
     enabledCapabilities = ["files.read", "files.readwrite"],
@@ -102,6 +107,7 @@ const mount = (
     conflicts = [],
   }: {
     currentFileName?: string | null;
+    onSelect?: () => void;
     /** The current version, as the version history reads it. */
     currentVersionId?: string | null;
     /** Refused versions waiting for a decision. */
@@ -176,15 +182,9 @@ const mount = (
         if (request.method === "GET") {
           linkReads += 1;
           await linkGate;
-          return current === "not-linked"
-            ? Response.json(
-                {
-                  code: SHAREPOINT_REFUSAL_CODE.notLinked,
-                  message: "This document is not linked to a SharePoint file",
-                },
-                { status: 404 },
-              )
-            : Response.json({ link: current });
+          return Response.json({
+            link: current === "not-linked" ? null : current,
+          });
         }
         const body = request.method === "PATCH" ? await request.json() : null;
         writes.push({ method: request.method, path: pathname, body });
@@ -226,6 +226,14 @@ const mount = (
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
   });
+  queryClient.setQueryData(sessionOptions.queryKey, {
+    user: { ...MEMBER_SESSION.user, id: VIEWER },
+    session: {
+      ...MEMBER_SESSION.session,
+      userId: VIEWER,
+      activeOrganizationId: "organization-fixture",
+    },
+  });
   queryClient.setQueryData(roleOptions.queryKey, role);
   const tree = (shownVersionId: string | null) => (
     <QueryClientProvider client={queryClient}>
@@ -243,12 +251,26 @@ const mount = (
               wordEditShortcut: null,
             }}
           >
-            <SharepointLinkStatus
-              currentFileName={currentFileName}
-              currentVersionId={shownVersionId}
-              entityId={ENTITY_ID}
-              workspaceId={WORKSPACE_ID}
-            />
+            {onSelect ? (
+              <Menu>
+                <MenuTrigger>{messages.common.actions}</MenuTrigger>
+                <MenuPopup>
+                  <SharepointSaveMenuItem
+                    workspaceId={WORKSPACE_ID}
+                    entityId={ENTITY_ID}
+                    currentFileName={FILE_NAME}
+                    onSelect={onSelect}
+                  />
+                </MenuPopup>
+              </Menu>
+            ) : (
+              <SharepointLinkStatus
+                currentFileName={currentFileName}
+                currentVersionId={shownVersionId}
+                entityId={ENTITY_ID}
+                workspaceId={WORKSPACE_ID}
+              />
+            )}
           </AuthenticatedUserProvider>
         </FormattingProvider>
       </IntlProvider>
@@ -321,6 +343,38 @@ test("another member's link names them and can be taken over, beside what that l
     },
   });
   expect(await screen.findByText(link.keeping.viewer)).toBeDefined();
+});
+
+test("the row menu reads the link only when opened and offers the unlinked file", async () => {
+  let selected = false;
+  const server = mount("not-linked", {
+    onSelect: () => {
+      selected = true;
+    },
+  });
+  expect(server.linkReads()).toBe(0);
+  fireEvent.click(
+    screen.getByRole("button", { name: messages.common.actions }),
+  );
+  fireEvent.click(
+    await screen.findByRole("menuitem", {
+      name: messages.sharepoint.save.title,
+    }),
+  );
+  expect(server.linkReads()).toBe(1);
+  expect(selected).toBe(true);
+});
+
+test("the row menu omits Save to SharePoint for an existing link", async () => {
+  const server = mount(linkOf(VIEWER), { onSelect: () => {} });
+  fireEvent.click(
+    screen.getByRole("button", { name: messages.common.actions }),
+  );
+  await waitFor(() => expect(server.linkReads()).toBe(1));
+  await waitFor(() => expect(server.queryClient.isFetching()).toBe(0));
+  expect(
+    screen.queryByRole("menuitem", { name: messages.sharepoint.save.title }),
+  ).toBeNull();
 });
 
 test("a published document without a link offers to save it to SharePoint", async () => {

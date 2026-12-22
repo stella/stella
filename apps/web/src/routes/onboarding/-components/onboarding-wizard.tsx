@@ -57,6 +57,7 @@ import {
 import { queryView } from "@/lib/query-view.logic";
 import { afterOnboardingNavigation } from "@/lib/redirect";
 import { useQueryViewError } from "@/lib/use-query-view";
+import { resourceMutation } from "@/lib/workspace-realtime";
 import { CatalogueDetailPreview } from "@/routes/onboarding/-components/catalogue-detail-preview";
 import { CatalogueStackPreview } from "@/routes/onboarding/-components/catalogue-stack-preview";
 import {
@@ -339,14 +340,25 @@ export const OnboardingWizard = () => {
         }
 
         if (finalData.practiceJurisdictions.length > 0) {
-          const { error: jurisdictionError } = await api[
-            "organization-settings"
-          ]["practice-jurisdictions"].post({
-            practiceJurisdictions: finalData.practiceJurisdictions,
+          const saveJurisdictions = resourceMutation({
+            mutation: "updatePracticeJurisdictions",
+            queryClient,
+            scope: { type: "organization" },
+            mutationFn: async (chosen: WizardData["practiceJurisdictions"]) =>
+              unwrapApiResponse(
+                await api["organization-settings"][
+                  "practice-jurisdictions"
+                ].post({ practiceJurisdictions: chosen }),
+              ),
+          });
+          const savedJurisdictions = await Result.tryPromise({
+            try: async () =>
+              await saveJurisdictions(finalData.practiceJurisdictions),
+            catch: (error) => error,
           });
 
-          if (jurisdictionError) {
-            analytics.captureError(toAPIError(jurisdictionError), {
+          if (Result.isError(savedJurisdictions)) {
+            analytics.captureError(savedJurisdictions.error, {
               fingerprintKey: "OnboardingWizard:failure-3",
               scope: {
                 type: "handler",

@@ -65,9 +65,11 @@ const CASE_LAW_V5_ROUTES = [
   "case_law_v5_bra",
   "case_law_v5_coe",
   "case_law_v5_cs_sk",
+  "case_law_v5_esp",
   "case_law_v5_eu",
   "case_law_v5_gbr",
   "case_law_v5_hun",
+  "case_law_v5_ita",
   "case_law_v5_pol",
   "case_law_v5_usa",
 ];
@@ -815,6 +817,7 @@ const asOrdinaryOwner = async (work: (tx: PgliteTx) => Promise<void>) => {
          END $$`,
         "ALTER TABLE corpus_index_generation_seeding_passes OWNER TO seeding_test_owner",
         "ALTER TABLE corpus_index_route_seedings OWNER TO seeding_test_owner",
+        "ALTER TABLE corpus_index_route_date_walks OWNER TO seeding_test_owner",
         "ALTER FUNCTION forget_corpus_index_generation_seeding() OWNER TO seeding_test_owner",
       ]) {
         await tx.execute(sql.raw(statement));

@@ -1,6 +1,6 @@
 // Clause publication validates directives; draft and legacy writes retain their
 // owning operations so their explicit persistence policy cannot drift.
-import { eslintCompatPlugin } from "@oxlint/plugins";
+import type { Plugin } from "@oxlint/plugins";
 
 import {
   filenameForContext,
@@ -82,7 +82,7 @@ const isSearchVectorUpdate = (node: unknown, filename: string): boolean => {
 
 type ValidationScope = { validated: boolean };
 
-export default eslintCompatPlugin({
+export default {
   meta: { name: RULE_NAME },
   rules: {
     [RULE_NAME]: {
@@ -256,4 +256,4 @@ export default eslintCompatPlugin({
       },
     },
   },
-});
+} satisfies Plugin;

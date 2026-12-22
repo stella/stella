@@ -1,7 +1,6 @@
 import { panic, Result } from "better-result";
 
 import { parseIntegerToken } from "@stll/agent-input/numeric-token";
-import { normalizeUnicode } from "@stll/text-normalize";
 
 import { getAresCourtName } from "../ares/court-names.js";
 import { isRecord } from "../shared/guards.js";
@@ -11,6 +10,7 @@ import {
   CZ_INSOLVENCY_COURT_NAMES,
   type CzInsolvencyFileNumber,
   MAX_ISIR_INTEGER,
+  normalizeIsirCourtName,
   parseCzInsolvencyFileNumber,
 } from "./cz-insolvency-file-number.js";
 import {
@@ -345,16 +345,7 @@ const subjectCriteria = (
   }
 };
 
-const normalizeCourtName = (name: string | null): string | null =>
-  name === null
-    ? null
-    : normalizeUnicode(name, "NFC")
-        .toLowerCase()
-        .replaceAll(/[-–—]/gu, " – ")
-        .replaceAll(/\s+/gu, " ")
-        .trim();
-
-const KNOWN_COURT_NAMES = CZ_INSOLVENCY_COURT_NAMES.map(normalizeCourtName);
+const KNOWN_COURT_NAMES = CZ_INSOLVENCY_COURT_NAMES.map(normalizeIsirCourtName);
 
 // The request schema omits senate and court. The upstream count includes
 // every row for its broader query, so a truncated reply cannot tell us the
@@ -396,7 +387,7 @@ const filterFileNumber = (
   if (
     sameSenate.some(
       (row) =>
-        !KNOWN_COURT_NAMES.includes(normalizeCourtName(row.finding.court)),
+        !KNOWN_COURT_NAMES.includes(normalizeIsirCourtName(row.finding.court)),
     )
   ) {
     return Result.err(
@@ -405,9 +396,9 @@ const filterFileNumber = (
       ),
     );
   }
-  const court = normalizeCourtName(getAresCourtName(subject.courtCode));
+  const court = normalizeIsirCourtName(getAresCourtName(subject.courtCode));
   const records = sameSenate.filter(
-    (row) => normalizeCourtName(row.finding.court) === court,
+    (row) => normalizeIsirCourtName(row.finding.court) === court,
   );
   return records.length === 0
     ? Result.ok({ type: "empty", syncedAt: answer.syncedAt })
@@ -460,7 +451,8 @@ const queryIsir = async ({
 // File numbers are court-local, so a proceeding is its court and file number.
 const isSameProceeding = (a: IsirRecord, b: IsirRecord): boolean =>
   a.finding.fileNumber === b.finding.fileNumber &&
-  normalizeCourtName(a.finding.court) === normalizeCourtName(b.finding.court);
+  normalizeIsirCourtName(a.finding.court) ===
+    normalizeIsirCourtName(b.finding.court);
 
 const phaseOf = (
   record: IsirRecord,

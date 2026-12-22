@@ -88,6 +88,7 @@ test.each(cases)(
       for (const file of [
         "tsc-native.ts",
         "child-exit-status.ts",
+        "git-tracked-paths.ts",
         "syntax-tree.ts",
       ]) {
         writeFileSync(
@@ -151,8 +152,9 @@ test.each(cases)(
       const finding = Bun.spawnSync(
         [
           process.execPath,
-          "--bun",
-          "oxlint",
+          "lint",
+          "--no-script",
+          "--flavor=oxlint",
           "-c",
           "oxlint.config.ts",
           "--type-aware",
@@ -174,8 +176,8 @@ test.each(cases)(
 if [[ "$1" == scripts/ci-generated-sources.ts && "$2" == prepare ]]; then touch prepared; exit "$PREPARE_EXIT"; fi
 if [[ "$1" == "$GITHUB_WORKSPACE/scripts/generate-tailwind-classes.ts" && "$2" == --write ]]; then touch tailwind_cache_generated; exit 0; fi
 if [[ "$1" == scripts/autofix-plan.ts && "$2" == run ]]; then cp changed.ts generated.html.txt; exit 0; fi
-if [[ "$2" == oxlint && "$*" != *--type-aware* && -n "$PRECHECK_EXIT" ]]; then exit "$PRECHECK_EXIT"; fi
-if [[ "$2" == oxlint && "$*" == *--type-aware* && ! -f prepared ]]; then exit 2; fi
+if [[ "$1" == lint && "$2" == --no-script && "$*" != *--type-aware* && -n "$PRECHECK_EXIT" ]]; then exit "$PRECHECK_EXIT"; fi
+if [[ "$1" == lint && "$2" == --no-script && "$*" == *--type-aware* && ! -f prepared ]]; then exit 2; fi
 if [[ "$1" == scripts/typecheck-coverage.ts && "$2" == --autofix ]]; then touch compiler_checked; printf '%s\\n' "$@" > compiler_args; fi
 if [[ "$*" == *" --fix "* ]]; then touch fixer_ran; fi
 exec '${process.execPath}' "$@"
@@ -398,29 +400,22 @@ test.each(projectCases)("autofix $name", ({ name, layout, invalid }) => {
       readFileSync(new URL("typecheck-coverage.ts", import.meta.url)),
     );
     mkdirSync(path.join(root, "packages/scripts/src"), { recursive: true });
-    for (const file of ["tsc-native.ts", "child-exit-status.ts"]) {
-      writeFileSync(
-        path.join(root, "packages/scripts/src", file),
-        readFileSync(path.join(repo, "packages/scripts/src", file)),
-      );
-    }
-    const compilerPath = path.join(root, "packages/scripts/src/tsc-native.ts");
-    writeFileSync(
-      path.join(root, "packages/scripts/src/tsc-native-real.ts"),
-      readFileSync(compilerPath),
+    copyFileSync(
+      path.join(repo, "packages/scripts/src/git-tracked-paths.ts"),
+      path.join(root, "packages/scripts/src/git-tracked-paths.ts"),
     );
+    // Observe membership probes only, leaving both Bun checks and their output intact.
     writeFileSync(
-      compilerPath,
+      path.join(root, "record-projects.js"),
       `
 import { appendFileSync } from "node:fs";
-import { fileURLToPath } from "node:url";
-appendFileSync("compiler-projects", process.argv.at(-1) + "\\n");
-const result = Bun.spawnSync([
-  process.execPath,
-  fileURLToPath(new URL("./tsc-native-real.ts", import.meta.url)),
-  ...process.argv.slice(2),
-], { stdout: "inherit", stderr: "inherit" });
-process.exit(result.exitCode);
+const spawnSync = Bun.spawnSync;
+Bun.spawnSync = (command, options) => {
+  if (command[1] === "check" && command.includes("--listFilesOnly")) {
+    appendFileSync("compiler-projects", command[command.indexOf("--project") + 1] + "\\n");
+  }
+  return spawnSync(command, options);
+};
 `,
     );
     writeFileSync(
@@ -513,6 +508,8 @@ process.exit(result.exitCode);
     const result = Bun.spawnSync(
       [
         process.execPath,
+        "--preload",
+        "./record-projects.js",
         "scripts/typecheck-coverage.ts",
         "--autofix",
         // A change that touches only an included fixture must still compile.
@@ -681,8 +678,9 @@ test("oxlint reports type-aware safe rules only where the pre-check flags", () =
     const result = Bun.spawnSync(
       [
         process.execPath,
-        "--bun",
-        "oxlint",
+        "lint",
+        "--no-script",
+        "--flavor=oxlint",
         "-c",
         "oxlint.config.ts",
         "--allow",

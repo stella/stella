@@ -37,6 +37,7 @@ import {
 import { tmpdir } from "node:os";
 import path from "node:path";
 
+import { pushEach } from "@stll/collections";
 import { repoRelativePath } from "@stll/portable-path";
 
 import { repositoryRules } from "./check-oxlint-rule-coverage.ts";
@@ -270,7 +271,7 @@ const copyFixtures = (
     for (const key of result.clean) {
       expectations.clean.add(key);
     }
-    expectations.problems.push(...result.problems);
+    pushEach(expectations.problems, result.problems);
     writeFileSync(targetPath, result.source);
   }
 };
@@ -430,11 +431,16 @@ const main = async (targets: readonly string[]): Promise<number> => {
       failures.push(`${key}: expected ${want} hit(s), got ${got}`);
     }
   }
-  failures.push(...cleanCaseFailures({ actual, clean }));
+  pushEach(failures, cleanCaseFailures({ actual, clean }));
   if (targets.length === 0) {
     const { registeredRuleIds } = await repositoryRules();
-    failures.push(
-      ...ruleCoverageFailures({ clean, registeredRuleIds, reportedRules }),
+    pushEach(
+      failures,
+      ruleCoverageFailures({
+        clean,
+        registeredRuleIds,
+        reportedRules,
+      }),
     );
     console.log(
       `Oxlint fixture census: ${registeredRuleIds.size} registered rules, ${reportedRules.size} reporting, ${cleanRuleIds(clean).size} clean.`,

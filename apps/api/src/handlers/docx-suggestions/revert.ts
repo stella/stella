@@ -38,6 +38,7 @@ const revertDocxSuggestion = createSafeHandler(
   {
     effect: "write",
     contract: "patch",
+    idempotency: { type: "replay" },
     description:
       "Return an accepted or rejected redline suggestion to pending, clearing " +
       "who resolved it and when. This does not undo a change already applied " +

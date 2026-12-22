@@ -13,8 +13,6 @@ import type { EditSession } from "./use-edit-session";
 
 export type DocxBrowserEditorActions = {
   /** Whether the session ended; a failure was already shown and reported. */
-  cancel: () => Promise<boolean>;
-  finalize: () => Promise<boolean>;
   leave: () => Promise<boolean>;
   /**
    * Force-checkpoint any pending in-flight edits to the server,
@@ -35,37 +33,30 @@ type UseDocxBrowserEditorActionsOptions = {
   actionsKey: string | undefined;
   actionsMapRef: RefObject<Map<string, DocxBrowserEditorActions>> | undefined;
   actionsRef: RefObject<DocxBrowserEditorActions | null> | undefined;
-  editSession: EditSession;
+  hostActionsRef: RefObject<DocxBrowserEditorActions | null>;
+  editSession: Pick<EditSession, "state" | "finalize">;
   editorRef: RefObject<DocxEditorRef | null>;
   flushPendingChanges: () => Promise<void>;
-  handleCancel: () => Promise<boolean>;
   handleFinalize: () => Promise<boolean>;
   isCollaborativeEditing: boolean;
   requestEditMode: () => Promise<DocxEditModeResult>;
 };
 
-/**
- * Hands the editor's action handles to the parent through `actionsRef`
- * and/or the keyed `actionsMapRef`.
- */
+/** The host keeps its own handle when a slot is reassigned to another file. */
 export const useDocxBrowserEditorActions = ({
   actionsKey,
   actionsMapRef,
   actionsRef,
+  hostActionsRef,
   editSession,
   editorRef,
   flushPendingChanges,
-  handleCancel,
   handleFinalize,
   isCollaborativeEditing,
   requestEditMode,
 }: UseDocxBrowserEditorActionsOptions) => {
   const { finalize: finalizeActiveSession, state } = editSession;
 
-  // Registers this render's action handles into the parent-provided ref
-  // and/or keyed map. Wrapped in useCallback (stable unless actionsKey /
-  // actionsMapRef / actionsRef change) so useImperativeHandle only
-  // re-attaches for those changes or for its own dep list below.
   const registerActions = (actions: DocxBrowserEditorActions | null) => {
     if (!actions) {
       return undefined;
@@ -74,6 +65,7 @@ export const useDocxBrowserEditorActions = ({
     if (actionsRef) {
       actionsRef.current = actions;
     }
+    hostActionsRef.current = actions;
     if (actionsMap && actionsKey) {
       actionsMap.set(actionsKey, actions);
     }
@@ -81,6 +73,9 @@ export const useDocxBrowserEditorActions = ({
     return () => {
       if (actionsRef?.current === actions) {
         actionsRef.current = null;
+      }
+      if (hostActionsRef.current === actions) {
+        hostActionsRef.current = null;
       }
       if (actionsMap && actionsKey && actionsMap.get(actionsKey) === actions) {
         actionsMap.delete(actionsKey);
@@ -107,22 +102,8 @@ export const useDocxBrowserEditorActions = ({
   useImperativeHandle(
     registerActions,
     () => ({
-      cancel: handleCancel,
-      finalize: async () => {
-        if (isCollaborativeEditing) {
-          return await handleFinalize();
-        }
-        return await handleDesktopSessionExit();
-      },
       flushPendingChanges,
-      leave: async () => {
-        if (isCollaborativeEditing) {
-          // Collaboration owns its snapshot lifecycle. Cancelling it from a
-          // route blocker races the room cleanup against its final flush.
-          return true;
-        }
-        return await handleDesktopSessionExit();
-      },
+      leave: isCollaborativeEditing ? handleFinalize : handleDesktopSessionExit,
       print: () => {
         editorRef.current?.print();
       },
@@ -133,7 +114,6 @@ export const useDocxBrowserEditorActions = ({
     [
       editorRef,
       flushPendingChanges,
-      handleCancel,
       handleDesktopSessionExit,
       handleFinalize,
       isCollaborativeEditing,

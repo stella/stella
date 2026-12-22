@@ -1,5 +1,5 @@
 import { panic } from "better-result";
-import { eq, inArray } from "drizzle-orm";
+import { and, eq, inArray, sql } from "drizzle-orm";
 import { rmSync } from "node:fs";
 import path from "node:path";
 import * as v from "valibot";
@@ -7,6 +7,7 @@ import * as v from "valibot";
 import { Temporal } from "@stll/time";
 
 import {
+  aiMemories,
   contacts,
   expenses,
   invoices,
@@ -309,11 +310,22 @@ const cleanOrganization = defineEndpoint.member(
           inArray(propertyDependencies.dependsOnPropertyId, orgPropertyIds),
         );
 
-      // 3. Workspaces (cascades entities, versions, fields,
+      // 3. Memories that draw on a matter but belong to a member or the
+      //    organization: no foreign key takes them with it.
+      await tx
+        .delete(aiMemories)
+        .where(
+          and(
+            eq(aiMemories.organizationId, orgId),
+            sql`cardinality(${aiMemories.sourceDataWorkspaceIds}) > 0`,
+          ),
+        );
+
+      // 4. Workspaces (cascades entities, versions, fields,
       //    properties, views)
       await tx.delete(workspaces).where(eq(workspaces.organizationId, orgId));
 
-      // 4. Contacts
+      // 5. Contacts
       await tx.delete(contacts).where(eq(contacts.organizationId, orgId));
     });
 
@@ -372,10 +384,10 @@ const lastOtp = defineEndpoint.public(
       email: v.pipe(v.string(), v.maxLength(254), v.email()),
     }),
   },
-  ({ query }) => {
+  ({ query, status }) => {
     const otp = readDevOtp(query.email);
     if (!otp) {
-      return new Response("No OTP", { status: 404 });
+      return status(404, "No OTP");
     }
     return { otp };
   },

@@ -255,6 +255,9 @@ const measure = async (credential: string): Promise<Measured> => {
     },
   );
   const contextTransactions = transactions - transactionsBefore;
+  expect(requestContext.grantedScopes).toEqual(session.scopes);
+  expect(requestContext.grantedScopes).not.toBe(session.scopes);
+  expect(Object.isFrozen(requestContext.grantedScopes)).toBe(true);
   expect(requestContext.caseLawVisibilityRevision).toMatch(/^\d+$/u);
   const registryTransactionsBefore = transactions;
   const registryLoad = await runWithQueryCounter(async (counter) => {

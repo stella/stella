@@ -36,17 +36,17 @@ type BlockSource = Pick<DocxEditorRef, "ensureEditorView"> & {
 
 export const useFolioDocumentBlocks = (
   editorRef: RefObject<BlockSource | null>,
-  enabled: boolean,
+  sourceKey: string | null,
 ): readonly FolioAIBlock[] => {
-  // Held per `enabled`: switching off drops the read, and switching back on
-  // starts over from no blocks until the editor answers again.
+  // A review can switch documents through one ref, or replace its editor
+  // registration without changing documents. Both invalidate the snapshot.
   const [blocks, setBlocks] = useKeyedState<readonly FolioAIBlock[]>(
-    enabled,
+    [sourceKey, editorRef],
     NO_BLOCKS,
   );
 
   useExternalSyncEffect(() => {
-    if (!enabled) {
+    if (sourceKey === null) {
       return undefined;
     }
     let frame: number | null = null;
@@ -80,7 +80,7 @@ export const useFolioDocumentBlocks = (
         cancelAnimationFrame(frame);
       }
     };
-  }, [editorRef, enabled, setBlocks]);
+  }, [editorRef, sourceKey, setBlocks]);
 
   return blocks;
 };

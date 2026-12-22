@@ -20,9 +20,12 @@ import { projectionBranch } from "../chat/projection-fields";
 const SCAN_BUDGET_HINT =
   "The search stopped before it finished, so there may be results it did not reach. Try a narrower search.";
 
-/** What a model does about an empty page: read on before answering from it. */
+/**
+ * What a model does about a page that read empty, in whole or in part: read
+ * on before answering from it.
+ */
 const EMPTY_PAGE_HINT =
-  "No hit was found in the part read so far; the search has not finished, so this does not mean there are none. Repeat the call with nextCursor as cursor, or narrow the search.";
+  "Part of what this search read held no hit and it had no time to read on, so the results so far are not all there are. Repeat the call (with nextCursor as cursor when there is one), or narrow the search.";
 
 type ToolSearchOutcome =
   | CaseLawSearchPaginationOutcome

@@ -57,6 +57,7 @@ import { cn } from "@stll/ui/utils";
 
 import { AcceptAllButton } from "@/components/ai-suggestions/accept-all-button";
 import { DOCKED_COMPOSER_WIDTH_CLASS } from "@/components/ai-suggestions/composer-geometry";
+import { reviewSessionKey } from "@/components/ai-suggestions/playbook-review-store";
 import {
   getReviewBarAction,
   getReviewBarFocusTarget,
@@ -67,6 +68,7 @@ import {
   reviewChangeStatus,
 } from "@/components/ai-suggestions/review-bar.logic";
 import type { ReviewChange } from "@/components/ai-suggestions/review-bar.logic";
+import { showReviewInspector } from "@/components/ai-suggestions/review-inspector";
 import { describeSuggestionChange } from "@/components/ai-suggestions/review-operation-labels";
 import type { SuggestionChange } from "@/components/ai-suggestions/review-operation-labels";
 import {
@@ -85,7 +87,6 @@ import type {
   DocxEditBlockReason,
   DocxEditModeResult,
 } from "@/components/docx/docx-browser-editor.logic";
-import { useInspectorTabsStore } from "@/components/inspector/inspector-tabs-store";
 import { useFormatHotkey } from "@/hooks/use-hydration-safe-hotkey-platform";
 import { detached } from "@/lib/detached";
 import { useEffectiveHotkey } from "@/lib/use-effective-shortcuts";
@@ -97,7 +98,9 @@ const isPending = (change: ReviewChange): boolean =>
 
 type ReviewBarProps = {
   entityId: string;
-  persistence: { type: "local" } | { type: "workspace"; workspaceId: string };
+  persistence:
+    | { type: "local" }
+    | { type: "workspace"; workspaceId: string; fileFieldId: string };
   docxEditorRef: RefObject<DocxEditorRef | null>;
   /** Whether the editor currently accepts edit operations. */
   docxEditable: boolean;
@@ -136,9 +139,13 @@ export const ReviewBar = ({
   // Reading order, not hydration order: the stepper walks the document top to
   // bottom the way the reviewer does. Read once the editor is readable; until
   // then the session is passed through untouched.
+  const sourceKey =
+    persistence.type === "workspace"
+      ? reviewSessionKey(entityId, persistence.fileFieldId)
+      : entityId;
   const documentBlocks = useFolioDocumentBlocks(
     docxEditorRef,
-    storeSuggestions.length > 0,
+    storeSuggestions.length > 0 ? sourceKey : null,
   );
   const changes = groupReviewChanges(
     orderSuggestionsByDocumentPosition(storeSuggestions, documentBlocks),
@@ -247,14 +254,7 @@ export const ReviewBar = ({
       return;
     }
     setFocusedId(entityId, target.id);
-    const tabs = useInspectorTabsStore.getState();
-    const tab = tabs.tabs.find(
-      (candidate) =>
-        candidate.type === "pdf" && candidate.entityId === entityId,
-    );
-    if (tab) {
-      tabs.setFileFacet(tab.id, "playbook", { pulse: true });
-    }
+    showReviewInspector(entityId);
   });
 
   const revertActive = useLatestCallback(() => {

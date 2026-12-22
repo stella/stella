@@ -46,7 +46,7 @@
 // The rule reports those, and any assignment, update or `delete` whose target
 // reaches through `.config`, in case a cast has removed the readonly.
 
-import { eslintCompatPlugin } from "@oxlint/plugins";
+import type { Plugin } from "@oxlint/plugins";
 
 import { isSafeHandlerFactory } from "../apps/api/src/lib/safe-handler-factories.ts";
 import {
@@ -128,7 +128,7 @@ const isHandBuiltDefinition = (node: unknown): boolean => {
   );
 };
 
-export default eslintCompatPlugin({
+export default {
   meta: { name: "require-safe-route-handlers" },
   rules: {
     "no-direct-handler-config": {
@@ -339,4 +339,4 @@ export default eslintCompatPlugin({
       },
     },
   },
-});
+} satisfies Plugin;

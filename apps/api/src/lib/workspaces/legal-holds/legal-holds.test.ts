@@ -17,6 +17,10 @@ import { legalHoldRefusal } from "./refusal";
 const targets = () =>
   ({
     matter: { type: "matter", workspaceId: createSafeId<"workspace">() },
+    matterDeletion: {
+      type: "matterDeletion",
+      workspaceId: createSafeId<"workspace">(),
+    },
     entity: { type: "entity", entityId: createSafeId<"entity">() },
     entities: { type: "entities", entityIds: [createSafeId<"entity">()] },
     entityVersion: {
@@ -27,6 +31,7 @@ const targets = () =>
     files: { type: "files", objectKeys: ["org/matter/file.pdf"] },
     contactIds: { type: "contactIds", ids: [createSafeId<"contact">()] },
     thread: { type: "thread", threadId: createSafeId<"chatThread">() },
+    memory: { type: "memory", memoryId: createSafeId<"aiMemory">() },
     account: { type: "account", userId: mintAuthProviderId<"user">() },
     organization: { type: "organization" },
   }) as const satisfies Record<HoldTarget["type"], HoldTarget>;

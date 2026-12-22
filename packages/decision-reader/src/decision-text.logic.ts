@@ -275,11 +275,13 @@ export const wrappedParagraphRuns = (
 const CAPTION_FORMS_BY_JURISDICTION = {
   AUT: null,
   BRA: null,
+  ESP: null,
   COE: null,
   CZE: CZ_CAPTION_FORMS,
   EU: null,
   GBR: null,
   HUN: null,
+  ITA: null,
   POL: null,
   SVK: SK_CAPTION_FORMS,
   USA: null,

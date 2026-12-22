@@ -6,13 +6,18 @@ import { IDEMPOTENT_SUBMISSION } from "@/lib/idempotency/mutation-submission.log
 import { useIdempotentSubmit } from "@/lib/idempotency/use-idempotent-submit";
 import type { IdempotentRequest } from "@/lib/idempotency/use-idempotent-submit";
 
-type MutationSubmission<TVariables, TData> = {
+type MutationSubmission<TVariables, TData, TError, TContext> = {
   [IDEMPOTENT_SUBMISSION]: TVariables;
   execute: () => Promise<TData>;
+  lifecycle: {
+    [
+      K in "onMutate" | "onSuccess" | "onError" | "onSettled"
+    ]: UseMutationOptions<TData, TError, TVariables, TContext | undefined>[K];
+  };
 };
 
 type IdempotentMutationOptions<TData, TError, TVariables, TContext> = Omit<
-  UseMutationOptions<TData, TError, TVariables, TContext>,
+  UseMutationOptions<TData, TError, TVariables, TContext | undefined>,
   "mutationFn"
 > & {
   idempotencyScope?: string;
@@ -53,8 +58,41 @@ const callbacksForSubmission = <TData, TError, TVariables, TContext>(
   }) satisfies MutateOptions<
     TData,
     TError,
-    MutationSubmission<TVariables, TData>,
-    TContext
+    MutationSubmission<TVariables, TData, TError, TContext>,
+    TContext | undefined
+  >;
+
+const completionCallbacks = <TData, TError, TVariables, TContext>() =>
+  ({
+    onSuccess: (data, submission, result, context) =>
+      submission.lifecycle.onSuccess?.(
+        data,
+        submission[IDEMPOTENT_SUBMISSION],
+        result,
+        context,
+      ),
+    onError: (error, submission, result, context) =>
+      submission.lifecycle.onError?.(
+        error,
+        submission[IDEMPOTENT_SUBMISSION],
+        result,
+        context,
+      ),
+    onSettled: (...args) => {
+      const [data, error, submission, result, context] = args;
+      return submission.lifecycle.onSettled?.(
+        data,
+        error,
+        submission[IDEMPOTENT_SUBMISSION],
+        result,
+        context,
+      );
+    },
+  }) satisfies UseMutationOptions<
+    TData,
+    TError,
+    MutationSubmission<TVariables, TData, TError, TContext>,
+    TContext | undefined
   >;
 
 /** Capture the intent before TanStack starts a mutation, so every automatic retry keeps its key. */
@@ -75,30 +113,15 @@ export const useIdempotentMutation = <
   const submit = useIdempotentSubmit();
   const mutation = useMutation({
     ...options,
-    mutationFn: async (submission: MutationSubmission<TVariables, TData>) =>
-      await submission.execute(),
-    ...(onMutate === undefined
-      ? {}
-      : {
-          onMutate: async (
-            submission: MutationSubmission<TVariables, TData>,
-            context: Parameters<typeof onMutate>[1],
-          ) => await onMutate(submission[IDEMPOTENT_SUBMISSION], context),
-        }),
-    onSuccess: (data, submission, result, context) =>
-      onSuccess?.(data, submission[IDEMPOTENT_SUBMISSION], result, context),
-    onError: (error, submission, result, context) =>
-      onError?.(error, submission[IDEMPOTENT_SUBMISSION], result, context),
-    onSettled: (...args) => {
-      const [data, error, submission, result, context] = args;
-      return onSettled?.(
-        data,
-        error,
+    mutationFn: async (
+      submission: MutationSubmission<TVariables, TData, TError, TContext>,
+    ) => await submission.execute(),
+    onMutate: async (submission, context) =>
+      await submission.lifecycle.onMutate?.(
         submission[IDEMPOTENT_SUBMISSION],
-        result,
         context,
-      );
-    },
+      ),
+    ...completionCallbacks<TData, TError, TVariables, TContext>(),
   });
   const captureSubmission = (variables: TVariables) => {
     const operation = idempotencyScope;
@@ -106,6 +129,9 @@ export const useIdempotentMutation = <
     const request = submit.prepare({ body: variables, operation });
     return {
       [IDEMPOTENT_SUBMISSION]: variables,
+      // Query observers refresh pending options on rerender. The lifecycle
+      // belongs to the same render that captured the request and its target.
+      lifecycle: { onMutate, onSuccess, onError, onSettled },
       execute: async () =>
         await submit.run({ body: variables, operation, request, send }),
     };

@@ -312,11 +312,33 @@ describe("claimParagraphNumbers", () => {
       {
         id: "P1",
         text: page,
-        source: { type: "pdf-page", pageNumber: 1 },
+        source: {
+          type: "pdf-page",
+          pageNumber: 1,
+          pdfOffsetVersion: "darkline-utf16-v2",
+        },
         structure: { type: "pdf-lines", boxes: null },
       },
     ];
     const paragraphOf = claimParagraphNumbers(blocks);
+    expect(resolveParagraphScope(blocks, { from: 2, to: 2 })).toMatchObject({
+      type: "resolved",
+      scope: { pdfOffsetVersion: "darkline-utf16-v2" },
+    });
+    const previous = {
+      kind: "paragraphs",
+      from: 2,
+      to: 2,
+      numbering: "document",
+      start: { blockId: "P1", offset: 0 },
+      end: { blockId: "P1", offset: 7 },
+    } as const;
+    expect(scopePassages(blocks, previous)?.[0]?.start).toBe(
+      page.indexOf("2. I met"),
+    );
+    expect(
+      scopePassages(blocks, { ...previous, end: { blockId: "P2", offset: 0 } }),
+    ).toBeNull();
     const claimAt = (words: string, pageNumber = 1) => {
       const start = page.indexOf(words);
       return {

@@ -28,8 +28,7 @@
 // (oxlint.config.ts); so is a role a component sets for its own popup, which
 // never appears at a product call site.
 
-import type { CreateOnceRule, ESTree } from "@oxlint/plugins";
-import { eslintCompatPlugin } from "@oxlint/plugins";
+import type { CreateOnceRule, ESTree, Plugin } from "@oxlint/plugins";
 
 import {
   INPUT_TYPES_OUTSIDE_INPUT_RULE,
@@ -358,7 +357,7 @@ const nativeRule = (module: string): CreateOnceRule => {
 // One rule per registry row of kind "native", named `no-native-<module>`.
 // .oxlint-plugins/__tests__/no-native-ui-registry.test.ts fails when this list
 // and the registry disagree.
-export default eslintCompatPlugin({
+export default {
   meta: { name: "no-native-ui" },
   rules: {
     "no-native-accordion": nativeRule("accordion"),
@@ -388,4 +387,4 @@ export default eslintCompatPlugin({
     "no-native-textarea": nativeRule("textarea"),
     "no-native-tooltip": nativeRule("tooltip"),
   },
-});
+} satisfies Plugin;

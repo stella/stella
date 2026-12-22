@@ -75,6 +75,11 @@ import {
   type CorpusFamily,
   isActiveCorpusIndexGenerationStatus,
 } from "@/api/lib/legal-search/corpus-generation-contract";
+import {
+  type CorpusIndexDateWalkPending,
+  corpusIndexDateWalkPendingMessage,
+  readPendingCorpusIndexDateWalksTx,
+} from "@/api/lib/legal-search/corpus-index-date-walk-gate";
 import { requireRegisteredCorpusIndexManifest } from "@/api/lib/legal-search/corpus-index-generation-store";
 import {
   corpusIndexIdFromManifest,
@@ -149,7 +154,16 @@ export type CorpusIndexSeedingAdvance =
   /** Another transaction holds the next row; nothing moved. */
   | { type: "busy"; pass: CorpusIndexSeedingPass }
   /** The generation does not take every change, so it cannot be seeded. */
-  | { type: "inactive"; status: string | null };
+  | { type: "inactive"; status: string | null }
+  /**
+   * A route the generation walks by date has no completed walk yet; nothing
+   * moved. `message` names the command that runs the walks.
+   */
+  | {
+      type: "date_walk_pending";
+      walks: readonly CorpusIndexDateWalkPending[];
+      message: string;
+    };
 
 /**
  * More distinct legislation jurisdictions than any deployment holds; the
@@ -527,6 +541,11 @@ const completePassTx = async (
  * stay seeded while it runs. A busy page (the next row is locked by a
  * writer) moves nothing. The pass row is locked for update, so two callers
  * never walk one pass at once.
+ *
+ * A generation that walks a route by date (`corpus-index-route-date-walk.ts`)
+ * is refused, in this transaction, until each such walk has completed: the
+ * walk numbers the route's states by date, and this pass would number them
+ * by id. There is no fallback to id order.
  */
 export const advanceCorpusIndexGenerationSeedingTx = async (
   tx: Transaction,
@@ -538,9 +557,25 @@ export const advanceCorpusIndexGenerationSeedingTx = async (
     return active;
   }
   const { manifest } = active;
+  const pendingWalks = await readPendingCorpusIndexDateWalksTx(
+    tx,
+    target,
+    manifest,
+  );
+  // Asked before a pass begins, so a refusal leaves no pass row; the page
+  // asks again (`corpus-index-date-walk-gate.ts`).
+  if (pendingWalks.length > 0) {
+    return {
+      type: "date_walk_pending",
+      walks: pendingWalks,
+      message: corpusIndexDateWalkPendingMessage(target, pendingWalks),
+    };
+  }
   const locked = await lockCorpusIndexGenerationSeedingPass(tx, target);
   let pass: PassRow;
-  if (locked === undefined || locked.completedAt !== null) {
+  if (locked?.completedAt === null) {
+    pass = locked;
+  } else {
     // Read without the projection fence: an erase-only mode set after this
     // read only takes a jurisdiction out of the routes (the mode is final),
     // so these routes ask for no less than the walk owes, and the walk's
@@ -557,8 +592,6 @@ export const advanceCorpusIndexGenerationSeedingTx = async (
       }
     }
     pass = await startPassTx(tx, target, routes, locked);
-  } else {
-    pass = locked;
   }
   const after = pass.afterEntityId ?? undefined;
   const page = await bootstrapCorpusProjectionDesiredStateBatchTx(
@@ -615,6 +648,12 @@ export const advanceCorpusIndexGenerationSeedingTx = async (
             seeded: page.seededCount,
           };
     }
+    case "date_walk_pending":
+      return {
+        type: "date_walk_pending",
+        walks: page.walks,
+        message: page.message,
+      };
     default:
       page satisfies never;
       return panic(`Unhandled page: ${String(page)}`);

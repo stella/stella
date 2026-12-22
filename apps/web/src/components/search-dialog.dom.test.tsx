@@ -139,6 +139,7 @@ const searchRequestBodies: unknown[] = [];
 const searchAggregationsRequestBodies: unknown[] = [];
 const caseLawSectionRequestBodies: unknown[] = [];
 let searchHits: readonly GlobalSearchHit[] = [hit];
+let searchNextCursor: string | null = null;
 let searchResponseGate: Promise<void> | null = null;
 let searchAggregationsGate: Promise<unknown> | null = null;
 let searchAggregationsTotalCount = 1;
@@ -192,7 +193,7 @@ globalThis.fetch = Object.assign(
       await searchResponseGate;
       return Response.json({
         hits: searchHits,
-        nextCursor: null,
+        nextCursor: searchNextCursor,
         chatCoverage: searchChatCoverage,
         previewLocatorCandidates: [],
       });
@@ -259,6 +260,7 @@ afterEach(() => {
   searchAggregationsRequestBodies.length = 0;
   caseLawSectionRequestBodies.length = 0;
   searchHits = [hit];
+  searchNextCursor = null;
   searchResponseGate = null;
   searchAggregationsGate = null;
   searchAggregationsTotalCount = 1;
@@ -512,6 +514,39 @@ test.each([
     ).toBe("true");
   },
 );
+
+test("an empty page with another behind it does not say the search found nothing", async () => {
+  searchHits = [];
+  const nothingFound = messages.search.noResults.replace(
+    "{query}",
+    "engagement",
+  );
+  // The last page empty: the search found nothing.
+  await mount();
+  await typeQuery(nothingFound);
+
+  testing.cleanup();
+  searchNextCursor = "page-2";
+  searchRequestBodies.length = 0;
+  await mount();
+  const input = testing.screen.getByRole("combobox", {
+    name: messages.common.search,
+  });
+  await testing.act(async () => {
+    testing.fireEvent.input(input, { target: { value: "engagement" } });
+  });
+  await testing.waitFor(() =>
+    expect(searchRequestBodies.length).toBeGreaterThan(0),
+  );
+  // Answered once the loading skeleton is gone; a page follows, so the
+  // answer is not "nothing found".
+  await testing.waitFor(() =>
+    expect(document.querySelector('[data-slot="skeleton"]') === null).toBe(
+      true,
+    ),
+  );
+  expect(testing.screen.queryByText(nothingFound)).toBeNull();
+});
 
 test("Case law scope asks only the case-law search and drops matter recents and actions", async () => {
   await mount();

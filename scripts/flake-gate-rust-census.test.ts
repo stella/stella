@@ -9,6 +9,7 @@ import {
 import { tmpdir } from "node:os";
 import path from "node:path";
 
+import { trackedPaths } from "../packages/scripts/src/git-tracked-paths";
 import { selectRustTargets } from "./flake-gate-rust";
 
 const root = path.resolve(import.meta.dir, "..");
@@ -25,15 +26,7 @@ const compareText = (left: string, right: string) => {
 
 type AttributeShape = { path: string; hasArgs: boolean };
 
-const trackedRustFiles = () => {
-  const result = Bun.spawnSync(["git", "ls-files", "--", "*.rs"], {
-    cwd: root,
-  });
-  if (!result.success) {
-    throw new TypeError("Cannot enumerate tracked Rust files");
-  }
-  return result.stdout.toString().trim().split("\n").filter(Boolean);
-};
+const trackedRustFiles = () => trackedPaths(root, { pathspecs: ["*.rs"] });
 
 const rustTestAttributeShapes = (): AttributeShape[] => {
   const shapes = new Map<string, AttributeShape>();

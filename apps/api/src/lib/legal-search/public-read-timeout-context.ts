@@ -1,5 +1,4 @@
 import { panic, Result, TaggedError } from "better-result";
-import { AsyncLocalStorage } from "node:async_hooks";
 
 import { registerPublicReadIo } from "@stll/case-law-ingestion-core/public-read-io-hook";
 import { declareFingerprintFields } from "@stll/errors";
@@ -8,6 +7,7 @@ import type { Fetcher, FetchWithTimeoutInit } from "@stll/fetch";
 import type { AnyDrizzle } from "@/api/db/scoped";
 import type { Transaction } from "@/api/db/types";
 import { detached } from "@/api/lib/analytics/capture";
+import { contextStore } from "@/api/lib/async-context/context-stores";
 import { withAggregateTransaction } from "@/api/lib/db/aggregate-lock";
 import { failureSink } from "@/api/lib/observability/failure";
 import { observeFailure } from "@/api/lib/observability/observe-failure";
@@ -20,6 +20,7 @@ import type {
 } from "./public-read-transports";
 
 type PublicReadWork = {
+  // oxlint-disable-next-line no-retained-promise/no-retained-promise -- one read scope's own work, drained when the scope ends
   pending: Set<Promise<void>>;
   status: "active" | "settling" | "settled";
 };
@@ -29,7 +30,9 @@ type PublicReadContext = {
   work?: PublicReadWork | undefined;
 };
 
-const publicReadTimeout = new AsyncLocalStorage<PublicReadContext>();
+const publicReadTimeout = contextStore<PublicReadContext>(
+  "public-read.timeout",
+);
 
 /** Undefined when there is nothing to combine. */
 export const combinedPublicReadSignal = (
@@ -88,17 +91,22 @@ export const runWithPublicReadScope = async <T>(
             try: fn,
             catch: (error: unknown) => error,
           });
-          work.status = "settling";
-          while (work.pending.size > 0) {
-            await Promise.allSettled(work.pending);
-          }
-          work.status = "settled";
+          await settlePublicReadWork(work);
           return scopeSignal?.aborted
             ? Result.err(scopeSignal.reason)
             : outcome;
         },
       ),
   );
+};
+
+/** Close a scope to new reads once every read already in it has ended. */
+const settlePublicReadWork = async (work: PublicReadWork): Promise<void> => {
+  work.status = "settling";
+  while (work.pending.size > 0) {
+    await Promise.allSettled(work.pending);
+  }
+  work.status = "settled";
 };
 
 const registerPublicRead = (work: PublicReadWork | undefined) => {
@@ -186,6 +194,7 @@ const ownedResponse = ({
     | { status: "active" }
     | {
         status: "cancelling";
+        // oxlint-disable-next-line no-retained-promise/no-retained-promise -- one response body's own cancellation
         completion: Promise<Result<void, PublicReadCleanupError>>;
       }
     | { status: "settled" } = { status: "active" };

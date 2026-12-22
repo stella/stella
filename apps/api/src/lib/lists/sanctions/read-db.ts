@@ -1,4 +1,4 @@
-import { Result, TaggedError } from "better-result";
+import { panic, Result, TaggedError } from "better-result";
 import { sql } from "drizzle-orm";
 
 import { stellaPublicSanctionsReader } from "@/api/db/rls";
@@ -43,23 +43,35 @@ export const createSanctionsPublicReadDb = <
       );
       return await fn(tx);
     });
-  let validation: Promise<Result<void, SanctionsPublicRoleError>> | undefined;
+  // Settled only: a caller that finds the role unvalidated probes it under
+  // its own read, so no caller awaits another's probe, and a failed probe is
+  // answered to its caller alone and tried again by the next.
+  let roleValidation: { status: "unvalidated" } | { status: "validated" } = {
+    status: "unvalidated",
+  };
   const validateRole = async () => {
-    // Probe outside screening: its recoverable list failures must not mask a
-    // deployment that cannot assume the anonymous reader role.
-    validation ??= Result.tryPromise({
-      try: async () => await read(() => undefined),
-      catch: () =>
-        new SanctionsPublicRoleError({
-          message: "Public sanctions database role is unavailable",
-        }),
-    }).then((result) => {
-      if (result.isErr()) {
-        validation = undefined;
+    switch (roleValidation.status) {
+      case "validated":
+        return Result.ok(undefined);
+      case "unvalidated": {
+        // Probe outside screening: its recoverable list failures must not
+        // mask a deployment that cannot assume the anonymous reader role.
+        const probed = await Result.tryPromise({
+          try: async () => await read(() => undefined),
+          catch: () =>
+            new SanctionsPublicRoleError({
+              message: "Public sanctions database role is unavailable",
+            }),
+        });
+        if (probed.isOk()) {
+          roleValidation = { status: "validated" };
+        }
+        return probed;
       }
-      return result;
-    });
-    return await validation;
+      default:
+        roleValidation satisfies never;
+        return panic("Unhandled sanctions role validation state");
+    }
   };
   read[PUBLIC_SANCTIONS_READ_DB] = true as const;
   read.validateRole = validateRole;

@@ -89,7 +89,7 @@ export const SHAREPOINT_CURRENT_VERSION = {
 export type SharepointCurrentVersion =
   (typeof SHAREPOINT_CURRENT_VERSION)[keyof typeof SHAREPOINT_CURRENT_VERSION];
 
-const NOT_IN_SHAREPOINT_KEY =
+export const NOT_IN_SHAREPOINT_KEY =
   "sharepoint.link.status.notInSharepoint" as const satisfies TranslationKey;
 
 type SharepointCurrentVersionArgs = {

@@ -1,4 +1,5 @@
 import { OPAQUE_CURSOR_KEYWORD } from "@stll/api-contract/opaque-cursor";
+import { pushEach } from "@stll/collections";
 
 /**
  * An opaque cursor's shorter `maxLength`, on a node the current schema marks
@@ -578,8 +579,9 @@ class SchemaComparison {
         rule: "unsupported-schema-keyword-changed",
       });
     } else if (!sameValue(previousAgentInput, currentAgentInput)) {
-      breaks.push(
-        ...agentInputBreaks(
+      pushEach(
+        breaks,
+        agentInputBreaks(
           previousAgentInput,
           currentAgentInput,
           pointer(path, AGENT_INPUT_KEYWORD),
@@ -644,10 +646,11 @@ class SchemaComparison {
       });
     }
 
-    breaks.push(
-      ...(this.output
+    pushEach(
+      breaks,
+      this.output
         ? outputValueBreaks(old, next, path)
-        : inputValueBreaks(old, next, path)),
+        : inputValueBreaks(old, next, path),
     );
 
     const opaqueCursor =
@@ -655,8 +658,9 @@ class SchemaComparison {
       next[OPAQUE_CURSOR_KEYWORD] === true &&
       types(next).length === 1 &&
       types(next).at(0) === "string";
-    breaks.push(
-      ...tightenedConstraints(produced, accepted).map((key) => {
+    pushEach(
+      breaks,
+      tightenedConstraints(produced, accepted).map((key) => {
         if (this.output) {
           return {
             path: pointer(path, key),
@@ -862,8 +866,9 @@ class SchemaComparison {
             : "input-property-removed",
         });
       } else {
-        breaks.push(
-          ...this.compare(oldProperties[name], newProperties[name], fieldPath),
+        pushEach(
+          breaks,
+          this.compare(oldProperties[name], newProperties[name], fieldPath),
         );
       }
     }
@@ -878,8 +883,9 @@ class SchemaComparison {
           rule: LEGACY_OUTPUT_ADDITIONS.closedObjectProperty,
         });
       } else if (isRecord(old["additionalProperties"])) {
-        breaks.push(
-          ...this.compare(
+        pushEach(
+          breaks,
+          this.compare(
             old["additionalProperties"],
             newProperties[name],
             fieldPath,
@@ -925,8 +931,9 @@ class SchemaComparison {
         next["prefixItems"] !== undefined || old["prefixItems"] !== undefined
           ? "prefixItems"
           : "items";
-      breaks.push(
-        ...this.compare(
+      pushEach(
+        breaks,
+        this.compare(
           oldTuple.at(index) ?? oldRest,
           newTuple.at(index) ?? newRest,
           pointer(pointer(path, keyword), index),
@@ -934,7 +941,7 @@ class SchemaComparison {
       );
     }
     if (oldRest !== undefined || newRest !== undefined) {
-      breaks.push(...this.compare(oldRest, newRest, pointer(path, "items")));
+      pushEach(breaks, this.compare(oldRest, newRest, pointer(path, "items")));
     }
     return breaks;
   }

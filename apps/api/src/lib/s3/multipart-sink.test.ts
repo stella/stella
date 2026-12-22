@@ -1,5 +1,7 @@
 import { describe, expect, test } from "bun:test";
 
+import { rejectionOf } from "@stll/property-testing/rejection";
+
 import { createS3CredentialGuard } from "@/api/lib/s3/credential-guard";
 import {
   createMultipartSink,
@@ -142,6 +144,12 @@ describe("multipart upload sink", () => {
       return undefined;
     });
     await firstStarted.promise;
+    expect(await rejectionOf(sink.write(new Uint8Array([9])))).toMatchObject({
+      message: expect.stringContaining("Await the current multipart write"),
+    });
+    expect(await rejectionOf(sink.end())).toMatchObject({
+      message: expect.stringContaining("Await the current multipart write"),
+    });
     expect(sizes).toEqual([4]);
     expect(written).toBe(false);
     releaseFirst.resolve(undefined);

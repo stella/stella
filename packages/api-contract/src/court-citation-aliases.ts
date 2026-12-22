@@ -1,5 +1,6 @@
 import { panic } from "better-result";
 
+import { pushEach } from "@stll/collections";
 import { foldToAscii, normalizeUnicode } from "@stll/text-normalize";
 
 import {
@@ -144,14 +145,17 @@ export const directoryCourtAliases = (
   }
   const { seat, branch, pragueDistrict, seatCode } = court;
   if (seat === undefined) {
-    aliases.push(...apexAliases(country, head));
+    pushEach(aliases, apexAliases(country, head));
     return [...new Set(aliases)];
   }
   const seats = seatTexts(seat);
   if (pragueDistrict !== undefined) {
     const number = String(pragueDistrict);
     seats.push(`v Praze ${number}`);
-    aliases.push(...head.codes.map((code) => `${code} P${number}`));
+    pushEach(
+      aliases,
+      head.codes.map((code) => `${code} P${number}`),
+    );
   }
   const based = [
     ...head.forms.flatMap((form) => seats.map((text) => joined(form, text))),
@@ -161,11 +165,11 @@ export const directoryCourtAliases = (
       : head.codes.map((code) => joined(code, seatCode))),
   ];
   if (branch === undefined) {
-    aliases.push(...based);
+    pushEach(aliases, based);
     return [...new Set(aliases)];
   }
   const branchSeats = seatTexts(branch);
-  aliases.push(
+  pushEach(aliases, [
     ...based.map((base) => joined(base, "pobočky", branch.genitive)),
     ...based.flatMap((base) =>
       ["pobočka", "pobočky", "pobočce", "pobočkou"].flatMap((noun) =>
@@ -180,7 +184,7 @@ export const directoryCourtAliases = (
     ...head.codes.flatMap((code) =>
       branchSeats.map((text) => joined(code, text)),
     ),
-  );
+  ]);
   return [...new Set(aliases)];
 };
 

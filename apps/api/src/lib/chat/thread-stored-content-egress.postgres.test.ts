@@ -1,7 +1,7 @@
 import { panic, Result } from "better-result";
 import type { ReservedSQL, SQL } from "bun";
 import { describe, expect, test } from "bun:test";
-import { eq } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 
 import { MEMBER_REMOVAL_BUSY_CODE } from "@stll/api-contract";
 import { waitForExternalState } from "@stll/property-testing/external-state";
@@ -49,7 +49,7 @@ import { toSafeDbMock } from "@/api/tests/scoped-db-mock";
 const databaseUrl = process.env["DATABASE_URL"];
 const runPostgresTests = process.env["STELLA_RUN_POSTGRES_TESTS"] === "true";
 
-/** Line failures the fence captured; none of these tests provokes one. */
+/** Line failures the fence captured, for the tests that provoke one. */
 const lineFailures: unknown[] = [];
 
 /** The fence's own wait budget, as the production caller gives it. */
@@ -763,6 +763,67 @@ if (!databaseUrl || !runPostgresTests) {
         expect(thirdRan).toBe(true);
         await first.release();
         await second.release();
+      });
+    }, 30_000);
+
+    // timeout: the egress has a 10 s real-clock budget it should barely use,
+    // on top of opening three sessions.
+    test("an egress gets the fence while writes to its thread overlap without a gap", async () => {
+      await withGatedTestClients(databaseUrl, async ({ openClient }) => {
+        const waiter = await openClient().sql.reserve();
+        const fence = {
+          organizationId: mintAuthProviderId<"organization">(),
+          threadId: createSafeId<"chatThread">(),
+          userId: mintAuthProviderId<"user">(),
+        };
+        const writing = { on: true };
+        const bothWrote = deferred();
+        const wrote = new Set<string>();
+        // One writer always waits for the key the other holds, so each commit
+        // hands it straight on and a try never finds it free.
+        const writer = async (name: string) => {
+          const { db } = openClient();
+          while (writing.on) {
+            // db-await-in-loop: one writer's transactions follow each other.
+            await db.transaction(async (tx) => {
+              await lockThreadStoredContentTransitionOnTx(tx, fence.threadId);
+              wrote.add(name);
+              if (wrote.size === 2) {
+                bothWrote.resolve();
+              }
+              await tx.execute(sql`SELECT pg_sleep(0.05)`);
+            });
+          }
+        };
+        const writers = [writer("first"), writer("second")];
+        try {
+          await settledWithin(bothWrote.promise, {
+            description: "both writers took the thread key",
+          });
+          const egress = await withChatStoredContentEgressSessionLock({
+            connection: waiter,
+            ...fence,
+            ...EGRESS_WAIT,
+            waitMs: 10_000,
+            work: async () => await Promise.resolve("egress ran"),
+          });
+          expect(egress.isOk() ? egress.value : egress.error).toBe(
+            "egress ran",
+          );
+          // The short lock timeout ended with the try that set it.
+          const budget =
+            await waiter.unsafe<{ lock_timeout: string }[]>(
+              "SHOW lock_timeout",
+            );
+          expect(budget.at(0)?.lock_timeout).not.toBe("1s");
+        } finally {
+          writing.on = false;
+          const settled = await Promise.allSettled(writers);
+          await waiter.release();
+          expect(
+            settled.filter((entry) => entry.status === "rejected"),
+          ).toEqual([]);
+        }
       });
     }, 30_000);
 

@@ -1,5 +1,5 @@
 import { panic, Result } from "better-result";
-import { and, eq, inArray, or, sql } from "drizzle-orm";
+import { and, eq, inArray, sql } from "drizzle-orm";
 import * as v from "valibot";
 
 import { apiDateTimeSchema } from "@stll/api-contract/api-date";
@@ -9,6 +9,7 @@ import {
 } from "@stll/api-contract/entity-views";
 import { Temporal } from "@stll/time";
 
+import { allOf, anyOf } from "@/api/db/predicates";
 import { entities, fields } from "@/api/db/schema";
 import { ACCOUNT_ACCESS, createSafeHandler } from "@/api/lib/api-handlers";
 import type { WorkspaceHandlerConfig } from "@/api/lib/api-handlers";
@@ -293,17 +294,17 @@ const calendarTasks = createSafeHandler(
       datePropertyIds,
       endDatePropertyId: body.endDatePropertyId,
     });
-    const dateClause = or(...dateConditions);
+    const dateClause = anyOf(dateConditions);
     if (!dateClause) {
       return Result.ok({ tasks: [] });
     }
 
-    const whereClause = and(
+    const whereClause = allOf([
       eq(entities.workspaceId, workspaceId),
       workTask(entities),
       ...buildFilterConditions(arrayOrEmpty(body.filters)),
       dateClause,
-    );
+    ]);
     const limit = LIMITS.calendarTasksMax;
     const loaded = yield* Result.await(
       safeDb(async (tx) => {
@@ -321,12 +322,12 @@ const calendarTasks = createSafeHandler(
           })
           .from(entities)
           .where(whereClause)
-          .orderBy(
+          .orderBy(() => [
             ...buildSortExpressions(
               arrayOrEmpty(body.sorts),
               session.activeOrganizationId,
             ),
-          )
+          ])
           .limit(limit + 1);
 
         if (taskRows.length > limit) {

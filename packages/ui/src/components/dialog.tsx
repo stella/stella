@@ -70,9 +70,18 @@ const Dialog = <Payload,>({
         <DialogPrimitive.Root
           {...props}
           onOpenChange={(open, details) => {
-            const hasChanges =
-              dirty ||
-              [...forms.sources.values()].some((source) => source.dirty);
+            const sources = [...forms.sources.values()];
+            // Keep the submitting owner mounted until it can close on success
+            // or give back its unchanged inputs on failure.
+            if (
+              !open &&
+              GUARDED_CLOSE_REASONS.has(details.reason) &&
+              sources.some((source) => source.submitting)
+            ) {
+              details.cancel();
+              return;
+            }
+            const hasChanges = dirty || sources.some((source) => source.dirty);
             const isEscape = details.reason === "escape-key";
             // Keydowns repeated by one held Escape are one request, so holding
             // the key never runs through the hint into a discard.
@@ -122,6 +131,8 @@ const Dialog = <Payload,>({
 };
 
 const DialogPortal = DialogPrimitive.Portal;
+// For compound dialogs whose host already supplies the portal and backdrop.
+const DialogPopupSurface = DialogPrimitive.Popup;
 
 function DialogTrigger({
   tooltip,
@@ -367,6 +378,7 @@ export {
   DialogBackdrop,
   DialogBackdrop as DialogOverlay,
   DialogPopup,
+  DialogPopupSurface,
   DialogPopup as DialogContent,
   DialogHeader,
   DialogFooter,
