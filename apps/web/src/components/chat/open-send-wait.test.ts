@@ -5,13 +5,18 @@ import type {
   LocalRunQuestionPause,
 } from "@stll/api-contract/chat-local-run-question";
 import {
+  CHAT_MEMBER_SEND_ACTION,
+  CHAT_SEND_INTENT,
   CHAT_SEND_WAIT,
+  CHAT_TURN_STEERING,
+  chatSendIntent,
   type ChatSendWait,
 } from "@stll/api-contract/chat-send-intent";
 
 import {
   openMemberWaitKeys,
   openSendWaitOf,
+  questionAnsweredBySend,
 } from "@/components/chat/chat-ui-tools";
 import type { PersistedChatMessage } from "@/components/chat/chat-ui-tools";
 
@@ -149,6 +154,39 @@ describe("what a message typed now finds the turn waiting for", () => {
       );
     });
   }
+
+  test("shows a question as answered by the message exactly where sending answers it", () => {
+    for (const { asked, name, parts } of CASES) {
+      const waiting = openSendWaitOf({
+        actsOnTurnOf: () => true,
+        localRunQuestion: asked,
+        messages: messagesOf(parts),
+      });
+      if (waiting === null) {
+        expect(
+          questionAnsweredBySend(waiting, CHAT_TURN_STEERING.steerable),
+        ).toBeNull();
+        continue;
+      }
+      for (const steering of Object.values(CHAT_TURN_STEERING)) {
+        const intent = chatSendIntent(
+          { type: "waiting_on_member", steering, wait: waiting.wait },
+          CHAT_MEMBER_SEND_ACTION.send,
+        );
+        expect({
+          name,
+          steering,
+          answers: questionAnsweredBySend(waiting, steering) !== null,
+        }).toEqual({
+          name,
+          steering,
+          answers:
+            intent === CHAT_SEND_INTENT.answerQuestion ||
+            intent === CHAT_SEND_INTENT.answerThenSteer,
+        });
+      }
+    }
+  });
 
   test("never another person's question", () => {
     expect(

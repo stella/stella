@@ -17,7 +17,9 @@ import {
   type AskUserAnswer,
   askUserAnswersByQuestion,
   askUserAnswerValues,
+  type AskUserPick,
   type AskUserQuestion,
+  askUserReplyOf,
   askUserSelectionOf,
 } from "@stll/api-contract/chat-ask-user";
 import {
@@ -340,7 +342,7 @@ const AskUserAnswerView = ({
   answer,
   pairs,
 }: {
-  answer: AskUserAnswer | null | undefined;
+  answer: AskUserAnswer | AskUserPick | null | undefined;
   pairs: readonly ChatAnonRestoration[];
 }) => {
   const t = useTranslations();
@@ -480,8 +482,8 @@ const useAskUserEntry = ({
     }
     const stored = askUserDraftsFromOutput(input.questions, answeredOutput);
     setDrafts(stored);
-    setReply(answeredOutput.reply ?? "");
-    setStoredReply(answeredOutput.reply ?? "");
+    setReply(askUserReplyOf(answeredOutput) ?? "");
+    setStoredReply(askUserReplyOf(answeredOutput) ?? "");
     setStoredDrafts(stored);
     reopen();
     setMode("editing");
@@ -502,7 +504,8 @@ const useAskUserEntry = ({
     [drafts, toolCallId],
   );
 
-  const shownReply = answeredOutput?.reply ?? reply;
+  const shownReply =
+    (answeredOutput === null ? null : askUserReplyOf(answeredOutput)) ?? reply;
   return {
     /** Whether the card shows a reply: while edited, one it was sent with. */
     holdsReply: (isEditing ? storedReply : shownReply) !== "",

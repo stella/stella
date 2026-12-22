@@ -153,6 +153,8 @@ const CODEX_CAPABILITIES: Readonly<Record<HarnessCapability, boolean>> = {
   network_policy: false,
   // Nor can it put a host to the member before reaching it.
   network_ask: false,
+  // `item/tool/requestUserInput` takes an empty list for a question.
+  partial_answers: true,
 };
 
 /**

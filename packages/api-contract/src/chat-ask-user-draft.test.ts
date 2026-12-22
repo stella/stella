@@ -1,6 +1,14 @@
 import { describe, expect, test } from "bun:test";
+import * as v from "valibot";
 
-import { askUserOutputRefusal, type AskUserQuestion } from "./chat-ask-user";
+import {
+  askUserAnswersByQuestion,
+  askUserAnswerValues,
+  askUserOutputRefusal,
+  askUserOutputSchema,
+  type AskUserQuestion,
+  askUserReplyOf,
+} from "./chat-ask-user";
 import {
   askUserAnswersOf,
   type AskUserDraft,
@@ -192,7 +200,9 @@ describe("a message that answers the card", () => {
       words,
     );
     expect(output).toEqual({
-      answers: [{ question: documents.question, selected: ["NDA C"] }],
+      answers: [
+        { index: 0, question: documents.question, selected: ["NDA C"] },
+      ],
       reply: words,
     });
     expect(askUserOutputRefusal([documents], output)).toBeNull();
@@ -211,7 +221,9 @@ describe("a message that answers the card", () => {
       words,
     );
     expect(output).toEqual({
-      answers: [{ question: documents.question, selected: ["Lease A"] }],
+      answers: [
+        { index: 0, question: documents.question, selected: ["Lease A"] },
+      ],
       reply: words,
     });
     expect(askUserOutputRefusal(questions, output)).toBeNull();
@@ -221,23 +233,40 @@ describe("a message that answers the card", () => {
     });
   });
 
-  test("keeps the exact-selection rule and the questions' order beside a reply", () => {
+  test("takes only options the card offered beside a reply, each question once", () => {
     const questions = [documents, side];
+    const picks = [
+      { index: 0, question: documents.question, selected: ["NDA C"] },
+      { index: 1, question: side.question, selected: ["Tenant"] },
+    ];
+    expect(
+      askUserOutputRefusal(questions, { answers: picks, reply: words }),
+    ).toBeNull();
+    for (const refused of [
+      { index: 0, question: documents.question, selected: ["Lease D"] },
+      { index: 1, question: side.question, selected: ["Both, jointly"] },
+      { index: 1, question: side.question, selected: ["Landlord", "Tenant"] },
+      // Named by its place, whatever its words say.
+      { index: 0, question: side.question, selected: ["Tenant"] },
+      { index: 2, question: side.question, selected: ["Tenant"] },
+    ]) {
+      expect(
+        askUserOutputRefusal(questions, { answers: [refused], reply: words }),
+      ).not.toBeNull();
+    }
     expect(
       askUserOutputRefusal(questions, {
-        answers: [{ question: documents.question, selected: ["Lease D"] }],
+        answers: [...picks, ...picks],
         reply: words,
       }),
     ).not.toBeNull();
+    // Words of the user's are no option picked, whatever the question.
     expect(
-      askUserOutputRefusal(questions, {
-        answers: [
-          { question: side.question, answer: "Tenant" },
-          { question: documents.question, selected: ["NDA C"] },
-        ],
+      v.is(askUserOutputSchema, {
+        answers: [{ question: side.question, answer: "Tenant" }],
         reply: words,
       }),
-    ).not.toBeNull();
+    ).toBe(false);
     // Without a reply every question still needs its answer.
     expect(
       askUserOutputRefusal(questions, {
@@ -246,10 +275,62 @@ describe("a message that answers the card", () => {
     ).not.toBeNull();
   });
 
+  test("a pick lands on the question it was made for, though another is worded alike", () => {
+    const questions = [side, side];
+    const output = askUserOutputOfReply(
+      questions,
+      { 1: draft({ picked: ["Tenant"] }) },
+      words,
+    );
+    expect(askUserOutputRefusal(questions, output)).toBeNull();
+    expect(
+      askUserAnswersByQuestion(questions, output).map(
+        (answer) => answer && askUserAnswerValues(answer),
+      ),
+    ).toEqual([null, ["Tenant"]]);
+    expect(askUserDraftsFromOutput(questions, output)).toEqual({
+      0: EMPTY_ASK_USER_DRAFT,
+      1: draft({ picked: ["Tenant"] }),
+    });
+  });
+
+  test("own words typed while a replied card is edited join the reply, under their question", () => {
+    const questions = [documents, side, deadline];
+    const output = askUserOutputOf(
+      questions,
+      {
+        0: draft({ picked: ["NDA C"] }),
+        1: draft({ ownWords: true, text: " Both, jointly " }),
+        2: draft({ text: "Friday" }),
+      },
+      words,
+    );
+    expect(output).toEqual({
+      answers: [
+        { index: 0, question: documents.question, selected: ["NDA C"] },
+      ],
+      reply: `${words}\n\n${side.question}\nBoth, jointly\n\n${deadline.question}\nFriday`,
+    });
+    if (output === null) {
+      throw new TypeError("no output");
+    }
+    expect(askUserOutputRefusal(questions, output)).toBeNull();
+    // Edited again and sent as it opens, it says the same.
+    expect(
+      askUserOutputOf(
+        questions,
+        askUserDraftsFromOutput(questions, output),
+        askUserReplyOf(output) ?? "",
+      ),
+    ).toEqual(output);
+  });
+
   test("Edit answers opens on what was picked and sends the reply again", () => {
     const questions = [documents, { ...side, default: "Landlord" }];
     const output = {
-      answers: [{ question: documents.question, selected: ["NDA C"] }],
+      answers: [
+        { index: 0, question: documents.question, selected: ["NDA C"] },
+      ],
       reply: words,
     };
     const opened = askUserDraftsFromOutput(questions, output);

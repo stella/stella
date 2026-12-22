@@ -24,7 +24,9 @@ import { isMemberAnsweredPart } from "@stll/api-contract/chat-member-wait";
 import { CHAT_LOCAL_RUN_STEER_TOOL } from "@stll/api-contract/chat-run-target";
 import {
   CHAT_SEND_WAIT,
+  CHAT_TURN_STEERING,
   type ChatSendWait,
+  type ChatTurnSteering,
 } from "@stll/api-contract/chat-send-intent";
 import {
   chatToolLabel,
@@ -803,7 +805,28 @@ export type OpenChatQuestion =
 /** What a message typed now finds the turn waiting for (`ChatSendWait`). */
 export type OpenSendWait =
   | { wait: typeof CHAT_SEND_WAIT.question; question: OpenChatQuestion }
-  | { wait: Exclude<ChatSendWait, typeof CHAT_SEND_WAIT.question> };
+  | { wait: typeof CHAT_SEND_WAIT.questionSet; pause: LocalRunQuestionPause }
+  | {
+      wait: Exclude<
+        ChatSendWait,
+        typeof CHAT_SEND_WAIT.question | typeof CHAT_SEND_WAIT.questionSet
+      >;
+    };
+
+/** The question a message sent plainly now answers, if one is open: a set
+ *  of a local run only while the turn then takes the words mid-turn. */
+export const questionAnsweredBySend = (
+  waiting: OpenSendWait | null,
+  steering: ChatTurnSteering,
+): OpenChatQuestion | null => {
+  if (waiting?.wait === CHAT_SEND_WAIT.question) {
+    return waiting.question;
+  }
+  return waiting?.wait === CHAT_SEND_WAIT.questionSet &&
+    steering === CHAT_TURN_STEERING.steerable
+    ? { type: "local-run", pause: waiting.pause }
+    : null;
+};
 
 /**
  * What the conversation waits on the member for, as the send routing reads
@@ -844,8 +867,11 @@ export const openSendWaitOf = ({
     if (cards.length > 0) {
       return { wait: CHAT_SEND_WAIT.other };
     }
-    return wait === CHAT_SEND_WAIT.question
-      ? { wait, question: { type: "local-run", pause: localRunQuestion } }
+    if (wait === CHAT_SEND_WAIT.question) {
+      return { wait, question: { type: "local-run", pause: localRunQuestion } };
+    }
+    return wait === CHAT_SEND_WAIT.questionSet
+      ? { wait, pause: localRunQuestion }
       : { wait };
   }
   const [card] = cards;

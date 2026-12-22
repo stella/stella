@@ -43,7 +43,8 @@ export type ChatTurnSteeringEvent = v.InferOutput<
  *   can be. A card with several questions is one only where its answer has a
  *   place for a reply to the whole card.
  * - `question_set`: several questions whose answers are keyed by question, so
- *   the words could only be given to one of them by guessing.
+ *   the words could only be given to one of them by guessing; they go to the
+ *   run as a message after the options picked.
  * - `options_only`: a question that takes nothing but its options.
  * - `secret_question`: a question that asks for a secret among others or alone.
  * - `approval`: a request for permission.
@@ -90,15 +91,18 @@ export type ChatMemberSendAction =
 
 /**
  * Where the message goes: `start` a new turn, `queue` it behind the turn,
- * `answer_question` the turn waits on, so it goes on at once, or `steer` the
- * turn with it. A steer into a turn that waits on the member
- * first declines the approval it shows, so the turn goes on with the message.
+ * `answer_question` the turn waits on, so it goes on at once,
+ * `answer_then_steer`: answer its questions with the options picked and steer
+ * the turn with the message once they are taken, or `steer` the turn with it.
+ * A steer into a turn that waits on the member first declines the approval it
+ * shows, so the turn goes on with the message.
  */
 export const CHAT_SEND_INTENT = {
   start: "start",
   queue: "queue",
   steer: "steer",
   answerQuestion: "answer_question",
+  answerThenSteer: "answer_then_steer",
 } as const;
 export type ChatSendIntent =
   (typeof CHAT_SEND_INTENT)[keyof typeof CHAT_SEND_INTENT];
@@ -128,18 +132,28 @@ const PLAIN_SEND_WHILE_WAITING = {
 } as const satisfies Record<ChatTurnSteering, ChatSendIntent>;
 
 /**
- * Whether a plain send answers what the turn waits on. Words typed into the
+ * What a plain send does by what the turn waits on. Words typed into the
  * composer are never a secret, which would show in the conversation, nor
- * consent to a permission request.
+ * consent to a permission request. A set of questions is answered only where
+ * the turn then takes the words mid-turn; elsewhere they wait behind it.
  */
-const PLAIN_SEND_ANSWERS = {
-  question: true,
-  question_set: false,
-  options_only: false,
-  secret_question: false,
-  approval: false,
-  other: false,
-} as const satisfies Record<ChatSendWait, boolean>;
+const PLAIN_SEND_WHILE_WAITING_ON = {
+  question: {
+    steerable: CHAT_SEND_INTENT.answerQuestion,
+    not_steerable: CHAT_SEND_INTENT.answerQuestion,
+  },
+  question_set: {
+    steerable: CHAT_SEND_INTENT.answerThenSteer,
+    not_steerable: CHAT_SEND_INTENT.queue,
+  },
+  options_only: PLAIN_SEND_WHILE_WAITING,
+  secret_question: PLAIN_SEND_WHILE_WAITING,
+  approval: PLAIN_SEND_WHILE_WAITING,
+  other: PLAIN_SEND_WHILE_WAITING,
+} as const satisfies Record<
+  ChatSendWait,
+  Record<ChatTurnSteering, ChatSendIntent>
+>;
 
 const plainSendIntent = (state: ChatThreadSendState): ChatSendIntent => {
   switch (state.type) {
@@ -148,9 +162,7 @@ const plainSendIntent = (state: ChatThreadSendState): ChatSendIntent => {
     case "working":
       return PLAIN_SEND_WHILE_WORKING[state.steering];
     case "waiting_on_member":
-      return PLAIN_SEND_ANSWERS[state.wait]
-        ? CHAT_SEND_INTENT.answerQuestion
-        : PLAIN_SEND_WHILE_WAITING[state.steering];
+      return PLAIN_SEND_WHILE_WAITING_ON[state.wait][state.steering];
     default:
       state satisfies never;
       return panic("Unhandled thread send state");
@@ -163,9 +175,8 @@ const plainSendIntent = (state: ChatThreadSendState): ChatSendIntent => {
  *
  * On an idle thread every message starts a turn; nothing runs to queue
  * behind. Otherwise the queue action always queues, and a plain send goes
- * where `PLAIN_SEND_WHILE_WORKING`, `PLAIN_SEND_ANSWERS` and
- * `PLAIN_SEND_WHILE_WAITING` say. Only a message of words alone answers a
- * question; one with files, or sent anonymized, waits behind it.
+ * where `PLAIN_SEND_WHILE_WORKING` and `PLAIN_SEND_WHILE_WAITING_ON` say.
+ * Only a message of words alone answers a question; one with files, or sent anonymized, waits behind it.
  */
 export const chatSendIntent = (
   state: ChatThreadSendState,

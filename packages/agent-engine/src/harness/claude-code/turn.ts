@@ -425,6 +425,10 @@ const interactionResult = (
       const answers: [string, string][] = [];
       for (const question of pending.questions) {
         const given = response.answers[question.id] ?? [];
+        if (given.length === 0) {
+          // Left out, never an empty answer the member did not give.
+          continue;
+        }
         // Native answers are keyed by the question text; several selected
         // options are one comma-separated answer.
         answers.push([pending.texts.get(question.id) ?? "", given.join(", ")]);

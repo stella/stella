@@ -6,7 +6,10 @@ import { GlassView } from "expo-glass-effect";
 import { Platform, RefreshControl, StyleSheet, View } from "react-native";
 import { useTranslations } from "use-intl";
 
-import { localRunAnswersOfReply } from "@stll/api-contract/chat-local-run-question";
+import {
+  localRunAnswersOfReply,
+  localRunPickedAnswers,
+} from "@stll/api-contract/chat-local-run-question";
 import { CHAT_RUN_TARGET_KIND } from "@stll/api-contract/chat-run-target";
 import {
   CHAT_MEMBER_SEND_ACTION,
@@ -81,6 +84,7 @@ import {
 } from "@/state/chat-messages";
 import type { ChatEntry, ChatMessagesPage } from "@/state/chat-messages";
 import {
+  answerThenSteer,
   askedQuestionsOf,
   declinedForSteer,
   isSamePendingInput,
@@ -1018,13 +1022,35 @@ const sendRoutingOf = ({
 const liveReplyOf = (turn: ReturnType<typeof useChatTurn>) => {
   const question =
     turn.live?.answer.status === "streaming"
-      ? liveQuestionOf(turn.live.answer.localRunRequests)
+      ? liveQuestionOf(turn.live.answer.localRunRequests, turn.steering)
       : null;
   if (question === null) {
     return null;
   }
-  const { interruptId, questions } = question;
+  const {
+    intent,
+    pause: { interruptId, questions },
+  } = question;
   const reply = (draft: ChatDraft, onRefused: ReturnDraft): boolean => {
+    if (intent === CHAT_SEND_INTENT.answerThenSteer) {
+      if (!steersDraft(draft)) {
+        return false;
+      }
+      const picked = localRunPickedAnswers(
+        questions,
+        questionCardDrafts.read(interruptId),
+      );
+      void answerThenSteer({
+        answer: async () =>
+          await turn.answerRequest(interruptId, {
+            type: "question",
+            answers: picked,
+          }),
+        onNotTaken: onRefused,
+        steer: () => turn.steer(draft, onRefused),
+      });
+      return true;
+    }
     const answers = steersDraft(draft)
       ? localRunAnswersOfReply(
           questions,

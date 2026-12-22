@@ -6,6 +6,7 @@ import {
   askUserAnswersByQuestion,
   askUserAnswersRefusal,
   type AskUserOutput,
+  type AskUserPick,
   type AskUserQuestion,
   askUserSelectionOf,
 } from "./chat-ask-user";
@@ -157,6 +158,10 @@ export const initialAskUserDrafts = (
     ),
   );
 
+/** The user's words for one question, on the line below it as it was asked. */
+const wordsUnderQuestion = (question: string, words: string): string =>
+  `${question.trim()}\n${words}`;
+
 /**
  * The user's own words in a card that closed without sending, to keep in the
  * composer: each question as it was asked, its words on the line below, and
@@ -174,30 +179,44 @@ export const unsentAskUserWords = (
       const words = askUserDraftOf(drafts, index).text.trim();
       return words === "" || words === askUserDraftOf(opened, index).text.trim()
         ? []
-        : [`${question.trim()}\n${words}`];
+        : [wordsUnderQuestion(question, words)];
     })
     .join("\n\n");
 
+/** The options a draft picks, as they stand beside a reply. */
+const askUserPicksOf = (
+  question: AskUserQuestion,
+  index: number,
+  draft: AskUserDraft,
+): AskUserPick[] => {
+  if (answersInOwnWords(question, draft)) {
+    return [];
+  }
+  const selected = askUserOptionsOf(question).filter((option) =>
+    draft.picked.includes(option),
+  );
+  return selected.length === 0
+    ? []
+    : [{ index, question: question.question, selected }];
+};
+
 /**
- * The answers of the options picked on the card since it opened. A default
+ * The options picked on the card since it opened. A default
  * nobody touched is not the user's choice, and words typed into the card were
  * not sent, so neither is among them.
  */
-const pickedAskUserAnswers = (
+const pickedSinceOpened = (
   questions: readonly AskUserQuestion[],
   drafts: Readonly<Record<number, AskUserDraft>>,
   opened: Readonly<Record<number, AskUserDraft>>,
-): AskUserAnswer[] =>
+): AskUserPick[] =>
   questions.flatMap((question, index) => {
     const draft = askUserDraftOf(drafts, index);
     const before = askUserDraftOf(opened, index).picked;
     const isUntouched =
       draft.picked.length === before.length &&
       draft.picked.every((option) => before.includes(option));
-    if (answersInOwnWords(question, draft) || isUntouched) {
-      return [];
-    }
-    return askUserAnswerOf(question, draft) ?? [];
+    return isUntouched ? [] : askUserPicksOf(question, index, draft);
   });
 
 /**
@@ -211,7 +230,7 @@ export const askUserOutputOfReply = (
   words: string,
 ): AskUserOutput => {
   const opened = initialAskUserDrafts(questions);
-  const answers = pickedAskUserAnswers(questions, drafts ?? opened, opened);
+  const answers = pickedSinceOpened(questions, drafts ?? opened, opened);
   const [only] = questions;
   return only !== undefined && questions.length === 1 && answers.length === 0
     ? { answers: [{ question: only.question, answer: words }] }
@@ -219,8 +238,11 @@ export const askUserOutputOfReply = (
 };
 
 /**
- * The output an edited card gives, or `null` while it gives none: with a
- * reply, the questions the drafts answer; without one, all of them.
+ * The output an edited card gives, or `null` while it gives none. Beside a
+ * reply only picked options stand, so own words typed for a question join
+ * the reply, under that question: nothing the user wrote is dropped, and the
+ * card opens on them there when it is edited again. Without a reply every
+ * question has its answer.
  */
 export const askUserOutputOf = (
   questions: readonly AskUserQuestion[],
@@ -228,12 +250,18 @@ export const askUserOutputOf = (
   reply: string,
 ): AskUserOutput | null => {
   if (reply.trim() !== "") {
+    const ownWords = questions.flatMap((question, index) => {
+      const draft = askUserDraftOf(drafts, index);
+      const words = draft.text.trim();
+      return answersInOwnWords(question, draft) && words !== ""
+        ? [wordsUnderQuestion(question.question, words)]
+        : [];
+    });
     return {
-      answers: questions.flatMap(
-        (question, index) =>
-          askUserAnswerOf(question, askUserDraftOf(drafts, index)) ?? [],
+      answers: questions.flatMap((question, index) =>
+        askUserPicksOf(question, index, askUserDraftOf(drafts, index)),
       ),
-      reply,
+      reply: [reply, ...ownWords].join("\n\n"),
     };
   }
   const answers = askUserAnswersOf(questions, drafts);
@@ -249,9 +277,8 @@ export const askUserDraftsFromOutput = (
   questions: readonly AskUserQuestion[],
   output: AskUserOutput,
 ): Record<number, AskUserDraft> => {
-  const defaults =
-    output.reply === undefined ? initialAskUserDrafts(questions) : {};
-  const answers = askUserAnswersByQuestion(questions, output) ?? [];
+  const defaults = "reply" in output ? {} : initialAskUserDrafts(questions);
+  const answers = askUserAnswersByQuestion(questions, output);
   return Object.fromEntries(
     questions.map((question, index) => {
       const answer = answers.at(index) ?? null;

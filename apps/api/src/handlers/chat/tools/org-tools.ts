@@ -44,8 +44,9 @@ export const createOrgTools = (_context: OrgToolsContext) => ({
       "synthesize their input into a plan and execute it. " +
       "When the result has a `reply`, the user answered the questions " +
       "together in their own words, and `answers` holds only the options " +
-      "they picked besides: work out what the reply covers, and ask again " +
-      "only for what you still cannot decide.",
+      "they picked besides, each with its question's `index` from 0: work " +
+      "out what the reply covers, and ask again only for what you still " +
+      "cannot decide.",
     inputSchema: toTanStackToolSchema(askUserInputSchema, {
       nullUnionStrategy: "json-schema",
       omitValidationActions: ["check"],

@@ -5,8 +5,10 @@ import {
   chatLocalRunAnswersRefusal,
   type ChatLocalRunQuestion,
   EMPTY_LOCAL_RUN_QUESTION_DRAFT,
+  leavesQuestionsUnanswered,
   localRunAnswersOf,
   localRunAnswersOfReply,
+  localRunPickedAnswers,
   type LocalRunQuestionDraft,
   localRunQuestionPauseOf,
   localRunQuestionSendWait,
@@ -224,7 +226,7 @@ describe("answers to a local run's question", () => {
     ).toBe(false);
   });
 
-  test("are offered for sending exactly when the server's rule accepts them", () => {
+  test("are offered for sending exactly when they answer every question as the server's rule accepts", () => {
     const cases: Record<string, LocalRunQuestionDraft>[] = [
       {},
       drafts({ law: { picked: ["Czech"] } }),
@@ -239,16 +241,16 @@ describe("answers to a local run's question", () => {
         passphrase: { text: " " },
       }),
     ];
-    const verdicts = cases.map((entry) => ({
-      offered: canSubmitLocalRunAnswers(questions, entry),
-      accepted:
-        chatLocalRunAnswersRefusal(
-          questions,
-          localRunAnswersOf(questions, entry),
-        ) === null,
-    }));
-    for (const verdict of verdicts) {
-      expect(verdict.offered).toBe(verdict.accepted);
+    const verdicts = cases.map((entry) => {
+      const answers = localRunAnswersOf(questions, entry);
+      return {
+        offered: canSubmitLocalRunAnswers(questions, entry),
+        accepted: chatLocalRunAnswersRefusal(questions, answers) === null,
+        complete: !leavesQuestionsUnanswered(answers),
+      };
+    });
+    for (const { accepted, complete, offered } of verdicts) {
+      expect(offered).toBe(accepted && complete);
     }
     expect(verdicts.map(({ offered }) => offered)).toEqual([
       false,
@@ -302,6 +304,30 @@ describe("a message sent while a local run asks", () => {
         "but not for the annex",
       ),
     ).toEqual({ law: ["Czech\nbut not for the annex"] });
+  });
+
+  test("to several questions follows the options picked, every other question left unanswered", () => {
+    const asked = [signatories, openChoice];
+    const answers = localRunPickedAnswers(asked, {
+      parties: { ...picked("Lessor"), ownWords: true, text: "and a guarantor" },
+      law: picked("Czech"),
+    });
+    // Words typed on the card are never sent for the member.
+    expect(answers).toEqual({ parties: [], law: ["Czech"] });
+    expect(leavesQuestionsUnanswered(answers)).toBe(true);
+    expect(chatLocalRunAnswersRefusal(asked, answers)).toBeNull();
+    expect(localRunPickedAnswers(asked, undefined)).toEqual({
+      parties: [],
+      law: [],
+    });
+    // Left out by mistake, a question is still refused; so is a card's own
+    // Submit with one open.
+    expect(
+      chatLocalRunAnswersRefusal(asked, { law: ["Czech"] }),
+    ).not.toBeNull();
+    expect(canSubmitLocalRunAnswers(asked, { law: picked("Czech") })).toBe(
+      false,
+    );
   });
 
   test("is no answer past the length the run takes", () => {

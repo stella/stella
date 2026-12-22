@@ -14,8 +14,12 @@ import type {
   ConnectConnectorOutput,
 } from "@stll/api-contract/chat-connector";
 import { buildCreateDocumentDownloadFileName } from "@stll/api-contract/chat-create-document";
-import { localRunAnswersOfReply } from "@stll/api-contract/chat-local-run-question";
+import {
+  localRunAnswersOfReply,
+  localRunPickedAnswers,
+} from "@stll/api-contract/chat-local-run-question";
 import { CHAT_QUEUE_ERROR_CODE } from "@stll/api-contract/chat-queue";
+import { CHAT_LOCAL_RUN_STEER_SOURCE } from "@stll/api-contract/chat-run-target";
 import { requiresPerCallChatApproval } from "@stll/api-contract/chat-secret";
 import type { RequestSecretOutput } from "@stll/api-contract/chat-secret";
 import {
@@ -54,7 +58,6 @@ import type {
   ApprovalToolName,
   AskUserOutput,
   ChatUITools,
-  OpenChatQuestion,
   PersistedChatMessage,
   PlaybookSaveTarget,
 } from "@/components/chat/chat-ui-tools";
@@ -72,6 +75,7 @@ import {
   openHarnessApprovalRequestIds,
   openSendWaitOf,
   projectCanonicalChatUIMessages,
+  questionAnsweredBySend,
   sanitizeRunningToolCalls,
   SUGGEST_CHANGES_TOOL_NAME,
 } from "@/components/chat/chat-ui-tools";
@@ -1247,8 +1251,8 @@ export const useChatSession = ({
       removedHereRef.current.add(id);
       const outcome = await liveChat().steerLocalTurn({
         inputId: id,
+        source: { type: CHAT_LOCAL_RUN_STEER_SOURCE.queued, revision },
         text,
-        revision,
       });
       if (outcome.type === "steered") {
         await settleSteeredHandOff(id);
@@ -1284,6 +1288,9 @@ export const useChatSession = ({
    * the options picked on its card, as the card's own answer. `null` when the
    * question closed meanwhile, so the message goes where the thread now
    * takes it; a question still open gives the words back to the composer.
+   * Several questions of a local run take the options picked as their answer
+   * and the words as a message to the run right after; words the run did not
+   * take stay in the composer.
    */
   const answerQuestionWith = useCallback(
     async (
@@ -1292,26 +1299,45 @@ export const useChatSession = ({
     ): Promise<ChatSendOutcome | null> => {
       const html = steerableMessageText(message, withRequestSnapshots(options));
       const words = html === null ? null : plainTextOfChatHtml(html);
-      if (words === null) {
+      if (html === null || words === null) {
         // Files, mentions or an anonymized message: an answer holds words.
         return await enqueueMessage(message, options);
       }
       const runtime = liveChat();
-      const openQuestion = (): OpenChatQuestion | null => {
+      const openWait = () => {
         const { localRunQuestion, messages: shown } = liveChat().getSnapshot();
-        const waiting = openSendWaitOf({
+        return openSendWaitOf({
           actsOnTurnOf,
           localRunQuestion,
           messages: projectCanonicalChatUIMessages(shown),
         });
-        return waiting?.wait === CHAT_SEND_WAIT.question
-          ? waiting.question
-          : null;
       };
-      const question = openQuestion();
-      if (question === null) {
+      const waiting = openWait();
+      if (waiting?.wait === CHAT_SEND_WAIT.questionSet) {
+        const { interruptId, questions } = waiting.pause;
+        // The words follow only an answer the run took, so it never reads
+        // them before what was picked.
+        const delivery = await runtime.answerLocalRunQuestion(
+          interruptId,
+          localRunPickedAnswers(
+            questions,
+            localRunCardDrafts.read(interruptId),
+          ),
+        );
+        if (delivery !== "sent") {
+          return CHAT_SEND_KEPT;
+        }
+        const steered = await runtime.steerLocalTurn({
+          inputId: createUuid(),
+          source: { type: CHAT_LOCAL_RUN_STEER_SOURCE.composer },
+          text: html,
+        });
+        return steered.type === "steered" ? CHAT_SEND_SENT : CHAT_SEND_KEPT;
+      }
+      if (waiting?.wait !== CHAT_SEND_WAIT.question) {
         return null;
       }
+      const { question } = waiting;
       let delivery: ChatAnswerDelivery;
       switch (question.type) {
         case "ask-user":
@@ -1345,7 +1371,7 @@ export const useChatSession = ({
       if (delivery === "sent") {
         return CHAT_SEND_SENT;
       }
-      if (openQuestion() === null) {
+      if (openWait()?.wait !== CHAT_SEND_WAIT.question) {
         return null;
       }
       // Answered or over while its card still shows: the words wait their
@@ -1371,7 +1397,10 @@ export const useChatSession = ({
       }
       let state = threadSendState();
       let intent = chatSendIntent(state, action);
-      if (intent === CHAT_SEND_INTENT.answerQuestion) {
+      if (
+        intent === CHAT_SEND_INTENT.answerQuestion ||
+        intent === CHAT_SEND_INTENT.answerThenSteer
+      ) {
         const answered = await answerQuestionWith(message, options);
         if (answered !== null) {
           return answered;
@@ -1381,6 +1410,7 @@ export const useChatSession = ({
       }
       switch (intent) {
         case CHAT_SEND_INTENT.answerQuestion:
+        case CHAT_SEND_INTENT.answerThenSteer:
           // Another question opened meanwhile, which the words do not answer.
           return CHAT_SEND_KEPT;
         case CHAT_SEND_INTENT.steer: {
@@ -2887,8 +2917,7 @@ export const useChatSession = ({
     /** The turn waits on the member: an approval or a question is open. */
     turnAwaitsMember,
     /** The question a message sent plainly now answers, if one is open. */
-    messageAnswers:
-      sendWait?.wait === CHAT_SEND_WAIT.question ? sendWait.question : null,
+    messageAnswers: questionAnsweredBySend(sendWait, snapshot.turnSteering),
     /** A stop was asked for and the turn has not ended yet. */
     stopPending: stopState.status === "pending",
     turnAbandoned,

@@ -2,6 +2,7 @@ import { panic, Result } from "better-result";
 import { deepEquals } from "bun";
 import * as v from "valibot";
 
+import { leavesQuestionsUnanswered } from "@stll/api-contract/chat-local-run-question";
 import type {
   ChatLocalRunRequestAnswer,
   ChatLocalRunRequestAnswerOutcome,
@@ -270,7 +271,10 @@ export const answerRunRequest = async (
           return null;
         }
         const reply = questionReplyOf({ answers: answer.answers }, questions);
-        return reply.type === "refused"
+        // An answer its harness refuses would leave the question waiting with
+        // its one answer spent.
+        return reply.type === "refused" ||
+          (leavesQuestionsUnanswered(reply.answers) && !run.takesPartialAnswers)
           ? null
           : await control.answerQuestion({
               owner,

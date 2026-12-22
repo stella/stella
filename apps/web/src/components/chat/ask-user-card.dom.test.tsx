@@ -383,7 +383,7 @@ describe("a card answered by a message", () => {
   const repliedPart: AskUserPart = {
     ...pendingPart(input.questions),
     output: {
-      answers: [{ question: side.question, answer: "Tenant" }],
+      answers: [{ index: 1, question: side.question, selected: ["Tenant"] }],
       reply: REPLY,
     },
     state: "complete",
@@ -419,7 +419,7 @@ describe("a card answered by a message", () => {
     });
     expect(rerun).toEqual([
       {
-        answers: [{ question: side.question, answer: "Tenant" }],
+        answers: [{ index: 1, question: side.question, selected: ["Tenant"] }],
         reply: "Include the annexes",
       },
     ]);

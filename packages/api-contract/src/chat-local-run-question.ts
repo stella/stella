@@ -15,8 +15,9 @@ import {
  * interrupt the question paused the turn with (`metadata.kind: "question"`,
  * its questions in `metadata.questions`) is resumed with `status: "resolved"`
  * and this payload. Answers are keyed by question id and hold option labels
- * or free text; every question asked takes at least one, and a question
- * without free text takes only its option labels. A `cancelled` resume
+ * or free text. Every question asked is listed; an empty list leaves one
+ * unanswered, for a member who answers the set in a message of their own. A
+ * question without free text takes only its option labels. A `cancelled` resume
  * stops the run's turn instead of answering.
  */
 export const chatLocalRunQuestionReplySchema = v.strictObject({
@@ -78,9 +79,10 @@ export type ChatLocalRunQuestion = Readonly<
 
 /**
  * Why `answers` do not answer `questions`, or `null` when they do. Every
- * question takes at least one answer, a single-choice question takes only one,
- * a question without free text takes only its option labels, and only the
- * questions asked are answered. The browser checks it before sending, the API
+ * question is listed, with no answer only when it is left unanswered on
+ * purpose (an empty list), a single-choice question takes only one, a question
+ * without free text takes only its option labels, and only the questions asked
+ * are answered. The browser checks it before sending, the API
  * before an answer leaves for the computer, and every harness before replying,
  * so an answer the harness would refuse never leaves its run waiting.
  */
@@ -95,9 +97,9 @@ export const chatLocalRunAnswersRefusal = (
   }
   for (const question of questions) {
     const given = Object.hasOwn(answers, question.id)
-      ? (answers[question.id] ?? [])
-      : [];
-    if (given.length === 0) {
+      ? answers[question.id]
+      : undefined;
+    if (given === undefined) {
       return `Question ${question.id} has no answer.`;
     }
     if (!question.multiSelect && given.length > 1) {
@@ -110,6 +112,14 @@ export const chatLocalRunAnswersRefusal = (
   }
   return null;
 };
+
+/**
+ * Whether `answers` leave a question of the set unanswered, which only a
+ * harness that reports `partial_answers` takes.
+ */
+export const leavesQuestionsUnanswered = (
+  answers: Readonly<Record<string, readonly string[]>>,
+): boolean => Object.values(answers).some((given) => given.length === 0);
 
 /**
  * A local run paused on a blocking question: the interrupt an answer resumes
@@ -275,7 +285,8 @@ export const localRunAnswersOf = (
 /**
  * What a message typed while the run waits on `questions` finds. The answers
  * are keyed by question and every harness takes them only so, which leaves
- * no place for a reply to several questions at once.
+ * no place for a reply to several questions at once: the words follow the
+ * answer as a message (`localRunPickedAnswers`).
  */
 export const localRunQuestionSendWait = (
   questions: readonly ChatLocalRunQuestion[],
@@ -291,6 +302,28 @@ export const localRunQuestionSendWait = (
     ? CHAT_SEND_WAIT.question
     : CHAT_SEND_WAIT.optionsOnly;
 };
+
+/**
+ * The options picked on the card of several questions, as the answer a
+ * message to all of them follows: every other question is left unanswered,
+ * and words typed on the card stay the member's, unsent.
+ */
+export const localRunPickedAnswers = (
+  questions: readonly ChatLocalRunQuestion[],
+  drafts: Readonly<Record<string, LocalRunQuestionDraft>> | undefined,
+): Record<string, string[]> =>
+  Object.fromEntries(
+    questions.map((question) => {
+      const draft =
+        drafts !== undefined && Object.hasOwn(drafts, question.id)
+          ? (drafts[question.id] ?? EMPTY_LOCAL_RUN_QUESTION_DRAFT)
+          : EMPTY_LOCAL_RUN_QUESTION_DRAFT;
+      return [
+        question.id,
+        answersInOwnWords(question, draft) ? [] : [...draft.picked],
+      ];
+    }),
+  );
 
 /**
  * The answers a message typed into the composer gives a run's only question,
@@ -337,6 +370,7 @@ export const canSubmitLocalRunAnswers = (
 ): boolean => {
   const answers = localRunAnswersOf(questions, drafts);
   return (
+    !leavesQuestionsUnanswered(answers) &&
     v.is(chatLocalRunQuestionReplySchema, { answers }) &&
     chatLocalRunAnswersRefusal(questions, answers) === null
   );

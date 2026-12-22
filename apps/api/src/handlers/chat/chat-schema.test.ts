@@ -18,7 +18,10 @@ import {
   chatToolExecutor,
   isServerChatToolCall,
 } from "@stll/api-contract/chat";
-import type { AskUserAnswer } from "@stll/api-contract/chat-ask-user";
+import type {
+  AskUserAnswer,
+  AskUserPick,
+} from "@stll/api-contract/chat-ask-user";
 import { memberWaitsOf } from "@stll/api-contract/chat-member-wait";
 import { createChatPastedTextPart } from "@stll/api-contract/chat-pasted-text";
 import { CHAT_TURN_INTENT } from "@stll/api-contract/chat-turn-request";
@@ -1753,7 +1756,7 @@ describe("validateMessage", () => {
       ],
     } as const;
     const validateAnswers = (
-      answers: AskUserAnswer[],
+      answers: (AskUserAnswer | AskUserPick)[],
       callInput: unknown = input,
       reply?: string,
     ) =>
@@ -1821,14 +1824,32 @@ describe("validateMessage", () => {
     });
 
     test("accepts a reply to the whole card with only the options picked beside it", () => {
-      for (const answers of [[], [documents(["NDA C"])], [side]]) {
+      const read = (selected: string[]) => ({
+        index: 0,
+        ...documents(selected),
+      });
+      const tenant = {
+        index: 1,
+        question: side.question,
+        selected: ["Tenant"],
+      };
+      for (const answers of [[], [read(["NDA C"])], [tenant]]) {
         expect(
           Result.isOk(validateAnswers(answers, input, "Tenant, only the NDA")),
         ).toBe(true);
       }
-      expect(
-        Result.isOk(validateAnswers([documents(["Lease D"])], input, "Both")),
-      ).toBe(false);
+      for (const refused of [
+        read(["Lease D"]),
+        { ...tenant, selected: ["Landlord", "Tenant"] },
+        { ...tenant, index: 0 },
+        // Typed words are never an option picked.
+        side,
+        documents(["NDA C"]),
+      ]) {
+        expect(Result.isOk(validateAnswers([refused], input, "Both"))).toBe(
+          false,
+        );
+      }
       expect(Result.isOk(validateAnswers([], input, "  "))).toBe(false);
     });
 

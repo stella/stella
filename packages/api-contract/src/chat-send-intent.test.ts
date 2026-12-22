@@ -34,6 +34,11 @@ const isSteerableTurn = (state: ChatThreadSendState) =>
 const awaitsAnswer = (state: ChatThreadSendState) =>
   state.type === "waiting_on_member" && state.wait === CHAT_SEND_WAIT.question;
 
+const answersThenSteers = (state: ChatThreadSendState) =>
+  state.type === "waiting_on_member" &&
+  state.wait === CHAT_SEND_WAIT.questionSet &&
+  isSteerableTurn(state);
+
 describe("chatSendIntent", () => {
   test("a plain send answers an open question, and nothing else a turn waits on", () => {
     for (const state of STATES) {
@@ -41,6 +46,18 @@ describe("chatSendIntent", () => {
         expect(
           chatSendIntent(state, action) === CHAT_SEND_INTENT.answerQuestion,
         ).toBe(awaitsAnswer(state) && action === CHAT_MEMBER_SEND_ACTION.send);
+      }
+    }
+  });
+
+  test("a plain send to several questions answers and steers, only where the turn takes messages", () => {
+    for (const state of STATES) {
+      for (const action of ACTIONS) {
+        expect(
+          chatSendIntent(state, action) === CHAT_SEND_INTENT.answerThenSteer,
+        ).toBe(
+          answersThenSteers(state) && action === CHAT_MEMBER_SEND_ACTION.send,
+        );
       }
     }
   });
@@ -70,7 +87,11 @@ describe("chatSendIntent", () => {
       expect(
         chatSendIntent(state, CHAT_MEMBER_SEND_ACTION.send) ===
           CHAT_SEND_INTENT.steer,
-      ).toBe(isSteerableTurn(state) && !awaitsAnswer(state));
+      ).toBe(
+        isSteerableTurn(state) &&
+          !awaitsAnswer(state) &&
+          !answersThenSteers(state),
+      );
     }
   });
 
@@ -88,7 +109,11 @@ describe("chatSendIntent", () => {
 
   test("a plain send steers or answers exactly where the queue action differs from it", () => {
     for (const state of STATES) {
-      expect(isChatSendSteering(state) || awaitsAnswer(state)).toBe(
+      expect(
+        isChatSendSteering(state) ||
+          awaitsAnswer(state) ||
+          answersThenSteers(state),
+      ).toBe(
         chatSendIntent(state, CHAT_MEMBER_SEND_ACTION.queue) !==
           chatSendIntent(state, CHAT_MEMBER_SEND_ACTION.send),
       );

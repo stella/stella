@@ -10,11 +10,19 @@
 import { panic } from "better-result";
 import * as v from "valibot";
 
+import { ASK_USER_TOOL_NAME } from "@stll/api-contract/chat";
 import {
   approvedCallEndingOf,
   toolReturnOf,
 } from "@stll/api-contract/chat-approved-call";
 import type { ApprovedCallStart } from "@stll/api-contract/chat-approved-call";
+import {
+  askUserAnswersByQuestion,
+  askUserAnswerValues,
+  askUserInputSchema,
+  askUserOutputSchema,
+  askUserReplyOf,
+} from "@stll/api-contract/chat-ask-user";
 import {
   codeStepResearch,
   type CodeToolResearch,
@@ -53,12 +61,15 @@ import type {
   ProcessSummaryPiece,
 } from "@stll/api-contract/chat-tool-activity";
 
+import { storedToolInput } from "@/state/chat-tool-input";
+
 /**
  * A message part as an answer reads it: a tool call also by id and input,
  * and by its metadata, where a call of a coding agent's subagent names the
  * subagent's own step (`chatLocalRunParentCallId`).
  */
 type AnswerPart = ChatActivityPart & {
+  readonly arguments?: unknown;
   readonly id?: unknown;
   readonly input?: unknown;
   readonly metadata?: unknown;
@@ -143,6 +154,18 @@ export type AnswerBlock =
       readonly type: "steered";
       readonly key: string;
       readonly text: string;
+    }
+  | {
+      /** Questions the model asked, with what the person answered. */
+      readonly type: "asked";
+      readonly key: string;
+      readonly questions: readonly {
+        readonly question: string;
+        /** Its own answers; none for one only the reply may cover. */
+        readonly answers: readonly string[];
+      }[];
+      /** The person's words to all of them together, if they wrote any. */
+      readonly reply: string | null;
     }
   | {
       /** A subagent a coding agent started, holding the steps it took. */
@@ -297,6 +320,49 @@ const steeredText = (part: AnswerPart): string | null => {
   return input.success ? input.output.text : null;
 };
 
+/**
+ * The questions of an answered ask-user call with the person's answers;
+ * `null` for any other part, and for one still open, which the card under
+ * the thread asks.
+ */
+const askedBlock = (
+  part: AnswerPart,
+): Extract<AnswerBlock, { type: "asked" }> | null => {
+  if (
+    part.type !== "tool-call" ||
+    part.name !== ASK_USER_TOOL_NAME ||
+    typeof part.id !== "string"
+  ) {
+    return null;
+  }
+  const input = v.safeParse(
+    askUserInputSchema,
+    storedToolInput({
+      input: part.input,
+      arguments:
+        typeof part.arguments === "string" ? part.arguments : undefined,
+    }),
+  );
+  const output = v.safeParse(askUserOutputSchema, part.output);
+  if (!input.success || !output.success) {
+    return null;
+  }
+  const { questions } = input.output;
+  const answers = askUserAnswersByQuestion(questions, output.output);
+  return {
+    type: "asked",
+    key: part.id,
+    questions: questions.map(({ question }, index) => {
+      const answer = answers.at(index);
+      return {
+        question,
+        answers: answer ? askUserAnswerValues(answer) : [],
+      };
+    }),
+    reply: askUserReplyOf(output.output),
+  };
+};
+
 /** A tool call the grouping can name: one with an id. */
 type IdentifiedCall = { readonly id: string; readonly part: AnswerPart };
 
@@ -315,7 +381,8 @@ const isStep = (part: AnswerPart): boolean =>
  * A message's parts as blocks: its texts, and between them each run of
  * steps. A run with nothing to show (only a finished web search, a result,
  * a skill that failed to load) draws nothing, as on the web; so do parts
- * that are neither text nor steps (files, and the cards a person answers).
+ * that are neither text nor steps (files, and the cards a person has yet to
+ * answer). Questions they answered stay, with their answers.
  * A subagent's step is a block of its own, where the step stood, with the
  * steps it took inside, wherever in the answer they were taken.
  */
@@ -381,6 +448,11 @@ export const answerBlocks = (parts: readonly AnswerPart[]): AnswerBlock[] => {
   )) {
     if (group.kind === "standard") {
       const { item } = group;
+      const asked = askedBlock(item);
+      if (asked !== null) {
+        blocks.push(asked);
+        continue;
+      }
       const text =
         item.type === "text" && typeof item.content === "string"
           ? item.content.trim()

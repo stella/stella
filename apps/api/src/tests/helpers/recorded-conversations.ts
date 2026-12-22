@@ -373,7 +373,9 @@ return { id: document.documentId, name: document.name };`;
       { picked, reply, toolCallId, type: "reply" },
       async () =>
         await recorder.client.answer(toolCallId, {
-          answers: [{ question: ASK_USER_QUESTION, answer: picked }],
+          answers: [
+            { index: 0, question: ASK_USER_QUESTION, selected: [picked] },
+          ],
           reply,
         }),
     );

@@ -57,14 +57,16 @@ export type DesktopLaunchCause =
 /**
  * Whether a send starts a run on the computer. Only a new turn does: a
  * message steered into the running turn, queued behind it or answering its
- * question starts nothing there. The running turn owns its computer (connected, or the turn waits
- * for it itself), and the server sends a queued message when the turn ends.
+ * question starts nothing there. The running turn owns its computer
+ * (connected, or the turn waits for it itself), and the server sends a queued
+ * message when the turn ends.
  */
 const SEND_STARTS_RUN = {
   start: true,
   steer: false,
   queue: false,
   answer_question: false,
+  answer_then_steer: false,
 } as const satisfies Record<ChatSendIntent, boolean>;
 
 /**

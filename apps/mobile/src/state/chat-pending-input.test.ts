@@ -10,9 +10,15 @@ import {
   chatLocalRunQuestionReplySchema,
   type LocalRunQuestionPause,
 } from "@stll/api-contract/chat-local-run-question";
-import type { ChatLocalRunRequest } from "@stll/api-contract/chat-local-run-request";
+import type {
+  ChatLocalRunRequest,
+  ChatLocalRunRequestAnswerOutcome,
+} from "@stll/api-contract/chat-local-run-request";
 import type { ChatLocalRunTarget } from "@stll/api-contract/chat-run-target";
-import { CHAT_SEND_WAIT } from "@stll/api-contract/chat-send-intent";
+import {
+  CHAT_SEND_WAIT,
+  CHAT_TURN_STEERING,
+} from "@stll/api-contract/chat-send-intent";
 
 import type { Fetch } from "@/connection/http";
 import {
@@ -25,6 +31,7 @@ import { compileDraftDocument } from "./chat-documents";
 import { readChatThread } from "./chat-messages";
 import {
   allowedWithGrant,
+  answerThenSteer,
   askCardDrafts,
   continuationOf,
   declinedForSteer,
@@ -588,22 +595,69 @@ describe("a message sent while the turn waits", () => {
       status: "pending",
       ask: { kind: "question", questions: [openQuestion()] },
     } satisfies ChatLocalRunRequest;
-    expect(liveQuestionOf([request])).toEqual({
-      interruptId: QUESTION_REQUEST_ID,
-      questions: [openQuestion()],
+    const { notSteerable, steerable } = CHAT_TURN_STEERING;
+    expect(liveQuestionOf([request], notSteerable)).toEqual({
+      intent: "answer_question",
+      pause: { interruptId: QUESTION_REQUEST_ID, questions: [openQuestion()] },
     });
-    expect(liveQuestionOf([{ ...request, status: "cancelled" }])).toBeNull();
     expect(
-      liveQuestionOf([
-        {
-          ...request,
-          ask: {
-            kind: "question",
-            questions: [{ ...passphrase, options: [] }],
-          },
-        },
-      ]),
+      liveQuestionOf([{ ...request, status: "cancelled" }], steerable),
     ).toBeNull();
+    const asking = (
+      questions: Extract<
+        ChatLocalRunRequest["ask"],
+        { kind: "question" }
+      >["questions"],
+    ) =>
+      ({
+        ...request,
+        ask: { kind: "question", questions },
+      }) satisfies ChatLocalRunRequest;
+    expect(
+      liveQuestionOf([asking([{ ...passphrase, options: [] }])], steerable),
+    ).toBeNull();
+    // Several at once: only a turn that then takes the words.
+    const several = asking([openQuestion(), { ...openQuestion(), id: "term" }]);
+    expect(liveQuestionOf([several], steerable)?.intent).toBe(
+      "answer_then_steer",
+    );
+    expect(liveQuestionOf([several], notSteerable)).toBeNull();
+  });
+
+  test("hands several questions' words over only once the run took the options", async () => {
+    const handOver = async (
+      outcome: ChatLocalRunRequestAnswerOutcome | null,
+      steers = true,
+    ) => {
+      const calls: string[] = [];
+      await answerThenSteer({
+        answer: async () => {
+          calls.push("answer");
+          return await Promise.resolve(outcome);
+        },
+        onNotTaken: () => {
+          calls.push("kept");
+        },
+        steer: () => {
+          calls.push("steer");
+          return steers;
+        },
+      });
+      return calls;
+    };
+    expect(await handOver({ type: "answered" })).toEqual(["answer", "steer"]);
+    expect(await handOver({ type: "answered" }, false)).toEqual([
+      "answer",
+      "steer",
+      "kept",
+    ]);
+    for (const outcome of [
+      null,
+      { type: "already_resolved" },
+      { type: "refused", reason: "run_full" },
+    ] as const) {
+      expect(await handOver(outcome)).toEqual(["answer", "kept"]);
+    }
   });
 });
 

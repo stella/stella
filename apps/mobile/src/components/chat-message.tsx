@@ -115,6 +115,8 @@ export const ChatMessage = ({
             );
           case "subagent":
             return <AnswerSubagent block={block} key={block.key} />;
+          case "asked":
+            return <AnsweredQuestions block={block} key={block.key} />;
           case "steered":
             return <SteeredMessage key={block.key} text={block.text} />;
           default:
@@ -238,6 +240,29 @@ const SteeredMessage = ({ text }: { text: string }) => {
     </View>
   );
 };
+
+/**
+ * Questions the person answered, where the answer asked them: each with the
+ * options or words they gave it, then their words to all of them together.
+ */
+const AnsweredQuestions = ({
+  block,
+}: {
+  block: Extract<ChatEntry["blocks"][number], { type: "asked" }>;
+}) => (
+  <View className="bg-secondary gap-2 rounded-lg px-2.5 py-2">
+    {block.questions.map(({ answers, question }, index) => (
+      // oxlint-disable-next-line react/no-array-index-key -- two questions may be worded alike; position is their identity.
+      <View className="gap-1" key={index}>
+        <Text variant="caption">{question}</Text>
+        {answers.map((answer) => (
+          <Text key={answer}>{answer}</Text>
+        ))}
+      </View>
+    ))}
+    {block.reply === null ? null : <Text>{block.reply}</Text>}
+  </View>
+);
 
 /** A day in a notice, as the web shows it. */
 const NOTICE_DAY_FORMAT = {

@@ -35,7 +35,6 @@ import {
   CHAT_CLOUD_RUN_TARGET,
   CHAT_LOCAL_RUN_COMPUTER_EVENT,
   CHAT_LOCAL_RUN_STEER_EVENT,
-  CHAT_LOCAL_RUN_STEER_SOURCE,
   chatLocalRunComputerEventSchema,
   type ChatLocalRunQuestionReply,
   type ChatLocalRunSteerEvent,
@@ -368,16 +367,16 @@ export type ChatRuntime = ChatActivitySession & {
     answers: ChatLocalRunQuestionReply["answers"] | null,
   ) => Promise<ChatAnswerDelivery>;
   /**
-   * Hand queued message `inputId`, read at `revision`, to the turn running
-   * on the member's computer without stopping it; idempotent on `inputId`.
-   * See `ChatSteerOutcome`. This page steers only messages it has queued,
-   * so a message is on screen from its send until the turn shows it as its
-   * own, and a turn that does not take it leaves it where it is.
+   * Hand message `inputId` to the turn running on the member's computer
+   * without stopping it; idempotent on `inputId`. See `ChatSteerOutcome`. A
+   * queued one (`source`, at the revision read) stays on screen until the
+   * turn shows it as its own, and stays queued when the turn does not take
+   * it; one from the composer is the sender's to keep until then.
    */
   steerLocalTurn: (input: {
     inputId: string;
+    source: ChatLocalRunSteerSource;
     text: string;
-    revision: number;
   }) => Promise<ChatSteerOutcome>;
   getSnapshot: () => ChatRuntimeSnapshot;
   /** Answer the latest message again: a regeneration, which the server
@@ -2352,17 +2351,13 @@ export const createChatRuntime = ({
    */
   const steerLocalTurn = async ({
     inputId,
+    source,
     text,
-    revision,
   }: {
     inputId: string;
+    source: ChatLocalRunSteerSource;
     text: string;
-    revision: number;
   }): Promise<ChatSteerOutcome> => {
-    const source = {
-      type: CHAT_LOCAL_RUN_STEER_SOURCE.queued,
-      revision,
-    } as const satisfies ChatLocalRunSteerSource;
     // The loading the steer was asked in: a later one is another request,
     // which the steer must not reach.
     const loading = loadingGeneration;

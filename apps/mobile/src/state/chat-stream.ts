@@ -2,6 +2,7 @@ import { panic, Result } from "better-result";
 import * as v from "valibot";
 
 import type { AIErrorKind } from "@stll/api-contract/ai-errors";
+import { ASK_USER_TOOL_NAME } from "@stll/api-contract/chat";
 import { isCodeToolName } from "@stll/api-contract/chat-code-step";
 import {
   CHAT_COMMAND_CONFIRMATION_MS,
@@ -66,6 +67,7 @@ import { streamedTurnFailure } from "@/state/chat-failure";
 import { contextNoticeIn, shownLocalRunNotices } from "@/state/chat-messages";
 import type { ChatEntry, ChatRetry } from "@/state/chat-messages";
 import type { LocalRunTarget } from "@/state/chat-pending-input";
+import { storedToolInput } from "@/state/chat-tool-input";
 
 /** One server-sent event: the id it carried, if any, and its data lines joined. */
 type SseEvent = {
@@ -285,6 +287,38 @@ export const EMPTY_ANSWER: StreamedAnswer = {
   localRunRequests: [],
   localRunNotices: [],
 };
+
+/** An ask-user call as a continuation carries it once answered. */
+const answeredAskSchema = v.object({
+  type: v.literal("tool-call"),
+  id: v.string(),
+  name: v.literal(ASK_USER_TOOL_NAME),
+  state: v.literal("complete"),
+  input: v.optional(v.unknown()),
+  arguments: v.optional(v.string()),
+  output: v.unknown(),
+});
+
+/**
+ * How the answer to a continuation opens: with the questions the person just
+ * answered, since the stored message on screen still holds them open. The
+ * stored thread, read once the turn ends, shows them the same.
+ */
+export const continuedAnswer = (
+  continuationParts: readonly unknown[],
+): StreamedAnswer => ({
+  ...EMPTY_ANSWER,
+  parts: continuationParts.flatMap((part): StreamedPart[] => {
+    const ask = v.safeParse(answeredAskSchema, part);
+    if (!ask.success) {
+      return [];
+    }
+    const { id, name, output, state, type } = ask.output;
+    return [
+      { type, id, name, state, input: storedToolInput(ask.output), output },
+    ];
+  }),
+});
 
 /**
  * A start that only restates what the run asked: the server's own, never

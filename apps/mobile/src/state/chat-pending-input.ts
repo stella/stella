@@ -34,6 +34,7 @@ import {
 } from "@stll/api-contract/chat-local-run-question";
 import {
   type ChatLocalRunRequest,
+  type ChatLocalRunRequestAnswerOutcome,
   isChatLocalRunRequestAnswerable,
 } from "@stll/api-contract/chat-local-run-request";
 import { memberWaitPartsOf } from "@stll/api-contract/chat-member-wait";
@@ -43,8 +44,12 @@ import {
   requiresPerCallChatApproval,
 } from "@stll/api-contract/chat-secret";
 import {
+  CHAT_MEMBER_SEND_ACTION,
+  CHAT_SEND_INTENT,
   CHAT_SEND_WAIT,
+  chatSendIntent,
   type ChatSendWait,
+  type ChatTurnSteering,
 } from "@stll/api-contract/chat-send-intent";
 import {
   isChatToolCoveredByGrantOn,
@@ -633,17 +638,58 @@ export const pendingAnswerOfReply = (
 };
 
 /**
- * The question a run asks beside its running turn that a message answers:
- * the oldest open request, the one its card shows. `null` for any other.
+ * The question a run asks beside its running turn that a message answers,
+ * and how: with its words (`answer_question`), or with the options picked on
+ * the card and the words right after (`answer_then_steer`). It is the oldest
+ * open request, the one its card shows; `null` for any other.
  */
 export const liveQuestionOf = (
   requests: readonly ChatLocalRunRequest[],
-): LocalRunQuestionPause | null => {
+  steering: ChatTurnSteering,
+): {
+  readonly intent: "answer_question" | "answer_then_steer";
+  readonly pause: LocalRunQuestionPause;
+} | null => {
   const open = requests.find(isChatLocalRunRequestAnswerable);
-  return open?.ask.kind === "question" &&
-    localRunQuestionSendWait(open.ask.questions) === CHAT_SEND_WAIT.question
-    ? { interruptId: open.requestId, questions: open.ask.questions }
+  if (open?.ask.kind !== "question") {
+    return null;
+  }
+  const { questions } = open.ask;
+  const intent = chatSendIntent(
+    {
+      type: "waiting_on_member",
+      steering,
+      wait: localRunQuestionSendWait(questions),
+    },
+    CHAT_MEMBER_SEND_ACTION.send,
+  );
+  return intent === CHAT_SEND_INTENT.answerQuestion ||
+    intent === CHAT_SEND_INTENT.answerThenSteer
+    ? { intent, pause: { interruptId: open.requestId, questions } }
     : null;
+};
+
+/**
+ * Hands a message to a run that asked several questions: the options picked
+ * as their answer, then the words as a message to the run. The words follow
+ * only an answer the run took; `onNotTaken` hands them back when either did
+ * not go.
+ */
+export const answerThenSteer = async ({
+  answer,
+  onNotTaken,
+  steer,
+}: {
+  readonly answer: () => Promise<ChatLocalRunRequestAnswerOutcome | null>;
+  readonly onNotTaken: () => void;
+  /** Whether the words went to the running turn; it reports a later refusal
+   *  through `onNotTaken` itself. */
+  readonly steer: () => boolean;
+}): Promise<void> => {
+  const outcome = await answer();
+  if (outcome?.type !== "answered" || !steer()) {
+    onNotTaken();
+  }
 };
 
 type ResumeItem =

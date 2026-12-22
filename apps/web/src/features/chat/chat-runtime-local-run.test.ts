@@ -375,7 +375,7 @@ test("a message handed to the running turn is always one the page queued, at the
     const steering = runtime.steerLocalTurn({
       inputId,
       text: "Only the Prague leases, please.",
-      revision: 3,
+      source: { type: "queued", revision: 3 },
     });
     await server.steerPosted;
     // The queue shows the message until the turn takes it, and the server
@@ -426,7 +426,7 @@ test("words the API refuses to hand the running turn settle the steer at once, a
       await runtime.steerLocalTurn({
         inputId: "018f0000-0000-7000-8000-0000000000c2",
         text: "<p></p>",
-        revision: 0,
+        source: { type: "queued", revision: 0 },
       }),
     ).toEqual({ type: "unsettled" });
     expect(runtime.getSnapshot().isLoading).toBe(true);

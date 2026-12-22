@@ -52,6 +52,7 @@ import {
   applyChatEvent,
   cancelChatTurn,
   continueChatTurn,
+  continuedAnswer,
   editChatTurn,
   EMPTY_ANSWER,
   queuedChatSend,
@@ -304,6 +305,7 @@ export const useChatTurn = ({
           onEvent: turn.applyEvent,
           onTurn: (accepted) => {
             accept(opened, accepted);
+            turn.showContinued(settles.parts);
             onAccepted(accepted);
           },
           runId: randomUUID(),
@@ -346,7 +348,7 @@ export const useChatTurn = ({
   };
 
   const steers = useTurnSteer({ signedOut, thread, turn });
-  const answerRequest = useRequestAnswer({ signedOut, thread, turn });
+  const answerRequest = requestAnswerOf({ signedOut, thread, turn });
 
   const declineAndSteer = declineAndSteerOf({
     answer,
@@ -659,7 +661,7 @@ function useTurnQueue({
  * the outcome, or `null` when no turn of this phone runs or the request
  * failed (the card then lets the person answer again).
  */
-function useRequestAnswer({
+function requestAnswerOf({
   signedOut,
   thread,
   turn,
@@ -668,8 +670,6 @@ function useRequestAnswer({
   thread: { source: AccessTokenSource; threadId: string };
   turn: ReturnType<typeof useLiveTurn>;
 }) {
-  /** The requests an answer went out to: each takes one. */
-  const answeredRequests = useRef<ReadonlySet<string>>(new Set());
   return async (
     requestId: string,
     reply: ChatLocalRunRequestAnswer,
@@ -678,15 +678,6 @@ function useRequestAnswer({
     if (turnId === undefined) {
       return null;
     }
-    // The server repeats the first answer's receipt, which would tell a
-    // second, different answer that it was taken.
-    if (answeredRequests.current.has(requestId)) {
-      return { type: "already_resolved" };
-    }
-    answeredRequests.current = new Set([
-      ...answeredRequests.current,
-      requestId,
-    ]);
     const answered = await answerChatTurnRequest({
       ...thread,
       answer: reply,
@@ -694,17 +685,11 @@ function useRequestAnswer({
       requestId,
       turnId,
     });
-    const outcome = Result.isError(answered) ? null : answered.value;
-    // Not sent, or refused unsent: the person can answer again.
-    if (outcome === null || outcome.type === "refused") {
-      answeredRequests.current = new Set(
-        [...answeredRequests.current].filter((id) => id !== requestId),
-      );
-    }
     if (Result.isError(answered)) {
       signedOut(answered.error);
+      return null;
     }
-    return outcome;
+    return answered.value;
   };
 }
 
@@ -1159,6 +1144,11 @@ function useLiveTurn(
       connection.current = opened;
       shownFor.current = opened;
       return opened;
+    },
+    /** The server took the answer the turn continues with, before any of
+     *  the turn's own answer arrived. */
+    showContinued: (parts: readonly unknown[]) => {
+      showAnswer(continuedAnswer(parts));
     },
     /** The server named the turn, so it can be stopped and rejoined. */
     accept: (opened: Connection, accepted: string) => {

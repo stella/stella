@@ -299,6 +299,9 @@ export const DESKTOP_RUNNER_HARNESS_UNAVAILABLE_REASONS = [
  * the turn reaches a host the organization does not list only once the
  * member allows it through an approval request, which the turn checks is in
  * effect before its prompt is sent.
+ * `partial_answers`: an answer may leave some of a blocking question's
+ * questions unanswered (an empty list); a harness without it refuses one,
+ * which would leave its run waiting, so none is sent there.
  */
 export const DESKTOP_RUNNER_HARNESS_CAPABILITIES = [
   "approvals",
@@ -311,6 +314,7 @@ export const DESKTOP_RUNNER_HARNESS_CAPABILITIES = [
   "completion_attachments",
   "network_policy",
   "network_ask",
+  "partial_answers",
 ] as const;
 export type DesktopRunnerHarnessCapability =
   (typeof DESKTOP_RUNNER_HARNESS_CAPABILITIES)[number];

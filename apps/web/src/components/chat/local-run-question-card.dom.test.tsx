@@ -10,7 +10,10 @@ import {
   type ChatLocalRunRequest,
 } from "@stll/api-contract/chat-local-run-request";
 import { CHAT_RESPONSE_HEADER } from "@stll/api-contract/chat-response-headers";
-import type { ChatLocalRunQuestion } from "@stll/api-contract/chat-run-target";
+import {
+  CHAT_LOCAL_RUN_STEER_EVENT,
+  type ChatLocalRunQuestion,
+} from "@stll/api-contract/chat-run-target";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
 import type { ChatEditorController } from "@/components/chat-editor-provider";
@@ -439,6 +442,7 @@ const TURN_ID = "00000000-0000-7000-8000-0000000000b2";
 const RUN_ID = "run-local-question";
 const QUESTION_CALL_ID = "local:run-1:item_q";
 const ANSWER_MESSAGE_ID = "00000000-0000-7000-8000-0000000000c2";
+const STEER_PATH = `/v1/chat/threads/${THREAD_ID}/turns/${TURN_ID}/steer`;
 const ANSWER_PATH = `/v1/chat/threads/${THREAD_ID}/turns/${TURN_ID}/requests/${INTERRUPT_ID}/answer`;
 
 /** The question as the run asks it: a request beside its running turn. */
@@ -1170,6 +1174,9 @@ describe("a local run's question beside its running turn", () => {
   const openAsking = async (
     questions: AskedQuestions,
     outcome?: Record<string, unknown>,
+    /** What the turn makes of a message handed to it mid-turn; without it
+     *  the turn takes none. */
+    steer?: "steered" | "refused",
   ) => {
     const request: ChatLocalRunRequest = {
       requestId: INTERRUPT_ID,
@@ -1185,8 +1192,15 @@ describe("a local run's question beside its running turn", () => {
     };
     const metadata = { [CHAT_LOCAL_RUN_REQUESTS_METADATA_KEY]: [request] };
     const queued: unknown[] = [];
+    /** The answers and the steers, in the order they came. */
+    const handed: unknown[] = [];
     const server = serveThread({
-      page: askingPage(request),
+      page: {
+        ...askingPage(request),
+        ...(steer === undefined
+          ? {}
+          : { activeTurnSteering: "steerable" as const }),
+      },
       joined: (runId) =>
         askingRun(runId).map((event) =>
           "metadata" in event ? { ...event, metadata } : event,
@@ -1196,7 +1210,21 @@ describe("a local run's question beside its running turn", () => {
           return null;
         }
         if (pathname === ANSWER_PATH && outcome !== undefined) {
+          handed.push(await body());
           return Response.json({ outcome });
+        }
+        if (pathname === STEER_PATH && steer !== undefined) {
+          const { inputId, ...message } = await body();
+          handed.push(message);
+          server.send([
+            {
+              type: "CUSTOM",
+              name: CHAT_LOCAL_RUN_STEER_EVENT,
+              value: { inputId, status: steer },
+              timestamp: 9,
+            },
+          ]);
+          return Response.json({ steer: { type: "queued" } });
         }
         if (pathname !== `/v1/chat/threads/${THREAD_ID}/queue`) {
           return null;
@@ -1235,7 +1263,7 @@ describe("a local run's question beside its running turn", () => {
       });
       return sent;
     };
-    return { card, live, queued, send, server };
+    return { card, handed, live, queued, send, server };
   };
 
   test("a message answers the open question, with what is picked on its card", async () => {
@@ -1261,7 +1289,61 @@ describe("a local run's question beside its running turn", () => {
     expect(server.unexpected).toEqual([]);
   });
 
-  test("a message never answers a secret, an options-only question or several at once", async () => {
+  const PICKED_LAW = {
+    answer: { type: "question", answers: { law: ["Czech"], parties: [] } },
+  };
+  const STEERED = {
+    source: { type: "composer" },
+    text: "<p>and a guarantor</p>",
+  };
+
+  test("a message to several questions follows the options picked, into the running turn", async () => {
+    const { card, handed, live, queued, send, server } = await openAsking(
+      [openLaw, signatories],
+      { type: "answered" },
+      "steered",
+    );
+    expect(live.session().messageAnswers?.type).toBe("local-run");
+    fireEvent.click(within(card).getByRole("button", { name: "Czech" }));
+    expect(await send("sendMessage", STEERED.text)).toEqual({ kind: "sent" });
+    expect(handed).toEqual([PICKED_LAW, STEERED]);
+    expect(queued).toEqual([]);
+    expect(server.unexpected).toEqual([]);
+  });
+
+  test("a message to several questions stays with the member when either half is not taken", async () => {
+    for (const { handed: expected, outcome, steer } of [
+      {
+        outcome: { type: "already_resolved" },
+        steer: "steered",
+        handed: [PICKED_LAW],
+      },
+      {
+        outcome: { type: "refused", reason: "run_full" },
+        steer: "steered",
+        handed: [PICKED_LAW],
+      },
+      {
+        outcome: { type: "answered" },
+        steer: "refused",
+        handed: [PICKED_LAW, STEERED],
+      },
+    ] as const) {
+      const { card, handed, queued, send } = await openAsking(
+        [openLaw, signatories],
+        outcome,
+        steer,
+      );
+      fireEvent.click(within(card).getByRole("button", { name: "Czech" }));
+      expect(await send("sendMessage", STEERED.text)).toEqual({ kind: "kept" });
+      expect(handed).toEqual([...expected]);
+      expect(queued).toEqual([]);
+      await act(async () => cleanup());
+      __resetChatRequestStateForTests();
+    }
+  });
+
+  test("a message never answers a secret, an options-only question, or several at once in a turn that takes none", async () => {
     for (const questions of [
       [passphrase],
       [openLaw, passphrase],
