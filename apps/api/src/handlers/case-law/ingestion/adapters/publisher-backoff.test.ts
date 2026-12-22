@@ -13,9 +13,12 @@ import { publisherGateRedisFixture } from "@/api/tests/helpers/publisher-gate-re
 import {
   createPublisherRequestSlot,
   publisherGateKeys,
+  registerSharedPublisherGate,
   resetPublisherGateFixtures,
   withPublisherGateFixture,
 } from "./publisher-request-gate";
+
+registerSharedPublisherGate();
 
 // Redis Cluster uses CRC16/XMODEM over the first nonempty hash tag, or the full key.
 const redisKeySlot = (key: string) => {

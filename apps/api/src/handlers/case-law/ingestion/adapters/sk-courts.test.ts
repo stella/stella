@@ -57,7 +57,10 @@ import {
   UNAVAILABLE_CYCLES_BEFORE_MARKING,
 } from "@/api/lib/errors/read-outcome";
 import { readGzipJson } from "@/api/lib/gzip-json";
-import { withPublisherGateFixture } from "@/api/lib/rate-limit/publisher-request-gate";
+import {
+  registerSharedPublisherGate,
+  withPublisherGateFixture,
+} from "@/api/lib/rate-limit/publisher-request-gate";
 import { LimiterStoreUnavailableError } from "@/api/lib/rate-limit/store-unavailable";
 import { isRecord, isUnknownArray } from "@/api/lib/type-guards";
 import { requireReconciliation } from "@/api/tests/helpers/case-law-adapter-test-utils";
@@ -65,6 +68,8 @@ import { publisherGateRedisFixture } from "@/api/tests/helpers/publisher-gate-re
 import { deferredSkDocumentRawFixture } from "@/api/tests/helpers/sk-document-raw-storage";
 import { createTestFetch } from "@/api/tests/helpers/test-fetch";
 import { asFetchMock } from "@/api/tests/helpers/test-tool-set";
+
+registerSharedPublisherGate();
 
 const testFetchState = createTestFetch();
 

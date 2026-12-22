@@ -36,9 +36,12 @@ import { asFetchMock } from "@/api/tests/helpers/test-tool-set";
 import {
   createPublisherRequestSlot,
   publisherGateKeys,
+  registerSharedPublisherGate,
   resetPublisherGateFixtures,
   withPublisherGateFixture,
 } from "./publisher-request-gate";
+
+registerSharedPublisherGate();
 
 const testFetchState = createTestFetch();
 

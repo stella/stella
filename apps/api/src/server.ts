@@ -65,6 +65,7 @@ import {
   closeMcpReadFenceRedis,
   startMcpReadFenceRedis,
 } from "@/api/lib/rate-limit/mcp-read-fence";
+import { registerSharedPublisherGate } from "@/api/lib/rate-limit/publisher-request-gate";
 import { closeRateLimitContexts } from "@/api/lib/rate-limit/rate-limit";
 import {
   closeRateLimitStore,
@@ -208,6 +209,7 @@ const startS3RefreshLoop = () => {
 // instead must yield the fully constructed `apiApp` without any of these side
 // effects (no DB, no Redis, no listen).
 const startServer = async (): Promise<void> => {
+  const publisherGate = registerSharedPublisherGate();
   const clientAddressWarning = clientAddressConfigurationWarning({
     edgeHeader: env.STELLA_CLIENT_ADDRESS_HEADER,
     originVerifySecret: env.STELLA_ORIGIN_VERIFY_SECRET,
@@ -441,6 +443,7 @@ const startServer = async (): Promise<void> => {
               await syncSoftLaw({
                 authority,
                 configuration: { type: "default" },
+                publisherGate,
                 scopedDb: getCaseLawIngestionDb(),
                 signal,
               }),

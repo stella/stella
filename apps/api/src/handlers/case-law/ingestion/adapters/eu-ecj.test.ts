@@ -45,7 +45,12 @@ import { asFetchMock } from "@/api/tests/helpers/test-tool-set";
 
 import { SHELL_STEM } from "../parsers/__fixtures__/eu-ecj/corpus";
 import sparqlFixture from "./__fixtures__/eu-ecj-sparql.json";
-import { resetPublisherGateFixtures } from "./publisher-request-gate";
+import {
+  registerSharedPublisherGate,
+  resetPublisherGateFixtures,
+} from "./publisher-request-gate";
+
+registerSharedPublisherGate();
 
 const testFetchState = createTestFetch();
 beforeEach(resetPublisherGateFixtures);

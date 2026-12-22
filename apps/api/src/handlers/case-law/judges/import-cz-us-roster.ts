@@ -14,13 +14,10 @@
  * implementations pull their connections in on first use: importing this
  * module opens nothing.
  */
-// The court-site slot below binds the gate when this module loads, so the
-// installer must load first.
-import "@/api/lib/rate-limit/publisher-request-gate";
 import { panic, Result, TaggedError } from "better-result";
 import { and, eq } from "drizzle-orm";
 
-import { createPublisherGateSlot } from "@stll/case-law-adapters/publisher-policy";
+import { reservePublisherGateSlot } from "@stll/case-law-adapters/publisher-policy";
 import { limitPublisherResponse } from "@stll/case-law-adapters/publisher-response-limit";
 import { parseCeDate } from "@stll/case-law-adapters/utils";
 import { CZ_ECLI_COURTS } from "@stll/case-law-ingestion-core/ecli-court-codes";
@@ -64,9 +61,6 @@ const COURT_SITE_POLICY = {
   type: "exact-origin",
   origins: [COURT_SITE_ORIGIN],
 } as const;
-
-/** The court site's share of this slice's request budget, reserved per call. */
-const reserveCourtSiteSlot = createPublisherGateSlot("usoud-cz");
 
 /** The two listings the court publishes, sitting justices first. */
 export const CZ_US_ROSTER_LISTINGS = [
@@ -951,7 +945,7 @@ export const courtSiteFetch: RosterFetch = async (url, init) => {
   if (target === null) {
     return panic(`roster request escaped the court's site: ${url}`);
   }
-  await reserveCourtSiteSlot(init.signal);
+  await reservePublisherGateSlot("usoud-cz", init.signal);
   return limitPublisherResponse(
     await fetchWithTimeout(target, {
       headers: init.headers,

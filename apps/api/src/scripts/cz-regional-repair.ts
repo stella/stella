@@ -24,6 +24,7 @@ import {
 } from "@/api/lib/case-law/maintenance-lane";
 import { holdCaseLawSourceIngestionLease } from "@/api/lib/legal-search/case-law-source-ingestion-lease";
 import type { CaseLawSourceIngestionLease } from "@/api/lib/legal-search/case-law-source-ingestion-lease";
+import { registerSharedPublisherGate } from "@/api/lib/rate-limit/publisher-request-gate";
 import { refreshCorpusS3, refreshS3 } from "@/api/lib/s3";
 import type {
   CzRegionalHeldIdentities,
@@ -184,6 +185,8 @@ if (itemsFilePath !== null && !apply) {
 
 const isCzRegionalItemArray = (value: unknown): value is unknown[] =>
   Array.isArray(value);
+
+registerSharedPublisherGate();
 
 // Keep raw members: the adapter reads their identity independently of metadata
 // shape and retains identifiable members for a later document retry.

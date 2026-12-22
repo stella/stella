@@ -34,6 +34,7 @@ import {
 } from "@/api/handlers/case-law/ingestion/adapters/adapter-registry-lazy";
 import { runStandalonePublisherProbe } from "@/api/handlers/case-law/ingestion/standalone-publisher-probe";
 import { ConfigurationError } from "@/api/lib/errors/tagged-errors";
+import { registerSharedPublisherGate } from "@/api/lib/rate-limit/publisher-request-gate";
 
 const writeStdoutLine = (message = ""): void => {
   process.stdout.write(`${message}\n`);
@@ -357,6 +358,7 @@ export const formatHealthReport = (
 
 // Run as standalone script
 if (import.meta.main) {
+  registerSharedPublisherGate();
   await runScriptWithErrorOutput(async () => {
     writeStdoutLine("Running adapter health checks...");
     writeStdoutLine();

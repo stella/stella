@@ -37,6 +37,8 @@ import { panic } from "better-result";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
+import { reservePublisherGateSlot } from "@stll/case-law-adapters/publisher-policy";
+import { readPublisherText } from "@stll/case-law-adapters/publisher-read";
 import { ADAPTER_KEYS } from "@stll/case-law-ingestion-core/case-law-consts";
 import type { IngestionResult } from "@stll/case-law-ingestion-core/ingestion-types";
 import { parseFormex } from "@stll/case-law-parsers/eu-ecj-formex";
@@ -60,6 +62,7 @@ import { withPublisherPartSourceKey } from "@/api/handlers/case-law/ingestion/pi
 import { INGESTION_USER_AGENT } from "@/api/lib/case-law/ingestion-user-agent";
 import { openCaseLawReadOnlySession } from "@/api/lib/case-law/maintenance-lane";
 import { encodeGzipJson } from "@/api/lib/gzip-json";
+import { registerSharedPublisherGate } from "@/api/lib/rate-limit/publisher-request-gate";
 
 import {
   formatProvenance,
@@ -197,9 +200,12 @@ SELECT DISTINCT ?manifestation WHERE {
   FILTER(STR(?type) = "fmx4")
 }`.trim();
 
-  const response = await fetch(SPARQL_URL, {
+  const response = await readPublisherText(SPARQL_URL, {
+    adapterKey: ADAPTER_KEYS.EU_ECJ,
+    fetchStage: "listing",
     method: "POST",
     signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
+    timeoutMs: FETCH_TIMEOUT_MS,
     headers: {
       Accept: "application/sparql-results+json",
       "Content-Type": "application/x-www-form-urlencoded",
@@ -208,11 +214,11 @@ SELECT DISTINCT ?manifestation WHERE {
     body: new URLSearchParams({ query }).toString(),
   });
 
-  if (!response.ok) {
+  if (response.type !== "present") {
     return undefined;
   }
 
-  const payload: unknown = await response.json();
+  const payload: unknown = JSON.parse(response.value);
   const uri = firstManifestationUri(payload);
   if (uri === undefined) {
     return undefined;
@@ -329,6 +335,9 @@ const fetchPortalPage = async (
     return { outcome: "no-url" };
   }
 
+  // The portal has the same publisher as the repository, so its pages spend the
+  // same budget. A plain request: the status of a refusal is reported.
+  await reservePublisherGateSlot("cellar-eu");
   const response = await fetch(url, {
     signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
     headers: { "User-Agent": INGESTION_USER_AGENT },
@@ -649,6 +658,7 @@ const recordFixtures = async () => {
 };
 
 if (import.meta.main) {
+  registerSharedPublisherGate();
   const { ingestionDb } = await openCaseLawReadOnlySession();
   await withPublisherPartSourceKey(
     ingestionDb,

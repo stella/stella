@@ -5,6 +5,7 @@ import {
   type AdapterKey,
   MAX_CYCLE_MS,
 } from "@stll/case-law-ingestion-core/case-law-consts";
+import type { RegisteredPublisherGate } from "@stll/case-law-ingestion-core/publisher-request-gate-hook";
 import { backoffDelay } from "@stll/concurrency/backoff-delay";
 import { createReconciliationLoadGovernor } from "@stll/db-load-gate/reconciliation-governor";
 import { handlerErrorContext } from "@stll/errors/exception-context";
@@ -48,6 +49,7 @@ import { corpusStorageMode } from "@/api/env-base";
 import {
   getAdapter,
   listDeferredDocumentDrains,
+  registerSharedPublisherGate,
   startDocumentFetchBudget,
 } from "@/api/handlers/case-law/ingestion/adapters/adapter-registry";
 import { runIngestionPipeline } from "@/api/handlers/case-law/ingestion/pipeline";
@@ -652,6 +654,11 @@ type CycleBounds = {
   maxDecisions?: number | undefined;
 };
 
+type CycleOptions = CycleBounds & {
+  /** The gate the process registered; every cycle's page requests wait on it. */
+  publisherGate: RegisteredPublisherGate;
+};
+
 type CycleAttempt =
   | { type: "drained" }
   | { type: "lease_busy" }
@@ -661,7 +668,7 @@ type CycleAttempt =
 const runOneCycle = async (
   adapterKey: AdapterKey,
   name: string,
-  bounds: CycleBounds = {},
+  { publisherGate, ...bounds }: CycleOptions,
 ): Promise<CycleAttempt> => {
   const initialCursor =
     adapterKey === ADAPTER_KEYS.CZ_REGIONAL ? daysAgoCursor(7) : null;
@@ -692,6 +699,7 @@ const runOneCycle = async (
         },
         runPipeline: async () =>
           await runIngestionPipeline({
+            publisherGate,
             source,
             sourceLease,
             scopedDb: ingestionDb,
@@ -784,7 +792,10 @@ const runOneCycle = async (
  * catching all errors so it never crashes.
  */
 
-const runAdapterLoop = async ({ adapterKey, name }: SourceDef) =>
+const runAdapterLoop = async (
+  { adapterKey, name }: SourceDef,
+  publisherGate: RegisteredPublisherGate,
+) =>
   await withExceptionScope({ type: "ingestion", adapterKey }, async () => {
     /** The failure run for backoff; not reset by the alert threshold. */
     let failureRun: FailureRun = NO_FAILURE_RUN;
@@ -826,7 +837,7 @@ const runAdapterLoop = async ({ adapterKey, name }: SourceDef) =>
           attempt = await runWithHardDeadline(
             adapterKey,
             CYCLE_HARD_DEADLINE_MS,
-            async () => await runOneCycle(adapterKey, name),
+            async () => await runOneCycle(adapterKey, name, { publisherGate }),
           );
         } finally {
           inFlightCycles.delete(adapterKey);
@@ -962,6 +973,7 @@ export const runSelectedCaseLawSources = async (
   selection: RunnableSelection,
   { maxPages, maxDecisions }: CycleBounds,
 ): Promise<number> => {
+  const publisherGate = registerSharedPublisherGate();
   drainOnSigterm();
   switch (selection.type) {
     case "manual": {
@@ -976,6 +988,7 @@ export const runSelectedCaseLawSources = async (
       const attempt = await runOneCycle(source.key, source.name, {
         maxPages,
         maxDecisions,
+        publisherGate,
       });
       if (attempt.type !== "ran") {
         return 0;
@@ -1002,7 +1015,7 @@ export const runSelectedCaseLawSources = async (
 
   const adapterLoops: Promise<void>[] = [];
   for (const source of selection.cycles) {
-    adapterLoops.push(runAdapterLoop(source));
+    adapterLoops.push(runAdapterLoop(source, publisherGate));
   }
 
   // Health loop: heartbeat + S3 credential refresh.

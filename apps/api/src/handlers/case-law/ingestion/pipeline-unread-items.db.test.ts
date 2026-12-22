@@ -41,6 +41,7 @@ import {
 } from "@stll/case-law-ingestion-core/ordered-document-hold";
 import { plainTextIngestionResult } from "@stll/case-law-ingestion-core/plain-text-assembly";
 import { storedPublisherRefusalDeadline } from "@stll/case-law-ingestion-core/publisher-refusal-hold";
+import { getPublisherRequestGate } from "@stll/case-law-ingestion-core/publisher-request-gate-hook";
 import type { SourceRawPartPresence } from "@stll/case-law-ingestion-core/source-raw-envelope";
 import { ZipArchive } from "@stll/docx-core/zip";
 import {
@@ -106,7 +107,10 @@ import {
   readEcjNoticeCapture,
 } from "@/api/handlers/case-law/ingestion/adapters/eu-ecj";
 import { readPlKioListing } from "@/api/handlers/case-law/ingestion/adapters/pl-kio";
-import { resetPublisherGateFixtures } from "@/api/handlers/case-law/ingestion/adapters/publisher-request-gate";
+import {
+  registerSharedPublisherGate,
+  resetPublisherGateFixtures,
+} from "@/api/handlers/case-law/ingestion/adapters/publisher-request-gate";
 import {
   SLICE_LISTING_UNFINISHED,
   SLICE_NEVER_READ_AT,
@@ -207,6 +211,8 @@ import {
   transactionScopedDb,
 } from "@/api/tests/helpers/test-transaction";
 import { createTestPglite } from "@/api/tests/pglite-test-db";
+
+registerSharedPublisherGate();
 
 // A listed item whose read stays unavailable holds its page for a bounded
 // number of consecutive cycles, then the page advances: a stored row keeps
@@ -524,6 +530,7 @@ const runSourceCycle = async (
     panic("expected the source lease to be free");
   try {
     return await runIngestionPipeline({
+      publisherGate: getPublisherRequestGate(),
       checkPublisherProceedings: fixtureProceedingCheck(
         sourceLease.source.adapterKey,
       ),
@@ -1972,6 +1979,7 @@ describe("a page's excluded records", () => {
         );
       try {
         await runIngestionPipeline({
+          publisherGate: getPublisherRequestGate(),
           checkPublisherProceedings: undefined,
           source: sourceLease.source,
           sourceLease,
@@ -6882,6 +6890,7 @@ describe("a listed item whose read stays unavailable", () => {
       const slot = { acquired: 0, released: 0 };
 
       await runIngestionPipeline({
+        publisherGate: getPublisherRequestGate(),
         checkPublisherProceedings: undefined,
         source: sourceLease.source,
         sourceLease,

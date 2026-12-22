@@ -37,7 +37,12 @@ import { asFetchMock } from "@/api/tests/helpers/test-tool-set";
 import { applicationRoleDatabase } from "@/api/tests/helpers/test-transaction";
 import { createTestPglite } from "@/api/tests/pglite-test-db";
 
-import { resetPublisherGateFixtures } from "./publisher-request-gate";
+import {
+  registerSharedPublisherGate,
+  resetPublisherGateFixtures,
+} from "./publisher-request-gate";
+
+registerSharedPublisherGate();
 
 const testFetchState = createTestFetch();
 

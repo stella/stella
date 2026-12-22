@@ -41,6 +41,7 @@ import {
   storedPublisherRefusalDeadline,
 } from "@stll/case-law-ingestion-core/publisher-refusal-hold";
 import { publisherSourceRefusalError } from "@stll/case-law-ingestion-core/publisher-refusal.test-helper";
+import { getPublisherRequestGate } from "@stll/case-law-ingestion-core/publisher-request-gate-hook";
 import { decodeSourceRawEnvelopeObjects } from "@stll/case-law-ingestion-core/source-raw-envelope";
 import { toMetadataUrl } from "@stll/case-law-parsers/sanitize-url";
 import { defaultConfig } from "@stll/db-load-gate/health";
@@ -984,6 +985,7 @@ test("the HUDOC crawl observes a reconciliation refusal hold before contacting t
       { scopedDb: ingestionScopedDb, sourceId },
       async (sourceLease) =>
         await runIngestionPipeline({
+          publisherGate: getPublisherRequestGate(),
           checkPublisherProceedings: undefined,
           source: sourceLease.source,
           sourceLease,
@@ -1045,6 +1047,7 @@ test("a bot challenge holds pl-sn for longer each time, across restarts, crawl a
       { scopedDb: ingestionScopedDb, sourceId },
       async (sourceLease) =>
         await runIngestionPipeline({
+          publisherGate: getPublisherRequestGate(),
           checkPublisherProceedings: undefined,
           source: sourceLease.source,
           sourceLease,

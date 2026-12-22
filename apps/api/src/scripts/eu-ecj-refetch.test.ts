@@ -1,12 +1,24 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, mock, test } from "bun:test";
 
+import { createPublisherGateSlot } from "@stll/case-law-adapters/publisher-policy";
+import { fetchPublisher } from "@stll/case-law-adapters/retry";
+import { ADAPTER_KEYS } from "@stll/case-law-ingestion-core/ingestion-constants";
 import { rejectionOf } from "@stll/property-testing/rejection";
 
+import {
+  registerSharedPublisherGate,
+  withPublisherGateFixture,
+} from "@/api/lib/rate-limit/publisher-request-gate";
 import {
   acquireFormexBatch,
   runEuEcjRefetch,
 } from "@/api/scripts/eu-ecj-refetch";
+import { publisherGateRedisFixture } from "@/api/tests/helpers/publisher-gate-redis-fixture";
+import { createTestFetch } from "@/api/tests/helpers/test-fetch";
+import { asFetchMock } from "@/api/tests/helpers/test-tool-set";
 import { rootPoolConnectionCount } from "@/api/tests/test-database-environment";
+
+const testFetch = createTestFetch();
 
 describe("EU refresh command boundaries", () => {
   test("rejects a misplaced maintenance flag before legacy census or refetch", async () => {
@@ -101,6 +113,66 @@ describe("EU refresh command boundaries", () => {
     ]);
     expect(rootPoolConnectionCount()).toBe(0);
   });
+
+  test.each([
+    { rate: "2", times: [5000, 6000, 7000] },
+    { rate: "0.5", times: [5000, 7000, 9000] },
+  ])(
+    "$rate requests per second waits out the shared cooldown and interval",
+    async ({ rate, times }) => {
+      let now = 0;
+      const store = publisherGateRedisFixture(() => now);
+      const sentAt: number[] = [];
+      testFetch.set(
+        asFetchMock(
+          mock(async () => {
+            sentAt.push(now);
+            return new Response("", { status: 200 });
+          }),
+        ),
+      );
+      const send = async () =>
+        await fetchPublisher("https://publications.europa.eu/formex", {
+          adapterKey: ADAPTER_KEYS.EU_ECJ,
+          fetchStage: "document",
+          timeoutMs: 1000,
+        });
+
+      registerSharedPublisherGate();
+      const exitCode = await withPublisherGateFixture(
+        {
+          redis: () => store.redis,
+          sleep: async (durationMs) => {
+            now += durationMs;
+          },
+        },
+        async () => {
+          // What the scheduled crawl leaves in the shared store.
+          await createPublisherGateSlot("cellar-eu").defer(5000);
+          return await runEuEcjRefetch(
+            [
+              "--formex-only",
+              "--ids-file",
+              "ids.txt",
+              "--requests-per-second",
+              rate,
+            ],
+            {
+              formexRefresh: async () => {
+                await send();
+                await send();
+                await send();
+                return { type: "complete", results: [] };
+              },
+            },
+          );
+        },
+      );
+
+      expect(exitCode).toBe(0);
+      expect(sentAt).toEqual([...times]);
+    },
+  );
 
   test("the missing-languages mode runs the backfill with its own flags", async () => {
     const calls: (readonly string[])[] = [];

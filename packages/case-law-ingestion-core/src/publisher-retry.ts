@@ -1,3 +1,4 @@
+// parser-output-unchanged: a process without a registered gate stops before the request; an answer is read as before.
 // parser-output-unchanged: Per-hop publisher redirect target validation in the no-controls transport branch leaves accepted response bodies unchanged.
 // parser-output-unchanged: Run controls receive the typed refusal in place of its deadline; accepted response bodies are untouched.
 // parser-output-unchanged: The dispatch fence and failure relay affect when a request can run and leave accepted response bodies untouched.
@@ -84,6 +85,7 @@ import {
 } from "./publisher-policy";
 import {
   abortableSleep,
+  getPublisherRequestGate,
   type PublisherPaceStep,
 } from "./publisher-request-gate-hook";
 import { limitPublisherResponse } from "./publisher-response-limit";
@@ -439,6 +441,8 @@ const reservePublisherDispatch = async (
   signal: AbortSignal | undefined,
   fence: PublisherFetchInit["dispatchFence"],
 ) => {
+  // Outside the attempt: a process without a gate is not a failed reservation.
+  getPublisherRequestGate();
   const result = await Result.tryPromise({
     try: async () => await reservePublisherGateSlot(gateId, signal),
     catch: (cause) => cause,

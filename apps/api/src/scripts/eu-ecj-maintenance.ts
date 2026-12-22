@@ -36,6 +36,7 @@ import {
   type CaseLawSourceIngestionLease,
   withCaseLawSourceIngestionLease,
 } from "@/api/lib/legal-search/case-law-source-ingestion-lease";
+import { registerSharedPublisherGate } from "@/api/lib/rate-limit/publisher-request-gate";
 import { refreshCorpusS3, refreshS3 } from "@/api/lib/s3";
 import {
   createMaintenanceBudget,
@@ -969,6 +970,7 @@ export const runEuEcjMaintenance = async (args: readonly string[]) => {
 };
 
 if (import.meta.main) {
+  registerSharedPublisherGate();
   await runScriptWithErrorOutput(async () =>
     process.exit(await runEuEcjMaintenance(process.argv.slice(2))),
   );

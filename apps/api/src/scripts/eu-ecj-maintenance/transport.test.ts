@@ -1,4 +1,3 @@
-import "@/api/handlers/case-law/ingestion/adapters/publisher-request-gate";
 import { Result } from "better-result";
 import { afterEach, describe, expect, mock, test } from "bun:test";
 
@@ -10,6 +9,7 @@ import { fetchPublisher } from "@stll/case-law-adapters/retry";
 import { ADAPTER_KEYS } from "@stll/case-law-ingestion-core/ingestion-constants";
 
 import { listEcjWindowVariants } from "@/api/handlers/case-law/ingestion/adapters/eu-ecj";
+import { registerSharedPublisherGate } from "@/api/handlers/case-law/ingestion/adapters/publisher-request-gate";
 import {
   CONSECUTIVE_PUBLISHER_FAILURE_LIMIT,
   createMaintenanceBudget,
@@ -21,6 +21,8 @@ import { asFetchMock } from "@/api/tests/helpers/test-tool-set";
 import { HAPPY_PATH_TIMEOUT_MS } from "@/api/tests/test-timeouts";
 
 import responses from "./__fixtures__/cellar-http.json";
+
+registerSharedPublisherGate();
 
 const publisher = createTestFetch();
 afterEach(() => publisher.restore());

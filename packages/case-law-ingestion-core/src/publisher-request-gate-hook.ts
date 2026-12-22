@@ -1,6 +1,9 @@
 // parser-output-unchanged: The gate represents an absent cooldown with null and leaves response payloads unchanged.
 // parser-output-unchanged: adaptive pacing changes when a request is sent, never what an answer parses to.
 // parser-output-unchanged: every request waits for its slot; what an answer parses to is unchanged.
+// parser-output-unchanged: a process registers its gate explicitly; what an answer parses to is unchanged.
+
+import { panic } from "better-result";
 
 import { DAY_IN_MS } from "@stll/time";
 
@@ -192,43 +195,71 @@ export type PublisherRequestGateImplementation = {
   publisherGateReserves: () => boolean;
 };
 
-const createPassthroughSlot = (): PublisherRequestSlot =>
-  Object.assign(
-    async (_signal?: AbortSignal): Promise<void> => {
-      await Promise.resolve(undefined);
-    },
-    {
-      tryReserve: async (_signal?: AbortSignal): Promise<boolean> =>
-        await Promise.resolve(true),
-      readCooldown: async (): Promise<number | null> =>
-        await Promise.resolve(null),
-      defer: async (
-        _durationMs: number,
-        _signal?: AbortSignal,
-      ): Promise<null> => await Promise.resolve(null),
-      observe: async (
-        _outcome: PublisherPaceOutcome,
-        _signal?: AbortSignal,
-      ): Promise<null> => await Promise.resolve(null),
-    },
-  );
+/**
+ * Proof that this process registered its gate. Only
+ * {@link registerPublisherRequestGate} makes one, so work that takes it as an
+ * argument cannot be started by a process that never registered.
+ */
+class RegisteredGate implements PublisherRequestGateImplementation {
+  readonly #implementation: PublisherRequestGateImplementation;
 
-const PASSTHROUGH_PUBLISHER_REQUEST_GATE: PublisherRequestGateImplementation = {
-  createPublisherRequestSlot: () => createPassthroughSlot(),
-  publisherGateReserves: () => false,
-};
+  constructor(implementation: PublisherRequestGateImplementation) {
+    this.#implementation = implementation;
+  }
 
-let activePublisherRequestGate: PublisherRequestGateImplementation =
-  PASSTHROUGH_PUBLISHER_REQUEST_GATE;
+  createPublisherRequestSlot(
+    config: PublisherRequestGateConfig,
+    dependencies?: PublisherRequestGateDependencies,
+  ): PublisherRequestSlot {
+    return this.#implementation.createPublisherRequestSlot(
+      config,
+      dependencies,
+    );
+  }
 
+  publisherGateReserves(): boolean {
+    return this.#implementation.publisherGateReserves();
+  }
+
+  isFor(implementation: PublisherRequestGateImplementation): boolean {
+    return this.#implementation === implementation;
+  }
+}
+
+export type RegisteredPublisherGate = RegisteredGate;
+
+let registeredGate: RegisteredPublisherGate | undefined;
+
+/**
+ * Register the gate every publisher request of this process waits on. An entry
+ * point calls it once, before its first piece of work; importing a module
+ * never does. Registering the same implementation again returns the same gate,
+ * so its slots are kept.
+ */
 export const registerPublisherRequestGate = (
   implementation: PublisherRequestGateImplementation,
-): void => {
-  activePublisherRequestGate = implementation;
+): RegisteredPublisherGate => {
+  if (registeredGate?.isFor(implementation) !== true) {
+    registeredGate = new RegisteredGate(implementation);
+  }
+  return registeredGate;
 };
 
-export const getPublisherRequestGate = (): PublisherRequestGateImplementation =>
-  activePublisherRequestGate;
+/** The gate in force. There is no default: a request without one stops here. */
+export const getPublisherRequestGate = (): RegisteredPublisherGate =>
+  registeredGate ??
+  panic(
+    "No publisher request gate is registered. Call registerSharedPublisherGate() (apps/api/src/lib/rate-limit/publisher-request-gate.ts) at the start of the process entry point; a test registers an explicit fake",
+  );
+
+/** Work that sends publisher requests checks its gate before it begins. */
+export const assertRegisteredPublisherGate = (
+  gate: RegisteredPublisherGate,
+): void => {
+  if (getPublisherRequestGate() !== gate) {
+    panic("The publisher request gate was replaced after it was handed over");
+  }
+};
 
 export const abortableSleep = async (
   durationMs: number,

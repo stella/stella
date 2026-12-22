@@ -31,6 +31,7 @@ import {
 } from "@/api/handlers/case-law/ingestion/adapters/adapter-registry-lazy";
 import { runStandalonePublisherProbe } from "@/api/handlers/case-law/ingestion/standalone-publisher-probe";
 import { encodeGzipJson } from "@/api/lib/gzip-json";
+import { registerSharedPublisherGate } from "@/api/lib/rate-limit/publisher-request-gate";
 import { currentPageFilename } from "@/api/tests/case-law/page-fixtures";
 import {
   formatProvenance,
@@ -187,6 +188,7 @@ export const fixtureRefreshKeys = (
 
 // CLI entry point
 if (import.meta.main) {
+  registerSharedPublisherGate();
   await runScriptWithErrorOutput(async () => {
     const args = process.argv.slice(2);
     const adapterFlag = args.indexOf("--adapter");

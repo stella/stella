@@ -12,6 +12,7 @@ import { createTestClock } from "@stll/test-kit";
 
 import {
   publisherGateKeys,
+  registerSharedPublisherGate,
   withPublisherGateFixture,
 } from "@/api/handlers/case-law/ingestion/adapters/publisher-request-gate";
 import {
@@ -34,6 +35,8 @@ import { createTestFetch } from "@/api/tests/helpers/test-fetch";
 import { asFetchMock } from "@/api/tests/helpers/test-tool-set";
 
 import samples from "./__fixtures__/sk-collection-headnotes.json";
+
+registerSharedPublisherGate();
 
 // Only permitted excerpts from cached publisher issues; no compiled PDF fixture.
 const samplePages = (index: number) => {

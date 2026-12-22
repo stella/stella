@@ -17,7 +17,10 @@ import {
 
 import { failureSink, gradeFailure } from "@/api/lib/observability/failure";
 import { readEvidence } from "@/api/lib/observability/failure-evidence";
-import { withPublisherGateFixture } from "@/api/lib/rate-limit/publisher-request-gate";
+import {
+  registerSharedPublisherGate,
+  withPublisherGateFixture,
+} from "@/api/lib/rate-limit/publisher-request-gate";
 import {
   publisherRefusalFixture,
   readPublisherFixture,
@@ -28,6 +31,8 @@ import {
   ingestionStopKindOf,
   TimeoutError,
 } from "./tagged-errors";
+
+registerSharedPublisherGate();
 
 const adapterError = (cause: unknown) =>
   new AdapterFetchError({

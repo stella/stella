@@ -36,6 +36,8 @@ import {
   type PublisherPaceStep,
   type PublisherRequestGateConfig,
   type PublisherRequestGateDependencies,
+  type PublisherRequestGateImplementation,
+  type RegisteredPublisherGate,
   registerPublisherRequestGate,
   stepPublisherPace,
 } from "@stll/case-law-ingestion-core/publisher-request-gate-hook";
@@ -736,9 +738,17 @@ export const createPublisherRequestSlot = (
   return reserve;
 };
 
-registerPublisherRequestGate({
+const SHARED_PUBLISHER_GATE = {
   createPublisherRequestSlot,
   publisherGateReserves,
-});
+} as const satisfies PublisherRequestGateImplementation;
+
+/**
+ * Make this process pace its publisher requests through the shared gate. Each
+ * entry point that can send one calls this before its first piece of work. It
+ * opens no connection: the store is reached on the first reservation.
+ */
+export const registerSharedPublisherGate = (): RegisteredPublisherGate =>
+  registerPublisherRequestGate(SHARED_PUBLISHER_GATE);
 
 export { type PublisherGateClient, type PublisherRequestGateDependencies };

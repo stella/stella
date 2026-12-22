@@ -32,6 +32,7 @@ import {
   SOURCE_REPORT_FEATURE,
   sourceRegistryMembership,
 } from "@/api/lib/legal-search/source-registry-membership";
+import { registerSharedPublisherGate } from "@/api/lib/rate-limit/publisher-request-gate";
 import { getSourceTotal } from "@/api/scripts/adapter-health-publisher";
 import {
   CHECKED_FIELDS,
@@ -42,6 +43,8 @@ import {
   STUCK_PREFIX,
   stuckSyncIssue,
 } from "@/api/scripts/adapter-stuck";
+
+registerSharedPublisherGate();
 
 // This tool only reads; the read-only session makes that a property of every
 // transaction rather than a promise, and takes no maintenance lane.

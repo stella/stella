@@ -18,11 +18,13 @@
 import { ADAPTER_KEYS } from "@stll/case-law-ingestion-core/case-law-consts";
 
 import { runCzRegionalChainBackfill } from "@/api/handlers/case-law/ingestion/cz-regional-chain-backfill";
+import { registerSharedPublisherGate } from "@/api/lib/rate-limit/publisher-request-gate";
 import { runCaseLawSourceBackfill } from "@/api/scripts/case-law-source-backfill";
 
 await runCaseLawSourceBackfill({
   adapterKey: ADAPTER_KEYS.CZ_REGIONAL,
   argv: process.argv.slice(2),
+  publisherRequests: { type: "gated", gate: registerSharedPublisherGate() },
   run: async ({ requestBudget, ...source }) =>
     await runCzRegionalChainBackfill({
       ...source,

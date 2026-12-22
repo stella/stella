@@ -24,6 +24,7 @@ import { DECISION_REFRESH } from "@/api/handlers/case-law/ingestion/pipeline/typ
 import { enterCaseLawMaintenanceLane } from "@/api/lib/case-law/maintenance-lane";
 import type { CaseLawSourceIngestionLease } from "@/api/lib/legal-search/case-law-source-ingestion-lease";
 import { holdCaseLawSourceIngestionLease } from "@/api/lib/legal-search/case-law-source-ingestion-lease";
+import { registerSharedPublisherGate } from "@/api/lib/rate-limit/publisher-request-gate";
 import { refreshCorpusS3, refreshS3 } from "@/api/lib/s3";
 import {
   openEcjFormexRefreshSource,
@@ -690,5 +691,6 @@ export const runEuEcjRefetch = async (
 };
 
 if (import.meta.main) {
+  registerSharedPublisherGate();
   process.exit(await runEuEcjRefetch(process.argv.slice(2)));
 }

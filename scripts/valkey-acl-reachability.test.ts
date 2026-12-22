@@ -5,6 +5,7 @@ import { panic } from "better-result";
 import { expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import path from "node:path";
+import * as v from "valibot";
 
 import { compareCodeUnit } from "@stll/collation";
 import { repoRelativePath } from "@stll/portable-path";
@@ -31,14 +32,25 @@ import {
 const ROOT = path.join(import.meta.dirname, "..");
 
 /**
- * The module that installs the shared publisher gate. Until it loads, the
- * gate hook passes every publisher request straight through, unpaced.
+ * The module that owns the shared publisher gate. Loading it registers
+ * nothing: each process calls the registration once, and the gate hook refuses
+ * every publisher request until then.
  */
 const PUBLISHER_GATE_INSTALLER =
   "apps/api/src/lib/rate-limit/publisher-request-gate.ts";
 
-// The hook module, and the calls that bind the gate implementation in force
-// when they run: a slot made before the installer loads stays unpaced.
+const PUBLISHER_GATE_REGISTRATION = "registerSharedPublisherGate";
+
+/** Bundles that register from the module that starts their paced command. */
+const PUBLISHER_GATE_REGISTRARS: ReadonlyMap<string, string> = new Map([
+  [
+    "apps/legal-atlas-runner/src/index.ts",
+    "apps/legal-atlas-runner/src/runners/case-law-ingest.ts",
+  ],
+]);
+
+// The hook module, and the calls that read the gate in force when they run:
+// one that runs while a module loads precedes every registration.
 const PUBLISHER_GATE_HOOK =
   "packages/case-law-ingestion-core/src/publisher-request-gate-hook.ts";
 const PUBLISHER_GATE_BINDINGS = [
@@ -49,7 +61,7 @@ const PUBLISHER_GATE_BINDINGS = [
 
 /**
  * Bundles whose closure reaches the gate hook but that send no publisher
- * request, so they need not install the gate.
+ * request, so they need not register the gate.
  */
 const UNPACED_PUBLISHER_ENTRYPOINTS = {
   "apps/api/src/scripts/eu-completion-control.ts":
@@ -612,10 +624,49 @@ const loadTimeGateBindings = (file: string, source: string): string[] => {
   return found;
 };
 
+/** Whether a module calls the registration, as opposed to naming it. */
+const registersPublisherGate = (file: string): boolean => {
+  let registers = false;
+  walk(parseSource("module.js", transpiledOf(file)).program, (node) => {
+    registers ||=
+      node.type === "CallExpression" &&
+      node.callee.type === "Identifier" &&
+      node.callee.name === PUBLISHER_GATE_REGISTRATION;
+  });
+  return registers;
+};
+
+const RUNNER_DIRECTORY = "apps/legal-atlas-runner";
+
+/** The sources the runner's own build script bundles for its images. */
+const runnerBundleEntrypoints = (): string[] => {
+  const manifest = v.parse(
+    v.object({ scripts: v.object({ build: v.string() }) }),
+    JSON.parse(
+      readFileSync(path.join(ROOT, RUNNER_DIRECTORY, "package.json"), "utf-8"),
+    ),
+  );
+  return sortedSet(
+    manifest.scripts.build
+      .split("&&")
+      .map((command) =>
+        [...command.matchAll(SHELL_WORD)].map(
+          ([, double, single, bare]) => double ?? single ?? bare ?? "",
+        ),
+      )
+      .filter(([program, command]) => program === "bun" && command === "build")
+      .flatMap((words) => buildEntryWords(words.slice(2)))
+      .map((entry) =>
+        repoRelativePath(ROOT, path.resolve(ROOT, RUNNER_DIRECTORY, entry)),
+      ),
+  );
+};
+
 const analysis = (() => {
   const starts = sortedSet([
     ...Object.values(IDENTITY_ENTRYPOINTS).flat(),
     ...NO_VALKEY_ENTRYPOINTS,
+    ...runnerBundleEntrypoints(),
   ]);
   const graph = buildImportGraph(ROOT, starts);
   const uses = new Map<string, ModuleUse>();
@@ -666,7 +717,12 @@ const analysis = (() => {
     }),
   );
   const gateBinders = new Set<string>();
-  const unpacedPublisherRequests = starts.flatMap((start) => {
+  const unregisteredPublisherGates = starts.flatMap((start) => {
+    // The gate module itself: another repository's process vendors it and
+    // registers from its own entry point.
+    if (start === PUBLISHER_GATE_INSTALLER) {
+      return [];
+    }
     const closure = graph.closure(start);
     const binders = [...closure]
       .toSorted(compareCodeUnit)
@@ -676,37 +732,34 @@ const analysis = (() => {
     }
     const binder = binders.at(0);
     const exempt = Object.hasOwn(UNPACED_PUBLISHER_ENTRYPOINTS, start);
-    const installed = closure.has(PUBLISHER_GATE_INSTALLER);
+    const registrar = PUBLISHER_GATE_REGISTRARS.get(start) ?? start;
+    const registered =
+      closure.has(registrar) && registersPublisherGate(registrar);
     if (exempt) {
-      return binder !== undefined && !installed
+      return binder !== undefined && !registered
         ? []
         : [`${start}: declared unpaced, but needs no exemption`];
     }
-    return binder !== undefined && !installed
-      ? [`${start} -> ${binder}: gate binding without its installer`]
+    return binder !== undefined && !registered
+      ? [`${start} -> ${binder}: reads the gate, registers none`]
       : [];
   });
-  // A module's imports load before its body, so a host module that binds the
-  // gate and loads the installer itself is paced whatever imports it first.
-  // A package module cannot load the host's installer, so it binds per call.
-  const gateBindingsBeforeInstall = sortedSet(gateBinders).flatMap((file) => {
-    if (file.startsWith("apps/")) {
-      return graph.closure(file).has(PUBLISHER_GATE_INSTALLER)
-        ? []
-        : [`${file}: binds the gate without loading its installer`];
-    }
-    return loadTimeGateBindings(file, sourceOf(file)).map(
-      (name) => `${file}: calls ${name} while it loads`,
-    );
-  });
+  // Every import loads before the entry point's first statement, so a module
+  // that reads the gate while it loads would stop the process at boot.
+  const gateBindingsBeforeRegistration = sortedSet(gateBinders).flatMap(
+    (file) =>
+      loadTimeGateBindings(file, sourceOf(file)).map(
+        (name) => `${file}: calls ${name} while it loads`,
+      ),
+  );
   return {
     graph,
     failed: graph.failed,
     reached,
     dynamicQueueModules,
     valkeyUsesWithoutIdentity,
-    unpacedPublisherRequests,
-    gateBindingsBeforeInstall,
+    unregisteredPublisherGates,
+    gateBindingsBeforeRegistration,
   };
 })();
 
@@ -797,15 +850,16 @@ test.each([
   expect(loadsValkeyClient("sample.ts", source)).toBe(false);
 });
 
-test("bundles that reach the publisher gate hook install the gate", () => {
-  expect(sourceOf(PUBLISHER_GATE_INSTALLER)).toMatch(
-    /\bregisterPublisherRequestGate\(/u,
-  );
-  expect(analysis.unpacedPublisherRequests).toEqual([]);
+test("bundles that can send a publisher request register the gate", () => {
+  expect(runnerBundleEntrypoints()).toEqual([
+    "apps/api/src/scripts/eu-ecj-refetch.ts",
+    "apps/legal-atlas-runner/src/index.ts",
+  ]);
+  expect(analysis.unregisteredPublisherGates).toEqual([]);
 });
 
-test("modules that bind the publisher gate load its installer first", () => {
-  expect(analysis.gateBindingsBeforeInstall).toEqual([]);
+test("no module reads the publisher gate while it loads", () => {
+  expect(analysis.gateBindingsBeforeRegistration).toEqual([]);
 });
 
 test("gate bindings are found under any import name", () => {

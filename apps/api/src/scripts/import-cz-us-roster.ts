@@ -29,6 +29,7 @@ import {
   importCzUsRoster,
 } from "@/api/handlers/case-law/judges/import-cz-us-roster";
 import { enterCaseLawMaintenanceLane } from "@/api/lib/case-law/maintenance-lane";
+import { registerSharedPublisherGate } from "@/api/lib/rate-limit/publisher-request-gate";
 import { brandPersistedCaseLawDecisionId } from "@/api/lib/safe-id-boundaries";
 import { backfillEntrypoints } from "@/api/scripts/backfill-entrypoint";
 
@@ -38,6 +39,8 @@ const RELINK_MAX_WAIT_MS = 30 * 60 * 1000;
 const plan = backfillEntrypoints["cz-us-judge-relink"]({
   args: process.argv.slice(2),
 });
+
+registerSharedPublisherGate();
 
 await runScriptWithErrorOutput(async () => {
   // The maintenance lane is the door an operator pass takes to the case-law

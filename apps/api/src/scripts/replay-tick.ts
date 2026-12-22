@@ -7,9 +7,11 @@
 
 import { runScriptWithErrorOutput } from "@stll/errors/script-error";
 
+import { registerSharedPublisherGate } from "@/api/lib/rate-limit/publisher-request-gate";
 import { runReplayTickScript } from "@/api/scripts/replay-tick-command";
 
 if (import.meta.main) {
+  registerSharedPublisherGate();
   await runScriptWithErrorOutput(async () => {
     process.exit(await runReplayTickScript());
   });

@@ -26,6 +26,7 @@ import {
   failOverranMaintenancePass,
 } from "@/api/lib/case-law/maintenance-lane";
 import type { CaseLawSourceIngestionLease } from "@/api/lib/legal-search/case-law-source-ingestion-lease";
+import { registerSharedPublisherGate } from "@/api/lib/rate-limit/publisher-request-gate";
 import { isLocalTestRun } from "@/api/runtime-mode";
 import {
   assertReplaySlot,
@@ -658,6 +659,7 @@ export const runEuCompletionTickScript = async ({
 };
 
 if (import.meta.main) {
+  registerSharedPublisherGate();
   await runScriptWithErrorOutput(async () => {
     process.exit(
       await runEuCompletionTickScript({ args: process.argv.slice(2) }),

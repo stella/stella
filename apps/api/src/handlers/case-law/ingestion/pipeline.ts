@@ -26,6 +26,10 @@ import {
   orderedDocumentHoldState,
   publisherPartHoldKey,
 } from "@stll/case-law-ingestion-core/ordered-document-hold";
+import {
+  assertRegisteredPublisherGate,
+  type RegisteredPublisherGate,
+} from "@stll/case-law-ingestion-core/publisher-request-gate-hook";
 import { sanitizeErrorAttributesForOutput } from "@stll/errors";
 import type { DocumentStageObserver } from "@stll/legal-atlas/document-fetch-diagnostics";
 import {
@@ -168,6 +172,8 @@ type PipelineInput = {
    * proceeding fence refuses the cycle without it.
    */
   checkPublisherProceedings: CheckPublisherProceedings | undefined;
+  /** The gate the runner's process registered; every page request waits on it. */
+  publisherGate: RegisteredPublisherGate;
   scopedDb: IngestionScopedDb;
   /**
    * The cycle's time budget, and the signals that end it early. The loop
@@ -1899,11 +1905,13 @@ const runScopedIngestionPipeline = async ({
  */
 export const runIngestionPipeline = async (
   input: PipelineInput,
-): Promise<IngestionPipelineResult> =>
-  await withExceptionScope(
+): Promise<IngestionPipelineResult> => {
+  assertRegisteredPublisherGate(input.publisherGate);
+  return await withExceptionScope(
     { type: "ingestion", adapterKey: input.source.adapterKey },
     async () =>
       sourceControlsRefusedResult(input) ??
       publisherHeldResult(input) ??
       (await runScopedIngestionPipeline(input)),
   );
+};
