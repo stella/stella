@@ -9,6 +9,7 @@ import {
 import { chatLocalRunOfCall } from "@stll/api-contract/chat-local-run-step-output";
 import { memberWaitsOf } from "@stll/api-contract/chat-member-wait";
 import { CHAT_THREAD_ACCESS_TYPE } from "@stll/api-contract/chat-thread-shares";
+import { pushEach } from "@stll/collections";
 import { chunk as chunkItems } from "@stll/concurrency/chunk";
 import { sha256Hex } from "@stll/sha256/bun";
 
@@ -451,6 +452,32 @@ type CopiedUserFiles = {
   outcomes: UserFileCopyOutcome[];
 };
 
+const attachmentCopyFailure = (
+  error: S3ObjectMissingError | S3PresignError | OrganizationFileUsageError,
+) =>
+  error instanceof OrganizationFileUsageError
+    ? error
+    : new HandlerError({
+        status: 500,
+        message: "Failed to copy chat attachment storage object",
+        cause: error.cause,
+      });
+
+const prepareUserFileCopies = async (
+  staged: ReturnType<typeof stageUserFileCopies>,
+) => {
+  const prepared: Awaited<ReturnType<typeof prepareUserFileCopy>>[] = [];
+  for (const itemBatch of chunkItems(staged, FORK_COPY_CONCURRENCY)) {
+    pushEach(
+      prepared,
+      await Promise.all(
+        itemBatch.map(async (copy) => await prepareUserFileCopy(copy)),
+      ),
+    );
+  }
+  return Result.all(prepared);
+};
+
 const copyUserFiles = async ({
   copiedS3Keys,
   files,
@@ -464,15 +491,7 @@ const copyUserFiles = async ({
 > => {
   const staged = stageUserFileCopies(files, organizationId);
   const cleanupIntentIds: SafeId<"pendingUpload">[] = [];
-  const prepared: Awaited<ReturnType<typeof prepareUserFileCopy>>[] = [];
-  for (const itemBatch of chunkItems(staged, FORK_COPY_CONCURRENCY)) {
-    prepared.push(
-      ...(await Promise.all(
-        itemBatch.map(async (copy) => await prepareUserFileCopy(copy)),
-      )),
-    );
-  }
-  const ready = Result.all(prepared);
+  const ready = await prepareUserFileCopies(staged);
   if (Result.isError(ready)) {
     return Result.err(ready.error);
   }
@@ -517,8 +536,9 @@ const copyUserFiles = async ({
       db: fileUsageDb,
     });
     return copied.map(({ copies, publicationIntents }) => {
-      cleanupIntentIds.push(
-        ...publicationIntents.flatMap(({ cleanupIntentIds: ids }) => ids),
+      pushEach(
+        cleanupIntentIds,
+        publicationIntents.flatMap(({ cleanupIntentIds: ids }) => ids),
       );
       return new Map(
         inputs.map((input, index) => {
@@ -531,16 +551,6 @@ const copyUserFiles = async ({
       );
     });
   };
-  const copyFailure = (
-    error: S3ObjectMissingError | S3PresignError | OrganizationFileUsageError,
-  ) =>
-    error instanceof OrganizationFileUsageError
-      ? error
-      : new HandlerError({
-          status: 500,
-          message: "Failed to copy chat attachment storage object",
-          cause: error.cause,
-        });
   // A confirmed-missing main is a skipped attachment. Its thumbnail must not
   // open a reservation or stop later rounds with an otherwise ignored error.
   const mains = await copyObjects(mainObjects);
@@ -576,18 +586,19 @@ const copyUserFiles = async ({
         });
         continue;
       }
-      return Result.err(copyFailure(main.error));
+      return Result.err(attachmentCopyFailure(main.error));
     }
     successful.push(copy);
   }
   const inspected: Awaited<ReturnType<typeof prepareUserFileThumbnail>>[] = [];
   for (const itemBatch of chunkItems(successful, FORK_COPY_CONCURRENCY)) {
-    inspected.push(
-      ...(await Promise.all(
+    pushEach(
+      inspected,
+      await Promise.all(
         itemBatch.map(
           async (copy) => await prepareUserFileThumbnail(copy, organizationId),
         ),
-      )),
+      ),
     );
   }
   const thumbnailObjects: typeof mainObjects = [];
@@ -602,7 +613,7 @@ const copyUserFiles = async ({
         !S3ObjectMissingError.is(head.error) &&
         !isMissingS3ObjectError(head.error.cause)
       ) {
-        return Result.err(copyFailure(head.error));
+        return Result.err(attachmentCopyFailure(head.error));
       }
       missingThumbnails.add(copy.thumbnailKey);
       continue;
@@ -629,7 +640,7 @@ const copyUserFiles = async ({
         (!S3ObjectMissingError.is(thumbnail.error) &&
           !isMissingS3ObjectError(thumbnail.error.cause))
       ) {
-        return Result.err(copyFailure(thumbnail.error));
+        return Result.err(attachmentCopyFailure(thumbnail.error));
       }
       if (copy.thumbnailKey !== null) {
         missingThumbnails.add(copy.thumbnailKey);

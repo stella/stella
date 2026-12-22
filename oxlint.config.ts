@@ -3089,7 +3089,7 @@ const config = {
       rules: { "s3-object-boundary/no-etag-content-identity": "error" },
     },
     {
-      files: ["**/*.{ts,tsx,mts,cts,js,mjs,cjs}"],
+      files: ["**/*.{ts,tsx,mts,cts,js,mjs,cjs,astro}"],
       excludeFiles: BUN_TEST_FILES,
       rules: { "no-spread-into-call/no-spread-into-call": "error" },
     },

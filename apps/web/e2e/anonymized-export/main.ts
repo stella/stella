@@ -397,7 +397,7 @@ const checkBlackout = async () => {
   const WorkerClass = window.Worker;
   window.Worker = new Proxy(WorkerClass, {
     construct(target, args: ConstructorParameters<typeof Worker>) {
-      const worker = new target(...args);
+      const worker = Reflect.construct(target, args);
       worker.postMessage = new Proxy(worker.postMessage.bind(worker), {
         apply(
           post,
