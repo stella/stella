@@ -4,7 +4,10 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Result } from "better-result";
 import { useTranslations } from "use-intl";
 
-import { API_VERSION_CONFLICT_ERROR_CODE } from "@stll/api-contract";
+import {
+  API_VERSION_CONFLICT_ERROR_CODE,
+  type SkillState,
+} from "@stll/api-contract";
 import { SKILL_FILE_NAME } from "@stll/skills/format";
 import { Button } from "@stll/ui/button";
 import { ComposerFrame } from "@stll/ui/composer-frame";
@@ -38,11 +41,7 @@ import { invokeCapability } from "@/lib/capabilities/capability-request";
 import { detached } from "@/lib/detached";
 import { APIError, unwrapApiResponse } from "@/lib/errors/api";
 import { notifyUserError } from "@/lib/errors/user-toast";
-import {
-  knowledgeKeys,
-  skillDetailOptions,
-  type SkillState,
-} from "@/lib/knowledge/queries";
+import { knowledgeKeys, skillDetailOptions } from "@/lib/knowledge/queries";
 import { toSafeId } from "@/lib/safe-id";
 
 export type SkillFileContext = {

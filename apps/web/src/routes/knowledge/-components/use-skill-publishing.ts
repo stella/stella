@@ -12,14 +12,15 @@ import { SKILL_FILE_NAME } from "@stll/skills/format";
 import { stellaToast } from "@stll/ui/toast";
 
 import { matchesSkillBuffers } from "@/components/inspector/skill-history/skill-file-buffers";
-import { syncSkillTabs } from "@/components/inspector/skill-history/sync-skill-tabs";
 import type { useSkillWrites } from "@/components/inspector/skill-history/use-skill-writes";
 import { api } from "@/lib/api";
+import { invokeCapability } from "@/lib/capabilities/capability-request";
 import { APIError, unwrapApiResponse } from "@/lib/errors/api";
 import { notifyUserError, notifyUserProblem } from "@/lib/errors/user-toast";
 import { toSafeId } from "@/lib/safe-id";
 
 import type { SkillDetail } from "./skill-publish.logic";
+import { syncSkillTabs } from "./sync-skill-tabs";
 
 type SkillPublishingAction =
   | { type: "publish"; conflict: "keep_draft" | "refuse" }
@@ -58,19 +59,30 @@ export const useSkillPublishing = ({
       write(async (expectedUpdatedAt) => {
         switch (action.type) {
           case "publish":
-            return unwrapApiResponse(
-              await skill.publish.post({
-                conflict: action.conflict,
-                expectedUpdatedAt,
-              }),
+            return await invokeCapability("skills.publish", async (request) =>
+              unwrapApiResponse(
+                await skill.publish.post(
+                  { conflict: action.conflict, expectedUpdatedAt },
+                  request,
+                ),
+              ),
             );
           case "discard":
-            return unwrapApiResponse(
-              await skill.draft.delete({ expectedUpdatedAt }),
+            return await invokeCapability(
+              "skills.draft.delete",
+              async (request) =>
+                unwrapApiResponse(
+                  await skill.draft.delete({ expectedUpdatedAt }, request),
+                ),
             );
           case "take-published-instructions":
-            return unwrapApiResponse(
-              await skill.patch({ body: action.body, expectedUpdatedAt }),
+            return await invokeCapability("skills.update", async (request) =>
+              unwrapApiResponse(
+                await skill.patch(
+                  { body: action.body, expectedUpdatedAt },
+                  request,
+                ),
+              ),
             );
           default:
             action satisfies never;

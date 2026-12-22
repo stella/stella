@@ -5,7 +5,7 @@ import {
 } from "@tanstack/react-query";
 import { panic } from "better-result";
 
-import { RESOURCE_TYPE } from "@stll/api-contract";
+import { RESOURCE_TYPE, type SkillState } from "@stll/api-contract";
 
 import { api } from "@/lib/api";
 import { invokeAppOnlyWrite } from "@/lib/capabilities/capability-request";
@@ -1110,8 +1110,6 @@ export const chatUnavailableSkillsOptions = (
       scope: { type: "organization", organizationId, userId },
     },
   );
-
-export type SkillState = "draft" | "published";
 
 /**
  * One skill with its files. `draft` is the skill as its editors see it: with

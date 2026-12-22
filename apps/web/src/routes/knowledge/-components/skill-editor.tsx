@@ -12,6 +12,7 @@ import { useTranslations } from "use-intl";
 import {
   API_VERSION_CONFLICT_ERROR_CODE,
   SKILL_RESOURCE_PATH_PATTERN,
+  type SkillState,
 } from "@stll/api-contract";
 import { SKILL_RESOURCE_UPLOAD_MAX_BYTES } from "@stll/api-contract/limits";
 import {
@@ -110,11 +111,7 @@ import {
 import { userErrorFromThrown } from "@/lib/errors/user-safe";
 import { notifyUserError, notifyUserProblem } from "@/lib/errors/user-toast";
 import { useIdempotentMutation } from "@/lib/idempotency/use-idempotent-mutation";
-import {
-  knowledgeKeys,
-  skillDetailOptions,
-  type SkillState,
-} from "@/lib/knowledge/queries";
+import { knowledgeKeys, skillDetailOptions } from "@/lib/knowledge/queries";
 import { catalogueKeys } from "@/lib/knowledge/queries/catalogue";
 import { toSafeId } from "@/lib/safe-id";
 import { useResourceMutation } from "@/lib/workspace-realtime";

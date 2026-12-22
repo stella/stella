@@ -74,6 +74,15 @@ export const SKILL_FROM_CHAT_REFUSAL_CODE = {
 export const SKILL_PACKAGE_SKILL_NOT_FOUND_CODE =
   "skill_package_skill_not_found";
 
+/**
+ * Which state of a skill a reader asks for. `published` is what everybody
+ * runs and the default everywhere; `draft` is the folder its editors are
+ * working on, which equals the published one while nothing is unpublished.
+ * An unpublished skill has one state, so both read its rows.
+ */
+export const SKILL_STATES = ["published", "draft"] as const;
+export type SkillState = (typeof SKILL_STATES)[number];
+
 /** Publish found nothing in the skill's draft that is not published yet. */
 export const SKILL_NOTHING_TO_PUBLISH_CODE = "skill_nothing_to_publish";
 

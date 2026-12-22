@@ -4,6 +4,7 @@ import type { ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useTranslations } from "use-intl";
 
+import type { SkillState } from "@stll/api-contract";
 import { MarkdownHybridEditor } from "@stll/markdown-editor";
 import { SKILL_FILE_NAME } from "@stll/skills/format";
 
@@ -23,7 +24,6 @@ import {
   skillProposalsOptions,
   skillRevisionOptions,
   skillRevisionsOptions,
-  type SkillState,
 } from "@/lib/knowledge/queries";
 import { openIsolatedWindow } from "@/lib/open-isolated-window";
 import { organizationOptions } from "@/lib/organization/queries";

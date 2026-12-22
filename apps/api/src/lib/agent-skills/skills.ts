@@ -1,6 +1,7 @@
 import { panic, Result } from "better-result";
 import { and, eq, inArray, or } from "drizzle-orm";
 
+import type { SkillState } from "@stll/api-contract";
 import {
   listSkillMetadata,
   loadSkill,
@@ -35,7 +36,6 @@ import {
   readSkillFolder,
   readSkillFolderFiles,
   readSkillFolderPaths,
-  type SkillState,
 } from "@/api/lib/agent-skills/skill-folder";
 import type { SafeId } from "@/api/lib/branded-types";
 import { readBounded } from "@/api/lib/db/read-bounded";

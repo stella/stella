@@ -3,6 +3,7 @@ import { useState } from "react";
 import { panic } from "better-result";
 import { useTranslations } from "use-intl";
 
+import type { SkillState } from "@stll/api-contract";
 import {
   AlertDialog,
   AlertDialogClose,
@@ -22,7 +23,6 @@ import { Tooltip } from "@stll/ui/tooltip";
 
 import type { SkillEditAccess } from "@/components/inspector/skill-history/skill-history.logic";
 import { detached } from "@/lib/detached";
-import type { SkillState } from "@/lib/knowledge/queries";
 import { formatFullTimestamp, formatRelativeTime } from "@/lib/relative-time";
 
 import { SkillChangeList } from "./skill-change-row";

@@ -1,6 +1,9 @@
 import { Result } from "better-result";
 
-import { SKILL_PACKAGE_REFUSAL_CODE } from "@stll/api-contract";
+import {
+  SKILL_PACKAGE_REFUSAL_CODE,
+  type SkillState,
+} from "@stll/api-contract";
 import {
   isKnownBinaryResourcePath,
   SKILL_FILE_NAME,
@@ -11,7 +14,6 @@ import type { agentSkills } from "@/api/db/schema";
 import {
   readSkillFolder,
   readSkillFolderFiles,
-  type SkillState,
 } from "@/api/lib/agent-skills/skill-folder";
 import { skillConflict } from "@/api/lib/agent-skills/write-base";
 import type { SafeId } from "@/api/lib/branded-types";

@@ -253,10 +253,12 @@ export const prepareSkillPackageWrite = async ({
       return Result.ok({ type: "rejected", check });
     }
 
-    const storedPaths = new Set([
-      ...folder.files.keys(),
-      ...(changes.moves ?? []).map(({ to }) => to),
-    ]);
+    const storedPaths = new Set(folder.files.keys());
+    if (changes.moves !== undefined) {
+      for (const { to } of changes.moves) {
+        storedPaths.add(to);
+      }
+    }
     const created = changes.resources
       .filter(({ path }) => !storedPaths.has(path))
       .map(({ path }) => path);

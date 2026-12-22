@@ -1,8 +1,9 @@
+import type { SkillState } from "@stll/api-contract";
 import type { ReviewStatusTone } from "@stll/ui/review-status-badge";
 
 import type { SkillEditAccess } from "@/components/inspector/skill-history/skill-history.logic";
 import type { TranslationKey } from "@/i18n/types";
-import type { skillDetailOptions, SkillState } from "@/lib/knowledge/queries";
+import type { skillDetailOptions } from "@/lib/knowledge/queries";
 
 export type SkillDetail = Awaited<
   ReturnType<NonNullable<ReturnType<typeof skillDetailOptions>["queryFn"]>>

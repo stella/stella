@@ -40,12 +40,14 @@ export {
   SKILL_RESOURCE_PATH_PATTERN,
   SKILL_RESOURCE_REFUSAL_CODE,
   SKILL_SOURCE_UNREACHABLE_CODE,
+  SKILL_STATES,
 } from "./agent-skills";
 export type {
   ChatSkillContextNeed,
   ChatSkillDocument,
   SkillDraftNameKind,
   SkillProposalReviewRefusal,
+  SkillState,
 } from "./agent-skills";
 export {
   AI_ERROR_KINDS,

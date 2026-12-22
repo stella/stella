@@ -8,6 +8,7 @@ import {
   SKILL_DRAFT_CONFLICT_CODE,
   SKILL_NOTHING_TO_PUBLISH_CODE,
   SKILL_RESOURCE_REFUSAL_CODE,
+  type SkillState,
 } from "@stll/api-contract";
 import { assertProperty } from "@stll/property-testing";
 
@@ -30,7 +31,6 @@ import deleteSkillResource from "@/api/handlers/skills/resources/delete";
 import renameSkillResource from "@/api/handlers/skills/resources/rename";
 import updateSkillResource from "@/api/handlers/skills/resources/update";
 import updateSkill from "@/api/handlers/skills/update";
-import type { SkillState } from "@/api/lib/agent-skills/skill-folder";
 import { resolveActiveSkillContext } from "@/api/lib/agent-skills/skills";
 import type { SafeId } from "@/api/lib/branded-types";
 import { toSafeId } from "@/api/lib/branded-types";

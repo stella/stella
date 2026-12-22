@@ -3,6 +3,7 @@ import { panic } from "better-result";
 import {
   SKILL_PROPOSAL_REVIEW_REFUSAL_CODE,
   type SkillProposalReviewRefusal,
+  type SkillState,
 } from "@stll/api-contract";
 import { roleGrantsAction } from "@stll/permissions/role-grants";
 

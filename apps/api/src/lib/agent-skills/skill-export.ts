@@ -3,6 +3,7 @@ import { Result } from "better-result";
 import {
   SKILL_EXPORT_TOO_LARGE_CODE,
   SKILL_PACKAGE_SKILL_NOT_FOUND_CODE,
+  type SkillState,
 } from "@stll/api-contract";
 import { ZipArchive } from "@stll/docx-core/zip";
 import { sha256Hex } from "@stll/sha256/bun";
@@ -24,7 +25,6 @@ import {
   readSkillFolder,
   readSkillFolderFiles,
   type SkillFileSelection,
-  type SkillState,
 } from "@/api/lib/agent-skills/skill-folder";
 import type { SafeId } from "@/api/lib/branded-types";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";

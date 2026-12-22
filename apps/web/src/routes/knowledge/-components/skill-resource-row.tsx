@@ -3,6 +3,7 @@ import { type ReactNode, useState } from "react";
 import { Result } from "better-result";
 import { useTranslations } from "use-intl";
 
+import type { SkillState } from "@stll/api-contract";
 import { isKnownBinaryResourcePath } from "@stll/skills/format";
 import {
   AlertDialog,

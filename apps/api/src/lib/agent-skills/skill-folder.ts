@@ -6,6 +6,8 @@ import * as v from "valibot";
 import {
   SKILL_PACKAGE_REFUSAL_CODE,
   SKILL_PACKAGE_SKILL_NOT_FOUND_CODE,
+  SKILL_STATES,
+  type SkillState,
 } from "@stll/api-contract";
 
 import {
@@ -19,15 +21,6 @@ import type { SafeId } from "@/api/lib/branded-types";
 import { readBounded } from "@/api/lib/db/read-bounded";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { LIMITS } from "@/api/lib/limits";
-
-/**
- * Which state of a skill a reader asks for. `published` is what everybody
- * runs and the default everywhere; `draft` is the folder its editors are
- * working on, which equals the published one while nothing is unpublished.
- * An unpublished skill has one state, so both read its rows.
- */
-export const SKILL_STATES = ["published", "draft"] as const;
-export type SkillState = (typeof SKILL_STATES)[number];
 
 /** The `state` query of a skill read. */
 export const skillStateQuery = () =>
