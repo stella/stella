@@ -132,6 +132,8 @@ testPostgresWriteWorkflow(
               translated: 1,
               unchanged: 0,
               failed: 0,
+              // The written row alone: its read-only sibling is not named.
+              changedEntityIds: [target.id],
               nextCursor: null,
             },
             after: {

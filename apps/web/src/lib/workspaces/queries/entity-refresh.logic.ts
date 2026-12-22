@@ -5,6 +5,25 @@ import {
   isEntityCollectionQueryKey,
 } from "@/lib/workspaces/queries/entities.logic";
 
+type InvalidateEveryEntityOptions = {
+  queryClient: QueryClient;
+  workspaceId: string;
+};
+
+/**
+ * Refresh every entity of a matter, each cached detail included. Only for a
+ * change that reaches all of them, such as a finished run over the matter's
+ * columns, or one whose entities this browser cannot learn. A change to known
+ * entities uses `invalidateChangedEntities`.
+ */
+export const invalidateEveryEntity = async ({
+  queryClient,
+  workspaceId,
+}: InvalidateEveryEntityOptions): Promise<void> =>
+  await queryClient.invalidateQueries({
+    queryKey: entitiesKeys.all(workspaceId),
+  });
+
 type InvalidateChangedEntitiesOptions = {
   queryClient: QueryClient;
   workspaceId: string;

@@ -9,6 +9,7 @@ import {
   isIdentifierReference,
   isImportedFrom,
   memberPropertyName,
+  repoRelativeFilename,
   resolveVariable,
   type ScopeContext,
   stableInitializer,
@@ -33,6 +34,7 @@ import {
 //     queryKey: entitiesKeys.all(workspaceId),
 //     predicate: ({ queryKey }) => isEntityCollectionQueryKey(queryKey),
 //   })
+//   invalidateEveryEntity({ queryClient, workspaceId }) // changes all of them
 //
 // A key received as a parameter or built by another module's helper is not
 // traced; the helper's own module is checked when it refreshes there.
@@ -48,6 +50,11 @@ const ROOT_KEY_MODULES = [
 const ENTITY_KEYS = new Set(["entitiesKeys"]);
 const ROOT_KEY = new Set(["entitiesRootKey"]);
 const COLLECTION_PREDICATE = new Set(["isEntityCollectionQueryKey"]);
+/** The one function that refreshes a whole matter; callers name that intent. */
+const EVERY_ENTITY_OWNER = {
+  file: "apps/web/src/lib/workspaces/queries/entity-refresh.logic.ts",
+  name: "invalidateEveryEntity",
+};
 const REFRESH_METHODS = new Set([
   "invalidateQueries",
   "refetchQueries",
@@ -214,6 +221,28 @@ const hasCollectionPredicate = (
   );
 };
 
+/** Whether a refresh is the body of the exported `invalidateEveryEntity`. */
+const isInEveryEntityOwner = (context: RuleContext, node: unknown): boolean => {
+  if (repoRelativeFilename(context) !== EVERY_ENTITY_OWNER.file) {
+    return false;
+  }
+  let current = isAstNode(node) ? node.parent : null;
+  while (isAstNode(current)) {
+    if (
+      current.type === "VariableDeclarator" &&
+      isIdentifier(current.id, EVERY_ENTITY_OWNER.name)
+    ) {
+      return (
+        isAstNode(current.parent) &&
+        isAstNode(current.parent.parent) &&
+        current.parent.parent.type === "ExportNamedDeclaration"
+      );
+    }
+    current = current.parent;
+  }
+  return false;
+};
+
 export default {
   meta: { name: "query-invalidation-scope" },
   rules: {
@@ -223,7 +252,7 @@ export default {
         schema: [],
         messages: {
           broadMutation:
-            "This refreshes every cached entity detail of the matter. Call invalidateChangedEntities({ queryClient, workspaceId, entityIds }) with the entities the write changed, or pass isEntityCollectionQueryKey as the predicate and invalidate each changed entitiesKeys.detail separately.",
+            "This refreshes every cached entity detail of the matter. Call invalidateChangedEntities({ queryClient, workspaceId, entityIds }) with the entities the write changed, or pass isEntityCollectionQueryKey as the predicate and invalidate each changed entitiesKeys.detail separately. A change that reaches every entity of the matter calls invalidateEveryEntity({ queryClient, workspaceId }).",
         },
       },
       createOnce(context) {
@@ -249,7 +278,8 @@ export default {
               : undefined;
             if (
               canBeEntityRoot(context, key) &&
-              !hasCollectionPredicate(context, filters)
+              !hasCollectionPredicate(context, filters) &&
+              !isInEveryEntityOwner(context, node)
             ) {
               context.report({ node, messageId: "broadMutation" });
             }

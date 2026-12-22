@@ -36,6 +36,23 @@ test("rejects entity-root invalidation extracted into a helper", async () => {
   ).toEqual([2]);
 });
 
+test("accepts a whole-matter refresh only in the function that owns it", async () => {
+  const refresh = (name: string) => `const ${name} = async () =>
+  await queryClient.invalidateQueries({ queryKey: entitiesKeys.all(workspaceId) });`;
+  const source = `${IMPORTS}
+export ${refresh("invalidateEveryEntity")}
+export ${refresh("invalidateOthers")}
+const nested = () => { ${refresh("invalidateEveryEntity")} };`;
+  expect(
+    await lintSingleRule(RULE, source, {
+      ...OPTIONS,
+      sourcePath: "apps/web/src/lib/workspaces/queries/entity-refresh.logic.ts",
+    }),
+  ).toEqual([5, 7]);
+  // The same name in another module owns nothing.
+  expect(await lintSingleRule(RULE, source, OPTIONS)).toEqual([3, 5, 7]);
+});
+
 test("accepts collection predicates and independently targeted detail invalidation", async () => {
   expect(
     await lint(`queryClient.invalidateQueries({ queryKey: entitiesKeys.all(workspaceId), predicate: ({ queryKey }) => isEntityCollectionQueryKey(queryKey) });

@@ -195,6 +195,10 @@ import {
 import type { PlaybookPaneMode } from "@/features/chat/hooks/use-chat-session-playbook-save.logic";
 import { reconcileReaderAnnotationWriteToolCalls } from "@/features/chat/hooks/use-chat-session-reader-annotation-write.logic";
 import {
+  invalidateReplacedDocuments,
+  openDocumentEntityId,
+} from "@/features/chat/hooks/use-chat-session-replaced-document.logic";
+import {
   fetchChatMessage,
   fetchOlderMessages,
   invalidateChatThreadAcrossScopes,
@@ -237,7 +241,6 @@ import {
   workspacesKeys,
   workspacesNavigationOptions,
 } from "@/lib/workspaces/queries";
-import { entitiesKeys } from "@/lib/workspaces/queries/entities.logic";
 import { propertiesOptions } from "@/lib/workspaces/queries/properties";
 import {
   type CurrentWorkspaceDocument,
@@ -2128,7 +2131,6 @@ export const useChatSession = ({
         : getContextMatterIds();
     detached(
       reconcileDocumentDeletionToolCalls({
-        entityKeys: entitiesKeys,
         contextMatterIds,
         handledToolCallIds: handledDocumentDeletionToolCallIdsRef.current,
         messages,
@@ -2294,7 +2296,7 @@ export const useChatSession = ({
   // moves the file-chat mapping in the same transaction, so resolving the new
   // field id preserves this conversation.
   useExternalSyncEffect(() => {
-    let shouldInvalidateEntities = false;
+    const replacedEntityIds: (string | null)[] = [];
 
     for (const message of messages) {
       if (message.role !== "assistant") {
@@ -2314,17 +2316,24 @@ export const useChatSession = ({
         }
 
         handledDocxReplacementToolCallIdsRef.current.add(part.id);
-        useInspectorTabsStore
-          .getState()
-          .replaceFileFieldId(part.output.replacedFieldId, part.output.fieldId);
-        shouldInvalidateEntities = true;
+        // Read before the tab moves on: a later edit replaces this one's field.
+        const { tabs, replaceFileFieldId } = useInspectorTabsStore.getState();
+        replacedEntityIds.push(
+          openDocumentEntityId({
+            tabs,
+            fieldId: part.output.replacedFieldId,
+          }),
+        );
+        replaceFileFieldId(part.output.replacedFieldId, part.output.fieldId);
       }
     }
 
-    if (shouldInvalidateEntities && workspaceId !== undefined) {
+    if (replacedEntityIds.length > 0 && workspaceId !== undefined) {
       detached(
-        queryClient.invalidateQueries({
-          queryKey: entitiesKeys.all(workspaceId),
+        invalidateReplacedDocuments({
+          queryClient,
+          workspaceId,
+          entityIds: replacedEntityIds,
         }),
         "use-chat-session.invalidate",
       );
@@ -2486,11 +2495,8 @@ export const useChatSession = ({
 
       await invalidateCreatedDocumentQueries({
         queryClient,
-        queryKeys: [
-          entitiesKeys.all(matterId),
-          workspacesKeys.activityAll(matterId),
-          workspacesKeys.overviewActivityAll(matterId),
-        ],
+        workspaceId: matterId,
+        entityId: output.entityId,
       });
 
       // Prime the file-bytes cache the moment the server returns —
