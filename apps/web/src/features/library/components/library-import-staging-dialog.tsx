@@ -43,6 +43,7 @@ import { stellaToast } from "@stll/ui/toast";
 import { TruncatedText } from "@stll/ui/truncated-text";
 
 import { DatePickerPopover } from "@/components/date-picker-popover";
+import { ConvertSourceRow } from "@/features/library/components/convert-source-row";
 import {
   type StatedLinkFile,
   StatedLinksReport,
@@ -1107,6 +1108,7 @@ export const LibraryImportStagingDialog = ({
               parts={parts}
               warnings={initialGroup.warnings}
             />
+            <ConvertSourceRow />
           </div>
         </DialogPanel>
 

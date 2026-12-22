@@ -91,6 +91,7 @@ import {
   ACCEPTED_BOOK_TYPES,
   splitBookFiles,
 } from "@/features/library/book-files";
+import { ConvertSourceRow } from "@/features/library/components/convert-source-row";
 import {
   collectSubtreeIds,
   LIBRARY_WORK_DRAG_MIME_TYPE,
@@ -457,6 +458,7 @@ const UploadEditionDialog = ({
                   onFileChange={(file) => upload.edit({ sourceFile: file })}
                 />
               </div>
+              <ConvertSourceRow />
             </div>
           </DialogPanel>
           <DialogFooter>
@@ -822,6 +824,7 @@ const LibraryCatalogueList = ({
             </Button>
           </div>
         ) : null}
+        {canCreate ? <ConvertSourceRow /> : null}
       </div>
     );
   }
