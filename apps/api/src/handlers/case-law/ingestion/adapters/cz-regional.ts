@@ -2952,6 +2952,9 @@ type BuildCzRegionalPageItemsOptions = {
   signal?: AbortSignal | undefined;
 };
 
+const regionalFailureReference = (item: CzRegionalApiItem) =>
+  documentIdFromLink(item.odkaz ?? undefined) ?? item.jednaciCislo ?? null;
+
 type CourtUnreadFailureOptions = {
   item: CzRegionalApiItem;
   rewalk: ReconciliationSliceBounds;
@@ -2975,10 +2978,7 @@ const courtUnreadFailure = ({
   refusal === undefined
     ? {
         kind: ITEM_BUILD_FAILURE_KIND.READ_FAILED,
-        reference:
-          documentIdFromLink(item.odkaz ?? undefined) ??
-          item.jednaciCislo ??
-          null,
+        reference: regionalFailureReference(item),
         httpStatus,
         rewalk,
       }
@@ -3014,7 +3014,9 @@ const buildCzRegionalPageItems = async ({
       message: "Listing row has no decision identity",
     });
     observeItemBuildFailure(error, item.jednaciCislo ?? undefined);
-    failures.push(itemBuildFailureOf(error, item.jednaciCislo ?? null, rewalk));
+    failures.push(
+      itemBuildFailureOf(error, regionalFailureReference(item), rewalk),
+    );
   };
   const pushListingRow = async (
     { item, raw }: CzRegionalListingItem,

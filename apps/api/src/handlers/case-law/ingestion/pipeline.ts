@@ -368,6 +368,17 @@ const publisherErrorReason = (
     ? message
     : `${message} (cooldown until ${cooldown})`;
 
+// CZ NS, SK ÚS and EU ECJ can meet an ordered hold after unread rows.
+// Apply just the prefix first. While its reads are unsettled, retry from
+// the original cursor. Once durable, nextCursor starts at the held row.
+const settleablePrefix = (page: SyncPage): SyncPage => {
+  if (page.orderedDocumentHold === undefined || !page.unreadItems?.length) {
+    return page;
+  }
+  const { orderedDocumentHold: _hold, unreadItemsHoldCursor, ...prefix } = page;
+  return { ...prefix, nextCursor: unreadItemsHoldCursor ?? page.nextCursor };
+};
+
 const cursorAfterPage = (
   page: SyncPage,
   canary: DocumentCanaryOutcome | undefined,
@@ -681,7 +692,7 @@ const runScopedIngestionPipeline = async ({
               scopedDb,
               sourceId: source.id,
             }),
-            page: pageResult.value,
+            page: settleablePrefix(pageResult.value),
             type: "fetched",
           } as const;
         }),

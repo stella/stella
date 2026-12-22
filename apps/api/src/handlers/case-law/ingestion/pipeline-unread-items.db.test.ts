@@ -65,6 +65,7 @@ import {
   caseLawHeldDecisionAttachments,
   caseLawIngestionEvents,
   caseLawIngestionFailureEvidence,
+  caseLawIngestionFailures,
   caseLawReconciliationItems,
   caseLawSources,
   RECONCILIATION_ITEM_STATUS,
@@ -125,7 +126,10 @@ import {
 import { DECISION_REFRESH } from "@/api/handlers/case-law/ingestion/pipeline/types";
 import { UNAVAILABLE_ITEMS_CONFIG_KEY } from "@/api/handlers/case-law/ingestion/pipeline/unread-items";
 import { runReconciliationWorkUnit } from "@/api/handlers/case-law/ingestion/reconciliation-engine";
-import { RECONCILIATION_SLICE_STALE_MS } from "@/api/handlers/case-law/ingestion/reconciliation-plan";
+import {
+  RECONCILIATION_SLICE_STALE_MS,
+  SLICE_WALK_REASON,
+} from "@/api/handlers/case-law/ingestion/reconciliation-plan";
 import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
 import {
@@ -2037,31 +2041,120 @@ describe("regional recovery from a parked crawl", () => {
     return sourceId;
   };
 
-  test.each(["listed court", "court only in document"] as const)(
+  const appellateItem = async () => {
+    const page: unknown = JSON.parse(
+      await fixtureText("cz-regional-listing.json.gz"),
+    );
+    const listed = isRecord(page) ? page["items"] : undefined;
+    const item = isUnknownArray(listed)
+      ? listed
+          .filter(isCzRegionalApiItem)
+          .find((row) => row.odkaz?.endsWith(documentId))
+      : undefined;
+    if (!item?.odkaz) {
+      return panic("Expected the appellate document on the regional listing");
+    }
+    return { ...item, odkaz: item.odkaz };
+  };
+
+  const documentWithCourt = async (courtCode: string) => {
+    const doc: unknown = JSON.parse(
+      await fixtureText("cz-regional-finaldoc-appellate.json.gz"),
+    );
+    if (!isRecord(doc) || !isRecord(doc["metadata"])) {
+      return panic("Expected regional document metadata");
+    }
+    return JSON.stringify({
+      ...doc,
+      metadata: { ...doc["metadata"], ecli: null, courtCode },
+    });
+  };
+
+  test("distinct regional documents on one docket keep both failure records on replay", async () => {
+    const sourceId = await crawlSource(ADAPTER_KEYS.CZ_REGIONAL, cursor);
+    const item = await appellateItem();
+    const ids = [documentId, "f53d0e6b-949a-44b1-8224-5a3d63a27571"];
+    const items = ids.map((id) => ({
+      ...item,
+      soud: "(nezadán)",
+      ecli: null,
+      odkaz: item.odkaz.replace(documentId, () => id),
+    }));
+    const documents = new Map([
+      [items[0]?.odkaz, await documentWithCourt("ZZZZ")],
+      [items[1]?.odkaz, await documentWithCourt("YYYY")],
+    ]);
+    testFetchState.set(
+      asFetchMock(
+        async (input: string) =>
+          new Response(
+            documents.get(input) ?? JSON.stringify({ items, totalPages: 1 }),
+          ),
+      ),
+    );
+    for (const replay of [false, true]) {
+      if (replay) {
+        // db-await-in-loop: replay the same page after losing the checkpoint
+        await db
+          .update(caseLawSources)
+          .set({ syncCursor: cursor })
+          .where(eq(caseLawSources.id, sourceId));
+      }
+      for (
+        let attempt = 0;
+        attempt < UNAVAILABLE_CYCLES_BEFORE_MARKING;
+        attempt++
+      ) {
+        // db-await-in-loop: reacquire the source for each attempt
+        await runSourceCycle(sourceId, { caseLawCorpus: postgresOnly });
+      }
+      // db-await-in-loop: check the ledger after each pass
+      expect(
+        await db
+          .select({ reference: caseLawIngestionFailures.caseNumber })
+          .from(caseLawIngestionFailures)
+          .where(eq(caseLawIngestionFailures.sourceId, sourceId))
+          .orderBy(caseLawIngestionFailures.caseNumber),
+      ).toEqual(ids.map((reference) => ({ reference })));
+    }
+  });
+
+  test.each([
+    "listed court",
+    "court only in document",
+    "ministry record",
+  ] as const)(
     "a parked regional page advances and reconciliation recovers the %s",
     withLogicalPublisherWaits(async (identity) => {
       const now = new Date("2025-06-12T12:00:00Z");
       setSystemTime(now);
       const sourceId = await parkedSource(now);
-      const page: unknown = JSON.parse(
-        await fixtureText("cz-regional-listing.json.gz"),
-      );
-      const listed = isRecord(page) ? page["items"] : undefined;
-      const item = isUnknownArray(listed)
-        ? listed
-            .filter(isCzRegionalApiItem)
-            .find((row) => row.odkaz?.endsWith(documentId))
-        : undefined;
-      if (!item?.odkaz) {
-        return panic("Expected the appellate document on the regional listing");
-      }
+      const item = await appellateItem();
       const identified = identity === "listed court";
+      const ministry = identity === "ministry record";
       const row = identified
         ? item
-        : { ...item, soud: "(nezadán)", ecli: null };
-      const document = await fixtureText(
-        "cz-regional-finaldoc-appellate.json.gz",
-      );
+        : {
+            ...item,
+            soud: "(nezadán)",
+            ecli: null,
+            ...(ministry ? { jednaciCislo: "0 OINS 9/2018" } : {}),
+          };
+      const document = ministry
+        ? await documentWithCourt("NONE")
+        : await fixtureText("cz-regional-finaldoc-appellate.json.gz");
+      if (!identified) {
+        // A recently settled day outside the tip has no reason to run again
+        // unless the crawl records the unread listing.
+        await db.insert(caseLawCoverageSlices).values({
+          id: createSafeId<"caseLawCoverageSlice">(),
+          sourceId,
+          slice,
+          reported: 1,
+          collected: 1,
+          checkedAt: now,
+        });
+      }
       let available = false;
       let reads = 0;
       testFetchState.set(
@@ -2095,10 +2188,31 @@ describe("regional recovery from a parked crawl", () => {
         ).at(0);
       for (let n = 1; n < UNAVAILABLE_CYCLES_BEFORE_MARKING; n += 1) {
         // db-await-in-loop: each attempt reacquires the source from the stored cursor
-        expect(
-          (await runSourceCycle(sourceId, { caseLawCorpus: postgresOnly }))
-            .haltReason,
-        ).toContain("cursor held for retry");
+        const result = await runSourceCycle(sourceId, {
+          caseLawCorpus: postgresOnly,
+        });
+        expect(result.haltReason).toContain("cursor held for retry");
+        if (n === 1) {
+          // db-await-in-loop: the runner records the first new attempt before rescheduling
+          await db.insert(caseLawIngestionEvents).values({
+            id: createSafeId<"caseLawIngestionEvent">(),
+            sourceId,
+            status: "failed",
+            errorMessage: result.haltReason,
+            pagesProcessed: result.pagesProcessed,
+            durationMs: 1,
+            startedAt: now,
+            finishedAt: now,
+          });
+          // db-await-in-loop: read the new streak from the production function
+          const runs = await transactionScopedDb(db)(
+            async (tx) => await readAdapterFailureRunsIn(tx, [sourceId]),
+          );
+          const run =
+            runs.get(sourceId) ?? panic("Expected the new failed attempt");
+          expect(run.failedCycles).toBe(ADAPTER_PARK_MIN_CYCLES + 1);
+          expect(adapterParkOf(run.park, now.getTime())).toBeNull();
+        }
         // db-await-in-loop: inspect the persisted checkpoint after each attempt
         expect((await sourceState(sourceId)).cursor).toBe(cursor);
       }
@@ -2143,7 +2257,7 @@ describe("regional recovery from a parked crawl", () => {
           reconciliation: {
             ...czRegionalAdapter.reconciliation,
             firstSlice: slice,
-            tipWindowDays: 3,
+            tipWindowDays: identified ? 3 : 1,
           },
           reparseStoredRaw: czRegionalAdapter.reparseStoredRaw,
           scopedDb,
@@ -2155,10 +2269,18 @@ describe("regional recovery from a parked crawl", () => {
       };
       const retryDocument = async (at: Date) => {
         const before = reads;
-        // A due retry shares the schedule with the three listing days.
+        // A due retry shares the schedule with up to three listing days.
         for (let turn = 0; turn < 4; turn += 1) {
           // db-await-in-loop: advance one scheduled unit at a time
-          await reconcile(at);
+          const work = await reconcile(at);
+          if (
+            !identified &&
+            at === now &&
+            work.type === "worked" &&
+            work.summary.slice === slice
+          ) {
+            expect(work.summary.reason).toBe(SLICE_WALK_REASON.RETRY);
+          }
           if (reads > before) {
             break;
           }
@@ -2184,6 +2306,16 @@ describe("regional recovery from a parked crawl", () => {
       await retryDocument(
         again.nextAttemptAt ?? panic("Expected the next retry"),
       );
+      if (ministry) {
+        expect(await decisionRow(sourceId, documentId)).toBeUndefined();
+        expect(await retry()).toMatchObject({
+          identityKey: `document:${documentId}`,
+          status: RECONCILIATION_ITEM_STATUS.TERMINAL,
+          lastError: "non_court_listing:court_code_none",
+        });
+        expect((await sourceState(sourceId)).cursor).toBe("2025-06-12:0");
+        return;
+      }
       const repaired =
         (await decisionRow(sourceId, documentId)) ??
         panic("Missing repaired document");
@@ -4077,6 +4209,103 @@ describe("a listed item whose read stays unavailable", () => {
     expect(locks).toEqual([identities, identities, identities, identities]);
   });
 
+  const paragraph =
+    "Nejvyšší soud rozhodl o podaném dovolání. Soud prvního stupně rozsudkem zamítl žalobu a odvolací soud jeho rozsudek potvrdil.";
+  const webDocument = `<html><body><font face="Times New Roman">${paragraph}</font></body></html>`;
+  const printDocument = `<html><body><table id="box-table-a"><tr><td>Soud:</td><td>Nejvyšší soud</td></tr></table><p align="center">USNESENÍ</p><p>${paragraph}</p></body></html>`;
+  // Exhaust the six orders of built, unread and refused, plus the minimal
+  // unread/refused pair. Each turn reacquires the source from its checkpoint.
+  test.each(["UR", "BUR", "BRU", "UBR", "URB", "RBU", "RUB"])(
+    "CZ NS settles every prefix before advancing across %s",
+    withLogicalPublisherWaits(async (order: string) => {
+      resetPublisherGateFixtures();
+      const rows = Array.from(order, (kind, index) => ({
+        kind,
+        unid: `0123456789ABCDEF0123456789ABCDE${index}`,
+        docket: `22 Cdo ${1001 + index}/2026`,
+      }));
+      let served = false;
+      testFetchState.set(
+        asFetchMock(async (input: string | URL | Request) => {
+          const url = new URL(input instanceof Request ? input.url : input);
+          if (url.searchParams.has("ReadViewEntries")) {
+            const start = Number(url.searchParams.get("Start"));
+            return Response.json({
+              "@toplevelentries": String(rows.length),
+              viewentry: rows.slice(start - 1).map((row) => ({
+                "@unid": row.unid,
+                entrydata: [{ "@name": "znacka", text: { "0": row.docket } }],
+              })),
+            });
+          }
+          const row =
+            rows.find((entry) => url.pathname.endsWith(entry.unid)) ??
+            panic("Unknown CZ NS document");
+          const print = url.pathname.includes("/WebPrint/");
+          if (row.kind === "U" && print) {
+            return new Response("", { status: 503 });
+          }
+          if (row.kind === "R" && !served) {
+            return new Response("<html><body>Dočasná odstávka</body></html>");
+          }
+          return new Response(print ? printDocument : webDocument);
+        }),
+      );
+      const sourceId = await crawlSource(ADAPTER_KEYS.CZ_NS, "1");
+      const refusal = order.indexOf("R");
+      const unread = order.indexOf("U");
+      for (let turn = 0; turn < UNAVAILABLE_CYCLES_BEFORE_MARKING + 2; turn++) {
+        // db-await-in-loop: one independently leased attempt
+        await runSourceCycle(sourceId, { caseLawCorpus: postgresOnly });
+        // db-await-in-loop: read the committed cursor and hold
+        const state = await sourceState(sourceId);
+        const passed = Number(state.cursor) - 1;
+        const hold = orderedDocumentHoldState(state.config);
+        // db-await-in-loop: every crossed position needs its own durable row
+        const stored = await db
+          .select()
+          .from(caseLawDecisions)
+          .where(eq(caseLawDecisions.sourceId, sourceId));
+        for (const [index, row] of rows.entries()) {
+          const decision = stored.find(
+            (record) => record.sourceDocumentId === row.unid,
+          );
+          if (index < passed || (row.kind === "B" && index < refusal)) {
+            expect(decision).toBeDefined();
+            if (row.kind === "U") {
+              expect(
+                decision?.metadata?.[READ_OUTCOME_METADATA_KEY],
+              ).toMatchObject({ type: "unavailable" });
+            } else {
+              expect(decision?.fulltext).toBeTruthy();
+            }
+          }
+        }
+        if (
+          !served &&
+          unread < refusal &&
+          turn < UNAVAILABLE_CYCLES_BEFORE_MARKING
+        ) {
+          expect(hold).toBeUndefined();
+          expect(passed).toBe(
+            turn + 1 < UNAVAILABLE_CYCLES_BEFORE_MARKING ? 0 : refusal,
+          );
+        } else if (!served) {
+          expect(passed).toBe(refusal);
+          expect(hold?.documentId).toBe(rows[refusal]?.unid);
+          served = true;
+        }
+        if (passed === rows.length) {
+          break;
+        }
+      }
+      expect(served).toBe(true);
+      expect((await sourceState(sourceId)).cursor).toBe(
+        String(rows.length + 1),
+      );
+    }),
+  );
+
   test.each(["served", "refused"] as const)(
     "CZ NS holds the document cursor when the stored canary is %s",
     async (canary) => {
@@ -4102,10 +4331,6 @@ describe("a listed item whose read stays unavailable", () => {
         "cz-ns-29-odo-231-2002.print.html.gz",
         "parsers",
       );
-      const paragraph =
-        "Nejvyšší soud rozhodl o podaném dovolání. Soud prvního stupně rozsudkem zamítl žalobu a odvolací soud jeho rozsudek potvrdil.";
-      const webDocument = `<html><body><font face="Times New Roman">${paragraph}</font></body></html>`;
-      const printDocument = `<html><body><table id="box-table-a"><tr><td>Soud:</td><td>Nejvyšší soud</td></tr></table><p align="center">USNESENÍ</p><p>${paragraph}</p></body></html>`;
       const requests: string[] = [];
       let prefixDetails = 0;
       let recovered = false;

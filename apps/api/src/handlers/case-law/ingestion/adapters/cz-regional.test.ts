@@ -1079,7 +1079,10 @@ describe("records no court decided are excluded on their document's word", () =>
       ).unwrap();
 
       expect(page.itemBuildFailures).toEqual([
-        { kind: "unkeyable", reference: court.jednaciCislo ?? null },
+        {
+          kind: "unkeyable",
+          reference: "e53d0e6b-949a-44b1-8224-5a3d63a27571",
+        },
       ]);
       expect(
         logs
@@ -1988,7 +1991,7 @@ describe("the crawl keeps a refused row as its listing", () => {
     ).unwrap();
     expect(page.decisions).toHaveLength(0);
     expect(page.itemBuildFailures).toEqual([
-      { kind: "unkeyable", reference: "18 C 130/2024-27" },
+      { kind: "unkeyable", reference: "e21716f9-8855-4a85-a7e6-9af23622661b" },
     ]);
     expect(page.nextCursor).toBe("2025-06-12:0");
   });
