@@ -949,6 +949,12 @@
       "fileChangeFailed": "Vérifiez les noms des fichiers et précisez votre demande.",
       "fileExists": "Un fichier avec ce chemin existe déjà",
       "fileInstruction": "Que voulez-vous modifier dans {name} ?",
+      "fileSwitcher": {
+        "missing": "Ce fichier ne fait plus partie de la compétence.",
+        "notSaved": "Les modifications de {name} n’ont pas pu être enregistrées. Réessayez.",
+        "searchPlaceholder": "Rechercher un fichier…",
+        "trigger": "Changer de fichier"
+      },
       "howItRuns": "Mode d’exécution",
       "importFailureFetch": "La source de la compétence n’a pas pu être chargée.",
       "importFailureIntegrity": "La source de la compétence a changé après sa détection. Vérifiez-la à nouveau.",
@@ -1009,6 +1015,7 @@
         "discardTitle": "Abandonner les modifications non publiées ?",
         "draftInProgress": "Brouillon en cours",
         "fileRenamed": "Renommé",
+        "isPublished": "Publiée",
         "keepPublished": "Utiliser les instructions publiées",
         "notPublished": "Non publiée",
         "publish": "Publier",

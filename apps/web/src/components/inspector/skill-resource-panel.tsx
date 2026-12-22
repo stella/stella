@@ -3,22 +3,19 @@ import { useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { useTranslations } from "use-intl";
 
-import { PDF_MIME_TYPE } from "@stll/api-contract/mime-types";
 import { MarkdownHybridEditor } from "@stll/markdown-editor";
 import { isKnownBinaryResourcePath } from "@stll/skills/format";
 import { Temporal } from "@stll/time";
 import { Button } from "@stll/ui/button";
 import { useLatestCallback } from "@stll/ui/effects";
+import { EntityActions, EntityActionsButton } from "@stll/ui/entity-actions";
 import { PencilIcon, SaveIcon, XIcon } from "@stll/ui/icons";
-import { ScrollArea } from "@stll/ui/scroll-area";
-import { Textarea } from "@stll/ui/textarea";
 import { stellaToast } from "@stll/ui/toast";
 import { TruncatedText } from "@stll/ui/truncated-text";
 
 import { DOCKED_COMPOSER_CLEARANCE } from "@/components/ai-suggestions/composer-geometry";
 import { FileViewerWithAI } from "@/components/ai-suggestions/file-viewer-with-ai";
 import { FILE_CHAT_OVERLAY_ACTIVATION } from "@/components/ai-suggestions/file-viewer-with-ai-config";
-import { MarkdownPreview } from "@/components/markdown-preview";
 import { isSafeMarkdownPreviewImageSrc } from "@/components/markdown-preview.logic";
 import {
   splitFrontmatter,
@@ -29,7 +26,6 @@ import Tooltip from "@/components/tooltip";
 import { useSingleFlight } from "@/hooks/use-single-flight";
 import { api } from "@/lib/api";
 import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
-import { isMarkdownFile } from "@/lib/consts";
 import { detached } from "@/lib/detached";
 import { toAPIError } from "@/lib/errors/api";
 import { notifyUserError, notifyUserProblem } from "@/lib/errors/user-toast";
@@ -45,30 +41,25 @@ import type { InstalledSkillResourceTab } from "./inspector-store-types";
 import { InspectorTabHeader } from "./inspector-tab-header";
 import type { SkillResourceTab } from "./inspector-tabs-store";
 import { useInspectorTabsStore } from "./inspector-tabs-store";
+import { ProposalMenu } from "./skill-history/proposal-panel";
+import { RevisionMenu } from "./skill-history/revision-menu";
 import {
   createSerializedSaver,
   type SerializedSaveContext,
 } from "./skill-history/serialized-save";
 import { SkillBodyWorkspace } from "./skill-history/skill-body-workspace";
 import { useSkillFileBuffer } from "./skill-history/skill-file-buffers";
+import { countOpenProposals } from "./skill-history/skill-history.logic";
+import { useSkillBodyReview } from "./skill-history/use-skill-body-review";
+import { useSkillReviewActions } from "./skill-history/use-skill-review-actions";
 import { useSkillView } from "./skill-history/use-skill-view";
 import { acknowledgeSkillFile } from "./skill-history/use-skill-writes";
-
-type RenderMode = "markdown" | "text" | "pdf";
-
-const detectRenderMode = (
-  mimeType: string,
-  resourcePath: string,
-): RenderMode => {
-  const mime = mimeType.toLowerCase();
-  if (mime === PDF_MIME_TYPE || resourcePath.toLowerCase().endsWith(".pdf")) {
-    return "pdf";
-  }
-  if (isMarkdownFile({ fileName: resourcePath, mimeType })) {
-    return "markdown";
-  }
-  return "text";
-};
+import {
+  detectSkillFileRenderMode,
+  type SkillFileRenderMode,
+  SkillResourceBody,
+  SkillResourcePreview,
+} from "./skill-resource-content";
 
 const basenameOf = (path: string): string => {
   const lastSlash = path.lastIndexOf("/");
@@ -124,23 +115,19 @@ const SkillResourceTabMatter = ({ tab }: SkillResourceTabMatterProps) => {
 const BuiltInSkillResourcePanel = ({
   tab,
   onClose,
-}: SkillResourcePanelProps) => {
-  const t = useTranslations();
-  return (
-    <div className="bg-background flex h-full min-h-0 min-w-0 flex-1 flex-col">
-      <InspectorTabHeader
-        label={basenameOf(tab.resourcePath)}
-        matter={<SkillResourceTabMatter tab={tab} />}
-        onClose={onClose}
-      />
-      <SkillResourcePreview
-        content={tab.content}
-        pdfPlaceholder={t("knowledge.agentSkills.pdfPreviewSoon")}
-        renderMode={detectRenderMode(tab.mimeType, tab.resourcePath)}
-      />
-    </div>
-  );
-};
+}: SkillResourcePanelProps) => (
+  <div className="bg-background flex h-full min-h-0 min-w-0 flex-1 flex-col">
+    <InspectorTabHeader
+      label={basenameOf(tab.resourcePath)}
+      matter={<SkillResourceTabMatter tab={tab} />}
+      onClose={onClose}
+    />
+    <SkillResourcePreview
+      content={tab.content}
+      renderMode={detectSkillFileRenderMode(tab.mimeType, tab.resourcePath)}
+    />
+  </div>
+);
 
 type SkillResourceSave = {
   tab: Pick<
@@ -155,7 +142,10 @@ type InstalledSkillResourcePanelProps = {
   onClose: () => void;
 };
 
-const isSkillChatFile = (tab: InstalledSkillResourceTab, mode: RenderMode) =>
+const isSkillChatFile = (
+  tab: InstalledSkillResourceTab,
+  mode: SkillFileRenderMode,
+) =>
   tab.origin !== "bundled" &&
   mode !== "pdf" &&
   !isKnownBinaryResourcePath(tab.resourcePath);
@@ -295,7 +285,7 @@ const InstalledSkillResourcePanel = ({
     (s) => s.updateSkillResourceTabContent,
   );
 
-  const renderMode = detectRenderMode(tab.mimeType, tab.resourcePath);
+  const renderMode = detectSkillFileRenderMode(tab.mimeType, tab.resourcePath);
   const { saved } = useSavedFile();
   const { access, detail, state } = useSkillView({
     lookAtDraft: tab.state === "draft",
@@ -425,8 +415,7 @@ const InstalledSkillResourcePanel = ({
   };
 
   const renderContentPane = () => {
-    const hybridSkillId = useHybridEditor ? tab.skillId : null;
-    if (hybridSkillId === null) {
+    if (!useHybridEditor) {
       return (
         <SkillResourceBody
           content={tab.content}
@@ -436,22 +425,7 @@ const InstalledSkillResourcePanel = ({
           onDraftChange={(content) =>
             setRawDraft((current) => current && { ...current, content })
           }
-          pdfPlaceholder={t("knowledge.agentSkills.pdfPreviewSoon")}
           renderMode={renderMode}
-        />
-      );
-    }
-    if (tab.target === "body") {
-      return (
-        <SkillBodyWorkspace
-          frontmatterLength={splitFrontmatter(tab.content).frontmatter.length}
-          key={tab.id}
-          liveMarkdown={toEditorMarkdown(tab.content)}
-          onAdoptBody={adoptBody}
-          onPersistBody={persistMarkdown}
-          onRestoreBody={restoreBody}
-          skillId={hybridSkillId}
-          state={state}
         />
       );
     }
@@ -467,6 +441,20 @@ const InstalledSkillResourcePanel = ({
       />
     );
   };
+
+  if (tab.target === "body" && useHybridEditor) {
+    return (
+      <SkillBodyPanel
+        key={tab.id}
+        onAdoptBody={adoptBody}
+        onClose={onClose}
+        onPersistBody={persistMarkdown}
+        onRestoreBody={restoreBody}
+        state={state}
+        tab={tab}
+      />
+    );
+  }
 
   return (
     <div className="bg-background flex h-full min-h-0 min-w-0 flex-1 flex-col">
@@ -569,77 +557,63 @@ const InstalledSkillResourcePanel = ({
   );
 };
 
-type SkillResourceBodyProps = {
-  content: string;
-  draft: string;
-  editing: boolean;
-  editLabel: string;
-  onDraftChange: (next: string) => void;
-  pdfPlaceholder: string;
-  renderMode: RenderMode;
-};
+type SkillBodyPanelProps = InstalledSkillResourcePanelProps &
+  Pick<
+    Parameters<typeof SkillBodyWorkspace>[0],
+    "onAdoptBody" | "onPersistBody" | "state"
+  > &
+  Pick<Parameters<typeof useSkillBodyReview>[0], "onRestoreBody">;
 
-const SkillResourceBody = ({
-  content,
-  draft,
-  editing,
-  editLabel,
-  onDraftChange,
-  pdfPlaceholder,
-  renderMode,
-}: SkillResourceBodyProps) => {
-  if (editing && renderMode !== "pdf") {
-    return (
-      <div className="flex min-h-0 flex-1 flex-col p-3">
-        <Textarea
-          aria-label={editLabel}
-          className="min-h-full flex-1 font-mono text-xs"
-          onChange={(event) => onDraftChange(event.currentTarget.value)}
-          value={draft}
-        />
-      </div>
-    );
-  }
+/** The instructions beside another page, their review in the tab's header. */
+const SkillBodyPanel = ({
+  onAdoptBody,
+  onClose,
+  onPersistBody,
+  onRestoreBody,
+  state,
+  tab,
+}: SkillBodyPanelProps) => {
+  const t = useTranslations();
+  const review = useSkillBodyReview({ onRestoreBody, skillId: tab.skillId });
+  const actions = useSkillReviewActions(review);
   return (
-    <SkillResourcePreview
-      content={content}
-      pdfPlaceholder={pdfPlaceholder}
-      renderMode={renderMode}
-    />
-  );
-};
-
-type SkillResourcePreviewProps = {
-  content: string;
-  pdfPlaceholder: string;
-  renderMode: RenderMode;
-};
-
-const SkillResourcePreview = ({
-  content,
-  pdfPlaceholder,
-  renderMode,
-}: SkillResourcePreviewProps) => {
-  if (renderMode === "pdf") {
-    return (
-      <div className="flex flex-1 items-center justify-center p-6">
-        <p className="text-muted-foreground max-w-sm text-center text-sm">
-          {pdfPlaceholder}
-        </p>
-      </div>
-    );
-  }
-  return (
-    <ScrollArea className="min-h-0 flex-1">
-      <article className="px-4 py-3 text-sm" {...DOCKED_COMPOSER_CLEARANCE}>
-        {renderMode === "markdown" ? (
-          <MarkdownPreview>{content}</MarkdownPreview>
-        ) : (
-          <pre className="text-foreground font-mono text-xs whitespace-pre-wrap">
-            {content}
-          </pre>
-        )}
-      </article>
-    </ScrollArea>
+    <div className="bg-background flex h-full min-h-0 min-w-0 flex-1 flex-col">
+      <InspectorTabHeader
+        actions={[
+          {
+            id: "review",
+            requires: AVAILABLE_EVERYWHERE,
+            render: () => (
+              <EntityActions actions={actions} label={t("common.actions")}>
+                <div className="flex items-center gap-1">
+                  <RevisionMenu review={review} />
+                  {countOpenProposals(review.proposals) > 0 && (
+                    <ProposalMenu
+                      authorName={review.authorName}
+                      onOpenProposal={review.openProposal}
+                      openProposalId={review.openProposalId}
+                      proposals={review.proposals}
+                    />
+                  )}
+                  <EntityActionsButton />
+                </div>
+              </EntityActions>
+            ),
+          },
+        ]}
+        label={basenameOf(tab.resourcePath)}
+        matter={<SkillResourceTabMatter tab={tab} />}
+        onClose={onClose}
+      />
+      <SkillBodyWorkspace
+        frontmatterLength={splitFrontmatter(tab.content).frontmatter.length}
+        liveMarkdown={toEditorMarkdown(tab.content)}
+        onAdoptBody={onAdoptBody}
+        onPersistBody={onPersistBody}
+        review={review}
+        skillId={tab.skillId}
+        state={state}
+      />
+    </div>
   );
 };

@@ -949,6 +949,12 @@
       "fileChangeFailed": "Sprawdź nazwy plików i doprecyzuj polecenie.",
       "fileExists": "Plik o tej ścieżce już istnieje",
       "fileInstruction": "Co zmienić w pliku {name}?",
+      "fileSwitcher": {
+        "missing": "Tego pliku nie ma już w umiejętności.",
+        "notSaved": "Nie udało się zapisać zmian w pliku {name}. Spróbuj ponownie.",
+        "searchPlaceholder": "Znajdź plik…",
+        "trigger": "Przełącz plik"
+      },
       "howItRuns": "Jak działa",
       "importFailureFetch": "Nie udało się wczytać źródła umiejętności.",
       "importFailureIntegrity": "Źródło umiejętności zmieniło się po jego wykryciu. Przejrzyj je ponownie.",
@@ -1009,6 +1015,7 @@
         "discardTitle": "Odrzucić nieopublikowane zmiany?",
         "draftInProgress": "Wersja robocza w przygotowaniu",
         "fileRenamed": "Zmieniono nazwę",
+        "isPublished": "Opublikowana",
         "keepPublished": "Użyj opublikowanych instrukcji",
         "notPublished": "Nieopublikowana",
         "publish": "Opublikuj",

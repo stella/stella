@@ -949,6 +949,12 @@
       "fileChangeFailed": "Confira os nomes dos arquivos e tente uma instrução mais específica.",
       "fileExists": "Já existe um arquivo com este caminho",
       "fileInstruction": "O que deve mudar em {name}?",
+      "fileSwitcher": {
+        "missing": "Este arquivo não está mais na habilidade.",
+        "notSaved": "Não foi possível salvar as alterações em {name}. Tente novamente.",
+        "searchPlaceholder": "Buscar um arquivo…",
+        "trigger": "Trocar de arquivo"
+      },
       "howItRuns": "Como funciona",
       "importFailureFetch": "Não foi possível carregar a origem da habilidade.",
       "importFailureIntegrity": "A origem da habilidade mudou após a descoberta. Revise-a novamente.",
@@ -1009,6 +1015,7 @@
         "discardTitle": "Descartar alterações não publicadas?",
         "draftInProgress": "Rascunho em andamento",
         "fileRenamed": "Renomeado",
+        "isPublished": "Publicada",
         "keepPublished": "Usar as instruções publicadas",
         "notPublished": "Não publicada",
         "publish": "Publicar",

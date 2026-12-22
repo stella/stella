@@ -949,6 +949,12 @@
       "fileChangeFailed": "Check the file names and try a more specific instruction.",
       "fileExists": "A file with this path already exists",
       "fileInstruction": "What should change in {name}?",
+      "fileSwitcher": {
+        "missing": "This file is no longer in the skill.",
+        "notSaved": "The changes to {name} could not be saved. Try again.",
+        "searchPlaceholder": "Find a file…",
+        "trigger": "Switch file"
+      },
       "howItRuns": "How it runs",
       "importFailureFetch": "The skill source could not be loaded.",
       "importFailureIntegrity": "The skill source changed after discovery. Review it again.",
@@ -1009,6 +1015,7 @@
         "discardTitle": "Discard unpublished changes?",
         "draftInProgress": "Draft in progress",
         "fileRenamed": "Renamed",
+        "isPublished": "Published",
         "keepPublished": "Use published instructions",
         "notPublished": "Not published",
         "publish": "Publish",

@@ -949,6 +949,12 @@
       "fileChangeFailed": "Pārbaudiet failu nosaukumus un precizējiet norādījumu.",
       "fileExists": "Fails ar šādu ceļu jau pastāv",
       "fileInstruction": "Kas jāmaina failā {name}?",
+      "fileSwitcher": {
+        "missing": "Šī faila prasmē vairs nav.",
+        "notSaved": "Neizdevās saglabāt izmaiņas failā {name}. Mēģiniet vēlreiz.",
+        "searchPlaceholder": "Atrast failu…",
+        "trigger": "Pārslēgt failu"
+      },
       "howItRuns": "Kā tā darbojas",
       "importFailureFetch": "Prasmes avotu neizdevās ielādēt.",
       "importFailureIntegrity": "Prasmes avots pēc atrašanas ir mainījies. Pārskatiet to vēlreiz.",
@@ -1009,6 +1015,7 @@
         "discardTitle": "Vai atmest nepublicētās izmaiņas?",
         "draftInProgress": "Tiek gatavots melnraksts",
         "fileRenamed": "Pārdēvēts",
+        "isPublished": "Publicēts",
         "keepPublished": "Izmantot publicētos norādījumus",
         "notPublished": "Nav publicēts",
         "publish": "Publicēt",

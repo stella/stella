@@ -49,7 +49,7 @@ import { getTranslator } from "@/i18n/i18n-store";
  * header in the desktop app.
  */
 const APP_CRUMB_LIST_CLASS = cn(
-  "min-w-0 flex-1 flex-nowrap overflow-hidden",
+  "min-w-0 flex-1 flex-nowrap overflow-x-clip",
   "max-md:[&>li:not(:last-child,[data-crumb-fold])]:hidden",
   "max-md:[&>li:last-child]:min-w-0",
   "max-md:[&>li:last-child]:flex-1",

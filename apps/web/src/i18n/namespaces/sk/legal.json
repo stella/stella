@@ -949,6 +949,12 @@
       "fileChangeFailed": "Skontrolujte názvy súborov a skúste zadať presnejší pokyn.",
       "fileExists": "Súbor s touto cestou už existuje",
       "fileInstruction": "Čo chcete zmeniť v súbore {name}?",
+      "fileSwitcher": {
+        "missing": "Tento súbor už v zručnosti nie je.",
+        "notSaved": "Zmeny v súbore {name} sa nepodarilo uložiť. Skúste to znova.",
+        "searchPlaceholder": "Nájsť súbor…",
+        "trigger": "Prepnúť súbor"
+      },
       "howItRuns": "Ako sa spúšťa",
       "importFailureFetch": "Zdroj zručnosti sa nepodarilo načítať.",
       "importFailureIntegrity": "Zdroj zručnosti sa po nájdení zmenil. Skontrolujte ho znova.",
@@ -1009,6 +1015,7 @@
         "discardTitle": "Zahodiť nezverejnené zmeny?",
         "draftInProgress": "Pripravuje sa nová verzia",
         "fileRenamed": "Premenované",
+        "isPublished": "Zverejnené",
         "keepPublished": "Použiť zverejnené pokyny",
         "notPublished": "Nezverejnené",
         "publish": "Zverejniť",

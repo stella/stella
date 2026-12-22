@@ -331,6 +331,43 @@ export const MarkdownHybridEditor = ({
     };
   }, [model, selectionHandler, observeSelection]);
 
+  // The engine draws its own caret, which the browser does not bring into view
+  // as text is typed. A marker on the caret does, within the scroll padding of
+  // whatever scrolls around the editor.
+  useExternalSyncEffect(() => {
+    const view = viewRef.current;
+    const host = hostRef.current;
+    if (!view || !host) {
+      return undefined;
+    }
+    const marker = host.ownerDocument.createElement("div");
+    marker.className = "pointer-events-none absolute";
+    const overlay = view.mountOverlay(marker, "below-selection");
+    let frame = 0;
+    const reveal = () => {
+      const caret = view.caretRect.get();
+      if (!caret || model.isSelecting.get()) {
+        return;
+      }
+      Object.assign(marker.style, {
+        left: `${String(caret.x)}px`,
+        top: `${String(caret.y)}px`,
+        height: `${String(caret.height)}px`,
+      });
+      marker.scrollIntoView({ block: "nearest", inline: "nearest" });
+    };
+    const follow = () => {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(reveal);
+    };
+    host.addEventListener("keydown", follow, { capture: true });
+    return () => {
+      cancelAnimationFrame(frame);
+      host.removeEventListener("keydown", follow, { capture: true });
+      overlay.dispose();
+    };
+  }, [model]);
+
   useExternalSyncEffect(() => {
     const view = viewRef.current;
     if (!view || highlights === undefined || highlights.length === 0) {

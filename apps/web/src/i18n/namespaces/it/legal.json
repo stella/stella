@@ -949,6 +949,12 @@
       "fileChangeFailed": "Controlla i nomi dei file e prova a precisare la richiesta.",
       "fileExists": "Esiste già un file con questo percorso",
       "fileInstruction": "Cosa vuoi cambiare in {name}?",
+      "fileSwitcher": {
+        "missing": "Questo file non fa più parte della skill.",
+        "notSaved": "Impossibile salvare le modifiche a {name}. Riprova.",
+        "searchPlaceholder": "Cerca un file…",
+        "trigger": "Cambia file"
+      },
       "howItRuns": "Come funziona",
       "importFailureFetch": "Non è stato possibile caricare l’origine della skill.",
       "importFailureIntegrity": "L’origine della skill è cambiata dopo il rilevamento. Esaminala di nuovo.",
@@ -1009,6 +1015,7 @@
         "discardTitle": "Scartare le modifiche non pubblicate?",
         "draftInProgress": "Bozza in corso",
         "fileRenamed": "Rinominato",
+        "isPublished": "Pubblicata",
         "keepPublished": "Usa le istruzioni pubblicate",
         "notPublished": "Non pubblicata",
         "publish": "Pubblica",

@@ -61,6 +61,27 @@ export const downloadSkillArchive = async (
   );
 };
 
+/** Saves the file as it was given to the skill. */
+export const downloadSkillFile = async (
+  { fileName, id, skillId }: { fileName: string; id: string; skillId: string },
+  fallback: string,
+) => {
+  const query = new URLSearchParams({ resourceId: id });
+  const result = await fetchAuthenticatedDownload({
+    url: apiUrl(
+      `/skills/${encodeURIComponent(skillId)}/resources/download?${query.toString()}`,
+    ),
+  });
+  if (Result.isError(result)) {
+    notifyUserError(result.error, fallback);
+    return;
+  }
+  downloadFile(
+    result.value.blob,
+    getExportFileName(result.value.contentDisposition) ?? fileName,
+  );
+};
+
 export type ResourceOperations = {
   skillId: string;
   /** The copy on screen is the one downloaded. */
@@ -197,25 +218,11 @@ export function SkillResourceRow({
     return row;
   }
 
-  const download = async () => {
-    const query = new URLSearchParams({ resourceId: node.id });
-    const result = await fetchAuthenticatedDownload({
-      url: apiUrl(
-        `/skills/${encodeURIComponent(skillId)}/resources/download?${query.toString()}`,
-      ),
-    });
-    if (Result.isError(result)) {
-      notifyUserError(
-        result.error,
-        t("knowledge.agentSkills.resourceDownloadFailed"),
-      );
-      return;
-    }
-    downloadFile(
-      result.value.blob,
-      getExportFileName(result.value.contentDisposition) ?? node.name,
+  const download = async () =>
+    await downloadSkillFile(
+      { fileName: node.name, id: node.id, skillId },
+      t("knowledge.agentSkills.resourceDownloadFailed"),
     );
-  };
   const actions: EntityAction[] = [
     {
       label: t("common.download"),

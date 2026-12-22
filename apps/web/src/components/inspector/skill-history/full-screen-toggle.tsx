@@ -16,20 +16,22 @@ export type SkillFullScreen = {
   leave: () => void;
 };
 
-/** Marks the page the instructions fill, whose Escape leaves full screen. */
+/** Marks what a filled page consists of, where Escape leaves full screen. */
 export const FULL_SCREEN_ROOT = { "data-full-screen-root": "" } as const;
 
-const LAYER = "[role=dialog],[role=alertdialog],[role=menu],[role=listbox]";
+/** A notice is a dialog by role, yet it only stands beside the page. */
+const LAYER =
+  ":is([role=dialog],[role=alertdialog],[role=menu],[role=listbox]):not([data-slot^=toast-viewport] *)";
 
 /**
  * Whether Escape is free to leave full screen: pressed on the page, with no
  * menu, dialog or suggestion list showing. The editor keeps its closed menus
  * in the page, so only a visible one counts.
  */
-const isEscapeFree = (target: EventTarget | null, root: Element | null) =>
+const isEscapeFree = (target: EventTarget | null) =>
   target instanceof Element &&
-  root !== null &&
-  (target === target.ownerDocument.body || root.contains(target)) &&
+  (target === target.ownerDocument.body ||
+    target.closest("[data-full-screen-root]") !== null) &&
   ![...target.ownerDocument.querySelectorAll(LAYER)].some((layer) =>
     layer.checkVisibility(),
   );
@@ -63,8 +65,7 @@ export const FullScreenToggle = ({
     let free = false;
     const look = (event: KeyboardEvent) => {
       const { key, target, isComposing } = event;
-      const root = button.current?.closest("[data-full-screen-root]") ?? null;
-      free = key === "Escape" && !isComposing && isEscapeFree(target, root);
+      free = key === "Escape" && !isComposing && isEscapeFree(target);
       // The Markdown text would drop its cursor on the key and keep the key.
       if (free && target instanceof Element && target.matches(MARKDOWN_TEXT)) {
         event.preventDefault();

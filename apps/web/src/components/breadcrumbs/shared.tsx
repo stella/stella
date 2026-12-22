@@ -15,18 +15,23 @@ type BreadcrumbLinkProps = {
    * opens follows as a deeper crumb, so this one links back.
    */
   activeWithoutSearch?: boolean;
+  /** A crumb for what is open inside the page always follows this one. */
+  isParent?: boolean;
 };
 
 export const BreadcrumbLink = ({
   to,
   onClick,
   activeWithoutSearch = false,
+  isParent = false,
   children,
 }: PropsWithChildren<BreadcrumbLinkProps>) => (
   <BreadcrumbItem>
     <Link
       activeOptions={{ exact: true, includeSearch: activeWithoutSearch }}
-      activeProps={{ className: "text-foreground font-semibold" }}
+      activeProps={
+        isParent ? {} : { className: "text-foreground font-semibold" }
+      }
       className="hover:text-foreground max-w-64 min-w-6 py-0.5"
       onClick={onClick}
       to={to}

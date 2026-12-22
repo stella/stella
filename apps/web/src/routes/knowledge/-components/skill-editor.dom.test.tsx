@@ -61,6 +61,7 @@ const { useInspectorTabsStore } =
   await import("@/components/inspector/inspector-tabs-store");
 const { SkillResourcePanel } =
   await import("@/components/inspector/skill-resource-panel");
+const { ChromeHeaderActionsSlot } = await import("@/lib/chrome-header-actions");
 const { SkillEditor } = await import("./skill-editor");
 const { MemberSkillEditorPage } =
   await import("@/routes/knowledge/-member/member-skill-editor-page");
@@ -120,6 +121,14 @@ const skillDetail = (
     createdAt: "2026-01-01T00:00:00.000Z",
     resources: [],
   }) satisfies SkillDetail;
+
+const instructionsIn = (patch: unknown) =>
+  typeof patch === "object" &&
+  patch !== null &&
+  "body" in patch &&
+  typeof patch.body === "string"
+    ? { body: patch.body }
+    : {};
 
 type PatchRequest = { method: string; pathname: string; body: unknown };
 
@@ -502,6 +511,7 @@ const mount = ({
             ) {
               current = { ...current, invocation: body.invocation };
             }
+            current = { ...current, ...instructionsIn(body) };
             if (
               typeof body === "object" &&
               body !== null &&
@@ -559,6 +569,7 @@ const mount = ({
         <AuthenticatedUserProvider user={user}>
           <QueryClientProvider client={client}>
             <AIAvailabilityProvider>
+              <ChromeHeaderActionsSlot />
               {resourcePanel ? (
                 <SkillResourcePanel
                   onClose={() => undefined}
@@ -789,7 +800,7 @@ test("shows inline Instructions, Context section, Preview button, Suggest improv
     }),
   ).toBeTruthy();
   expect(
-    screen.getByRole("button", {
+    await screen.findByRole("button", {
       name: messages.skillHistory.suggestImprovements,
     }),
   ).toBeTruthy();
@@ -824,7 +835,7 @@ test("suggesting improvements without AI says why and sends no request", async (
     },
   });
   fireEvent.click(
-    screen.getByRole("button", {
+    await screen.findByRole("button", {
       name: messages.skillHistory.suggestImprovements,
     }),
   );
@@ -840,7 +851,7 @@ test("suggesting improvements without AI says why and sends no request", async (
 test("suggesting improvements with AI available sends the request", async () => {
   const { posts } = mount();
   fireEvent.click(
-    screen.getByRole("button", {
+    await screen.findByRole("button", {
       name: messages.skillHistory.suggestImprovements,
     }),
   );
@@ -1758,11 +1769,12 @@ const publishing = messages.knowledge.agentSkills.publishing;
 /** Like the real editor, it reads its text once, when it mounts. */
 const mountWithEditor = (options: MountOptions = {}) => {
   const editor = spyOn(markdown, "MarkdownHybridEditor").mockImplementation(
-    ({ markdown: value, label }) => (
+    ({ markdown: value, label, onMarkdownChange }) => (
       <textarea
         aria-label={label}
         defaultValue={value}
         dir={contentDir(value)}
+        onChange={(event) => onMarkdownChange(event.currentTarget.value)}
         readOnly
       />
     ),
@@ -1966,4 +1978,129 @@ test("a reload stays in full screen, and Escape first closes an open menu", asyn
   await press(document.body, "Escape");
   await screen.findByRole("button", fullScreenButton.enter);
   expect(history.location.search).toBe("");
+});
+
+const fileAddress = (path: string) =>
+  `${skillAddress}?${new URLSearchParams({ file: path }).toString()}`;
+
+test("a file opens from its address, and Back returns to the instructions", async () => {
+  const history = router.createMemoryHistory({
+    initialEntries: [skillAddress, fileAddress(resource.path)],
+  });
+  mountWithEditor({ history, withFile: true });
+  await screen.findByDisplayValue(resource.content);
+  expect(screen.getByText(resource.path)).toBeTruthy();
+  await act(async () => {
+    history.back();
+  });
+  await screen.findByDisplayValue("Instructions");
+});
+
+test("another file opens once the text typed in this one is saved", async () => {
+  const history = router.createMemoryHistory({
+    initialEntries: [`${skillAddress}?fullScreen=true`],
+  });
+  const { patches, requests } = mountWithEditor({ history, withFile: true });
+  fireEvent.change(await screen.findByDisplayValue("Instructions"), {
+    target: { value: "New instructions" },
+  });
+  await act(async () => {
+    history.push(fileAddress(resource.path));
+  });
+  fireEvent.change(await screen.findByDisplayValue(resource.content), {
+    target: { value: "New notes" },
+  });
+  expect(patches.at(-1)?.body).toMatchObject({ body: "New instructions" });
+
+  await act(async () => {
+    history.push(skillAddress);
+  });
+  await screen.findByDisplayValue("New instructions");
+  expect(requests.at(-1)?.body).toMatchObject({
+    content: "New notes",
+    path: resource.path,
+  });
+});
+
+test("the instructions stay on screen when they cannot be saved", async () => {
+  const toast = spyOn(stellaToast, "add").mockReturnValue("failure");
+  spies.push(toast);
+  const history = router.createMemoryHistory({
+    initialEntries: [skillAddress],
+  });
+  mountWithEditor({ history, patchStatus: 500, withFile: true });
+  const editor = await screen.findByDisplayValue("Instructions");
+  fireEvent.change(editor, { target: { value: "New instructions" } });
+  await act(async () => {
+    history.push(fileAddress(resource.path));
+  });
+  await waitFor(() => expect(toast).toHaveBeenCalled());
+  expect(toast.mock.calls.at(0)?.[0].title).toBe(
+    messages.knowledge.agentSkills.fileSwitcher.notSaved.replace(
+      "{name}",
+      "SKILL.md",
+    ),
+  );
+  expect(history.location.search).toBe("");
+  expect(screen.getByDisplayValue("New instructions")).toBe(editor);
+});
+
+test("a file stays on screen when someone else changed the skill", async () => {
+  const history = router.createMemoryHistory({
+    initialEntries: [fileAddress(resource.path)],
+  });
+  mountWithEditor({ history, resourceConflict: true, withFile: true });
+  const editor = await screen.findByDisplayValue(resource.content);
+  fireEvent.change(editor, { target: { value: "New notes" } });
+  await act(async () => {
+    history.push(skillAddress);
+  });
+  await screen.findByRole("alert");
+  expect(history.location.search).toContain("file=");
+  expect(screen.getByDisplayValue("New notes")).toBe(editor);
+});
+
+test("a file that left the skill says so", async () => {
+  const history = router.createMemoryHistory({
+    initialEntries: [fileAddress("references/gone.md")],
+  });
+  mountWithEditor({ history, withFile: true });
+  expect(
+    await screen.findByText(
+      messages.knowledge.agentSkills.fileSwitcher.missing,
+    ),
+  ).toBeTruthy();
+});
+
+test("the header holds history, comments and proposals", async () => {
+  mountWithEditor({ changes: instructionsChanged });
+  fireEvent.click(
+    screen.getByRole("button", { name: messages.common.actions }),
+  );
+  expect(
+    await screen.findByRole("menuitemcheckbox", {
+      name: messages.skillHistory.comments,
+    }),
+  ).toBeTruthy();
+  expect(
+    screen.getByRole("menuitem", { name: messages.skillHistory.proposals }),
+  ).toBeTruthy();
+  await press(document.body, "Escape");
+});
+
+test("opening a file leaves the settings for its text", async () => {
+  const history = router.createMemoryHistory({
+    initialEntries: [skillAddress],
+  });
+  mountWithEditor({ history, withFile: true });
+  await screen.findByDisplayValue("Instructions");
+  await openSettings();
+  await act(async () => {
+    history.push(fileAddress(resource.path));
+  });
+  await screen.findByDisplayValue(resource.content);
+  await act(async () => {
+    history.push(skillAddress);
+  });
+  await screen.findByDisplayValue("Instructions");
 });

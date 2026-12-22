@@ -501,7 +501,7 @@ function ProtectedContent() {
       <UploadUnloadGuard />
       <SelfhostUpdateBanner />
       <PaymentRetryBanner />
-      <header className="border-sidebar-border flex h-12 shrink-0 items-center gap-2 overflow-hidden border-b bg-(--matter-sidebar-tint) px-4">
+      <header className="border-sidebar-border @container/top-bar flex h-12 shrink-0 items-center gap-2 overflow-hidden border-b bg-(--matter-sidebar-tint) px-4">
         {isMobile && (
           <>
             <SidebarTrigger className="-ms-1" />

@@ -949,6 +949,12 @@
       "fileChangeFailed": "تحقق من أسماء الملفات وجرّب تعليمات أكثر تحديدًا.",
       "fileExists": "يوجد ملف بهذا المسار بالفعل",
       "fileInstruction": "ما الذي تريد تغييره في {name}؟",
+      "fileSwitcher": {
+        "missing": "هذا الملف لم يعد موجودًا في المهارة.",
+        "notSaved": "تعذّر حفظ التغييرات في {name}. حاول مرة أخرى.",
+        "searchPlaceholder": "البحث عن ملف…",
+        "trigger": "تبديل الملف"
+      },
       "howItRuns": "كيفية تشغيلها",
       "importFailureFetch": "تعذر تحميل مصدر المهارة.",
       "importFailureIntegrity": "تغير مصدر المهارة بعد اكتشافها. راجعه مرة أخرى.",
@@ -1009,6 +1015,7 @@
         "discardTitle": "هل تريد تجاهل التغييرات غير المنشورة؟",
         "draftInProgress": "مسودة قيد الإعداد",
         "fileRenamed": "أُعيدت تسميته",
+        "isPublished": "منشور",
         "keepPublished": "استخدام التعليمات المنشورة",
         "notPublished": "غير منشورة",
         "publish": "نشر",

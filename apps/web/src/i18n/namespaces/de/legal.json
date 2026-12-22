@@ -949,6 +949,12 @@
       "fileChangeFailed": "Prüfen Sie die Dateinamen und formulieren Sie die Anweisung genauer.",
       "fileExists": "Eine Datei mit diesem Pfad existiert bereits",
       "fileInstruction": "Was soll sich in {name} ändern?",
+      "fileSwitcher": {
+        "missing": "Diese Datei ist nicht mehr im Skill enthalten.",
+        "notSaved": "Die Änderungen an {name} konnten nicht gespeichert werden. Versuchen Sie es erneut.",
+        "searchPlaceholder": "Datei suchen…",
+        "trigger": "Datei wechseln"
+      },
       "howItRuns": "Ausführung",
       "importFailureFetch": "Die Skill-Quelle konnte nicht geladen werden.",
       "importFailureIntegrity": "Die Skill-Quelle hat sich nach der Erkennung geändert. Prüfen Sie sie erneut.",
@@ -1009,6 +1015,7 @@
         "discardTitle": "Unveröffentlichte Änderungen verwerfen?",
         "draftInProgress": "Entwurf in Arbeit",
         "fileRenamed": "Umbenannt",
+        "isPublished": "Veröffentlicht",
         "keepPublished": "Veröffentlichte Anweisungen verwenden",
         "notPublished": "Nicht veröffentlicht",
         "publish": "Veröffentlichen",

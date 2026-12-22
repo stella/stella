@@ -949,6 +949,12 @@
       "fileChangeFailed": "Patikrinkite failų pavadinimus ir patikslinkite nurodymą.",
       "fileExists": "Failas šiuo keliu jau yra",
       "fileInstruction": "Ką pakeisti faile {name}?",
+      "fileSwitcher": {
+        "missing": "Šio failo įgūdyje nebėra.",
+        "notSaved": "Nepavyko įrašyti {name} pakeitimų. Bandykite dar kartą.",
+        "searchPlaceholder": "Rasti failą…",
+        "trigger": "Perjungti failą"
+      },
       "howItRuns": "Kaip jis veikia",
       "importFailureFetch": "Nepavyko įkelti įgūdžio šaltinio.",
       "importFailureIntegrity": "Įgūdžio šaltinis po aptikimo pasikeitė. Peržiūrėkite jį dar kartą.",
@@ -1009,6 +1015,7 @@
         "discardTitle": "Atmesti nepaskelbtus pakeitimus?",
         "draftInProgress": "Rengiamas juodraštis",
         "fileRenamed": "Pervadinta",
+        "isPublished": "Paskelbta",
         "keepPublished": "Naudoti paskelbtas instrukcijas",
         "notPublished": "Nepaskelbta",
         "publish": "Paskelbti",

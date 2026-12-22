@@ -949,6 +949,12 @@
       "fileChangeFailed": "Ellenőrizze a fájlneveket, és pontosítsa az utasítást.",
       "fileExists": "Ezen az útvonalon már létezik fájl",
       "fileInstruction": "Mit módosítsunk a(z) {name} fájlban?",
+      "fileSwitcher": {
+        "missing": "Ez a fájl már nincs a készségben.",
+        "notSaved": "A(z) {name} módosításait nem sikerült menteni. Próbálja újra.",
+        "searchPlaceholder": "Fájl keresése…",
+        "trigger": "Váltás másik fájlra"
+      },
       "howItRuns": "Működés",
       "importFailureFetch": "A készség forrását nem sikerült betölteni.",
       "importFailureIntegrity": "A készség forrása a felderítés után megváltozott. Ellenőrizze újra.",
@@ -1009,6 +1015,7 @@
         "discardTitle": "Elveti a közzé nem tett módosításokat?",
         "draftInProgress": "Készülő vázlat",
         "fileRenamed": "Átnevezve",
+        "isPublished": "Közzétéve",
         "keepPublished": "Közzétett utasítások használata",
         "notPublished": "Nincs közzétéve",
         "publish": "Közzététel",

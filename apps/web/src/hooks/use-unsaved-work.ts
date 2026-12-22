@@ -25,6 +25,7 @@ type UnsavedWorkSurface =
   | "file-upload"
   | "pdf-page-organizer"
   | "playbook-editor"
+  | "skill-editor"
   | "template-studio";
 
 // Open registrations per surface: a surface can be dirty in more than one
@@ -42,6 +43,7 @@ const useUnsavedWorkStore = create<
   "file-upload": 0,
   "pdf-page-organizer": 0,
   "playbook-editor": 0,
+  "skill-editor": 0,
   "template-studio": 0,
 }));
 
@@ -62,6 +64,8 @@ export const hasUnsavedWork = (): boolean =>
 /** Saves or ends the work; resolves true when the navigation must not go on. */
 type SettleWork = () => Promise<boolean>;
 
+type Move = Parameters<ShouldBlockFn>[0];
+
 type UnsavedWorkGuard =
   // Only defers the silent stale-client reload; no prompt, no route block.
   | { guard: "silent-reload" }
@@ -73,8 +77,13 @@ type UnsavedWorkGuard =
   | { guard: "confirm-navigation"; shouldBlockNavigation?: () => boolean }
   // Blocks in-app navigation when `shouldBlockNavigation` resolves true;
   // the caller settles the work itself, with no resolver dialog. It is not told
-  // the destination, because navigations that overlap share its answer.
-  | { guard: "decide-navigation"; shouldBlockNavigation: SettleWork };
+  // the destination, because navigations that overlap share its answer;
+  // `leavesWork` tells beforehand which navigations leave the work at all.
+  | {
+      guard: "decide-navigation";
+      leavesWork?: (move: Pick<Move, "current" | "next">) => boolean;
+      shouldBlockNavigation: SettleWork;
+    };
 
 type UseUnsavedWorkOptions = UnsavedWorkGuard & {
   surface: UnsavedWorkSurface;
@@ -121,8 +130,12 @@ const shouldBlockFor = (
       const { shouldBlockNavigation } = options;
       return () => shouldBlockNavigation?.() ?? true;
     }
-    case "decide-navigation":
-      return shareSettlement(options.shouldBlockNavigation);
+    case "decide-navigation": {
+      const { leavesWork } = options;
+      const settle = shareSettlement(options.shouldBlockNavigation);
+      return async (move) =>
+        leavesWork?.(move) === false ? false : await settle();
+    }
     default:
       options satisfies never;
       return panic(`Unhandled unsaved-work guard: ${String(options)}`);

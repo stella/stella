@@ -949,6 +949,12 @@
       "fileChangeFailed": "Comprueba los nombres de los archivos y concreta la instrucción.",
       "fileExists": "Ya existe un archivo con esta ruta",
       "fileInstruction": "¿Qué quieres cambiar en {name}?",
+      "fileSwitcher": {
+        "missing": "Este archivo ya no está en la habilidad.",
+        "notSaved": "No se pudieron guardar los cambios en {name}. Inténtelo de nuevo.",
+        "searchPlaceholder": "Buscar un archivo…",
+        "trigger": "Cambiar de archivo"
+      },
       "howItRuns": "Cómo se ejecuta",
       "importFailureFetch": "No se pudo cargar la fuente de la habilidad.",
       "importFailureIntegrity": "La fuente de la habilidad cambió después de detectarla. Revísala de nuevo.",
@@ -1009,6 +1015,7 @@
         "discardTitle": "¿Descartar los cambios sin publicar?",
         "draftInProgress": "Borrador en curso",
         "fileRenamed": "Renombrado",
+        "isPublished": "Publicada",
         "keepPublished": "Usar las instrucciones publicadas",
         "notPublished": "Sin publicar",
         "publish": "Publicar",

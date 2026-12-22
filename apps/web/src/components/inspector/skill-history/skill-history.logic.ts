@@ -60,9 +60,15 @@ export const PROPOSAL_STATUS_LABEL_KEY = {
   rejected: "skillHistory.statusRejected",
 } as const satisfies Record<SkillProposalStatus, TranslationKey>;
 
-/** Still awaiting a decision, so it counts towards the toolbar's open badge. */
+/** Still awaiting a decision, so it counts towards the header's open badge. */
 export const isOpenProposalStatus = (status: SkillProposalStatus): boolean =>
   status === "draft" || status === "proposed";
+
+/** How many proposals still wait for a decision. */
+export const countOpenProposals = (
+  proposals: readonly Pick<SkillProposalSummary, "status">[],
+): number =>
+  proposals.filter(({ status }) => isOpenProposalStatus(status)).length;
 
 /** Only a proposal its author submitted for review can be accepted or rejected. */
 export const isReviewableProposalStatus = (

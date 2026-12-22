@@ -4,6 +4,7 @@ import { classifyToolEntry } from "@/lib/knowledge/tool-entry";
 import { pageTitle } from "@/lib/page-title";
 import {
   optionalFlagSearchSchema,
+  optionalSearchStringSchema,
   optionalUuidSearchSchema,
   routeSearchSchema,
 } from "@/route-search-params";
@@ -17,6 +18,8 @@ import { ToolEntryNotFound } from "@/routes/knowledge/-tool-entry-not-found";
  *  nothing here, and nothing is asked for. */
 export const Route = createFileRoute("/knowledge/tools_/skills/$skillId")({
   validateSearch: routeSearchSchema({
+    /** The path of the file on screen; without it, the instructions. */
+    file: optionalSearchStringSchema(),
     fullScreen: optionalFlagSearchSchema,
     proposalId: optionalUuidSearchSchema,
   }),

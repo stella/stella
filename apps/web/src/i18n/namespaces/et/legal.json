@@ -949,6 +949,12 @@
       "fileChangeFailed": "Kontrolli failinimesid ja täpsusta juhist.",
       "fileExists": "Selle teega fail on juba olemas",
       "fileInstruction": "Mida muuta failis {name}?",
+      "fileSwitcher": {
+        "missing": "Seda faili oskuses enam ei ole.",
+        "notSaved": "Faili {name} muudatusi ei saanud salvestada. Proovige uuesti.",
+        "searchPlaceholder": "Otsi faili…",
+        "trigger": "Vaheta faili"
+      },
       "howItRuns": "Kuidas see käitub",
       "importFailureFetch": "Oskuse allikat ei saanud laadida.",
       "importFailureIntegrity": "Oskuse allikas muutus pärast avastamist. Vaata see uuesti üle.",
@@ -1009,6 +1015,7 @@
         "discardTitle": "Kas loobuda avaldamata muudatustest?",
         "draftInProgress": "Mustand on töös",
         "fileRenamed": "Ümber nimetatud",
+        "isPublished": "Avaldatud",
         "keepPublished": "Kasuta avaldatud juhiseid",
         "notPublished": "Avaldamata",
         "publish": "Avalda",

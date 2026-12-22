@@ -45,7 +45,7 @@ export const SkillCommentTarget = ({
   );
   useQueryViewError(published, "SkillCommentTarget:query");
   if (publishedRevisionId === null) {
-    return children(open);
+    return <>{children(open)}</>;
   }
   return (
     <>

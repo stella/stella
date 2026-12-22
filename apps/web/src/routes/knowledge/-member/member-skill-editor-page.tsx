@@ -1,8 +1,9 @@
 import { useRef } from "react";
 
-import { getRouteApi, useRouter } from "@tanstack/react-router";
+import { getRouteApi, useLocation, useRouter } from "@tanstack/react-router";
 
 import { detached } from "@/lib/detached";
+import { skillFileSearch } from "@/lib/knowledge/skill-file-address";
 import { SkillEditor } from "@/routes/knowledge/-components/skill-editor";
 import { SkillCitationCheckNotice } from "@/routes/knowledge/-member/skill-citation-check-notice";
 
@@ -19,13 +20,18 @@ export function MemberSkillEditorPage({
   const proposalId = skillRoute.useSearch({
     select: (search) => search.proposalId,
   });
+  const file = skillRoute.useSearch({ select: (search) => search.file });
   const fullScreen = skillRoute.useSearch({
     select: (search) => search.fullScreen === true,
   });
+  const place = useLocation({ select: ({ state }) => state.__TSR_key });
   const navigate = skillRoute.useNavigate();
   const { history } = useRouter();
   // The page that full screen was entered from, while Back still leads to it.
-  const enteredFrom = useRef<{ proposalId: string | undefined } | null>(null);
+  const enteredFrom = useRef<{
+    index: number;
+    proposalId: string | undefined;
+  } | null>(null);
   return (
     <>
       <SkillCitationCheckNotice
@@ -37,7 +43,10 @@ export function MemberSkillEditorPage({
         fullScreen={{
           active: fullScreen,
           enter: () => {
-            enteredFrom.current = { proposalId };
+            enteredFrom.current = {
+              index: history.location.state.__TSR_index,
+              proposalId,
+            };
             detached(
               navigate({
                 search: (search) => ({ ...search, fullScreen: true }),
@@ -48,7 +57,11 @@ export function MemberSkillEditorPage({
           leave: () => {
             const from = enteredFrom.current;
             enteredFrom.current = null;
-            if (from !== null && from.proposalId === proposalId) {
+            if (
+              from !== null &&
+              from.index + 1 === history.location.state.__TSR_index &&
+              from.proposalId === proposalId
+            ) {
               history.back();
               return;
             }
@@ -61,13 +74,27 @@ export function MemberSkillEditorPage({
             );
           },
         }}
+        fileNavigation={{
+          path: file,
+          place,
+          select: (path, { replace }) => {
+            detached(
+              navigate({
+                replace,
+                search: (search) => skillFileSearch(search, path),
+              }),
+              "skill-editor.select-file",
+            );
+          },
+        }}
         proposalNavigation={{
           proposalId,
           select: (id) => {
             detached(
               navigate({
                 replace: true,
-                search: ({ proposalId: _previous, ...search }) =>
+                // A proposal changes the instructions, so it opens over them.
+                search: ({ file: _file, proposalId: _previous, ...search }) =>
                   id === undefined ? search : { ...search, proposalId: id },
               }),
               "skill-history.select-proposal",
