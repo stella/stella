@@ -1925,6 +1925,7 @@ describe("chat runtime", () => {
         ],
       };
       globalThis.fetch = createFetchMock(async () => respond());
+      const failed = Promise.withResolvers<undefined>();
       const errors: Error[] = [];
       const runtime = createChatRuntime({
         activeTurnId: null,
@@ -1951,6 +1952,7 @@ describe("chat runtime", () => {
         },
         onError: (error) => {
           errors.push(error);
+          failed.resolve(undefined);
         },
         onFinish: () => {},
         reloadThread: () => {},
@@ -1964,6 +1966,8 @@ describe("chat runtime", () => {
           },
         }),
       ).toBe(delivery);
+      // An answer the server took settles before its stream fails.
+      await failed.promise;
       expect(runtime.getSnapshot().messages.at(0)?.parts.at(0)).toMatchObject({
         state,
       });

@@ -1,5 +1,7 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
+import { setImmediate } from "node:timers/promises";
 
+import { CHAT_CONTINUATION_REJECTED_ERROR_CODE } from "@stll/api-contract";
 import { ASK_USER_TOOL_NAME } from "@stll/api-contract/chat";
 import { CHAT_RESPONSE_HEADER } from "@stll/api-contract/chat-response-headers";
 
@@ -7,6 +9,7 @@ import type { PersistedChatMessage } from "@/components/chat/chat-ui-tools";
 import {
   createChatRuntime,
   resetChatRequestStateForTests,
+  sendThreadChatMessage,
 } from "@/features/chat/chat-runtime";
 import { buildWireSnapshot } from "@/features/chat/chat-test-fixtures";
 import { toChatThreadId } from "@/lib/chat-thread-ref";
@@ -229,3 +232,211 @@ test("answering a card on a page opened while its turn waited shows the next car
     unsubscribe();
   }
 });
+
+// Two cards one answer asked for: their answers go to the server together.
+const twoCardsSnapshot = {
+  ...resumeSnapshot,
+  pendingInterrupts: [FIRST_CALL_ID, NEXT_CALL_ID].map((id) =>
+    clientToolInterrupt(id, PARKED_RUN_ID),
+  ),
+};
+const twoCards: PersistedChatMessage[] = [
+  question,
+  {
+    id: ANSWER_ID,
+    metadata: { resumeSnapshot: twoCardsSnapshot },
+    parts: [askCall(FIRST_CALL_ID), askCall(NEXT_CALL_ID)],
+    role: "assistant",
+  },
+];
+
+/** When the member answers: as the page opens, or once the client restored
+ *  the interrupts the turn waits on. Each continues the turn its own way. */
+const TWO_CARDS_PAGES = [{ restored: false }, { restored: true }];
+
+/** A page on a turn that waits on both cards, and what it posts. */
+const openTwoCards = async (restored: boolean, respond: () => Response) => {
+  const posted: string[] = [];
+  globalThis.fetch = Object.assign(
+    async (input: RequestInfo | URL, init?: RequestInit) => {
+      await Promise.resolve();
+      const url = new URL(input instanceof Request ? input.url : input);
+      if (url.pathname.endsWith("/resume")) {
+        return Response.json({
+          resumeSnapshot: twoCardsSnapshot,
+          turnId: TURN_ID,
+          type: "transcript",
+        });
+      }
+      posted.push(typeof init?.body === "string" ? init.body : "");
+      return respond();
+    },
+    { preconnect: previousFetch.preconnect },
+  );
+  const runtime = createChatRuntime({
+    activeTurnId: toSafeId<"chatTurn">(TURN_ID),
+    context: undefined,
+    initialMessages: twoCards,
+    key: { scope: "global", threadId: THREAD_ID },
+    onError: () => undefined,
+    onFinish: () => undefined,
+    reloadThread: () => undefined,
+  });
+  const probed = Promise.withResolvers<undefined>();
+  const unsubscribe = runtime.subscribe(() => {
+    if (!runtime.getSnapshot().reconnecting) {
+      probed.resolve(undefined);
+    }
+  });
+  await probed.promise;
+  if (restored) {
+    await settle();
+  }
+  /** Answers a card; `heard` holds what the page was told, once it was. */
+  const answer = (toolCallId: string, words: string) => {
+    const heard: string[] = [];
+    const delivery = runtime
+      .answerAskUser({
+        toolCallId,
+        output: { answers: [{ question: "Which side?", answer: words }] },
+      })
+      .then((told) => {
+        heard.push(told);
+        return told;
+      });
+    return { delivery, heard };
+  };
+  const cardStates = () =>
+    runtime
+      .getSnapshot()
+      .messages.at(-1)
+      ?.parts.flatMap((part) =>
+        part.type === "tool-call" ? [part.state] : [],
+      );
+  return { answer, cardStates, posted, runtime, unsubscribe };
+};
+
+const finishedRun = () =>
+  new Response(
+    [
+      { runId: "run-continued", threadId: THREAD_ID, type: "RUN_STARTED" },
+      {
+        finishReason: "stop",
+        outcome: { type: "success" },
+        runId: "run-continued",
+        threadId: THREAD_ID,
+        type: "RUN_FINISHED",
+      },
+    ]
+      .map((event) => `data: ${JSON.stringify(event)}\n\n`)
+      .join(""),
+    {
+      headers: {
+        [CHAT_RESPONSE_HEADER.turnId]: TURN_ID,
+        "Content-Type": "text/event-stream",
+      },
+    },
+  );
+
+/** Lets what the page does without a request on its way come to rest. */
+const settle = async () => {
+  for (let turn = 0; turn < 10; turn += 1) {
+    await setImmediate();
+  }
+};
+
+test.each(TWO_CARDS_PAGES)(
+  "the first of two cards is sent only with the request that carries both answers (restored: $restored)",
+  async ({ restored }) => {
+    const { answer, posted, unsubscribe } = await openTwoCards(
+      restored,
+      finishedRun,
+    );
+    try {
+      const first = answer(FIRST_CALL_ID, "Buyer words");
+      await settle();
+      expect(posted).toEqual([]);
+      expect(first.heard).toEqual([]);
+
+      const second = answer(NEXT_CALL_ID, "Seller words");
+      expect(await Promise.all([first.delivery, second.delivery])).toEqual([
+        "sent",
+        "sent",
+      ]);
+      expect(posted).toHaveLength(1);
+      expect(posted[0]).toContain("Buyer words");
+      expect(posted[0]).toContain("Seller words");
+      expect(posted[0]?.includes('"resume":[')).toBe(restored);
+    } finally {
+      unsubscribe();
+    }
+  },
+);
+
+test.each(TWO_CARDS_PAGES)(
+  "a message that supersedes the turn leaves the first card's words unsent (restored: $restored)",
+  async ({ restored }) => {
+    const { answer, posted, runtime, unsubscribe } = await openTwoCards(
+      restored,
+      finishedRun,
+    );
+    try {
+      const first = answer(FIRST_CALL_ID, "Buyer words");
+      await settle();
+      expect(first.heard).toEqual([]);
+
+      await sendThreadChatMessage(runtime, {
+        content: "Something else",
+        id: toSafeId<"chatMessage">("018f0000-0000-7000-8000-0000000000e2"),
+      });
+      expect(await first.delivery).toBe("closed");
+      expect(posted).toHaveLength(1);
+    } finally {
+      unsubscribe();
+    }
+  },
+);
+
+test.each(TWO_CARDS_PAGES)(
+  "a refused request gives both cards their answers back (restored: $restored)",
+  async ({ restored }) => {
+    const { answer, cardStates, unsubscribe } = await openTwoCards(
+      restored,
+      () =>
+        Response.json(
+          {
+            code: CHAT_CONTINUATION_REJECTED_ERROR_CODE,
+            message: "Chat continuation does not match its awaited interaction",
+          },
+          { status: 400 },
+        ),
+    );
+    try {
+      const first = answer(FIRST_CALL_ID, "Buyer words");
+      const second = answer(NEXT_CALL_ID, "Seller words");
+      expect(await Promise.all([first.delivery, second.delivery])).toEqual([
+        "not_sent",
+        "not_sent",
+      ]);
+      await settle();
+      expect(cardStates()).toEqual(["input-complete", "input-complete"]);
+    } finally {
+      unsubscribe();
+    }
+  },
+);
+
+test.each(TWO_CARDS_PAGES)(
+  "a page that closes with one card open says the other's words are unsent (restored: $restored)",
+  async ({ restored }) => {
+    const { answer, posted, unsubscribe } = await openTwoCards(
+      restored,
+      finishedRun,
+    );
+    const first = answer(FIRST_CALL_ID, "Buyer words");
+    await settle();
+    unsubscribe();
+    expect(await first.delivery).toBe("closed");
+    expect(posted).toEqual([]);
+  },
+);

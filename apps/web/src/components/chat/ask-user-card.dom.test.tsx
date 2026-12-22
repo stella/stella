@@ -65,7 +65,7 @@ const answeredPart = (answers: AskUserAnswer[]): AskUserPart => ({
   state: "complete",
 });
 
-type Delivery = "sent" | "not_sent";
+type Delivery = "sent" | "not_sent" | "closed";
 
 const mountCard = (
   shown: AskUserPart,
@@ -363,22 +363,25 @@ describe("words left in an ask-user card that closed", () => {
     expect(kept).toEqual([KEPT]);
   });
 
-  test("are kept when the refusal comes after the card is gone", async () => {
-    const refused = Promise.withResolvers<Delivery>();
-    const { kept, view } = mountCard(
-      pendingPart(questions),
-      async () => await refused.promise,
-    );
-    typeWords();
-    await send();
-    await close(view);
-    expect(kept).toEqual([]);
-    await act(async () => {
-      refused.resolve("not_sent");
-      await refused.promise;
-    });
-    expect(kept).toEqual([KEPT]);
-  });
+  test.each([{ told: "not_sent" }, { told: "closed" }] as const)(
+    "are kept when the answer is told $told after the card is gone",
+    async ({ told }) => {
+      const refused = Promise.withResolvers<Delivery>();
+      const { kept, view } = mountCard(
+        pendingPart(questions),
+        async () => await refused.promise,
+      );
+      typeWords();
+      await send();
+      await close(view);
+      expect(kept).toEqual([]);
+      await act(async () => {
+        refused.resolve(told);
+        await refused.promise;
+      });
+      expect(kept).toEqual([KEPT]);
+    },
+  );
 
   const stored = [
     { question: documents.question, answer: "Every lease" },

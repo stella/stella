@@ -108,10 +108,13 @@ export const LocalRunQuestionCard = ({
     setSent(answers === null ? { type: "dismissed" } : { type: "answered" });
     detached(
       (async () => {
+        const delivery = await onAnswer(pause.interruptId, answers);
+        if (delivery !== "sent") {
+          notTaken();
+        }
         // An answer that did not go out leaves the card usable again,
         // never on a spinner that waits for nothing.
-        if ((await onAnswer(pause.interruptId, answers)) === "not_sent") {
-          notTaken();
+        if (delivery === "not_sent") {
           setSent(null);
         }
       })(),

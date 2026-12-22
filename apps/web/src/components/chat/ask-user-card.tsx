@@ -448,7 +448,7 @@ const useAskUserEntry = ({
     setMode("sent");
     detached(
       (async () => {
-        if ((await deliver(toolCallId, { answers })) === "not_sent") {
+        if ((await deliver(toolCallId, { answers })) !== "sent") {
           notTaken();
           setMode((current) => (current === "sent" ? sentFrom : current));
         }

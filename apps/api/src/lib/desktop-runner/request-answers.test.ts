@@ -6,7 +6,10 @@ import type { DesktopRunnerRequestEvent } from "@stll/api-contract/chat-local-ru
 import { DESKTOP_RUNNER_DESKTOP_MESSAGE } from "@stll/api-contract/desktop-runner";
 
 import { toSafeId } from "@/api/lib/branded-types";
-import type { QueueCommandOutcome } from "@/api/lib/desktop-runner/control";
+import type {
+  QueueCommandOutcome,
+  QueuedRequestAnswer,
+} from "@/api/lib/desktop-runner/control";
 import { answerRunRequest } from "@/api/lib/desktop-runner/request-answers";
 import type { ChatRunForRequest } from "@/api/lib/desktop-runner/store";
 
@@ -83,14 +86,14 @@ const control = ({
   run = approvalAsked,
   closure = null,
   queued = { type: "queued" },
-  answered = false,
+  answered = null,
   ended,
 }: {
   run?: ChatRunForRequest | null;
   closure?: DesktopRunnerRequestEvent | null;
   queued?: QueueCommandOutcome;
-  /** Whether an answer to the request is queued already. */
-  answered?: boolean;
+  /** The answer to the request that is queued already. */
+  answered?: QueuedRequestAnswer | null;
   /** The run as a read after the command finds it. */
   ended?: ChatRunForRequest;
 } = {}) => {
@@ -109,7 +112,7 @@ const control = ({
           Result.ok(reads > 1 && ended !== undefined ? ended : run),
         );
       },
-      readRunRequestAnswered: async () =>
+      readRunRequestAnswer: async () =>
         await Promise.resolve(Result.ok(answered)),
       readRunRequestClosure: async () =>
         await Promise.resolve(Result.ok(closure)),
@@ -136,12 +139,28 @@ const answer = async (
 };
 
 describe("answering what a run on the member's computer asked", () => {
-  test("a pending approval's answer goes to the run, and a repeat replays its receipt", async () => {
+  test("a pending approval's answer goes to the run, and the same answer again replays its receipt", async () => {
     const first = control();
     expect(await answer(first)).toEqual({ type: "answered" });
     expect(first.sent).toEqual(["approval"]);
-    const repeat = control({ queued: { type: "duplicate" } });
+    const repeat = control({
+      queued: { type: "duplicate" },
+      answered: APPROVE,
+    });
     expect(await answer(repeat)).toEqual({ type: "answered" });
+  });
+
+  test("a different answer to a request answered already is told it is resolved", async () => {
+    const denied = control({
+      queued: { type: "duplicate" },
+      answered: { type: "approval", decision: "deny" },
+    });
+    expect(await answer(denied)).toEqual({ type: "already_resolved" });
+    const unreadable = control({
+      queued: { type: "duplicate" },
+      answered: { type: "unreadable" },
+    });
+    expect(await answer(unreadable)).toEqual({ type: "already_resolved" });
   });
 
   test("an answer to a request the run already resolved is told so and sends nothing", async () => {
@@ -207,9 +226,12 @@ describe("answering what a run on the member's computer asked", () => {
   });
 
   test("dismissing a question already answered keeps the answer and stops nothing", async () => {
-    const fake = control({ run: questionAsked, answered: true });
+    const fake = control({
+      run: questionAsked,
+      answered: { type: "question", answers: { scope: ["All"] } },
+    });
     expect(await answer(fake, { type: "dismiss" })).toEqual({
-      type: "answered",
+      type: "already_resolved",
     });
     expect(fake.sent).toEqual([]);
   });

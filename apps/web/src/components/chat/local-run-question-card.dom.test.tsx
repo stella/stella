@@ -14,6 +14,7 @@ import type { ChatLocalRunQuestion } from "@stll/api-contract/chat-run-target";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
 import type { ChatEditorController } from "@/components/chat-editor-provider";
+import type { ChatAnswerDelivery } from "@/features/chat/chat-runtime";
 import type { ChatThreadRef } from "@/lib/chat-thread-ref";
 
 GlobalRegistrator.register({ url: "http://localhost:3000/chat" });
@@ -123,7 +124,7 @@ const Composer = ({ ref }: { ref: Ref<ChatEditorController> }) => {
 };
 
 const mountCard = (
-  delivery: "sent" | "not_sent" | Promise<"not_sent"> = "sent",
+  delivery: ChatAnswerDelivery | Promise<ChatAnswerDelivery> = "sent",
   composer: "none" | "live" = "none",
 ) => {
   const answers: { interruptId: string; answers: unknown }[] = [];
@@ -296,33 +297,36 @@ describe("local run question card", () => {
     expect(draft).not.toContain("open sesame");
   });
 
-  test("own words of an answer refused after the card closed go to the composer", async () => {
-    useChatDraftStore.setState({ draftsByThreadKey: {} });
-    const refused = Promise.withResolvers<"not_sent">();
-    const { view } = mountCard(refused.promise);
-    fireEvent.click(button("Czech"));
-    fireEvent.click(button(messages.chat.askUser.custom));
-    fireEvent.change(screen.getByLabelText(signatories.prompt), {
-      target: { value: "The guarantor signs too" },
-    });
-    fireEvent.change(screen.getByLabelText(passphrase.prompt), {
-      target: { value: "open sesame" },
-    });
-    fireEvent.click(submitButton());
-    await act(async () => {
-      view.unmount();
-    });
-    expect(useChatDraftStore.getState().getDraft(DRAFT_KEY)).toBeNull();
-    await act(async () => {
-      refused.resolve("not_sent");
-      await refused.promise;
-    });
-    const draft = JSON.stringify(
-      useChatDraftStore.getState().getDraft(DRAFT_KEY)?.doc ?? null,
-    );
-    expect(draft).toContain("The guarantor signs too");
-    expect(draft).not.toContain("open sesame");
-  });
+  test.each([{ told: "not_sent" }, { told: "closed" }] as const)(
+    "own words of an answer told $told after the card closed go to the composer",
+    async ({ told }) => {
+      useChatDraftStore.setState({ draftsByThreadKey: {} });
+      const refused = Promise.withResolvers<ChatAnswerDelivery>();
+      const { view } = mountCard(refused.promise);
+      fireEvent.click(button("Czech"));
+      fireEvent.click(button(messages.chat.askUser.custom));
+      fireEvent.change(screen.getByLabelText(signatories.prompt), {
+        target: { value: "The guarantor signs too" },
+      });
+      fireEvent.change(screen.getByLabelText(passphrase.prompt), {
+        target: { value: "open sesame" },
+      });
+      fireEvent.click(submitButton());
+      await act(async () => {
+        view.unmount();
+      });
+      expect(useChatDraftStore.getState().getDraft(DRAFT_KEY)).toBeNull();
+      await act(async () => {
+        refused.resolve(told);
+        await refused.promise;
+      });
+      const draft = JSON.stringify(
+        useChatDraftStore.getState().getDraft(DRAFT_KEY)?.doc ?? null,
+      );
+      expect(draft).toContain("The guarantor signs too");
+      expect(draft).not.toContain("open sesame");
+    },
+  );
 
   test("own words left unsent follow what the member just typed in the live composer", async () => {
     useChatDraftStore.setState({ draftsByThreadKey: {} });

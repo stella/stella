@@ -5036,10 +5036,22 @@ describe("chat turns on a computer", () => {
         })
       ).unwrap(),
     ).toEqual({ type: "duplicate" });
-    // The member's repeat replays its receipt.
+    // The member's repeat replays its receipt; another device's different
+    // answer, or its dismissal, is told that the question is resolved.
     expect(
       await answerRequest(chatThreadId, chatTurnId, requestId, ANSWERED),
     ).toEqual({ type: "answered" });
+    expect(
+      await answerRequest(chatThreadId, chatTurnId, requestId, {
+        type: "question",
+        answers: { ...ANSWERS, passphrase: ["another phrase"] },
+      }),
+    ).toEqual({ type: "already_resolved" });
+    expect(
+      await answerRequest(chatThreadId, chatTurnId, requestId, {
+        type: "dismiss",
+      }),
+    ).toEqual({ type: "already_resolved" });
     const after = desktopRun(back, runId, run.position.seq);
     await after.events(sent.slice(askAt));
     await after.finish("completed", "codex-session-q");

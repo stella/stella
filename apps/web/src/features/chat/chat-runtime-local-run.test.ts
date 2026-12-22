@@ -890,4 +890,47 @@ describe("a question the run asks beside its turn", () => {
       }
     },
   );
+
+  test.each([
+    [{ type: "already_resolved" }, "closed"],
+    [{ type: "expired", expiry: "withdrawn" }, "closed"],
+    [{ type: "cancelled" }, "closed"],
+    [{ type: "refused", reason: "run_full" }, "not_sent"],
+  ] as const)("an answer told %o is %s", async (told, delivery) => {
+    const { close, runtime, server } = await openAsking(
+      questionRequest,
+      "request_user_input",
+    );
+    try {
+      const answering = runtime.answerLocalRunQuestion(QUESTION_REQUEST_ID, {
+        law: ["Czech"],
+      });
+      await server.answerPosted();
+      server.replyToAnswer(outcome(told));
+      expect(await answering).toBe(delivery);
+    } finally {
+      await close();
+    }
+  });
+
+  test("a second answer to one on its way is not told that it was sent", async () => {
+    const { close, runtime, server } = await openAsking(
+      questionRequest,
+      "request_user_input",
+    );
+    try {
+      const first = runtime.answerLocalRunQuestion(QUESTION_REQUEST_ID, {
+        law: ["Czech"],
+      });
+      const second = runtime.answerLocalRunQuestion(QUESTION_REQUEST_ID, {
+        law: ["Slovak"],
+      });
+      await server.answerPosted();
+      server.replyToAnswer(outcome({ type: "answered" }));
+      expect(await Promise.all([first, second])).toEqual(["sent", "closed"]);
+      expect(server.answers).toHaveLength(1);
+    } finally {
+      await close();
+    }
+  });
 });
