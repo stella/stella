@@ -12,7 +12,12 @@ import {
 import type { SellerLogoUploadMimeType } from "@stll/api-contract/seller-logo";
 import { normalizeIban } from "@stll/invoicing";
 
-import type { SellerProfileInput } from "@/lib/organization/seller-profiles";
+import { changedValue } from "@/lib/changed-value";
+import type {
+  SellerProfile,
+  SellerProfileInput,
+  SellerProfilePatch,
+} from "@/lib/organization/seller-profiles";
 
 /**
  * The profile's text fields; whether it is a VAT payer is a switch and its
@@ -189,6 +194,65 @@ export const sellerProfileFormSchema = (
     ),
   );
 };
+
+type SellerProfilePatchOptions = {
+  original: Pick<SellerProfile, keyof SellerProfileInput>;
+  next: SellerProfileInput;
+};
+
+/** What an edit sends: the fields it changed, a cleared one as null. */
+export const sellerProfilePatch = ({
+  original,
+  next,
+}: SellerProfilePatchOptions) =>
+  ({
+    legalName: changedValue(original.legalName, next.legalName),
+    registrationId: changedValue(
+      original.registrationId,
+      next.registrationId ?? null,
+    ),
+    taxId: changedValue(original.taxId, next.taxId ?? null),
+    vatId: changedValue(original.vatId, next.vatId ?? null),
+    registerEntry: changedValue(
+      original.registerEntry,
+      next.registerEntry ?? null,
+    ),
+    barRegistration: changedValue(
+      original.barRegistration,
+      next.barRegistration ?? null,
+    ),
+    vatPayer: changedValue(
+      original.vatPayer,
+      next.vatPayer ?? original.vatPayer,
+    ),
+    addressLine1: changedValue(
+      original.addressLine1,
+      next.addressLine1 ?? null,
+    ),
+    addressLine2: changedValue(
+      original.addressLine2,
+      next.addressLine2 ?? null,
+    ),
+    city: changedValue(original.city, next.city ?? null),
+    postalCode: changedValue(original.postalCode, next.postalCode ?? null),
+    country: changedValue(original.country, next.country ?? null),
+    email: changedValue(original.email, next.email ?? null),
+    iban: changedValue(original.iban, next.iban ?? null),
+    bic: changedValue(original.bic, next.bic ?? null),
+    accountNumber: changedValue(
+      original.accountNumber,
+      next.accountNumber ?? null,
+    ),
+    defaultCurrency: changedValue(
+      original.defaultCurrency,
+      next.defaultCurrency,
+    ),
+    footerNotes: changedValue(original.footerNotes, next.footerNotes ?? null),
+    invoiceLayout: changedValue(
+      original.invoiceLayout,
+      next.invoiceLayout ?? original.invoiceLayout,
+    ),
+  }) satisfies Record<keyof SellerProfilePatch, unknown>;
 
 /** The file chooser's filter: the types a logo upload accepts. */
 export const SELLER_LOGO_ACCEPT = SELLER_LOGO_UPLOAD_MIME_TYPES.join(",");
