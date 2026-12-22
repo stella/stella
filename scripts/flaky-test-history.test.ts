@@ -247,13 +247,16 @@ describe("flake evidence", () => {
     expect(jobFamily("ci-tests (api-1)")).toBe("ci-tests");
   });
 
-  test("a test is proposed only from commits it both failed and passed on", () => {
+  test("a test is proposed only from commits it failed and later passed on", () => {
     const commit = fc.integer({ min: 1, max: 9 });
     assertProperty(
-      "a test is proposed only from commits it both failed and passed on",
+      "a test is proposed only from commits it failed and later passed on",
       fc.property(
         fc.uniqueArray(commit),
-        fc.uniqueArray(commit),
+        // Commits that passed, before (3 days ago) or after the failure (1).
+        fc.uniqueArray(fc.tuple(commit, fc.constantFrom(1, 3)), {
+          selector: ([index]) => index,
+        }),
         (failed, passed) => {
           const candidates = quarantineCandidates({
             tests: buildHistory({
@@ -262,10 +265,10 @@ describe("flake evidence", () => {
                   ...failure,
                   headSha: sha(index),
                 })),
-                runs: passed.map((index) => ({
+                runs: passed.map(([index, daysAgo]) => ({
                   headSha: sha(index),
                   conclusion: "success",
-                  startedAt: at(1),
+                  startedAt: at(daysAgo),
                   successfulChecks: failure.checks,
                 })),
               }),
@@ -276,7 +279,11 @@ describe("flake evidence", () => {
             exists,
           });
           const both = failed
-            .filter((index) => passed.includes(index))
+            .filter((index) =>
+              passed.some(
+                ([other, daysAgo]) => other === index && daysAgo === 1,
+              ),
+            )
             .map(sha);
           expect(candidates.map(({ commits }) => commits.toSorted())).toEqual(
             both.length < PROPOSAL_THRESHOLD ? [] : [both.toSorted()],

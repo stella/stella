@@ -125,7 +125,6 @@ const historySchema = v.strictObject({
 export type History = v.InferOutput<typeof historySchema>;
 
 export type CiRun = {
-  readonly id?: number;
   readonly headSha: string;
   readonly conclusion: string | null;
   readonly url?: string;
@@ -1122,7 +1121,6 @@ export const collectEvidence = async ({
   type Located = ArtifactSource & { readonly dir: string };
   const download = async (
     name: string,
-    keep: (source: ArtifactSource) => boolean,
   ): Promise<Result<Located[], GhCommandError>> => {
     const listed = await gh([
       "api",
@@ -1173,9 +1171,7 @@ export const collectEvidence = async ({
         createdAt: artifact.created_at,
         url: `https://github.com/${repository}/actions/runs/${run.id}`,
       };
-      if (keep(source)) {
-        sources.push({ runId: run.id, source });
-      }
+      sources.push({ runId: run.id, source });
     }
     // A week holds one digest per failed CI run, and each download is a
     // listing and a fetch: one at a time, the scan outlasts its step.
@@ -1218,7 +1214,7 @@ export const collectEvidence = async ({
     return parsed.output;
   };
 
-  const digests = await download(FAILURE_DIGEST_ARTIFACT, () => true);
+  const digests = await download(FAILURE_DIGEST_ARTIFACT);
   if (digests.isErr()) {
     return digests;
   }
@@ -1248,13 +1244,13 @@ export const collectEvidence = async ({
   if (receipts.isErr()) {
     return receipts;
   }
-  const flakeReports = await download(FLAKE_REPORT_ARTIFACT, () => true);
+  const flakeReports = await download(FLAKE_REPORT_ARTIFACT);
   if (flakeReports.isErr()) {
     return flakeReports;
   }
   const quarantineReports: Located[] = [];
   for (const shard of FULL_TEST_JOB_SHARDS) {
-    const reports = await download(quarantineArtifactName(shard), () => true);
+    const reports = await download(quarantineArtifactName(shard));
     if (reports.isErr()) {
       return reports;
     }
@@ -1263,7 +1259,6 @@ export const collectEvidence = async ({
   return Result.ok({
     evidence: {
       runs: workflowRuns.map((run) => ({
-        id: run.id,
         headSha: run.head_sha,
         conclusion: run.conclusion,
         url: `https://github.com/${repository}/actions/runs/${run.id}`,
