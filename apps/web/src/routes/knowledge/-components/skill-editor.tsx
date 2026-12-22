@@ -11,7 +11,6 @@ import { useTranslations } from "use-intl";
 
 import {
   API_VERSION_CONFLICT_ERROR_CODE,
-  SKILL_RESOURCE_PATH_PATTERN,
   type SkillState,
 } from "@stll/api-contract";
 import { SKILL_RESOURCE_UPLOAD_MAX_BYTES } from "@stll/api-contract/limits";
@@ -22,6 +21,7 @@ import {
 } from "@stll/api-contract/mime-types";
 import {
   isKnownBinaryResourcePath,
+  isStorableSkillResourcePath,
   SKILL_FILE_NAME,
   SKILL_PACKAGE_LIMITS,
 } from "@stll/skills/format";
@@ -34,10 +34,8 @@ import {
   DownloadIcon,
   FilePlusIcon,
   FolderPlusIcon,
-  PencilIcon,
   PlusIcon,
   PowerIcon,
-  Trash2Icon,
   UploadIcon,
 } from "@stll/ui/icons";
 import { InlineRenameInput } from "@stll/ui/inline-rename";
@@ -67,9 +65,11 @@ import { cn } from "@stll/ui/utils";
 
 import { pageDockedComposer } from "@/components/ai-suggestions/composer-geometry";
 import { FileDropZone } from "@/components/file-drop-zone";
-import { FileTree } from "@/components/file-tree/file-tree";
+import { FileTree, visibleFileTreeIds } from "@/components/file-tree/file-tree";
 import type { FileTreeNode } from "@/components/file-tree/file-tree";
+import { fileTreeActionIds } from "@/components/file-tree/file-tree-drop.logic";
 import { FolderExpandToggle } from "@/components/file-tree/folder-expand-toggle";
+import { useFileTreeSelection } from "@/components/file-tree/use-file-tree-selection";
 import { skillEditorChatSkill } from "@/components/inspector/inspector-active-skill";
 import { INSPECTOR_FOCUS_INTENT } from "@/components/inspector/inspector-store-types";
 import {
@@ -164,10 +164,7 @@ import {
   SkillFileCardHeader,
   SkillInstructionsTitle,
 } from "./skill-page-shape";
-import {
-  FILENAME_PATTERN,
-  reserveReferencesPath,
-} from "./skill-resource-path.logic";
+import { reserveReferencesPath } from "./skill-resource-path.logic";
 import {
   containsSkillFile,
   downloadSkillArchive,
@@ -175,10 +172,14 @@ import {
   type ResourceOperations,
   SkillResourceRow,
 } from "./skill-resource-row";
+import { SkillTreeDialog, type SkillTreeRequest } from "./skill-tree-dialog";
+import {
+  fileTreeFolderIds,
+  type SkillPathMove,
+  skillTreePaths,
+} from "./skill-tree-paths.logic";
 
-// Default name for a freshly created (still empty) folder. A path segment,
-// not user-facing copy: resource paths only allow lowercase ASCII, so a
-// translated default would fail validation.
+// A stable path segment for a newly created folder before inline rename.
 const NEW_FOLDER_BASE = "new-folder";
 
 const isBinaryUpload = (file: File) =>
@@ -766,24 +767,15 @@ export function SkillEditor({
     (folder) => !resources.some((entry) => entry.path.startsWith(`${folder}/`)),
   );
 
-  // Every folder path visible in the tree (resource prefixes + pending),
-  // for deduplicating new-folder names and validating folder renames.
-  const folderPrefixes = (() => {
-    const out = new Set<string>(emptyPendingFolders);
-    for (const entry of resources) {
-      const segments = entry.path.split("/");
-      for (let i = 1; i < segments.length; i += 1) {
-        out.add(segments.slice(0, i).join("/"));
-      }
-    }
-    return out;
-  })();
+  const fileNodes = skillFileNodes(resources, emptyPendingFolders, locale);
+  // Every folder in the tree, one that only holds a pending folder included.
+  const folderIds = fileTreeFolderIds(fileNodes);
 
   const createPendingFolder = (parentPath: string | null) => {
     const prefix = parentPath ? `${parentPath}/` : "";
     let path = `${prefix}${NEW_FOLDER_BASE}`;
     let suffix = 1;
-    while (folderPrefixes.has(path)) {
+    while (folderIds.includes(path) || existingPaths.has(path)) {
       suffix += 1;
       path = `${prefix}${NEW_FOLDER_BASE}-${suffix}`;
     }
@@ -797,30 +789,6 @@ export function SkillEditor({
   const onCancelFolderRename = () => {
     setRenamingFolderPath(null);
     setRenameValue("");
-  };
-
-  const onConfirmFolderRename = (folderPath: string, nextName: string) => {
-    const trimmed = nextName.trim();
-    const parent = folderPath.split("/").slice(0, -1).join("/");
-    const nextPath = parent ? `${parent}/${trimmed}` : trimmed;
-    if (nextPath === folderPath || trimmed.length === 0) {
-      onCancelFolderRename();
-      return;
-    }
-    if (!FILENAME_PATTERN.test(trimmed) || folderPrefixes.has(nextPath)) {
-      notifyUserProblem("expected", tSkills("invalidPath"));
-      return;
-    }
-    setPendingFolders((current) =>
-      current.map((folder) => (folder === folderPath ? nextPath : folder)),
-    );
-    onCancelFolderRename();
-  };
-
-  const onRemovePendingFolder = (folderPath: string) => {
-    setPendingFolders((current) =>
-      current.filter((folder) => folder !== folderPath),
-    );
   };
 
   const safeSkillId = toSafeId<"agentSkill">(skillId);
@@ -1118,115 +1086,159 @@ export function SkillEditor({
     },
   });
 
+  const finishTreeWrite = () => {
+    selection.clearSelection();
+    onChanged();
+    detached(detail.refetch(), "skill-editor.refetch");
+  };
+  /** Nothing was moved or deleted: the text of these files comes first. */
+  const reportUnsaved = (paths: readonly string[]) =>
+    notifyUserProblem("expected", t("common.unsavedChanges"), {
+      description: paths.join(", "),
+    });
+  const removeFolders = (folders: string[]) => {
+    setPendingFolders((current) =>
+      current.filter((path) => !folders.includes(path)),
+    );
+  };
   const deleteResource = useMutation({
-    mutationFn: async (payload: { path: string; resourceId: string }) =>
-      write(async (expectedCopyVersion) => {
-        const response = await api
-          .skills({ skillId: safeSkillId })
-          .resources.delete({ path: payload.path, expectedCopyVersion });
-        return {
-          ...unwrapApiResponse(response),
-          resourceId: payload.resourceId,
-          path: payload.path,
-        };
-      }, replacing(payload.path)),
-    onSuccess: (result) => {
-      // If the deleted file was selected, jump back to SKILL.md.
-      if (
-        selected?.type === "resource" &&
-        selected.resourceId === result.resourceId
-      ) {
-        setSelected(null);
+    mutationFn: async ({ paths }: { paths: string[]; folders: string[] }) => {
+      if (paths.length === 0) {
+        return { type: "done" } as const;
       }
-      owner.discard(result.path);
-      if (openPath === result.path) {
-        fileNavigation?.select(undefined, { replace: true });
-      }
-      // Close the deleted file's inspector tab; left open, it would keep
-      // saving to the now-missing path.
-      const tabId = buildSkillResourceTabId({
-        skillName,
-        resourcePath: result.path,
-      });
-      const { tabs, closeTab } = useInspectorTabsStore.getState();
-      if (tabs.some((tab) => tab.id === tabId)) {
-        closeTab(tabId);
-      }
-      onChanged();
-      detached(detail.refetch(), "skill-editor.refetch");
-    },
-    onError: (error) => reportFailure(error),
-  });
-
-  const renameResource = useMutation({
-    mutationFn: async (payload: { oldPath: string; newPath: string }) =>
-      await owner.rename(
-        { base: currentCopy(), from: payload.oldPath, to: payload.newPath },
+      return await owner.remove(
+        { base: currentCopy(), paths },
         async (expectedCopyVersion) => {
-          const response = await api
-            .skills({ skillId: safeSkillId })
-            .resources.rename.post({ ...payload, expectedCopyVersion });
-          return unwrapApiResponse(response);
+          const payload =
+            paths.length === 1 && paths[0] !== undefined
+              ? { path: paths[0], expectedCopyVersion }
+              : { paths, expectedCopyVersion };
+          return unwrapApiResponse(
+            await api
+              .skills({ skillId: safeSkillId })
+              .resources.delete(payload),
+          );
         },
-      ),
-    onSuccess: (data, variables) => {
-      // The file keeps its name until its text is saved.
-      if (data === null) {
+      );
+    },
+    onSuccess: (change, { paths, folders }) => {
+      if (change.type === "unsaved") {
+        reportUnsaved(change.paths);
         return;
       }
-      onChanged();
-      detached(detail.refetch(), "skill-editor.refetch");
-      setRenamingResourceId(null);
-      setRenameValue("");
-      // Follow the rename: if the renamed row was selected, refresh selection.
-      if (selected?.type === "resource" && selected.resourceId === data.id) {
-        setSelected({
-          type: "resource",
-          resourceId: data.id,
-          path: data.path,
-        });
+      if (selected && paths.includes(selected.path)) {
+        setSelected(null);
       }
-      if (openPath === variables.oldPath) {
-        fileNavigation?.select(data.path, { replace: true });
+      if (openPath !== undefined && paths.includes(openPath)) {
+        fileNavigation?.select(undefined, { replace: true });
       }
-      // If the file is open in the inspector, reopen its tab under the new
-      // path; the tab id and save target both derive from the path, so a
-      // stale tab would keep saving to the old (now missing) path.
-      const oldTabId = buildSkillResourceTabId({
-        skillName,
-        resourcePath: variables.oldPath,
-      });
       const { tabs, closeTab } = useInspectorTabsStore.getState();
-      const openTab = tabs.find((tab) => tab.id === oldTabId);
-      if (openTab?.type === "skill-resource") {
-        closeTab(oldTabId);
-        openResourceInInspector(data);
+      for (const resourcePath of paths) {
+        const tabId = buildSkillResourceTabId({ skillName, resourcePath });
+        if (
+          tabs.some(
+            (tab) =>
+              tab.id === tabId &&
+              tab.type === "skill-resource" &&
+              tab.skillId === skillId,
+          )
+        ) {
+          closeTab(tabId);
+        }
       }
+      removeFolders(folders);
+      finishTreeWrite();
     },
     onError: (error) => reportFailure(error),
   });
 
-  const fileNodes = skillFileNodes(resources, emptyPendingFolders, locale);
-  const allFolderIds = (() => {
-    const ids = new Set<string>();
-    const walk = (siblings: FileTreeNode[]) => {
-      for (const node of siblings) {
-        if (node.kind === "folder") {
-          ids.add(node.id);
-          if (node.children) {
-            walk(node.children);
-          }
-        }
+  const finishMove = (folders: SkillPathMove[]) => {
+    const moved = new Map(
+      folders.map(({ oldPath, newPath }) => [oldPath, newPath]),
+    );
+    setPendingFolders((current) =>
+      current.map((path) => moved.get(path) ?? path),
+    );
+    setCollapsedFolders(
+      (current) => new Set([...current].map((path) => moved.get(path) ?? path)),
+    );
+    setRenamingResourceId(null);
+    onCancelFolderRename();
+  };
+
+  const moveResources = useMutation({
+    mutationFn: async ({
+      moves,
+    }: {
+      moves: SkillPathMove[];
+      folders: SkillPathMove[];
+    }) => {
+      // A folder that holds no file yet is only on this page.
+      if (moves.length === 0) {
+        return { type: "done" } as const;
       }
-    };
-    walk(fileNodes);
-    return ids;
-  })();
-  const allFoldersExpanded = [...allFolderIds].every(
-    (id) => !collapsedFolders.has(id),
+      return await owner.move(
+        {
+          base: currentCopy(),
+          moves: new Map(
+            moves.map(({ oldPath, newPath }) => [oldPath, newPath]),
+          ),
+          rewritten: ({ rewrites }) =>
+            rewrites === undefined
+              ? []
+              : [
+                  ...rewrites.resources,
+                  ...(rewrites.body === undefined
+                    ? []
+                    : [{ content: rewrites.body, path: SKILL_FILE_NAME }]),
+                ],
+        },
+        async (expectedCopyVersion) => {
+          const payload =
+            moves.length === 1 && moves[0]
+              ? { ...moves[0], expectedCopyVersion }
+              : { moves, expectedCopyVersion };
+          return unwrapApiResponse(
+            await api
+              .skills({ skillId: safeSkillId })
+              .resources.rename.post(payload),
+          );
+        },
+      );
+    },
+    onSuccess: (change, { moves, folders }) => {
+      if (change.type === "unsaved") {
+        reportUnsaved(change.paths);
+        return;
+      }
+      const newPathOf = (path: string | undefined) =>
+        moves.find(({ oldPath }) => oldPath === path)?.newPath;
+      const selectedPath = newPathOf(selected?.path);
+      if (selected && selectedPath !== undefined) {
+        setSelected({ ...selected, path: selectedPath });
+      }
+      const shownPath = newPathOf(openPath);
+      if (shownPath !== undefined) {
+        fileNavigation?.select(shownPath, { replace: true });
+      }
+      finishMove(folders);
+      finishTreeWrite();
+    },
+    onError: (error) => reportFailure(error),
+  });
+
+  const expandedIds = new Set(
+    folderIds.filter((id) => !collapsedFolders.has(id)),
   );
+  const selection = useFileTreeSelection(
+    visibleFileTreeIds(fileNodes, expandedIds),
+  );
+  const allFoldersExpanded = expandedIds.size === folderIds.length;
   const toggleAllFolders = () => {
-    setCollapsedFolders(allFoldersExpanded ? new Set(allFolderIds) : new Set());
+    if (allFoldersExpanded) {
+      selection.keepOnly(visibleFileTreeIds(fileNodes, new Set()));
+    }
+    setCollapsedFolders(new Set(allFoldersExpanded ? folderIds : []));
   };
 
   // Metadata commit-on-blur helpers
@@ -1346,7 +1358,7 @@ export function SkillEditor({
       );
       if (
         reserved.type === "invalid" ||
-        !SKILL_RESOURCE_PATH_PATTERN.test(reserved.path)
+        !isStorableSkillResourcePath(reserved.path)
       ) {
         notifyUserProblem("expected", tSkills("invalidPath"));
         return null;
@@ -1434,7 +1446,7 @@ export function SkillEditor({
   };
 
   const onCreateFile = (path: string, content: string) => {
-    if (!SKILL_RESOURCE_PATH_PATTERN.test(path)) {
+    if (!isStorableSkillResourcePath(path)) {
       notifyUserProblem("expected", tSkills("invalidPath"));
       return false;
     }
@@ -1444,24 +1456,6 @@ export function SkillEditor({
     }
     createResource.mutate({ path, content });
     return true;
-  };
-
-  const onConfirmRename = (oldPath: string, newPath: string) => {
-    const trimmed = newPath.trim();
-    if (trimmed === oldPath) {
-      setRenamingResourceId(null);
-      setRenameValue("");
-      return;
-    }
-    if (!SKILL_RESOURCE_PATH_PATTERN.test(trimmed)) {
-      notifyUserProblem("expected", tSkills("invalidPath"));
-      return;
-    }
-    if (existingPaths.has(trimmed)) {
-      notifyUserProblem("expected", tSkills("fileExists"));
-      return;
-    }
-    renameResource.mutate({ oldPath, newPath: trimmed });
   };
 
   const review = useSkillBodyReview({
@@ -1677,7 +1671,7 @@ export function SkillEditor({
                       hasFiles={resources.length > 0}
                     />
                   )}
-                  {allFolderIds.size > 0 && (
+                  {folderIds.length > 0 && (
                     <FolderExpandToggle
                       allExpanded={allFoldersExpanded}
                       onToggle={toggleAllFolders}
@@ -1704,7 +1698,7 @@ export function SkillEditor({
                     ) : (
                       <SkillFileTree
                         access={access}
-                        collapsedFolders={collapsedFolders}
+                        expandedIds={expandedIds}
                         createPending={createResource.isPending}
                         deletePending={deleteResource.isPending}
                         nodes={fileNodes}
@@ -1730,7 +1724,14 @@ export function SkillEditor({
                               handleUpload(file, { type: "replace", path }),
                               "skill-editor.upload",
                             ),
-                          move: onConfirmRename,
+                          move: (moves, folders) => {
+                            if (moves.length) {
+                              moveResources.mutate({ moves, folders });
+                            } else {
+                              finishMove(folders);
+                              selection.clearSelection();
+                            }
+                          },
                           replacing: replaceResource.isPending,
                         }}
                         onCancelFolderRename={onCancelFolderRename}
@@ -1740,13 +1741,15 @@ export function SkillEditor({
                         }}
                         onCreateFile={onCreateFile}
                         onCreateFolder={createPendingFolder}
-                        onDeleteFile={(entry) =>
-                          deleteResource.mutate({
-                            path: entry.path,
-                            resourceId: entry.id,
-                          })
-                        }
-                        onRemovePendingFolder={onRemovePendingFolder}
+                        onDeleteFiles={(paths, folders) => {
+                          if (paths.length) {
+                            deleteResource.mutate({ paths, folders });
+                          } else {
+                            removeFolders(folders);
+                            selection.clearSelection();
+                          }
+                        }}
+                        selection={selection}
                         onSelect={selectFile}
                         onStartFolderRename={(path) => {
                           setRenamingResourceId(null);
@@ -1756,13 +1759,10 @@ export function SkillEditor({
                         onStartRename={(entry) => {
                           setRenamingFolderPath(null);
                           setRenamingResourceId(entry.id);
-                          setRenameValue(entry.path);
+                          setRenameValue(entry.fileName);
                         }}
-                        onSubmitFolderRename={onConfirmFolderRename}
-                        onSubmitRename={onConfirmRename}
                         onToggleCollapsed={toggleCollapsed}
-                        pendingFolders={emptyPendingFolders}
-                        renamePending={renameResource.isPending}
+                        renamePending={moveResources.isPending}
                         renameValue={renameValue}
                         renamingFolderPath={renamingFolderPath}
                         renamingResourceId={renamingResourceId}
@@ -2058,7 +2058,7 @@ const DeletedSkillFiles = ({
 type SkillFileTreeProps = {
   operations: ResourceOperations;
   access: SkillEditAccess;
-  collapsedFolders: Set<string>;
+  expandedIds: Set<string>;
   createPending: boolean;
   deletePending: boolean;
   nodes: FileTreeNode[];
@@ -2066,15 +2066,12 @@ type SkillFileTreeProps = {
   onCancelRename: () => void;
   onCreateFile: (path: string, content: string) => boolean;
   onCreateFolder: (parentPath: string | null) => void;
-  onDeleteFile: (entry: TreeEntry) => void;
-  onRemovePendingFolder: (folderPath: string) => void;
+  onDeleteFiles: (files: string[], folders: string[]) => void;
+  selection: ReturnType<typeof useFileTreeSelection>;
   onSelect: (next: NonNullable<SelectedFile>) => void;
   onStartFolderRename: (folderPath: string) => void;
   onStartRename: (entry: TreeEntry) => void;
-  onSubmitFolderRename: (folderPath: string, nextName: string) => void;
-  onSubmitRename: (oldPath: string, newPath: string) => void;
   onToggleCollapsed: (path: string) => void;
-  pendingFolders: string[];
   renamePending: boolean;
   renameValue: string;
   renamingFolderPath: string | null;
@@ -2204,10 +2201,10 @@ function ContextDownloads({
   );
 }
 
-function SkillFileTree({
+export function SkillFileTree({
   operations,
   access,
-  collapsedFolders,
+  expandedIds,
   createPending,
   deletePending,
   nodes,
@@ -2215,15 +2212,12 @@ function SkillFileTree({
   onCancelRename,
   onCreateFile,
   onCreateFolder,
-  onDeleteFile,
-  onRemovePendingFolder,
+  onDeleteFiles,
+  selection,
   onSelect,
   onStartFolderRename,
   onStartRename,
-  onSubmitFolderRename,
-  onSubmitRename,
   onToggleCollapsed,
-  pendingFolders,
   renamePending,
   renameValue,
   renamingFolderPath,
@@ -2236,169 +2230,192 @@ function SkillFileTree({
   const resourceById = new Map(
     resources.map((resource) => [resource.id, resource]),
   );
-  // Folders default to expanded; `collapsedFolders` tracks the ones the user
-  // closed. Translate that to the expanded-set the shared FileTree expects.
-  const expandedIds = (() => {
-    const ids = new Set<string>();
-    const walk = (siblings: FileTreeNode[]) => {
-      for (const node of siblings) {
-        if (node.kind !== "folder") {
-          continue;
-        }
-        if (!collapsedFolders.has(node.id)) {
-          ids.add(node.id);
-        }
-        if (node.children) {
-          walk(node.children);
-        }
-      }
-    };
-    walk(nodes);
-    return ids;
-  })();
-  const selectedId = selected?.resourceId ?? null;
-
+  const t = useTranslations("knowledge.agentSkills");
+  const [request, setRequest] = useState<SkillTreeRequest | null>(null);
+  const editable = access === "content" && !deletePending && !renamePending;
+  const startRename = (id: string) => {
+    const resource = resourceById.get(id);
+    if (resource) {
+      onStartRename({
+        id,
+        path: resource.path,
+        fileName: resource.path.split("/").at(-1) ?? resource.path,
+      });
+    } else {
+      onStartFolderRename(id);
+    }
+  };
+  const submit = (
+    ids: string[],
+    target: { folder: string | null } | { rename: string },
+  ) => {
+    if (!editable) {
+      return;
+    }
+    const plan = skillTreePaths(nodes, ids).plan(target);
+    if (plan.type !== "ok") {
+      notifyUserProblem("expected", t(plan.type));
+      return;
+    }
+    if (!plan.moves.length && !plan.directories.length) {
+      onCancelFolderRename();
+      onCancelRename();
+      return;
+    }
+    operations.move(plan.moves, plan.directories);
+  };
   return (
-    <FileTree
-      expandedIds={expandedIds}
-      nodes={nodes}
-      onSelect={(node) => {
-        const resource = resourceById.get(node.id);
-        if (resource) {
-          onSelect({
-            type: "resource",
-            resourceId: resource.id,
-            path: resource.path,
-          });
-        }
-      }}
-      onToggle={onToggleCollapsed}
-      renderRow={(node, row): ReactNode => {
-        const path =
-          node.kind === "folder" ? node.id : resourceById.get(node.id)?.path;
-        if (
-          !path ||
-          node.id === renamingResourceId ||
-          node.id === renamingFolderPath
-        ) {
-          return row;
-        }
-        return (
-          <SkillResourceRow
-            key={node.id}
-            node={node}
-            path={path}
-            editable={access === "content"}
-            hasOriginal={
-              resourceById.get(node.id)?.originalMediaType !== undefined
-            }
-            operations={operations}
-          >
-            {row}
-          </SkillResourceRow>
-        );
-      }}
-      renderActions={(node) => {
-        if (node.kind === "folder") {
-          if (node.id === renamingFolderPath) {
-            return null;
-          }
-          const menu = containsSkillFile(node) ? <EntityActionsButton /> : null;
-          if (access !== "content") {
-            return menu;
-          }
-          const isPending = pendingFolders.includes(node.id);
-          return (
-            <>
-              {menu}
-              <FolderCreateActions
-                createPending={createPending}
-                folderPath={node.id}
-                onCreateFile={onCreateFile}
-                onCreateFolder={onCreateFolder}
-              />
-              {isPending && (
-                <PendingFolderActions
-                  folderPath={node.id}
-                  onRemove={onRemovePendingFolder}
-                  onStartRename={onStartFolderRename}
-                />
-              )}
-            </>
-          );
-        }
-        const resource = resourceById.get(node.id);
-        if (!resource || node.id === renamingResourceId) {
-          return null;
-        }
-        return (
-          <>
-            <EntityActionsButton />
-            {access === "content" && (
-              <FileRowActions
-                deletePending={deletePending}
-                entry={{
-                  id: resource.id,
-                  path: resource.path,
-                  fileName: node.name,
-                }}
-                onDeleteFile={onDeleteFile}
-                onStartRename={onStartRename}
-                renamePending={renamePending}
-              />
-            )}
-          </>
-        );
-      }}
-      renderIcon={(node) => {
-        if (node.kind === "file") {
-          return <SkillFileIcon fileName={node.name} />;
-        }
-        return undefined;
-      }}
-      renderName={(node) => (
-        <>
-          <TruncatedText className="whitespace-pre">
-            <BidiText>{node.name}</BidiText>
-          </TruncatedText>
-          <SkillFileChangeNote
-            file={resourceById.get(node.id)}
-            files={changedFiles}
-          />
-        </>
+    <>
+      {editable && request && (
+        <SkillTreeDialog
+          request={request}
+          paths={skillTreePaths(nodes, request.ids)}
+          close={() => setRequest(null)}
+          onMove={(folder) => submit(request.ids, { folder })}
+          onDelete={onDeleteFiles}
+        />
       )}
-      renderRenameField={(node) => {
-        if (node.kind === "folder" && renamingFolderPath === node.id) {
+      <FileTree
+        interaction={{
+          ...selection,
+          type: "select",
+          dragType: `skill-resource:${operations.skillId}`,
+          editable,
+          onMove: (ids, folder) => submit(ids, { folder }),
+          onRename: startRename,
+          onMoveRequest: (ids) => setRequest({ type: "move", ids }),
+          onDelete: (ids) => setRequest({ type: "delete", ids }),
+        }}
+        expandedIds={expandedIds}
+        nodes={nodes}
+        onSelect={(node) => {
+          const resource = resourceById.get(node.id);
+          if (resource) {
+            onSelect({
+              type: "resource",
+              resourceId: resource.id,
+              path: resource.path,
+            });
+          }
+        }}
+        onToggle={onToggleCollapsed}
+        renderRow={(node, row): ReactNode => {
+          const path =
+            node.kind === "folder" ? node.id : resourceById.get(node.id)?.path;
+          if (
+            !path ||
+            node.id === renamingResourceId ||
+            node.id === renamingFolderPath
+          ) {
+            return row;
+          }
           return (
-            <InlineRenameInput
-              onBlur={onCancelFolderRename}
-              onCancel={onCancelFolderRename}
-              onValueChange={setRenameValue}
-              onCommit={() => onSubmitFolderRename(node.id, renameValue)}
-              value={renameValue}
-            />
+            <SkillResourceRow
+              key={node.id}
+              node={node}
+              path={path}
+              editable={editable}
+              onMove={() =>
+                setRequest({
+                  type: "move",
+                  ids: fileTreeActionIds(node.id, selection.selectedIds),
+                })
+              }
+              onDelete={() =>
+                setRequest({
+                  type: "delete",
+                  ids: fileTreeActionIds(node.id, selection.selectedIds),
+                })
+              }
+              onRename={() => startRename(node.id)}
+              hasOriginal={
+                resourceById.get(node.id)?.originalMediaType !== undefined
+              }
+              operations={operations}
+            >
+              {row}
+            </SkillResourceRow>
           );
-        }
-        const resource = resourceById.get(node.id);
-        if (
-          node.kind === "file" &&
-          renamingResourceId === node.id &&
-          resource
-        ) {
-          return (
-            <InlineRenameInput
-              onBlur={onCancelRename}
-              onCancel={onCancelRename}
-              onValueChange={setRenameValue}
-              onCommit={() => onSubmitRename(resource.path, renameValue)}
-              value={renameValue}
-            />
+        }}
+        renderActions={(node) => {
+          if (node.kind === "folder") {
+            if (node.id === renamingFolderPath) {
+              return null;
+            }
+            return (
+              <>
+                {editable && (
+                  <FolderCreateActions
+                    createPending={createPending}
+                    folderPath={node.id}
+                    onCreateFile={onCreateFile}
+                    onCreateFolder={onCreateFolder}
+                  />
+                )}
+                {(editable || containsSkillFile(node)) && (
+                  <EntityActionsButton />
+                )}
+              </>
+            );
+          }
+          return node.id === renamingResourceId ? null : (
+            <EntityActionsButton />
           );
-        }
-        return null;
-      }}
-      selectedId={selectedId}
-    />
+        }}
+        renderIcon={(node) => {
+          if (node.kind === "file") {
+            return <SkillFileIcon fileName={node.name} />;
+          }
+          return undefined;
+        }}
+        renderName={(node) => (
+          <>
+            <TruncatedText className="whitespace-pre">
+              <BidiText>{node.name}</BidiText>
+            </TruncatedText>
+            <SkillFileChangeNote
+              file={resourceById.get(node.id)}
+              files={changedFiles}
+            />
+          </>
+        )}
+        renderRenameField={(node) => {
+          if (node.kind === "folder" && renamingFolderPath === node.id) {
+            return (
+              <InlineRenameInput
+                onBlur={onCancelFolderRename}
+                onCancel={onCancelFolderRename}
+                onValueChange={setRenameValue}
+                onCommit={() =>
+                  submit([node.id], { rename: renameValue.trim() })
+                }
+                value={renameValue}
+              />
+            );
+          }
+          const resource = resourceById.get(node.id);
+          if (
+            node.kind === "file" &&
+            renamingResourceId === node.id &&
+            resource
+          ) {
+            return (
+              <InlineRenameInput
+                onBlur={onCancelRename}
+                onCancel={onCancelRename}
+                onValueChange={setRenameValue}
+                onCommit={() =>
+                  submit([node.id], { rename: renameValue.trim() })
+                }
+                value={renameValue}
+              />
+            );
+          }
+          return null;
+        }}
+        selectedId={selected?.resourceId ?? null}
+      />
+    </>
   );
 }
 
@@ -2414,42 +2431,6 @@ type FolderCreateActionsProps = {
   onCreateFile: (path: string, content: string) => boolean;
   onCreateFolder: (parentPath: string) => void;
 };
-
-type PendingFolderActionsProps = {
-  folderPath: string;
-  onRemove: (folderPath: string) => void;
-  onStartRename: (folderPath: string) => void;
-};
-
-// Rename + remove affordances for a not-yet-persisted folder. Removal needs
-// no confirmation: the folder is empty by definition.
-function PendingFolderActions({
-  folderPath,
-  onRemove,
-  onStartRename,
-}: PendingFolderActionsProps) {
-  const tSkills = useTranslations("knowledge.agentSkills");
-  return (
-    <>
-      <Button
-        aria-label={tSkills("renameFile")}
-        onClick={() => onStartRename(folderPath)}
-        size="icon-sm"
-        variant="ghost"
-      >
-        <PencilIcon className="size-3.5" />
-      </Button>
-      <Button
-        aria-label={tSkills("deleteFile")}
-        onClick={() => onRemove(folderPath)}
-        size="icon-sm"
-        variant="ghost"
-      >
-        <Trash2Icon className="size-3.5" />
-      </Button>
-    </>
-  );
-}
 
 // The "+ file" / "+ folder" affordances for a folder row, surfaced as the
 // FileTree's hover actions.
@@ -2525,83 +2506,6 @@ function FolderCreateActions({
               size="sm"
             >
               {tSkills("newFile")}
-            </Button>
-          </div>
-        </PopoverContent>
-      </Popover>
-    </>
-  );
-}
-
-type FileRowActionsProps = {
-  deletePending: boolean;
-  entry: TreeEntry;
-  onDeleteFile: (entry: TreeEntry) => void;
-  onStartRename: (entry: TreeEntry) => void;
-  renamePending: boolean;
-};
-
-// Rename + delete affordances for a file row.
-function FileRowActions({
-  deletePending,
-  entry,
-  onDeleteFile,
-  onStartRename,
-  renamePending,
-}: FileRowActionsProps) {
-  const tSkills = useTranslations("knowledge.agentSkills");
-  const t = useTranslations();
-  const [confirmingDelete, setConfirmingDelete] = useState(false);
-  return (
-    <>
-      <Button
-        aria-label={tSkills("renameFile")}
-        disabled={renamePending}
-        disabledReason={t("common.saving")}
-        onClick={() => onStartRename(entry)}
-        size="icon-sm"
-        variant="ghost"
-      >
-        <PencilIcon className="size-3.5" />
-      </Button>
-      <Popover onOpenChange={setConfirmingDelete} open={confirmingDelete}>
-        <PopoverTrigger
-          render={
-            <Button
-              aria-label={tSkills("deleteFile")}
-              disabled={deletePending}
-              disabledReason={t("common.deleting")}
-              size="icon-sm"
-              variant="ghost"
-            >
-              <Trash2Icon className="size-3.5" />
-            </Button>
-          }
-        />
-        <PopoverContent
-          className="flex w-56 flex-col gap-2 text-sm"
-          padding="sm"
-        >
-          <span>{tSkills("deleteFileConfirm")}</span>
-          <div className="flex justify-end gap-2">
-            <Button
-              onClick={() => setConfirmingDelete(false)}
-              size="sm"
-              variant="ghost"
-            >
-              {t("common.cancel")}
-            </Button>
-            <Button
-              disabled={deletePending}
-              disabledReason={t("common.deleting")}
-              onClick={() => {
-                setConfirmingDelete(false);
-                onDeleteFile(entry);
-              }}
-              size="sm"
-              variant="destructive"
-            >
-              {tSkills("deleteFile")}
             </Button>
           </div>
         </PopoverContent>

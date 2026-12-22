@@ -1,5 +1,7 @@
 import { ok } from "node:assert";
 
+import { SKILL_RESOURCE_REFUSAL_CODE } from "@stll/api-contract";
+
 import renameResource from "@/api/handlers/skills/resources/rename";
 import { createTestHandlerContext } from "@/api/tests/helpers/handler-context";
 import { withSkillEditWorkflow } from "@/api/tests/helpers/skill-edit-workflow";
@@ -40,7 +42,13 @@ testPostgresWriteWorkflow(
           read,
           before,
           refused: rename(sibling.path),
-          refusal: { code: 409, response: { message: "File already exists" } },
+          refusal: {
+            code: 409,
+            response: {
+              code: SKILL_RESOURCE_REFUSAL_CODE.pathTaken,
+              message: "File already exists",
+            },
+          },
           retry: () => rename(file.path),
           replay: conflict,
           success: {
@@ -48,6 +56,8 @@ testPostgresWriteWorkflow(
             skillId,
             ...file,
             copyVersion: copy.edited,
+            moved: [{ id: resourceId, oldPath: target.path, path: file.path }],
+            rewrites: undefined,
           },
           after: saved({
             file,

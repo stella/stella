@@ -35,6 +35,7 @@ import {
 } from "@/routes/_protected.settings/-organization.billing.pending";
 import { SellerLogoRow } from "@/routes/_protected.settings/organization/-components/organization/seller-logo-row";
 import { SellerProfileForm } from "@/routes/_protected.settings/organization/-components/organization/seller-profile-form";
+import { sellerProfilePatch } from "@/routes/_protected.settings/organization/-components/organization/seller-profile-form.logic";
 import { SellerProfileRefusal } from "@/routes/_protected.settings/organization/-components/organization/seller-profile-refusal";
 import { SETTINGS_SAVE_ORDER } from "@/routes/_protected.settings/organization/-hooks/settings-save-order.logic";
 import { useSettingsMutation } from "@/routes/_protected.settings/organization/-hooks/use-settings-mutation";
@@ -120,7 +121,14 @@ const SellerProfilesCardBody = ({
         await run({ type: "create", values });
         return;
       case "edit":
-        await run({ type: "update", id: dialog.profile.id, values });
+        await run({
+          type: "update",
+          id: dialog.profile.id,
+          values: sellerProfilePatch({
+            original: dialog.profile,
+            next: values,
+          }),
+        });
         return;
       case "closed":
       case "archive":

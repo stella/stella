@@ -985,6 +985,7 @@
       "emptyFoldersToDelete": "{count, plural, one {# dossier vide à supprimer} other {# dossiers vides à supprimer} many {# dossiers vides à supprimer}}",
       "expandFolder": "Développer le dossier",
       "failed": "Échec de l’organisation",
+      "foldersKept": "Les dossiers qui ne sont plus vides ont été conservés : {folders}",
       "generateAi": "Générer des suggestions IA",
       "generating": "Génération des suggestions IA…",
       "instructionsEmpty": "Aucune instruction personnalisée",

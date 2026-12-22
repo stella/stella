@@ -191,6 +191,24 @@ export type SkillEditAudit = Pick<
   "action" | "changes" | "metadata"
 >;
 
+/** Records a save as one event for each file it touched. */
+export const auditEachFile =
+  (
+    recordAuditEvent: AuditRecorder,
+    files: readonly Pick<AuditEvent, "changes" | "metadata">[],
+  ): AuditRecorder =>
+  async (tx, saved) =>
+    await recordAuditEvent(
+      tx,
+      [saved].flat().flatMap((event) =>
+        files.map(({ changes, metadata }) => ({
+          ...event,
+          changes,
+          metadata: { ...event.metadata, ...metadata },
+        })),
+      ),
+    );
+
 type AuditedWrite = {
   audit: SkillEditAudit;
   recordAuditEvent: AuditRecorder;

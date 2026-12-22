@@ -4,6 +4,7 @@ import { and, eq, isNotNull, isNull } from "drizzle-orm";
 
 import { TIME_ENTRY_ACTIVITY_GROUP } from "@stll/api-contract";
 import { roundToBillingIncrement } from "@stll/api-contract/billing";
+import { ORGANIZATION_LEAVE_REFUSAL_CODE } from "@stll/api-contract/error";
 
 import { WORKSPACE_ACCESS_MODE } from "@/api/db/rls";
 import { timeEntries, timeTimers, workspaces } from "@/api/db/schema";
@@ -151,7 +152,7 @@ export const closeRemovedMemberActiveTimer = async ({
           ) {
             return Result.err(
               new APIError("BAD_REQUEST", {
-                error: "time_period_locked",
+                error: ORGANIZATION_LEAVE_REFUSAL_CODE.timerInLockedMonth,
                 message:
                   "The time period is locked. Move the locked-through month back before removing this member.",
               }),

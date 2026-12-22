@@ -5,6 +5,7 @@ import {
   type SkillState,
 } from "@stll/api-contract";
 import {
+  isIgnoredSkillPackagePath,
   isKnownBinaryResourcePath,
   SKILL_FILE_NAME,
 } from "@stll/skills/format";
@@ -45,7 +46,11 @@ const notFound = () =>
 export type Snapshot = {
   copyVersion: string;
   skill: typeof agentSkills.$inferSelect;
-  files: (FileSnapshot & { sizeBytes: number })[];
+  /** SKILL.md is the skill's own row, so it has no resource id. */
+  files: (FileSnapshot & {
+    id?: SafeId<"agentSkillResource">;
+    sizeBytes: number;
+  })[];
 };
 export const readSkillSnapshot = async (
   safeDb: SafeDb,
@@ -55,6 +60,7 @@ export const readSkillSnapshot = async (
     userId,
     expectedCopyVersion,
     resourcePath,
+    originalTextOf,
     state = "published",
   }: {
     skillId: SafeId<"agentSkill">;
@@ -62,6 +68,11 @@ export const readSkillSnapshot = async (
     userId: SafeId<"user">;
     resourcePath?: string | undefined;
     expectedCopyVersion?: string | undefined;
+    /**
+     * Of the files kept as their uploaded bytes, which come with their
+     * extracted text; the rest come with none. All of them when left out.
+     */
+    originalTextOf?: readonly string[] | undefined;
     state?: SkillState | undefined;
   },
 ): Promise<Result<Snapshot, HandlerError | SafeDbError>> => {
@@ -82,6 +93,7 @@ export const readSkillSnapshot = async (
             return Result.err(conflict);
           }
           const resources = await readSkillFolderFiles(tx, {
+            originalTextOf,
             selection:
               resourcePath === undefined ? undefined : { path: resourcePath },
             skillId,
@@ -98,8 +110,9 @@ export const readSkillSnapshot = async (
                 sizeBytes: Buffer.byteLength(skill.body),
               },
               ...files.map(
-                ({ content, originalMediaType, path, sizeBytes }) => ({
+                ({ content, id, originalMediaType, path, sizeBytes }) => ({
                   content,
+                  id,
                   originalMediaType,
                   path,
                   sizeBytes,
@@ -139,6 +152,10 @@ export const buildPackage = (
       (!file && path !== to) ||
       (to !== null && isKnownBinaryResourcePath(to))
     ) {
+      return Result.err(invalidChanges());
+    }
+    // Checked where a path is new, so a file already there stays editable.
+    if (to !== null && !stored.has(to) && isIgnoredSkillPackagePath(to)) {
       return Result.err(invalidChanges());
     }
     touched.add(path);

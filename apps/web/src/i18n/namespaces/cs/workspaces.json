@@ -985,6 +985,7 @@
       "emptyFoldersToDelete": "{count, plural, one {# prázdná složka ke smazání} few {# prázdné složky ke smazání} other {# prázdných složek ke smazání} many {# prázdné složky ke smazání}}",
       "expandFolder": "Rozbalit složku",
       "failed": "Uspořádání se nezdařilo",
+      "foldersKept": "Složky, které už nejsou prázdné, zůstaly zachovány: {folders}",
       "generateAi": "Generovat návrhy pomocí AI",
       "generating": "Generuji návrhy pomocí AI…",
       "instructionsEmpty": "Žádné vlastní pokyny",

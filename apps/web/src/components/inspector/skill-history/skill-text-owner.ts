@@ -1,5 +1,7 @@
 import { Result } from "better-result";
 
+import { SKILL_FILE_NAME } from "@stll/skills/format";
+
 import { detached } from "@/lib/detached";
 
 /** How long typing pauses before it is saved. */
@@ -15,13 +17,20 @@ const UNANSWERED_TEXTS_MAX = 20;
 
 export type SkillFileText = { content: string; path: string };
 
+/** The files a write gave another path: the old one, and the new one. */
+export type SkillFileMoves = ReadonlyMap<string, string>;
+
+const NO_MOVES: SkillFileMoves = new Map();
+
 /** A write of this window: the copy it was based on, and the one it made. */
 export type SkillCopyWrite = {
   copyVersion: string;
   expectedCopyVersion: string;
-  /** The file this write gave another path. */
-  renamed?: { from: string; to: string } | undefined;
+  moves: SkillFileMoves;
+  /** By the path a file had before this write. */
   replaced: ReplacedFiles;
+  /** Text this write put into files, by the path they have after it. */
+  rewritten: readonly SkillFileText[];
 };
 
 /** A path means a file only together with the copy it was read from. */
@@ -89,9 +98,23 @@ type WriteOptions = {
   base: string;
   /** Send `base` as it is, whatever this window has written since. */
   exact?: boolean | undefined;
-  renamed?: SkillCopyWrite["renamed"];
   replaced?: ReplacedFiles | undefined;
 };
+
+type MoveOptions<T> = {
+  /** The version of the copy the person looks at. */
+  base: string;
+  moves: SkillFileMoves;
+  /** The files whose links followed the moves, with their new text. */
+  rewritten: (result: T) => readonly SkillFileText[];
+};
+
+/**
+ * What a change of several files came to. It waits, and nothing is written,
+ * while text typed into one of the files could not be saved.
+ */
+export type SkillFilesChange<T> =
+  { type: "done"; result: T } | { type: "unsaved"; paths: readonly string[] };
 
 /** Whether a write left the text of a file, or of all of them, as it was. */
 const keepsText = ({ replaced }: SkillCopyWrite, path: string | undefined) =>
@@ -104,9 +127,10 @@ const createWriteLine = (onWritten: (write: SkillCopyWrite) => void) => {
 
   /**
    * The newest copy that differs from `copyVersion` only by writes of this
-   * window, and the path the file has there. It stops before a write that put
-   * other text into the file. A path read from a copy made after a rename is
-   * the path of whatever file stands there, never of the renamed one.
+   * window, and the path the file has now. The copy stops before a write that
+   * put other text into the file; the path still follows when that write moved
+   * it. A path read from a copy made after a move is the path of whatever file
+   * stands there, never of the moved one.
    */
   const follow = <T extends string | undefined>({
     copyVersion,
@@ -117,15 +141,21 @@ const createWriteLine = (onWritten: (write: SkillCopyWrite) => void) => {
   }): { copyVersion: string; path: string | T } => {
     let version = copyVersion;
     let at: string | T = path;
-    for (
-      let next = successors.get(version);
-      next !== undefined && keepsText(next, at);
-      next = successors.get(version)
-    ) {
-      version = next.copyVersion;
-      if (next.renamed !== undefined && next.renamed.from === at) {
-        at = next.renamed.to;
+    let hasSameText = true;
+    let next = successors.get(copyVersion);
+    while (next !== undefined) {
+      const movedTo = at === undefined ? undefined : next.moves.get(at);
+      if (!keepsText(next, at)) {
+        if (movedTo === undefined) {
+          break;
+        }
+        hasSameText = false;
       }
+      if (hasSameText) {
+        version = next.copyVersion;
+      }
+      at = movedTo ?? at;
+      next = successors.get(next.copyVersion);
     }
     return { copyVersion: version, path: at };
   };
@@ -150,26 +180,28 @@ const createWriteLine = (onWritten: (write: SkillCopyWrite) => void) => {
     }
   };
 
+  const newestCopy = (base: string) =>
+    follow({ copyVersion: base, path: undefined }).copyVersion;
+
   /** Write to the skill behind the writes already on their way. */
   const write = async <T extends { copyVersion: string }>(
     run: (expectedCopyVersion: string) => Promise<T>,
-    { base, exact = false, renamed, replaced = NO_FILES }: WriteOptions,
+    { base, exact = false, replaced = NO_FILES }: WriteOptions,
   ): Promise<T> =>
     await inTurn(async () => {
-      const expectedCopyVersion = exact
-        ? base
-        : follow({ copyVersion: base, path: undefined }).copyVersion;
+      const expectedCopyVersion = exact ? base : newestCopy(base);
       const result = await run(expectedCopyVersion);
       written({
         copyVersion: result.copyVersion,
         expectedCopyVersion,
-        renamed,
+        moves: NO_MOVES,
         replaced,
+        rewritten: [],
       });
       return result;
     });
 
-  return { follow, inTurn, write, written };
+  return { follow, inTurn, newestCopy, write, written };
 };
 
 /** The unsaved texts by path, and everyone who follows them. */
@@ -282,6 +314,94 @@ const createSettle = (
   };
 };
 
+type FileChangesOptions = {
+  drop: (path: string, text: UnsavedSkillText) => void;
+  line: ReturnType<typeof createWriteLine>;
+  settle: ReturnType<typeof createSettle>;
+  texts: UnsavedTexts;
+};
+
+/** Changes of several files at once, which no typed text is lost in. */
+const createFileChanges = ({
+  drop,
+  line: { inTurn, newestCopy, write, written },
+  settle,
+  texts,
+}: FileChangesOptions) => {
+  const unsavedAmong = (paths: readonly string[]) =>
+    paths.filter((path) => texts.all().has(path));
+
+  return {
+    /**
+     * Move files in one write once everything typed is saved, and take along
+     * what is typed into them meanwhile. The instructions link to the files,
+     * so their text has to be saved as well. Text typed for another file that
+     * still waits at a new path keeps the files where they are.
+     */
+    move: async <T extends { copyVersion: string }>(
+      { base, moves, rewritten }: MoveOptions<T>,
+      run: (expectedCopyVersion: string) => Promise<T>,
+    ): Promise<SkillFilesChange<T>> => {
+      await settle();
+      return await inTurn(async () => {
+        // Text typed since then has no failure yet: it moves along.
+        const paths = [
+          ...[SKILL_FILE_NAME, ...moves.keys()].filter(
+            (path) => (texts.all().get(path)?.failure ?? null) !== null,
+          ),
+          ...unsavedAmong([...moves.values()]),
+        ];
+        if (paths.length > 0) {
+          return { type: "unsaved", paths };
+        }
+        const expectedCopyVersion = newestCopy(base);
+        const result = await run(expectedCopyVersion);
+        const oldPaths = new Map([...moves].map(([from, to]) => [to, from]));
+        const files = rewritten(result);
+        texts.change((next) => {
+          const moving = [...moves].flatMap(([from, to]) => {
+            const text = next.get(from);
+            return text === undefined ? [] : [{ from, text, to }];
+          });
+          for (const { from } of moving) {
+            next.delete(from);
+          }
+          for (const { text, to } of moving) {
+            next.set(to, text);
+          }
+        });
+        written({
+          copyVersion: result.copyVersion,
+          expectedCopyVersion,
+          moves,
+          replaced: files.map(({ path }) => oldPaths.get(path) ?? path),
+          rewritten: files,
+        });
+        return { type: "done", result };
+      });
+    },
+    /** Delete files in one write once what is typed into them is saved. */
+    remove: async <T extends { copyVersion: string }>(
+      { base, paths }: { base: string; paths: readonly string[] },
+      run: (expectedCopyVersion: string) => Promise<T>,
+    ): Promise<SkillFilesChange<T>> => {
+      await Promise.all(paths.map(async (path) => await settle(path)));
+      const unsaved = unsavedAmong(paths);
+      if (unsaved.length > 0) {
+        return { type: "unsaved", paths: unsaved };
+      }
+      const result = await write(run, { base, replaced: paths });
+      for (const path of paths) {
+        const text = texts.all().get(path);
+        if (text !== undefined) {
+          drop(path, text);
+        }
+      }
+      return { type: "done", result };
+    },
+  };
+};
+
 /**
  * Everything typed into one skill that is not saved yet, and every write this
  * window makes to it. The page, the full screen and the side panel all type
@@ -305,7 +425,8 @@ export const createSkillTextOwner = ({
 }: SkillTextOwnerOptions) => {
   let edits = 0;
   const texts = createUnsavedTexts(onUnsaved);
-  const { follow, inTurn, write, written } = createWriteLine(onWritten);
+  const line = createWriteLine(onWritten);
+  const { follow, inTurn, write, written } = line;
   const { callOff, runLater } = createPauses(schedule);
   const queued = new Map<symbol, Promise<void>>();
   const sending = new Map<symbol, { done: Promise<void>; edit: number }>();
@@ -384,7 +505,9 @@ export const createSkillTextOwner = ({
     const saved = {
       copyVersion: sent.value.copyVersion,
       expectedCopyVersion,
+      moves: NO_MOVES,
       replaced: NO_FILES,
+      rewritten: [],
     };
     written(saved);
     onSaved({ content, path }, saved);
@@ -436,6 +559,7 @@ export const createSkillTextOwner = ({
     callOff(file);
     texts.change((next) => next.delete(path));
   };
+  const { move, remove } = createFileChanges({ drop, line, settle, texts });
 
   return {
     subscribe: texts.subscribe,
@@ -471,34 +595,8 @@ export const createSkillTextOwner = ({
     latest: (version: string, path: string) =>
       follow({ copyVersion: version, path }).copyVersion,
     write,
-    /**
-     * Rename a file once its text is saved, and take along what is typed into
-     * it meanwhile. Null when the text could not be saved, or when text typed
-     * for another file still waits at the new path: the file keeps its name
-     * then.
-     */
-    rename: async <T extends { copyVersion: string }>(
-      { base, from, to }: { base: string; from: string; to: string },
-      run: (expectedCopyVersion: string) => Promise<T>,
-    ): Promise<T | null> => {
-      if (!(await settle(from)) || texts.all().has(to)) {
-        return null;
-      }
-      return await write(
-        async (expectedCopyVersion) => {
-          const result = await run(expectedCopyVersion);
-          const text = texts.all().get(from);
-          if (text !== undefined) {
-            texts.change((next) => {
-              next.delete(from);
-              next.set(to, text);
-            });
-          }
-          return result;
-        },
-        { base, renamed: { from, to } },
-      );
-    },
+    move,
+    remove,
     /** Gives up what is unsaved in one file, or in all of them. */
     discard: (path?: string) => {
       for (const [at, text] of texts.all()) {

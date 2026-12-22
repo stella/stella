@@ -9,11 +9,14 @@ import {
  * - `answer`: the entry is a reference and nothing else, so the decisions it
  *   names are the answer, and the text index is read only when none does.
  * - `pin`: the entry carries a reference among other words. The words are a
- *   text search like any other, with its facets, total and pages, and the
- *   decisions the reference names are shown above its results rather than
- *   instead of them.
- * - `none`: no reference, or a continuation page of a text search that an
- *   entry answered by identity never has.
+ *   text search like any other, with its facets, total and pages, and up to
+ *   a page of the decisions the reference names are shown above its first
+ *   page rather than instead of its results. The text search leaves out the
+ *   works pinned, and only those: a named decision past the pins stays a
+ *   text result wherever its words rank it.
+ * - `none`: no reference, or a continuation page. A cursor carries the works
+ *   its first page pinned, and an entry answered by identity has no text
+ *   search to continue.
  */
 export type SearchIdentityRole = "answer" | "pin" | "none";
 
@@ -21,13 +24,10 @@ export const searchIdentityRole = (
   intent: DecisionQueryIntent,
   { paging }: { paging: boolean },
 ): SearchIdentityRole => {
-  if (intent.type !== "identifier") {
+  if (intent.type !== "identifier" || paging) {
     return "none";
   }
-  if (!isWholeEntryIdentifier(intent)) {
-    return "pin";
-  }
-  return paging ? "none" : "answer";
+  return isWholeEntryIdentifier(intent) ? "answer" : "pin";
 };
 
 type IdentityAnswerPageInput<THit> = {
@@ -60,25 +60,20 @@ export const identityAnswerPage = <THit>({
     : { type: "answer", page: ranked.slice(offset, offset + limit) };
 
 /**
- * A page of text results with the decisions a reference names above it. A
- * named decision is shown once: the text ranking's copy of it is dropped, on
- * the first page where it is pinned and on every later page, so paging never
- * repeats it.
+ * A first page of text results with the decisions a reference pins above it.
+ * The text scan leaves the pinned works out on every page, so the ranking
+ * holds none of them; the identity read and the scan are separate
+ * statements, though, and a decision whose work changed between them is
+ * still shown once.
  */
 export const withPinnedDecisions = <THit extends { id: string }>({
   pinned,
-  pinnedIds,
   ranked,
 }: {
   /** The named decisions shown on this page, in their own order. */
   pinned: readonly THit[];
-  /** Every decision the reference names, shown here or on the first page. */
-  pinnedIds: ReadonlySet<string>;
   ranked: readonly THit[];
 }): THit[] => [
   ...pinned,
-  ...ranked.filter(
-    (hit) =>
-      !pinnedIds.has(hit.id) && !pinned.some((shown) => shown.id === hit.id),
-  ),
+  ...ranked.filter((hit) => !pinned.some((shown) => shown.id === hit.id)),
 ];

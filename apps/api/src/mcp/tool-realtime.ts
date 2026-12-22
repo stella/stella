@@ -1,5 +1,6 @@
 import { Result } from "better-result";
 
+import { RESOURCE_TYPE } from "@stll/api-contract";
 import { MCP_CAPABILITY_EXECUTORS } from "@stll/api-contract/mcp-capability-executors";
 
 import {
@@ -25,6 +26,7 @@ import { observeFailure } from "@/api/lib/observability/observe-failure";
 import {
   announceResourceSetUpdates,
   noResourceSetUpdates,
+  organizationResourceSetUpdates,
   type ResourceSetRealtime,
 } from "@/api/lib/resource-set-realtime";
 import type { McpWriteToolName } from "@/api/mcp/matter-requirement";
@@ -74,7 +76,9 @@ export const WRITE_TOOL_REALTIME = {
   remove_matter_member: [organizationWorkspaceRealtimeUpdates],
   create_organization: NO_ROUTE_REALTIME,
   update_organization_settings: NO_ROUTE_REALTIME,
-  set_practice_jurisdictions: NO_ROUTE_REALTIME,
+  set_practice_jurisdictions: [
+    organizationResourceSetUpdates(RESOURCE_TYPE.ORGANIZATION),
+  ],
   fill_template: NO_ROUTE_REALTIME,
   save_filled_template: NO_ROUTE_REALTIME,
   create_template: NO_ROUTE_REALTIME,

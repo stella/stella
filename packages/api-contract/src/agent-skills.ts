@@ -18,10 +18,12 @@ export const SKILL_SOURCE_UNREACHABLE_CODE = "skill_source_unreachable";
  * be read, or a file's text past what one stored resource may hold or past
  * what a model may read in one piece (an AI rewrite reads the whole file); a
  * file that is not in the skill, a path another file has, or a skill that
- * holds as many files as it may.
+ * holds as many files as it may; or a move whose links run through more text
+ * than one request updates.
  */
 export const SKILL_RESOURCE_REFUSAL_CODE = {
   countLimit: "skill_resource_count_limit",
+  linksTooLarge: "skill_resource_links_too_large",
   notFound: "skill_resource_not_found",
   pathTaken: "skill_resource_path_taken",
   pathInvalid: "skill_resource_path_invalid",

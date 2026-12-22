@@ -30,8 +30,6 @@ const REPLACE_CONTRACT_DEBT_IDS = [
   "apps/api/src/handlers/folio-collab/snapshot-store.ts",
   "apps/api/src/handlers/legal-reader/annotations/update.ts",
   "apps/api/src/handlers/lists/items/fact-details/update.ts",
-  "apps/api/src/handlers/organization-settings/anonymization-blacklist/update.ts",
-  "apps/api/src/handlers/organization-settings/practice-jurisdictions/update.ts",
   "apps/api/src/handlers/organization-settings/update-ai-config.ts",
   "apps/api/src/handlers/playbooks/update.ts",
   "apps/api/src/handlers/properties/update.ts",

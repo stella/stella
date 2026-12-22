@@ -62,11 +62,13 @@ export type CombinedToolsAndSchemaProvider =
  */
 export const COMBINED_TOOLS_AND_SCHEMA = {
   anthropic: {
+    "claude-sonnet-5-6": true,
     "claude-sonnet-5-5": true,
     "claude-sonnet-5": true,
     "claude-fable-5-2": true,
     "claude-fable-5-1": true,
     "claude-fable-5": true,
+    "claude-opus-5-6": true,
     "claude-opus-5-5": true,
     "claude-opus-5": true,
     "claude-opus-4-8": true,
@@ -97,6 +99,8 @@ export const COMBINED_TOOLS_AND_SCHEMA = {
     "google/gemini-3.5-flash-lite": true,
     "google/gemini-3.1-pro-preview": true,
     "anthropic/claude-haiku-5.5": true,
+    "anthropic/claude-opus-5.6": true,
+    "anthropic/claude-sonnet-5.6": true,
     "anthropic/claude-sonnet-5.5": true,
     "anthropic/claude-sonnet-5": true,
     "anthropic/claude-opus-5": true,
@@ -140,6 +144,8 @@ export const OPENROUTER_JSON_OBJECT_ONLY = {
   "google/gemini-3.5-flash-lite": false,
   "google/gemini-3.1-pro-preview": false,
   "anthropic/claude-haiku-5.5": false,
+  "anthropic/claude-opus-5.6": false,
+  "anthropic/claude-sonnet-5.6": false,
   "anthropic/claude-sonnet-5.5": false,
   "anthropic/claude-sonnet-5": false,
   "anthropic/claude-opus-5": false,

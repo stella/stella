@@ -985,6 +985,7 @@
       "emptyFoldersToDelete": "{count, plural, one {# pusty folder do usunięcia} few {# puste foldery do usunięcia} many {# pustych folderów do usunięcia} other {# pustego folderu do usunięcia}}",
       "expandFolder": "Rozwiń folder",
       "failed": "Porządkowanie nie powiodło się",
+      "foldersKept": "Foldery, które nie są już puste, zostały zachowane: {folders}",
       "generateAi": "Generuj sugestie AI",
       "generating": "Generowanie sugestii AI…",
       "instructionsEmpty": "Brak niestandardowych instrukcji",

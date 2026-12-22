@@ -211,9 +211,8 @@ describe("anonymization write-cap helpers", () => {
     expect(canonicals).toEqual(["Firm Term 0000", "Firm Term 0001"]);
   });
 
-  test("a set left over its cap is still readable, so the replace can converge it", async () => {
-    // The replacement handler is the only API path that deletes these rows,
-    // and it has to see a row to delete it. Panicking at the cap would make
+  test("a set left over its cap is still readable, so removals can bring it down", async () => {
+    // A removal has to see a row to delete it. Panicking at the cap would make
     // the one set that needs repairing the one set nobody can repair.
     const rows = await runRolledBack(async (tx) => {
       const { organizationId, workspaceId } = await seedScope(tx);
@@ -350,7 +349,7 @@ describe("anonymization write-cap helpers", () => {
     expect(keys).toHaveLength(2);
   });
 
-  test("the org-wide replace takes a lock of its own", async () => {
+  test("an org-wide change takes a lock of its own", async () => {
     const keys = await runRolledBack(async (tx) => {
       const { organizationId, workspaceId } = await seedScope(tx);
 

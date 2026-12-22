@@ -149,7 +149,18 @@ const createPerson = (server: Server, name: PersonId) => {
       show(path, content, copyVersion);
     },
     onUnsaved: () => undefined,
-    onWritten: () => undefined,
+    onWritten: ({ copyVersion, moves, rewritten }) => {
+      // The page shows the links a move changed as soon as it is answered.
+      for (const [from, to] of moves) {
+        const file = shownFile(fileAt(from));
+        if (file.path === from) {
+          shown.set(fileAt(from), { ...file, path: to });
+        }
+      }
+      for (const { content, path } of rewritten) {
+        shown.set(fileAt(path), { content, path, version: copyVersion });
+      }
+    },
     readStored: async (path) => {
       const file = server.at(path);
       return await Promise.resolve(
@@ -266,7 +277,13 @@ const step = fc.oneof(
   },
   {
     weight: 2,
-    arbitrary: fc.record({ id: fileId, type: fc.constant("rename"), who }),
+    arbitrary: fc.record({
+      ids: fc.uniqueArray(fileId, { maxLength: 2, minLength: 1 }),
+      /** Whether the files link to each other, so their text changes too. */
+      links: fc.boolean(),
+      type: fc.constant("move"),
+      who,
+    }),
   },
   { weight: 1, arbitrary: fc.record({ type: fc.constant("publish"), who }) },
   { weight: 1, arbitrary: fc.record({ type: fc.constant("discard"), who }) },
@@ -295,21 +312,47 @@ const createSession = () => {
     running.push(work.then(() => undefined, refused));
   };
 
-  const rename = (by: PersonId, id: FileId) => {
+  const move = (by: PersonId, ids: readonly FileId[], links: boolean) => {
     const { owner, shownFile } = people[by];
-    const { path: from, version } = shownFile(id);
-    // The page renames a file under the name it has read.
-    if (from !== server.file(id).path) {
+    const { version } = shownFile(ids[0] ?? panic("Nothing to move"));
+    // The page moves files under the names it has read, from one copy.
+    if (
+      ids.some(
+        (id) =>
+          shownFile(id).path !== server.file(id).path ||
+          shownFile(id).version !== version,
+      )
+    ) {
       return;
     }
     renames += 1;
-    const to = `${id}-${String(renames)}`;
+    const targets = new Map(ids.map((id) => [id, `${id}-${String(renames)}`]));
+    const linked = `links ${String(renames)}`;
     start(
-      owner.rename(
-        { base: version, from, to },
+      owner.move(
+        {
+          base: version,
+          moves: new Map(
+            [...targets].map(([id, to]) => [shownFile(id).path, to]),
+          ),
+          rewritten: () =>
+            links
+              ? [...targets.values()].map((path) => ({ content: linked, path }))
+              : [],
+        },
         async (expected) =>
           await server.request({
-            apply: () => server.store(id, { ...server.file(id), path: to }),
+            apply: () => {
+              for (const [id, path] of targets) {
+                const file = server.file(id);
+                server.store(
+                  id,
+                  links
+                    ? { content: linked, path, writer: null }
+                    : { ...file, path },
+                );
+              }
+            },
             by,
             expected,
             path: null,
@@ -367,8 +410,8 @@ const createSession = () => {
       case "answer":
         server.answer(action.outcome);
         break;
-      case "rename":
-        rename(action.who, action.id);
+      case "move":
+        move(action.who, action.ids, action.links);
         break;
       case "publish": {
         const { owner, shownFile } = people[action.who];
@@ -559,23 +602,103 @@ test("a file keeps its name until its text is saved", async () => {
   const server = createServer();
   const { owner, type } = createPerson(server, "eva");
   type("context", "typed");
-  const renamed = owner.rename(
-    { base: server.version(), from: "context", to: "context-1" },
-    async () => await Promise.resolve(panic("Renamed too early")),
+  const moved = owner.move(
+    {
+      base: server.version(),
+      moves: new Map([["context", "context-1"]]),
+      rewritten: () => [],
+    },
+    async () => await Promise.resolve(panic("Moved too early")),
   );
   await settleTurns();
   server.answer("lost");
 
-  expect(await renamed).toBeNull();
+  expect(await moved).toEqual({ paths: ["context"], type: "unsaved" });
   expect(server.file("context").path).toBe("context");
   expect(owner.getSnapshot().get("context")?.failure).toBe("other");
+});
+
+test("text typed while several files move goes to their new paths", async () => {
+  const { people, run, running, server } = createSession();
+  const { eva } = people;
+  run({
+    ids: ["instructions", "context"],
+    links: false,
+    type: "move",
+    who: "eva",
+  });
+  await settleTurns();
+  eva.type("instructions", "typed");
+  eva.type("context", "typed too");
+  server.answerAtOnce();
+  await Promise.all(running);
+
+  expect([...eva.owner.getSnapshot().keys()]).toEqual([
+    "instructions-1",
+    "context-1",
+  ]);
+  expect(await eva.owner.settle()).toBe(true);
+  expect(server.file("instructions")).toMatchObject({
+    content: "typed",
+    path: "instructions-1",
+  });
+  expect(server.file("context")).toMatchObject({
+    content: "typed too",
+    path: "context-1",
+  });
+});
+
+test("text typed over links a move changed waits at the new path", async () => {
+  const { people, run, running, server } = createSession();
+  const { eva } = people;
+  run({ ids: ["context"], links: true, type: "move", who: "eva" });
+  await settleTurns();
+  eva.type("context", "typed");
+  server.answerAtOnce();
+  await Promise.all(running);
+
+  expect(await eva.owner.settle()).toBe(false);
+  expect(server.file("context").content).toBe("links 1");
+  expect(eva.owner.getSnapshot().get("context-1")).toMatchObject({
+    content: "typed",
+    failure: "conflict",
+  });
+});
+
+test("files are deleted once what was typed into them is saved", async () => {
+  const server = createServer();
+  const { owner, type } = createPerson(server, "eva");
+  const paths = [...FILE_IDS];
+  const deleted: string[] = [];
+  const remove = async () =>
+    await owner.remove(
+      { base: server.version(), paths },
+      async (expected) =>
+        await server.request({
+          apply: () => deleted.push(...paths),
+          by: "eva",
+          expected,
+          path: null,
+        }),
+    );
+  type("context", "typed");
+  const refused = remove();
+  await settleTurns();
+  server.answer("lost");
+  expect(await refused).toEqual({ paths: ["context"], type: "unsaved" });
+  expect(deleted).toEqual([]);
+
+  server.answerAtOnce();
+  expect(await remove()).toMatchObject({ type: "done" });
+  expect(server.file("context").content).toBe("typed");
+  expect(deleted).toEqual(paths);
 });
 
 test("a discarded rename gives the old path back to the restored file", async () => {
   const { people, run, running, server } = createSession();
   const { eva } = people;
   server.answerAtOnce();
-  run({ id: "context", type: "rename", who: "eva" });
+  run({ ids: ["context"], links: false, type: "move", who: "eva" });
   await Promise.all(running);
   eva.read();
   run({ type: "discard", who: "eva" });

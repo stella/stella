@@ -238,10 +238,24 @@ export const skillPathExclusion = (path: string): SkillPathExclusion | null => {
 };
 
 /**
+ * Whether an import drops `path` (relative to the skill folder) without
+ * reporting it. A skill never stores a file there: its own export would lose
+ * the file on the way back in.
+ */
+export const isIgnoredSkillPackagePath = (path: string): boolean =>
+  isOsMetadataPath(path) || isReservedSkillPackagePath(path);
+
+/** Whether a skill may store a file at `path` and read it back from a package. */
+export const isStorableSkillResourcePath = (path: string): boolean =>
+  path.length <= SKILL_PACKAGE_LIMITS.resourcePathMaxChars &&
+  SKILL_PACKAGE_RESOURCE_PATH_PATTERN.test(path) &&
+  !isIgnoredSkillPackagePath(path);
+
+/**
  * Key two paths collide under: case-insensitive file systems (macOS, Windows)
  * and Unicode normalization would unpack them onto the same file.
  */
-const resourcePathCollisionKey = (path: string): string =>
+export const resourcePathCollisionKey = (path: string): string =>
   normalizeUnicode(path, "NFC").toLowerCase();
 
 export const SKILL_METADATA_REGISTRY = {

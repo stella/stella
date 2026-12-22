@@ -144,6 +144,21 @@ const textsOf = ({ resources }: SkillView) =>
 const base = async (skillId: SafeId<"agentSkill">) =>
   (await view(skillId, "draft")).copyVersion;
 
+/** How often the skill and its draft were written. */
+const writesOf = async (skillId: SafeId<"agentSkill">) => {
+  const [row] = await testDb
+    .select({
+      draft: agentSkillDrafts.copyWrites,
+      skill: agentSkills.copyWrites,
+    })
+    .from(agentSkills)
+    .leftJoin(agentSkillDrafts, eq(agentSkillDrafts.skillId, agentSkills.id))
+    .where(eq(agentSkills.id, skillId));
+  return row === undefined
+    ? panic("Missing skill")
+    : { draft: row.draft ?? 0, skill: row.skill };
+};
+
 const saveBody = async (skillId: SafeId<"agentSkill">, body: string) =>
   await call(updateSkill.handler, {
     body: { body, expectedCopyVersion: await base(skillId) },
@@ -251,6 +266,98 @@ describe("a published skill's draft", () => {
         }),
       ),
     ).toMatchObject({ code: 409, refusal: API_VERSION_CONFLICT_ERROR_CODE });
+  });
+
+  test("moving and deleting several files is one change of the draft until published, and discarding returns them", async () => {
+    const published = {
+      "guides/a.md": "Read [b](b.md).",
+      "guides/b.md": "Terms.",
+      "old/c.md": "Old.",
+      "old/d.md": "Older.",
+    };
+    const seedFiles = async () => {
+      const skillId = await seed("Read [a](guides/a.md).");
+      await testDb.insert(agentSkillResources).values(
+        Object.entries(published).map(([path, content]) => ({
+          content,
+          organizationId: ids.orgA,
+          path,
+          sizeBytes: content.length,
+          skillId,
+        })),
+      );
+      return skillId;
+    };
+    const edit = async (skillId: SafeId<"agentSkill">) => {
+      const before = await writesOf(skillId);
+      const moved = await call(renameSkillResource.handler, {
+        body: {
+          expectedCopyVersion: await base(skillId),
+          moves: [
+            { newPath: "texts/a.md", oldPath: "guides/a.md" },
+            { newPath: "b.md", oldPath: "guides/b.md" },
+          ],
+        },
+        params: { skillId },
+      });
+      expectOk(moved);
+      expect(await writesOf(skillId)).toEqual({
+        ...before,
+        draft: before.draft + 1,
+      });
+      const deleted = await call(deleteSkillResource.handler, {
+        body: {
+          expectedCopyVersion: await base(skillId),
+          paths: ["old/c.md", "old/d.md"],
+        },
+        params: { skillId },
+      });
+      expectOk(deleted);
+      expect(await writesOf(skillId)).toEqual({
+        ...before,
+        draft: before.draft + 2,
+      });
+    };
+    const edited = { "b.md": "Terms.", "texts/a.md": "Read [b](../b.md)." };
+
+    const skillId = await seedFiles();
+    await edit(skillId);
+    const open = await view(skillId, "published");
+    expect(open.body).toBe("Read [a](guides/a.md).");
+    expect(textsOf(open)).toEqual(published);
+    expect(textsOf(await view(skillId, "draft"))).toEqual(edited);
+    expect(
+      Object.fromEntries(
+        open.draft?.files.map(({ change, path, publishedPath }) => [
+          path,
+          [change, publishedPath],
+        ]) ?? panic("The draft is open"),
+      ),
+    ).toEqual({
+      "b.md": ["renamed", "guides/b.md"],
+      "old/c.md": ["deleted", null],
+      "old/d.md": ["deleted", null],
+      "texts/a.md": ["renamed", "guides/a.md"],
+    });
+
+    expectOk(await publish(skillId));
+    const after = await view(skillId, "published");
+    expect(after.body).toBe("Read [a](texts/a.md).");
+    expect(textsOf(after)).toEqual(edited);
+    expect(after.draft).toBeNull();
+
+    const discarded = await seedFiles();
+    await edit(discarded);
+    expectOk(
+      await call(discardSkillDraft.handler, {
+        body: { expectedCopyVersion: await base(discarded) },
+        params: { skillId: discarded },
+      }),
+    );
+    const back = await view(discarded, "draft");
+    expect(back.draft).toBeNull();
+    expect(back.body).toBe("Read [a](guides/a.md).");
+    expect(textsOf(back)).toEqual(published);
   });
 
   test("a chat stops trusting the draft's text once it is discarded", async () => {

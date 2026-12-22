@@ -985,6 +985,7 @@
       "emptyFoldersToDelete": "{count, plural, one {# pasta vazia para excluir} many {# pastas vazias para excluir} other {# pastas vazias para excluir}}",
       "expandFolder": "Expandir pasta",
       "failed": "Falha na organização",
+      "foldersKept": "As pastas que não estão mais vazias foram mantidas: {folders}",
       "generateAi": "Gerar sugestões de IA",
       "generating": "Gerando sugestões de IA…",
       "instructionsEmpty": "Sem instruções personalizadas",

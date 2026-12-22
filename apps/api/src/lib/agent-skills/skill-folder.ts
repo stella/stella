@@ -1,6 +1,15 @@
 import { panic, Result } from "better-result";
 import type { InferErr, InferOk } from "better-result";
-import { and, asc, eq, inArray, isNull, type SQL, sql } from "drizzle-orm";
+import {
+  and,
+  asc,
+  eq,
+  inArray,
+  isNull,
+  type SQL,
+  sql,
+  type SQLWrapper,
+} from "drizzle-orm";
 import type { AnyPgColumn } from "drizzle-orm/pg-core";
 import * as v from "valibot";
 
@@ -253,6 +262,11 @@ const isPathFree = () =>
   )`;
 
 type ReadSkillFolderFilesOptions = {
+  /**
+   * Of the files kept as their uploaded bytes, which come with their
+   * extracted text; the rest come with none. All of them when left out.
+   */
+  originalTextOf?: readonly string[] | undefined;
   selection?: SkillFileSelection | undefined;
   skillId: SafeId<"agentSkill">;
   state: SkillState;
@@ -261,8 +275,16 @@ type ReadSkillFolderFilesOptions = {
 /** The files of one state of a skill with their texts, in path order. */
 export const readSkillFolderFiles = async (
   tx: Transaction,
-  { selection, skillId, state }: ReadSkillFolderFilesOptions,
+  { originalTextOf, selection, skillId, state }: ReadSkillFolderFilesOptions,
 ): Promise<Result<SkillFolderFile[], HandlerError>> => {
+  const textOf = <T extends string | null>({
+    content,
+    mediaType,
+    path,
+  }: Record<"content" | "mediaType" | "path", SQLWrapper>) =>
+    originalTextOf === undefined
+      ? sql<T>`${content}`
+      : sql<T>`CASE WHEN ${mediaType} IS NULL OR ${inArray(path, [...originalTextOf])} THEN ${content} ELSE '' END`;
   const limit = LIMITS.agentSkillResourcesPerSkill;
   const tooMany = () =>
     Result.err(
@@ -276,7 +298,11 @@ export const readSkillFolderFiles = async (
     const read = await readBounded(
       tx
         .select({
-          content: agentSkillResources.content,
+          content: textOf<string>({
+            content: agentSkillResources.content,
+            mediaType: agentSkillResources.originalMediaType,
+            path: agentSkillResources.path,
+          }),
           id: agentSkillResources.id,
           originalMediaType: agentSkillResources.originalMediaType,
           originalS3Key: agentSkillResources.originalS3Key,
@@ -301,15 +327,20 @@ export const readSkillFolderFiles = async (
   const drafted = <T>(column: AnyPgColumn, published: AnyPgColumn) =>
     sql<T>`CASE WHEN ${agentSkillDraftFiles.content} IS NOT NULL THEN ${column} ELSE ${published} END`;
   const workingPath = sql<string>`CASE WHEN ${agentSkillDraftFiles.id} IS NULL THEN ${agentSkillResources.path} ELSE ${agentSkillDraftFiles.path} END`;
+  const mediaType = drafted<string | null>(
+    agentSkillDraftFiles.originalMediaType,
+    agentSkillResources.originalMediaType,
+  );
   const kept = await readBounded(
     tx
       .select({
-        content: sql<string>`COALESCE(${agentSkillDraftFiles.content}, ${agentSkillResources.content})`,
+        content: textOf<string>({
+          content: sql`COALESCE(${agentSkillDraftFiles.content}, ${agentSkillResources.content})`,
+          mediaType,
+          path: workingPath,
+        }),
         id: agentSkillResources.id,
-        originalMediaType: drafted<string | null>(
-          agentSkillDraftFiles.originalMediaType,
-          agentSkillResources.originalMediaType,
-        ),
+        originalMediaType: mediaType,
         originalS3Key: drafted<string | null>(
           agentSkillDraftFiles.originalS3Key,
           agentSkillResources.originalS3Key,
@@ -347,7 +378,11 @@ export const readSkillFolderFiles = async (
   const added = await readBounded(
     tx
       .select({
-        content: agentSkillDraftFiles.content,
+        content: textOf<string | null>({
+          content: agentSkillDraftFiles.content,
+          mediaType: agentSkillDraftFiles.originalMediaType,
+          path: agentSkillDraftFiles.path,
+        }),
         id: agentSkillDraftFiles.id,
         originalMediaType: agentSkillDraftFiles.originalMediaType,
         originalS3Key: agentSkillDraftFiles.originalS3Key,
@@ -394,7 +429,7 @@ export const readSkillFolderFiles = async (
 /** The paths `readSkillFolderFiles` serves, without the texts. */
 export const readSkillFolderPaths = async (
   tx: Transaction,
-  { skillId, state }: Omit<ReadSkillFolderFilesOptions, "selection">,
+  { skillId, state }: Pick<ReadSkillFolderFilesOptions, "skillId" | "state">,
 ): Promise<string[]> => {
   const limit = LIMITS.agentSkillResourcesPerSkill;
   if (state === "published") {

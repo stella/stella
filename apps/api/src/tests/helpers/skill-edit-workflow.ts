@@ -2,6 +2,7 @@ import { and, eq } from "drizzle-orm";
 import { deepStrictEqual, ok } from "node:assert";
 
 import type { SkillState } from "@stll/api-contract";
+import type { AuditAction } from "@stll/api-contract/audit-log";
 
 import {
   agentSkillResources,
@@ -20,7 +21,6 @@ import {
 import {
   AUDIT_ACTION,
   AUDIT_RESOURCE_TYPE,
-  type AuditAction,
   type FieldDiffs,
 } from "@/api/lib/audit-log";
 import { VERSION_CONFLICT_ERROR_CODE } from "@/api/lib/optimistic-concurrency";
@@ -142,6 +142,7 @@ const editFixture = async ({
     changes,
   }: {
     action?: AuditAction;
+    /** Files the write created, sorted after the seeded ones. */
     added?: (typeof target)[];
     body?: string;
     file?: typeof target;

@@ -44,7 +44,7 @@ type OpenSearchHitOptions = {
   scope: SearchRecentsScope;
   /** Receives the recent-files list after an opened file joins it. */
   onRecentFiles: (files: RecentFileWithIdentity[]) => void;
-  openEntityLocation: (location: EntityLocation) => Promise<void>;
+  openEntityLocation: ReturnType<typeof useOpenEntityLocation>;
   resolveCurrentFileFieldId: (
     hit: RecentFileFieldInput,
   ) => Promise<string | null>;
@@ -62,18 +62,18 @@ export const useOpenEntityLocation = (scope: SearchRecentsScope) => {
   const router = useRouter();
   const queryClient = useQueryClient();
 
-  return async (location: EntityLocation) => {
+  return async (location: EntityLocation): Promise<"opened" | "superseded"> => {
     if (!isSearchRecentsScopeCurrent(scope)) {
-      return;
+      return "superseded";
     }
     if (location.type === "matter") {
       await navigate({
         to: "/workspaces/$workspaceId",
         params: { workspaceId: location.workspaceId },
       });
-      return;
+      return "opened";
     }
-    await navigateToWorkspaceReveal({
+    return await navigateToWorkspaceReveal({
       entityId: location.entityId,
       fallbackFolderId: location.fallbackFolderId,
       navigate: async (options) => {
@@ -132,8 +132,8 @@ export const useOpenSearchHit = ({
     location,
     workspaceId,
   }: InspectorFile) => {
-    await openEntityLocation(location);
-    if (!isSearchRecentsScopeCurrent(scope)) {
+    const outcome = await openEntityLocation(location);
+    if (outcome === "superseded" || !isSearchRecentsScopeCurrent(scope)) {
       return;
     }
     await openEntityInInspector({

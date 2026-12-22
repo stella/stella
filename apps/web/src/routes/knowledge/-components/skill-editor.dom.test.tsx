@@ -32,6 +32,7 @@ Object.defineProperties(document, {
   queryCommandValue: { value: () => "", configurable: true, writable: true },
 });
 Object.assign(import.meta.env, { VITE_API_URL: "http://localhost:3001" });
+const { useImperativeHandle } = await import("react");
 const { contentDir } = await import("@stll/ui/use-content-dir");
 const { useMountEffect } = await import("@stll/ui/effects");
 const { stellaToast } = await import("@stll/ui/toast");
@@ -66,6 +67,8 @@ const { hasUnsavedWork } = await import("@/hooks/use-unsaved-work");
 const { useSkillText } =
   await import("@/components/inspector/skill-history/use-skill-text");
 const { SkillEditor } = await import("./skill-editor");
+const { withMovedFiles } =
+  await import("@/components/inspector/skill-history/skill-moved-files.logic");
 const { MemberSkillEditorPage } =
   await import("@/routes/knowledge/-member/member-skill-editor-page");
 const { Route: skillRoute } =
@@ -141,6 +144,14 @@ const instructionsIn = (patch: unknown) =>
   typeof patch.body === "string"
     ? { body: patch.body }
     : {};
+
+const textIn = (body: unknown, field: string) => {
+  const value: unknown =
+    typeof body === "object" && body !== null
+      ? Object.entries(body).find(([name]) => name === field)?.[1]
+      : undefined;
+  return typeof value === "string" ? value : undefined;
+};
 
 type PatchRequest = { method: string; pathname: string; body: unknown };
 
@@ -234,6 +245,10 @@ type MountOptions = {
   holdDetailRead?: Promise<undefined>;
   descriptionResponse?: "lost";
   resourceConflict?: boolean;
+  /** SKILL.md as a move saves it, with the links rewritten. */
+  movedBody?: string;
+  holdMove?: Promise<undefined>;
+  body?: string;
   /** What the skill is bound to. */
   binding?: Binding;
   aiAvailability?: OrganizationAIAvailability;
@@ -313,6 +328,9 @@ const mount = ({
   holdDetailRead,
   descriptionResponse,
   resourceConflict = false,
+  movedBody,
+  holdMove,
+  body: storedBody = "Instructions",
   binding = UNBOUND,
   aiAvailability = AI_AVAILABLE,
   publication = "published",
@@ -358,6 +376,7 @@ const mount = ({
   );
   let current: SkillDetail = {
     ...skillDetail(ownerUserId, "auto", binding),
+    body: storedBody,
     resources: withFile ? [resource] : [],
     publication,
     draft: changes,
@@ -490,29 +509,20 @@ const mount = ({
               { status: 409 },
             );
           }
-          if (
-            typeof body === "object" &&
-            body !== null &&
-            "content" in body &&
-            typeof body.content === "string"
-          ) {
-            current = {
-              ...current,
-              resources: [{ ...resource, content: body.content }],
-            };
+          const content = textIn(body, "content");
+          if (content !== undefined) {
+            current = { ...current, resources: [{ ...resource, content }] };
           }
-          if (
-            typeof body === "object" &&
-            body !== null &&
-            "newPath" in body &&
-            typeof body.newPath === "string"
-          ) {
+          const newPath = textIn(body, "newPath");
+          if (newPath !== undefined) {
+            await holdMove;
             current = {
               ...current,
+              body: movedBody ?? current.body,
               resources: [
                 {
                   ...(current.resources.at(0) ?? resource),
-                  path: body.newPath,
+                  path: newPath,
                 },
               ],
             };
@@ -522,6 +532,9 @@ const mount = ({
             ...current.resources[0],
             skillId: SKILL_ID,
             copyVersion: current.copyVersion,
+            ...(movedBody !== undefined && pathname.endsWith("/rename")
+              ? { rewrites: { body: movedBody, resources: [] } }
+              : {}),
           });
         }
         if (
@@ -685,6 +698,8 @@ const selectView = async (name: string) => {
 
 const openSettings = async () =>
   selectView(messages.knowledge.agentSkills.howItRuns);
+const openConfigure = async () =>
+  selectView(messages.organization.aiConfig.configure);
 
 const invocationControl = () =>
   screen.getByRole("combobox", {
@@ -920,6 +935,10 @@ test("readers select files across folders and download a single archive", async 
   );
   for (const file of [second, resource]) {
     fireEvent.click(await screen.findByRole("checkbox", { name: file.path }));
+    // Opening and closing folders on the way leaves the picks alone.
+    const folder = screen.getByRole("button", { name: "metody" });
+    fireEvent.click(folder);
+    fireEvent.click(folder);
   }
   fireEvent.click(
     screen.getByRole("button", {
@@ -1269,6 +1288,276 @@ test("dragging an existing file to a folder moves it with rename", async () => {
       },
     ]),
   );
+});
+
+/** Reads its text once per mount, as the real editor does. */
+const mockEditor = () => {
+  const editor = spyOn(markdown, "MarkdownHybridEditor").mockImplementation(
+    ({ ref, markdown: value, label, onMarkdownChange }) => {
+      const [text, setText] = useState(value);
+      useImperativeHandle(ref, () => ({
+        currentMarkdown: () => text,
+        captureForSave: () => text,
+        resetMarkdown: setText,
+      }));
+      return (
+        <textarea
+          dir={contentDir(text)}
+          aria-label={label}
+          value={text}
+          onChange={(event) => {
+            setText(event.currentTarget.value);
+            onMarkdownChange(event.currentTarget.value);
+          }}
+        />
+      );
+    },
+  );
+  spies.push(editor);
+};
+const linkedBody = `Read [notes](${resource.path}).`;
+const relinkedBody = "Read [notes](references/příloha.md).";
+
+test("an edit after a move keeps the links the move rewrote in SKILL.md", async () => {
+  mockEditor();
+  const { patches } = mount({
+    withFile: true,
+    body: linkedBody,
+    movedBody: relinkedBody,
+  });
+  drag(screen.getByRole("button", { name: "references" }))();
+  const input = await screen.findByDisplayValue(relinkedBody);
+  fireEvent.change(input, { target: { value: `${relinkedBody} Then sign.` } });
+  await waitFor(() =>
+    expect(patches).toMatchObject([
+      {
+        body: {
+          body: `${relinkedBody} Then sign.`,
+          expectedCopyVersion: "copy-2",
+        },
+      },
+    ]),
+  );
+});
+
+test("text typed while a move runs stays and cannot replace the new links", async () => {
+  mockEditor();
+  const move = Promise.withResolvers<undefined>();
+  const { patches, requests } = mount({
+    withFile: true,
+    body: linkedBody,
+    movedBody: relinkedBody,
+    holdMove: move.promise,
+  });
+  drag(screen.getByRole("button", { name: "references" }))();
+  await waitFor(() => expect(requests).toHaveLength(1));
+  const draft = `${linkedBody} Then sign.`;
+  fireEvent.change(screen.getByDisplayValue(linkedBody), {
+    target: { value: draft },
+  });
+  move.resolve(undefined);
+  // The save names the version before the move, so the server refuses it.
+  await waitFor(() =>
+    expect(patches).toMatchObject([
+      { body: { body: draft, expectedCopyVersion: reviewBase } },
+    ]),
+  );
+  expect(screen.getByDisplayValue(draft)).toBeTruthy();
+});
+
+test("text typed before leaving the instructions cannot replace links a move rewrites", async () => {
+  mockEditor();
+  const move = Promise.withResolvers<undefined>();
+  const { patches, requests } = mount({
+    withFile: true,
+    body: linkedBody,
+    movedBody: relinkedBody,
+    holdMove: move.promise,
+  });
+  drag(screen.getByRole("button", { name: "references" }))();
+  await waitFor(() => expect(requests).toHaveLength(1));
+  const draft = `${linkedBody} Then sign.`;
+  fireEvent.change(screen.getByDisplayValue(linkedBody), {
+    target: { value: draft },
+  });
+  await openSettings();
+  expect(screen.queryByDisplayValue(draft)).toBeNull();
+  move.resolve(undefined);
+  await waitFor(() =>
+    expect(patches).toMatchObject([
+      { body: { body: draft, expectedCopyVersion: reviewBase } },
+    ]),
+  );
+});
+
+test("the instructions reopen with the links a move rewrote while they were closed", async () => {
+  mockEditor();
+  const move = Promise.withResolvers<undefined>();
+  const read = Promise.withResolvers<undefined>();
+  const { client, requests } = mount({
+    withFile: true,
+    body: linkedBody,
+    movedBody: relinkedBody,
+    holdMove: move.promise,
+    holdDetailRead: read.promise,
+  });
+  drag(screen.getByRole("button", { name: "references" }))();
+  await waitFor(() => expect(requests).toHaveLength(1));
+  await openSettings();
+  move.resolve(undefined);
+  await waitFor(() => expect(client.isMutating()).toBe(0));
+  await openConfigure();
+  expect(await screen.findByDisplayValue(relinkedBody)).toBeTruthy();
+  read.resolve(undefined);
+});
+
+test("the instructions reopen with text saved while they were closed", async () => {
+  mockEditor();
+  const read = Promise.withResolvers<undefined>();
+  const { client, patches } = mount({ holdDetailRead: read.promise });
+  fireEvent.change(screen.getByDisplayValue("Instructions"), {
+    target: { value: "Instructions. Check dates." },
+  });
+  await openSettings();
+  await waitFor(() => expect(patches).toHaveLength(1));
+  // The answered save asks for a fresh read, which stays on its way.
+  const { queryKey } = skillDetailOptions(
+    user.activeOrganizationId,
+    user.id,
+    SKILL_ID,
+  );
+  await waitFor(() => expect(client.isFetching({ queryKey })).toBe(1));
+  await openConfigure();
+  const input = screen.getByRole("textbox", {
+    name: messages.markdownEditor.rawLabel,
+  });
+  const next = `${input instanceof HTMLTextAreaElement ? input.value : ""} Sign.`;
+  fireEvent.change(input, { target: { value: next } });
+  await waitFor(() =>
+    expect(patches).toMatchObject([
+      {
+        body: {
+          body: "Instructions. Check dates.",
+          expectedCopyVersion: reviewBase,
+        },
+      },
+      {
+        body: {
+          body: "Instructions. Check dates. Sign.",
+          expectedCopyVersion: "copy-2",
+        },
+      },
+    ]),
+  );
+  read.resolve(undefined);
+});
+
+test("a file opened right after a move starts from the version the move made", async () => {
+  mockEditor();
+  const read = Promise.withResolvers<undefined>();
+  const { client } = mount({
+    withFile: true,
+    body: linkedBody,
+    movedBody: relinkedBody,
+    holdDetailRead: read.promise,
+  });
+  drag(screen.getByRole("button", { name: "references" }))();
+  await screen.findByDisplayValue(relinkedBody);
+  await waitFor(() => expect(client.isMutating()).toBe(0));
+  fireEvent.click(fileButton());
+  expect(useInspectorTabsStore.getState().tabs).toContainEqual(
+    expect.objectContaining({
+      type: "skill-resource",
+      resourcePath: "references/příloha.md",
+      copyVersion: "copy-2",
+    }),
+  );
+  read.resolve(undefined);
+});
+
+test("text typed into the instructions that cannot be saved keeps the files where they are", async () => {
+  mockEditor();
+  const toast = spyOn(stellaToast, "add").mockReturnValue("unsaved");
+  spies.push(toast);
+  const { patches, requests } = mount({
+    body: linkedBody,
+    patchStatus: 500,
+    withFile: true,
+  });
+  const draft = `${linkedBody} Then sign.`;
+  fireEvent.change(screen.getByDisplayValue(linkedBody), {
+    target: { value: draft },
+  });
+  drag(screen.getByRole("button", { name: "references" }))();
+  await waitFor(() =>
+    expect(toast).toHaveBeenCalledWith(
+      expect.objectContaining({
+        description: "SKILL.md",
+        title: messages.common.unsavedChanges,
+      }),
+    ),
+  );
+  expect(patches.length).toBeGreaterThan(0);
+  expect(requests).toEqual([]);
+  expect(screen.getByDisplayValue(draft)).toBeTruthy();
+  expect(fileButton()).toBeTruthy();
+});
+
+test("a save names a version only for the text it was made on", () => {
+  const skill = {
+    body: "Old",
+    copyVersion: "copy-2",
+    resources: [
+      { path: "a.md", content: "[b](b.md)" },
+      { path: "b.md", content: "B" },
+    ],
+  };
+  const saved = {
+    copyVersion: "copy-3",
+    expectedCopyVersion: skill.copyVersion,
+    moves: new Map([["b.md", "c.md"]]),
+    replaced: ["SKILL.md", "a.md"],
+    rewritten: [
+      { path: "SKILL.md", content: "New" },
+      { path: "a.md", content: "[b](c.md)" },
+    ],
+  };
+  expect(withMovedFiles(skill, saved)).toEqual({
+    body: "New",
+    copyVersion: saved.copyVersion,
+    resources: [
+      { path: "a.md", content: "[b](c.md)" },
+      { path: "c.md", content: "B" },
+    ],
+  });
+  // A path means a file only in the copy it was read from.
+  const behind = { ...skill, copyVersion: "copy-1" };
+  expect(withMovedFiles(behind, saved)).toBe(behind);
+  const newer = { ...skill, copyVersion: "copy-4" };
+  expect(withMovedFiles(newer, saved)).toBe(newer);
+});
+
+test("Collapse all leaves no hidden file in the selection", async () => {
+  const { requests } = mount({ withPair: true });
+  const top = screen.getByRole("button", { name: "references" });
+  fireEvent.click(fileButton(), { metaKey: true });
+  fireEvent.click(screen.getByRole("button", { name: "pravidla.md" }), {
+    metaKey: true,
+  });
+  expect(fileButton().getAttribute("aria-pressed")).toBe("true");
+  const collapse = screen.getByRole("button", {
+    name: messages.workspaces.filesystem.collapseAll,
+  });
+  fireEvent.click(collapse);
+  expect(screen.queryByRole("button", { name: "pravidla.md" })).toBeNull();
+  fireEvent.click(
+    screen.getByRole("button", {
+      name: messages.workspaces.filesystem.expandAll,
+    }),
+  );
+  expect(top.getAttribute("aria-expanded")).toBe("true");
+  expect(fileButton().getAttribute("aria-pressed")).toBe("false");
+  expect(requests).toEqual([]);
 });
 
 test("a stored document under a Markdown path cannot be replaced with plain text", async () => {

@@ -4,8 +4,16 @@ import { type QueryClient, useQueryClient } from "@tanstack/react-query";
 import { Result } from "better-result";
 
 import { API_VERSION_CONFLICT_ERROR_CODE } from "@stll/api-contract";
+import {
+  MARKDOWN_MIME_TYPE,
+  PLAIN_TEXT_MIME_TYPE,
+} from "@stll/api-contract/mime-types";
 import { SKILL_FILE_NAME } from "@stll/skills/format";
 
+import {
+  BUILT_IN_SKILL_ORIGIN,
+  INSPECTOR_FOCUS_INTENT,
+} from "@/components/inspector/inspector-store-types";
 import type { SkillResourceTab } from "@/components/inspector/inspector-tabs-store";
 import { useInspectorTabsStore } from "@/components/inspector/inspector-tabs-store";
 import { holdUnsavedWork } from "@/hooks/use-unsaved-work";
@@ -13,6 +21,7 @@ import { getTranslator } from "@/i18n/translator";
 import { api } from "@/lib/api";
 import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
 import { invokeCapability } from "@/lib/capabilities/capability-request";
+import { isMarkdownFile } from "@/lib/consts";
 import { detached } from "@/lib/detached";
 import { APIError, unwrapApiResponse } from "@/lib/errors/api";
 import { notifyUserError } from "@/lib/errors/user-toast";
@@ -20,6 +29,7 @@ import { knowledgeKeys, skillDetailOptions } from "@/lib/knowledge/queries";
 import { catalogueKeys } from "@/lib/knowledge/queries/catalogue";
 import { toSafeId } from "@/lib/safe-id";
 
+import { withMovedFiles } from "./skill-moved-files.logic";
 import {
   createSkillTextOwner,
   type SkillCopyWrite,
@@ -60,23 +70,74 @@ export const skillTabPath = ({
 }: Pick<SkillResourceTab, "resourcePath" | "target">) =>
   target === "body" ? SKILL_FILE_NAME : resourcePath;
 
-/** Open files of the skill learn the copy they are part of now. */
+/** Opens the file of a tab again at the path a move gave it. */
+const reopenTab = (
+  tab: SkillResourceTab,
+  { copyVersion, content, path }: SkillFileText & { copyVersion?: string },
+) => {
+  const { activeId, closeTab, openSkillResourceTab } =
+    useInspectorTabsStore.getState();
+  if (tab.origin === BUILT_IN_SKILL_ORIGIN) {
+    return;
+  }
+  const { origin, skillDisplayName, skillId, skillName, state, target } = tab;
+  closeTab(tab.id);
+  openSkillResourceTab({
+    content,
+    copyVersion,
+    focus:
+      activeId === tab.id
+        ? INSPECTOR_FOCUS_INTENT.claim
+        : INSPECTOR_FOCUS_INTENT.ifIdle,
+    label: path.split("/").at(-1) ?? path,
+    mimeType: isMarkdownFile({ fileName: path })
+      ? MARKDOWN_MIME_TYPE
+      : PLAIN_TEXT_MIME_TYPE,
+    origin,
+    resourcePath: path,
+    skillDisplayName,
+    skillId,
+    skillName,
+    state,
+    target,
+  });
+};
+
+/**
+ * Open files of the skill learn the copy they are part of now, the path a move
+ * gave them and the links it changed in them.
+ */
 const advanceTabs = (
   skillId: string,
-  { copyVersion, expectedCopyVersion, renamed, replaced }: SkillCopyWrite,
+  {
+    copyVersion,
+    expectedCopyVersion,
+    moves,
+    replaced,
+    rewritten,
+  }: SkillCopyWrite,
 ) => {
   const { tabs, updateSkillResourceTabContent } =
     useInspectorTabsStore.getState();
+  const texts = new Map(rewritten.map(({ content, path }) => [path, content]));
   for (const tab of tabs) {
-    if (
-      tab.type === "skill-resource" &&
-      tab.skillId === skillId &&
-      tab.copyVersion === expectedCopyVersion &&
-      replaced !== "all" &&
-      !replaced.includes(skillTabPath(tab)) &&
-      // Its path means this file only in the copy from before the rename.
-      skillTabPath(tab) !== renamed?.from
-    ) {
+    if (tab.type !== "skill-resource" || tab.skillId !== skillId) {
+      continue;
+    }
+    const before = skillTabPath(tab);
+    const movedTo = moves.get(before);
+    const isCurrent = tab.copyVersion === expectedCopyVersion;
+    const content = isCurrent ? texts.get(movedTo ?? before) : undefined;
+    if (movedTo !== undefined) {
+      // An older text keeps its version, so nobody saves it over the new one.
+      reopenTab(tab, {
+        content: content ?? tab.content,
+        copyVersion: isCurrent ? copyVersion : tab.copyVersion,
+        path: movedTo,
+      });
+    } else if (content !== undefined) {
+      updateSkillResourceTabContent(tab.id, content, copyVersion, { skillId });
+    } else if (isCurrent && replaced !== "all" && !replaced.includes(before)) {
       updateSkillResourceTabContent(tab.id, tab.content, copyVersion);
     }
   }
@@ -202,7 +263,21 @@ const createOwner = (
       releaseGuard?.();
       releaseGuard = anyUnsaved ? holdUnsavedWork("skill-editor") : null;
     },
-    onWritten: (write) => advanceTabs(skillId, write),
+    onWritten: (write) => {
+      advanceTabs(skillId, write);
+      if (write.moves.size === 0) {
+        return;
+      }
+      // A read sent before the move would bring the old paths back.
+      detached(
+        queryClient.cancelQueries({ exact: true, queryKey }),
+        "skill-text.cancel-read",
+      );
+      queryClient.setQueryData(
+        queryKey,
+        (skill) => skill && withMovedFiles(skill, write),
+      );
+    },
     readStored: async (path) => {
       // A read sent before the refusal may be older than what refused it.
       await queryClient.cancelQueries({ exact: true, queryKey });
