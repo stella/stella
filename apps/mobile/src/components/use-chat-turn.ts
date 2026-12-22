@@ -8,7 +8,7 @@ import { AppState } from "react-native";
 import type { ChatLocalRunRequestAnswer } from "@stll/api-contract/chat-local-run-request";
 import {
   CHAT_LOCAL_RUN_STEER_SOURCE,
-  type ChatLocalRunSteerRefusal,
+  type ChatLocalRunSteerSource,
 } from "@stll/api-contract/chat-run-target";
 import {
   CHAT_TURN_STEERING,
@@ -71,6 +71,7 @@ import {
   type DraftTake,
   type ReturnDraft,
 } from "@/state/composer-drafts";
+import { createTurnSteers } from "@/state/turn-steers";
 
 /**
  * A turn on screen: the message it answers (when this phone sent it), the
@@ -89,9 +90,6 @@ export type LiveTurn = {
   readonly replaces: string | undefined;
   readonly truncates: string | undefined;
 };
-
-/** The steer route's answer to words it reads as nothing a turn can take. */
-const STEER_TEXT_REFUSED_STATUS = 422;
 
 /**
  * How a new turn stands to a stored message: adding to it, in its place, or
@@ -112,16 +110,6 @@ type ChatEdit = {
   readonly parts: readonly unknown[];
   readonly runTarget: LocalRunTarget | undefined;
 };
-
-/**
- * What became of a message steered into the running turn: the agent took it
- * (`steered`), it did not and says why (`refused`), or the turn ended before
- * either (`unsettled`).
- */
-type SteerOutcome =
-  | { readonly type: "steered" }
-  | { readonly type: "refused"; readonly reason: ChatLocalRunSteerRefusal }
-  | { readonly type: "unsettled" };
 
 /** What a paused turn waits for, when this phone can give it. */
 type AnswerablePendingInput = Exclude<PendingInput, { type: "elsewhere" }>;
@@ -717,43 +705,48 @@ function turnSteerOf({
   thread: { source: AccessTokenSource; threadId: string };
   turn: ReturnType<typeof useLiveTurn>;
 }) {
-  /**
-   * A 422 is the API refusing the words before anything was handed over: no
-   * stream will ever settle that steer, so it is settled here.
-   */
-  const settleSteerTextRefused = (inputId: string, error: ApiError) => {
-    if (
-      error._tag === "ApiRequestError" &&
-      error.status === STEER_TEXT_REFUSED_STATUS
-    ) {
-      turn.settleSteer(inputId, { type: "unsettled" });
-    }
-  };
+  const steerInto = async ({
+    inputId,
+    messageSource,
+    text,
+    turnId,
+  }: {
+    inputId: string;
+    messageSource: ChatLocalRunSteerSource;
+    text: string;
+    turnId: string;
+  }) =>
+    await turn.steers.steer({
+      inputId,
+      liveTurnId: turn.connection.current?.turnId,
+      turnId,
+      post: async () => {
+        const asked = await steerChatTurn({
+          ...thread,
+          fetch,
+          inputId,
+          messageSource,
+          text,
+          turnId,
+        });
+        if (Result.isError(asked)) {
+          signedOut(asked.error);
+        }
+        return asked;
+      },
+    });
   const steer = (draft: ChatDraft, onRefused: ReturnDraft): DraftTake => {
     const { turnId } = turn;
     if (turnId === undefined || !steersDraft(draft)) {
       return "failed";
     }
-    const inputId = randomUUID();
-    const settled = turn.awaitSteer(inputId);
     void (async () => {
-      const asked = await steerChatTurn({
-        ...thread,
-        fetch,
-        inputId,
+      const outcome = await steerInto({
+        inputId: randomUUID(),
         messageSource: { type: CHAT_LOCAL_RUN_STEER_SOURCE.composer },
         text: draft.text,
         turnId,
       });
-      // A failed request may still have reached the computer: the turn's
-      // stream or its end settles the steer, never a guess.
-      if (Result.isError(asked)) {
-        settleSteerTextRefused(inputId, asked.error);
-        signedOut(asked.error);
-      } else if (asked.value.type === "refused") {
-        turn.settleSteer(inputId, asked.value);
-      }
-      const outcome = await settled;
       switch (outcome.type) {
         case "steered":
           return;
@@ -786,22 +779,13 @@ function turnSteerOf({
     turnId: string,
     { id, revision, text }: QueuedSteer,
   ): Promise<boolean> => {
-    const settled = turn.awaitSteer(id);
-    const asked = await steerChatTurn({
-      ...thread,
-      fetch,
+    const outcome = await steerInto({
       inputId: id,
       messageSource: { type: CHAT_LOCAL_RUN_STEER_SOURCE.queued, revision },
       text,
       turnId,
     });
-    if (Result.isError(asked)) {
-      settleSteerTextRefused(id, asked.error);
-      signedOut(asked.error);
-    } else if (asked.value.type === "refused") {
-      turn.settleSteer(id, asked.value);
-    }
-    return (await settled).type === "steered";
+    return outcome.type === "steered";
   };
   return { steer, steerQueued, steerQueuedInto };
 }
@@ -1043,14 +1027,7 @@ function useLiveTurn(
   // is let go as soon as the answer ends, while the thread is still reloading.
   const shownFor = useRef<Connection | null>(null);
   const answer = useRef<StreamedAnswer>(EMPTY_ANSWER);
-  /** Steers waiting to hear from the running turn, by input id. */
-  const steers = useRef(new Map<string, (outcome: SteerOutcome) => void>());
-
-  const settleSteer = (inputId: string, outcome: SteerOutcome) => {
-    const settle = steers.current.get(inputId);
-    steers.current.delete(inputId);
-    settle?.(outcome);
-  };
+  const [steers] = useState(createTurnSteers);
 
   const showAnswer = (next: StreamedAnswer) => {
     answer.current = next;
@@ -1071,7 +1048,7 @@ function useLiveTurn(
           return;
         }
         const { inputId, status } = event.value;
-        settleSteer(
+        steers.settle(
           inputId,
           status === "steered"
             ? { type: "steered" }
@@ -1092,12 +1069,7 @@ function useLiveTurn(
         steeringAfterPageRead({ page, shown, streamOpen }),
       );
     },
-    /** What the running turn makes of steer `inputId`, once it says. */
-    awaitSteer: async (inputId: string): Promise<SteerOutcome> =>
-      await new Promise<SteerOutcome>((resolve) => {
-        steers.current.set(inputId, resolve);
-      }),
-    settleSteer,
+    steers,
     /**
      * A new turn, replacing any still connected: one answering `question`,
      * or one linked to a stored message, which it continues or replaces.
@@ -1169,11 +1141,8 @@ function useLiveTurn(
       if (status !== undefined) {
         showAnswer({ ...answer.current, status });
       }
-      // The turn is over: a steer it never answered was not taken.
-      for (const inputId of [...steers.current.keys()]) {
-        settleSteer(inputId, { type: "unsettled" });
-      }
       connection.current = null;
+      steers.close();
       setBusy(false);
       setTurnId(undefined);
     },
