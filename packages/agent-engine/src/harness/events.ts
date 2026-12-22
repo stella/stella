@@ -22,6 +22,7 @@ import {
 } from "@stll/api-contract/desktop-runner";
 
 import type { ApprovalGrant, TouchedPath } from "./approval-paths";
+import { spelledOutName, spelledOutText, spelledOutValue } from "./shown-text";
 import type { HarnessStepOutput } from "./step-output";
 
 type DesktopRunnerApprovalDecision =
@@ -191,17 +192,25 @@ export type HarnessApprovalRequest = {
   options: readonly HarnessApprovalOption[];
 };
 
+/** The reason a request gives, as the person asked reads it. */
+export const spelledOutReason = (reason: string | null): string | null =>
+  reason === null ? null : spelledOutText(reason);
+
 /**
  * What an approval asks the user to allow, from what chat keeps of the call
  * (`chatLocalRunApprovalMessage`): a command's shown command line, else the
  * harness's shown reason, or the tool's name. Never more of a step than its
- * call shows, so a heredoc's text is never in it.
+ * call shows, so a heredoc's text is never in it. Each text is spelled out
+ * before it is cut.
  */
-export const approvalMessage = (request: HarnessApprovalRequest): string =>
+export const approvalMessage = ({
+  toolCall,
+  reason,
+}: HarnessApprovalRequest): string =>
   chatLocalRunApprovalMessage({
-    toolName: request.toolCall.name,
-    input: request.toolCall.input,
-    reason: request.reason,
+    toolName: spelledOutName(toolCall.name),
+    input: spelledOutValue(toolCall.input),
+    reason: spelledOutReason(reason),
   });
 
 /** One question of a blocking question, as the chat contract carries it. */

@@ -15,6 +15,7 @@ import {
 } from "@stll/api-contract/chat-local-run-tool";
 
 import type { HarnessToolCall } from "./events";
+import { spelledOutName, spelledOutText, spelledOutValue } from "./shown-text";
 import { runRelativePath } from "./step-output";
 import { HARNESS_TOOL_NAMES } from "./tool-parts";
 
@@ -213,31 +214,6 @@ export const withInputPaths = (
   );
 };
 
-/**
- * Characters that would hide or reorder part of a name, or pass for its plain
- * space: controls, line breaks, format marks and every other space, but for
- * the joiners some scripts are written with. Each is spelled out, and a backslash that would read as such a spelling is
- * doubled, so no two paths come out the same.
- */
-const UNSEEN = /(?![ \u200C\u200D])[\p{Cc}\p{Cf}\p{Z}]/gu;
-const AMBIGUOUS_BACKSLASHES =
-  /\\+(?=u\{|(?![ \u200C\u200D])[\p{Cc}\p{Cf}\p{Z}])/gu;
-
-const spelledOut = (name: string) =>
-  name
-    .replaceAll(AMBIGUOUS_BACKSLASHES, (run) => `${run}${run}`)
-    .replaceAll(
-      UNSEEN,
-      (found) => `\\u{${(found.codePointAt(0) ?? 0).toString(16)}}`,
-    );
-
-/** A text's own lines and tabs are drawn as they are, the rest spelled. */
-const wholeText = (whole: string) =>
-  whole
-    .split(/([\n\t])/u)
-    .map((part) => (part === "\n" || part === "\t" ? part : spelledOut(part)))
-    .join("");
-
 /** Marks a name whose folder is unknown, so it never reads as the run's own. */
 const UNPLACED_PREFIX = "…/";
 
@@ -255,14 +231,16 @@ export const approvalPathNames = (
   return touched.map((entry) => {
     if (entry.type === "unplaced") {
       // One with a root already reads as outside the run's folder.
-      return spelledOut(
+      return spelledOutName(
         pathApi.parse(entry.path).root !== ""
           ? entry.path
           : `${UNPLACED_PREFIX}${entry.path}`,
       );
     }
     const name = runRelativePath(entry.path, workspace, pathApi);
-    return spelledOut(name.startsWith(UNPLACED_PREFIX) ? `./${name}` : name);
+    return spelledOutName(
+      name.startsWith(UNPLACED_PREFIX) ? `./${name}` : name,
+    );
   });
 };
 
@@ -277,7 +255,10 @@ export type ApprovalGrant = Pick<ChatLocalRunApprovalGrant, "by"> &
 export type AskedAction = {
   toolCall: HarnessToolCall;
   paths: readonly TouchedPath[];
-  /** What the call was given that its step does not show (`unshownFields`). */
+  /**
+   * What the call was given that its step does not show (`unshownFields`), as
+   * it was given: the scope spells it out.
+   */
   fields: readonly ChatLocalRunApprovalField[];
   grants: readonly ApprovalGrant[];
 };
@@ -324,10 +305,10 @@ export const unshownFields = ({
     return [];
   }
   const shown = new Set([
-    ...textsIn(parseChatLocalRunToolCall(name, input)?.input),
+    ...textsIn(parseChatLocalRunToolCall(name, spelledOutValue(input))?.input),
     // A command is carried whole beside these.
     ...(name === CHAT_LOCAL_RUN_TOOL_NAMES.commandExecution
-      ? textsIn(input)
+      ? textsIn(spelledOutValue(input))
       : []),
   ]);
   const listed = new Set(approvalPathNames(paths, workspaceDir));
@@ -345,7 +326,9 @@ export const unshownFields = ({
     typeof relative === "object" && relative !== null
       ? Object.entries(relative)
       : [["input", relative] as const];
-  const cut = textsIn(input).filter((value) => !shown.has(value));
+  const cut = textsIn(input).filter(
+    (value) => !shown.has(spelledOutText(value)),
+  );
   return [
     ...entries.flatMap(([field, value]: readonly [string, unknown]) =>
       pathFields.has(field) && isListed(value) ? [] : [{ field, value }],
@@ -356,9 +339,9 @@ export const unshownFields = ({
       .map((value) => ({ field: "name", value })),
   ].flatMap(({ field, value }) => {
     const whole = fieldText(value);
-    return whole === "" || shown.has(whole)
+    return whole === "" || shown.has(spelledOutText(whole))
       ? []
-      : [{ name: spelledOut(field) || "input", value: wholeText(whole) }];
+      : [{ name: field || "input", value: whole }];
   });
 };
 
@@ -371,7 +354,7 @@ const askedCommand = ({ name, input }: HarnessToolCall): string | null => {
     return null;
   }
   const command: unknown = Reflect.get(input, "command");
-  return typeof command === "string" ? wholeText(command) : null;
+  return typeof command === "string" ? spelledOutText(command) : null;
 };
 
 /** All an approval of `asked` lets happen, as the person asked reads it. */
@@ -382,7 +365,10 @@ export const approvalScope = (
   type: "known",
   paths: approvalPathNames(paths, workspaceDir),
   command: askedCommand(toolCall),
-  fields: [...fields],
+  fields: fields.map(({ name, value }) => ({
+    name: spelledOutName(name),
+    value: spelledOutText(value),
+  })),
   grants: grants.flatMap((grant): ChatLocalRunApprovalGrant[] =>
     grant.type === "folder"
       ? approvalPathNames([grant.folder], workspaceDir).map((name) => ({
@@ -390,7 +376,7 @@ export const approvalScope = (
           by: grant.by,
           name,
         }))
-      : [{ type: grant.type, by: grant.by, name: spelledOut(grant.name) }],
+      : [{ type: grant.type, by: grant.by, name: spelledOutName(grant.name) }],
   ),
 });
 

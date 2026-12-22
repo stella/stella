@@ -56,7 +56,9 @@ import {
   type HarnessToolCall,
   type HarnessToolResult,
   type HarnessUsage,
+  spelledOutReason,
 } from "./events";
+import { spelledOutName, spelledOutValue } from "./shown-text";
 import {
   HARNESS_TOOL_NAMES,
   shownToolInput,
@@ -676,9 +678,11 @@ class ChunkMapper {
               toolCallId: request.toolCall.id,
               metadata: {
                 kind: "approval",
-                reason: chatLocalRunApprovalReason(request.reason),
-                toolName: request.toolCall.name,
-                input: this.shownInput(request.toolCall),
+                reason: chatLocalRunApprovalReason(
+                  spelledOutReason(request.reason),
+                ),
+                toolName: spelledOutName(request.toolCall.name),
+                input: spelledOutValue(this.shownInput(request.toolCall)),
                 scope: approvalScope(request, this.context.workspaceDir),
                 approvalKind: request.kind,
                 decisions: request.options.map(({ decision }) => decision),
