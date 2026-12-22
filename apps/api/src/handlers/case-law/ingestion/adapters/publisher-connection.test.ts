@@ -24,6 +24,7 @@ import { RUNTIME_MODE } from "@stll/runtime-mode";
 import { createTestClock, deferred, settledWithin } from "@stll/test-kit";
 import { Temporal } from "@stll/time";
 
+import { logger } from "@/api/lib/observability/logger";
 import {
   PUBLISHER_CONNECTION_SCRIPTS,
   type PublisherGateClient,
@@ -379,6 +380,55 @@ describe("an exclusive publisher's connection", () => {
       ),
     ).toMatchObject({ name: "AbortError" });
     await expectFree(world);
+  });
+
+  test("a release the store refuses is reported and leaves the lease to expire", async () => {
+    const world = createWorld(NIGHT);
+    const { send } = world.dependencies.redis();
+    const faulty = {
+      ...world.dependencies,
+      redis: () => ({
+        send: async (command: string, args: string[]) => {
+          if (isScript("release", args)) {
+            throw new TypeError("store unreachable");
+          }
+          const reply = await send(command, args);
+          if (isScript("acquire", args)) {
+            throw new TypeError("answer lost");
+          }
+          return reply;
+        },
+      }),
+    };
+    const warn = spyOn(logger, "warn").mockImplementation(() => undefined);
+    try {
+      expect(
+        await rejectionOf(
+          openPublisherConnection("ris-bka", undefined, faulty),
+        ),
+      ).toBeInstanceOf(Error);
+      expect(warn).toHaveBeenCalledWith(
+        "case_law.ingestion.publisher_connection_unreleased",
+        expect.objectContaining({ gateId: "ris-bka" }),
+      );
+    } finally {
+      warn.mockRestore();
+    }
+    let opened = false;
+    const next = (async () => {
+      const connection = await openPublisherConnection(
+        "ris-bka",
+        undefined,
+        world.dependencies,
+      );
+      opened = true;
+      await connection.release();
+    })();
+    await world.clock.advance(EXCLUSIVE_CONNECTION_LEASE_MS - INTERVAL_MS);
+    expect(opened).toBe(false);
+    await world.clock.advance(2 * INTERVAL_MS);
+    await next;
+    expect(opened).toBe(true);
   });
 
   test("a pause set while a holder waits its turn ends the turn", async () => {

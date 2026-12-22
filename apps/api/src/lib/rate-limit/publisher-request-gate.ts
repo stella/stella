@@ -49,6 +49,7 @@ import {
   type PublisherRequestGateDependencies,
   type PublisherRequestSlot,
   registerPublisherRequestGate,
+  releasePublisherConnection,
   stepPublisherPace,
 } from "@stll/case-law-ingestion-core/publisher-request-gate-hook";
 import { publisherGateKeys } from "@stll/redis-config/keys";
@@ -1015,11 +1016,10 @@ export const openPublisherConnection = async (
       catch: (cause) => cause,
     });
     if (taken.isErr()) {
-      // The lease expires by itself, so the first failure stands.
-      await Result.tryPromise({
-        try: async () => await slot.connection.release(token),
-        catch: (cause) => cause,
-      });
+      await releasePublisherConnection(
+        gateId,
+        async () => await slot.connection.release(token),
+      );
       throw taken.error;
     }
     return taken.value;

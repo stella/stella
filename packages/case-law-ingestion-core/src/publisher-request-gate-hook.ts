@@ -3,10 +3,11 @@
 // parser-output-unchanged: every request waits for its slot; what an answer parses to is unchanged.
 // parser-output-unchanged: a gate may hold one connection within its hours; what an answer parses to is unchanged.
 
-import { TaggedError } from "better-result";
+import { Result, TaggedError } from "better-result";
 
 import { DAY_IN_MS } from "@stll/time";
 
+import { getIngestionDiagnosticsSink } from "./ingestion-diagnostics-sink";
 import type {
   ExclusivePublisherGateId,
   PublisherGateId,
@@ -192,6 +193,33 @@ export const EXCLUSIVE_REQUEST_DEADLINE_MS = 60_000;
  * frees the publisher without a second request ever overlapping its last one.
  */
 export const EXCLUSIVE_CONNECTION_LEASE_MS = 90_000;
+
+/**
+ * Give a connection back after its use or a failed start. A release the store
+ * did not confirm is reported and changes nothing for the caller: the
+ * connection stays closed to everyone until its lease expires.
+ */
+export const releasePublisherConnection = async (
+  gateId: ExclusivePublisherGateId,
+  release: () => Promise<unknown>,
+): Promise<void> => {
+  const released = await Result.tryPromise({
+    try: release,
+    catch: (cause) => cause,
+  });
+  if (released.isErr()) {
+    getIngestionDiagnosticsSink().warn(
+      "case_law.ingestion.publisher_connection_unreleased",
+      {
+        gateId,
+        "error.type":
+          released.error instanceof Error
+            ? released.error.name
+            : typeof released.error,
+      },
+    );
+  }
+};
 
 /**
  * An exclusive gate sent nothing: its hours are over, or an

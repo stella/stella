@@ -36,7 +36,7 @@
  * requests rather than a total.
  */
 
-import { panic, Result } from "better-result";
+import { panic, type Result } from "better-result";
 import { AsyncLocalStorage } from "node:async_hooks";
 
 import type { DocumentFetchStage } from "@stll/legal-atlas/document-fetch-diagnostics";
@@ -44,7 +44,6 @@ import { DAY_IN_MS } from "@stll/time";
 
 import type { AdapterFetchError } from "./adapter-fetch-error";
 import { ADAPTER_KEYS, type AdapterKey } from "./ingestion-constants";
-import { getIngestionDiagnosticsSink } from "./ingestion-diagnostics-sink";
 import {
   type ExclusivePublisherGateId,
   PUBLISHER_GATES,
@@ -60,6 +59,7 @@ import {
   type PublisherRequestGateDependencies,
   type PublisherRequestGateImplementation,
   type PublisherRequestSlot,
+  releasePublisherConnection,
 } from "./publisher-request-gate-hook";
 
 export {
@@ -357,23 +357,10 @@ export const withPublisherConnection = async <T>(
   try {
     return await operation(connection);
   } finally {
-    const released = await Result.tryPromise({
-      try: async () => await connection.release(),
-      catch: (cause) => cause,
-    });
-    // The lease expires by itself, so the operation's own outcome stands.
-    if (released.isErr()) {
-      getIngestionDiagnosticsSink().warn(
-        "case_law.ingestion.publisher_connection_unreleased",
-        {
-          gateId,
-          "error.type":
-            released.error instanceof Error
-              ? released.error.name
-              : typeof released.error,
-        },
-      );
-    }
+    await releasePublisherConnection(
+      gateId,
+      async () => await connection.release(),
+    );
   }
 };
 
