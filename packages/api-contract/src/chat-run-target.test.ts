@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import * as v from "valibot";
 
+import { leavesQuestionsUnanswered } from "./chat-local-run-question";
 import {
   approvalModeWithin,
   CHAT_LOCAL_RUN_DEFAULT_MAX_APPROVALS,
@@ -75,7 +76,6 @@ describe("local run question answers", () => {
         { tone: ["Formal"], parties: ["Lessor"] },
         "Question passphrase has no answer.",
       ],
-      ["empty", { ...answered, tone: [] }, "Question tone has no answer."],
       [
         "invented option",
         { ...answered, tone: ["Casual"] },
@@ -98,6 +98,19 @@ describe("local run question answers", () => {
         refusal: chatLocalRunAnswersRefusal(questions, answers),
       }).toEqual({ name, refusal });
     }
+  });
+
+  test("may leave a question unanswered on purpose, with an empty list", () => {
+    const partial = {
+      tone: [],
+      parties: ["Lessor"],
+      passphrase: ["x"],
+    };
+    expect(chatLocalRunAnswersRefusal(questions, partial)).toBeNull();
+    expect(leavesQuestionsUnanswered(partial)).toBe(true);
+    expect(leavesQuestionsUnanswered({ ...partial, tone: ["Formal"] })).toBe(
+      false,
+    );
   });
 
   test("a question id that names an object property is still unanswered", () => {
