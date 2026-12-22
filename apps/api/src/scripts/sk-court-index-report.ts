@@ -13,6 +13,7 @@
  */
 import { Result, TaggedError } from "better-result";
 import { rename } from "node:fs/promises";
+import path from "node:path";
 import { parseArgs } from "node:util";
 
 // Registers the shared publisher budget every request below reserves from.
@@ -35,21 +36,21 @@ class SkCourtIndexReportError extends TaggedError("SkCourtIndexReportError")<{
 }> {}
 
 /** Replaces the file whole, so a stopped process leaves the previous state. */
-const writeJson = async (path: string, value: unknown) => {
-  const partial = `${path}.partial`;
+const writeJson = async (file: string, value: unknown) => {
+  const partial = `${file}.partial`;
   await Bun.write(partial, `${JSON.stringify(value, null, 2)}\n`);
-  await rename(partial, path);
+  await rename(partial, file);
 };
 
-const loadRun = async (path: string): Promise<SkCourtIndexRun> => {
-  const file = Bun.file(path);
+const loadRun = async (statePath: string): Promise<SkCourtIndexRun> => {
+  const file = Bun.file(statePath);
   if (!(await file.exists())) {
     return startSkCourtIndexRun();
   }
   const run = readSavedSkCourtIndexRun(await file.json());
   if (run === undefined) {
     throw new SkCourtIndexReportError({
-      message: `${path} is not a consistent saved run; remove it to start again`,
+      message: `${statePath} is not a consistent saved run; remove it to start again`,
     });
   }
   return run;
@@ -93,6 +94,11 @@ await runScriptWithErrorOutput(async () => {
   if (state === undefined || out === undefined) {
     throw new SkCourtIndexReportError({
       message: "Both --state and --out are required",
+    });
+  }
+  if (path.resolve(state) === path.resolve(out)) {
+    throw new SkCourtIndexReportError({
+      message: "--state and --out must be different files",
     });
   }
   const saved = await loadRun(state);

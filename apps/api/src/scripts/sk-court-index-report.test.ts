@@ -25,7 +25,11 @@ const configuredSettings = () =>
   );
 
 /** Runs the script itself; its requests are recorded and never sent. */
-const runReport = async (directory: string, extra: readonly string[]) => {
+const runReport = async (
+  directory: string,
+  extra: readonly string[],
+  out = "report.json",
+) => {
   const child = Bun.spawn({
     cmd: [
       process.execPath,
@@ -36,7 +40,7 @@ const runReport = async (directory: string, extra: readonly string[]) => {
       "--state",
       path.join(directory, "run.json"),
       "--out",
-      path.join(directory, "report.json"),
+      path.join(directory, out),
       ...extra,
     ],
     cwd: API_ROOT,
@@ -108,5 +112,18 @@ test("an inconsistent saved run is refused before anything is requested", async 
     expect(exitCode, output).not.toBe(0);
     expect(requests, output).toEqual([]);
     expect(output).toContain("not a consistent saved run");
+  });
+});
+
+test("one file for the run and the report is refused before anything is requested", async () => {
+  await withDirectory(async (directory) => {
+    const { output, exitCode, requests } = await runReport(
+      directory,
+      ["--walk"],
+      "run.json",
+    );
+    expect(exitCode, output).not.toBe(0);
+    expect(requests, output).toEqual([]);
+    expect(output).toContain("must be different files");
   });
 });
