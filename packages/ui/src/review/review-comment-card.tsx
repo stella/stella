@@ -135,6 +135,7 @@ export const ReviewCommentNote = ({
   identity,
   text,
   metadata,
+  quote,
   children,
   onJump,
   onHover,
@@ -145,6 +146,8 @@ export const ReviewCommentNote = ({
   identity: ReactNode;
   text: string;
   metadata?: ReactNode;
+  /** The commented passage, above what is said about it. */
+  quote?: ReactNode;
   children?: ReactNode;
   onJump?: (() => void) | undefined;
   onHover?: ((hover: boolean) => void) | undefined;
@@ -174,9 +177,10 @@ export const ReviewCommentNote = ({
         {identity}
         {metadata}
       </div>
+      {quote}
       {onJump === undefined ? (
         <p className="text-foreground-muted mt-0.5 text-start text-[calc(0.75rem*var(--reader-text-scale))] leading-snug">
-          {text}
+          <bdi>{text}</bdi>
         </p>
       ) : (
         <Button
@@ -185,7 +189,7 @@ export const ReviewCommentNote = ({
           variant="plain"
         >
           <span className="text-foreground-muted hover:text-foreground-strong-muted block text-[calc(0.75rem*var(--reader-text-scale))] leading-snug">
-            {text}
+            <bdi>{text}</bdi>
           </span>
         </Button>
       )}
