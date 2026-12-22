@@ -5,6 +5,7 @@ import type { HandlerExceptionScope } from "@stll/errors";
 import { stellaToast } from "@stll/ui/toast";
 
 import { useAnalytics } from "@/lib/analytics/provider";
+import { reportErrorOnce } from "@/lib/analytics/reported-error";
 import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
 import { isUnconfirmedWriteError } from "@/lib/errors/api";
 import { readQueryResult } from "@/lib/errors/query-result";
@@ -128,13 +129,14 @@ export const useSettingsMutation = <TVariables = void, TData = unknown>(
       }
     },
     onError: (error, variables) => {
-      analytics.captureError(error, {
-        fingerprintKey: "useSettingsMutation:failure",
-        scope: scopeFor(variables),
-      });
+      reportErrorOnce(error, (cause) =>
+        analytics.captureError(cause, {
+          fingerprintKey: "useSettingsMutation:failure",
+          scope: scopeFor(variables),
+        }),
+      );
       if (options.errorToast) {
         notifyUserError(error, options.errorToast.title, {
-          reportedBy: "caller",
           ...(options.errorToast.description
             ? {
                 description: userErrorFromThrown(
