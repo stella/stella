@@ -2,7 +2,7 @@ import { expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
 
 import type { ClipboardEditorContext } from "../../src/clipboard/clipboard-types";
-import { installTauriIpc } from "./tauri-ipc";
+import { emitTauriEvent, installTauriIpc, tauriInvocations } from "./tauri-ipc";
 
 const IMAGE = { height: 520, width: 860 };
 
@@ -36,7 +36,7 @@ const imageContext = (byteSize: number) =>
     sourceAppVisual: null,
   }) satisfies ClipboardEditorContext;
 
-const openImageClip = async (page: Page) => {
+const openImageClip = async (page: Page, { holdSave = false } = {}) => {
   await page.setViewportSize(IMAGE);
   await page.setContent(INVOICE_HTML);
   const png = await page.screenshot({ scale: "css" });
@@ -46,9 +46,10 @@ const openImageClip = async (page: Page) => {
     unhandled: "resolveUndefined",
     arg: {
       context: imageContext(png.byteLength),
+      holdSave,
       png: png.toString("base64"),
     },
-    handlers: ({ context, png: base64 }) => ({
+    handlers: ({ context, holdSave: held, png: base64 }) => ({
       clipboard_get_editor_context: () => structuredClone(context),
       clipboard_get_image: () =>
         Uint8Array.from(
@@ -71,6 +72,11 @@ const openImageClip = async (page: Page) => {
         const context2d = canvas.getContext("2d");
         context2d?.drawImage(saved, 0, 0);
         Reflect.set(window, "savedClip", context2d);
+        if (held) {
+          await new Promise((resolve) => {
+            Reflect.set(window, "finishSave", resolve);
+          });
+        }
       },
       get_desktop_appearance: () => "system",
       get_desktop_language: () => "en",
@@ -191,4 +197,59 @@ test("a crop keeps the image's own resolution and undoes", async ({
   // A drag lands on whole screen pixels, so allow what one of them spans.
   expect(Math.abs(width - 800)).toBeLessThanOrEqual(3);
   expect(Math.abs(height - 200)).toBeLessThanOrEqual(3);
+});
+
+const callsTo = async (page: Page, command: string) =>
+  (await tauriInvocations(page)).filter((call) => call.command === command);
+
+test("a save during a drag keeps the redaction on show, and saves once", async ({
+  page,
+}) => {
+  const { drag, pick } = await openImageClip(page, { holdSave: true });
+  await pick("Redact");
+  await drag([85, 133], [310, 156], { release: false });
+  await page.keyboard.press("ControlOrMeta+Enter");
+  await page.keyboard.press("ControlOrMeta+Enter");
+  const { pixels } = await savedClip(page, [[200, 140]]);
+  expect(pixels).toEqual([[17, 17, 17, 255]]);
+  expect(await callsTo(page, "clipboard_save_marked_up_image")).toHaveLength(1);
+});
+
+test("a save that ends after the editor was dismissed leaves the next clip open", async ({
+  page,
+}) => {
+  const { drag, pick } = await openImageClip(page, { holdSave: true });
+  await pick("Box");
+  await drag([735, 293], [828, 326]);
+  await page.getByRole("button", { name: "Save as new clip" }).click();
+  await page.waitForFunction(() => Reflect.has(window, "finishSave"));
+  await emitTauriEvent(page, "clipboard-editor-session", {
+    session: 1,
+    type: "open",
+  });
+  await expect(page.getByRole("button", { name: "Save" })).toHaveText("Save");
+  await page.evaluate(async () => {
+    const finish: () => void = Reflect.get(window, "finishSave");
+    finish();
+    // The save's follow-up is all promises, which settle before a frame.
+    await new Promise((resolve) => {
+      requestAnimationFrame(resolve);
+    });
+  });
+  expect(await callsTo(page, "clipboard_close_editor")).toHaveLength(0);
+});
+
+test("a new group leaves the image where it was until it is saved", async ({
+  page,
+}) => {
+  await openImageClip(page);
+  await page.getByRole("combobox", { name: "Group" }).click();
+  await page.getByRole("option", { name: "New group" }).click();
+  await page.getByRole("textbox", { name: "Group name" }).fill("Invoices");
+  await page.getByRole("button", { exact: true, name: "Create" }).click();
+  await expect
+    .poll(async () => await callsTo(page, "clipboard_create_group"))
+    .toHaveLength(1);
+  const [call] = await callsTo(page, "clipboard_create_group");
+  expect(call?.args).toMatchObject({ itemId: null, name: "Invoices" });
 });

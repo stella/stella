@@ -69,9 +69,15 @@ const TOOL_ICONS = {
 /** On-screen pixels a drag must cover, so a stray click draws nothing. */
 const MINIMUM_DRAG_PX = 4;
 
+/**
+ * A drag in progress. What it draws already goes into the history after `base`,
+ * so a save before the release keeps every mark on show.
+ */
 type Drag = {
+  base: MarkupHistory;
   pointerId: number;
   points: readonly [MarkupPoint, ...MarkupPoint[]];
+  tool: MarkupTool;
 };
 
 /**
@@ -336,7 +342,10 @@ export const ClipImageEditor = ({
     };
   }, [item.id, ready]);
 
-  const frame = image === null ? null : markupFrame(history, image);
+  // The canvas and the field draw what is still in progress themselves.
+  const settled = drag?.base ?? typing?.base ?? history;
+  const { steps } = settled;
+  const frame = image === null ? null : markupFrame(settled, image);
   // A small snippet keeps its own size rather than blurring up to the window.
   const displayScale =
     frame === null || stageSize === null
@@ -346,18 +355,17 @@ export const ClipImageEditor = ({
           stageSize.height / frame.height,
           1,
         );
-  const draft =
-    drag === null || frame === null || displayScale === 0 || tool === "text"
+  const dragStep = ({ points, tool: dragTool }: Drag) =>
+    frame === null || displayScale === 0 || dragTool === "text"
       ? null
       : stepFromDrag({
           frame,
           minimum: MINIMUM_DRAG_PX / displayScale,
-          points: drag.points,
-          tool,
+          points,
+          tool: dragTool,
         });
+  const draft = drag === null ? null : dragStep(drag);
 
-  // The field shows the text being typed, so the canvas leaves it out.
-  const { steps } = typing?.base ?? history;
   useExternalSyncEffect(() => {
     const canvas = canvasRef.current;
     const context = canvas?.getContext("2d");
@@ -385,6 +393,7 @@ export const ClipImageEditor = ({
     // The name field keeps its own undo.
     if (
       disabled ||
+      drag !== null ||
       event.target instanceof HTMLInputElement ||
       event.key.toLowerCase() !== "z" ||
       !hasClipboardPrimaryModifier({
@@ -449,7 +458,12 @@ export const ClipImageEditor = ({
               <canvas
                 aria-label={item.name ?? t("image")}
                 className="size-full cursor-crosshair touch-none shadow-sm outline outline-black/6"
-                onPointerCancel={() => setDrag(null)}
+                onPointerCancel={() => {
+                  if (drag !== null && !disabled) {
+                    onChange(drag.base);
+                  }
+                  setDrag(null);
+                }}
                 onPointerDown={containedEventHandler(
                   (event: MarkupPointerEvent) => {
                     // While text is open, a press outside only finishes it.
@@ -458,19 +472,31 @@ export const ClipImageEditor = ({
                     }
                     event.currentTarget.setPointerCapture(event.pointerId);
                     setDrag({
+                      base: history,
                       pointerId: event.pointerId,
                       points: [imagePoint(event, frame)],
+                      tool,
                     });
                   },
                 )}
                 onPointerMove={containedEventHandler(
                   (event: MarkupPointerEvent) => {
-                    if (drag?.pointerId === event.pointerId) {
-                      setDrag({
-                        pointerId: drag.pointerId,
-                        points: [...drag.points, imagePoint(event, frame)],
-                      });
+                    if (disabled || drag?.pointerId !== event.pointerId) {
+                      return;
                     }
+                    const next: Drag = {
+                      base: drag.base,
+                      pointerId: drag.pointerId,
+                      points: [...drag.points, imagePoint(event, frame)],
+                      tool: drag.tool,
+                    };
+                    const step = dragStep(next);
+                    setDrag(next);
+                    onChange(
+                      step === null
+                        ? next.base
+                        : addMarkupStep(next.base, step),
+                    );
                   },
                 )}
                 onPointerUp={containedEventHandler(
@@ -479,14 +505,12 @@ export const ClipImageEditor = ({
                       return;
                     }
                     setDrag(null);
-                    if (tool === "text") {
+                    if (drag.tool === "text" && !disabled) {
                       setTyping({
                         at: drag.points[0],
-                        base: history,
+                        base: drag.base,
                         text: "",
                       });
-                    } else if (draft !== null) {
-                      onChange(addMarkupStep(history, draft));
                     }
                   },
                 )}

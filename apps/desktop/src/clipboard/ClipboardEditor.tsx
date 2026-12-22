@@ -658,6 +658,14 @@ const ClipboardEditor = ({ onIdle }: ClipboardEditorProps) => {
   const [state, setState] = useState<EditorState>({ type: "loading" });
   const [markup, setMarkup] = useState<MarkupHistory>(EMPTY_MARKUP);
   const imageRef = useRef<ImageBitmap | null>(null);
+  // Each session mounts its own editor, all in one window.
+  const sessionOpenRef = useRef(true);
+  useMountEffect(() => {
+    sessionOpenRef.current = true;
+    return () => {
+      sessionOpenRef.current = false;
+    };
+  });
   const loadError = t("errorReadHistory");
   const requestClose = () => {
     closeEditor().catch((error: unknown) => {
@@ -784,7 +792,8 @@ const ClipboardEditor = ({ onIdle }: ClipboardEditorProps) => {
   };
 
   const save = () => {
-    if (state.type !== "ready") {
+    // The shortcut repeats while held, and each save of markup adds a clip.
+    if (state.type !== "ready" || state.save.type === "saving") {
       return;
     }
     const { item } = state.context;
@@ -836,7 +845,13 @@ const ClipboardEditor = ({ onIdle }: ClipboardEditorProps) => {
             name,
             text,
           });
-    void saved.then(closeEditor).catch((error: unknown) => {
+    const closeSession = async () => {
+      // Dismissed while saving, the window may already hold another clip.
+      if (sessionOpenRef.current) {
+        await closeEditor();
+      }
+    };
+    void saved.then(closeSession).catch((error: unknown) => {
       reportDesktopError({
         code: DESKTOP_TELEMETRY_ERROR_CODES.invokeFailed,
         detail: describeError(error),
@@ -908,7 +923,9 @@ const ClipboardEditor = ({ onIdle }: ClipboardEditorProps) => {
     };
     void invoke<unknown>("clipboard_create_group", {
       color,
-      itemId: context.item.id,
+      // Markup saves as a clip of its own, so the picture under it must not
+      // move to the new group; an image is filed by Save alone.
+      itemId: context.item.type === "image" ? null : context.item.id,
       name: groupName,
     })
       .then((value) => {
@@ -925,8 +942,8 @@ const ClipboardEditor = ({ onIdle }: ClipboardEditorProps) => {
           failed();
           return undefined;
         }
-        // `itemId` moved the clip into the new group natively, so the select
-        // only has to follow; the text and name being edited stay as they are.
+        // The select follows the new group; the text and name being edited
+        // stay as they are.
         setState((current) => {
           if (current.type !== "ready") {
             return current;
