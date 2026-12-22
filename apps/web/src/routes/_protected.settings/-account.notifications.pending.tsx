@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 
+import { NOTIFICATION_KIND_ORDER } from "@stll/api-contract/notifications";
 import {
   CheckboxFace,
   FaceLabelPending,
@@ -10,7 +11,6 @@ import { PendingText } from "@/components/pending-text";
 import {
   NOTIFICATION_CHANNEL_LABELS,
   NOTIFICATION_KIND_LABELS,
-  NOTIFICATION_KIND_ORDER,
 } from "@/lib/notifications/notification-kind-labels.logic";
 import { framePendingView } from "@/routes/-pending-view.logic";
 import { SettingsPageHeaderPending } from "@/routes/_protected.settings/-components/settings-page-header.pending";
