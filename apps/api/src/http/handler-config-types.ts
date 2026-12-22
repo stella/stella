@@ -355,8 +355,12 @@ export type HandlerConfig = InputSchema &
     accountAccess: AccountAccess;
     /** Finite API-owned transport deadline for a generated capability command. */
     requestTimeoutMs?: number;
-    /** Scoped DB mutations only; external side effects require owner-specific receipt integration. */
-    idempotency?: { type: "replay" };
+    /**
+     * Scoped DB mutations only, unless the handler commits itself: with
+     * `commit: "handler"` it completes `requestReceipt` in the transaction
+     * that writes its result, so work before that may be long or external.
+     */
+    idempotency?: { type: "replay"; commit?: "handler" };
     requiresUsage?: UsageMeteringConfig;
     /**
      * Optional predicate on the validated request body that exempts a request

@@ -1,3 +1,4 @@
+import { timerRealtimeUpdates } from "@/api/handlers/realtime-resource-sets";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
 import {
@@ -13,6 +14,7 @@ const config = {
   permissions: { timeEntry: ["update"] },
   accountAccess: ACCOUNT_ACCESS.sandbox,
   featureAccess: { featureId: "time-billing", type: "required" },
+  realtime: timerRealtimeUpdates,
   mcp: { type: "capability", reason: "billing_admin", consumesServices: false },
   params: timerParams,
 } satisfies HandlerConfig;

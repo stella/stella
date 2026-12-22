@@ -638,7 +638,7 @@
     "memoryAttribution": {
       "forget": "Elfelejtés",
       "referenced": "Hivatkozva",
-      "title": "A válaszban használt memória",
+      "title": "A válaszhoz megkeresett vagy mentett memória",
       "trigger": "Memória ({count})",
       "unavailable": "Ez a memória már nem érhető el."
     },
@@ -1271,7 +1271,7 @@
       "mine": "Saját megjegyzések"
     },
     "useInAnswers": "Memória használata a válaszokban",
-    "useInAnswersDescription": "Az asszisztens a mentett memóriára támaszkodik, és új elemeket menthet vagy javasolhat. Kikapcsolva egyiket sem teszi.",
+    "useInAnswersDescription": "Az asszisztens a mentett memóriára támaszkodik, és új elemeket menthet vagy javasolhat. Kikapcsolva egyiket sem teszi, de az iroda utasításait továbbra is követi.",
     "views": {
       "archived": "Archivált"
     }

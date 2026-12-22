@@ -44,6 +44,7 @@ import {
   computeThreadContextUsage,
   isModelCompactionSummaryMessage,
   MODEL_COMPACTION_CHECKPOINT_NOTE,
+  omitSummarizedAttachments,
   planChatCompaction,
   planModelCompaction,
   renderChatMessagesForCompaction,
@@ -388,6 +389,40 @@ describe("chat history compaction", () => {
       "content: omitted; attachments are not inlined during compaction",
     );
     expect(transcript).not.toContain("stella-user-file://file_1");
+  });
+
+  test("a file's payload changes neither what a step keeps nor its transcript", () => {
+    const history = (payload: string): ModelMessage[] => [
+      {
+        role: "user",
+        content: [
+          { type: "text", content: "Review the contract" },
+          {
+            type: "document",
+            source: {
+              type: "data",
+              value: payload,
+              mimeType: "application/pdf",
+            },
+            metadata: { filename: "contract.pdf" },
+          },
+        ],
+      },
+      { role: "assistant", content: "Clause 4 caps liability." },
+      { role: "user", content: "And clause 5?" },
+    ];
+    const small = history("JVBE");
+    // Four megabytes of base64, far over the default trigger as text.
+    const large = history("JVBE".repeat(1_000_000));
+
+    expect(planModelCompaction({ messages: large })).toEqual(
+      planModelCompaction({ messages: small }),
+    );
+    expect(planModelCompaction({ messages: large }).type).toBe("none");
+    const transcript = renderModelMessagesForCompaction(large);
+    expect(transcript).toBe(renderModelMessagesForCompaction(small));
+    expect(transcript).toContain("contract.pdf");
+    expect(transcript).not.toContain("JVBE");
   });
 
   test("omits anonymization restoration metadata from the transcript", () => {
@@ -1232,6 +1267,68 @@ Continue drafting the termination analysis.
     expect(transcript).toContain("open");
   });
 
+  test("a long text hides neither its own end nor the calls after it", () => {
+    const transcript = renderModelMessagesForCompaction([
+      { role: "user", content: `${"x".repeat(7000)} END OF REQUEST` },
+      {
+        role: "assistant",
+        content: "y".repeat(20_000),
+        toolCalls: [
+          {
+            id: "call_1",
+            type: "function",
+            function: { name: "use-browser", arguments: "{}" },
+          },
+        ],
+      },
+    ]);
+
+    expect(transcript).toContain("END OF REQUEST");
+    expect(transcript).toContain("use-browser");
+  });
+
+  test("only files a compaction would summarize away are reduced to their name", () => {
+    const withFile = (id: string, filename: string): ChatMessage => ({
+      id,
+      role: "user",
+      parts: [
+        { type: "text", content: `About ${filename}` },
+        createChatAttachmentPart({
+          filename,
+          mimeType: "image/png",
+          url: `stella-user-file://${id}`,
+        }),
+      ],
+    });
+    const messages = [
+      withFile("msg_1", "old.png"),
+      textMessage({ id: "msg_2", role: "assistant", text: "Seen" }),
+      withFile("msg_3", "new.png"),
+    ];
+
+    const reduced = omitSummarizedAttachments({
+      messages,
+      // Room for the newest message and its file, not for the answer before it.
+      preserveTokens: 8020,
+      triggerTokens: 10_000,
+    });
+    expect(reduced.map(({ id }) => id)).toEqual(messages.map(({ id }) => id));
+    expect(reduced.at(0)?.parts.map(({ type }) => type)).toEqual([
+      "text",
+      "text",
+    ]);
+    expect(JSON.stringify(reduced.at(0))).toContain("old.png");
+    expect(JSON.stringify(reduced.at(0))).not.toContain("stella-user-file://");
+    expect(reduced.at(2)).toEqual(withFile("msg_3", "new.png"));
+    expect(
+      omitSummarizedAttachments({
+        messages,
+        preserveTokens: 8020,
+        triggerTokens: 50_000,
+      }),
+    ).toBe(messages);
+  });
+
   test("skips model-message compaction below the token trigger", () => {
     const plan = planModelCompaction({
       messages: [{ role: "user", content: "small" }],
@@ -1245,10 +1342,12 @@ Continue drafting the termination analysis.
     const transcript = renderModelMessagesForCompaction([
       {
         role: "assistant",
-        content: [
+        content: "search",
+        toolCalls: [
           {
-            type: "text",
-            content: "search",
+            id: "call_1",
+            type: "function",
+            function: { name: "search", arguments: "{}" },
             metadata: { value: 1n },
           },
         ],

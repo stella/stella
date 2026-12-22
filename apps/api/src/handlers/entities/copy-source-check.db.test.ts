@@ -244,7 +244,15 @@ const seed = async (folder: boolean) => {
     });
   fake.put(envBase.S3_BUCKET, key(fileId), "original", "text/plain");
   fake.put(envBase.S3_BUCKET, key(historicalFileId), "history", "text/plain");
-  const run = async (deleteSource: boolean) =>
+  const run = async (
+    deleteSource: boolean,
+    chosen: Partial<
+      Pick<
+        Parameters<typeof handler.handler>[0]["body"],
+        "sourceFieldId" | "targetEntityId"
+      >
+    > = {},
+  ) =>
     handler.handler(
       asTestRaw<Parameters<typeof handler.handler>[0]>({
         workspaceId: sourceWorkspaceId,
@@ -256,6 +264,7 @@ const seed = async (folder: boolean) => {
           targetWorkspaceId,
           targetParentId: null,
           deleteSource,
+          ...chosen,
         },
         request: new Request("https://example.test/transfer"),
         route:
@@ -967,3 +976,73 @@ test("plain copy retains its snapshot when source name changes during storage co
     f.fake.stop();
   }
 }, 30_000);
+
+// timeout: three transfers over the in-process database and fake storage.
+test.each([
+  { shape: "document", folder: false },
+  { shape: "folder", folder: true },
+] as const)(
+  "repeating a $shape copy under the same target id returns the first copy",
+  async ({ folder }) => {
+    const f = await seed(folder);
+    const targetEntityId = createSafeId<"entity">();
+    const chosen = {
+      targetEntityId,
+      ...(folder ? {} : { sourceFieldId: f.fieldId }),
+    };
+    const copies = async () =>
+      await db.$count(entities, eq(entities.workspaceId, f.targetWorkspaceId));
+    const hold = f.fake.holdNext({
+      method: "COPY",
+      keyIncludes: f.targetWorkspaceId,
+    });
+    const first = f.run(false, chosen);
+    try {
+      await Promise.race([
+        hold.reached,
+        first.then(() => {
+          throw new TypeError("Copy settled before storage barrier");
+        }),
+      ]);
+      // The first request is still copying its file when the repeat arrives.
+      const overlapping = await f.run(false, chosen);
+      hold.release();
+      const expected = {
+        entityId: targetEntityId,
+        entityIds: folder
+          ? [targetEntityId, expect.any(String)]
+          : [targetEntityId],
+        field: folder
+          ? null
+          : {
+              sourceEntityId: f.documentId,
+              sourceFieldId: f.fieldId,
+              entityId: targetEntityId,
+              fieldId: expect.any(String),
+            },
+      };
+      expect(overlapping).toEqual(expected);
+      expect(await first).toEqual(overlapping);
+      expect(await f.run(false, chosen)).toEqual(overlapping);
+      expect(await copies()).toBe(folder ? 2 : 1);
+    } finally {
+      hold.release();
+      await first;
+      f.fake.stop();
+    }
+  },
+);
+
+test("a move refuses a chosen target id", async () => {
+  const f = await seed(false);
+  try {
+    expect(
+      await f.run(true, { targetEntityId: createSafeId<"entity">() }),
+    ).toMatchObject({ code: 400 });
+    expect(
+      await db.$count(entities, eq(entities.workspaceId, f.targetWorkspaceId)),
+    ).toBe(0);
+  } finally {
+    f.fake.stop();
+  }
+});

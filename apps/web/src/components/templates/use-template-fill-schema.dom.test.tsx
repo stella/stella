@@ -143,7 +143,10 @@ const { FormattingProvider } = await import("@/i18n/formatting-context");
 const { default: messages } = await import("@/i18n/langs/en.json");
 const { AuthenticatedUserProvider } =
   await import("@/lib/authenticated-user-context");
+const { MEMBER_SESSION } =
+  await import("@/lib/account/auth-session.test-fixtures");
 const { roleOptions } = await import("@/lib/auth-queries");
+const { sessionOptions } = await import("@/lib/auth-query-options");
 const { letterheadOptions } = await import("@/queries/organization-settings");
 const { TemplateForm } = await import("./template-form");
 const { ClauseDriftPopover } =
@@ -159,6 +162,10 @@ afterAll(async () => {
 const renderFillPage = (children: ReactElement) => {
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false } },
+  });
+  queryClient.setQueryData(sessionOptions.queryKey, {
+    ...MEMBER_SESSION,
+    session: { ...MEMBER_SESSION.session, activeOrganizationId: "org-1" },
   });
   queryClient.setQueryData(roleOptions.queryKey, "member");
   queryClient.setQueryData(

@@ -8,6 +8,7 @@ import {
   LOOKUP_FORMAT_PREFERENCE,
   templateLookupFormats,
 } from "@/api/db/schema";
+import { templateLookupFormatRealtimeUpdates } from "@/api/handlers/realtime-resource-sets";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
 import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
@@ -21,6 +22,7 @@ const config = {
     "Choose or clear the default company specification format for a business registry in the active organization.",
   permissions: { template: ["update"] },
   accountAccess: ACCOUNT_ACCESS.sandbox,
+  realtime: templateLookupFormatRealtimeUpdates,
   mcp: {
     type: "capability",
     reason: "template_authoring_ui",
@@ -59,6 +61,7 @@ const setDefaultLookupFormat = createSafeRootHandler(
             return Result.err(
               new HandlerError({
                 status: 404,
+                code: "template_lookup_format_not_found",
                 message: "Saved format not found",
               }),
             );

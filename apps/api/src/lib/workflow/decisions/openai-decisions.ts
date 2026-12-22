@@ -12,6 +12,7 @@ import {
 import {
   bindAnswer,
   createDecisionFetch,
+  decisionHttpError,
   hasEveryAnswer,
   SYSTEM_ONE_MAX_CHOICE_OPTIONS,
   SYSTEM_ONE_MAX_QUESTIONS,
@@ -275,11 +276,7 @@ export const createOpenAIDecisionsClient = ({
       }
       if (status !== 429 || attempt === MAX_ATTEMPTS - 1) {
         return Result.err(
-          new SystemOneError({
-            kind: "http",
-            status,
-            message: `OpenAI Decisions responded with HTTP ${String(status)}`,
-          }),
+          decisionHttpError({ provider: "OpenAI Decisions", status }),
         );
       }
       const retryAfter = headers.get("retry-after");

@@ -1,0 +1,79 @@
+import { spyOn } from "bun:test";
+import { eq } from "drizzle-orm";
+
+import { styleSets } from "@/api/db/schema";
+import { AUDIT_ACTION } from "@/api/lib/audit-log";
+import * as cleanup from "@/api/lib/style-set-package-cleanup-queue";
+import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
+import {
+  libraryActor,
+  type LibraryFixture,
+} from "@/api/tests/helpers/library-rls-actor";
+
+/** The organization's style sets and their stored packages, as one creation
+ *  leaves them. */
+export const withStyleSetCreation = async (
+  fixture: LibraryFixture,
+  run: (
+    scenario: ReturnType<typeof libraryActor> & {
+      creates: (name: string) => {
+        read: () => Promise<unknown>;
+        before: unknown;
+        created: (id: string) => unknown;
+        createdResponse: {
+          idKey: "id";
+          expected: (id: string) => unknown;
+        };
+        seededIds: readonly string[];
+      };
+    },
+  ) => Promise<void>,
+  updatedAt: Date,
+) => {
+  const { testDb } = fixture;
+  const actor = libraryActor(fixture);
+  const { organizationId, userId } = actor;
+  const store = startFakeS3();
+  // The abandoned-package job is scheduled before the write; no worker runs.
+  const enqueue = spyOn(
+    cleanup,
+    "enqueueStyleSetPackageCleanup",
+  ).mockResolvedValue(undefined);
+  try {
+    await run({
+      ...actor,
+      creates: (name) => ({
+        read: async () => {
+          const saved = await testDb
+            .select({
+              id: styleSets.id,
+              name: styleSets.name,
+              fileName: styleSets.fileName,
+              createdBy: styleSets.createdBy,
+            })
+            .from(styleSets)
+            .where(eq(styleSets.organizationId, organizationId));
+          return {
+            saved,
+            events: await actor.eventsOf(saved.map(({ id }) => id)),
+            files: store.objects.size,
+          };
+        },
+        before: { saved: [], events: [], files: 0 },
+        created: (id) => ({
+          saved: [{ id, name, fileName: `${name}.docx`, createdBy: userId }],
+          events: [{ userId, action: AUDIT_ACTION.CREATE, resourceId: id }],
+          files: 1,
+        }),
+        createdResponse: {
+          idKey: "id",
+          expected: (id) => ({ id, name, updatedAt }),
+        },
+        seededIds: [],
+      }),
+    });
+  } finally {
+    enqueue.mockRestore();
+    store.stop();
+  }
+};

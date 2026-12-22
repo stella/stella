@@ -9,7 +9,12 @@ import {
 import type { Transaction } from "@/api/db/root";
 import type { SafeDbError, SafeDbOrTx } from "@/api/db/safe-db";
 import { withScopedTx } from "@/api/db/safe-db";
-import { chatMessages, chatThreadShares, chatTurns } from "@/api/db/schema";
+import {
+  chatMessages,
+  chatThreads,
+  chatThreadShares,
+  chatTurns,
+} from "@/api/db/schema";
 import {
   chatMessageFromPersisted,
   clientVisibleChatPart,
@@ -148,6 +153,11 @@ export type ChatMessagePage = {
    *  the page's own snapshot: a page projected for a private thread holds no
    *  message of anyone but its owner. False for an empty page. */
   shared: boolean;
+  /** Whether the thread had used anonymized mode as the page was read, from
+   *  the page's own snapshot: a turn marks its thread as it stores its first
+   *  message, so a page of an unmarked thread holds no anonymized turn. False
+   *  for an empty page, which holds none either. */
+  usedAnonymization: boolean;
   /** ISO timestamp of the newest message in this page (the last ascending
    *  row), or null when the page is empty. For the most-recent page this is
    *  the thread's last-activity timestamp. */
@@ -182,12 +192,19 @@ const loadChatMessagePageOnTx = async ({
       ),
     )
     .limit(1);
+  const usedAnonymization = tx
+    .select({ usedAnonymization: chatThreads.usedAnonymization })
+    .from(chatThreads)
+    .where(eq(chatThreads.id, threadId))
+    .limit(1);
   const rows = await tx
     .select({
       activeTurnId: sql<SafeId<"chatTurn"> | null>`(${activeTurnId})`,
       // In the same statement, so who may have written the page is read
       // from the snapshot the page is.
       shared: sql<boolean>`EXISTS (SELECT 1 FROM ${chatThreadShares} WHERE ${chatThreadShares.threadId} = ${threadId})`,
+      // A thread this read cannot see never passes for an unmarked one.
+      usedAnonymization: sql<boolean>`COALESCE((${usedAnonymization}), TRUE)`,
       id: chatMessages.id,
       role: chatMessages.role,
       content: chatMessages.content,
@@ -234,6 +251,7 @@ const loadChatMessagePageOnTx = async ({
     }),
     olderCursor,
     shared: rows.at(0)?.shared === true,
+    usedAnonymization: rows.at(0)?.usedAnonymization === true,
     lastActivityAt,
   };
 };

@@ -21,12 +21,11 @@ import { ownerSyntheticSessionAuthorityReader } from "@/api/lib/auth";
 import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
 import {
+  cleanupObjectAfterWriter,
   lockActiveWorkspaceForBufferIntent,
   lockObjectCleanupIntentsForWriter,
-  objectWriterSettlementAfterCleanup,
   reserveObjectCleanupIntent,
   retirePublishedObjectCleanupIntentsInTransaction,
-  settleObjectCleanupIntentsAfterWriter,
 } from "@/api/lib/buffer-intent-reconciliation";
 import { resourceIdSchema } from "@/api/lib/custom-schema";
 import { isDeploymentFeatureEnabled } from "@/api/lib/deployment-feature";
@@ -406,39 +405,40 @@ const checkpointFolioCollabRoomHandler = async function* (
       workspaceId,
     }),
   );
+  // Keeps the object when the room already points to it.
   const discardCheckpoint = async (
     writeCertainty: S3ObjectWriteCertainty,
   ): Promise<void> => {
-    const cleanup = Result.flatten(
-      await Result.tryPromise({
-        try: async () =>
-          await deleteOrganizationFileWithSignal(
-            checkpointKey,
-            AbortSignal.timeout(10_000),
-          ),
-        catch: (cause) => cause,
-      }),
-    );
+    const cleanup = await cleanupObjectAfterWriter({
+      deleteObject: async () => {
+        const deleted = Result.flatten(
+          await Result.tryPromise({
+            try: async () =>
+              await deleteOrganizationFileWithSignal(
+                checkpointKey,
+                AbortSignal.timeout(10_000),
+              ),
+            catch: (cause) => cause,
+          }),
+        );
+        if (Result.isError(deleted)) {
+          captureError(
+            deleted.error,
+            handlerErrorContext("entities.discardCheckpoint.cleanup_error", {
+              roomId,
+              storageKey: checkpointKey,
+            }),
+          );
+        }
+        return Result.isOk(deleted);
+      },
+      intentId: cleanupIntentId,
+      safeDb,
+      writeState: writeCertainty,
+    });
     if (Result.isError(cleanup)) {
       captureError(
         cleanup.error,
-        handlerErrorContext("entities.discardCheckpoint.cleanup_error", {
-          roomId,
-          storageKey: checkpointKey,
-        }),
-      );
-    }
-    const settlement = await settleObjectCleanupIntentsAfterWriter({
-      intentIds: [cleanupIntentId],
-      objectState: objectWriterSettlementAfterCleanup({
-        cleanupSucceeded: Result.isOk(cleanup),
-        writeState: writeCertainty,
-      }),
-      safeDb,
-    });
-    if (Result.isError(settlement)) {
-      captureError(
-        settlement.error,
         handlerErrorContext("entities.discardCheckpoint.settlement_error", {
           roomId,
           storageKey: checkpointKey,

@@ -153,6 +153,7 @@
       "anthropicKeyDisabled": "Vytvorte aktívny API kľúč v konzole Anthropic a nahraďte ním tento kľúč.",
       "anthropicNoCredits": "Doplňte kredit pre API vo fakturácii konzoly Anthropic a skúste to znova.",
       "anthropicOrganizationRestricted": "Požiadajte správcu organizácie Anthropic o prístup alebo použite kľúč z povolenej organizácie.",
+      "anthropicRetentionRequired": "Tento model vyžaduje, aby Anthropic uchovával údaje 30 dní. Zapnite uchovávanie pre svoj pracovný priestor v konzole Anthropic alebo vyberte iný model.",
       "anthropicSubscriptionToken": "Použite API kľúč vytvorený v konzole Anthropic namiesto tokenu predplatného Claude.",
       "anthropicWorkspaceId": "ID pracovného priestoru",
       "anthropicWorkspaceRequired": "Tento kľúč Anthropic vyžaduje pracovný priestor. Zadajte jeho ID z konzoly Anthropic a znova uložte.",

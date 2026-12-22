@@ -2,12 +2,19 @@ import { beforeEach, describe, expect, test } from "bun:test";
 
 import { requestInspectorRename } from "@/components/inspector/inspector-actions";
 import { useInspectorCommandStore } from "@/components/inspector/inspector-command-store";
+import { INSPECTOR_FOCUS_INTENT } from "@/components/inspector/inspector-store-types";
+import {
+  selectInspectorTab,
+  toggleInspectorPane,
+} from "@/components/inspector/inspector-tab-selection";
 import { useInspectorTabsStore } from "@/components/inspector/inspector-tabs-store";
+import { createChatThreadId } from "@/lib/chat-thread-ref";
 
 beforeEach(() => {
   useInspectorCommandStore.setState({
     desktopOpenAttention: null,
     pendingRenameTabId: null,
+    pendingComposerFocus: null,
     pendingBlockScroll: null,
     blockScrollSeq: 0,
     pendingPdfPageScroll: null,
@@ -32,6 +39,44 @@ describe("inspector commands", () => {
     expect(useInspectorCommandStore.getState().pendingRenameTabId).toBe(
       "tab-1",
     );
+  });
+
+  describe("the caret for a docked chat", () => {
+    const requestedFor = () =>
+      useInspectorCommandStore.getState().pendingComposerFocus?.tabId;
+    const openChat = (
+      focus: (typeof INSPECTOR_FOCUS_INTENT)[keyof typeof INSPECTOR_FOCUS_INTENT],
+    ) => {
+      const id = createChatThreadId();
+      useInspectorTabsStore.getState().openChat({ id, focus });
+      return id;
+    };
+
+    test("is asked for by opening, picking and unfolding, never by a page", () => {
+      const seeded = openChat(INSPECTOR_FOCUS_INTENT.ifIdle);
+      expect(requestedFor()).toBeUndefined();
+      const revealed = openChat(INSPECTOR_FOCUS_INTENT.reveal);
+      expect(useInspectorTabsStore.getState().activeId).toBe(revealed);
+      expect(requestedFor()).toBeUndefined();
+
+      const opened = openChat(INSPECTOR_FOCUS_INTENT.claim);
+      expect(requestedFor()).toBe(opened);
+      selectInspectorTab(seeded);
+      expect(requestedFor()).toBe(seeded);
+      toggleInspectorPane();
+      expect(requestedFor()).toBeUndefined();
+      toggleInspectorPane();
+      expect(requestedFor()).toBe(seeded);
+    });
+
+    test("is no longer asked for once another tab is in front", () => {
+      const first = openChat(INSPECTOR_FOCUS_INTENT.ifIdle);
+      const second = openChat(INSPECTOR_FOCUS_INTENT.claim);
+      useInspectorTabsStore.setState({ activeId: first });
+      expect(requestedFor()).toBeUndefined();
+      useInspectorTabsStore.setState({ activeId: second });
+      expect(requestedFor()).toBeUndefined();
+    });
   });
 
   test("reconciliation clears only commands owned by missing tabs", () => {

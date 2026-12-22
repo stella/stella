@@ -48,6 +48,7 @@ const codex = () => {
     environment: {
       FAKE_HARNESS_LOG: log,
       FAKE_CODEX_PACE_MS: "20",
+      HOME: home,
       PATH: process.env["PATH"] ?? "",
     },
     clientVersion: "0.0.1",

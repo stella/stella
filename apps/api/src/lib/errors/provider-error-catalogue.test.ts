@@ -63,6 +63,7 @@ test("structured provider codes win over translated diagnostic messages", () => 
       fixture.provider === "anthropic" &&
       (code === PROVIDER_SETUP_ERROR_CODE.anthropicWorkspaceRequired ||
         code === PROVIDER_SETUP_ERROR_CODE.anthropicKeyDisabled ||
+        code === PROVIDER_SETUP_ERROR_CODE.anthropicRetentionRequired ||
         code === PROVIDER_SETUP_ERROR_CODE.anthropicSubscriptionToken)
     ) {
       continue;

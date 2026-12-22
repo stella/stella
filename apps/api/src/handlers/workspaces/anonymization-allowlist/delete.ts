@@ -54,12 +54,7 @@ const deleteWorkspaceAnonymizationAllowlistEntry = createSafeHandler(
               eq(anonymizationAllowlistEntries.workspaceId, workspaceId),
             ),
           )
-          .returning({
-            id: anonymizationAllowlistEntries.id,
-            canonical: anonymizationAllowlistEntries.canonical,
-            label: anonymizationAllowlistEntries.label,
-            entityId: anonymizationAllowlistEntries.entityId,
-          });
+          .returning({ id: anonymizationAllowlistEntries.id });
 
         if (!deleted) {
           return Result.err(
@@ -74,11 +69,11 @@ const deleteWorkspaceAnonymizationAllowlistEntry = createSafeHandler(
           action: AUDIT_ACTION.UPDATE,
           resourceType: AUDIT_RESOURCE_TYPE.WORKSPACE,
           resourceId: workspaceId,
-          changes: {
-            anonymizationAllowlist: {
-              old: { removed: deleted },
-              new: null,
-            },
+          // Counts only: the log outlives an entry's removal.
+          metadata: {
+            field: "anonymizationAllowlist",
+            addedCount: 0,
+            deletedCount: 1,
           },
         });
         return Result.ok();

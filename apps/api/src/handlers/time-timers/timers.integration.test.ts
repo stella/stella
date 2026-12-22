@@ -8,13 +8,17 @@ import {
   expect,
   setDefaultTimeout,
   setSystemTime,
+  spyOn,
   test,
 } from "bun:test";
 import { and, eq, inArray } from "drizzle-orm";
 import fc from "fast-check";
 import * as v from "valibot";
 
-import { TIME_ENTRY_ACTIVITY_GROUP } from "@stll/api-contract";
+import {
+  TIME_ENTRY_ACTIVITY_GROUP,
+  timersChangedRealtimeEvent,
+} from "@stll/api-contract";
 import {
   assertProperty,
   failAfterTimeLimit,
@@ -43,6 +47,7 @@ import { quickOwnedTimer } from "@/api/lib/billing/time-timers";
 import { createSafeId } from "@/api/lib/branded-types";
 import { cents } from "@/api/lib/money";
 import { sessionMemberRole } from "@/api/lib/permission-authorization";
+import * as sse from "@/api/lib/sse";
 import { createTestHandlerContext } from "@/api/tests/helpers/handler-context";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import { driverScopedDb } from "@/api/tests/helpers/test-transaction";
@@ -180,6 +185,56 @@ describe("global timer lifecycle", () => {
         canStart,
       }),
     );
+
+  test("every timer write tells the owner's devices, and a refusal does not", async () => {
+    const told = spyOn(sse, "broadcastToUser").mockImplementation(() => {});
+    const ownerTold = [
+      ids.userA1,
+      ids.orgA,
+      timersChangedRealtimeEvent(),
+    ] satisfies Parameters<typeof sse.broadcastToUser>;
+    const act = async (
+      handler: typeof pauseTimer | typeof resumeTimer | typeof discardTimer,
+      id: typeof timeTimers.$inferSelect.id,
+    ) =>
+      await handler.handler(
+        createTestHandlerContext<Parameters<typeof handler.handler>[0]>({
+          ...context(),
+          params: { id },
+        }),
+      );
+    try {
+      const timer = await start();
+      expect(told.mock.calls).toEqual([ownerTold]);
+
+      setSystemTime(new Date("2026-09-02T00:01:00.000Z"));
+      await act(pauseTimer, timer.id);
+      await act(resumeTimer, timer.id);
+      await updateTimer.handler(
+        createTestHandlerContext<Parameters<typeof updateTimer.handler>[0]>({
+          ...context(),
+          params: { id: timer.id },
+          body: { matterId: ids.wsA1, description: "Research" },
+        }),
+      );
+      expect(told.mock.calls).toEqual(
+        Array.from({ length: 4 }, () => ownerTold),
+      );
+
+      expect(await confirm(timer.id, "Not/AZone")).toHaveProperty("code");
+      expect(told).toHaveBeenCalledTimes(4);
+      await confirm(timer.id);
+      expect(told).toHaveBeenCalledTimes(5);
+
+      const discarded = await start();
+      await act(discardTimer, discarded.id);
+      expect(told.mock.calls).toEqual(
+        Array.from({ length: 7 }, () => ownerTold),
+      );
+    } finally {
+      told.mockRestore();
+    }
+  });
 
   test("the keyboard starts once, pauses, and resumes the same timer", async () => {
     expect((await shortcut(undefined, false)).isErr()).toBe(true);

@@ -2,8 +2,8 @@ import { panic, Result } from "better-result";
 
 import { CHAT_THREAD_SHARE_REFUSAL_CODE } from "@stll/api-contract/chat-thread-shares";
 
-import { chatThreadWriterOf } from "@/api/handlers/chat/thread-shares/access";
 import type { SafeId } from "@/api/lib/branded-types";
+import { chatThreadWriterOf } from "@/api/lib/chat/thread-access";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 
 // The one decision of who among the people who may write a thread may act on

@@ -82,7 +82,6 @@ import {
 } from "@/lib/workspaces/queries/entities";
 import { propertiesOptions } from "@/lib/workspaces/queries/properties";
 import { useWorkspaceStore } from "@/lib/workspaces/store";
-import { mergeLayout } from "@/lib/workspaces/view-layout";
 import { AddEntityMenu } from "@/routes/_protected.workspaces/$workspaceId/-components/add-entity-menu";
 import { calculateFolderStatistics } from "@/routes/_protected.workspaces/$workspaceId/-components/filesystem/folder-statistics.logic";
 import type { FolderStatistics } from "@/routes/_protected.workspaces/$workspaceId/-components/filesystem/folder-statistics.logic";
@@ -192,7 +191,7 @@ export const FilesystemView = ({ workspaceId, view }: FilesystemViewProps) => {
     updateView.mutate({
       viewId: view.id,
       layout: {
-        ...view.layout,
+        type: view.layout.type,
         sorts: [
           { propertyId, desc },
           ...view.layout.sorts.filter((sort) => sort.propertyId !== propertyId),
@@ -429,9 +428,10 @@ export const FilesystemView = ({ workspaceId, view }: FilesystemViewProps) => {
   const handleHideColumn = (propertyId: string) => {
     updateView.mutate({
       viewId: view.id,
-      layout: mergeLayout(view.layout, {
+      layout: {
+        type: view.layout.type,
         hiddenProperties: [...new Set([...hiddenProperties, propertyId])],
-      }),
+      },
     });
   };
 
@@ -578,7 +578,7 @@ export const FilesystemView = ({ workspaceId, view }: FilesystemViewProps) => {
           onClear: () =>
             updateView.mutate({
               viewId: view.id,
-              layout: mergeLayout(view.layout, { filters: [] }),
+              layout: { type: view.layout.type, filters: [] },
             }),
         }}
         elsewhere={null}

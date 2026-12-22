@@ -1,7 +1,7 @@
 import { useRef, useState } from "react";
 
 import { useQueryClient } from "@tanstack/react-query";
-import { panic, Result } from "better-result";
+import { Result } from "better-result";
 import { useTranslations } from "use-intl";
 
 import { DOCUMENT_VERSION_ANNOTATION_LIMITS } from "@stll/api-contract/limits";
@@ -41,6 +41,7 @@ import Tooltip from "@/components/tooltip";
 import { versionDisplayLabel } from "@/components/versions/version-label";
 import { VersionList, VersionRow } from "@/components/versions/version-list";
 import type { VersionDiffSegment } from "@/components/versions/version-list";
+import { useTextSubmission } from "@/hooks/use-text-submission";
 import { getAnalytics } from "@/lib/analytics/provider";
 import { api } from "@/lib/api";
 import { toBrowserApiUrl } from "@/lib/api-origins";
@@ -49,10 +50,7 @@ import { detached } from "@/lib/detached";
 import { unwrapApiResponse } from "@/lib/errors/api";
 import { notifyUserError } from "@/lib/errors/user-toast";
 import { filesKeys } from "@/lib/files/queries";
-import {
-  ENTITY_VERSION_UPLOAD_RESULT,
-  uploadEntityVersion,
-} from "@/lib/files/upload-entity-version";
+import { useEntityVersionUpload } from "@/lib/files/use-entity-version-upload";
 import { openIsolatedWindow } from "@/lib/open-isolated-window";
 import { toSafeId } from "@/lib/safe-id";
 import {
@@ -140,7 +138,10 @@ export const VersionsSidebar = ({
   const t = useTranslations();
 
   const queryClient = useQueryClient();
-  const [isUploading, setIsUploading] = useState(false);
+  const { isUploading, upload } = useEntityVersionUpload({
+    workspaceId,
+    entityId,
+  });
 
   // The viewport is the scrollable element of the Base UI ScrollArea
   // (forwarded via `viewportRef`), which is the IntersectionObserver root.
@@ -188,30 +189,11 @@ export const VersionsSidebar = ({
       queryClient.invalidateQueries({
         queryKey: entityVersionsKeys.all({ workspaceId, entityId }),
       }),
-      // Upload/restore/delete rewrite the entity's current file bytes;
+      // Restore and delete rewrite the entity's current file bytes;
       // without this, open viewers keep the previous version's cached
       // buffer for the rest of the client-wide staleTime window.
       queryClient.invalidateQueries({ queryKey: filesKeys.all() }),
     ]);
-  };
-
-  const handleUploadVersion = async (file: File) => {
-    setIsUploading(true);
-    try {
-      const result = await uploadEntityVersion({ workspaceId, entityId, file });
-      switch (result.type) {
-        case ENTITY_VERSION_UPLOAD_RESULT.cancelled:
-          return;
-        case ENTITY_VERSION_UPLOAD_RESULT.uploaded:
-          await invalidateVersions();
-          return;
-        default:
-          result satisfies never;
-          panic(`Unhandled entity version upload: ${String(result)}`);
-      }
-    } finally {
-      setIsUploading(false);
-    }
   };
 
   const handleDeleteVersion = async (versionId: string) => {
@@ -249,7 +231,11 @@ export const VersionsSidebar = ({
     }
   };
 
-  const handleSetLabel = async (versionId: string, label: string | null) => {
+  /** Whether the label was saved; a refusal has already been reported. */
+  const handleSetLabel = async (
+    versionId: string,
+    label: string | null,
+  ): Promise<boolean> => {
     const requested = await Result.tryPromise(async () =>
       unwrapApiResponse(
         await api
@@ -270,6 +256,7 @@ export const VersionsSidebar = ({
     }
 
     await invalidateVersions();
+    return Result.isOk(requested);
   };
 
   const handleRestore = async (versionId: string) => {
@@ -411,10 +398,7 @@ export const VersionsSidebar = ({
             openFilePicker({
               accept: ".docx,.pdf,.doc",
               onPick: ([file]) => {
-                detached(
-                  handleUploadVersion(file),
-                  "versions-sidebar.upload-version",
-                );
+                detached(upload(file), "versions-sidebar.upload-version");
               },
             });
           }}
@@ -495,7 +479,7 @@ type VersionItemProps = {
   summarize: (() => Promise<string | null>) | null;
   onSwitchVersion: (fieldId: string, versionId: string) => Promise<void> | void;
   onDelete: (versionId: string) => Promise<void>;
-  onSetLabel: (versionId: string, label: string | null) => Promise<void>;
+  onSetLabel: (versionId: string, label: string | null) => Promise<boolean>;
   onRestore: (versionId: string) => void;
   onDownload: (fieldId: string) => void;
 };
@@ -538,6 +522,9 @@ const VersionItem = ({
     (version.diffWordsAdded > 0 || version.diffWordsRemoved > 0)
       ? { added: version.diffWordsAdded, removed: version.diffWordsRemoved }
       : null;
+
+  const saveLabel = async (label: string) =>
+    await onSetLabel(version.id, label);
 
   return (
     <div key={version.id}>
@@ -629,24 +616,11 @@ const VersionItem = ({
             );
           })}
 
-          {/* Custom label input — the form action resets the
-              uncontrolled input automatically once the mutation
-              settles; we just close the menu after the action
-              finishes. */}
           <div className="px-2 py-1.5">
-            <Form
-              action={async (formData) => {
-                const raw = formData.get("customLabel");
-                const value = typeof raw === "string" ? raw.trim() : "";
-                if (!value) {
-                  return;
-                }
-                await onSetLabel(version.id, value);
-                setContextAnchor(null);
-              }}
-            >
-              <VersionLabelInput placeholder={t("fileDetail.label")} />
-            </Form>
+            <VersionLabelForm
+              onSaved={() => setContextAnchor(null)}
+              onSubmit={saveLabel}
+            />
           </div>
 
           <MenuSeparator />
@@ -723,20 +697,41 @@ const VersionItem = ({
 
 const DEFAULT_LABEL_COLOR = "bg-foreground-disabled";
 
-// Uncontrolled custom-label field (the form action reads it via FormData). It
-// is free text in any language; `Input` resolves its direction from the typed
-// content (empty inherits the UI direction; first character sets LTR vs RTL).
-const VersionLabelInput = ({ placeholder }: { placeholder: string }) => (
-  <Input
-    autoComplete="off"
-    maxLength={DOCUMENT_VERSION_ANNOTATION_LIMITS.labelMaxLength}
-    name="customLabel"
-    onKeyDown={(event) => {
-      if (!isMenuNavigationKey(event.key, "field")) {
-        event.stopPropagation();
-      }
-    }}
-    placeholder={placeholder}
-    size="sm"
-  />
-);
+type VersionLabelFormProps = {
+  /** Resolves to whether the label was saved. */
+  onSubmit: (label: string) => Promise<boolean>;
+  onSaved: () => void;
+};
+
+/** A custom label. The typed text stays until it is saved. It is free text in
+ * any language; `Input` resolves its direction from the typed content. */
+const VersionLabelForm = ({ onSubmit, onSaved }: VersionLabelFormProps) => {
+  const t = useTranslations();
+  const draft = useTextSubmission({ onSubmit, onAcknowledged: onSaved });
+
+  return (
+    <Form
+      onSubmit={(event) => {
+        event.preventDefault();
+        if (draft.text.trim() !== "") {
+          draft.save();
+        }
+      }}
+    >
+      <Input
+        autoComplete="off"
+        maxLength={DOCUMENT_VERSION_ANNOTATION_LIMITS.labelMaxLength}
+        name="customLabel"
+        onChange={(event) => draft.edit(event.target.value)}
+        onKeyDown={(event) => {
+          if (!isMenuNavigationKey(event.key, "field")) {
+            event.stopPropagation();
+          }
+        }}
+        placeholder={t("fileDetail.label")}
+        size="sm"
+        value={draft.text}
+      />
+    </Form>
+  );
+};
