@@ -320,7 +320,8 @@ const generateStep = async <TSchema extends v.GenericSchema>(
   deps: BlindTestModelDeps,
 ): Promise<Result<v.InferOutput<TSchema>, BlindStepEnd>> => {
   let calls = 0;
-  let refusal: BlindStepEnd | null = null;
+  /** Why a call was not made; set while the request runs. */
+  const ended: { refusal: BlindStepEnd | null } = { refusal: null };
   // A repair is given the refused output beside the first request.
   const budget = callBudget(
     deps,
@@ -377,7 +378,7 @@ const generateStep = async <TSchema extends v.GenericSchema>(
         beforeEachDispatch: async () => {
           const reserved = await budget.reserve();
           if (Result.isError(reserved)) {
-            refusal = reserved.error;
+            ended.refusal = reserved.error;
           }
           calls += 1;
           return reserved;
@@ -393,8 +394,8 @@ const generateStep = async <TSchema extends v.GenericSchema>(
       }),
     catch: (cause) => cause,
   });
-  if (refusal !== null) {
-    return Result.err(refusal);
+  if (ended.refusal !== null) {
+    return Result.err(ended.refusal);
   }
   if (Result.isError(generated)) {
     analytics.captureError(generated.error);

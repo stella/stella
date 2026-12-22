@@ -56,6 +56,7 @@ import type {
   ChatRunAnalytics,
   TanStackAIAnalyticsCallbacks,
 } from "@/api/lib/analytics/tanstack-ai";
+import { arrayOrEmpty } from "@/api/lib/array";
 import type { SafeId } from "@/api/lib/branded-types";
 import type { AIRequestPolicy } from "@/api/lib/chat/ai-data-policy";
 import {
@@ -2349,7 +2350,7 @@ const generateTanStackObjectWithin = async <TSchema extends v.GenericSchema>(
               }),
               middleware: [
                 ...(analytics ? [analytics.middlewareFor(sent.attempt)] : []),
-                ...(options.middleware ?? []),
+                ...arrayOrEmpty(options.middleware),
               ],
               ...(abortController ? { abortController } : {}),
             });
@@ -2763,10 +2764,7 @@ export const resolveTanStackTextModel = async (
           modelId,
           orgAIConfig,
           modelLookupTask(lookup),
-          {
-            dataClass: policy.dataClass,
-            modelTier,
-          },
+          { dataClass: policy.dataClass, modelTier },
         )
       : getTanStackTextModelInfoForLookup(lookup, orgAIConfig, {
           organizationId,

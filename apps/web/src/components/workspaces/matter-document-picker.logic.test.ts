@@ -152,10 +152,9 @@ it("document picker filtering keeps the supported documents whose name matches",
 });
 
 describe("documents added after one of the matter's", () => {
-  const PROPERTY_ID = "matter-document-picker.added-after";
-  it(PROPERTY_ID, () => {
+  it("matter-document-picker.added-after", () => {
     assertProperty(
-      PROPERTY_ID,
+      "matter-document-picker.added-after",
       fc.property(
         fc.array(fc.integer({ min: 0, max: 50 }), {
           minLength: 1,

@@ -28,20 +28,13 @@ import {
 
 import { arrayOrEmpty } from "@/api/lib/array";
 import { stepLedgerProviderMiddleware } from "@/api/lib/chat/step-ledger-provider-copy";
-import { errorTag } from "@/api/lib/errors/utils";
 import { logger } from "@/api/lib/observability/logger";
 import { isRecord } from "@/api/lib/type-guards";
 
-/** An engine message is fixed text; what comes with it is a provider's error,
- *  which may quote the request, so only its class is recorded. */
-const logEngineFailure = (
-  message: string,
-  meta?: Record<string, unknown>,
-): void => {
-  logger.warn("ai.engine_failure", {
-    "ai.engine.event": message,
-    "ai.engine.error_class": errorTag(meta?.["error"]),
-  });
+/** An engine message is fixed text. What comes with it is a provider's error,
+ *  which may quote the request; the run's own telemetry records its class. */
+const logEngineFailure = (message: string): void => {
+  logger.warn("ai.engine_failure", { "ai.engine.event": message });
 };
 
 /** What every run asks of the engine, whatever its caller passes. */

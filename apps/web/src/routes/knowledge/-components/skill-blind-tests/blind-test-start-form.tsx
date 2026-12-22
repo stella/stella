@@ -74,9 +74,9 @@ export const BlindTestStartForm = ({
   const [confirmation, setConfirmation] =
     useState<RunSizeConfirmationDetail | null>(null);
 
-  /** The files the pickers loaded; none before they did. */
+  /** The files the pickers loaded; undefined before they did. */
   const filesOfMatter = (workspaceId: string) =>
-    queryClient.getQueryData(workspaceFilesOptions(workspaceId).queryKey) ?? [];
+    queryClient.getQueryData(workspaceFilesOptions(workspaceId).queryKey);
 
   const start = async (confirmedUnits?: number) => {
     if (matter === null || outcomeId === null) {
@@ -138,7 +138,7 @@ export const BlindTestStartForm = ({
         return;
       case "documents": {
         const names = new Map(
-          filesOfMatter(matter.id).map(({ entityId, fileName, name }) => [
+          filesOfMatter(matter.id)?.map(({ entityId, fileName, name }) => [
             entityId,
             name ?? fileName,
           ]),
@@ -193,7 +193,9 @@ export const BlindTestStartForm = ({
                   setDocumentIds((current) =>
                     documentsBesideOutcome({
                       documentIds: current,
-                      files: filesOfMatter(matter.id),
+                      files:
+                        filesOfMatter(matter.id) ??
+                        panic("An outcome was chosen before the files loaded"),
                       outcomeId: picked,
                     }),
                   );
