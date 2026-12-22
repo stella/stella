@@ -42,6 +42,7 @@ import {
   vatRateStatus,
 } from "@/routes/_protected.settings/organization/-components/organization/vat-rate-display";
 import { VatRateForm } from "@/routes/_protected.settings/organization/-components/organization/vat-rate-form";
+import { vatRatePatch } from "@/routes/_protected.settings/organization/-components/organization/vat-rate-form.logic";
 import { presetResultWhenCommandStarts } from "@/routes/_protected.settings/organization/-components/organization/vat-rates-card.logic";
 import { SETTINGS_SAVE_ORDER } from "@/routes/_protected.settings/organization/-hooks/settings-save-order.logic";
 import { useSettingsMutation } from "@/routes/_protected.settings/organization/-hooks/use-settings-mutation";
@@ -135,7 +136,11 @@ const VatRatesCardBody = ({ organizationId }: { organizationId: string }) => {
         await run({ type: "create", values });
         return;
       case "edit":
-        await run({ type: "update", id: dialog.rate.id, values });
+        await run({
+          type: "update",
+          id: dialog.rate.id,
+          values: vatRatePatch({ original: dialog.rate, next: values }),
+        });
         return;
       case "closed":
       case "archive":

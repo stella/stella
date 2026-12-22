@@ -17,6 +17,7 @@ const seedTimeEntries = async ({
   organizationId,
   workspaceId,
   userId,
+  memberId,
   scopedRead,
   readEvents,
   context,
@@ -57,6 +58,20 @@ const seedTimeEntries = async ({
     };
     await db.insert(timeEntries).values({ ...approved, id: approvedId });
     return { approvedId, approved };
+  };
+  /** The member's own entries, handed in and waiting for the owner. */
+  const addSubmitted = async () => {
+    const submitted = {
+      ...draft,
+      userId: memberId,
+      status: BILLING_STATUS.SUBMITTED,
+    };
+    const submittedId = createSafeId<"timeEntry">();
+    const waitingId = createSafeId<"timeEntry">();
+    await db
+      .insert(timeEntries)
+      .values([submittedId, waitingId].map((id) => ({ ...submitted, id })));
+    return { submittedId, waitingId, submitted };
   };
   const read = async () =>
     await scopedRead(async (tx) => {
@@ -108,6 +123,7 @@ const seedTimeEntries = async ({
     userId,
     draft,
     addApproved,
+    addSubmitted,
   };
 };
 

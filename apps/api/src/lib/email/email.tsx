@@ -50,8 +50,8 @@ import { isLocalDevOpen } from "@/api/runtime-mode";
 
 import { isEmailTransportConfigComplete } from "./config";
 import { formatTransactionalEmailFrom, resolveSecurityEmailFrom } from "./from";
-import { createSESTransport } from "./ses";
-import { createSMTPTransport } from "./smtp";
+import { createSESTransport, SES_REQUEST_TIMEOUT_MS } from "./ses";
+import { createSMTPTransport, SMTP_SEND_MAX_MS } from "./smtp";
 import type { EmailTransport, InlineImage } from "./transport";
 
 export const isTransactionalEmailConfigured = () =>
@@ -159,6 +159,12 @@ const isRefusedRecipient = async (to: string): Promise<boolean> => {
   }
   return true;
 };
+
+/** After this long no transport is still delivering a message. */
+export const EMAIL_DELIVERY_MAX_MS = Math.max(
+  SES_REQUEST_TIMEOUT_MS,
+  SMTP_SEND_MAX_MS,
+);
 
 let cachedTransport: EmailTransport | undefined;
 let deliveryTransport: EmailTransport | undefined;

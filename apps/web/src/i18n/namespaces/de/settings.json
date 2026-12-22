@@ -153,6 +153,7 @@
       "anthropicKeyDisabled": "Erstellen Sie in der Anthropic-Konsole einen aktiven API-Schlüssel und ersetzen Sie diesen Schlüssel.",
       "anthropicNoCredits": "Laden Sie in der Abrechnung der Anthropic-Konsole API-Guthaben auf und versuchen Sie es erneut.",
       "anthropicOrganizationRestricted": "Bitten Sie die Administration Ihrer Anthropic-Organisation um Zugriff oder verwenden Sie einen Schlüssel aus einer zugelassenen Organisation.",
+      "anthropicRetentionRequired": "Dieses Modell setzt voraus, dass Anthropic Daten 30 Tage lang speichert. Aktivieren Sie die Speicherung für Ihren Workspace in der Anthropic-Konsole oder wählen Sie ein anderes Modell.",
       "anthropicSubscriptionToken": "Verwenden Sie einen in der Anthropic-Konsole erstellten API-Schlüssel anstelle eines Tokens für ein Claude-Abonnement.",
       "anthropicWorkspaceId": "Workspace-ID",
       "anthropicWorkspaceRequired": "Dieser Anthropic-Schlüssel benötigt einen Workspace. Geben Sie dessen ID aus der Anthropic-Konsole ein und speichern Sie erneut.",

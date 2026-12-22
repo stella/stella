@@ -335,6 +335,7 @@
         "notDelivered": "Non recapitata a {addresses}",
         "notOpened": "Non ancora aperta",
         "opened": "Aperta il {date}",
+        "outcomeUnknown": "Non è chiaro se questa fattura sia stata inviata per email. Verifica con i destinatari o nella cronologia degli invii prima di inviarla di nuovo.",
         "recipients": "Invia a",
         "recipientsHint": "Un indirizzo per riga o separati da virgole, al massimo {max, number}.",
         "recipientsInvalid": "Controlla gli indirizzi email.",

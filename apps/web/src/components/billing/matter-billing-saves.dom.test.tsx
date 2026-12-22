@@ -228,7 +228,7 @@ test.each(outcomes)(
         before: [table, { ...fallback, isDefault: true }],
         after: [
           { ...table, isDefault: true },
-          { ...fallback, isDefault: true },
+          { ...fallback, isDefault: false },
         ],
       },
       outcome,
@@ -268,9 +268,10 @@ test.each(outcomes)(
     await waitFor(() => expect(server.writes()).toHaveLength(1));
     await settled(client);
 
-    expect(screen.queryByRole("button", setDefault) === null).toBe(
-      outcome !== "refused",
-    );
+    // Exactly one table is not the default: the old one, unless refused.
+    const offered = screen.getByRole("button", setDefault);
+    const chosen = screen.getByRole("button", { name: /Standard/u });
+    expect(chosen.parentElement?.contains(offered)).toBe(outcome === "refused");
     expect(server.reads()).toBe(outcome === "refused" ? 1 : 2);
     expect(client.getQueryState(matterRate.queryKey)?.isInvalidated).toBe(
       outcome !== "refused",

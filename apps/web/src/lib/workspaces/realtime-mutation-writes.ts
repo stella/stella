@@ -288,6 +288,13 @@ export const RESOURCE_MUTATION_WRITES = {
       route: "/invoices/:workspaceId/:invoiceId/transition",
     },
   ],
+  sendInvoice: [
+    {
+      type: "handler-route",
+      method: "POST",
+      route: "/invoices/:workspaceId/:invoiceId/sends",
+    },
+  ],
   revokeInvoiceSend: [
     {
       type: "handler-route",
@@ -321,6 +328,25 @@ export const RESOURCE_MUTATION_WRITES = {
       type: "handler-route",
       method: "POST",
       route: "/public/email-unsubscribe/:token",
+    },
+  ],
+  updateWorkObligation: [
+    {
+      type: "handler-route",
+      method: "PATCH",
+      route: "/work-obligations/:workspaceId/:entityId",
+    },
+  ],
+  advanceWorkObligation: [
+    {
+      type: "handler-route",
+      method: "POST",
+      route: "/work-obligations/:workspaceId/:entityId/acknowledge",
+    },
+    {
+      type: "handler-route",
+      method: "POST",
+      route: "/work-obligations/:workspaceId/:entityId/transition",
     },
   ],
   updateTask: [
@@ -1077,7 +1103,7 @@ export const RESOURCE_MUTATION_WRITES = {
   updateAnonymizationDenyList: [
     {
       type: "handler-route",
-      method: "PUT",
+      method: "PATCH",
       route: "/organization-settings/anonymization-blacklist",
     },
   ],
@@ -1309,6 +1335,69 @@ export const RESOURCE_MUTATION_WRITES = {
       type: "handler-route",
       method: "DELETE",
       route: "/saved-time-narratives/:id",
+    },
+  ],
+  submitTimeEntries: [
+    {
+      type: "handler-route",
+      method: "POST",
+      route: "/time-entries/me/submissions",
+    },
+  ],
+  approveTimeEntries: [
+    {
+      type: "handler-route",
+      method: "POST",
+      route: "/time-entries/approve",
+    },
+  ],
+  returnTimeEntries: [
+    {
+      type: "handler-route",
+      method: "POST",
+      route: "/time-entries/approval-queue/return",
+    },
+  ],
+  startTimer: [
+    {
+      type: "handler-route",
+      method: "POST",
+      route: "/time-timers/start",
+    },
+  ],
+  pauseTimer: [
+    {
+      type: "handler-route",
+      method: "POST",
+      route: "/time-timers/:id/pause",
+    },
+  ],
+  resumeTimer: [
+    {
+      type: "handler-route",
+      method: "POST",
+      route: "/time-timers/:id/resume",
+    },
+  ],
+  updateTimer: [
+    {
+      type: "handler-route",
+      method: "PATCH",
+      route: "/time-timers/:id",
+    },
+  ],
+  discardTimer: [
+    {
+      type: "handler-route",
+      method: "DELETE",
+      route: "/time-timers/:id",
+    },
+  ],
+  confirmTimer: [
+    {
+      type: "handler-route",
+      method: "POST",
+      route: "/time-timers/:id/confirm",
     },
   ],
   createTimeEntry: [

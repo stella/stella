@@ -40,6 +40,14 @@ export type DeleteTimeEntryHandlerProps = {
   body: v.InferOutput<typeof deleteTimeEntryBodySchema>;
 };
 
+/** Also the answer for an entry the caller may not manage. */
+const timeEntryNotFound = () =>
+  new HandlerError({
+    status: 404,
+    code: "time_entry_not_found",
+    message: "Time entry not found",
+  });
+
 // Shared time-entry deletion logic reused by the HTTP handler and the
 // `delete_time_entry` MCP tool: a draft is hard-deleted, any other non-billed
 // entry is written off, and both paths emit the same audit event.
@@ -82,9 +90,7 @@ export const deleteTimeEntryHandler = async function* ({
       entryUserId: existing.userId,
     })
   ) {
-    return Result.err(
-      new HandlerError({ status: 404, message: "Time entry not found" }),
-    );
+    return Result.err(timeEntryNotFound());
   }
 
   if (
