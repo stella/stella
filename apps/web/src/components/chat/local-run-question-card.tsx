@@ -356,7 +356,12 @@ const LocalRunQuestionSentAnswer = ({
   answers: readonly string[];
 }) => {
   const t = useTranslations();
-  if (answer.reply === "answers" && answers.length === 0) {
+  // The answer that closed the question was given elsewhere, and what this
+  // card holds is not it.
+  if (
+    answer.status === "closed" ||
+    (answer.reply === "answers" && answers.length === 0)
+  ) {
     return null;
   }
   if (answer.reply === "dismissal") {

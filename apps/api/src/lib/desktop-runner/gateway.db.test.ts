@@ -4723,9 +4723,16 @@ describe("chat turns on a computer", () => {
     ]);
     // The approved call keeps one id across the ask.
     expect(new Set(toolCallIdsOf(chunks)).size).toBe(1);
-    // An answer once the run took one is told so, and sends nothing more.
+    // Once the run took it, the same answer is told so again and another
+    // that the request is resolved; neither sends anything more.
     expect(
       await answerRequest(chatThreadId, chatTurnId, requestId, APPROVE),
+    ).toEqual({ type: "answered" });
+    expect(
+      await answerRequest(chatThreadId, chatTurnId, requestId, {
+        type: "approval",
+        decision: "deny",
+      }),
     ).toEqual({ type: "already_resolved" });
     expect(await commandsOf(runId, "run.approval")).toHaveLength(1);
   });
@@ -7501,10 +7508,18 @@ describe("chat turns on a computer", () => {
     expect(turn.finish.outcome).toEqual({ type: "completed" });
     expect(await commandsOf(runId, "run.answer")).toHaveLength(1);
     expect(await commandsOf(runId, "run.interrupt")).toEqual([]);
-    // Once the run took it, a later answer is told so.
+    // Once the run took it, the same answer is told so again and another
+    // that the question is resolved; neither sends anything more.
     expect(
       await answerRequest(chatThreadId, chatTurnId, requestId, CZECH_LAW),
+    ).toEqual({ type: "answered" });
+    expect(
+      await answerRequest(chatThreadId, chatTurnId, requestId, {
+        type: "question",
+        answers: { law: ["Slovak"] },
+      }),
     ).toEqual({ type: "already_resolved" });
+    expect(await commandsOf(runId, "run.answer")).toHaveLength(1);
 
     // Only the computer that held the question stores it, and a reload
     // reads the call back as the harness's, complete.

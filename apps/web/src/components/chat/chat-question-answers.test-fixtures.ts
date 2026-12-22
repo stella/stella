@@ -8,11 +8,14 @@ import {
 export const createShownQuestionAnswers = () => {
   let shown: ChatQuestionAnswers = NO_QUESTION_ANSWERS;
   const listeners = new Set<() => void>();
-  const { send } = createQuestionAnswers((next) => {
-    shown = next;
-    for (const listener of listeners) {
-      listener();
-    }
+  const { send } = createQuestionAnswers({
+    isAsked: () => true,
+    show: (next) => {
+      shown = next;
+      for (const listener of listeners) {
+        listener();
+      }
+    },
   });
   return {
     send,

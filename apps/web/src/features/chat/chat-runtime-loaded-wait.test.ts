@@ -11,6 +11,7 @@ import {
   resetChatRequestStateForTests,
   sendThreadChatMessage,
 } from "@/features/chat/chat-runtime";
+import { showLocalChatMessages } from "@/features/chat/chat-runtime-registry";
 import { buildWireSnapshot } from "@/features/chat/chat-test-fixtures";
 import { toChatThreadId } from "@/lib/chat-thread-ref";
 import { toSafeId } from "@/lib/safe-id";
@@ -255,7 +256,11 @@ const twoCards: PersistedChatMessage[] = [
 const TWO_CARDS_PAGES = [{ restored: false }, { restored: true }];
 
 /** A page on a turn that waits on both cards, and what it posts. */
-const openTwoCards = async (restored: boolean, respond: () => Response) => {
+const openTwoCards = async (
+  restored: boolean,
+  respond: () => Response,
+  earlier: PersistedChatMessage[] = [],
+) => {
   const posted: string[] = [];
   globalThis.fetch = Object.assign(
     async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -276,7 +281,7 @@ const openTwoCards = async (restored: boolean, respond: () => Response) => {
   const runtime = createChatRuntime({
     activeTurnId: toSafeId<"chatTurn">(TURN_ID),
     context: undefined,
-    initialMessages: twoCards,
+    initialMessages: [...earlier, ...twoCards],
     key: { scope: "global", threadId: THREAD_ID },
     onError: () => undefined,
     onFinish: () => undefined,
@@ -488,6 +493,88 @@ test.each(TWO_CARDS_PAGES)(
       expect(posted[0]).not.toContain("Buyer words");
     } finally {
       leave();
+    }
+  },
+);
+
+const EARLIER_CALL_ID = "call-earlier";
+const EARLIER_ANSWER_ID = "018f0000-0000-7000-8000-0000000000d0";
+/** An exchange before the two cards, whose own card was answered. */
+const earlierExchange = (
+  card: "answered" | "asking",
+): PersistedChatMessage[] => [
+  { ...question, id: "018f0000-0000-7000-8000-0000000000e0" },
+  {
+    id: EARLIER_ANSWER_ID,
+    parts:
+      card === "asking"
+        ? [askCall(EARLIER_CALL_ID)]
+        : [
+            {
+              ...askCall(EARLIER_CALL_ID),
+              output: ASK_ANSWER,
+              state: "complete",
+            },
+            {
+              content: JSON.stringify(ASK_ANSWER),
+              state: "complete",
+              toolCallId: EARLIER_CALL_ID,
+              type: "tool-result",
+            },
+          ],
+    role: "assistant",
+  },
+];
+
+test.each(TWO_CARDS_PAGES)(
+  "an earlier card answered again carries no answer of the cards it rewinds (restored: $restored)",
+  async ({ restored }) => {
+    const { answer, posted, runtime, unsubscribe } = await openTwoCards(
+      restored,
+      finishedRun,
+      earlierExchange("answered"),
+    );
+    try {
+      const held = answer(FIRST_CALL_ID, "Buyer words");
+      await settle();
+      expect(held.heard).toEqual([]);
+      // As an edit of the earlier answer does: the later messages go, and
+      // its card asks again.
+      showLocalChatMessages(runtime, () => earlierExchange("asking"));
+      const again = answer(EARLIER_CALL_ID, "Tenant words");
+      expect(await Promise.all([held.delivery, again.delivery])).toEqual([
+        "closed",
+        "sent",
+      ]);
+      expect(posted).toHaveLength(1);
+      expect(posted[0]).toContain("Tenant words");
+      expect(posted[0]).not.toContain("Buyer words");
+      expect([...runtime.getSnapshot().questionAnswers.keys()]).toEqual([
+        EARLIER_CALL_ID,
+      ]);
+    } finally {
+      unsubscribe();
+    }
+  },
+);
+
+test.each(TWO_CARDS_PAGES)(
+  "answers are kept only for the questions the thread shows (restored: $restored)",
+  async ({ restored }) => {
+    const { answer, runtime, unsubscribe } = await openTwoCards(
+      restored,
+      finishedRun,
+    );
+    try {
+      await Promise.all([
+        answer(FIRST_CALL_ID, "Buyer words").delivery,
+        answer(NEXT_CALL_ID, "Seller words").delivery,
+      ]);
+      expect(runtime.getSnapshot().questionAnswers.size).toBe(2);
+      showLocalChatMessages(runtime, (messages) => messages.slice(0, 1));
+      expect(runtime.getSnapshot().questionAnswers.size).toBe(0);
+    } finally {
+      unsubscribe();
     }
   },
 );

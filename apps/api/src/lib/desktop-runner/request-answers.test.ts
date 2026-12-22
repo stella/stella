@@ -163,6 +163,50 @@ describe("answering what a run on the member's computer asked", () => {
     expect(await answer(unreadable)).toEqual({ type: "already_resolved" });
   });
 
+  test("the answer the run took is told so again once its request closed", async () => {
+    const GIVEN = {
+      type: "question",
+      answers: { scope: ["All"] },
+    } satisfies QueuedRequestAnswer;
+    const takenThen = (
+      closure: DesktopRunnerRequestEvent,
+      answered: QueuedRequestAnswer = GIVEN,
+    ) => control({ run: questionAsked, closure, answered });
+    const resolved = { requestId: REQUEST_ID, status: "resolved" } as const;
+
+    const repeat = takenThen(resolved);
+    expect(await answer(repeat, GIVEN)).toEqual({ type: "answered" });
+    expect(repeat.sent).toEqual([]);
+    expect(
+      await answer(control({ closure: resolved, answered: APPROVE }), APPROVE),
+    ).toEqual({ type: "answered" });
+
+    // Another answer, or one that cannot be read, is not the one taken.
+    expect(await answer(takenThen(resolved), { type: "dismiss" })).toEqual({
+      type: "already_resolved",
+    });
+    expect(
+      await answer(takenThen(resolved, { type: "unreadable" }), GIVEN),
+    ).toEqual({ type: "already_resolved" });
+    // A request that ended otherwise took no answer.
+    expect(
+      await answer(
+        takenThen({ requestId: REQUEST_ID, status: "cancelled" }),
+        GIVEN,
+      ),
+    ).toEqual({ type: "cancelled" });
+    expect(
+      await answer(
+        takenThen({
+          requestId: REQUEST_ID,
+          status: "expired",
+          expiry: "withdrawn",
+        }),
+        GIVEN,
+      ),
+    ).toEqual({ type: "expired", expiry: "withdrawn" });
+  });
+
   test("an answer to a request the run already resolved is told so and sends nothing", async () => {
     const fake = control({
       closure: { requestId: REQUEST_ID, status: "resolved" },

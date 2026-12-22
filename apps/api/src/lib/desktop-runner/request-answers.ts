@@ -198,6 +198,30 @@ const requestState = async (
   return Result.ok({ run, closed: open ? null : endedRunOutcome(run.outcome) });
 };
 
+/**
+ * What an answer is told once the run has another or the same one: the same
+ * answer is told again that the run has it. The one place that says whether
+ * an answer is the one that was given. What a stored secret opens to is
+ * compared here and goes nowhere else.
+ */
+const givenAnswerOutcome = async (
+  control: Pick<AnswerControl, "readRunRequestAnswer">,
+  {
+    answer,
+    ...request
+  }: {
+    owner: RunOwner;
+    runId: string;
+    requestId: string;
+    answer: ChatLocalRunRequestAnswer;
+  },
+): Promise<Result<ChatLocalRunRequestAnswerOutcome, DatabaseError>> =>
+  (await control.readRunRequestAnswer(request)).map((given) =>
+    deepEquals(given, answer)
+      ? { type: "answered" }
+      : { type: "already_resolved" },
+  );
+
 export const answerRunRequest = async (
   control: AnswerControl,
   { owner, chat, requestId, answer }: AnswerRunRequestOptions,
@@ -212,8 +236,11 @@ export const answerRunRequest = async (
     return Result.ok(null);
   }
   const { run, closed } = state.value;
+  const given = { owner, runId: run.runId, requestId, answer };
   if (closed !== null) {
-    return Result.ok(closed);
+    return closed.type === "already_resolved"
+      ? await givenAnswerOutcome(control, given)
+      : Result.ok(closed);
   }
   const asksApproval =
     run.askedBy === DESKTOP_RUNNER_DESKTOP_MESSAGE.runApprovalRequest;
@@ -278,16 +305,7 @@ export const answerRunRequest = async (
   }
   const outcome = queuedOutcome(queued.value);
   if (outcome === "duplicate") {
-    const first = await control.readRunRequestAnswer({
-      owner,
-      runId: run.runId,
-      requestId,
-    });
-    return first.map((stored) =>
-      deepEquals(stored, answer)
-        ? { type: "answered" }
-        : { type: "already_resolved" },
-    );
+    return await givenAnswerOutcome(control, given);
   }
   if (outcome !== "ended") {
     return Result.ok(outcome);

@@ -45,9 +45,14 @@ type SendQuestionAnswerOptions = {
  * page holds the thread, so a card that closes and opens again reads what
  * became of an answer it, or another card, sent.
  */
-export const createQuestionAnswers = (
-  show: (answers: ChatQuestionAnswers) => void,
-) => {
+export const createQuestionAnswers = ({
+  isAsked,
+  show,
+}: {
+  /** Whether the thread still shows the question, open or answered. */
+  isAsked: (questionId: string) => boolean;
+  show: (answers: ChatQuestionAnswers) => void;
+}) => {
   let answers = NO_QUESTION_ANSWERS;
   const onTheirWay = new Map<
     string,
@@ -68,6 +73,16 @@ export const createQuestionAnswers = (
   };
 
   return {
+    /** Forgets the settled answers of questions the thread shows no more. */
+    dropGone: () => {
+      const kept = [...answers].filter(
+        ([questionId]) => onTheirWay.has(questionId) || isAsked(questionId),
+      );
+      if (kept.length < answers.size) {
+        answers = new Map(kept);
+        show(answers);
+      }
+    },
     /** Whether an attempt for the question has not settled yet. */
     isOnItsWay: (questionId: string) => onTheirWay.has(questionId),
     /**
@@ -97,7 +112,7 @@ export const createQuestionAnswers = (
           );
         } finally {
           onTheirWay.delete(questionId);
-          if (delivery === "not_sent") {
+          if (delivery === "not_sent" || !isAsked(questionId)) {
             reopen(questionId);
           } else {
             put(questionId, { reply, status: delivery });

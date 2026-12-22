@@ -913,6 +913,41 @@ describe("a question the run asks beside its turn", () => {
     }
   });
 
+  test.each([{ closes: "before" }, { closes: "after" }] as const)(
+    "its answer is kept no longer than the question is shown (it closes $closes the reply)",
+    async ({ closes }) => {
+      const { close, runtime, server } = await openAsking(
+        questionRequest,
+        "request_user_input",
+      );
+      const closeQuestion = async () => {
+        server.send(restated({ ...questionRequest, status: "resolved" }));
+        await awaitSnapshot(
+          runtime,
+          (snapshot) => snapshot.localRunQuestion === null,
+        );
+      };
+      try {
+        const answering = runtime.answerLocalRunQuestion(QUESTION_REQUEST_ID, {
+          law: ["Czech"],
+        });
+        await server.answerPosted();
+        if (closes === "before") {
+          await closeQuestion();
+        }
+        server.replyToAnswer(outcome({ type: "answered" }));
+        expect(await answering).toBe("sent");
+        if (closes === "after") {
+          expect(runtime.getSnapshot().questionAnswers.size).toBe(1);
+          await closeQuestion();
+        }
+        expect(runtime.getSnapshot().questionAnswers.size).toBe(0);
+      } finally {
+        await close();
+      }
+    },
+  );
+
   test("a second answer to one on its way is not told that it was sent", async () => {
     const { close, runtime, server } = await openAsking(
       questionRequest,

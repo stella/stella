@@ -323,6 +323,27 @@ describe("local run question card", () => {
     },
   );
 
+  test("a card whose question another answer closed shows no answer of its own", async () => {
+    const { view } = mountCard("closed");
+    fireEvent.click(button("Czech"));
+    fireEvent.click(button(messages.chat.askUser.custom));
+    fireEvent.change(screen.getByLabelText(signatories.prompt), {
+      target: { value: "The guarantor signs too" },
+    });
+    fireEvent.change(screen.getByLabelText(passphrase.prompt), {
+      target: { value: "open sesame" },
+    });
+    await act(async () => {
+      fireEvent.click(submitButton());
+    });
+    expect(view.container.textContent).toContain(governingLaw.prompt);
+    expect(view.container.textContent).not.toContain("Czech");
+    expect(view.container.textContent).not.toContain("The guarantor");
+    expect(view.container.textContent).not.toContain(
+      messages.chat.localRunQuestion.secretAnswer,
+    );
+  });
+
   test("own words left unsent go to the composer when the card closes; a secret's never do", async () => {
     useChatDraftStore.setState({ draftsByThreadKey: {} });
     const { view } = mountCard();

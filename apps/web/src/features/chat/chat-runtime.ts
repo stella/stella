@@ -75,6 +75,7 @@ import { declareFingerprintFields } from "@stll/errors/fingerprint-fields";
 import { fetchWithTimeout } from "@stll/fetch";
 import { readBodyJsonWithIdleDeadline } from "@stll/fetch/body-reader";
 
+import { withSubagentRunParts } from "@/components/chat/chat-subagent-parts.logic";
 import type {
   ChatClientTools,
   PersistedChatMessage,
@@ -586,6 +587,8 @@ type ActiveToolResultOperation = {
  * is held while another card is open.
  */
 type HeldAnswer = {
+  /** The call the answer is the result of. */
+  toolCallId: string;
   /** The run whose interrupt the answer resolves; `null` when the turn is
    *  continued with its messages alone. */
   interruptedRunId: string | null;
@@ -598,6 +601,35 @@ type ToolResultCarrier = {
   progress: (status: "sending" | "held") => void;
   settle: (delivery: ChatAnswerDelivery) => void;
 };
+
+/** Whether `message` holds the result of call `toolCallId`. */
+const holdsToolResult = (
+  message: PersistedChatMessage,
+  toolCallId: string,
+): boolean =>
+  withSubagentRunParts(message.parts).some(
+    (part) =>
+      (part.type === "tool-result" && part.toolCallId === toolCallId) ||
+      (part.type === "tool-call" &&
+        part.id === toolCallId &&
+        part.output !== undefined),
+  );
+
+/** Whether the thread shows the question an answer is kept by: a call of its
+ *  messages, or what a local run asks beside its turn. */
+const asksQuestion = (
+  {
+    localRunQuestion,
+    messages,
+  }: Pick<ChatRuntimeSnapshot, "localRunQuestion" | "messages">,
+  questionId: string,
+): boolean =>
+  localRunQuestion?.interruptId === questionId ||
+  messages.some((message) =>
+    withSubagentRunParts(message.parts).some(
+      (part) => part.type === "tool-call" && part.id === questionId,
+    ),
+  );
 
 /** For a result nothing on the page waits to hear about. */
 const UNHEARD_CARRIER: ToolResultCarrier = {
@@ -977,8 +1009,11 @@ export const createChatRuntime = ({
     return await queued;
   };
 
-  const questionAnswers = createQuestionAnswers((answers) => {
-    setSnapshot({ questionAnswers: answers });
+  const questionAnswers = createQuestionAnswers({
+    isAsked: (questionId) => asksQuestion(snapshot, questionId),
+    show: (answers) => {
+      setSnapshot({ questionAnswers: answers });
+    },
   });
 
   const heldAnswers = new Set<HeldAnswer>();
@@ -990,6 +1025,20 @@ export const createChatRuntime = ({
       heldAnswers.delete(answer);
       answer.settle(delivery);
     }
+  };
+  /**
+   * Follows the messages shown: an answer lives as long as its question. A
+   * held one whose question left them (a rewind, another turn) closes, so its
+   * words go back to the member, and a settled one is forgotten.
+   */
+  const dropGoneAnswers = (): void => {
+    settleHeldAnswers(
+      [...heldAnswers].filter(
+        ({ toolCallId }) => !asksQuestion(snapshot, toolCallId),
+      ),
+      "closed",
+    );
+    questionAnswers.dropGone();
   };
   /** Closes the held answers whose turn no longer waits for them: a message
    *  superseded it, it was stopped or it goes on elsewhere, so nothing will
@@ -1094,10 +1143,18 @@ export const createChatRuntime = ({
       const commandRunId =
         init?.method === "GET" ? undefined : postedCommandRunId;
       postedCommandRunId = undefined;
-      const held = init?.method === "GET" ? [] : [...heldAnswers];
-      // A continuation carries every answer the page holds; a message of the
-      // member's own replaces the turn that waited for them.
-      const continues = client.getMessages().at(-1)?.role === "assistant";
+      // A continuation takes the answers its message holds, never one of
+      // another message; a message of the member's own replaces the turn that
+      // waited for them all.
+      const posted = toPersistedChatMessages(client.getMessages()).at(-1);
+      const continues = posted?.role === "assistant";
+      const held =
+        init?.method === "GET"
+          ? []
+          : [...heldAnswers].filter(
+              ({ toolCallId }) =>
+                !continues || holdsToolResult(posted, toolCallId),
+            );
       if (continues) {
         for (const answer of held) {
           answer.progress("sending");
@@ -1128,7 +1185,9 @@ export const createChatRuntime = ({
         settleHeldAnswers(held, continues ? "sent" : "closed");
       } else if (continues && activeToolResultOperation !== undefined) {
         activeToolResultOperation.refused = held;
-        heldAnswers.clear();
+        for (const answer of held) {
+          heldAnswers.delete(answer);
+        }
       } else if (continues) {
         settleHeldAnswers(held, "not_sent");
       }
@@ -1640,6 +1699,7 @@ export const createChatRuntime = ({
       observeTurnTimings(snapshot.messages, performance.now());
       sendTiming.messagesChanged(snapshot.messages);
       emitMessagesChange();
+      dropGoneAnswers();
     },
     onSessionGeneratingChange: (sessionGenerating) =>
       setSnapshot({ sessionGenerating }),
@@ -1659,6 +1719,7 @@ export const createChatRuntime = ({
     }
     heldMessages = messages;
     setSnapshot({ messages: toPersistedChatMessages(messages) });
+    dropGoneAnswers();
   };
 
   /**
@@ -2106,6 +2167,7 @@ export const createChatRuntime = ({
       };
       activeToolResultOperation = operation;
       const held: HeldAnswer = {
+        toolCallId: result.toolCallId,
         interruptedRunId: client.getResumeState()?.runId ?? null,
         messagesBefore: snapshot.messages,
         ...carrier,
