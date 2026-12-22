@@ -41,3 +41,53 @@ for (const path of ["/law/cases/research", "/law/cases/research/old-table"]) {
     expect(new URL(location ?? "", baseURL).pathname).toBe("/law/cases");
   });
 }
+
+for (const path of [
+  "/law/cze/none",
+  "/law/cze/cases",
+  "/law/cze/cases/none",
+  "/law/svk/cases",
+  "/law/pol/cases",
+  "/law/eu/cases",
+  "/law/zzz",
+  "/law/zzz/cases",
+  "/law/cze/courts/none",
+  "/law/cases/none",
+  "/tools/none/none/none",
+]) {
+  test(`the unmatched public path ${path} is a not-found document`, async ({
+    request,
+  }) => {
+    const response = await request.get(path, {
+      headers: { Accept: "text/html" },
+      maxRedirects: 0,
+      timeout: SSR_RESPONSE_TIMEOUT_MS,
+    });
+    expect(response.status()).toBe(404);
+    expect(response.headers()["x-robots-tag"]).toBe("noindex");
+    expect(await response.text()).toContain("</html>");
+  });
+}
+
+test("an unmatched public path keeps its not-found page after hydration", async ({
+  page,
+}) => {
+  const errors: Error[] = [];
+  page.on("pageerror", (error) => errors.push(error));
+  const response = await page.goto("/law/cze/cases");
+  expect(response?.status()).toBe(404);
+  const heading = page.getByRole("heading", {
+    name: "We could not find what you requested.",
+  });
+  await expect(heading).toBeVisible();
+  await expect
+    .poll(
+      async () =>
+        await heading.evaluate((element) =>
+          Object.keys(element).some((key) => key.startsWith("__reactFiber$")),
+        ),
+    )
+    .toBe(true);
+  await expect(heading).toBeVisible();
+  expect(errors).toEqual([]);
+});
