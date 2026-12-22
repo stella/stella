@@ -877,12 +877,10 @@ test("resource batches move linked files under one base and refuse partial moves
   expect(await snapshot()).toEqual(after);
   expect(auditEvents).toHaveLength(3);
   expectOk(await remove(deleting));
+  expect(auditEvents).toHaveLength(3 + deleting.length);
   expect(
-    auditEvents
-      .slice(3)
-      .map((event) => event.metadata?.["path"])
-      .toSorted(),
-  ).toEqual(deleting);
+    new Set(auditEvents.slice(3).map((event) => event.metadata?.["path"])),
+  ).toEqual(new Set(deleting));
   expect(await snapshot()).toEqual(after.slice(0, 1));
   await expectFreshHash(skillId);
 });

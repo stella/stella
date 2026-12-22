@@ -159,6 +159,9 @@ const renameSkillResource = createSafeRootHandler(
       moves,
       expectedUpdatedAt: body.expectedUpdatedAt,
     });
+    const relinked = fileChanges.some(
+      ({ path, content }) => content !== files.get(path)?.content,
+    );
     const changes = yield* buildPackage(snapshot, fileChanges);
     const result = yield* Result.await(
       writeSavedSkillPackage({
@@ -171,7 +174,11 @@ const renameSkillResource = createSafeRootHandler(
           })),
         },
         recordAuditEvent: async (tx, event) => {
-          await recordAuditEvent(tx, event);
+          // The move records below say all a plain move did; the package
+          // record adds which files took new links.
+          if (relinked) {
+            await recordAuditEvent(tx, event);
+          }
           await recordAuditEvent(
             tx,
             moved.map(({ oldPath, path }) => ({
