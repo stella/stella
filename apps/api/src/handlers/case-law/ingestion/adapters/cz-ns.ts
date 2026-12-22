@@ -1953,6 +1953,47 @@ const collectUnreadCzNsEntry = ({
   );
 };
 
+const readCzNsPageEntry = async (
+  entry: DominoViewEntry,
+  row: CzNsListingRow,
+  signal: AbortSignal | undefined,
+) => {
+  const result = await Result.tryPromise({
+    try: async () =>
+      await buildPlainTextItem({
+        decisionOf: (value) => {
+          switch (value.type) {
+            case "built":
+              return value.decision;
+            case "unkeyable":
+            case "detail-unavailable":
+              return undefined;
+            default:
+              value satisfies never;
+              return panic("Unhandled source build outcome");
+          }
+        },
+        adapterKey: ADAPTER_KEYS.CZ_NS,
+
+        rawListing: JSON.stringify(entry),
+        build: async () => await buildCzNsDecision(row, signal),
+      }),
+    catch: (error) => error,
+  });
+  if (result.isOk()) {
+    return result.value;
+  }
+  const { error } = result;
+  if (
+    error instanceof DOMException &&
+    (error.name === "AbortError" ||
+      (error.name === "TimeoutError" && signal?.aborted))
+  ) {
+    return { type: "aborted" } as const;
+  }
+  throw error;
+};
+
 const collectCzNsPage = async ({
   entries,
   cursor,
@@ -2033,113 +2074,87 @@ const collectCzNsPage = async ({
         return heldPage({ listing: listed, state: prior });
       }
     }
-    try {
-      const attempted = await buildPlainTextItem({
-        decisionOf: (value) => {
-          switch (value.type) {
-            case "built":
-              return value.decision;
-            case "unkeyable":
-            case "detail-unavailable":
-              return undefined;
-            default:
-              value satisfies never;
-              return panic("Unhandled source build outcome");
-          }
-        },
-        adapterKey: ADAPTER_KEYS.CZ_NS,
-
-        rawListing: JSON.stringify(entry),
-        build: async () => await buildCzNsDecision(row, signal),
+    const attempted = await readCzNsPageEntry(entry, row, signal);
+    if (attempted.type === "aborted") {
+      // The next page resumes at this entry, before any outcome was observed.
+      return {
+        decisions,
+        itemBuildFailures: refused,
+        ...unreadOf(),
+        publisherRequest: PUBLISHER_REQUEST.ANSWERED,
+        nextCursor: String(start + i),
+        sourceUrl,
+      };
+    }
+    if (attempted.type === "item_build_failed") {
+      refused.push({
+        kind: ITEM_BUILD_FAILURE_KIND.REFUSED_TYPED,
+        reference,
       });
-      if (attempted.type === "item_build_failed") {
+      decisions.push(attempted.decision);
+      continue;
+    }
+    const built = attempted.value;
+
+    switch (built.type) {
+      case "built": {
+        decisions.push(built.decision);
+        break;
+      }
+      case "detail-unavailable": {
+        const checkedError = checkedDocumentError(built.read);
+        if (checkedError !== undefined) {
+          const listed = listing();
+          const hold =
+            listed === null
+              ? undefined
+              : orderedDocumentFailure({
+                  prior,
+                  listing: listed,
+                  error: checkedError,
+                });
+          if (hold === undefined) {
+            throw checkedError;
+          }
+          return heldPage(hold);
+        }
+        collectUnreadCzNsEntry({
+          built,
+          listed: listing(),
+          reference,
+          cursor,
+          collected: { decisions, unreadItems, refused },
+        });
+        break;
+      }
+      case "unkeyable": {
         refused.push({
-          kind: ITEM_BUILD_FAILURE_KIND.REFUSED_TYPED,
+          kind: ITEM_BUILD_FAILURE_KIND.UNKEYABLE,
           reference,
         });
-        decisions.push(attempted.decision);
-        continue;
-      }
-      const built = attempted.value;
-
-      switch (built.type) {
-        case "built": {
-          decisions.push(built.decision);
-          break;
-        }
-        case "detail-unavailable": {
-          const checkedError = checkedDocumentError(built.read);
-          if (checkedError !== undefined) {
-            const listed = listing();
-            const hold =
-              listed === null
-                ? undefined
-                : orderedDocumentFailure({
-                    prior,
-                    listing: listed,
-                    error: checkedError,
-                  });
-            if (hold === undefined) {
-              throw checkedError;
-            }
-            return heldPage(hold);
-          }
-          collectUnreadCzNsEntry({
-            built,
-            listed: listing(),
-            reference,
-            cursor,
-            collected: { decisions, unreadItems, refused },
-          });
-          break;
-        }
-        case "unkeyable": {
-          refused.push({
-            kind: ITEM_BUILD_FAILURE_KIND.UNKEYABLE,
-            reference,
-          });
-          getIngestionDiagnosticsSink().observeFailure(
-            classifyFailure(
-              new AdapterFetchError({
-                adapterKey: ADAPTER_KEYS.CZ_NS,
-                cursor,
-                message: "unkeyable-listing-member",
-              }),
-              "upstream_unavailable",
-            ),
-            {
-              event: "case_law.ingestion.item_build_failed",
-              ctx: {
-                adapterKey: ADAPTER_KEYS.CZ_NS,
-                documentId: String(start + i),
-              },
+        getIngestionDiagnosticsSink().observeFailure(
+          classifyFailure(
+            new AdapterFetchError({
+              adapterKey: ADAPTER_KEYS.CZ_NS,
+              cursor,
+              message: "unkeyable-listing-member",
+            }),
+            "upstream_unavailable",
+          ),
+          {
+            event: "case_law.ingestion.item_build_failed",
+            ctx: {
+              adapterKey: ADAPTER_KEYS.CZ_NS,
+              documentId: String(start + i),
             },
-          );
-          break;
-        }
-        default: {
-          built satisfies never;
-          return panic(
-            `Unhandled cz-ns build result: ${JSON.stringify(built)}`,
-          );
-        }
+          },
+        );
+        break;
       }
-    } catch (error) {
-      if (
-        error instanceof DOMException &&
-        (error.name === "AbortError" ||
-          (error.name === "TimeoutError" && signal?.aborted))
-      ) {
-        return {
-          decisions,
-          itemBuildFailures: refused,
-          ...unreadOf(),
-          publisherRequest: PUBLISHER_REQUEST.ANSWERED,
-          nextCursor: String(start + i),
-          sourceUrl,
-        };
+      default: {
+        built satisfies never;
+        return panic(`Unhandled cz-ns build result: ${JSON.stringify(built)}`);
       }
-      throw error;
     }
   }
 

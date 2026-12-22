@@ -294,6 +294,22 @@ describe("decision pages the publisher did not serve", () => {
     });
   }
 
+  test("an interrupted document resumes at its own position without a failure record", async () => {
+    const controller = new AbortController();
+    serveWith("/WebPrint/", () => {
+      const error = new DOMException("Interrupted", "AbortError");
+      controller.abort(error);
+      throw error;
+    });
+    const page = (
+      await czNsAdapter.fetchPage("1", {}, controller.signal)
+    ).unwrap();
+    expect(page.nextCursor).toBe("1");
+    expect(page.decisions).toEqual([]);
+    expect(page.itemBuildFailures).toEqual([]);
+    expect(page.unreadItems).toBeUndefined();
+  });
+
   test("the crawl hands an entry whose print read failed to the pipeline unread, listing-only", async () => {
     serveWith("/WebPrint/", READ_FAILURES["a server error"]);
 
