@@ -219,6 +219,8 @@ type PendingPermission = {
   jsonRpcId: AcpRequestId;
   call: TrackedCall;
   options: readonly HarnessApprovalOption[];
+  /** The option that refuses this once, or null where the agent has none. */
+  rejectOnce: string | null;
   about: AskedAbout;
 };
 
@@ -1800,7 +1802,13 @@ export class AcpTurnSession {
         this.cwdOf(request.sessionId),
       ),
     }));
-    this.permissions.set(requestId, { jsonRpcId: id, call, options, about });
+    this.permissions.set(requestId, {
+      jsonRpcId: id,
+      call,
+      options,
+      rejectOnce: optionOf("reject_once"),
+      about,
+    });
     this.emit({
       type: "approval.requested",
       request: {
@@ -1852,15 +1860,14 @@ export class AcpTurnSession {
       return Result.ok();
     }
     if (response.decision !== "deny" && !isStillAsked(pending.about)) {
-      const refusal = pending.options.find(
-        ({ decision }) => decision === "deny",
-      );
+      // stella refuses here, not the member, so never for longer than once.
+      const { rejectOnce } = pending;
       this.emit({ type: "notice", notice: { kind: "approval_changed" } });
       this.closePermission(response.requestId, pending, {
         outcome:
-          refusal === undefined
+          rejectOnce === null
             ? { outcome: "cancelled" }
-            : { outcome: "selected", optionId: refusal.id },
+            : { outcome: "selected", optionId: rejectOnce },
         closed: "withdrawn",
         declinesCall: true,
       });

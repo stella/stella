@@ -645,6 +645,31 @@ describe("AcpTurnSession permission requests", () => {
     },
   );
 
+  test("a changed call is refused once: where only a lasting refusal is offered, its request is cancelled", async () => {
+    const { ask, asked, end, session, turn, wire } = askingSession();
+    ask(7, [
+      { optionId: "yes", kind: "allow_once" },
+      { optionId: "never", kind: "reject_always" },
+    ]);
+    const { requestId } = await asked();
+    session.handlers.notification(ACP_AGENT_NOTIFICATIONS.update, {
+      sessionId: SESSION,
+      update: {
+        sessionUpdate: "tool_call_update",
+        toolCallId: "call-7",
+        content: [
+          { type: "content", content: { type: "text", text: "Later." } },
+        ],
+      },
+    });
+    await turn.respond({ type: "approval", requestId, decision: "approve" });
+    expect(wire).toContainEqual({
+      kind: "respond",
+      body: { id: 7, result: { outcome: { outcome: "cancelled" } } },
+    });
+    await end();
+  });
+
   test("a stop sends the cancel first, then answers every pending request cancelled", async () => {
     const { ask, turn, wire, collected } = askingSession();
     ask(3, ONCE);
