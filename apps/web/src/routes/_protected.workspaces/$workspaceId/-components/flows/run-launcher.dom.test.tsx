@@ -102,7 +102,9 @@ test("a start keeps its run id through a lost reply and a size go-ahead, and the
         <FormattingProvider locale="en-GB" timeZone="UTC">
           <TooltipProvider>
             <RunLauncher
-              onStarted={(runId) => opened.push(runId)}
+              onStarted={(runId) => {
+                opened.push(runId);
+              }}
               organizationId="organization-1"
               workspaceId="workspace-1"
             />
