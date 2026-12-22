@@ -98,6 +98,7 @@ testPostgresWriteWorkflow(
                 source: {
                   type: "stored",
                   workspaceId,
+                  requiredWorkspaceIds: [],
                   keyspace: "exports",
                   keyPrefix: `exports/${organizationId}/${workspaceId}/chat/${threadId}/${messageId}-`,
                 },

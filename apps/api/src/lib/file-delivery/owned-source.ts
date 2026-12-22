@@ -115,7 +115,7 @@ export const readOwnedFileDelivery = async ({
       workspaceId = source.workspaceId;
       if (
         (workspaceId !== null && !accessibleWorkspaceIds.has(workspaceId)) ||
-        source.requiredWorkspaceIds?.some(
+        source.requiredWorkspaceIds.some(
           (id) => !accessibleWorkspaceIds.has(id),
         )
       ) {

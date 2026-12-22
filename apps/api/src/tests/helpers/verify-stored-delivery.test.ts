@@ -15,10 +15,11 @@ test("a valid delivery link cannot hide replacement of the stored bytes", async 
   try {
     const owner = { organizationId: "org", userId: "user" };
     const source = {
-      type: "stored",
-      keyspace: "exports",
+      type: "stored" as const,
+      keyspace: "exports" as const,
       workspaceId: null,
-    } as const;
+      requiredWorkspaceIds: [],
+    };
     const metadata = {
       contentType: PLAIN_TEXT_MIME_TYPE,
       fileName: "note.txt",

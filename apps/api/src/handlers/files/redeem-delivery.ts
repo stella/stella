@@ -82,8 +82,7 @@ type RedeemDeliveryDependencies = {
 const deliveryMatterIds = (
   source: NonNullable<FileDeliveryGrant["ownedFile"]>["source"],
 ) => {
-  const ids =
-    source.type === "stored" ? (source.requiredWorkspaceIds ?? []) : [];
+  const ids = source.type === "stored" ? source.requiredWorkspaceIds : [];
   return [
     ...new Set(
       source.workspaceId === undefined || source.workspaceId === null

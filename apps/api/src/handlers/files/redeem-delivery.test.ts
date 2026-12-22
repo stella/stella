@@ -34,6 +34,7 @@ test("a delivery grant hands a fetch its signed URL and redirects a normal downl
           type: "stored",
           key: "org_1/template",
           workspaceId: null,
+          requiredWorkspaceIds: [],
           keyspace: "tenant",
         },
       },

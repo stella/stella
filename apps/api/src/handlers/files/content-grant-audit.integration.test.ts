@@ -789,7 +789,7 @@ describe("file URL grants", () => {
                     type: "stored",
                     workspaceId:
                       type === "several matters" ? null : workspaceId,
-                    ...(type === "several matters" && { requiredWorkspaceIds }),
+                    requiredWorkspaceIds,
                     key: exportKey,
                     keyspace: "exports",
                   },
