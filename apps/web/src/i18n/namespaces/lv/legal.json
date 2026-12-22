@@ -112,7 +112,7 @@
       "supreme": "Augstākās tiesas"
     },
     "coverage": {
-      "allCurrent": "Visi avoti nesen pārbaudīti",
+      "allCurrent": "Nesen pārbaudīti visi regulāri atjauninātie avoti",
       "censusComparison": "{stored} saglabāti / {publisher} publicēti · {withText} ar tekstu",
       "censusComplete": "Pilnīgs",
       "censusIncomplete": "Nepilnīgs",
@@ -204,6 +204,7 @@
       "accessibleName": "{freshness}. {health}",
       "disabled": "Tiesu prakses atjaunināšana izslēgta",
       "moreSourcesBehind": "{count, plural, zero {un vēl # avoti} one {un vēl # avots} other {un vēl # avoti}}",
+      "regularSourcesCurrent": "Nesen pārbaudītie regulāri atjauninātie avoti",
       "snapshot": "Tiesu prakse no fiksēta momentuzņēmuma",
       "sourcesBehind": "Neaktuālie avoti",
       "unknown": "Tiesu prakses atjaunināšanas laiks nav zināms",

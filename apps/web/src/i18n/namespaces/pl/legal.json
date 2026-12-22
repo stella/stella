@@ -112,7 +112,7 @@
       "supreme": "Sądy najwyższe"
     },
     "coverage": {
-      "allCurrent": "Wszystkie źródła zostały niedawno sprawdzone",
+      "allCurrent": "Niedawno sprawdzono wszystkie regularnie aktualizowane źródła",
       "censusComparison": "{stored} zapisanych / {publisher} opublikowanych · {withText} z tekstem",
       "censusComplete": "Kompletne",
       "censusIncomplete": "Niekompletne",
@@ -204,6 +204,7 @@
       "accessibleName": "{freshness}. {health}",
       "disabled": "Aktualizacje orzecznictwa wyłączone",
       "moreSourcesBehind": "{count, plural, one {i # inne źródło} few {i # inne źródła} many {i # innych źródeł} other {i # innego źródła}}",
+      "regularSourcesCurrent": "Regularnie aktualizowane źródła sprawdzone w ostatnim czasie",
       "snapshot": "Orzecznictwo ze stałego zrzutu danych",
       "sourcesBehind": "Nieaktualne źródła",
       "unknown": "Czas aktualizacji orzecznictwa nieznany",

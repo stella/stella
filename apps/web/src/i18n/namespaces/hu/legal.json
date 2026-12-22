@@ -112,7 +112,7 @@
       "supreme": "Legfelsőbb bíróságok"
     },
     "coverage": {
-      "allCurrent": "Minden forrást nemrég ellenőriztünk",
+      "allCurrent": "Nemrég minden rendszeresen frissülő forrást ellenőriztünk",
       "censusComparison": "{stored} tárolt / {publisher} közzétett · {withText} szöveggel",
       "censusComplete": "Teljes",
       "censusIncomplete": "Hiányos",
@@ -204,6 +204,7 @@
       "accessibleName": "{freshness}. {health}",
       "disabled": "Az ítélkezési gyakorlat frissítése kikapcsolva",
       "moreSourcesBehind": "{count, plural, one {és még # forrás} other {és még # forrás}}",
+      "regularSourcesCurrent": "A rendszeresen frissülő források közül nemrég ellenőrizve",
       "snapshot": "Ítélkezési gyakorlat rögzített pillanatképből",
       "sourcesBehind": "Nem naprakész források",
       "unknown": "Az ítélkezési gyakorlat frissítésének ideje ismeretlen",

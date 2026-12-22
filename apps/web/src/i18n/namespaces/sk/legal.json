@@ -112,7 +112,7 @@
       "supreme": "Najvyššie súdy"
     },
     "coverage": {
-      "allCurrent": "Všetky zdroje boli nedávno skontrolované",
+      "allCurrent": "Všetky priebežne aktualizované zdroje boli nedávno skontrolované",
       "censusComparison": "{stored} uložených / {publisher} zverejnených · {withText} s textom",
       "censusComplete": "Úplné",
       "censusIncomplete": "Neúplné",
@@ -204,6 +204,7 @@
       "accessibleName": "{freshness}. {health}",
       "disabled": "Aktualizácie judikatúry sú vypnuté",
       "moreSourcesBehind": "{count, plural, one {a # ďalší zdroj} few {a # ďalšie zdroje} many {a # ďalšieho zdroja} other {a # ďalších zdrojov}}",
+      "regularSourcesCurrent": "Nedávno skontrolované zdroje s priebežnou aktualizáciou",
       "snapshot": "Judikatúra z jednorazového snímku",
       "sourcesBehind": "Neaktuálne zdroje",
       "unknown": "Čas aktualizácie judikatúry nie je známy",

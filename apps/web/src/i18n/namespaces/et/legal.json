@@ -112,7 +112,7 @@
       "supreme": "Riigikohtud"
     },
     "coverage": {
-      "allCurrent": "Kõiki allikaid on hiljuti kontrollitud",
+      "allCurrent": "Kõiki regulaarselt uuendatavaid allikaid on hiljuti kontrollitud",
       "censusComparison": "{stored} salvestatud / {publisher} avaldatud · {withText} tekstiga",
       "censusComplete": "Täielik",
       "censusIncomplete": "Mittetäielik",
@@ -204,6 +204,7 @@
       "accessibleName": "{freshness}. {health}",
       "disabled": "Kohtupraktika uuendamine välja lülitatud",
       "moreSourcesBehind": "{count, plural, one {ja veel # allikas} other {ja veel # allikat}}",
+      "regularSourcesCurrent": "Hiljuti kontrollitud regulaarselt uuendatavad allikad",
       "snapshot": "Kohtupraktika fikseeritud hetktõmmisest",
       "sourcesBehind": "Ajakohastamata allikad",
       "unknown": "Kohtupraktika uuendamise aeg teadmata",

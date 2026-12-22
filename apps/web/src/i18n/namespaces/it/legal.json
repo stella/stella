@@ -112,7 +112,7 @@
       "supreme": "Corti supreme"
     },
     "coverage": {
-      "allCurrent": "Tutte le fonti sono state consultate di recente",
+      "allCurrent": "Tutte le fonti aggiornate regolarmente sono state consultate di recente",
       "censusComparison": "{stored} conservate / {publisher} pubblicate · {withText} con testo",
       "censusComplete": "Completo",
       "censusIncomplete": "Incompleto",
@@ -204,6 +204,7 @@
       "accessibleName": "{freshness}. {health}",
       "disabled": "Aggiornamenti della giurisprudenza disattivati",
       "moreSourcesBehind": "{count, plural, one {e # altra fonte} many {e altre # fonti} other {e altre # fonti}}",
+      "regularSourcesCurrent": "Fonti ad aggiornamento periodico consultate di recente",
       "snapshot": "Giurisprudenza da un’istantanea fissa",
       "sourcesBehind": "Fonti non aggiornate",
       "unknown": "Data di aggiornamento della giurisprudenza sconosciuta",

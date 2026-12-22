@@ -112,7 +112,7 @@
       "supreme": "Tribunais superiores"
     },
     "coverage": {
-      "allCurrent": "Todas as fontes foram consultadas recentemente",
+      "allCurrent": "Todas as fontes atualizadas regularmente foram consultadas recentemente",
       "censusComparison": "{stored} armazenadas / {publisher} publicadas · {withText} com texto",
       "censusComplete": "Completo",
       "censusIncomplete": "Incompleto",
@@ -204,6 +204,7 @@
       "accessibleName": "{freshness}. {health}",
       "disabled": "Atualizações de jurisprudência desativadas",
       "moreSourcesBehind": "{count, plural, one {e mais # fonte} many {e mais # fontes} other {e mais # fontes}}",
+      "regularSourcesCurrent": "Fontes de atualização periódica consultadas recentemente",
       "snapshot": "Jurisprudência de um instantâneo fixo",
       "sourcesBehind": "Fontes desatualizadas",
       "unknown": "Data de atualização da jurisprudência desconhecida",

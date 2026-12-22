@@ -112,7 +112,7 @@
       "supreme": "المحاكم العليا"
     },
     "coverage": {
-      "allCurrent": "فُحصت جميع المصادر مؤخرًا",
+      "allCurrent": "فُحصت مؤخرًا جميع المصادر التي تُحدَّث بانتظام",
       "censusComparison": "{stored} محفوظة / {publisher} منشورة · {withText} بنص متاح",
       "censusComplete": "مكتمل",
       "censusIncomplete": "غير مكتمل",
@@ -204,6 +204,7 @@
       "accessibleName": "{freshness}. {health}",
       "disabled": "تحديثات الاجتهاد القضائي معطّلة",
       "moreSourcesBehind": "{count, plural, zero {ولا مصادر أخرى} one {ومصدر واحد آخر} two {ومصدران آخران} few {و# مصادر أخرى} many {و# مصدرًا آخر} other {و# مصدر آخر}}",
+      "regularSourcesCurrent": "المصادر التي تُحدَّث بانتظام وفُحصت مؤخرًا",
       "snapshot": "الاجتهاد القضائي من لقطة ثابتة",
       "sourcesBehind": "مصادر غير محدّثة",
       "unknown": "وقت تحديث الاجتهاد القضائي غير معروف",

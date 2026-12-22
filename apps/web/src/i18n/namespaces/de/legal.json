@@ -112,7 +112,7 @@
       "supreme": "Oberste Gerichte"
     },
     "coverage": {
-      "allCurrent": "Alle Quellen wurden kürzlich abgefragt",
+      "allCurrent": "Alle regelmäßig aktualisierten Quellen wurden kürzlich abgefragt",
       "censusComparison": "{stored} gespeichert / {publisher} veröffentlicht · {withText} mit Text",
       "censusComplete": "Vollständig",
       "censusIncomplete": "Unvollständig",
@@ -204,6 +204,7 @@
       "accessibleName": "{freshness}. {health}",
       "disabled": "Aktualisierung der Rechtsprechung deaktiviert",
       "moreSourcesBehind": "{count, plural, one {und # weitere Quelle} other {und # weitere Quellen}}",
+      "regularSourcesCurrent": "Kürzlich abgefragte Quellen mit regelmäßigen Aktualisierungen",
       "snapshot": "Rechtsprechung aus festem Datenstand",
       "sourcesBehind": "Nicht aktuelle Quellen",
       "unknown": "Aktualisierungszeit der Rechtsprechung unbekannt",

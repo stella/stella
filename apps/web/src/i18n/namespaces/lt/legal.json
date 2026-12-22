@@ -112,7 +112,7 @@
       "supreme": "Aukščiausieji teismai"
     },
     "coverage": {
-      "allCurrent": "Visi šaltiniai neseniai patikrinti",
+      "allCurrent": "Neseniai patikrinti visi reguliariai atnaujinami šaltiniai",
       "censusComparison": "{stored} išsaugota / {publisher} paskelbta · {withText} su tekstu",
       "censusComplete": "Visas",
       "censusIncomplete": "Ne visas",
@@ -204,6 +204,7 @@
       "accessibleName": "{freshness}. {health}",
       "disabled": "Teismų praktikos atnaujinimas išjungtas",
       "moreSourcesBehind": "{count, plural, one {ir dar # šaltinis} few {ir dar # šaltiniai} many {ir dar # šaltinio} other {ir dar # šaltinių}}",
+      "regularSourcesCurrent": "Neseniai patikrinti reguliariai atnaujinami šaltiniai",
       "snapshot": "Teismų praktika iš fiksuotos momentinės kopijos",
       "sourcesBehind": "Neatnaujinti šaltiniai",
       "unknown": "Teismų praktikos atnaujinimo laikas nežinomas",

@@ -29,6 +29,13 @@ import {
 } from "./coverage-page.fixture";
 import type { CaseLawCoverageSource } from "./coverage.logic";
 
+const SNAPSHOT: CaseLawCoverageSource = {
+  ...NEARLY_COMPLETE,
+  adapterKey: "pl-nsa",
+  health: { state: "snapshot" },
+  edition: { type: "snapshot", snapshotDate: "2025-03-06" },
+};
+
 const rootRoute = createRootRoute();
 
 /**
@@ -179,7 +186,9 @@ describe("the coverage page states what it counts", () => {
         }}
       />,
     );
-    expect(markup.match(/All sources checked recently/gu)).toHaveLength(1);
+    expect(
+      markup.match(/All regularly updated sources checked recently/gu),
+    ).toHaveLength(1);
     expect(markup).not.toContain(
       `>${messages.caseLaw.coverage.healthCurrent}<`,
     );
@@ -363,7 +372,9 @@ describe("the coverage page states what it counts", () => {
         />,
       );
       expect(markup).toContain("2 sources need attention");
-      expect(markup).not.toContain("All sources checked recently");
+      expect(markup).not.toContain(
+        "All regularly updated sources checked recently",
+      );
       expect(markup.indexOf("Synced ")).toBeGreaterThan(-1);
       expect(markup.indexOf("Synced ")).toBeLessThan(
         markup.indexOf("2 sources need attention"),
@@ -373,7 +384,7 @@ describe("the coverage page states what it counts", () => {
     }
   });
 
-  test("a switched-off source is listed with its state, never as an exception in the country line", () => {
+  test("the country headline covers regular updates while the page counts every source", () => {
     const markup = render(
       <CaseLawCoveragePage
         coverage={{
@@ -381,7 +392,6 @@ describe("the coverage page states what it counts", () => {
           countries: [
             {
               ...CZECHIA,
-              // The API counts no switched-off source as behind.
               health: "current",
               sourcesBehind: 0,
               sources: [
@@ -391,14 +401,20 @@ describe("the coverage page states what it counts", () => {
                   adapterKey: "cz-us",
                   health: { state: "disabled" },
                 },
+                SNAPSHOT,
               ],
             },
           ],
         }}
       />,
     );
-    expect(markup.match(/All sources checked recently/gu)).toHaveLength(1);
+    expect(
+      markup.match(/All regularly updated sources checked recently/gu),
+    ).toHaveLength(1);
     expect(markup).toContain(messages.caseLaw.coverage.healthDisabled);
+    expect(markup).toContain(messages.caseLaw.coverage.healthSnapshot);
+    expect(markup).toContain("Sources checked recently");
+    expect(markup).toContain("1 of 3");
   });
 
   test("a source with no total yet still says since when its publisher cannot be read", () => {
@@ -534,12 +550,6 @@ describe("the coverage page states what it counts", () => {
   // A fixed release's currency is the day it was taken, stated in the
   // reader's locale beside the status, never a recent run.
   test("a snapshot source states its status with the day it was taken", () => {
-    const snapshot: CaseLawCoverageSource = {
-      ...NEARLY_COMPLETE,
-      adapterKey: "pl-nsa",
-      health: { state: "snapshot" },
-      edition: { type: "snapshot", snapshotDate: "2025-03-06" },
-    };
     const markup = render(
       <CaseLawCoveragePage
         coverage={{
@@ -550,7 +560,7 @@ describe("the coverage page states what it counts", () => {
               health: "snapshot",
               latestSourceSyncAt: null,
               sourcesBehind: 0,
-              sources: [snapshot],
+              sources: [SNAPSHOT],
             },
           ],
         }}
@@ -559,7 +569,9 @@ describe("the coverage page states what it counts", () => {
 
     expect(markup).toContain(messages.caseLaw.coverage.healthSnapshot);
     expect(markup).not.toContain("source needs attention");
-    expect(markup).not.toContain("All sources checked recently");
+    expect(markup).not.toContain(
+      "All regularly updated sources checked recently",
+    );
     expect(markup).toContain('dateTime="2025-03-06"');
     expect(markup).toContain("Mar 6, 2025");
     // A live source states no such day.

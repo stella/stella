@@ -295,6 +295,25 @@ describe("the case-law freshness badge", () => {
     expect(screen.getByText("2 of 2")).toBeDefined();
   });
 
+  test("only regularly updated sources count toward recent checks", async () => {
+    mount({
+      ...CURRENT,
+      sources: [
+        CURRENT.sources[0],
+        { ...CURRENT.sources[1], health: { state: "disabled" } },
+        { ...PAUSED.sources[1], health: { state: "snapshot" } },
+      ],
+    });
+    await act(async () => {
+      fireEvent.click(trigger());
+    });
+
+    expect(
+      screen.getByText("Regularly updated sources checked recently"),
+    ).toBeDefined();
+    expect(screen.getByText("1 of 1")).toBeDefined();
+  });
+
   test("a failing source says since when, not how long ago it last synced", async () => {
     mount({
       ...PAUSED,
