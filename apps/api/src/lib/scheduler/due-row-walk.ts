@@ -12,10 +12,10 @@ const WALK_CURSOR_KEY = "walkCursor";
 const CONTINUATION_DELAY_MS = 1000;
 
 /**
- * Why a walk stopped: `drained` after the last due row, the others with due
- * rows left, which the next run starts at.
+ * Why a run of a walk stopped: `drained` after the last due row, the others
+ * with due rows left, which the next run starts at.
  */
-export type DueRowWalkEnd = "drained" | "page-cap" | "deadline" | "lease-lost";
+export type DueRowWalkEnd = "drained" | "continued" | "lease-lost";
 
 type WalkContext = Pick<
   SchedulerTaskContext,
@@ -26,7 +26,6 @@ type WalkContext = Pick<
   | "payload"
   | "runId"
   | "scheduleContinuation"
-  | "signal"
 >;
 
 type WalkDueRowsOptions<Row, Cursor> = {
@@ -39,9 +38,6 @@ type WalkDueRowsOptions<Row, Cursor> = {
   ) => Promise<Pick<Page<Row>, "items" | "nextCursor">>;
   /** Work on one page. A row it leaves behind is met again on the next lap. */
   work: (rows: Row[]) => Promise<void>;
-  maxPages: number;
-  /** Whether the run has used up its time. Asked after each page. */
-  isOverdue: () => boolean;
 };
 
 /**
@@ -92,50 +88,40 @@ const storeCursor = async (
 };
 
 /**
- * Walk due rows in laps, so rows that stay due (a refused or failed deletion)
- * are tried once per lap and never keep the rows behind them waiting. A run
- * starts where the last one stopped, and at the first row again once a lap is
- * complete.
+ * Walk due rows in laps, one page per run, so rows that stay due (a refused or
+ * failed deletion) are tried once per lap and never keep the rows behind them
+ * waiting. A run starts where the last one stopped, and at the first row again
+ * once a lap is complete. With rows left it asks for a continuation, so what a
+ * run reads and writes does not grow with the rows that are due.
  *
  * The cursor moves past a page before the page is worked on: a page that ends
- * the run is not the first thing the next run meets. A walk of one page
- * stores nothing. A stored cursor that cannot be read starts a new lap. The
- * job's definition needs `payloadUpdate: "preserve"`.
+ * the run is not the first thing the next run meets. A lap of one page stores
+ * nothing. A stored cursor that cannot be read starts a new lap. The job's
+ * definition needs `payloadUpdate: "preserve"`.
  */
 export const walkDueRows = async <Row, Cursor>({
   context,
   decodeCursor,
   readPage,
   work,
-  maxPages,
-  isOverdue,
 }: WalkDueRowsOptions<Row, Cursor>): Promise<DueRowWalkEnd> => {
-  let { after, isStored } = readStoredCursor(context, decodeCursor);
-  let end: DueRowWalkEnd = "page-cap";
-  for (let page = 0; page < maxPages; page += 1) {
-    context.signal.throwIfAborted();
-    const { items, nextCursor } = await readPage(after);
-    if (nextCursor !== null || isStored) {
-      // db-await-in-loop: the cursor moves on before its page is worked on.
-      if (!(await storeCursor(context, nextCursor))) {
-        return "lease-lost";
-      }
-      isStored = nextCursor !== null;
-    }
-    await work(items);
-    if (nextCursor === null) {
-      return "drained";
-    }
-    after =
-      decodeCursor(nextCursor) ??
-      panic("A due row walk cannot read the cursor of its own page");
-    if (isOverdue()) {
-      end = "deadline";
-      break;
-    }
+  const { after, isStored } = readStoredCursor(context, decodeCursor);
+  const { items, nextCursor } = await readPage(after);
+  if (nextCursor !== null && decodeCursor(nextCursor) === null) {
+    return panic("A due row walk cannot read the cursor of its own page");
+  }
+  if (
+    (nextCursor !== null || isStored) &&
+    !(await storeCursor(context, nextCursor))
+  ) {
+    return "lease-lost";
+  }
+  await work(items);
+  if (nextCursor === null) {
+    return "drained";
   }
   context.scheduleContinuation(
     new Date(context.dueAt.claimedAtDate().getTime() + CONTINUATION_DELAY_MS),
   );
-  return end;
+  return "continued";
 };

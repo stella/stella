@@ -55,8 +55,6 @@ const storedJob = async () => {
 
 type WalkOptions = {
   rows: readonly number[];
-  maxPages: number;
-  isOverdue?: () => boolean;
   /** The lease the run holds; the job row's own when omitted. */
   lockedBy?: string;
   onPage?: (rows: number[]) => Promise<void>;
@@ -65,8 +63,6 @@ type WalkOptions = {
 /** One run over ascending numbers, none of which the work removes. */
 const walk = async ({
   rows,
-  maxPages,
-  isOverdue = () => false,
   lockedBy,
   onPage = async () => await Promise.resolve(),
 }: WalkOptions) => {
@@ -85,7 +81,6 @@ const walk = async ({
       scheduleContinuation: (nextRunAt: Date) => {
         continuations.push(nextRunAt);
       },
-      signal: new AbortController().signal,
     }),
     decodeCursor: (text) => (/^\d+$/u.test(text) ? Number(text) : null),
     readPage: async (after) => {
@@ -96,8 +91,6 @@ const walk = async ({
         nextCursor: due.length > PAGE_SIZE ? String(items.at(-1)) : null,
       });
     },
-    maxPages,
-    isOverdue,
     work: async (page) => {
       seen.push(...page);
       await onPage(page);
@@ -109,36 +102,40 @@ const walk = async ({
 test("rows that stay due are met once per lap", async () => {
   const rows = [1, 2, 3, 4, 5];
 
-  const first = await walk({ rows, maxPages: 2 });
-  expect(await first.run).toBe("page-cap");
-  expect(first.seen).toEqual([1, 2, 3, 4]);
+  const first = await walk({ rows });
+  expect(await first.run).toBe("continued");
+  expect(first.seen).toEqual([1, 2]);
   expect(first.continuations).toHaveLength(1);
   expect((await storedJob()).payload).toEqual({
     setting: "kept",
-    walkCursor: "4",
+    walkCursor: "2",
   });
 
-  const second = await walk({ rows, maxPages: 2 });
-  expect(await second.run).toBe("drained");
-  expect(second.seen).toEqual([5]);
-  expect(second.continuations).toEqual([]);
+  const second = await walk({ rows });
+  expect(await second.run).toBe("continued");
+  expect(second.seen).toEqual([3, 4]);
+  expect(second.continuations).toHaveLength(1);
 
-  const third = await walk({ rows, maxPages: 2 });
-  await third.run;
-  expect(third.seen).toEqual([1, 2, 3, 4]);
+  const third = await walk({ rows });
+  expect(await third.run).toBe("drained");
+  expect(third.seen).toEqual([5]);
+  expect(third.continuations).toEqual([]);
+
+  const nextLap = await walk({ rows });
+  await nextLap.run;
+  expect(nextLap.seen).toEqual([1, 2]);
 });
 
 test("a page that ends the run is not the first page of the next", async () => {
   const rows = [1, 2, 3];
   const stopped = await walk({
     rows,
-    maxPages: 2,
     onPage: async () =>
       await Promise.reject(new TypeError("the page never settles")),
   });
   expect(await rejectionOf(stopped.run)).toBeInstanceOf(TypeError);
 
-  const next = await walk({ rows, maxPages: 2 });
+  const next = await walk({ rows });
   await next.run;
   expect(next.seen).toEqual([3]);
 });
@@ -151,9 +148,9 @@ test.each(["legacy-cursor", { row: 2 }])(
       .set({ payload: { setting: "kept", walkCursor } })
       .where(eq(schedulerJobs.id, JOB_ID));
 
-    const { run, seen } = await walk({ rows: [1, 2, 3], maxPages: 1 });
+    const { run, seen } = await walk({ rows: [1, 2, 3] });
 
-    expect(await run).toBe("page-cap");
+    expect(await run).toBe("continued");
     expect(seen).toEqual([1, 2]);
     expect((await storedJob()).payload).toEqual({
       setting: "kept",
@@ -162,19 +159,8 @@ test.each(["legacy-cursor", { row: 2 }])(
   },
 );
 
-test("a run out of time says so and is continued", async () => {
-  const { continuations, run } = await walk({
-    rows: [1, 2, 3],
-    maxPages: 2,
-    isOverdue: () => true,
-  });
-
-  expect(await run).toBe("deadline");
-  expect(continuations).toHaveLength(1);
-});
-
-test("a walk of one page stores nothing", async () => {
-  const { run } = await walk({ rows: [1, 2], maxPages: 2 });
+test("a lap of one page stores nothing", async () => {
+  const { run } = await walk({ rows: [1, 2] });
 
   expect(await run).toBe("drained");
   expect((await storedJob()).payload).toEqual({ setting: "kept" });
@@ -183,7 +169,6 @@ test("a walk of one page stores nothing", async () => {
 test("a run whose job another runner took over stops before its page", async () => {
   const { continuations, run, seen } = await walk({
     rows: [1, 2, 3],
-    maxPages: 2,
     lockedBy: "an earlier lease",
   });
 

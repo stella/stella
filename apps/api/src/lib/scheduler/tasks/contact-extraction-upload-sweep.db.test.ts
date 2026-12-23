@@ -137,7 +137,6 @@ const sweep = async (
       }
       return refused;
     },
-    now: () => 0,
   })(
     asTestRaw<SchedulerTaskContext>({
       db: testDb,
@@ -162,6 +161,25 @@ const sweep = async (
       ),
     );
   return { audited, continuations, deletedKeys, outcome };
+};
+
+const MAX_RUNS_PER_LAP = 5;
+
+/** Run the sweep until a run asks for no continuation. */
+const sweepLap = async (refuse?: Parameters<typeof sweep>[0]) => {
+  const runs: Awaited<ReturnType<typeof sweep>>[] = [];
+  for (let run = 0; run < MAX_RUNS_PER_LAP; run += 1) {
+    const swept = await sweep(refuse);
+    expect(swept.outcome).toEqual(Result.ok(undefined));
+    runs.push(swept);
+    if (swept.continuations.length === 0) {
+      return {
+        audited: runs.flatMap(({ audited }) => audited),
+        deletedKeys: runs.flatMap(({ deletedKeys }) => deletedKeys),
+      };
+    }
+  }
+  return panic("The sweep did not complete a lap");
 };
 
 test("an expired upload goes with its object, used or not", async () => {
@@ -189,7 +207,7 @@ test("an expired upload goes with its object, used or not", async () => {
   expect((await sweep()).deletedKeys).toEqual([]);
 });
 
-test("a run over several pages records each page it deleted", async () => {
+test("a lap over several pages records each page it deleted", async () => {
   await testDb
     .insert(contactExtractionUploads)
     .values(
@@ -198,7 +216,7 @@ test("a run over several pages records each page it deleted", async () => {
       ),
     );
 
-  const { audited } = await sweep();
+  const { audited } = await sweepLap();
 
   expect(await remaining()).toEqual([]);
   expect(
@@ -224,8 +242,7 @@ test.each([
 
     const logs = installRecordingLogger();
     try {
-      const { deletedKeys, outcome } = await sweep();
-      expect(outcome).toEqual(Result.ok(undefined));
+      const { deletedKeys } = await sweepLap();
       expect(deletedKeys).toHaveLength(due);
       expect(logs.at("WARN").map(({ message }) => message)).toEqual([
         "scheduler.due_row_cursor_unreadable",
@@ -254,18 +271,18 @@ test("held uploads stay, and more than a page of them stops nobody else", async 
   await testDb.insert(contactExtractionUploads).values([...held, free]);
   const heldKeys = new Set(held.map(({ id }) => keyOf(id)));
 
-  const { deletedKeys, outcome } = await sweep((key) =>
+  const { deletedKeys } = await sweepLap((key) =>
     heldKeys.has(key) ? refusedByHold() : undefined,
   );
 
-  expect(outcome).toEqual(Result.ok(undefined));
   expect(deletedKeys).toEqual([keyOf(free.id)]);
   expect(await remaining()).toEqual(held.map(({ id }) => id).toSorted());
 });
 
 test("more refused uploads than a run reaches keep nothing of another organization", async () => {
-  const refused = Array.from({ length: 1001 }, (_, index) =>
-    uploadRow(CUTOFF_MS - 2000 + index),
+  const refused = Array.from(
+    { length: CONTACT_EXTRACTION_SWEEP_PAGE_SIZE + 1 },
+    (_, index) => uploadRow(CUTOFF_MS - 2000 + index),
   );
   const free = {
     ...uploadRow(CUTOFF_MS),
@@ -291,7 +308,7 @@ test("more refused uploads than a run reaches keep nothing of another organizati
 
   // The lap is complete, so the refused uploads are tried again from the first.
   const third = await sweep();
-  expect(third.deletedKeys).toHaveLength(1000);
+  expect(third.deletedKeys).toHaveLength(CONTACT_EXTRACTION_SWEEP_PAGE_SIZE);
   await sweep();
   expect(await remaining()).toEqual([]);
 });

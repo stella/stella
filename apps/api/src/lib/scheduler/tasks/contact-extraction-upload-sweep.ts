@@ -33,8 +33,6 @@ export const SWEEP_CONTACT_EXTRACTION_UPLOADS_TASK =
  */
 export const CONTACT_EXTRACTION_UPLOAD_GRACE_MS = 15 * 60 * 1000;
 export const CONTACT_EXTRACTION_SWEEP_PAGE_SIZE = 50;
-const SWEEP_PAGES = 20;
-const SWEEP_MAX_DURATION_MS = 60_000;
 const DELETE_CONCURRENCY = 10;
 
 const expiryCursor = createTimestampIdCursorCodec({
@@ -91,7 +89,6 @@ const readExpiredPage = async (
 
 type SweepDependencies = {
   deleteObject?: DeleteStagedObject;
-  now?: () => number;
 };
 
 /**
@@ -103,24 +100,18 @@ type SweepDependencies = {
  * at the deletion still has the last word.
  */
 export const createSweepContactExtractionUploadsTask =
-  ({
-    deleteObject,
-    now = () => performance.now(),
-  }: SweepDependencies = {}): SchedulerTask =>
+  ({ deleteObject }: SweepDependencies = {}): SchedulerTask =>
   async (context) => {
     const { db, dueAt, logger, runId, signal } = context;
     const cutoff = new Date(
       dueAt.toDate().getTime() - CONTACT_EXTRACTION_UPLOAD_GRACE_MS,
     ).toISOString();
-    const deadline = now() + SWEEP_MAX_DURATION_MS;
     const counts = { swept: 0, held: 0 };
     const failures: Error[] = [];
     const end = await walkDueRows({
       context,
       decodeCursor: expiryCursor.decode,
       readPage: async (after) => await readExpiredPage(db, { after, cutoff }),
-      maxPages: SWEEP_PAGES,
-      isOverdue: () => now() >= deadline,
       work: async (uploads) => {
         const deletions = await mapWithConcurrency({
           items: uploads,
