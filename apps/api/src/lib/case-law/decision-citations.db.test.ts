@@ -537,7 +537,7 @@ describe("decision citation window matches the plain-TypeScript oracle", () => {
     "arbitrary works, versions, repeated and unresolved citations match the oracle across all pages",
     async () => {
       await assertProperty(
-        "decision-citations-window-matches-plain-ts-oracle",
+        "arbitrary works, versions, repeated and unresolved citations match the oracle across all pages",
         fc.asyncProperty(
           fc.array(workSpecArb, { minLength: 2, maxLength: 5 }),
           fc.oneof(
