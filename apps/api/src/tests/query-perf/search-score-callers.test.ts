@@ -477,6 +477,79 @@ describe.skipIf(!enabled)("engine requests per first page, by caller", () => {
   );
 
   test(
+    "the word counts take two requests however many words they explain, and one on a page that needs none",
+    async () => {
+      const databaseUrl =
+        process.env["DATABASE_URL"] ??
+        panic("DATABASE_URL required for the caller scorecard");
+      await withQueryPerfFixture({
+        databaseUrl,
+        profileId: "search_score",
+        timeoutMs: CALLERS_TIMEOUT_MS,
+        run: async (db, deadline, openClient) => {
+          const { db: reader } = openClient({
+            max: 1,
+            connection: QUERY_PERF_CONNECTION_SETTINGS,
+          });
+          const groups = await deadline.run(
+            "seed",
+            async () => await seedRequestWorkCorpus(db),
+          );
+          const caseLawDb = measuredCaseLawDb(reader);
+          resetPublicCaseLawConfigForTesting(caseLawDb);
+          const engine = installSearchScoreEngine({
+            groups,
+            countByTopic: true,
+          });
+          const wordOf = (topic: number) => searchScoreTopicOf(topic)[0];
+          const countsFor = async (query: string, limit: number) => {
+            resetCaseLawSearchAnswersForTesting();
+            engine.take();
+            const answer = await searchDecisionsHandler({
+              body: {
+                query,
+                country: REQUEST_WORK_HOME,
+                limit,
+                termDecisionCounts: true,
+              },
+              caseLawDb,
+              observer: "unobserved",
+            });
+            if (!isSearchCaseLawSuccess(answer)) {
+              return panic("The counted search answered no page");
+            }
+            const { counts = 0 } = searchScoreRequestsByKind(engine.take());
+            return {
+              requests: counts,
+              words: answer.termDecisionCounts?.terms.length ?? null,
+            };
+          };
+          try {
+            const [twoWords, fourWords, provenPage, shortPage] = [
+              await countsFor(`${wordOf(0)} ${wordOf(1)}`, 10),
+              await countsFor([0, 1, 2, 3].map(wordOf).join(" "), 10),
+              // Both words of one topic, which four decisions hold.
+              await countsFor(searchScoreTopicOf(4).join(" "), 3),
+              await countsFor(searchScoreTopicOf(5).join(" "), 10),
+            ];
+            expect({ twoWords, fourWords, provenPage, shortPage }).toEqual({
+              // One for the decisions holding every word, one for each word.
+              twoWords: { requests: 2, words: 2 },
+              fourWords: { requests: 2, words: 4 },
+              provenPage: { requests: 1, words: null },
+              shortPage: { requests: 2, words: 2 },
+            });
+          } finally {
+            engine.restore();
+            resetPublicCaseLawConfigForTesting();
+          }
+        },
+      });
+    },
+    CALLERS_TIMEOUT_MS + 60_000, // timeout: seeds the fixture and runs four searches inside the fixture's own deadline.
+  );
+
+  test(
     "every projection answers the same pages of a generated search",
     async () => {
       const databaseUrl =

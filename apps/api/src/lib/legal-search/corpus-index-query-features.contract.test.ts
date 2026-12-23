@@ -854,6 +854,77 @@ describe.skipIf(!RUN_ENGINE)("query features on the pinned engine", () => {
     );
   });
 
+  test("a filtered aggregation batch counts what filtered reads one per query count, in one request", async () => {
+    const client = getCorpusIndexClient("q09");
+    const aggs = {
+      decisions: { cardinality: { field: "document_id" } },
+      holders: { terms: { field: "document_id", size: 1000 } },
+    };
+    const queries = FAMILIES.flatMap(({ terms }) => [
+      ...terms.map((term) => `text:"${term}"`),
+      terms.map((term) => `text:"${term}"`).join(" AND "),
+    ]);
+    const filters = [
+      undefined,
+      `document_id: IN [${FAMILIES.flatMap(({ base }) => [
+        base,
+        base + 1,
+        base + 2,
+      ])
+        .map(documentId)
+        .map(quoteCorpusValue)
+        .join(" ")}]`,
+      `text:"${FAMILIES[0]?.terms[0] ?? panic("Expected a term")}"`,
+    ];
+    const held: number[] = [];
+    // db-await-in-loop: each round compares two reads of the same queries.
+    for (const filter of filters) {
+      const batchedTally = emptyCorpusEngineTally();
+      const batched = await runWithCorpusEngineTally(
+        batchedTally,
+        async () =>
+          await client.aggregateBatch({
+            observer: "unobserved",
+            indexId: INDEX_ID,
+            filter,
+            aggregations: queries.map((query) => ({ query, aggs })),
+          }),
+      );
+      expect(batchedTally.other.requests).toBe(1);
+      const single = await mapWithConcurrency({
+        items: queries,
+        limit: 4,
+        operation: async (query) =>
+          await client.aggregate({
+            observer: "unobserved",
+            indexId: INDEX_ID,
+            query,
+            filter,
+            aggs,
+          }),
+      });
+      expect(
+        batched.map(({ aggregation, answer }) => [
+          aggregation.query,
+          answer.unwrap(),
+        ]),
+      ).toEqual(
+        queries.map((query, index) => [
+          query,
+          (single[index] ?? panic("Expected an answer")).unwrap(),
+        ]),
+      );
+      held.push(
+        batched.filter(({ answer }) =>
+          JSON.stringify(answer.unwrap()["holders"]).includes('doc_count":'),
+        ).length,
+      );
+    }
+    // The filters bite, and leave something to count.
+    expect(held.every((count) => count > 0)).toBe(true);
+    expect(Math.min(...held)).toBeLessThan(queries.length);
+  });
+
   test("an aggregation batch reports a refused search alone and answers the rest as aggregate does", async () => {
     const answers = await getCorpusIndexClient("q09").aggregateBatch({
       observer: "unobserved",
