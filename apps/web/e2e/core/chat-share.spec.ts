@@ -78,7 +78,9 @@ test(
       .getByRole("button", { name: "Share", exact: true })
       .click(ready);
     await expect(dialog).toBeVisible(ready);
-    await expect(dialog.getByText(colleagueName)).toBeVisible(ready);
+    await expect(dialog.getByText(colleagueName, { exact: true })).toBeVisible(
+      ready,
+    );
     await dialog
       .getByRole("button", { name: "Done", exact: true })
       .click(ready);
@@ -104,9 +106,9 @@ test(
       await colleague.goto(`/chat/${threadId}`, { waitUntil: "commit" });
       const colleagueTranscript = colleague.getByRole("log");
       await expect(colleagueTranscript.getByText(QUESTION)).toBeVisible(ready);
-      await expect(colleagueTranscript.getByText(MOCK_CHAT_REPLY)).toBeVisible(
-        ready,
-      );
+      await expect(
+        colleagueTranscript.locator("p").filter({ hasText: MOCK_CHAT_REPLY }),
+      ).toBeVisible(ready);
       await expect(
         colleague.getByText(/You can read this chat\./u),
       ).toBeVisible(ready);

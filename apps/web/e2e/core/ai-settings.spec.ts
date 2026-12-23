@@ -64,7 +64,10 @@ test(
     expect(threadId).toMatch(/^[0-9a-f-]{36}$/u);
 
     const transcript = page.getByRole("log");
-    await expect(transcript.getByText(VERIFIED_REPLY)).toBeVisible(ready);
+    await expect(
+      transcript.getByText(VERIFIED_REPLY),
+      "anonymized chat must not leak protected term",
+    ).toBeVisible(ready);
     await expect(transcript.getByText("LEAKED_PROTECTED_NAME")).toHaveCount(0);
 
     // Interruption: unavailable model error surfaces cleanly with Resend.

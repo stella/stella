@@ -30,7 +30,6 @@ test(
         name: SKILL_NAME,
         description: "Checklist for commercial indemnity clauses.",
         scope: "team",
-        enabled: true,
         body: INITIAL_BODY,
       },
     });
@@ -74,12 +73,7 @@ test(
     await page.goto(`/knowledge/tools/skills/${created.id}`, {
       waitUntil: "commit",
     });
-    await page
-      .getByRole("button", { name: "Actions", exact: true })
-      .click(ready);
-    await page
-      .getByRole("menuitem", { name: "Proposals", exact: true })
-      .click(ready);
+    await page.getByRole("button", { name: /^Proposals\b/u }).click(ready);
     await page.getByText(PROPOSAL_SUMMARY, { exact: true }).click(ready);
 
     // Update to current base before publishing.

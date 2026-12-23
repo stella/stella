@@ -163,20 +163,36 @@ test(
     await expect(pane.getByText("Governing law")).toBeVisible(ready);
     await expect(pane.getByText("Liability cap")).toBeVisible(ready);
 
-    const acceptButtons = pane.getByRole("button", {
-      name: "Accept finding",
-      exact: true,
+    // The Deviations list expands the first finding by default and collapses
+    // subsequent findings until toggled.
+    const governingLawToggle = pane.getByRole("button", {
+      name: /^Governing law\b/u,
     });
-    const dismissButtons = pane.getByRole("button", {
-      name: "Dismiss finding",
-      exact: true,
+    const liabilityCapToggle = pane.getByRole("button", {
+      name: /^Liability cap\b/u,
     });
-    await expect(acceptButtons).toHaveCount(2, ready);
-    await acceptButtons.first().click(ready);
-    // Wait for the first finding to settle so Dismiss targets the second finding.
-    await expect(acceptButtons).toHaveCount(1, ready);
-    await expect(dismissButtons).toHaveCount(1, ready);
-    await dismissButtons.first().click(ready);
+    await expect(governingLawToggle).toBeVisible(ready);
+    await expect(liabilityCapToggle).toBeVisible(ready);
+
+    const acceptButton = pane
+      .getByRole("button", { name: "Accept finding", exact: true })
+      .first();
+    const dismissButton = pane
+      .getByRole("button", { name: "Dismiss finding", exact: true })
+      .first();
+
+    if ((await governingLawToggle.getAttribute("aria-expanded")) !== "true") {
+      await governingLawToggle.click(ready);
+    }
+    await expect(acceptButton).toBeVisible(ready);
+    await acceptButton.click(ready);
+    await expect(governingLawToggle).toHaveCount(0, ready);
+
+    if ((await liabilityCapToggle.getAttribute("aria-expanded")) !== "true") {
+      await liabilityCapToggle.click(ready);
+    }
+    await expect(dismissButton).toBeVisible(ready);
+    await dismissButton.click(ready);
 
     await expect(
       pane.getByText("Every finding here has been decided."),
