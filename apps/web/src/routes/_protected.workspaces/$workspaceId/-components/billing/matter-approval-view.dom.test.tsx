@@ -314,7 +314,7 @@ const { invoicePrefillOptions } =
 const { timeEntriesOptions } =
   await import("@/lib/workspaces/queries/time-entries");
 const { expensesOptions } = await import("@/lib/workspaces/queries/expenses");
-const { workspaceOptions } = await import("@/lib/workspaces/queries");
+const { workspacesKeys } = await import("@/lib/workspaces/queries.logic");
 const { MatterApprovalView } = await import("./matter-approval-view");
 const { usePendingApprovalCount } = await import("./new-invoice-loader");
 const { InvoiceComposer } =
@@ -427,11 +427,11 @@ const approvalPage = () => (
 const seedLead =
   ({ billingAccess, lead }: { billingAccess: boolean; lead: string }) =>
   (client: Client) => {
-    client.setQueryData<unknown>(rootKeys.activeMember, {
+    client.setQueryData(rootKeys.activeMember, {
       role: "member",
       billingAccess,
     });
-    client.setQueryData<unknown>(workspaceOptions(WORKSPACE).queryKey, {
+    client.setQueryData(workspacesKeys.byId(WORKSPACE), {
       leadUserId: lead,
     });
   };

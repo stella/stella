@@ -24,7 +24,7 @@ globalThis.fetch = Object.assign(
 
 const query = await import("@tanstack/react-query");
 const { rootKeys } = await import("@/lib/auth-queries");
-const { workspaceOptions } = await import("@/lib/workspaces/queries");
+const { workspacesKeys } = await import("@/lib/workspaces/queries.logic");
 const { timeEntriesOptions } =
   await import("@/lib/workspaces/queries/time-entries");
 const { prefetchPendingApprovals } = await import("./new-invoice-loader");
@@ -82,11 +82,11 @@ describe("prefetchPendingApprovals", () => {
         defaultOptions: { queries: { retry: false, staleTime: Infinity } },
       });
       queryClient.setQueryData(rootKeys.role, "member");
-      queryClient.setQueryData<unknown>(rootKeys.activeMember, {
+      queryClient.setQueryData(rootKeys.activeMember, {
         role: "member",
         billingAccess,
       });
-      queryClient.setQueryData<unknown>(workspaceOptions(WORKSPACE).queryKey, {
+      queryClient.setQueryData(workspacesKeys.byId(WORKSPACE), {
         leadUserId: lead,
       });
 
