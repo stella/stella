@@ -1,6 +1,5 @@
+import { TaggedError } from "better-result";
 import { and, eq, inArray, isNull } from "drizzle-orm";
-
-import { Temporal } from "@stll/time";
 
 import type { ScopedDb } from "@/api/db/safe-db-types";
 import {
@@ -16,6 +15,16 @@ import {
   parseCorpusLocation,
 } from "@/api/lib/legal-search/corpus-location";
 import type { PackedCorpusLocation } from "@/api/lib/legal-search/corpus-location";
+import {
+  type AnswerTiming,
+  answerTiming,
+  CORPUS_TOMBSTONE_PRIME_MAX_AGE_MS,
+  type CorpusTombstoneAnswer,
+  type EpochClock,
+  epochClock,
+  heldAnswerMayBeReused,
+  tombstoneAnswer,
+} from "@/api/lib/legal-search/corpus-tombstone-answer";
 
 /**
  * Reader denial for erased payloads that live inside a shared pack.
@@ -43,9 +52,14 @@ type CorpusTombstoneReason =
 export const CORPUS_TOMBSTONE_REASON = CASE_LAW_CORPUS_TOMBSTONE_REASON;
 
 /** Which of these locations a reader must refuse. */
-export type CorpusTombstoneReader = (
-  locations: readonly string[],
-) => Promise<ReadonlySet<string>>;
+export type CorpusTombstoneReader = {
+  (locations: readonly string[]): Promise<CorpusTombstoneAnswer>;
+  /**
+   * Set where an answer may wait for the database load. A payload read asks
+   * this before its deadline starts and reads with the reader it returns.
+   */
+  askAhead?: (locations: readonly string[]) => Promise<CorpusTombstoneReader>;
+};
 
 /**
  * Any handle that can answer the denial query: the ingestion transaction that
@@ -64,12 +78,17 @@ export const packedAddresses = (locations: readonly string[]): string[] =>
 export const selectCorpusTombstones = async (
   tx: CorpusTombstoneQueryTransaction,
   packed: readonly string[],
-): Promise<ReadonlySet<string>> => {
+  now: EpochClock = epochClock,
+): Promise<CorpusTombstoneAnswer> => {
+  const askedAtMs = now();
   const rows = await tx
     .select({ location: caseLawCorpusTombstones.location })
     .from(caseLawCorpusTombstones)
     .where(inArray(caseLawCorpusTombstones.location, packed));
-  return new Set(rows.map(({ location }) => location));
+  return tombstoneAnswer(
+    rows.map(({ location }) => location),
+    askedAtMs,
+  );
 };
 
 /**
@@ -150,19 +169,6 @@ export const readCorpusCopyServiceTx = async (
 };
 
 /**
- * How long one primed denial set may answer before it asks again.
- *
- * Seconds, not minutes: the set is a cache of a negative answer, so an
- * erasure that commits after the prime is not in it. Within one request that
- * is the window every read has anyway. Across a holder that outlives a
- * request — a batch, a replay, a report that reads payloads for minutes — it
- * is not: an erasure ordered at the first minute would keep being served
- * until the holder finished. Past this age the reader asks the table again,
- * so no answer is reused beyond the window it is sound over.
- */
-export const CORPUS_TOMBSTONE_PRIME_MAX_AGE_MS = 5000;
-
-/**
  * One query for a whole hydration.
  *
  * A decision is read as several members, and each read would otherwise ask
@@ -182,78 +188,231 @@ export const CORPUS_TOMBSTONE_PRIME_MAX_AGE_MS = 5000;
  * are physically in the pack until the pack is rewritten, so no fence around
  * the object-store range read would deny them, and holding a database lock
  * across that read would buy nothing while blocking the erasure. What is
- * bounded here is the separate, real problem: how long one answer is reused.
+ * bounded here is the separate, real problem: how long one answer is reused,
+ * counted from the start of its query through every reader that hands it on.
  */
 export const prefetchCorpusTombstones = async (
   locations: readonly string[],
   read: CorpusTombstoneReader,
+  timing: AnswerTiming = answerTiming,
 ): Promise<CorpusTombstoneReader> => {
   const packed = [...new Set(packedAddresses(locations))];
+  if (read.askAhead !== undefined) {
+    return await read.askAhead(packed);
+  }
   // A prime over no packed address has no question to ask, so it asks none:
   // a caller with nothing to read must not depend on the table being up.
   return primedCorpusTombstoneReader({
     locations: packed,
-    denied: packed.length === 0 ? new Set() : await read(packed),
+    denied:
+      packed.length === 0
+        ? tombstoneAnswer([], timing.now())
+        : await askWithTime(read, packed, timing.now),
     read,
+    timing,
   });
 };
 
+/** The reader's answer with the start of its query, or of this call. */
+const askWithTime = async (
+  read: CorpusTombstoneReader,
+  packed: readonly string[],
+  now: EpochClock,
+) => {
+  const calledAtMs = now();
+  const denied = await read(packed);
+  return tombstoneAnswer(denied, denied.askedAtMs ?? calledAtMs);
+};
+
+type PrimedAnswer = {
+  locations: ReadonlySet<string>;
+  denied: ReturnType<typeof tombstoneAnswer>;
+};
+
+const covers = (
+  { locations }: PrimedAnswer,
+  packed: readonly string[],
+): boolean => packed.every((value) => locations.has(value));
+
 type PrimedCorpusTombstoneOptions = {
   locations: readonly string[];
-  /** The table's answer for `locations`, which the caller has just read. */
-  denied: ReadonlySet<string>;
+  /** The table's answer for `locations`, with the start of its query. */
+  denied: ReturnType<typeof tombstoneAnswer>;
   read: CorpusTombstoneReader;
+  timing?: AnswerTiming;
 };
 
 /**
  * {@link prefetchCorpusTombstones} for a caller that already asked, such as
- * an admission that reads the table beside the rows it admits. The answer is
- * reused from now, so it must be handed over as soon as it is read.
+ * an admission that reads the table beside the rows it admits.
  */
 export const primedCorpusTombstoneReader = ({
   locations,
   denied: answered,
   read,
+  timing = answerTiming,
 }: PrimedCorpusTombstoneOptions): CorpusTombstoneReader => {
-  const cache = {
-    generation: 0,
-    snapshot: {
-      primed: new Set(packedAddresses(locations)),
-      denied: answered,
-      primedAtMs: Temporal.Now.instant().epochMilliseconds,
-    },
+  const first: PrimedAnswer = {
+    locations: new Set(packedAddresses(locations)),
+    denied: answered,
   };
+  if (read.askAhead !== undefined) {
+    return waitingTombstoneReader({ read, first, timing });
+  }
+  const { now } = timing;
+  const cache = { generation: 0, snapshot: first };
   return async (asked) => {
     const packed = packedAddresses(asked);
     if (packed.length === 0) {
       return new Set();
     }
     // A mixed read keeps the same answer across its lookup of unprimed keys.
-    const { primed, denied, primedAtMs } = cache.snapshot;
-    const nowMs = Temporal.Now.instant().epochMilliseconds;
-    if (nowMs - primedAtMs >= CORPUS_TOMBSTONE_PRIME_MAX_AGE_MS) {
+    const { locations: primed, denied } = cache.snapshot;
+    if (!heldAnswerMayBeReused(denied.askedAtMs, now())) {
       // Concurrent reads ask about different members. Only the latest request
       // may publish, and its time in flight counts toward the reuse window.
       cache.generation += 1;
       const { generation } = cache;
-      const refreshed = await read(packed);
+      const refreshed = await askWithTime(read, packed, now);
       if (cache.generation === generation) {
-        cache.snapshot = {
-          primed: new Set(packed),
-          denied: refreshed,
-          primedAtMs: nowMs,
-        };
+        cache.snapshot = { locations: new Set(packed), denied: refreshed };
       }
-      return new Set(asked.filter((value) => refreshed.has(value)));
+      return refreshed;
     }
     const unprimed = packed.filter((value) => !primed.has(value));
-    const late =
-      unprimed.length === 0 ? new Set<string>() : await read(unprimed);
-    return new Set(
-      asked.filter((value) => denied.has(value) || late.has(value)),
-    );
+    if (unprimed.length === packed.length) {
+      return await askWithTime(read, packed, now);
+    }
+    const withDenied = (
+      late: ReadonlySet<string>,
+      askedAtMs: number,
+    ): CorpusTombstoneAnswer =>
+      tombstoneAnswer(
+        packed.filter((value) => denied.has(value) || late.has(value)),
+        askedAtMs,
+      );
+    if (unprimed.length === 0) {
+      return withDenied(new Set(), denied.askedAtMs);
+    }
+    const late = await askWithTime(read, unprimed, now);
+    // Two queries, one answer: it is as old as the older one.
+    const askedAtMs = Math.min(denied.askedAtMs, late.askedAtMs);
+    if (heldAnswerMayBeReused(askedAtMs, now())) {
+      return withDenied(late, askedAtMs);
+    }
+    // The held half got too old behind the slow lookup of the other.
+    const again = await askWithTime(read, packed, now);
+    return withDenied(again, again.askedAtMs);
   };
 };
+
+/**
+ * Half of the reuse window: an answer handed to a payload read must still
+ * stand when the read, whose deadline allows no question, comes to use it.
+ */
+const ASK_AHEAD_MAX_AGE_MS = CORPUS_TOMBSTONE_PRIME_MAX_AGE_MS / 2;
+const ASK_AHEAD_ATTEMPTS = 3;
+/**
+ * Between two attempts, for a stall to pass. As long as the load brake keeps a
+ * verdict (`VERDICT_FRESH_MS`), so the next attempt asks it for a new one.
+ */
+export const ASK_AHEAD_RETRY_MS = 5000;
+
+/** Each denial query took longer than its answer may be used. */
+export class CorpusTombstoneAnswerTooOldError extends TaggedError(
+  "CorpusTombstoneAnswerTooOldError",
+)<{ message: string }> {}
+
+type WaitingTombstoneReaderOptions = {
+  read: CorpusTombstoneReader;
+  /** What this reader may answer from; null for one that always asks. */
+  first: PrimedAnswer | null;
+  timing: AnswerTiming;
+};
+
+/**
+ * A reader whose questions may wait for the database load. `askAhead` returns
+ * the answer it holds, at the age it has, or asks again.
+ */
+const waitingTombstoneReader = ({
+  read,
+  first,
+  timing,
+}: WaitingTombstoneReaderOptions): CorpusTombstoneReader => {
+  const { now, sleep } = timing;
+  let held = first;
+  const reader: CorpusTombstoneReader = async (locations) => {
+    const packed = packedAddresses(locations);
+    if (packed.length === 0) {
+      return new Set();
+    }
+    if (
+      held !== null &&
+      covers(held, packed) &&
+      heldAnswerMayBeReused(held.denied.askedAtMs, now())
+    ) {
+      const { denied } = held;
+      return tombstoneAnswer(
+        packed.filter((value) => denied.has(value)),
+        denied.askedAtMs,
+      );
+    }
+    return await askWithTime(read, packed, now);
+  };
+  const isFresh = ({ denied }: PrimedAnswer): boolean =>
+    heldAnswerMayBeReused(denied.askedAtMs, now(), ASK_AHEAD_MAX_AGE_MS);
+  reader.askAhead = async (locations) => {
+    const packed = packedAddresses(locations);
+    if (packed.length === 0) {
+      return waitingTombstoneReader({ read, first: held, timing });
+    }
+    if (held !== null && covers(held, packed) && isFresh(held)) {
+      return waitingTombstoneReader({ read, first: held, timing });
+    }
+    // The whole page again, so its next member does not ask once more.
+    const asked = [...new Set([...(held?.locations ?? []), ...packed])];
+    for (let attempt = 0; attempt < ASK_AHEAD_ATTEMPTS; attempt += 1) {
+      if (attempt > 0) {
+        // db-await-in-loop: a bounded wait, outside any transaction
+        await sleep(ASK_AHEAD_RETRY_MS);
+      }
+      const next: PrimedAnswer = {
+        locations: new Set(asked),
+        // db-await-in-loop: again only while the answer is too old on arrival
+        denied: await askWithTime(read, asked, now),
+      };
+      if (isFresh(next)) {
+        if (held !== null && held.denied.askedAtMs <= next.denied.askedAtMs) {
+          held = next;
+        }
+        return waitingTombstoneReader({ read, first: next, timing });
+      }
+    }
+    throw new CorpusTombstoneAnswerTooOldError({
+      message: `The query for refused corpus members took over ${String(ASK_AHEAD_MAX_AGE_MS)} ms ${String(ASK_AHEAD_ATTEMPTS)} times; no payload is read on an answer that old`,
+    });
+  };
+  return reader;
+};
+
+/**
+ * The denial question over a session whose transactions may wait for the
+ * database load. Every reader over such a session is built here, so a payload
+ * read knows to ask it before its deadline starts. The answer's age counts
+ * from its query, inside the transaction: the wait before it is not in it.
+ */
+export const sessionTombstoneReader = (
+  sessionDb: ScopedDb,
+  timing: AnswerTiming = answerTiming,
+): CorpusTombstoneReader =>
+  waitingTombstoneReader({
+    read: async (packed) =>
+      await sessionDb(
+        async (tx) => await selectCorpusTombstones(tx, packed, timing.now),
+      ),
+    first: null,
+    timing,
+  });
 
 export type CorpusTombstoneEntry = {
   location: PackedCorpusLocation;

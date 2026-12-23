@@ -50,7 +50,7 @@ const REFRESH_IDENTITY_LOOKUP_BATCH_SIZE = 500;
 
 /** Bind source discovery and the refresh's planning queries to the read-only door. */
 export const openEcjFormexRefreshSource = async () => {
-  const { ingestionDb } = await openCaseLawReadOnlySession();
+  const { ingestionDb } = await openCaseLawReadOnlySession({ reads: "paged" });
   const source = (
     await ingestionDb((tx) =>
       tx
@@ -996,7 +996,8 @@ export const runEcjFormexRefresh = async ({
             intentPath,
             append,
           },
-          ingestionDb,
+          // A writing batch reads through the handle that holds its lease.
+          batch?.ingestionDb ?? ingestionDb,
         );
       } finally {
         await batch?.release();

@@ -346,7 +346,7 @@ const publishExpansionDictionary = async ({
 };
 
 const runExpansionDictionaryBuild = async (): Promise<void> => {
-  const { ingestionDb } = await openCaseLawReadOnlySession();
+  const { ingestionDb } = await openCaseLawReadOnlySession({ reads: "paged" });
 
   /** The keyset floor: uuids order lexically, so the nil uuid precedes them all. */
   const NIL_UUID = "00000000-0000-0000-0000-000000000000";

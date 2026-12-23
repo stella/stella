@@ -52,7 +52,7 @@ await runScriptWithErrorOutput(async () => {
   // serializes with every other maintenance pass.
   const { ingestionDb } =
     command.write.type === "dry-run"
-      ? await openCaseLawReadOnlySession()
+      ? await openCaseLawReadOnlySession({ reads: "paged" })
       : await enterCaseLawMaintenanceLane();
 
   const sourceId = await loadDeferredDocumentSourceId(
