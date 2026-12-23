@@ -2739,7 +2739,7 @@
   {
     "access": "read",
     "command": ["capability", "organization-settings", "billing-drafts-get"],
-    "description": "Read the organization's AI billing draft mode and guideline files, plus a client's billing format when clientId is supplied. Pass updatedAt unchanged as expectedUpdatedAt to organization-settings.billing-drafts.update.",
+    "description": "Read the organization's AI billing draft mode and guideline files, plus a client's billing format when clientId is supplied. No draft uses unpublishedFiles until skills.publish publishes their skill. Pass updatedAt unchanged as expectedUpdatedAt to organization-settings.billing-drafts.update.",
     "name": "capability:organization-settings.billing-drafts.get",
     "title": "organization-settings.billing-drafts.get"
   },
@@ -3672,7 +3672,7 @@
   {
     "access": "write",
     "command": ["capability", "skills", "create"],
-    "description": "Author an agent skill from text: name, description, instruction body, an optional slash command, and an optional invocation (`auto`, the default: the assistant may use it on its own; `manual`: only when the user invokes it). Team scope requires admin or owner, private scope is your own. Pass `boundWorkspaceId` to bind the skill to one matter (any member who reaches the matter may, for team scope too) or `boundClientId` to bind it to one client (admins and owners only); a bound skill is visible and usable only there, and the binding cannot change later. A command must be lowercase letters, digits, hyphens, or underscores, must not be one of the reserved commands, and must be free in the organization, as must the skill name. Refused once the per-user or per-organization skill limit is reached. Use skills.upload or skills.from-url.import for a packaged skill instead.",
+    "description": "Author an agent skill from text: name, description, instruction body, an optional slash command, and an optional invocation (`auto`, the default: the assistant may use it on its own; `manual`: only when the user invokes it). Team scope requires admin or owner, private scope is your own. Pass `boundWorkspaceId` to bind the skill to one matter (any member who reaches the matter may, for team scope too) or `boundClientId` to bind it to one client (admins and owners only); a bound skill is visible and usable only there, and the binding cannot change later. A command must be lowercase letters, digits, hyphens, or underscores, must not be one of the reserved commands, and must be free in the organization, as must the skill name. Refused once the per-user or per-organization skill limit is reached. The skill starts unpublished and off; skills.publish puts it into use. Use skills.upload or skills.from-url.import for a packaged skill instead.",
     "name": "capability:skills.create",
     "title": "skills.create"
   },
@@ -3691,6 +3691,27 @@
     "title": "skills.discover"
   },
   {
+    "access": "destructive",
+    "command": ["capability", "skills", "draft-delete"],
+    "description": "Discard all unpublished changes of a skill, its text, settings and files, and go back to the published skill. This cannot be undone. Pass copyVersion from skills.get with state=draft as expectedCopyVersion. A skill without unpublished changes is left as it is.",
+    "name": "capability:skills.draft.delete",
+    "title": "skills.draft.delete"
+  },
+  {
+    "access": "read",
+    "command": ["capability", "skills", "draft-files-get"],
+    "description": "Read the published and the draft text of one file a skill's draft changes. Take fileId from the files of skills.draft.get. An empty text stands for a file that does not exist on that side; compare `version` with the one listed there. Files kept in another format have no texts.",
+    "name": "capability:skills.draft.files.get",
+    "title": "skills.draft.files.get"
+  },
+  {
+    "access": "read",
+    "command": ["capability", "skills", "draft-get"],
+    "description": "Review what publishing a skill would change: the changed details and the instructions with their published and draft wording, and the changed files with their added and removed lines. Read one file's texts with skills.draft.files.get. `changes` is null when nothing is unpublished. Pass copyVersion to skills.publish as expectedCopyVersion to publish exactly the reviewed changes.",
+    "name": "capability:skills.draft.get",
+    "title": "skills.draft.get"
+  },
+  {
     "access": "write",
     "command": ["capability", "skills", "drafts-generate"],
     "description": "Draft a skill bundle with the model: returns SKILL.md markdown plus up to eight companion files under assets/, references/, scripts/. Pass intent, optionally examples, and, to revise an existing draft, previousDraft with previousResources and feedback. Nothing is stored: pass the result to skills.create and the resource endpoints to keep it. Consumes AI usage.",
@@ -3700,7 +3721,7 @@
   {
     "access": "write",
     "command": ["capability", "skills", "export"],
-    "description": "Export one agent skill the caller can read as a portable skill package: a folder named after the skill's slug holding SKILL.md (frontmatter with its settings, then the instructions), every file of the skill (an uploaded or imported file byte for byte as it was stored, text kept from a PDF or DOCX without its original as .md), and .stella/manifest.json (format version, display name, slash command, and a SHA-256 per file). `format` is `zip` or `skill`: the same archive under a .zip or .skill file name, which skills.upload imports again. A skill bound to a matter or client exports without that binding. Returns a download with file metadata and a short-lived URL.",
+    "description": "Export one agent skill the caller can read as a portable skill package: a folder named after the skill's slug holding SKILL.md (frontmatter with its settings, then the instructions), every file of the skill (an uploaded or imported file byte for byte as it was stored, text kept from a PDF or DOCX without its original as .md), and .stella/manifest.json (format version, display name, slash command, and a SHA-256 per file). `format` is `zip` or `skill`: the same archive under a .zip or .skill file name, which skills.upload imports again. A skill bound to a matter or client exports without that binding. `state` says which copy the package holds and `publication` whether the skill was ever published; one never published exports only with state=draft. Returns a download with file metadata and a short-lived URL.",
     "name": "capability:skills.export",
     "title": "skills.export"
   },
@@ -3721,7 +3742,7 @@
   {
     "access": "read",
     "command": ["capability", "skills", "get"],
-    "description": "Read one agent skill in full: its instruction body, scope, origin, version, license, compatibility, source URL, slash command, invocation (`auto` or `manual`: whether the assistant may use it on its own), the matter (`boundWorkspaceId`) or client (`boundClientId`) it is bound to, and every resource file with its content. Pass updatedAt as expectedUpdatedAt when editing the skill or its files. A team skill is readable by every member of the organization, a bound one only by members who reach its matter or client; a private one only by its author.",
+    "description": "Read one agent skill in full: its instruction body, scope, origin, version, license, compatibility, source URL, slash command, invocation (`auto` or `manual`: whether the assistant may use it on its own), the matter (`boundWorkspaceId`) or client (`boundClientId`) it is bound to, and every resource file with its content. `draft` lists the unpublished changes, null when there are none; edit from state=draft. `editAccess` is what you may write: `content`, only `enablement` (a skill shipped with stella), or `none`. A skill never published (`publication`) has only state=draft. `updatedBy` is the member who last changed the published skill, null when no member is known. Pass copyVersion as expectedCopyVersion when editing the skill or its files. A team skill is readable by every member of the organization, a bound one only by members who reach its matter or client; a private one only by its author.",
     "name": "capability:skills.get",
     "title": "skills.get"
   },
@@ -3815,43 +3836,50 @@
   },
   {
     "access": "write",
+    "command": ["capability", "skills", "publish"],
+    "description": "Publish a skill's unpublished changes: from then on everyone who has the skill gets them, in one step and as one entry of its history. The first publication of a new skill also turns it on. Pass copyVersion from skills.get with state=draft as expectedCopyVersion, so only what was reviewed is published. A 409 skill_draft_conflict means the published instructions changed since the draft changed them: compare both, then repeat with conflict=keep_draft, or save the published ones first.",
+    "name": "capability:skills.publish",
+    "title": "skills.publish"
+  },
+  {
+    "access": "write",
     "command": ["capability", "skills", "resources-changes-create"],
-    "description": "Apply one reviewed set of text file changes to a skill. Pass the updatedAt returned by skills.resources.rewrite as expectedUpdatedAt on the package and each change. On version_conflict, reload the skill and review a new preview.",
+    "description": "Apply one reviewed set of text file changes to a skill. Pass the copyVersion returned by skills.resources.rewrite as expectedCopyVersion on the package and each change. On version_conflict, reload the skill and review a new preview.",
     "name": "capability:skills.resources.changes.create",
     "title": "skills.resources.changes.create"
   },
   {
     "access": "write",
     "command": ["capability", "skills", "resources-create"],
-    "description": "Pass updatedAt from skills.get as expectedUpdatedAt. On version_conflict, reload and reconcile your edits. Add one text file to an agent skill at a path such as references/checklist.md. A path already used in the skill is a 409, a skill at its file limit is refused, and bundled skills cannot be edited. Team skills require admin or owner, private ones their author. Use skills.resources.upload for a DOCX or PDF whose text must be extracted first.",
+    "description": "Pass copyVersion from skills.get as expectedCopyVersion. On version_conflict, reload and reconcile your edits. Add one text file to an agent skill at a path such as references/checklist.md. A path already used in the skill is a 409, a skill at its file limit is refused, and bundled skills cannot be edited. Team skills require admin or owner, private ones their author. Use skills.resources.upload for a DOCX or PDF whose text must be extracted first.",
     "name": "capability:skills.resources.create",
     "title": "skills.resources.create"
   },
   {
     "access": "destructive",
     "command": ["capability", "skills", "resources-delete"],
-    "description": "Pass updatedAt from skills.get as expectedUpdatedAt. On version_conflict, reload and reconcile your edits. Delete one resource by path or a batch by paths in one save. The skill and its other resources are untouched. Bundled skills are read-only and are refused.",
+    "description": "Pass copyVersion from skills.get as expectedCopyVersion. On version_conflict, reload and reconcile your edits. Delete one resource by path or a batch by paths in one save. The skill and its other resources are untouched. Bundled skills are read-only and are refused.",
     "name": "capability:skills.resources.delete",
     "title": "skills.resources.delete"
   },
   {
     "access": "write",
     "command": ["capability", "skills", "resources-rename"],
-    "description": "Pass updatedAt from skills.get as expectedUpdatedAt. On version_conflict, reload and reconcile your edits. Move one resource from oldPath to newPath or supply moves for an atomic batch. Updates Markdown references in the skill. Destinations must be unused. Bundled skills are read-only.",
+    "description": "Pass copyVersion from skills.get as expectedCopyVersion. On version_conflict, reload and reconcile your edits. Move one resource from oldPath to newPath or supply moves for an atomic batch. Updates Markdown references in the skill. Destinations must be unused. Bundled skills are read-only.",
     "name": "capability:skills.resources.rename",
     "title": "skills.resources.rename"
   },
   {
     "access": "write",
     "command": ["capability", "skills", "resources-rewrite"],
-    "description": "Rewrite one file of an agent skill with the model, from a free-text instruction and the file's current content. Returns the proposed content without saving it: persist it with skills.resources.update, passing the returned updatedAt as expectedUpdatedAt. For a file change set including moves and splits, pass preview.expectedUpdatedAt from skills.get. Review all returned changes before skills.resources.changes.create. Consumes AI usage.",
+    "description": "Rewrite one file of an agent skill with the model, from a free-text instruction and the file's current content. Returns the proposed content without saving it: persist it with skills.resources.update, passing the returned copyVersion as expectedCopyVersion. For a file change set including moves and splits, pass preview.expectedCopyVersion from skills.get. Review all returned changes before skills.resources.changes.create. Consumes AI usage.",
     "name": "capability:skills.resources.rewrite",
     "title": "skills.resources.rewrite"
   },
   {
     "access": "write",
     "command": ["capability", "skills", "resources-update"],
-    "description": "Pass updatedAt from skills.get as expectedUpdatedAt. On version_conflict, reload and reconcile your edits. Replace the content of one file of an agent skill, addressed by its path. The path stays as it is; use skills.resources.rename to change it. Bundled skills are read-only, team skills require admin or owner, and private ones their author.",
+    "description": "Pass copyVersion from skills.get as expectedCopyVersion. On version_conflict, reload and reconcile your edits. Replace the content of one file of an agent skill, addressed by its path. The path stays as it is; use skills.resources.rename to change it. Bundled skills are read-only, team skills require admin or owner, and private ones their author.",
     "name": "capability:skills.resources.update",
     "title": "skills.resources.update"
   },
@@ -3872,7 +3900,7 @@
   {
     "access": "write",
     "command": ["capability", "skills", "update"],
-    "description": "Pass updatedAt from skills.get as expectedUpdatedAt. On version_conflict, reload and reconcile your edits. Change an agent skill: enable or disable it, set its invocation (`auto`: the assistant may use it on its own; `manual`: only when the user invokes it), or edit its name, description, instruction body, version, or slash command. Pass command as null to clear it; at least one field is required. Enabling, disabling and the invocation work on any skill you may manage, but editing the content of a bundled skill is refused. A rename derives a new unique slug from the name; a command already taken in the organization is a 409.",
+    "description": "Pass copyVersion from skills.get as expectedCopyVersion. On version_conflict, reload and reconcile your edits. Change an agent skill: enable or disable it, set its invocation (`auto`: the assistant may use it on its own; `manual`: only when the user invokes it), or edit its name, description, instruction body, version, or slash command. Pass command as null to clear it; at least one field is required. Enabling, disabling and the invocation work on any skill you may manage, apply at once and return the copyVersion you sent, but editing the content of a bundled skill is refused. Edits of a published skill go to its draft until skills.publish; enabling an unpublished skill publishes it. A rename derives a new unique slug from the name; a command already taken in the organization is a 409.",
     "name": "capability:skills.update",
     "title": "skills.update"
   },

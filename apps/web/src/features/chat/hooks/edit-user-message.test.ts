@@ -21,6 +21,7 @@ import {
   sendThreadChatMessage,
 } from "@/features/chat/chat-runtime";
 import { showLocalChatMessages } from "@/features/chat/chat-runtime-registry";
+import { UNREAD_APPROVAL_CEILING } from "@/features/chat/chat-test-fixtures";
 import {
   planTruncatedReplay,
   userMessageEditFailure,
@@ -206,6 +207,7 @@ describe("the edit request", () => {
     const errors: Error[] = [];
     const messages = threeTurns();
     const runtime = createChatRuntime({
+      approvalCeiling: UNREAD_APPROVAL_CEILING,
       activeTurnId: null,
       context: undefined,
       initialMessages: messages,

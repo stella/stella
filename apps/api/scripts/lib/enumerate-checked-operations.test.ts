@@ -78,3 +78,16 @@ const createHandler = ({ authorizeUsage = ${importedName} } = {}) =>
     ]);
   });
 }
+
+test("a metering value bound to its owner's constant is read as written", () => {
+  const text = `import { authorizeHandlerRunSize } from "@/api/lib/api-handlers";
+authorizeHandlerRunSize({ metering: { actionType: "chat" satisfies typeof ACTION } });`;
+  expect(enumerateConditionalOperations({ file, text })).toEqual([
+    {
+      file,
+      line: 2,
+      checker: "authorizeHandlerRunSize",
+      metering: { actionType: "chat" },
+    },
+  ]);
+});

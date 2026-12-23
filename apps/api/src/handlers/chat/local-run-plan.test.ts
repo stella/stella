@@ -7,12 +7,14 @@ import { AI_FAILURE_CODES } from "@stll/api-contract/ai-errors";
 import { chatLocalRunRequestAnswerSchema } from "@stll/api-contract/chat-local-run-request";
 import {
   CHAT_CLOUD_RUN_TARGET,
+  CHAT_LOCAL_RUN_APPROVAL_CEILINGS,
   CHAT_LOCAL_RUN_DEFAULT_MAX_APPROVALS,
   CHAT_LOCAL_RUN_REFUSAL,
   chatCloudRunTarget,
   type ChatLocalRunApprovalCeiling,
   type ChatRunTarget,
   chatRunTargetSchema,
+  isApprovalModeWithin,
 } from "@stll/api-contract/chat-run-target";
 import { DEFAULT_DESKTOP_AI_ACTION_POLICY } from "@stll/api-contract/desktop-ai-actions";
 import {
@@ -20,6 +22,7 @@ import {
   DESKTOP_RUNNER_APPROVAL_MODES,
   DESKTOP_RUNNER_FEATURE_ID,
   DESKTOP_RUNNER_REASONING_EFFORTS,
+  type DesktopRunnerApprovalMode,
   MAX_RUN_MESSAGES,
 } from "@stll/api-contract/desktop-runner";
 import type { LocalRunNetworkPolicy } from "@stll/api-contract/local-run-network";
@@ -838,32 +841,83 @@ describe("a thread's stored run target", () => {
     }
   });
 
-  test("a turn runs where its send names, else where its thread runs", () => {
+  test("a turn runs where its send names, else where its thread runs", async () => {
+    const readApprovalCeiling = async () =>
+      await Promise.resolve(Result.ok("ask" as const));
     const targets = [CHAT_CLOUD_RUN_TARGET, LOCAL] satisfies ChatRunTarget[];
     for (const thread of targets) {
       for (const requested of targets) {
         for (const agentSandboxRequested of [false, true]) {
           expect(
-            turnRunTarget({ agentSandboxRequested, requested, thread }),
-          ).toEqual(requested);
+            await turnRunTarget({
+              agentSandboxRequested,
+              readApprovalCeiling,
+              requested,
+              thread,
+            }),
+          ).toEqual(Result.ok(requested));
         }
       }
       expect(
-        turnRunTarget({
+        await turnRunTarget({
           agentSandboxRequested: false,
+          readApprovalCeiling,
           requested: undefined,
           thread,
         }),
-      ).toEqual(thread);
+      ).toEqual(Result.ok(thread));
       // The agent sandbox is a place of its own, never the thread's computer.
       expect(
-        turnRunTarget({
+        await turnRunTarget({
           agentSandboxRequested: true,
+          readApprovalCeiling,
           requested: undefined,
           thread,
         }),
-      ).toEqual(CHAT_CLOUD_RUN_TARGET);
+      ).toEqual(Result.ok(CHAT_CLOUD_RUN_TARGET));
     }
+  });
+
+  test("a turn whose send names no level runs at the thread's, held to the ceiling", async () => {
+    for (const mode of DESKTOP_RUNNER_APPROVAL_MODES) {
+      for (const thread of [
+        chatCloudRunTarget(mode),
+        { ...LOCAL, approvals: mode },
+      ] satisfies ChatRunTarget[]) {
+        for (const ceiling of CHAT_LOCAL_RUN_APPROVAL_CEILINGS) {
+          const turn = {
+            agentSandboxRequested: false,
+            readApprovalCeiling: async () =>
+              await Promise.resolve(Result.ok(ceiling)),
+            thread,
+          };
+          const approvals = isApprovalModeWithin(mode, ceiling)
+            ? mode
+            : ceiling;
+          expect(
+            await turnRunTarget({ ...turn, requested: undefined }),
+          ).toEqual(Result.ok({ ...thread, approvals }));
+          // A level the send names is never changed for it.
+          expect(await turnRunTarget({ ...turn, requested: thread })).toEqual(
+            Result.ok(thread),
+          );
+        }
+      }
+    }
+  });
+
+  test("a ceiling that cannot be read lets no turn run above what every one allows", async () => {
+    const failure = "unread";
+    const read = async (approvals: DesktopRunnerApprovalMode) =>
+      await turnRunTarget({
+        agentSandboxRequested: false,
+        readApprovalCeiling: async () =>
+          await Promise.resolve(Result.err(failure)),
+        requested: undefined,
+        thread: chatCloudRunTarget(approvals),
+      });
+    expect(await read("ask")).toEqual(Result.ok(CHAT_CLOUD_RUN_TARGET));
+    expect(await read("auto")).toEqual(Result.err(failure));
   });
 
   test("a stored value the contract no longer accepts reads as cloud", () => {

@@ -648,6 +648,7 @@ export const TAGGED_FAILURE_REASON = {
   StandalonePublisherProbeDeferred: "tagged_failure",
   StartRuntimeError: "tagged_failure",
   StatuteSlugPageError: "tagged_failure",
+  StellaToolsError: "tagged_failure",
   StoreUnavailableError: "tagged_failure",
   StoredCorpusValidationError: "tagged_failure",
   StoredAstDegradedError: "stored_ast_degraded",

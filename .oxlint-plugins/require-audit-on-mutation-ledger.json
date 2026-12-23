@@ -202,13 +202,6 @@
     "reason": "Authentication or credential bookkeeping; the auth lifecycle owns its own security events."
   },
   {
-    "id": "apps/api/src/lib/agent-skills/content-hash.ts::refreshSkillContentHash",
-    "writes": {
-      "update:agentSkills": 1
-    },
-    "reason": "Write outside handlers that predates the audit scope; triage whether it needs its own audit event."
-  },
-  {
     "id": "apps/api/src/lib/auth-artifacts.ts::agentDelegation",
     "writes": {
       "delete:agentDelegation": 1

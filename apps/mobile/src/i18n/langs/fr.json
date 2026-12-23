@@ -122,6 +122,7 @@
       "title": "Modifier le message"
     },
     "elsewhereBrowser": "Cette étape s’exécute dans votre navigateur sur votre ordinateur, via l’extension stella. Ouvrez cette conversation dans stella sur celui-ci pour la terminer.",
+    "elsewhereComputer": "Cette étape vient d’une exécution sur votre ordinateur qui est terminée : il n’est plus possible d’y répondre. Arrêtez-la, puis envoyez un nouveau message.",
     "elsewhereConnector": "Cette étape connecte une app. Par sécurité, les apps se connectent dans stella sur votre ordinateur, pas dans l’app.",
     "elsewhereReview": "Vérifiez les modifications proposées dans l’éditeur de documents. Revenez ensuite ici et actualisez la conversation.",
     "elsewhereSecret": "Cette étape nécessite une clé. Par sécurité, les clés s’ajoutent dans stella sur votre ordinateur, pas dans l’app.",
@@ -441,6 +442,7 @@
     },
     "stepCount": "{count, plural, one {# étape} other {# étapes} many {# étapes}}",
     "stop": "Arrêter",
+    "stopFailed": "La réponse n’a pas pu être arrêtée. Réessayez.",
     "submitAnswers": "Envoyer les réponses",
     "takePhoto": "Prendre une photo",
     "threadLoadFailed": "Cette conversation n’a pas pu être chargée.",

@@ -10,6 +10,7 @@ import type { SkillBlindTestResult } from "@stll/api-contract/skill-blind-test";
 import { assertProperty } from "@stll/property-testing";
 
 import {
+  ANSWER_VIEWS,
   pointsToConfirm,
   resultsByUrgency,
   splitByDocuments,
@@ -37,9 +38,11 @@ const results = fc
 describe("the results of a blind test", () => {
   test("a point can be corrected against its verdict, whatever that is", () => {
     for (const given of SKILL_BLIND_TEST_VERDICTS) {
-      const views: readonly string[] = viewsAgainst(given);
-      expect(views.includes("found")).toBe(given !== "found");
-      expect(views.includes("missed")).toBe(given !== "missed");
+      for (const options of Object.values(ANSWER_VIEWS)) {
+        const views: readonly string[] = viewsAgainst(given, options);
+        expect(views.includes("found")).toBe(given !== "found");
+        expect(views.includes("missed")).toBe(given !== "missed");
+      }
     }
   });
 

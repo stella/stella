@@ -14,6 +14,7 @@ import { useChatEditorManager } from "@/components/chat-editor-provider";
 import { INSPECTOR_FOCUS_INTENT } from "@/components/inspector/inspector-store-types";
 import type { InspectorFocusIntent } from "@/components/inspector/inspector-store-types";
 import { useInspectorTabsStore } from "@/components/inspector/inspector-tabs-store";
+import { skillStateLabel } from "@/components/skill-publishing/skill-publish.logic";
 import { SKILL_BUILDER_SKILL_NAME } from "@/features/chat/thread-active-skill-store";
 import { useThreadSavedSkillStore } from "@/features/chat/thread-saved-skill-store";
 import { memberKnowledgeActions } from "@/features/knowledge/member/member-knowledge";
@@ -406,9 +407,9 @@ type SavedStateProps = {
   userId: string;
 };
 
-/** Whether the written skill is in use, which only its author decides. */
+/** Where the written skill stands; only its author publishes it. */
 const SavedState = ({ organizationId, skillId, userId }: SavedStateProps) => {
-  const tNew = useTranslations("knowledge.agentSkills.create");
+  const t = useTranslations();
   // The Files tab reads the same skill, and shows its error with a retry.
   const skill = queryView(
     useQuery(skillDetailOptions(organizationId, userId, skillId)),
@@ -416,5 +417,6 @@ const SavedState = ({ organizationId, skillId, userId }: SavedStateProps) => {
   if (skill.type !== "items") {
     return null;
   }
-  return tNew(skill.items.enabled ? "writtenOn" : "writtenOff");
+  const { draft, publication, updatedAt } = skill.items;
+  return t(skillStateLabel({ changes: draft, publication, updatedAt }).label);
 };

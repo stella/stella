@@ -26,6 +26,7 @@ import {
   parseResourceRef,
   RESOURCE_TYPE,
   resourceRef,
+  SKILL_STATES,
 } from "@stll/api-contract";
 import {
   isBrowserResolvedChatToolCall,
@@ -270,6 +271,8 @@ export const activeSkillSchema = activeContextSchema({
   // A built-in skill has no row: `skillName` alone names it.
   skillId: v.exactOptional(resourceIdSchema("agentSkill")),
   skillName: v.pipe(v.string(), v.minLength(1), v.maxLength(64)),
+  // `draft` reads the skill's unpublished changes, for those who may edit it.
+  state: v.exactOptional(v.picklist(SKILL_STATES)),
 });
 
 const agUiRunIdSchema = v.pipe(v.string(), v.minLength(1), v.maxLength(256));

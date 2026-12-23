@@ -57,6 +57,7 @@
     "apps/web/src/components/search-miss-elsewhere.tsx": 1,
     "apps/web/src/components/selection-toolbar-actions.tsx": 1,
     "apps/web/src/components/selection-toolbar-marks.tsx": 1,
+    "apps/web/src/components/skill-changes/review-rows.tsx": 1,
     "apps/web/src/components/templates/template-ai-conditions.tsx": 1,
     "apps/web/src/components/templates/template-form.tsx": 2,
     "apps/web/src/components/templates/template-prefill-panel.tsx": 2,

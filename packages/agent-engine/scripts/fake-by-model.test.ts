@@ -82,6 +82,7 @@ const turnInput = (workspaceDir: string, model: string): HarnessTurnInput => ({
     url: "https://mcp.example.test/mcp",
     token: "run-token",
   },
+  stellaTools: async () => Result.ok({ all: new Set(), reads: new Set() }),
   browser: null,
   transcript: [{ role: "user", content: "Which leases are there?" }],
   inputFiles: [],

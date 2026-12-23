@@ -20,7 +20,7 @@ import type { TestDatabase } from "@/api/tests/security/test-utils";
 import updateSkill from "./update";
 
 type UpdateContext = Parameters<typeof updateSkill.handler>[0];
-type UpdateBody = Omit<UpdateContext["body"], "expectedUpdatedAt">;
+type UpdateBody = Omit<UpdateContext["body"], "expectedCopyVersion">;
 
 // The slug is also the MCP tool name suffix (`skill__<slug>`).
 const SKILL_SLUG_PATTERN = /^[a-z0-9]+(?:-[a-z0-9]+)*$/u;
@@ -42,11 +42,17 @@ afterAll(async () => {
   await releaseRlsFixture();
 });
 
-const seedSkill = async (updatedAt?: Date) => {
+type SeedSkillOptions = {
+  publication: "published" | "unpublished";
+  updatedAt?: Date;
+};
+
+const seedSkill = async ({ publication, updatedAt }: SeedSkillOptions) => {
   const skillId = await insertTestSkill(testDb, {
     organizationId: ids.orgA,
     userId: ids.userAdmin,
     scope: "team",
+    publication,
     edit: updatedAt ? { updatedAt, updatedBy: ids.userAdmin } : undefined,
   });
   skillIds.push(skillId);
@@ -65,7 +71,7 @@ const update = async (
       userId: ids.userAdmin,
       body: {
         ...body,
-        expectedUpdatedAt: base ?? (await skillBase(testDb, skillId)),
+        expectedCopyVersion: base ?? (await skillBase(testDb, skillId)),
       },
       params: { skillId },
     }),
@@ -80,11 +86,16 @@ const readSkill = async (skillId: SafeId<"agentSkill">) => {
 };
 
 test("settings changes pair the new timestamp with the acting member", async () => {
-  const skillId = await seedSkill();
+  const start = new Date("2026-01-01T00:00:00.000Z");
+  const skillId = await seedSkill({
+    publication: "published",
+    updatedAt: start,
+  });
   const before = await skillBase(testDb, skillId);
-  expect(
-    handlerFailure(await update(skillId, { enabled: false }, before)),
-  ).toBeNull();
+  expect(await update(skillId, { enabled: false }, before)).toMatchObject({
+    copyVersion: before,
+  });
+  expect(await skillBase(testDb, skillId)).toBe(before);
   const [row] = await testDb
     .select({
       updatedBy: agentSkills.updatedBy,
@@ -93,12 +104,12 @@ test("settings changes pair the new timestamp with the acting member", async () 
     .from(agentSkills)
     .where(eq(agentSkills.id, skillId));
   expect(row?.updatedBy).toBe(ids.userAdmin);
-  expect(row?.updatedAt.toISOString()).not.toBe(before);
+  expect(row?.updatedAt.getTime()).toBeGreaterThan(start.getTime());
 });
 
 describe("renaming a skill", () => {
   test("derives a valid slug from the new name", async () => {
-    const skillId = await seedSkill();
+    const skillId = await seedSkill({ publication: "unpublished" });
 
     const result = await update(skillId, {
       name: "Contract Review: Žluťoučký",
@@ -112,8 +123,8 @@ describe("renaming a skill", () => {
   });
 
   test("two skills renamed to the same name keep distinct slugs", async () => {
-    const first = await seedSkill();
-    const second = await seedSkill();
+    const first = await seedSkill({ publication: "unpublished" });
+    const second = await seedSkill({ publication: "unpublished" });
 
     const results = [
       await update(first, { name: "Shared name" }),
@@ -132,42 +143,36 @@ describe("renaming a skill", () => {
 });
 
 describe("concurrent skill edits", () => {
-  test("every database update advances the wire base even when the clock is behind", async () => {
-    // Start ahead of the clock to exercise the one-millisecond floor deterministically.
+  test("every database write of the text makes another copy, whatever the clock says", async () => {
+    // Ahead of the clock: neither the order nor the distance of dates counts.
     const start = new Date("2099-01-01T00:00:00.000Z");
-    const skillId = await seedSkill(start);
-    const first = await testDb.transaction(async (tx) => {
-      const write = async (enabled: boolean) => {
-        const [row] = await tx
-          .update(agentSkills)
-          .set({ enabled, updatedAt: start })
-          .where(eq(agentSkills.id, skillId))
-          .returning({ updatedAt: agentSkills.updatedAt });
-        if (!row) {
-          throw new TypeError("Expected a skill");
-        }
-        return row.updatedAt;
-      };
-      const one = await write(false);
-      const two = await write(true);
-      expect(one.getTime()).toBe(start.getTime() + 1);
-      expect(two.getTime()).toBe(one.getTime() + 1);
-      return one;
+    const skillId = await seedSkill({
+      publication: "unpublished",
+      updatedAt: start,
     });
-    const stale = await update(
-      skillId,
-      { enabled: false },
-      first.toISOString(),
-    );
-    expect(handlerFailure(stale)).toMatchObject({
-      code: 409,
-      refusal: "version_conflict",
-    });
-    expect(await skillBase(testDb, skillId)).toBe("2099-01-01T00:00:00.002Z");
+    const versions = [await skillBase(testDb, skillId)];
+    for (const body of ["First text.", "Second text.", "First text."]) {
+      await testDb
+        .update(agentSkills)
+        .set({ body, updatedAt: start })
+        .where(eq(agentSkills.id, skillId));
+      versions.push(await skillBase(testDb, skillId));
+    }
+    expect(new Set(versions).size).toBe(versions.length);
+    for (const stale of versions.slice(0, -1)) {
+      expect(
+        handlerFailure(await update(skillId, { body: "Stale." }, stale)),
+      ).toMatchObject({ code: 409, refusal: "version_conflict" });
+    }
+    expect(
+      handlerFailure(
+        await update(skillId, { body: "Current." }, versions.at(-1)),
+      ),
+    ).toBeNull();
   });
 
   test("two writers sharing a base cannot replace each other's instructions", async () => {
-    const skillId = await seedSkill();
+    const skillId = await seedSkill({ publication: "unpublished" });
     const base = await skillBase(testDb, skillId);
     const first = await update(
       skillId,
@@ -176,7 +181,7 @@ describe("concurrent skill edits", () => {
     );
     expect(handlerFailure(first)).toBeNull();
     expect(first).toMatchObject({
-      updatedAt: new Date(await skillBase(testDb, skillId)),
+      copyVersion: await skillBase(testDb, skillId),
     });
     const second = await update(skillId, { body: "Another draft." }, base);
     expect(handlerFailure(second)).toMatchObject({
@@ -207,7 +212,7 @@ describe("concurrent skill edits", () => {
   });
 
   test("a member who may not manage the skill is refused before anything is written", async () => {
-    const skillId = await seedSkill();
+    const skillId = await seedSkill({ publication: "unpublished" });
 
     const result = await updateSkill.handler(
       skillHandlerContext<UpdateContext>({
@@ -216,7 +221,7 @@ describe("concurrent skill edits", () => {
         userId: ids.userA2,
         role: "member",
         body: {
-          expectedUpdatedAt: await skillBase(testDb, skillId),
+          expectedCopyVersion: await skillBase(testDb, skillId),
           description: "Unauthorised edit.",
         },
         params: { skillId },

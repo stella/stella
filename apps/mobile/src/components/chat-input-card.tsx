@@ -78,6 +78,7 @@ import type {
   PendingInput,
 } from "@/state/chat-pending-input";
 import { chatWebUrl } from "@/state/chat-references";
+import { cancelChatTurn } from "@/state/chat-stream";
 
 /**
  * Sends the answer to what a turn waits for. `onNotTaken` runs when the turn
@@ -95,9 +96,9 @@ export type InputNotice = "failed" | "alreadyAnswered";
  * What a paused turn waits for, answered from the phone: the calls it asks
  * to run (allowed once, for the conversation, always, or denied), the
  * model's clarifying questions, the drafts it wrote, which the phone
- * compiles, or the question a coding agent on the person's computer asked.
- * A step only another place can take says which place and why. `busy`
- * holds the card while an answer is on its way.
+ * compiles. A step only another place can take says which place and why; one
+ * nothing can take any more offers to stop the turn. `busy` holds the card
+ * while an answer is on its way.
  */
 export const ChatInputCard = ({
   busy,
@@ -107,6 +108,7 @@ export const ChatInputCard = ({
   pending,
   source,
   threadId,
+  turnId,
 }: {
   busy: boolean;
   notice: InputNotice | undefined;
@@ -115,6 +117,8 @@ export const ChatInputCard = ({
   pending: PendingInput | null;
   source: AccessTokenSource;
   threadId: string;
+  /** The turn that waits, or `null` when the thread has none working. */
+  turnId: string | null;
 }) => {
   const t = useTranslations("chat");
   const link = useTranslations("link");
@@ -122,6 +126,23 @@ export const ChatInputCard = ({
   const [refreshing, startRefresh] = useTransition();
   const refresh = () => {
     startRefresh(async () => {
+      if (!(await onRefresh())) {
+        Alert.alert(t("threadLoadFailed"));
+      }
+    });
+  };
+  const stop = (waitingTurnId: string) => {
+    startRefresh(async () => {
+      const stopped = await cancelChatTurn({
+        fetch,
+        source,
+        threadId,
+        turnId: waitingTurnId,
+      });
+      if (Result.isError(stopped)) {
+        Alert.alert(t("stopFailed"));
+        return;
+      }
       if (!(await onRefresh())) {
         Alert.alert(t("threadLoadFailed"));
       }
@@ -156,9 +177,19 @@ export const ChatInputCard = ({
         ) : null}
         <Text>{t(ELSEWHERE_NOTES[pending.reason])}</Text>
         <View className="flex-row flex-wrap gap-2">
-          {pending.reason === "review" ||
-          pending.reason === "secret-question" ||
-          pending.reason === "other" ? (
+          {pending.reason === "computer" && turnId !== null ? (
+            <Button
+              disabled={busy || refreshing}
+              loading={refreshing}
+              onPress={() => {
+                stop(turnId);
+              }}
+              size="sm"
+            >
+              {t("stop")}
+            </Button>
+          ) : null}
+          {pending.reason === "review" || pending.reason === "other" ? (
             <Button
               disabled={busy || refreshing}
               onPress={() => {
@@ -188,24 +219,15 @@ export const ChatInputCard = ({
         // An earlier pause was answered already; this is the one after it.
         <Text variant="caption">{t("alreadyAnswered")}</Text>
       ) : null}
-      {pending.type === "steps" ? (
-        <StepsCard
-          busy={busy}
-          // A new pause starts with nothing entered; the same one keeps it.
-          key={pendingInputKey(pending)}
-          onAnswer={onAnswer}
-          pending={pending}
-          source={source}
-          threadId={threadId}
-        />
-      ) : (
-        <QuestionCard
-          busy={busy}
-          key={pendingInputKey(pending)}
-          onAnswer={onAnswer}
-          pause={pending.pause}
-        />
-      )}
+      <StepsCard
+        busy={busy}
+        // A new pause starts with nothing entered; the same one keeps it.
+        key={pendingInputKey(pending)}
+        onAnswer={onAnswer}
+        pending={pending}
+        source={source}
+        threadId={threadId}
+      />
       {notice === "failed" ? (
         <Text variant="error">{t("answerSendFailed")}</Text>
       ) : null}
@@ -217,7 +239,7 @@ export const ChatInputCard = ({
 const ELSEWHERE_NOTES = {
   browser: "elsewhereBrowser",
   secret: "elsewhereSecret",
-  "secret-question": "elsewhereUnreadable",
+  computer: "elsewhereComputer",
   connector: "elsewhereConnector",
   other: "elsewhereUnreadable",
   review: "elsewhereReview",

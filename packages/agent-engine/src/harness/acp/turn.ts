@@ -36,6 +36,7 @@ import {
   type HarnessToolCall,
   type HarnessUsage,
 } from "../events";
+import type { StellaTools } from "../stella-tools";
 import { SubagentConversation } from "../step-output";
 import {
   HARNESS_TOOL_NAMES,
@@ -74,6 +75,7 @@ import {
   type AcpMcpNames,
   type AcpToolCallState,
   type AcpToolEnding,
+  bareTitle,
   givenChanges,
   harnessToolCall,
   harnessToolResult,
@@ -118,9 +120,23 @@ const OPTION_PREFERENCE: Readonly<Record<string, number>> = {
 const preferenceOf = (kind: string) =>
   Object.hasOwn(OPTION_PREFERENCE, kind) ? (OPTION_PREFERENCE[kind] ?? 0) : 0;
 
+const namesServer = (title: string, server: string) => title.includes(server);
+
+/**
+ * Whether a title is only the name of a stella tool, with no server named: it
+ * may be that tool, whatever kind the agent gives the call. With no tool list
+ * to go by, any single identifier may be one.
+ */
+const isStellaToolName = (title: string, { all }: StellaTools) => {
+  const name = unquoted(bareTitle(title));
+  return all === null ? /^\w+$/u.test(name) : all.has(name);
+};
+
 /** What stella does with a permission request before the member sees it. */
 export type PermissionDisposition = "allow" | "deny" | "ask";
 
+/** ACP's kind for a call it has no other word for, as an MCP call is. */
+const MCP_CALL_KIND = "other";
 const READ_KINDS: ReadonlySet<string> = new Set(["read", "search", "think"]);
 const WRITE_KINDS: ReadonlySet<string> = new Set(["edit", "delete", "move"]);
 
@@ -128,8 +144,9 @@ const WRITE_KINDS: ReadonlySet<string> = new Set(["edit", "delete", "move"]);
  * stella's answer to a permission request at the turn's approval mode. A
  * step that touches a path the turn may not read is refused in every mode;
  * reading inside the run's folder never asks; writing inside it and fetching
- * from the web do not ask in auto; anything else (a command, a step outside
- * the folder, an MCP tool the agent asks about) goes to the member.
+ * from the web do not ask in auto; a stella tool that only reads never asks;
+ * anything else (a command, a step outside the folder, any other MCP tool)
+ * goes to the member.
  *
  * A path whose folder is unknown is one stella cannot follow.
  */
@@ -140,6 +157,7 @@ export const permissionDisposition = ({
   workspaceDir,
   unreadablePaths,
   mcpNames,
+  stellaTools,
 }: {
   call: AcpToolCallState;
   /** Where the paths the call names lead (`touchedPaths`). */
@@ -148,6 +166,7 @@ export const permissionDisposition = ({
   workspaceDir: string;
   unreadablePaths: readonly string[];
   mcpNames: AcpMcpNames;
+  stellaTools: StellaTools;
 }): PermissionDisposition => {
   // Where each path really is, through any link on the way, so a link in
   // the folder to somewhere else is judged by where it leads.
@@ -169,19 +188,30 @@ export const permissionDisposition = ({
   if (touched.some(({ type }) => type === "unplaced")) {
     return "ask";
   }
-  // An MCP tool's own kind is the agent's guess; the member decides. A
-  // title that names a registered server at all is taken as one.
+  // An MCP tool's own kind is the agent's guess: only what the stella server
+  // says of its tool lets it run, and the member decides on the rest. A title
+  // that names a registered server at all is taken as one, but a step of a
+  // kind the agent has a word for, such as a command, is never let through as
+  // an MCP call.
+  const mcpTool = mcpToolOfTitle(call.title, mcpNames);
+  const kind = call.kind ?? MCP_CALL_KIND;
   if (
-    mcpToolOfTitle(call.title, mcpNames) !== null ||
+    mcpTool?.server === mcpNames.stella &&
+    stellaTools.reads.has(mcpTool.tool) &&
+    kind === MCP_CALL_KIND
+  ) {
+    return "allow";
+  }
+  if (
+    isStellaToolName(call.title, stellaTools) ||
     [mcpNames.stella, ...mcpNames.others].some((server) =>
-      call.title.includes(server),
+      namesServer(call.title, server),
     )
   ) {
     return "ask";
   }
   const inside =
     files.length > 0 && files.every((file) => isPathInside(workspace, file));
-  const kind = call.kind ?? "other";
   // A move that names one place leaves the other unknown: it may lead out of
   // the folder.
   if (kind === "move" && new Set(files).size < 2) {
@@ -198,6 +228,21 @@ export const permissionDisposition = ({
   }
   return "ask";
 };
+
+/**
+ * Whether a call may be one of stella's tools: its title names the server or
+ * is a stella tool's name, or names no server at all for a call the agent has
+ * no other word for.
+ */
+const mayBeStellaTool = (
+  { kind, title }: AcpToolCallState,
+  { stella, others }: AcpMcpNames,
+  stellaTools: StellaTools,
+) =>
+  namesServer(title, stella) ||
+  isStellaToolName(title, stellaTools) ||
+  ((kind ?? MCP_CALL_KIND) === MCP_CALL_KIND &&
+    !others.some((server) => namesServer(title, server)));
 
 const approvalKindOf = (
   call: AcpToolCallState,
@@ -577,6 +622,7 @@ export class AcpTurnSession {
   private subagentStepCount = 0;
   private readonly permissions = new Map<string, PendingPermission>();
   private nextPermission = 1;
+  private stellaTools: StellaTools = { all: null, reads: new Set() };
   private message: { id: string; text: string } | null = null;
   private messageCount = 0;
   private thought = "";
@@ -702,6 +748,11 @@ export class AcpTurnSession {
       sessionId: harnessSessionId(sessionId),
       continuation,
     });
+  }
+
+  /** The stella tools the turn goes by (`knownStellaTools`). */
+  knowsStellaTools(tools: StellaTools) {
+    this.stellaTools = tools;
   }
 
   /** A prompt was sent; the last one's answer ends the turn. */
@@ -1724,6 +1775,7 @@ export class AcpTurnSession {
           workspaceDir: this.options.workspaceDir,
           unreadablePaths: this.options.unreadablePaths,
           mcpNames: this.options.mcpNames,
+          stellaTools: this.stellaTools,
         });
     const asked = this.named(call);
     const given = this.givenFields(asked, state, touched, request.sessionId);
@@ -1735,7 +1787,17 @@ export class AcpTurnSession {
         fields: given,
       }),
     ];
-    const always = request.options.find(
+    // The member approves each stella write: no answer outlives the call.
+    const offered = mayBeStellaTool(
+      state,
+      this.options.mcpNames,
+      this.stellaTools,
+    )
+      ? request.options.filter(
+          ({ kind }) => DECISION_OF_OPTION[kind] !== "approve_for_session",
+        )
+      : request.options;
+    const always = offered.find(
       (option) => DECISION_OF_OPTION[option.kind] === "approve_for_session",
     );
     // ACP lets the agent decide what "always" covers.
@@ -1769,14 +1831,14 @@ export class AcpTurnSession {
       return;
     }
     const options: HarnessApprovalOption[] = [];
-    const preferred = request.options.toSorted(
+    const preferred = offered.toSorted(
       (left, right) => preferenceOf(left.kind) - preferenceOf(right.kind),
     );
     for (const option of preferred) {
       const decision = DECISION_OF_OPTION[option.kind];
       if (
         decision !== undefined &&
-        !options.some((offered) => offered.decision === decision)
+        !options.some((shown) => shown.decision === decision)
       ) {
         options.push({ id: option.optionId, decision });
       }

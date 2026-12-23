@@ -675,6 +675,8 @@ export class ClaudeCodeTurnSession {
    * computer: the call's result keeps it for the member to open here.
    */
   private readonly conversations = new Map<string, SubagentConversation>();
+  /** The stella tools that run without the member, by the CLI's names. */
+  private unaskedTools: ReadonlySet<string> = new Set();
   private readonly pending = new Map<string, PendingInteraction>();
   private readonly resolved = new Set<string>();
   /** Approved `ExitPlanMode` calls whose result has not arrived yet. */
@@ -797,7 +799,13 @@ export class ClaudeCodeTurnSession {
     sessionId: HarnessSessionId;
     continuation: HarnessContinuation;
     unavailable: readonly ChatLocalRunNoticeCapability[];
+    /** The stella tools the turn answers for, by their own names. */
+    unaskedStellaTools: ReadonlySet<string>;
   }) {
+    const prefix = this.stellaToolPrefix;
+    this.unaskedTools = new Set(
+      [...options.unaskedStellaTools].map((tool) => `${prefix}${tool}`),
+    );
     this.emit({
       type: "session.started",
       sessionId: options.sessionId,
@@ -1657,22 +1665,41 @@ export class ClaudeCodeTurnSession {
     }
   }
 
+  /** The answer to a request the member does not see, or `null` to ask. */
+  private unaskedAnswer(
+    toolName: string,
+    input: Readonly<Record<string, unknown>>,
+  ) {
+    if (toolName === SANDBOX_NETWORK_TOOL) {
+      return this.sandboxNetworkAnswer(input);
+    }
+    return this.unaskedTools.has(toolName)
+      ? ({ behavior: "allow", updatedInput: input } as const)
+      : null;
+  }
+
+  private get stellaToolPrefix() {
+    return `mcp__${this.stellaServer}__`;
+  }
+
   /**
-   * Whether an approval is given once only: a proposed plan, and under an
-   * `ask` network a host request or a command, which may name hosts.
+   * Whether an approval is given once only: a proposed plan, a stella tool at
+   * every level, as the process may go on at another, and under an `ask`
+   * network a host request or a command, which may name hosts.
    */
   private approvesOnce(toolName: string) {
     return (
       toolName === EXIT_PLAN_MODE_TOOL ||
+      toolName.startsWith(this.stellaToolPrefix) ||
       (this.network === "ask" &&
         (toolName === SANDBOX_NETWORK_TOOL || toolName === BASH_TOOL))
     );
   }
 
   /**
-   * What an approval for the session may add. A plan, an unchecked auto-mode
-   * call, and under an ask network a host or a command, are approved once: no
-   * rule from them outlives the call.
+   * What an approval for the session may add. An unchecked auto-mode call and
+   * what `approvesOnce` names are approved once: no rule from them outlives
+   * the call.
    */
   private offeredGrants(
     asked: v.InferOutput<typeof CanUseToolRequestSchema>,
@@ -1692,12 +1719,9 @@ export class ClaudeCodeTurnSession {
     if (parsed === null) {
       return;
     }
-    const networkAnswer =
-      parsed.tool_name === SANDBOX_NETWORK_TOOL
-        ? this.sandboxNetworkAnswer(parsed.input)
-        : null;
-    if (networkAnswer !== null) {
-      this.client?.respond(controlId, networkAnswer);
+    const unasked = this.unaskedAnswer(parsed.tool_name, parsed.input);
+    if (unasked !== null) {
+      this.client?.respond(controlId, unasked);
       return;
     }
     const requestId = requestIdFor(controlId);

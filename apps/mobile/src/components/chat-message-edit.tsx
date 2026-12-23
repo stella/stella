@@ -45,7 +45,6 @@ import {
   requestLocalFilesUndo,
 } from "@/state/chat-edit";
 import type { ChatEntry } from "@/state/chat-messages";
-import type { LocalRunTarget } from "@/state/chat-pending-input";
 
 /** How the thread answered an edit the form sent. */
 export type EditOutcome =
@@ -312,14 +311,12 @@ const MESSAGE_ACTION_KEYS = {
  * the thread is read again (`onRefused`), as it may have changed under it.
  */
 export const useMessageEdit = ({
-  localRunTarget,
   onRefused,
   setEntries,
   source,
   threadId,
   turn,
 }: {
-  localRunTarget: LocalRunTarget | undefined;
   onRefused: () => Promise<unknown>;
   setEntries: (
     update: (loaded: readonly ChatEntry[]) => readonly ChatEntry[],
@@ -357,7 +354,6 @@ export const useMessageEdit = ({
             draft,
             messageId: entry.id,
           }),
-          runTarget: localRunTarget,
         },
         {
           onAccepted: () => {

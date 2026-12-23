@@ -226,6 +226,16 @@ const createSeedRepository = (seed: string, branch?: string) => {
   write({ root: seed, relative: "package.json", contents: "{}\n" });
   write({ root: seed, relative: "bun.lock", contents: '{"packages":{}}\n' });
   write({ root: seed, relative: ".gitignore", contents: "node_modules\n" });
+  // Read as data, so the import closure does not carry it.
+  write({
+    root: seed,
+    relative: "apps/api/src/lib/ai-execution/local-run-backlog.ts",
+    contents: [
+      "export const NOT_YET_OWNED_KINDS = [] as const;",
+      "export const CLOUD_ONLY_DECISIONS = [] as const;",
+      "export const HAND_WRITTEN_CHAT_TOOLS = {} as const;",
+    ].join("\n"),
+  });
   write({ root: seed, relative: FIRST, contents: casts(2) });
   write({
     root: seed,

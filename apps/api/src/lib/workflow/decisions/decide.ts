@@ -18,6 +18,7 @@ import {
   type CustomerObjectDeps,
   generateCustomerObject,
 } from "@/api/lib/ai-execution/customer-completion";
+import type { CloudOnlyDecisionId } from "@/api/lib/ai-execution/local-run-backlog";
 import { createErrorCapture } from "@/api/lib/analytics/capture";
 import type { TanStackAIAnalyticsCallbacks } from "@/api/lib/analytics/tanstack-ai";
 import type { AIDataClass } from "@/api/lib/chat/ai-data-policy";
@@ -193,13 +194,17 @@ type DecideBaseOptions = {
 type DecisionGenerationOptionsFor<TOptions> = TOptions extends unknown
   ? Omit<TOptions, "outputSchema"> & {
       evidenceInstruction?: string | undefined;
-      /**
-       * Set by an owned action: each chunk goes through the AI action owner
-       * with these collaborators, and their session keeps one place across
-       * the chunks.
-       */
-      completion?: DecisionCompletion | undefined;
-    }
+    } & (TOptions extends { dataClass: "customer" }
+        ? {
+            /**
+             * Each chunk goes through the AI action owner with these
+             * collaborators, and their session keeps one place across the
+             * chunks. A decision on the shrink-only backlog names itself
+             * instead and keeps stella's cloud.
+             */
+            completion: DecisionCompletion | CloudOnlyDecisionId;
+          }
+        : { completion?: never })
   : never;
 
 /** The AI action owner's collaborators for an owned action's decisions. */
@@ -546,7 +551,10 @@ const askDecisionModel = async <TQuestions extends SystemOneQuestions>({
 export const decideWithoutRecovery = async <
   TQuestions extends SystemOneQuestions,
 >(
-  options: DecideBaseOptions & { questions: TQuestions },
+  options: DecideBaseOptions & {
+    id: CloudOnlyDecisionId;
+    questions: TQuestions;
+  },
 ): Promise<DecideManyResult<TQuestions>> => {
   options.abortSignal?.throwIfAborted();
   return await askDecisionModel(options);
@@ -676,6 +684,7 @@ const generateDecisionChunk = async ({
     await generateTanStackObjectForTask(request);
   if (
     completion === undefined ||
+    typeof completion === "string" ||
     chunk.dataClass !== "customer" ||
     chunk.organizationId === null
   ) {
@@ -921,10 +930,21 @@ const logGenerativeDecisionCalls = ({
   }
 };
 
+/** A backlog entry covers one decision, so a new one cannot borrow it. */
+const assertOwnBacklogEntry = (
+  decisionId: string,
+  completion: DecisionCompletion | CloudOnlyDecisionId | undefined,
+): void => {
+  if (typeof completion === "string" && completion !== decisionId) {
+    panic(`Decision "${decisionId}" runs as "${completion}"`);
+  }
+};
+
 /** Shared generation settles open questions in provider-budgeted schema chunks. */
 export const decideMany = async <TQuestions extends SystemOneQuestions>(
   options: DecideManyOptions<TQuestions>,
 ): Promise<DecideManyResult<TQuestions, GenerativeUndecidedReason>> => {
+  assertOwnBacklogEntry(options.id, options.generation?.completion);
   const admittedSignal = options.generation
     ? admittedDispatchSignal(options.generation)
     : undefined;

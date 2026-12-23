@@ -2,6 +2,7 @@ import { afterEach, expect, test } from "bun:test";
 
 import { ChatReconnectError } from "@stll/chat/durable-transport";
 
+import { UNREAD_APPROVAL_CEILING } from "@/features/chat/chat-test-fixtures";
 import { toChatThreadId } from "@/lib/chat-thread-ref";
 import { toSafeId } from "@/lib/safe-id";
 
@@ -26,6 +27,7 @@ const openLoadedTurn = () => {
   const errors: Error[] = [];
   let reloads = 0;
   const runtime = createChatRuntime({
+    approvalCeiling: UNREAD_APPROVAL_CEILING,
     activeTurnId: toSafeId<"chatTurn">("018f0000-0000-7000-8000-00000000000a"),
     context: undefined,
     initialMessages: [

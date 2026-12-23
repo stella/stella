@@ -11,6 +11,7 @@ import type { ReviewStatusTone } from "@stll/ui/review-status-badge";
 import { ReviewStatusBadge } from "@stll/ui/review-status-badge";
 import { ScrollArea } from "@stll/ui/scroll-area";
 import { TruncatedText } from "@stll/ui/truncated-text";
+import { cn } from "@stll/ui/utils";
 
 import { useFormatter } from "@/i18n/formatting-context";
 import { formatValidityDate } from "@/lib/statutes/statute-format";
@@ -23,6 +24,7 @@ import type {
   SkillProposalSummary,
 } from "./skill-history.logic";
 import {
+  countOpenProposals,
   isOpenProposalStatus,
   isReviewableProposalStatus,
   PROPOSAL_STATUS_LABEL_KEY,
@@ -30,14 +32,17 @@ import {
 } from "./skill-history.logic";
 
 type ProposalMenuProps = {
+  /** Too little room for the words: the count stays, a reader hears both. */
+  compact: boolean;
   proposals: readonly SkillProposalSummary[];
   openProposalId: string | null;
   authorName: MemberNameLookup;
   onOpenProposal: (proposalId: string) => void;
 };
 
-/** Trigger + list of every proposal raised against the skill body. */
+/** The proposals waiting for a decision, beside every one raised before. */
 export const ProposalMenu = ({
+  compact,
   proposals,
   openProposalId,
   authorName,
@@ -45,9 +50,7 @@ export const ProposalMenu = ({
 }: ProposalMenuProps) => {
   const t = useTranslations();
   const format = useFormatter();
-  const openCount = proposals.filter((proposal) =>
-    isOpenProposalStatus(proposal.status),
-  ).length;
+  const openCount = countOpenProposals(proposals);
 
   return (
     <Popover>
@@ -55,71 +58,62 @@ export const ProposalMenu = ({
         render={
           <Button size="xs" variant={openProposalId ? "outline" : "ghost"}>
             <GitPullRequestIcon className="size-3.5" />
-            {t("skillHistory.proposals")}
-            {openCount > 0 ? (
-              <span className="bg-muted text-muted-foreground text-3xs ms-0.5 inline-flex min-w-4 items-center justify-center rounded-full px-1 font-medium tabular-nums">
-                {format.number(openCount)}
-              </span>
-            ) : null}
+            <span className={cn(compact && "sr-only")}>
+              {t("skillHistory.proposals")}
+            </span>
+            <span className="bg-muted text-muted-foreground text-3xs ms-0.5 inline-flex min-w-4 items-center justify-center rounded-full px-1 font-medium tabular-nums">
+              {format.number(openCount)}
+            </span>
           </Button>
         }
       />
       <PopoverContent align="start" className="w-80" padding="none">
-        {proposals.length === 0 ? (
-          <p className="text-muted-foreground px-3 py-2 text-xs">
-            {t("skillHistory.proposalsEmpty")}
-          </p>
-        ) : (
-          <ScrollArea className="max-h-72">
-            <ul className="divide-y">
-              {proposals.map((proposal) => (
-                <li key={proposal.id}>
-                  <Button
-                    aria-current={
-                      proposal.id === openProposalId ? "true" : undefined
-                    }
-                    className="h-auto flex-col items-start"
-                    layout="wrap"
-                    onClick={() => {
-                      onOpenProposal(proposal.id);
-                    }}
-                    selected={proposal.id === openProposalId}
-                    size="row"
-                    variant="ghost"
-                  >
-                    <span className="flex w-full flex-col gap-0.5 font-normal">
-                      <span className="flex items-center gap-1.5">
-                        <ProposalStatusBadge proposal={proposal} />
-                        <TruncatedText className="text-muted-foreground text-2xs">
-                          {t("skillHistory.proposalMeta", {
-                            author: authorName(proposal.authorId),
-                            date: format.dateTime(
-                              new Date(proposal.createdAt),
-                              {
-                                day: "numeric",
-                                month: "short",
-                              },
-                            ),
-                          })}
-                        </TruncatedText>
-                      </span>
-                      <span className="text-foreground text-xs wrap-anywhere">
-                        {proposal.summary === ""
-                          ? t("skillHistory.proposalNoSummary")
-                          : proposal.summary}
-                      </span>
-                      <span className="text-muted-foreground text-2xs">
-                        {proposal.baseIsCurrent
-                          ? t("skillHistory.basedOnCurrent")
-                          : t("common.outOfDate")}
-                      </span>
+        <ScrollArea className="max-h-72">
+          <ul className="divide-y">
+            {proposals.map((proposal) => (
+              <li key={proposal.id}>
+                <Button
+                  aria-current={
+                    proposal.id === openProposalId ? "true" : undefined
+                  }
+                  className="h-auto flex-col items-start"
+                  layout="wrap"
+                  onClick={() => {
+                    onOpenProposal(proposal.id);
+                  }}
+                  selected={proposal.id === openProposalId}
+                  size="row"
+                  variant="ghost"
+                >
+                  <span className="flex w-full flex-col gap-0.5 font-normal">
+                    <span className="flex items-center gap-1.5">
+                      <ProposalStatusBadge proposal={proposal} />
+                      <TruncatedText className="text-muted-foreground text-2xs">
+                        {t("skillHistory.proposalMeta", {
+                          author: authorName(proposal.authorId),
+                          date: format.dateTime(new Date(proposal.createdAt), {
+                            day: "numeric",
+                            month: "short",
+                          }),
+                        })}
+                      </TruncatedText>
                     </span>
-                  </Button>
-                </li>
-              ))}
-            </ul>
-          </ScrollArea>
-        )}
+                    <span className="text-foreground text-xs wrap-anywhere">
+                      {proposal.summary === ""
+                        ? t("skillHistory.proposalNoSummary")
+                        : proposal.summary}
+                    </span>
+                    <span className="text-muted-foreground text-2xs">
+                      {proposal.baseIsCurrent
+                        ? t("skillHistory.basedOnCurrent")
+                        : t("common.outOfDate")}
+                    </span>
+                  </span>
+                </Button>
+              </li>
+            ))}
+          </ul>
+        </ScrollArea>
       </PopoverContent>
     </Popover>
   );

@@ -169,6 +169,7 @@ describe("the open library book in the prompt", () => {
       type: "local_run",
       skillTools: [],
       webSearch: "off",
+      stellaWrites: "asks",
     } as const;
     for (const prompt of [
       await promptFor({ editionId }),

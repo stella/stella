@@ -363,7 +363,7 @@ it, and add it here in the same change that adds it to `packages/ui`.
 - `AlertDialogFooter`, `DialogFooter`, `SheetFooter` `variant`: `bare`, `default`
 - `AnimatedPreview`, `AnimatedPreviewMotion` `pace`: `beat`, `glance`, `read`
 - `AnimatedPreview` `playback`: `loop`, `once`
-- `Badge`, `ReviewDecisionActions`, `ReviewStatusBadge` `size`: `sm`, `xs`
+- `Badge`, `EntityActionsButton`, `ReviewDecisionActions`, `ReviewStatusBadge` `size`: `sm`, `xs`
 - `Badge` `tone`: `destructive`, `info`, `media`, `neutral`, `success`, `warning`
 - `BidiText`, `UserText` `as`: `bdi`, `div`, `p`, `span`
 - `BidiText`, `UserText` `direction`: `auto`, `ltr`, `rtl`

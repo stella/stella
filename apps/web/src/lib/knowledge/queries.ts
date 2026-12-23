@@ -1,7 +1,7 @@
 import { infiniteQueryOptions, queryOptions } from "@tanstack/react-query";
 import { panic } from "better-result";
 
-import { RESOURCE_TYPE } from "@stll/api-contract";
+import { RESOURCE_TYPE, type SkillState } from "@stll/api-contract";
 
 import { api } from "@/lib/api";
 import { invokeAppOnlyWrite } from "@/lib/capabilities/capability-request";
@@ -134,6 +134,28 @@ export const knowledgeKeys = {
       ...knowledgeKeys.skills.user(organizationId, userId),
       skillId,
       "citation-check",
+    ],
+    // Under `detail`, so whatever refreshes the skill refreshes both.
+    published: (organizationId: string, userId: string, skillId: string) => [
+      ...knowledgeKeys.skills.detail(organizationId, userId, skillId),
+      "published",
+    ],
+    review: (organizationId: string, userId: string, skillId: string) => [
+      ...knowledgeKeys.skills.detail(organizationId, userId, skillId),
+      "review",
+    ],
+    /** A text under review, named by its version: nothing refreshes it. */
+    reviewedFile: (
+      organizationId: string,
+      userId: string,
+      skillId: string,
+      file: { key: string; version: string },
+    ) => [
+      ...knowledgeKeys.skills.user(organizationId, userId),
+      skillId,
+      "reviewed-files",
+      file.key,
+      file.version,
     ],
     monitor: (
       organizationId: string,
@@ -1113,24 +1135,59 @@ export const chatUnavailableSkillsOptions = (
     },
   );
 
+/**
+ * One skill with its files. `draft` is the skill as its editors see it: with
+ * the unpublished changes, or as published when there are none. Read through
+ * `useSkillView` where it matters which of the two a person is shown.
+ */
 export const skillDetailOptions = (
   organizationId: string,
   userId: string,
   skillId: string,
+  state: SkillState = "draft",
 ) =>
   resourceQueryOptions(
     queryOptions({
-      queryKey: knowledgeKeys.skills.detail(organizationId, userId, skillId),
+      queryKey:
+        state === "draft"
+          ? knowledgeKeys.skills.detail(organizationId, userId, skillId)
+          : knowledgeKeys.skills.published(organizationId, userId, skillId),
       queryFn: async ({ signal }) => {
         const response = await api
           .skills({ skillId: toSafeId<"agentSkill">(skillId) })
-          .get({ fetch: { signal } });
+          .get({ query: { state }, fetch: { signal } });
         return unwrapApiResponse(response);
       },
       staleTime: STALE_TIME.FIVE.MINUTES,
     }),
     {
       // The detail carries the skill and its files.
+      resources: [
+        RESOURCE_TYPE.AGENT_SKILL,
+        RESOURCE_TYPE.AGENT_SKILL_RESOURCE,
+      ],
+      scope: { type: "organization", organizationId, userId },
+    },
+  );
+
+/** What publishing a skill would change, without the texts of its files. */
+export const skillReviewOptions = (
+  organizationId: string,
+  userId: string,
+  skillId: string,
+) =>
+  resourceQueryOptions(
+    queryOptions({
+      queryKey: knowledgeKeys.skills.review(organizationId, userId, skillId),
+      queryFn: async ({ signal }) => {
+        const response = await api
+          .skills({ skillId: toSafeId<"agentSkill">(skillId) })
+          .draft.get({ fetch: { signal } });
+        return unwrapApiResponse(response);
+      },
+      staleTime: STALE_TIME.FIVE.MINUTES,
+    }),
+    {
       resources: [
         RESOURCE_TYPE.AGENT_SKILL,
         RESOURCE_TYPE.AGENT_SKILL_RESOURCE,
@@ -1178,16 +1235,25 @@ export const skillRevisionsOptions = (
   userId: string,
   skillId: string,
 ) =>
-  queryOptions({
-    queryKey: knowledgeKeys.skills.revisions(organizationId, userId, skillId),
-    queryFn: async ({ signal }) => {
-      const response = await api
-        .skills({ skillId: toSafeId<"agentSkill">(skillId) })
-        .revisions.get({ fetch: { signal } });
-      return unwrapApiResponse(response);
+  resourceQueryOptions(
+    queryOptions({
+      queryKey: knowledgeKeys.skills.revisions(organizationId, userId, skillId),
+      queryFn: async ({ signal }) => {
+        const response = await api
+          .skills({ skillId: toSafeId<"agentSkill">(skillId) })
+          .revisions.get({ fetch: { signal } });
+        return unwrapApiResponse(response);
+      },
+      staleTime: STALE_TIME.FIVE.MINUTES,
+    }),
+    {
+      resources: [
+        RESOURCE_TYPE.AGENT_SKILL,
+        RESOURCE_TYPE.AGENT_SKILL_REVISION,
+      ],
+      scope: { type: "organization", organizationId, userId },
     },
-    staleTime: STALE_TIME.FIVE.MINUTES,
-  });
+  );
 
 // One recorded revision in full. `revisionId` is null while the history menu
 // has no selection, which disables the query instead of fetching.
@@ -1197,26 +1263,35 @@ export const skillRevisionOptions = (
   skillId: string,
   revisionId: string | null,
 ) =>
-  queryOptions({
-    queryKey: knowledgeKeys.skills.revision(
-      organizationId,
-      userId,
-      skillId,
-      revisionId,
-    ),
-    queryFn: async ({ signal }) => {
-      if (revisionId === null) {
-        panic("skill revision: query ran without a selected revision");
-      }
-      const response = await api
-        .skills({ skillId: toSafeId<"agentSkill">(skillId) })
-        .revisions({ revisionId: toSafeId<"agentSkillRevision">(revisionId) })
-        .get({ fetch: { signal } });
-      return unwrapApiResponse(response);
+  resourceQueryOptions(
+    queryOptions({
+      queryKey: knowledgeKeys.skills.revision(
+        organizationId,
+        userId,
+        skillId,
+        revisionId,
+      ),
+      queryFn: async ({ signal }) => {
+        if (revisionId === null) {
+          panic("skill revision: query ran without a selected revision");
+        }
+        const response = await api
+          .skills({ skillId: toSafeId<"agentSkill">(skillId) })
+          .revisions({ revisionId: toSafeId<"agentSkillRevision">(revisionId) })
+          .get({ fetch: { signal } });
+        return unwrapApiResponse(response);
+      },
+      enabled: revisionId !== null,
+      staleTime: STALE_TIME.FIVE.MINUTES,
+    }),
+    {
+      resources: [
+        RESOURCE_TYPE.AGENT_SKILL,
+        RESOURCE_TYPE.AGENT_SKILL_REVISION,
+      ],
+      scope: { type: "organization", organizationId, userId },
     },
-    enabled: revisionId !== null,
-    staleTime: STALE_TIME.FIVE.MINUTES,
-  });
+  );
 
 // Every proposal raised against the skill, newest first and without bodies.
 // Unfiltered: the toolbar counts the open ones and renders the decided ones
@@ -1226,16 +1301,25 @@ export const skillProposalsOptions = (
   userId: string,
   skillId: string,
 ) =>
-  queryOptions({
-    queryKey: knowledgeKeys.skills.proposals(organizationId, userId, skillId),
-    queryFn: async ({ signal }) => {
-      const response = await api
-        .skills({ skillId: toSafeId<"agentSkill">(skillId) })
-        .proposals.get({ query: {}, fetch: { signal } });
-      return unwrapApiResponse(response);
+  resourceQueryOptions(
+    queryOptions({
+      queryKey: knowledgeKeys.skills.proposals(organizationId, userId, skillId),
+      queryFn: async ({ signal }) => {
+        const response = await api
+          .skills({ skillId: toSafeId<"agentSkill">(skillId) })
+          .proposals.get({ query: {}, fetch: { signal } });
+        return unwrapApiResponse(response);
+      },
+      staleTime: STALE_TIME.FIVE.MINUTES,
+    }),
+    {
+      resources: [
+        RESOURCE_TYPE.AGENT_SKILL,
+        RESOURCE_TYPE.AGENT_SKILL_PROPOSAL,
+      ],
+      scope: { type: "organization", organizationId, userId },
     },
-    staleTime: STALE_TIME.FIVE.MINUTES,
-  });
+  );
 
 // One proposal with its body and the body of the revision it branched from.
 // `proposalId` is null while no proposal is open, which disables the query.
@@ -1245,28 +1329,37 @@ export const skillProposalOptions = (
   skillId: string,
   proposalId: string | null,
 ) =>
-  queryOptions({
-    queryKey: knowledgeKeys.skills.proposal(
-      organizationId,
-      userId,
-      skillId,
-      proposalId,
-    ),
-    queryFn: async ({ signal }) => {
-      if (proposalId === null) {
-        panic("skill proposal: query ran without an open proposal");
-      }
-      const response = await api
-        .skills({ skillId: toSafeId<"agentSkill">(skillId) })
-        .proposals({
-          proposalId: toSafeId<"agentSkillProposal">(proposalId),
-        })
-        .get({ fetch: { signal } });
-      return unwrapApiResponse(response);
+  resourceQueryOptions(
+    queryOptions({
+      queryKey: knowledgeKeys.skills.proposal(
+        organizationId,
+        userId,
+        skillId,
+        proposalId,
+      ),
+      queryFn: async ({ signal }) => {
+        if (proposalId === null) {
+          panic("skill proposal: query ran without an open proposal");
+        }
+        const response = await api
+          .skills({ skillId: toSafeId<"agentSkill">(skillId) })
+          .proposals({
+            proposalId: toSafeId<"agentSkillProposal">(proposalId),
+          })
+          .get({ fetch: { signal } });
+        return unwrapApiResponse(response);
+      },
+      enabled: proposalId !== null,
+      staleTime: STALE_TIME.FIVE.MINUTES,
+    }),
+    {
+      resources: [
+        RESOURCE_TYPE.AGENT_SKILL,
+        RESOURCE_TYPE.AGENT_SKILL_PROPOSAL,
+      ],
+      scope: { type: "organization", organizationId, userId },
     },
-    enabled: proposalId !== null,
-    staleTime: STALE_TIME.FIVE.MINUTES,
-  });
+  );
 
 // Every comment anchored to the skill, across its revisions and proposals.
 // No staleTime: the review view is opened to act on comments, so each mount
@@ -1276,15 +1369,21 @@ export const skillCommentsOptions = (
   userId: string,
   skillId: string,
 ) =>
-  queryOptions({
-    queryKey: knowledgeKeys.skills.comments(organizationId, userId, skillId),
-    queryFn: async ({ signal }) => {
-      const response = await api
-        .skills({ skillId: toSafeId<"agentSkill">(skillId) })
-        .comments.get({ fetch: { signal } });
-      return unwrapApiResponse(response);
+  resourceQueryOptions(
+    queryOptions({
+      queryKey: knowledgeKeys.skills.comments(organizationId, userId, skillId),
+      queryFn: async ({ signal }) => {
+        const response = await api
+          .skills({ skillId: toSafeId<"agentSkill">(skillId) })
+          .comments.get({ fetch: { signal } });
+        return unwrapApiResponse(response);
+      },
+    }),
+    {
+      resources: [RESOURCE_TYPE.AGENT_SKILL, RESOURCE_TYPE.AGENT_SKILL_COMMENT],
+      scope: { type: "organization", organizationId, userId },
     },
-  });
+  );
 
 // ── MCP queries ─────────────────────────────────────
 

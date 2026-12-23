@@ -8,6 +8,7 @@ import {
   billingGuidelineFiles,
 } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
+import type { SkillUse } from "@/api/lib/agent-skills/skill-publication";
 import type { SafeId } from "@/api/lib/branded-types";
 import { readBounded } from "@/api/lib/db/read-bounded";
 
@@ -56,19 +57,30 @@ export const extractBillingGuidelineSections = (content: string) => {
 };
 
 // A binding counts only while its file is a reference file of one of the
-// organization's team skills. Drafting and every report of the drafting mode
+// organization's published team skills. Drafting and every report of the drafting mode
 // read bindings through these conditions, so both see the same files.
 const boundResource = (organizationId: SafeId<"organization">) =>
   and(
     eq(agentSkillResources.id, billingGuidelineFiles.resourceId),
     eq(agentSkillResources.organizationId, organizationId),
   );
-const boundSkill = (organizationId: SafeId<"organization">) =>
+const boundSkill = (
+  organizationId: SafeId<"organization">,
+  publication: SkillUse["publication"] = "published",
+) =>
   and(
     eq(agentSkills.id, agentSkillResources.skillId),
     eq(agentSkills.organizationId, organizationId),
     eq(agentSkills.scope, "team"),
+    eq(agentSkills.publication, publication),
   );
+const boundScopes = (clientIds: readonly SafeId<"contact">[]) =>
+  clientIds.length === 0
+    ? isNull(billingGuidelineFiles.clientId)
+    : or(
+        isNull(billingGuidelineFiles.clientId),
+        inArray(billingGuidelineFiles.clientId, [...clientIds]),
+      );
 const boundFile = (organizationId: SafeId<"organization">) =>
   and(
     eq(billingGuidelineFiles.organizationId, organizationId),
@@ -128,17 +140,40 @@ export const loadBillingGuidelines = async ({
         .from(billingGuidelineFiles)
         .innerJoin(agentSkillResources, boundResource(organizationId))
         .innerJoin(agentSkills, boundSkill(organizationId))
-        .where(
-          and(
-            boundFile(organizationId),
-            clientIds.length === 0
-              ? isNull(billingGuidelineFiles.clientId)
-              : or(
-                  isNull(billingGuidelineFiles.clientId),
-                  inArray(billingGuidelineFiles.clientId, [...clientIds]),
-                ),
-          ),
-        ),
+        .where(and(boundFile(organizationId), boundScopes(clientIds))),
+      billingGuidelineFileCap(clientIds.length),
+    );
+    if (read.type === "overflow") {
+      return panic("Billing guideline bindings exceed their configured cap", {
+        organizationId,
+      });
+    }
+    return read.rows;
+  });
+
+/**
+ * Files bound as guidelines whose skill was never published. No draft uses
+ * them; the settings name them so that somebody can publish the skill.
+ */
+export const loadUnpublishedGuidelineFiles = async ({
+  safeDb,
+  organizationId,
+  clientIds,
+}: LoadBillingGuidelinesOptions) =>
+  await safeDb(async (tx) => {
+    const read = await readBounded(
+      tx
+        .select({
+          fileId: agentSkillResources.id,
+          fileName: agentSkillResources.path,
+          skillId: agentSkills.id,
+          skillName: agentSkills.name,
+          clientId: billingGuidelineFiles.clientId,
+        })
+        .from(billingGuidelineFiles)
+        .innerJoin(agentSkillResources, boundResource(organizationId))
+        .innerJoin(agentSkills, boundSkill(organizationId, "unpublished"))
+        .where(and(boundFile(organizationId), boundScopes(clientIds))),
       billingGuidelineFileCap(clientIds.length),
     );
     if (read.type === "overflow") {

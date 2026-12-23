@@ -13,6 +13,7 @@ import {
   parseSkillDraft,
   skillDraftTexts,
 } from "@/api/lib/agent-skills/draft-package";
+import { NEW_SKILL_USE } from "@/api/lib/agent-skills/skill-publication";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
 import type { SafeId } from "@/api/lib/branded-types";
@@ -76,7 +77,7 @@ type SaveDraftOutcome =
   | { type: "saved"; skill: { id: SafeId<"agentSkill"> } };
 
 /**
- * Store a reviewed skill draft as a private, disabled skill. Its text is
+ * Store a reviewed skill draft as a private, unpublished skill. Its text is
  * checked for names of people and organizations again, as it is now: a name
  * its author did not approve sends the draft back for review instead, since a
  * stored skill reaches everyone it is later shared with.
@@ -114,7 +115,7 @@ const saveSkillDraft = createSafeRootHandler(
     const installed = yield* Result.await(
       installSkill({
         binding,
-        enabled: false,
+        use: NEW_SKILL_USE,
         memberRole,
         origin: "authored",
         parsed: skill,

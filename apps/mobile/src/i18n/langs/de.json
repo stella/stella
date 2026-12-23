@@ -122,6 +122,7 @@
       "title": "Nachricht bearbeiten"
     },
     "elsewhereBrowser": "Dieser Schritt läuft in Ihrem Browser auf Ihrem Computer, über die stella-Erweiterung. Öffnen Sie diese Unterhaltung dort in stella, um ihn abzuschließen.",
+    "elsewhereComputer": "Dieser Schritt gehört zu einem Lauf auf Ihrem Computer, der beendet ist, und kann nicht mehr beantwortet werden. Stoppen Sie ihn und senden Sie eine neue Nachricht.",
     "elsewhereConnector": "Dieser Schritt verbindet eine App. Aus Sicherheitsgründen werden Apps in stella auf Ihrem Computer verbunden, nicht in der App.",
     "elsewhereReview": "Prüfen Sie die vorgeschlagenen Änderungen im Dokumenteditor. Kehren Sie dann hierher zurück und aktualisieren Sie den Chat.",
     "elsewhereSecret": "Dieser Schritt braucht einen Schlüssel. Aus Sicherheitsgründen werden Schlüssel in stella auf Ihrem Computer hinzugefügt, nicht in der App.",
@@ -441,6 +442,7 @@
     },
     "stepCount": "{count, plural, one {# Schritt} other {# Schritte}}",
     "stop": "Stoppen",
+    "stopFailed": "Die Antwort konnte nicht gestoppt werden. Versuchen Sie es erneut.",
     "submitAnswers": "Antworten absenden",
     "takePhoto": "Foto aufnehmen",
     "threadLoadFailed": "Diese Unterhaltung konnte nicht geladen werden.",

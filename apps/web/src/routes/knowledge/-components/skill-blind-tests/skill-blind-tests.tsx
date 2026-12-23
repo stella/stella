@@ -1,7 +1,6 @@
 import { useState } from "react";
 
 import { useQuery } from "@tanstack/react-query";
-import { panic } from "better-result";
 import { useTranslations } from "use-intl";
 
 import { SKILL_BLIND_TEST_LIMITS } from "@stll/api-contract/skill-blind-test";
@@ -47,85 +46,86 @@ export const SkillBlindTests = ({
   userId,
 }: SkillBlindTestsProps) => {
   const [shown, setShown] = useState<Shown>({ type: "list" });
+  const view = queryView(
+    useQuery(skillBlindTestsOptions(organizationId, userId, skillId)),
+    {
+      isEmpty: ({ tests }) => tests.length === 0,
+    },
+  );
+  useQueryViewError(view, "SkillBlindTests:list");
   const showList = () => setShown({ type: "list" });
   const showTest = (id: string) => setShown({ type: "test", id });
-  switch (shown.type) {
-    case "list":
-      return (
+  if (shown.type === "test") {
+    return (
+      <BlindTestDetail
+        key={shown.id}
+        onBack={showList}
+        organizationId={organizationId}
+        testId={shown.id}
+        userId={userId}
+      />
+    );
+  }
+  const hasTests = view.type === "items" && view.items.tests.length > 0;
+  // Without a test the form is the page. Begun, it stays whatever the list
+  // turns out to hold.
+  if (shown.type === "new" || view.type === "empty") {
+    return (
+      <BlindTestStartForm
+        onBegun={() => setShown({ type: "new" })}
+        onCancel={hasTests ? showList : null}
+        onStarted={showTest}
+        organizationId={organizationId}
+        skillId={skillId}
+        userId={userId}
+      />
+    );
+  }
+  return (
+    <div className="flex w-full flex-col gap-4">
+      {hasTests && (
         <TestList
           onNew={() => setShown({ type: "new" })}
           onOpen={showTest}
-          organizationId={organizationId}
-          skillId={skillId}
-          userId={userId}
+          {...view.items}
         />
-      );
-    case "new":
-      return (
-        <BlindTestStartForm
-          onCancel={showList}
-          onStarted={showTest}
-          organizationId={organizationId}
-          skillId={skillId}
-          userId={userId}
-        />
-      );
-    case "test":
-      return (
-        <BlindTestDetail
-          key={shown.id}
-          onBack={showList}
-          organizationId={organizationId}
-          testId={shown.id}
-          userId={userId}
-        />
-      );
-    default:
-      shown satisfies never;
-      return panic("Unhandled blind test view");
-  }
+      )}
+      <QueryViewFeedback view={view} />
+    </div>
+  );
 };
 
-type TestListProps = SkillBlindTestsProps & {
+type TestListProps = {
   onNew: () => void;
   onOpen: (testId: string) => void;
+  tests: readonly SkillBlindTestSummary[];
+  /** Whether older tests were left out. */
+  truncated: boolean;
 };
 
-const TestList = ({
-  onNew,
-  onOpen,
-  organizationId,
-  skillId,
-  userId,
-}: TestListProps) => {
+const TestList = ({ onNew, onOpen, tests, truncated }: TestListProps) => {
   const tTests = useTranslations("knowledge.agentSkills.blindTests");
-  const view = queryView(
-    useQuery(skillBlindTestsOptions(organizationId, userId, skillId)),
-  );
-  useQueryViewError(view, "SkillBlindTests:list");
-  const tests = view.type === "items" ? view.items.tests : [];
   return (
-    <div className="flex w-full flex-col items-start gap-4">
-      <Prose size="sm" tone="muted">
-        {tTests("intro")}
-      </Prose>
-      <Button onClick={onNew} size="sm">
-        {tTests("newTest")}
-      </Button>
-      <QueryViewFeedback view={view} />
-      {tests.length > 0 && (
-        <List className="w-full">
-          {tests.map((test) => (
-            <TestRow key={test.id} onOpen={onOpen} test={test} />
-          ))}
-        </List>
-      )}
-      {view.type === "items" && view.items.truncated && (
+    <section className="flex flex-col gap-3">
+      <div className="flex items-center justify-between gap-3">
+        <h3 className="text-foreground text-base font-semibold">
+          {tTests("title")}
+        </h3>
+        <Button onClick={onNew} size="sm">
+          {tTests("newTest")}
+        </Button>
+      </div>
+      <List className="w-full">
+        {tests.map((test) => (
+          <TestRow key={test.id} onOpen={onOpen} test={test} />
+        ))}
+      </List>
+      {truncated && (
         <Prose size="sm" tone="muted">
           {tTests("onlyNewest", { count: SKILL_BLIND_TEST_LIMITS.listed })}
         </Prose>
       )}
-    </div>
+    </section>
   );
 };
 

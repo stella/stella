@@ -216,7 +216,7 @@ const editableActiveSkillContext: ActiveChatSkillContext = {
   description: "Review closing files.",
   displayName: "Closing Review",
   editable: true,
-  updatedAt: "2026-03-01T10:00:00.000Z",
+  copyVersion: "working-1.0",
   documentedChatReads: [],
   excludedChatTools: [],
   id: skillId,
@@ -224,6 +224,8 @@ const editableActiveSkillContext: ActiveChatSkillContext = {
   requiredTools: [],
   resources: [{ path: "references/checklist.md" }],
   source: "installed",
+  state: "published",
+  unpublishedChanges: false,
   toolName: "closing-review",
   version: null,
 };

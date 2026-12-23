@@ -170,6 +170,7 @@ const eventsOf = async (
     sessionId: harnessSessionId("session-1"),
     continuation: { type: "fresh" },
     unavailable: [],
+    unaskedStellaTools: new Set(),
   });
   if (context) {
     session.contextWritten(CONTEXT_UUID);
@@ -678,6 +679,7 @@ describe("auto mode unchecked tool approvals", () => {
       sessionId: harnessSessionId("session-auto-unchecked"),
       continuation: { type: "fresh" },
       unavailable: [],
+      unaskedStellaTools: new Set(),
     });
     session.handlers.controlRequest("ctrl-1", "can_use_tool", {
       subtype: "can_use_tool",

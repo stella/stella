@@ -29,6 +29,7 @@ import { memberWaitsOf } from "@stll/api-contract/chat-member-wait";
 import { CHAT_QUEUE_ERROR_CODE } from "@stll/api-contract/chat-queue";
 import { CHAT_RESPONSE_HEADER } from "@stll/api-contract/chat-response-headers";
 import {
+  CHAT_LOCAL_RUN_STELLA_WRITES_BY_HARNESS,
   CHAT_LOCAL_RUN_WEB_SEARCH_BY_HARNESS,
   CHAT_RUN_TARGET_KIND,
   type ChatRunTarget,
@@ -2819,8 +2820,8 @@ const currentExecutionContextReader = (dependencies: SendMessageDependencies) =>
 /**
  * A coding agent on the member's computer answers with its own tools, so its
  * prompt names none of stella's cloud tools or settings, and says how its web
- * search runs at the turn's permission level. A turn bound for a computer
- * runs there or is refused, so the run target alone decides.
+ * search and stella's write tools run at the turn's permission level. A turn
+ * bound for a computer runs there or is refused, so the run target alone decides.
  */
 const turnPromptTarget = (
   runTarget: ChatRunTarget | undefined,
@@ -2832,6 +2833,10 @@ const turnPromptTarget = (
         type: "local_run",
         webSearch:
           CHAT_LOCAL_RUN_WEB_SEARCH_BY_HARNESS[runTarget.harness][
+            runTarget.approvals
+          ],
+        stellaWrites:
+          CHAT_LOCAL_RUN_STELLA_WRITES_BY_HARNESS[runTarget.harness][
             runTarget.approvals
           ],
         skillTools,
@@ -3277,11 +3282,19 @@ export const createSendMessage = (
       // thread runs, exactly as one that restates it.
       const body = {
         ...requestedBody,
-        runTarget: turnRunTarget({
-          requested: requestedBody.runTarget,
-          agentSandboxRequested: requestedBody.runMode === CHAT_RUN_MODE.agent,
-          thread: validationThreadState.runTarget,
-        }),
+        runTarget: yield* Result.await(
+          turnRunTarget({
+            requested: requestedBody.runTarget,
+            agentSandboxRequested:
+              requestedBody.runMode === CHAT_RUN_MODE.agent,
+            readApprovalCeiling: async () =>
+              await readLocalRunApprovalCeiling(
+                safeDb,
+                session.activeOrganizationId,
+              ),
+            thread: validationThreadState.runTarget,
+          }),
+        ),
       };
       yield* refuseComputerWhileCoworking(
         body.runTarget,
@@ -4101,7 +4114,7 @@ export const createSendMessage = (
             latestUserMessageUrls,
             externalConnectors,
             modelAdmission,
-            externalTools: externalMcpTools?.tools ?? {},
+            externalTools: externalMcpTools?.tools,
             organizationAIInstructions: chatContext.organizationAIInstructions,
             skillMetadata: chatContext.skillMetadata,
             skillBindingScope: chatContext.skillBindingScope,

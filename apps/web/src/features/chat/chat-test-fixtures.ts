@@ -1,6 +1,8 @@
 import { EventType, uiMessagesToWire } from "@tanstack/ai";
 import type { ModelMessage, StreamChunk, UIMessage } from "@tanstack/ai";
 
+import type { ApprovalCeilingSource } from "@/features/chat/chat-runtime";
+
 type MessagesSnapshotChunk = Extract<
   StreamChunk,
   { type: EventType.MESSAGES_SNAPSHOT }
@@ -15,3 +17,9 @@ export const buildWireSnapshot = (
     includeSnapshotStructuredOutput: true,
   }),
 });
+
+/** An organization's permission ceiling the page has not read. */
+export const UNREAD_APPROVAL_CEILING: ApprovalCeilingSource = {
+  read: () => undefined,
+  subscribe: () => () => undefined,
+};

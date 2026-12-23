@@ -6,6 +6,7 @@ import type { OwnedCallsResult } from "@stll/api-contract/ai-execution";
 
 import type { SafeDb } from "@/api/db/safe-db-types";
 import { loadManagedSkill } from "@/api/handlers/skills/managed-skill";
+import { expectedCopyVersionSchema } from "@/api/lib/agent-skills/copy-version";
 import {
   createRewriteDeadline,
   type FileChange,
@@ -14,6 +15,7 @@ import {
 } from "@/api/lib/agent-skills/file-changes";
 import { stripMarkdownFences } from "@/api/lib/agent-skills/markdown-fences";
 import { requireEditableSkillOrigin } from "@/api/lib/agent-skills/origin";
+import { skillStateQuery } from "@/api/lib/agent-skills/skill-folder";
 import {
   readSkillSnapshot,
   validateSkillPreview,
@@ -43,7 +45,6 @@ import {
 } from "@/api/lib/errors/provider-call-error";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { LIMITS } from "@/api/lib/limits";
-import { expectedUpdatedAtSchema } from "@/api/lib/optimistic-concurrency";
 import { generateTanStackTextForTask } from "@/api/lib/tanstack-ai-generate";
 import { requireTanStackAIAvailableForTask } from "@/api/lib/tanstack-ai-models";
 
@@ -56,7 +57,10 @@ const rewriteSkillResourceParamsSchema = v.object({
 
 const rewriteSkillResourceBodySchema = v.object({
   preview: v.optional(
-    v.strictObject({ expectedUpdatedAt: expectedUpdatedAtSchema }),
+    v.strictObject({
+      expectedCopyVersion: expectedCopyVersionSchema,
+      state: skillStateQuery(),
+    }),
   ),
   path: v.pipe(v.string(), v.minLength(1), v.maxLength(512)),
   prompt: v.pipe(
@@ -67,7 +71,7 @@ const rewriteSkillResourceBodySchema = v.object({
 });
 
 type RewriteResult = OwnedCallsResult<{
-  updatedAt: Date;
+  copyVersion: string;
   path: string;
   content: string;
   changes: FileChange[];
@@ -79,8 +83,8 @@ const config = {
   description:
     "Rewrite one file of an agent skill with the model, from a free-text " +
     "instruction and the file's current content. Returns the proposed " +
-    "content without saving it: persist it with skills.resources.update, passing the returned updatedAt as expectedUpdatedAt. " +
-    "For a file change set including moves and splits, pass preview.expectedUpdatedAt from skills.get. Review all returned changes before skills.resources.changes.create. Consumes AI usage.",
+    "content without saving it: persist it with skills.resources.update, passing the returned copyVersion as expectedCopyVersion. " +
+    "For a file change set including moves and splits, pass preview.expectedCopyVersion from skills.get. Review all returned changes before skills.resources.changes.create. Consumes AI usage.",
   permissions: { chat: ["create"] },
   accountAccess: ACCOUNT_ACCESS.sandbox,
   mcp: {
@@ -180,8 +184,9 @@ export const createRewriteSkillResource = (
           skillId: params.skillId,
           organizationId: session.activeOrganizationId,
           userId: user.id,
-          expectedUpdatedAt: body.preview?.expectedUpdatedAt,
+          expectedCopyVersion: body.preview?.expectedCopyVersion,
           resourcePath: body.preview ? undefined : body.path,
+          state: body.preview?.state ?? "draft",
         }),
       );
       yield* requireEditableSkillOrigin(snapshot.skill.origin);
@@ -266,7 +271,7 @@ export const createRewriteSkillResource = (
           },
         });
       };
-      const updatedAt = snapshot.skill.updatedAt;
+      const { copyVersion } = snapshot;
       if (body.preview) {
         const readPaths = new Set<string>();
         const review = await requestSkillChanges({
@@ -276,7 +281,7 @@ export const createRewriteSkillResource = (
           files: snapshot.files,
           path: resource.path,
           instruction: body.prompt.trim(),
-          updatedAt: updatedAt.toISOString(),
+          copyVersion,
           generate,
         });
         yield* Result.await(
@@ -296,7 +301,7 @@ export const createRewriteSkillResource = (
         const proposed = yield* review;
         const changes = yield* validateSkillPreview(snapshot, proposed);
         return Result.ok({
-          updatedAt,
+          copyVersion,
           path: resource.path,
           content: resource.content,
           changes,
@@ -318,7 +323,7 @@ export const createRewriteSkillResource = (
 
       const rewritten = yield* validateRewrite(generation.value.text);
       return Result.ok({
-        updatedAt,
+        copyVersion,
         changes: [],
         content: rewritten,
         path: resource.path,

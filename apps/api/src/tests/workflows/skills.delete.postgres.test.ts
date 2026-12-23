@@ -107,7 +107,13 @@ testPostgresWriteWorkflow(
             events: [],
           },
           refused: remove(createSafeId<"agentSkill">()),
-          refusal: { code: 404, response: { message: "Skill not found" } },
+          refusal: {
+            code: 404,
+            response: {
+              code: SKILL_PACKAGE_SKILL_NOT_FOUND_CODE,
+              message: "Skill not found",
+            },
+          },
           retry: remove(skillId),
           success: { id: skillId },
           after: {

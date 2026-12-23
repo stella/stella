@@ -16,7 +16,7 @@ import type {
   HarnessSteerInput,
   HarnessTurn,
 } from "../adapter";
-import { changeFields, unreadFields } from "../approval-fields";
+import { changeFields, unreadFields, unshownFields } from "../approval-fields";
 import {
   type AskedAbout,
   askedAbout,
@@ -86,6 +86,7 @@ import {
   type CodexItem,
   CodexItemSchema,
   type CodexItemType,
+  type CodexMcpToolApproval,
   type CodexNotificationMethod,
   type CodexRateLimits,
   type CodexRequestId,
@@ -120,6 +121,12 @@ export const CODEX_APPROVAL_OPTIONS = [
   { id: "decline", decision: "deny" },
 ] as const satisfies readonly HarnessApprovalOption[];
 
+/** Codex asks about an MCP tool call as an elicitation, answered as one. */
+const MCP_TOOL_APPROVAL_OPTIONS = [
+  { id: "accept", decision: "approve" },
+  { id: "decline", decision: "deny" },
+] as const satisfies readonly HarnessApprovalOption[];
+
 /** Codex keeps what it likes for the session, and names none of it. */
 const CODEX_REMEMBERS = { option: null };
 
@@ -134,7 +141,12 @@ const requestIdFor = (jsonRpcId: CodexRequestId) =>
   `codex-request-${typeof jsonRpcId}-${String(jsonRpcId)}`;
 
 type PendingInteraction =
-  | { type: "approval"; jsonRpcId: CodexRequestId; about: AskedAbout }
+  | {
+      type: "approval";
+      jsonRpcId: CodexRequestId;
+      kind: ReadApproval["kind"];
+      about: AskedAbout;
+    }
   | {
       type: "permissions";
       jsonRpcId: CodexRequestId;
@@ -207,6 +219,17 @@ const ZERO_USAGE: HarnessUsage = {
   context: null,
 };
 
+const approvalOptions = (
+  kind: ReadApproval["kind"],
+): readonly HarnessApprovalOption[] =>
+  kind === "mcp_tool" ? MCP_TOOL_APPROVAL_OPTIONS : CODEX_APPROVAL_OPTIONS;
+
+/** An approval's answer, in the shape its request takes. */
+const approvalReply = (kind: ReadApproval["kind"], id: string) =>
+  kind === "mcp_tool"
+    ? { action: id, content: null, _meta: null }
+    : { decision: id };
+
 /**
  * The JSON-RPC result for an answer (`reply`), and the content the call ends
  * with on the turn's stream (`shown`), or why the answer does not fit.
@@ -227,12 +250,12 @@ const interactionResult = (
       if (response.type !== "approval") {
         return Result.err("This request takes an approval decision.");
       }
-      const option = CODEX_APPROVAL_OPTIONS.find(
+      const option = approvalOptions(pending.kind).find(
         ({ decision }) => decision === response.decision,
       );
       return option === undefined
         ? Result.err("The harness does not offer this decision.")
-        : Result.ok(sameResult({ decision: option.id }));
+        : Result.ok(sameResult(approvalReply(pending.kind, option.id)));
     }
     case "permissions":
       if (response.type !== "approval") {
@@ -309,9 +332,9 @@ type AskedCall = AskedAction & {
 
 /** An approval request as read; `asked` is `null` when it cannot be named. */
 type ReadApproval = {
+  kind: "command" | "file_change" | "mcp_tool";
   asked: AskedCall | null;
   reason: string | null;
-  itemId: string;
 };
 
 const commandCall = (id: string, command: string): HarnessToolCall =>
@@ -454,6 +477,8 @@ export class CodexTurnSession {
    * is still open.
    */
   private readonly subagents = new Map<string, CodexSubagent>();
+  /** The tool of each stella call announced, not yet ended or asked about. */
+  private readonly stellaCalls = new Map<string, string>();
   private readonly pending = new Map<string, PendingInteraction>();
   private readonly resolved = new Set<string>();
   private readonly answeredByMessage = new Set<string>();
@@ -1011,6 +1036,7 @@ export class CodexTurnSession {
         const toolCall = toolCallForItem(item, this.stellaServer);
         this.toolCalls.set(toolCall.id, toolCall);
         this.holdFileChange(item);
+        this.trackStellaCall(method, item);
         this.emit({ type: "tool.started", toolCall });
       }
       return;
@@ -1041,6 +1067,7 @@ export class CodexTurnSession {
       case "imageView": {
         const toolCall = toolCallForItem(item, this.stellaServer);
         this.toolCalls.set(toolCall.id, toolCall);
+        this.trackStellaCall(method, item);
         this.emit({
           type: "tool.completed",
           toolCall,
@@ -1051,6 +1078,20 @@ export class CodexTurnSession {
       default:
         item satisfies never;
         panic("Unhandled Codex item");
+    }
+  }
+
+  private trackStellaCall(
+    method: "item/started" | "item/completed",
+    item: CodexItem,
+  ) {
+    if (item.type !== "mcpToolCall" || item.server !== this.stellaServer) {
+      return;
+    }
+    if (method === "item/started") {
+      this.stellaCalls.set(item.id, item.tool);
+    } else {
+      this.stellaCalls.delete(item.id);
     }
   }
 
@@ -1149,6 +1190,7 @@ export class CodexTurnSession {
     );
     this.toolCalls.set(toolCall.id, toolCall);
     this.holdFileChange(item);
+    this.trackStellaCall(method, item);
     this.emit(
       method === "item/started"
         ? { type: "tool.started", toolCall }
@@ -1413,6 +1455,7 @@ export class CodexTurnSession {
     switch (method) {
       case "item/commandExecution/requestApproval":
       case "item/fileChange/requestApproval":
+      case "mcpServer/elicitation/request":
         this.approval(id, method, params);
         return;
       case "item/permissions/requestApproval":
@@ -1421,7 +1464,6 @@ export class CodexTurnSession {
       case "item/tool/requestUserInput":
         this.blockingQuestion(id, params);
         return;
-      case "mcpServer/elicitation/request":
       case "item/tool/call":
       case "applyPatchApproval":
       case "execCommandApproval":
@@ -1445,41 +1487,35 @@ export class CodexTurnSession {
     id: CodexRequestId,
     method:
       | "item/commandExecution/requestApproval"
-      | "item/fileChange/requestApproval",
+      | "item/fileChange/requestApproval"
+      | "mcpServer/elicitation/request",
     params: unknown,
   ) {
-    // Each kind is read by its own shape: an absent field drops out of what
-    // was read, so the fields cannot say which kind it is.
-    const read =
-      method === "item/fileChange/requestApproval"
-        ? this.fileChangeApproval(method, params)
-        : this.commandApproval(method, params);
+    const read = this.readApproval(id, method, params);
     if (read === null) {
       return;
     }
-    const { asked, reason, itemId } = read;
+    const { kind, asked, reason } = read;
     const requestId = requestIdFor(id);
     if (asked === null || !canShowAll(asked, this.workspaceDir)) {
-      this.client?.respond(id, { decision: "decline" });
+      this.client?.respond(id, approvalReply(kind, "decline"));
       this.emit({ type: "notice", notice: { kind: "approval_not_shown" } });
       return;
     }
     this.pending.set(requestId, {
       type: "approval",
       jsonRpcId: id,
+      kind,
       about: askedAbout(asked.current),
     });
     this.emit({
       type: "approval.requested",
       request: {
         requestId,
-        kind:
-          method === "item/fileChange/requestApproval"
-            ? "file_change"
-            : "command",
+        kind,
         toolCall: stepOfSubagent(
           asked.toolCall,
-          this.toolCalls.get(itemId)?.parentCallId ?? null,
+          this.toolCalls.get(asked.toolCall.id)?.parentCallId ?? null,
         ),
         toolNamedBy: "harness",
         paths: asked.paths,
@@ -1487,9 +1523,87 @@ export class CodexTurnSession {
         grants: asked.grants,
         lasting: asked.lasting,
         reason,
-        options: CODEX_APPROVAL_OPTIONS,
+        options: approvalOptions(kind),
       },
     });
+  }
+
+  /**
+   * Each kind is read by its own shape: an absent field drops out of what was
+   * read, so the fields cannot say which kind it is.
+   */
+  private readApproval(
+    id: CodexRequestId,
+    method: Parameters<CodexTurnSession["approval"]>[1],
+    params: unknown,
+  ): ReadApproval | null {
+    switch (method) {
+      case "item/commandExecution/requestApproval":
+        return this.commandApproval(method, params);
+      case "item/fileChange/requestApproval":
+        return this.fileChangeApproval(method, params);
+      case "mcpServer/elicitation/request": {
+        const { params: schema, response } = CODEX_SERVER_REQUESTS[method];
+        const parsed = v.safeParse(schema, params);
+        if (parsed.success && parsed.output.serverName === this.stellaServer) {
+          return this.stellaToolApproval(parsed.output);
+        }
+        // A server's own elicitation: stella answers none.
+        this.client?.respond(id, response);
+        return null;
+      }
+      default:
+        method satisfies never;
+        return panic("Unhandled Codex approval request");
+    }
+  }
+
+  /**
+   * A stella tool that is not read-only, on the turn's own thread or a
+   * subagent's: the call Codex announced, and no call when it names none.
+   */
+  private stellaToolApproval({
+    threadId,
+    message,
+    _meta: { tool_name: toolName, tool_params: toolParams },
+  }: CodexMcpToolApproval): ReadApproval {
+    const parentCallId = this.subagents.get(threadId)?.step.id;
+    const known = parentCallId !== undefined || threadId === this.threadId;
+    const toolCall = [...this.stellaCalls]
+      .filter(([, tool]) =>
+        toolName === undefined
+          ? message.includes(`"${tool}"`)
+          : toolName === tool,
+      )
+      .flatMap(([itemId]) => this.toolCalls.get(itemId) ?? [])
+      .find(
+        (call) =>
+          known &&
+          call.parentCallId === parentCallId &&
+          Bun.deepEquals(call.input, toolParams ?? {}, true),
+      );
+    if (toolCall === undefined) {
+      return { kind: "mcp_tool", asked: null, reason: null };
+    }
+    // Taken, so no other request names it.
+    this.stellaCalls.delete(toolCall.id);
+    return {
+      kind: "mcp_tool",
+      asked: {
+        toolCall,
+        paths: [],
+        fields: unshownFields({
+          toolCall,
+          given: toolCall.input,
+          paths: [],
+          workspaceDir: this.workspaceDir,
+        }),
+        grants: [],
+        lasting: null,
+        current: () => this.toolCalls.get(toolCall.id)?.input,
+      },
+      reason: null,
+    };
   }
 
   /** The command an approval runs, which may be one part of its step's. */
@@ -1529,6 +1643,7 @@ export class CodexTurnSession {
     const named = command !== null && command !== undefined;
     const toolCall = named ? commandCall(asked.itemId, command) : held;
     return {
+      kind: "command",
       asked:
         toolCall === undefined
           ? null
@@ -1544,7 +1659,6 @@ export class CodexTurnSession {
               ],
             },
       reason: asked.reason ?? null,
-      itemId: asked.itemId,
     };
   }
 
@@ -1568,7 +1682,7 @@ export class CodexTurnSession {
     const reason = parsed.reason ?? null;
     const item = this.fileChanges.get(itemId);
     if (item === undefined || item.changes.length === 0) {
-      return { asked: null, reason, itemId };
+      return { kind: "file_change", asked: null, reason };
     }
     // Codex opens the folder with any approval of the change.
     const grants = () =>
@@ -1577,6 +1691,7 @@ export class CodexTurnSession {
         this.workspaceDir,
       ).map((folder) => ({ type: "folder", by: "approve", folder }) as const);
     return {
+      kind: "file_change",
       asked: {
         toolCall: toolCallForItem(item, this.stellaServer),
         paths: changedPaths(item, this.workspaceDir),
@@ -1601,7 +1716,6 @@ export class CodexTurnSession {
         },
       },
       reason,
-      itemId,
     };
   }
 

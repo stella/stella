@@ -1,5 +1,5 @@
 import type { ChatSendMode } from "@stll/anonymize-chat";
-import { CHAT_TOOL_SCOPE } from "@stll/api-contract";
+import { CHAT_TOOL_SCOPE, type SkillState } from "@stll/api-contract";
 import type {
   DocxEditSnapshot,
   DocxSuggestionSurface,
@@ -80,6 +80,8 @@ type ActiveExternalContext = {
 };
 
 type ActiveSkillContext = {
+  /** The copy of the skill the chat runs. */
+  state?: SkillState | undefined;
   /** Absent for a built-in skill, which has no row: `skillName` names it. */
   skillId?: string | undefined;
   skillName: string;

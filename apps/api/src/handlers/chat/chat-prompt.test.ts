@@ -1059,7 +1059,12 @@ describe("chat prompt builders", () => {
       userContext: null,
     }).fullPrompt;
     const local = buildGlobalPromptParts({
-      promptTarget: { type: "local_run", webSearch: "unasked", skillTools: [] },
+      promptTarget: {
+        type: "local_run",
+        webSearch: "unasked",
+        stellaWrites: "asks",
+        skillTools: [],
+      },
       toolAvailability,
       userContext: null,
     }).fullPrompt;
@@ -1090,7 +1095,12 @@ describe("chat prompt builders", () => {
       userContext: null,
     }).fullPrompt;
     const local = buildGlobalPromptParts({
-      promptTarget: { type: "local_run", webSearch: "unasked", skillTools: [] },
+      promptTarget: {
+        type: "local_run",
+        webSearch: "unasked",
+        stellaWrites: "asks",
+        skillTools: [],
+      },
       toolAvailability: noWeb,
       userContext: null,
     }).fullPrompt;
@@ -1131,7 +1141,12 @@ describe("chat prompt builders", () => {
   test("a turn on the member's computer is told how its web search runs at the permission level", () => {
     const promptFor = (webSearch: "unasked" | "asks" | "off") =>
       buildGlobalPromptParts({
-        promptTarget: { type: "local_run", webSearch, skillTools: [] },
+        promptTarget: {
+          type: "local_run",
+          webSearch,
+          stellaWrites: "unasked",
+          skillTools: [],
+        },
         userContext: null,
       }).fullPrompt;
     const unasked = promptFor("unasked");
@@ -1155,10 +1170,31 @@ describe("chat prompt builders", () => {
     );
   });
 
+  test("a turn on the member's computer is told how stella's writes run at the permission level", () => {
+    const promptFor = (stellaWrites: "unasked" | "asks") =>
+      buildGlobalPromptParts({
+        promptTarget: {
+          type: "local_run",
+          webSearch: "unasked",
+          stellaWrites,
+          skillTools: [],
+        },
+        userContext: null,
+      }).fullPrompt;
+    expect(promptFor("asks")).toContain(
+      "each one waits for the member's approval",
+    );
+    expect(promptFor("unasked")).not.toContain("the member's approval");
+    expect(promptFor("unasked")).toContain(
+      "run without asking at the current permission setting",
+    );
+  });
+
   test("the prompt text builders keep the turn's target, as their parts do", () => {
     const localRun = {
       type: "local_run",
       webSearch: "asks",
+      stellaWrites: "asks",
       skillTools: [],
     } as const;
     const refRegistry = createChatRefRegistry();
@@ -1349,7 +1385,7 @@ describe("chat prompt builders", () => {
       description: "Active workflow description.",
       displayName: "Active Workflow",
       editable: true,
-      updatedAt: "2026-03-01T10:00:00.000Z",
+      copyVersion: "working-1.0",
       documentedChatReads: [],
       excludedChatTools: [],
       id: toSafeId<"agentSkill">("skill_active"),
@@ -1357,6 +1393,8 @@ describe("chat prompt builders", () => {
       requiredTools: [],
       resources: [{ path: "references/checklist.md" }],
       source: "installed",
+      state: "published",
+      unpublishedChanges: false,
       toolName: "active-workflow",
       version: "1.0",
     } satisfies ActiveChatSkillContext;
@@ -1372,6 +1410,14 @@ describe("chat prompt builders", () => {
     expect(section).toContain("This skill is editable in this chat");
     expect(section).toContain("- references/checklist.md");
     expect(section).toContain("# Skill body");
+    expect(section).not.toContain("unpublished draft");
+    expect(
+      buildActiveSkillSection({
+        ...activeSkill,
+        state: "draft",
+        unpublishedChanges: true,
+      }),
+    ).toContain("This is the skill's unpublished draft");
   });
 
   test("marks long active skill bodies as truncated", () => {
@@ -1382,7 +1428,7 @@ describe("chat prompt builders", () => {
       description: "Active workflow description.",
       displayName: "Active Workflow",
       editable: true,
-      updatedAt: "2026-03-01T10:00:00.000Z",
+      copyVersion: "working-1.0",
       documentedChatReads: [],
       excludedChatTools: [],
       id: toSafeId<"agentSkill">("skill_active"),
@@ -1390,6 +1436,8 @@ describe("chat prompt builders", () => {
       requiredTools: [],
       resources: [],
       source: "installed",
+      state: "published",
+      unpublishedChanges: false,
       toolName: "active-workflow",
       version: null,
     } satisfies ActiveChatSkillContext;

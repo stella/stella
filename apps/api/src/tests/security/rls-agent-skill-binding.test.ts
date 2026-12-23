@@ -639,6 +639,7 @@ describe("bound agent skill RLS", () => {
         ...skillHandlerContext<Parameters<typeof getSkill.handler>[0]>({
           organizationId: ids.orgA,
           params: { skillId },
+          query: { state: "published" },
           role: "member",
           testDb,
           userId: ids.userA2,

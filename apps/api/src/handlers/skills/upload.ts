@@ -3,6 +3,7 @@ import * as v from "valibot";
 
 import { AGENT_SKILL_SCOPES } from "@/api/db/schema";
 import { skillRealtimeUpdates } from "@/api/handlers/realtime-resource-sets";
+import { INSTALLED_SKILL_USE } from "@/api/lib/agent-skills/skill-publication";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
 import { fileSchema } from "@/api/lib/custom-schema";
@@ -95,6 +96,7 @@ export const createUploadSkill = (writeObject = writeS3ObjectWithRetry) =>
       const parsed = yield* Result.await(parseUploadedSkillPackage(scanned));
 
       const installResult = await installSkill({
+        use: INSTALLED_SKILL_USE,
         binaryFiles: parsed.binaryFiles,
         memberRole,
         onSlugTaken: "copy",

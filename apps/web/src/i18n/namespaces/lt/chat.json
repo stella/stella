@@ -622,7 +622,7 @@
     },
     "makeSkill": {
       "command": "Sukurti įgūdį iš šio pokalbio",
-      "drafted": "Įgūdžio juodraštis paruoštas. Peržiūrėkite jį ir tada įjunkite.",
+      "drafted": "Įgūdžio juodraštis paruoštas. Peržiūrėkite jį ir tada paskelbkite.",
       "drafting": "Rengiamas įgūdžio juodraštis iš šio pokalbio…",
       "emptyThread": "Pirmiausia išsiųskite žinutę, tada iš pokalbio bus galima sukurti įgūdį.",
       "failed": "Nepavyko sukurti įgūdžio iš šio pokalbio",
@@ -1323,6 +1323,7 @@
     "commentFromEarlierRevision": "Parašyta ankstesnei versijai",
     "comments": "Komentarai",
     "commentsEmpty": "Pažymėkite tekstą, kad jį pakomentuotumėte.",
+    "exitFullScreen": "Išeiti iš viso ekrano režimo",
     "namesFound": "Rasti vardai ir pavadinimai: {names}",
     "noNames": "Patikrinta. Vardų ir pavadinimų nerasta.",
     "noRevisions": "Versijų dar nėra",

@@ -34,7 +34,10 @@ import {
   keepPostedMessagesInSnapshots,
   keepReasoningSteps,
 } from "@/features/chat/chat-snapshot-history";
-import { buildWireSnapshot } from "@/features/chat/chat-test-fixtures";
+import {
+  buildWireSnapshot,
+  UNREAD_APPROVAL_CEILING,
+} from "@/features/chat/chat-test-fixtures";
 import { toChatThreadId } from "@/lib/chat-thread-ref";
 import { toSafeId } from "@/lib/safe-id";
 
@@ -1730,6 +1733,7 @@ describe("the chat runtime keeps settled messages while an answer streams", () =
       ],
     ]);
     const runtime = createChatRuntime({
+      approvalCeiling: UNREAD_APPROVAL_CEILING,
       activeTurnId: null,
       context: undefined,
       initialMessages: history,

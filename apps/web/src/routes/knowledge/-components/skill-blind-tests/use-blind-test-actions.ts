@@ -2,7 +2,7 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useTranslations } from "use-intl";
 
 import type {
-  SkillBlindTestDecision,
+  SkillBlindTestDecisionChange,
   SkillBlindTestPoint,
 } from "@stll/api-contract/skill-blind-test";
 
@@ -63,10 +63,7 @@ export const useBlindTestActions = ({
       ...settled,
     }),
     decide: useMutation({
-      mutationFn: async (body: {
-        pointId: string;
-        decision: SkillBlindTestDecision | null;
-      }) =>
+      mutationFn: async (body: SkillBlindTestDecisionChange) =>
         await invokeAppOnlyWrite("skill-blind-tests.decide", async () =>
           unwrapApiResponse(await endpoint.decisions.post(body)),
         ),

@@ -1,4 +1,5 @@
 import type { ScopedDb } from "@/api/db/safe-db";
+import type { LoadedExternalMcpTools } from "@/api/handlers/chat/tools/external-mcp-tools";
 import type { SafeHandlerLogContext } from "@/api/lib/api-handlers";
 import type { CitationGraphTransaction } from "@/api/lib/case-law/citation-graph-transaction";
 import type { ChatToolMap } from "@/api/lib/chat/chat-tool-types";
@@ -8,6 +9,12 @@ import type { DriverTransaction } from "@/api/tests/helpers/test-transaction";
  * Test-only adapter for TanStack chat tool maps.
  */
 export const asTestToolSet = (tools: ChatToolMap): ChatToolMap => tools;
+
+/** Tools a fake connector load supplies; only the real load mints them. */
+export const asTestConnectorTools = (
+  tools: ChatToolMap,
+): LoadedExternalMcpTools["tools"] =>
+  asTestRaw<LoadedExternalMcpTools["tools"]>({ toMap: () => tools });
 
 /**
  * Narrow a prepared tool slot to the minimal shape that tests exercise:

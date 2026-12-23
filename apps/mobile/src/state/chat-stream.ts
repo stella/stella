@@ -29,6 +29,7 @@ import {
 import { CHAT_RESPONSE_HEADER } from "@stll/api-contract/chat-response-headers";
 import {
   CHAT_LOCAL_RUN_STEER_EVENT,
+  type ChatCloudRunTarget,
   chatLocalRunSteerEventSchema,
   type ChatLocalRunSteerOutcome,
   chatLocalRunSteerOutcomeSchema,
@@ -64,10 +65,6 @@ import type { ReadyFile } from "@/state/chat-attachments";
 import { streamedTurnFailure } from "@/state/chat-failure";
 import { contextNoticeIn, shownLocalRunNotices } from "@/state/chat-messages";
 import type { ChatEntry, ChatRetry } from "@/state/chat-messages";
-import type {
-  AnswerRunTarget,
-  LocalRunTarget,
-} from "@/state/chat-pending-input";
 import { storedToolInput } from "@/state/chat-tool-input";
 
 /** One server-sent event: the id it carried, if any, and its data lines joined. */
@@ -698,7 +695,7 @@ export const chatContinueBody = ({
   readonly continuation: ChatContinuation;
   readonly matterId: string | undefined;
   readonly runId: string;
-  readonly runTarget: AnswerRunTarget | undefined;
+  readonly runTarget: ChatCloudRunTarget | undefined;
   readonly threadId: string;
 }) => {
   // Snapshot-less cloud replies use the API's assistant message form.
@@ -726,13 +723,14 @@ export const chatContinueBody = ({
 /**
  * Answers the thread's latest message again: the stored message goes back
  * as it is, asking for a regeneration, which replaces the answer that
- * failed. A thread whose turns run on the person's computer names its
- * target, so the turn runs there again rather than on stella's own models.
+ * failed. It names no run target, as every send here but an answer: the
+ * server runs the turn where its thread runs, at a level the organization
+ * allows.
  */
 export const chatRegenerateBody = ({
   anonymized,
   matterId,
-  retry: { messageId, parts, runTarget },
+  retry: { messageId, parts },
   runId,
   threadId,
 }: {
@@ -744,7 +742,6 @@ export const chatRegenerateBody = ({
 }) => {
   const forwarded = {
     ...turnScope({ anonymized, matterId, runId, threadId }),
-    ...(runTarget === undefined ? {} : { runTarget }),
     message: { id: messageId, role: "user", parts },
     turnIntent: CHAT_TURN_INTENT.regenerate,
   };
@@ -764,9 +761,7 @@ export const chatRegenerateBody = ({
  * Replaces one of the person's stored messages with its edit and answers it
  * again ("Edit from here", as the web sends it): the edited message goes
  * under the same id, naming itself as where the thread is cut, so the
- * server drops it and every later turn before the model runs. A thread
- * whose turns run on the person's computer names its target, as a
- * regeneration does.
+ * server drops it and every later turn before the model runs.
  */
 export const chatEditBody = ({
   anonymized,
@@ -774,7 +769,6 @@ export const chatEditBody = ({
   messageId,
   parts,
   runId,
-  runTarget,
   threadId,
 }: {
   readonly anonymized: boolean;
@@ -782,12 +776,10 @@ export const chatEditBody = ({
   readonly messageId: string;
   readonly parts: readonly unknown[];
   readonly runId: string;
-  readonly runTarget: LocalRunTarget | undefined;
   readonly threadId: string;
 }) => {
   const forwarded = {
     ...turnScope({ anonymized, matterId, runId, threadId }),
-    ...(runTarget === undefined ? {} : { runTarget }),
     message: { id: messageId, role: "user", parts },
     turnIntent: CHAT_TURN_INTENT.edit,
     truncateAfterMessageId: messageId,
@@ -1228,7 +1220,7 @@ export const continueChatTurn = async ({
   readonly onEvent: (event: ChatEvent) => void;
   readonly onTurn: (turnId: string) => void;
   readonly runId: string;
-  readonly runTarget: AnswerRunTarget | undefined;
+  readonly runTarget: ChatCloudRunTarget | undefined;
   readonly signal: AbortSignal;
   readonly source: AccessTokenSource;
   readonly threadId: string;
@@ -1301,7 +1293,6 @@ export const editChatTurn = async ({
   onTurn,
   parts,
   runId,
-  runTarget,
   signal,
   source,
   threadId,
@@ -1314,7 +1305,6 @@ export const editChatTurn = async ({
   readonly onTurn: (turnId: string) => void;
   readonly parts: readonly unknown[];
   readonly runId: string;
-  readonly runTarget: LocalRunTarget | undefined;
   readonly signal: AbortSignal;
   readonly source: AccessTokenSource;
   readonly threadId: string;
@@ -1327,7 +1317,6 @@ export const editChatTurn = async ({
         messageId,
         parts,
         runId,
-        runTarget,
         threadId,
       }),
     ),

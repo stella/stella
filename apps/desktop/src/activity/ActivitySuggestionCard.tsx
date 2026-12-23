@@ -406,6 +406,7 @@ export const ActivitySuggestionCard = ({
   onCopy,
 }: ActivitySuggestionCardProps) => {
   const t = useTranslations("activity");
+  const tOnboarding = useTranslations("onboarding");
   const editable = editingDisabledReason === undefined;
   const locale = useLocale();
   const card = useRef<HTMLElement>(null);
@@ -675,7 +676,7 @@ export const ActivitySuggestionCard = ({
             size="sm"
             variant="ghost"
           >
-            {t("reject")}
+            {tOnboarding("skip")}
             <ShortcutHint label={shortcutLabel(REJECT_KEYS)} />
           </Button>
           <Button
@@ -684,7 +685,7 @@ export const ActivitySuggestionCard = ({
             onClick={onAccept}
             size="sm"
           >
-            {t("accept")}
+            {t("review.createEntry")}
             <ShortcutHint label={shortcutLabel(ACCEPT_KEYS)} />
           </Button>
         </div>

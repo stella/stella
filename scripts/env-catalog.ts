@@ -1677,8 +1677,9 @@ export const TOOLING_ENV_KEYS = new Set([
   // agent engine's installed-CLI suites are required instead of skipped.
   "STELLA_REAL_HARNESS_CLIS",
   // The desktop's stand-in harness holder (a re-run of its own test binary)
-  // takes its folder, socket and log file from the test that starts it.
+  // takes its folder, socket, log file and process id from the test that starts it.
   "STAND_IN_DIR",
+  "STAND_IN_PARENT",
   // The pre-push signature check reads the registered signing keys from this
   // folder instead of the GitHub account (its tests).
   "SIGNING_KEYS_DIR",

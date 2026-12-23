@@ -372,6 +372,10 @@ const ROOT_MUTATION_DISPOSITIONS = {
     type: "non-replay",
     reason: "current-state",
   },
+  "DELETE /v1/skills/:skillId/draft": {
+    type: "non-replay",
+    reason: "current-state",
+  },
   "DELETE /v1/skills/:skillId/proposals/:proposalId": {
     type: "non-replay",
     reason: "current-state",
@@ -1317,6 +1321,10 @@ const ROOT_MUTATION_DISPOSITIONS = {
   "POST /v1/skills/:skillId/proposals/suggest-improvements": {
     type: "non-replay",
     reason: "authorization-in-handler",
+  },
+  "POST /v1/skills/:skillId/publish": {
+    type: "non-replay",
+    reason: "current-state",
   },
   "POST /v1/skills/:skillId/resources": {
     type: "non-replay",

@@ -61,6 +61,7 @@
     "@/lib/consts",
     "@/lib/workspaces/portrait-reveal-store",
     "@/lib/workspaces/types",
+    "@/routes/knowledge/-components/skill-page-shape",
     "@/routes/knowledge/-tools/tools-page-shape",
     "@/stores/config-store"
   ],

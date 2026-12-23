@@ -122,6 +122,7 @@
       "title": "Modifica messaggio"
     },
     "elsewhereBrowser": "Questo passaggio viene eseguito nel tuo browser sul tuo computer, tramite l’estensione stella. Apri lì questa conversazione in stella per completarlo.",
+    "elsewhereComputer": "Questo passaggio viene da un’esecuzione sul tuo computer già terminata, quindi non è più possibile rispondere. Fermalo, poi invia un nuovo messaggio.",
     "elsewhereConnector": "Questo passaggio connette un’app. Per sicurezza, le app si connettono in stella sul tuo computer, non nell’app.",
     "elsewhereReview": "Controlla le modifiche proposte nell’editor dei documenti. Poi torna qui e aggiorna la chat.",
     "elsewhereSecret": "Questo passaggio richiede una chiave. Per sicurezza, le chiavi si aggiungono in stella sul tuo computer, non nell’app.",
@@ -441,6 +442,7 @@
     },
     "stepCount": "{count, plural, one {# passaggio} many {# passaggi} other {# passaggi}}",
     "stop": "Ferma",
+    "stopFailed": "Non è stato possibile fermare la risposta. Riprova.",
     "submitAnswers": "Invia risposte",
     "takePhoto": "Scatta una foto",
     "threadLoadFailed": "Non è stato possibile caricare questa conversazione.",

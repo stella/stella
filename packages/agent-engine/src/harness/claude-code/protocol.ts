@@ -163,7 +163,11 @@ export const EffectiveSettingsSchema = v.object({
     }),
   ),
   permissions: v.optional(
-    v.object({ allow: SettingsListSchema, deny: SettingsListSchema }),
+    v.object({
+      allow: SettingsListSchema,
+      ask: SettingsListSchema,
+      deny: SettingsListSchema,
+    }),
     {},
   ),
   allowManagedPermissionRulesOnly: v.optional(v.boolean()),

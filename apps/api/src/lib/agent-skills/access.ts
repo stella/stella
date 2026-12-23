@@ -1,6 +1,8 @@
 import { Result } from "better-result";
 import { and, eq, type SQL, sql } from "drizzle-orm";
 
+import type { SkillEditAccess } from "@stll/api-contract";
+
 import { SETTING_USER_ID } from "@/api/db/rls";
 import { agentSkills } from "@/api/db/schema";
 import type { AgentSkillOrigin, AgentSkillScope } from "@/api/db/schema";
@@ -155,6 +157,24 @@ export function canManageSkill(
   return sql`CASE ${agentSkills.scope} WHEN 'team' THEN ${rules.team} WHEN 'private' THEN ${rules.private} ELSE false END`;
 }
 
+type SkillEditAccessOptions = Omit<CanManageSkillOptions, "spends"> & {
+  skill: { origin: AgentSkillOrigin };
+};
+
+/** The one answer the edit routes check and every read of a skill reports. */
+export const skillEditAccess = ({
+  memberRole,
+  skill,
+  userId,
+}: SkillEditAccessOptions): SkillEditAccess => {
+  if (!canManageSkill({ memberRole, skill, spends: "update", userId })) {
+    return "none";
+  }
+  return Result.isError(requireEditableSkillOrigin(skill.origin))
+    ? "enablement"
+    : "content";
+};
+
 type ActiveSkillAccessOptions = SkillBinding & {
   memberRole: AuthorizedMemberRole;
   origin: AgentSkillOrigin;
@@ -171,20 +191,18 @@ export const canEditActiveSkill = ({
   scope,
   skillUserId,
   userId,
-}: ActiveSkillAccessOptions): boolean => {
-  if (
-    !canManageSkill({
-      memberRole,
-      skill: { boundClientId, boundWorkspaceId, scope, userId: skillUserId },
-      userId,
-      spends: "update",
-    })
-  ) {
-    return false;
-  }
-
-  return !Result.isError(requireEditableSkillOrigin(origin));
-};
+}: ActiveSkillAccessOptions): boolean =>
+  skillEditAccess({
+    memberRole,
+    skill: {
+      boundClientId,
+      boundWorkspaceId,
+      origin,
+      scope,
+      userId: skillUserId,
+    },
+    userId,
+  }) === "content";
 
 export const canReadActiveSkillBody = ({
   boundClientId,
@@ -216,3 +234,14 @@ export const canReadActiveSkillBody = ({
     userId,
   });
 };
+
+/**
+ * Whether the catalogue may open a chat on the skill. One never published
+ * runs only in the chat of its own editor, which reads the draft.
+ */
+export const canOpenPublishedSkillChat = ({
+  publication,
+  ...access
+}: Parameters<typeof canReadActiveSkillBody>[0] &
+  Pick<typeof agentSkills.$inferSelect, "publication">): boolean =>
+  publication === "published" && canReadActiveSkillBody(access);

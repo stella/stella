@@ -6,6 +6,7 @@ import { pushEach } from "@stll/collections";
 
 import {
   MODEL_OPERATION_BOUNDARIES,
+  MODEL_OPERATION_MODULES,
   MODEL_OPERATION_NAMES,
 } from "../apps/api/src/lib/ai-generation/model-operation-registry.ts";
 import { readRevisionFiles } from "../packages/scripts/src/git-objects.ts";
@@ -21,7 +22,6 @@ import {
   templateElementText,
   walk,
 } from "../packages/scripts/src/syntax-tree.ts";
-import MODEL_OPERATIONS from "./ownership/model-operation-callers.ts";
 
 const ROOT = path.resolve(import.meta.dirname, "..");
 const LEDGER = "scripts/generated-artefact-provenance-transition.json";
@@ -70,7 +70,7 @@ export const PROVENANCE_PROPERTY_OWNERS = [
 ] as const satisfies readonly ProvenancePropertyOwner[];
 
 const names = new Set<string>(MODEL_OPERATION_NAMES);
-const registered = new Set<string>(MODEL_OPERATIONS.owner);
+const registered = new Set<string>(MODEL_OPERATION_MODULES);
 const implementations = new Set(
   [...MODEL_MODULES, PROVENANCE_MODULE].map((name) => `${name}.ts`),
 );

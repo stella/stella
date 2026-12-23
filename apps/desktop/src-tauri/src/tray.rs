@@ -1812,7 +1812,7 @@ mod tests {
   fn test_format_session_status_finalizing() {
     init_i18n();
     let s = make_session(SessionStatus::Finalizing);
-    assert_eq!(format_session_status(&s), "Creating final revision");
+    assert_eq!(format_session_status(&s), "Saving final version");
   }
 
   #[test]

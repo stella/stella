@@ -622,7 +622,7 @@
     },
     "makeSkill": {
       "command": "Skill aus dieser Konversation erstellen",
-      "drafted": "Der Skill-Entwurf ist fertig. Prüfen Sie ihn und schalten Sie ihn dann ein.",
+      "drafted": "Der Skill-Entwurf ist fertig. Prüfen Sie ihn und veröffentlichen Sie ihn dann.",
       "drafting": "Skill-Entwurf aus dieser Konversation wird erstellt…",
       "emptyThread": "Zuerst eine Nachricht senden, dann kann aus der Konversation ein Skill erstellt werden.",
       "failed": "Aus dieser Konversation konnte kein Skill erstellt werden",
@@ -1323,6 +1323,7 @@
     "commentFromEarlierRevision": "Zu einer früheren Fassung verfasst",
     "comments": "Kommentare",
     "commentsEmpty": "Text markieren, um ihn zu kommentieren.",
+    "exitFullScreen": "Vollbild beenden",
     "namesFound": "Gefundene Namen: {names}",
     "noNames": "Namensprüfung abgeschlossen. Keine Namen gefunden.",
     "noRevisions": "Noch keine Fassungen",

@@ -18,6 +18,7 @@ import {
   getChatToolPolicy,
 } from "@/api/handlers/chat/tools/tool-policy";
 import type { ChatTool } from "@/api/lib/chat/chat-tool-types";
+import { asTestConnectorTools } from "@/api/tests/helpers/test-tool-set";
 
 const tool = (name: string): ChatTool => ({
   name,
@@ -311,7 +312,7 @@ describe("createLazyExternalMcpToolsLoader", () => {
       closeClients: async () => undefined,
       sourceTools: {},
     }),
-    tools: {},
+    tools: asTestConnectorTools({}),
     ...overrides,
   });
 

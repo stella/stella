@@ -217,164 +217,164 @@ folio_collab_rooms.yjs_snapshot_updated_at              timestamptz      null   
 folio_collab_rooms.docx_checkpoint_file_id              safeUuid         not null          entities.ts:817
 folio_collab_rooms.docx_checkpoint_sha256_hex           varchar          null              entities.ts:820
 folio_collab_rooms.docx_checkpoint_snapshot_sha256_hex  varchar          null              entities.ts:824  Persisted snapshot hash captured with this checkpoint, before any normalization.
-folio_collab_rooms.docx_checkpoint_size_bytes           integer          null              entities.ts:828
-folio_collab_rooms.docx_checkpoint_scan_warnings        jsonb            null              entities.ts:829
-folio_collab_rooms.docx_checkpoint_updated_at           timestamptz      null              entities.ts:832
-folio_collab_rooms.seed_state                           text             default,not null  entities.ts:833
-folio_collab_rooms.seed_claimed_by                      text             fk,null           entities.ts:837
-folio_collab_rooms.seed_claimed_at                      timestamptz      null              entities.ts:840
-folio_collab_rooms.seeded_at                            timestamptz      null              entities.ts:841
-folio_collab_rooms.snapshot_recovered_at                timestamptz      null              entities.ts:844  Set when recovery discarded known or possible unsaved changes; cleared after reseeding, so the seeding client can report the recovery.
-folio_collab_rooms.last_activity_at                     timestamptz      null              entities.ts:845
-folio_collab_rooms.created_at                           timestamptz      default,not null  entities.ts:846
-folio_collab_rooms.updated_at                           timestamptz      default,not null  entities.ts:847
+folio_collab_rooms.docx_checkpoint_size_bytes           integer          null              entities.ts:830
+folio_collab_rooms.docx_checkpoint_scan_warnings        jsonb            null              entities.ts:831
+folio_collab_rooms.docx_checkpoint_updated_at           timestamptz      null              entities.ts:834
+folio_collab_rooms.seed_state                           text             default,not null  entities.ts:835
+folio_collab_rooms.seed_claimed_by                      text             fk,null           entities.ts:839
+folio_collab_rooms.seed_claimed_at                      timestamptz      null              entities.ts:842
+folio_collab_rooms.seeded_at                            timestamptz      null              entities.ts:843
+folio_collab_rooms.snapshot_recovered_at                timestamptz      null              entities.ts:846  Set when recovery discarded known or possible unsaved changes; cleared after reseeding, so the seeding client can report the recovery.
+folio_collab_rooms.last_activity_at                     timestamptz      null              entities.ts:847
+folio_collab_rooms.created_at                           timestamptz      default,not null  entities.ts:848
+folio_collab_rooms.updated_at                           timestamptz      default,not null  entities.ts:849
 ```
 
-## folio_collab_room_records · `folioCollabRoomRecords` · entities.ts:961 · rls
+## folio_collab_room_records · `folioCollabRoomRecords` · entities.ts:963 · rls
 
 ```text
-folio_collab_room_records.{...entityFeatureGateColumns()}  spread                             entities.ts:964
-folio_collab_room_records.room_id                          safeUuid         fk,not null       entities.ts:965
-folio_collab_room_records.workspace_id                     safeWorkspaceId  fk,not null       entities.ts:966
-folio_collab_room_records.seq                              integer          not null          entities.ts:968  Position in the record log, including lease records.
-folio_collab_room_records.term                             integer          not null          entities.ts:970  Holder term under which this record was appended.
-folio_collab_room_records.record                           jsonb            not null          entities.ts:971
-folio_collab_room_records.created_at                       timestamptz      default,not null  entities.ts:972
+folio_collab_room_records.{...entityFeatureGateColumns()}  spread                             entities.ts:966
+folio_collab_room_records.room_id                          safeUuid         fk,not null       entities.ts:967
+folio_collab_room_records.workspace_id                     safeWorkspaceId  fk,not null       entities.ts:968
+folio_collab_room_records.seq                              integer          not null          entities.ts:970  Position in the record log, including lease records.
+folio_collab_room_records.term                             integer          not null          entities.ts:972  Holder term under which this record was appended.
+folio_collab_room_records.record                           jsonb            not null          entities.ts:973
+folio_collab_room_records.created_at                       timestamptz      default,not null  entities.ts:974
 ```
 
-## folio_collab_room_tokens · `folioCollabRoomTokens` · entities.ts:1012
+## folio_collab_room_tokens · `folioCollabRoomTokens` · entities.ts:1014
 
 ```text
-folio_collab_room_tokens.{...entityFeatureGateColumns()}  spread                             entities.ts:1015
-folio_collab_room_tokens.id                               pUuid            pk,not null       entities.ts:1016
-folio_collab_room_tokens.room_id                          safeUuid         fk,not null       entities.ts:1017
-folio_collab_room_tokens.workspace_id                     safeWorkspaceId  fk,not null       entities.ts:1018
-folio_collab_room_tokens.user_id                          text             fk,not null       entities.ts:1021
-folio_collab_room_tokens.source_session_id                text             fk,null           entities.ts:1025
-folio_collab_room_tokens.token_hash                       varchar          not null          entities.ts:1028
-folio_collab_room_tokens.generation                       bigint           not null          entities.ts:1029
-folio_collab_room_tokens.permissions                      jsonb            not null          entities.ts:1030
-folio_collab_room_tokens.expires_at                       timestamptz      not null          entities.ts:1033
-folio_collab_room_tokens.created_at                       timestamptz      default,not null  entities.ts:1034
+folio_collab_room_tokens.{...entityFeatureGateColumns()}  spread                             entities.ts:1017
+folio_collab_room_tokens.id                               pUuid            pk,not null       entities.ts:1018
+folio_collab_room_tokens.room_id                          safeUuid         fk,not null       entities.ts:1019
+folio_collab_room_tokens.workspace_id                     safeWorkspaceId  fk,not null       entities.ts:1020
+folio_collab_room_tokens.user_id                          text             fk,not null       entities.ts:1023
+folio_collab_room_tokens.source_session_id                text             fk,null           entities.ts:1027
+folio_collab_room_tokens.token_hash                       varchar          not null          entities.ts:1030
+folio_collab_room_tokens.generation                       bigint           not null          entities.ts:1031
+folio_collab_room_tokens.permissions                      jsonb            not null          entities.ts:1032
+folio_collab_room_tokens.expires_at                       timestamptz      not null          entities.ts:1035
+folio_collab_room_tokens.created_at                       timestamptz      default,not null  entities.ts:1036
 ```
 
-## folio_collab_contributions · `folioCollabContributions` · entities.ts:1072
+## folio_collab_contributions · `folioCollabContributions` · entities.ts:1074
 
 Contribution rows are capped per room and reset after every publication; deleting the durable room cascades any unpublished remainder.
 
 ```text
-folio_collab_contributions.{...entityFeatureGateColumns()}  spread                             entities.ts:1075
-folio_collab_contributions.id                               pUuid            pk,not null       entities.ts:1076
-folio_collab_contributions.room_id                          safeUuid         fk,not null       entities.ts:1077
-folio_collab_contributions.workspace_id                     safeWorkspaceId  fk,not null       entities.ts:1078
-folio_collab_contributions.entity_id                        safeUuid         fk,not null       entities.ts:1079
-folio_collab_contributions.user_id                          text             fk,not null       entities.ts:1080
-folio_collab_contributions.since_version_id                 safeUuid         fk,not null       entities.ts:1084
-folio_collab_contributions.created_at                       timestamptz      default,not null  entities.ts:1085
-folio_collab_contributions.updated_at                       timestamptz      default,not null  entities.ts:1086
+folio_collab_contributions.{...entityFeatureGateColumns()}  spread                             entities.ts:1077
+folio_collab_contributions.id                               pUuid            pk,not null       entities.ts:1078
+folio_collab_contributions.room_id                          safeUuid         fk,not null       entities.ts:1079
+folio_collab_contributions.workspace_id                     safeWorkspaceId  fk,not null       entities.ts:1080
+folio_collab_contributions.entity_id                        safeUuid         fk,not null       entities.ts:1081
+folio_collab_contributions.user_id                          text             fk,not null       entities.ts:1082
+folio_collab_contributions.since_version_id                 safeUuid         fk,not null       entities.ts:1086
+folio_collab_contributions.created_at                       timestamptz      default,not null  entities.ts:1087
+folio_collab_contributions.updated_at                       timestamptz      default,not null  entities.ts:1088
 ```
 
-## folio_collab_publications · `folioCollabPublications` · entities.ts:1139
+## folio_collab_publications · `folioCollabPublications` · entities.ts:1141
 
 Publications are the durable idempotency ledger for immutable versions.
 
 ```text
-folio_collab_publications.{...entityFeatureGateColumns()}  spread                             entities.ts:1142
-folio_collab_publications.id                               pUuid            pk,not null       entities.ts:1143
-folio_collab_publications.room_id                          safeUuid         fk,not null       entities.ts:1144
-folio_collab_publications.workspace_id                     safeWorkspaceId  fk,not null       entities.ts:1145
-folio_collab_publications.entity_id                        safeUuid         fk,not null       entities.ts:1146
-folio_collab_publications.entity_version_id                safeUuid         fk,not null       entities.ts:1147
-folio_collab_publications.idempotency_key                  varchar          not null          entities.ts:1148
-folio_collab_publications.generation                       bigint           not null          entities.ts:1149
-folio_collab_publications.checkpoint_sha256_hex            varchar          not null          entities.ts:1150
-folio_collab_publications.snapshot_sha256_hex              varchar          null              entities.ts:1154  Immutable persisted snapshot bytes represented by this publication's DOCX.
-folio_collab_publications.created_at                       timestamptz      default,not null  entities.ts:1155
+folio_collab_publications.{...entityFeatureGateColumns()}  spread                             entities.ts:1144
+folio_collab_publications.id                               pUuid            pk,not null       entities.ts:1145
+folio_collab_publications.room_id                          safeUuid         fk,not null       entities.ts:1146
+folio_collab_publications.workspace_id                     safeWorkspaceId  fk,not null       entities.ts:1147
+folio_collab_publications.entity_id                        safeUuid         fk,not null       entities.ts:1148
+folio_collab_publications.entity_version_id                safeUuid         fk,not null       entities.ts:1149
+folio_collab_publications.idempotency_key                  varchar          not null          entities.ts:1150
+folio_collab_publications.generation                       bigint           not null          entities.ts:1151
+folio_collab_publications.checkpoint_sha256_hex            varchar          not null          entities.ts:1152
+folio_collab_publications.snapshot_sha256_hex              varchar          null              entities.ts:1156  Immutable persisted snapshot bytes represented by this publication's DOCX.
+folio_collab_publications.created_at                       timestamptz      default,not null  entities.ts:1157
 ```
 
-## pending_uploads · `pendingUploads` · entities.ts:1325
+## pending_uploads · `pendingUploads` · entities.ts:1327
 
 ```text
-pending_uploads.id                     pUuid               pk,not null       entities.ts:1328
-pending_uploads.organization_id        safeOrganizationId  fk,not null       entities.ts:1329
-pending_uploads.workspace_id           safeWorkspaceId     fk,not null       entities.ts:1330
-pending_uploads.user_id                text                fk,not null       entities.ts:1333
-pending_uploads.purpose                text                not null          entities.ts:1337
-pending_uploads.purpose_data           jsonb               not null          entities.ts:1338
-pending_uploads.declared_name          varchar             not null          entities.ts:1341
-pending_uploads.declared_mime          varchar             not null          entities.ts:1342
-pending_uploads.declared_size          bigint              not null          entities.ts:1343
-pending_uploads.declared_sha256        varchar             not null          entities.ts:1345  hex; matches `fields.content.sha256Hex` storage shape
-pending_uploads.status                 text                default,not null  entities.ts:1346
-pending_uploads.finalized_result       jsonb               null              entities.ts:1351  Populated on success so retries return the same response shape.
-pending_uploads.reject_reason          text                null              entities.ts:1354
-pending_uploads.rejection_details      jsonb               null              entities.ts:1355
-pending_uploads.claimed_at             timestamptz         null              entities.ts:1359  Set inside the claim transaction.
-pending_uploads.claimed_by_request_id  varchar             null              entities.ts:1360
-pending_uploads.expires_at             timestamptz         not null          entities.ts:1362  Finalize deadline (`uploadTimeline`); later requests only replay terminal results.
-pending_uploads.created_at             timestamptz         default,not null  entities.ts:1363
-pending_uploads.finalized_at           timestamptz         null              entities.ts:1364
+pending_uploads.id                     pUuid               pk,not null       entities.ts:1330
+pending_uploads.organization_id        safeOrganizationId  fk,not null       entities.ts:1331
+pending_uploads.workspace_id           safeWorkspaceId     fk,not null       entities.ts:1332
+pending_uploads.user_id                text                fk,not null       entities.ts:1335
+pending_uploads.purpose                text                not null          entities.ts:1339
+pending_uploads.purpose_data           jsonb               not null          entities.ts:1340
+pending_uploads.declared_name          varchar             not null          entities.ts:1343
+pending_uploads.declared_mime          varchar             not null          entities.ts:1344
+pending_uploads.declared_size          bigint              not null          entities.ts:1345
+pending_uploads.declared_sha256        varchar             not null          entities.ts:1347  hex; matches `fields.content.sha256Hex` storage shape
+pending_uploads.status                 text                default,not null  entities.ts:1348
+pending_uploads.finalized_result       jsonb               null              entities.ts:1353  Populated on success so retries return the same response shape.
+pending_uploads.reject_reason          text                null              entities.ts:1356
+pending_uploads.rejection_details      jsonb               null              entities.ts:1357
+pending_uploads.claimed_at             timestamptz         null              entities.ts:1361  Set inside the claim transaction.
+pending_uploads.claimed_by_request_id  varchar             null              entities.ts:1362
+pending_uploads.expires_at             timestamptz         not null          entities.ts:1364  Finalize deadline (`uploadTimeline`); later requests only replay terminal results.
+pending_uploads.created_at             timestamptz         default,not null  entities.ts:1365
+pending_uploads.finalized_at           timestamptz         null              entities.ts:1366
 ```
 
-## buffer_object_cleanup_intents · `bufferObjectCleanupIntents` · entities.ts:1423 · rls
+## buffer_object_cleanup_intents · `bufferObjectCleanupIntents` · entities.ts:1425 · rls
 
 Durable tombstones for server-generated object writes interrupted by a workspace, organization, or account deletion.
 
 ```text
-buffer_object_cleanup_intents.id               pUuid               pk,not null       entities.ts:1426
-buffer_object_cleanup_intents.organization_id  safeOrganizationId  not null          entities.ts:1427
-buffer_object_cleanup_intents.workspace_id     safeWorkspaceId     null              entities.ts:1428
-buffer_object_cleanup_intents.chat_thread_id   safeUuid            null              entities.ts:1430  Deliberately not a foreign key: the cleanup proof must outlive its chat.
-buffer_object_cleanup_intents.writer_user_id   text                default,null      entities.ts:1433  No FK: a writer must retain settlement authority after its owning workspace, thread, or organization has been removed.
-buffer_object_cleanup_intents.object_key       text                not null          entities.ts:1440
-buffer_object_cleanup_intents.status           text                default,not null  entities.ts:1441
-buffer_object_cleanup_intents.attempt_count    integer             default,not null  entities.ts:1451
-buffer_object_cleanup_intents.next_attempt_at  timestamptz         default,not null  entities.ts:1452
-buffer_object_cleanup_intents.created_at       timestamptz         default,not null  entities.ts:1453
+buffer_object_cleanup_intents.id               pUuid               pk,not null       entities.ts:1428
+buffer_object_cleanup_intents.organization_id  safeOrganizationId  not null          entities.ts:1429
+buffer_object_cleanup_intents.workspace_id     safeWorkspaceId     null              entities.ts:1430
+buffer_object_cleanup_intents.chat_thread_id   safeUuid            null              entities.ts:1432  Deliberately not a foreign key: the cleanup proof must outlive its chat.
+buffer_object_cleanup_intents.writer_user_id   text                default,null      entities.ts:1435  No FK: a writer must retain settlement authority after its owning workspace, thread, or organization has been removed.
+buffer_object_cleanup_intents.object_key       text                not null          entities.ts:1442
+buffer_object_cleanup_intents.status           text                default,not null  entities.ts:1443
+buffer_object_cleanup_intents.attempt_count    integer             default,not null  entities.ts:1453
+buffer_object_cleanup_intents.next_attempt_at  timestamptz         default,not null  entities.ts:1454
+buffer_object_cleanup_intents.created_at       timestamptz         default,not null  entities.ts:1455
 ```
 
-## fields · `fields` · entities.ts:1596
+## fields · `fields` · entities.ts:1602
 
 ```text
-fields.{...entityFeatureGateColumns()}           spread                        entities.ts:1599
-fields.{...entityFeatureWorkspaceGateColumns()}  spread                        entities.ts:1600
-fields.id                                        pUuid            pk,not null  entities.ts:1601
-fields.workspace_id                              safeWorkspaceId  fk,not null  entities.ts:1602
-fields.property_id                               safeUuid         fk,not null  entities.ts:1603
-fields.entity_version_id                         safeUuid         fk,not null  entities.ts:1604
-fields.file_id                                   safeUuid         null         entities.ts:1607
-fields.content                                   jsonb            not null     entities.ts:1608
-fields.ai_settlement                             jsonb            null         entities.ts:1610  Durable terminal outcome of the latest AI run for this cell.
-fields.owner_run_id                              text             null         entities.ts:1612  Workflow run that currently owns this non-terminal cell.
-fields.owner_batch_id                            text             null         entities.ts:1614  Batch within the workflow run that currently owns this cell.
-fields.deadline_at                               timestamptz      null         entities.ts:1616  Time after which the cell owner may be reconciled.
-fields.attempt                                   smallint         null         entities.ts:1618  Bounded automatic-retry attempt for an owned cell.
+fields.{...entityFeatureGateColumns()}           spread                        entities.ts:1605
+fields.{...entityFeatureWorkspaceGateColumns()}  spread                        entities.ts:1606
+fields.id                                        pUuid            pk,not null  entities.ts:1607
+fields.workspace_id                              safeWorkspaceId  fk,not null  entities.ts:1608
+fields.property_id                               safeUuid         fk,not null  entities.ts:1609
+fields.entity_version_id                         safeUuid         fk,not null  entities.ts:1610
+fields.file_id                                   safeUuid         null         entities.ts:1613
+fields.content                                   jsonb            not null     entities.ts:1614
+fields.ai_settlement                             jsonb            null         entities.ts:1616  Durable terminal outcome of the latest AI run for this cell.
+fields.owner_run_id                              text             null         entities.ts:1618  Workflow run that currently owns this non-terminal cell.
+fields.owner_batch_id                            text             null         entities.ts:1620  Batch within the workflow run that currently owns this cell.
+fields.deadline_at                               timestamptz      null         entities.ts:1622  Time after which the cell owner may be reconciled.
+fields.attempt                                   smallint         null         entities.ts:1624  Bounded automatic-retry attempt for an owned cell.
 ```
 
-## cell_metadata · `cellMetadata` · entities.ts:1722
+## cell_metadata · `cellMetadata` · entities.ts:1728
 
 ```text
-cell_metadata.{...entityFeatureGateColumns()}           spread                             entities.ts:1725
-cell_metadata.{...entityFeatureWorkspaceGateColumns()}  spread                             entities.ts:1726
-cell_metadata.workspace_id                              safeWorkspaceId  fk,not null       entities.ts:1727
-cell_metadata.entity_version_id                         safeUuid         fk,not null       entities.ts:1728
-cell_metadata.property_id                               safeUuid         fk,not null       entities.ts:1731
-cell_metadata.metadata                                  jsonb            not null          entities.ts:1732
-cell_metadata.created_by                                text             fk,null           entities.ts:1733
-cell_metadata.updated_by                                text             fk,null           entities.ts:1736
-cell_metadata.created_at                                timestamptz      default,not null  entities.ts:1739
-cell_metadata.updated_at                                timestamptz      default,not null  entities.ts:1740
+cell_metadata.{...entityFeatureGateColumns()}           spread                             entities.ts:1731
+cell_metadata.{...entityFeatureWorkspaceGateColumns()}  spread                             entities.ts:1732
+cell_metadata.workspace_id                              safeWorkspaceId  fk,not null       entities.ts:1733
+cell_metadata.entity_version_id                         safeUuid         fk,not null       entities.ts:1734
+cell_metadata.property_id                               safeUuid         fk,not null       entities.ts:1737
+cell_metadata.metadata                                  jsonb            not null          entities.ts:1738
+cell_metadata.created_by                                text             fk,null           entities.ts:1739
+cell_metadata.updated_by                                text             fk,null           entities.ts:1742
+cell_metadata.created_at                                timestamptz      default,not null  entities.ts:1745
+cell_metadata.updated_at                                timestamptz      default,not null  entities.ts:1746
 ```
 
-## justifications · `justifications` · entities.ts:1769
+## justifications · `justifications` · entities.ts:1775
 
 ```text
-justifications.{...entityFeatureGateColumns()}           spread                                   entities.ts:1772
-justifications.{...entityFeatureWorkspaceGateColumns()}  spread                                   entities.ts:1773
-justifications.id                                        pUuid            pk,not null             entities.ts:1774
-justifications.workspace_id                              safeWorkspaceId  fk,not null             entities.ts:1775
-justifications.field_id                                  safeUuid         fk,not null             entities.ts:1776
-justifications.content                                   jsonb            not null                entities.ts:1777
-justifications.bounding_boxes                            jsonb            null                    entities.ts:1778
-justifications.file_field_ids                            safeUuid         array,default,not null  entities.ts:1779
+justifications.{...entityFeatureGateColumns()}           spread                                   entities.ts:1778
+justifications.{...entityFeatureWorkspaceGateColumns()}  spread                                   entities.ts:1779
+justifications.id                                        pUuid            pk,not null             entities.ts:1780
+justifications.workspace_id                              safeWorkspaceId  fk,not null             entities.ts:1781
+justifications.field_id                                  safeUuid         fk,not null             entities.ts:1782
+justifications.content                                   jsonb            not null                entities.ts:1783
+justifications.bounding_boxes                            jsonb            null                    entities.ts:1784
+justifications.file_field_ids                            safeUuid         array,default,not null  entities.ts:1785
 ```

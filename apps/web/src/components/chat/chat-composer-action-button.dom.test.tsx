@@ -3,6 +3,7 @@ import { afterAll, afterEach, expect, test } from "bun:test";
 
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
+import { UNREAD_APPROVAL_CEILING } from "@/features/chat/chat-test-fixtures";
 import messages from "@/i18n/langs/en.json";
 
 GlobalRegistrator.register({ url: "https://app.example.test" });
@@ -35,6 +36,7 @@ test("a reattached Stop becomes disabled Send on the same element when its delay
   const errors: Error[] = [];
   let reloads = 0;
   const runtime = createChatRuntime({
+    approvalCeiling: UNREAD_APPROVAL_CEILING,
     activeTurnId: toSafeId<"chatTurn">("018f0000-0000-7000-8000-00000000000a"),
     context: undefined,
     initialMessages: [],

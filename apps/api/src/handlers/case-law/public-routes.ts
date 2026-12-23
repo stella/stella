@@ -76,10 +76,6 @@ import {
   statuteCitationCountsQuerySchema,
 } from "@/api/handlers/case-law/provisions/citation-counts";
 import {
-  listCitingDecisionsBodySchema,
-  listCitingDecisionsHandler,
-} from "@/api/handlers/case-law/provisions/citing-decisions";
-import {
   listDecisionProvisionsHandler,
   listDecisionProvisionsQuerySchema,
 } from "@/api/handlers/case-law/provisions/list-for-decision";
@@ -87,10 +83,10 @@ import {
   attachDecisionProvisionPreviews,
   readDecisionDate,
 } from "@/api/handlers/case-law/provisions/previews-for-decision";
+import listCitingDecisions from "@/api/handlers/case-law/provisions/public-citing-decisions";
 import { projectProvisionPreview } from "@/api/handlers/case-law/provisions/response";
 import {
   citationCountsSuccessResponseSchema,
-  citingDecisionsSuccessResponseSchema,
   decisionProvisionsSuccessResponseSchema,
 } from "@/api/handlers/case-law/provisions/response-schema";
 import {
@@ -111,12 +107,10 @@ import {
   caseLawPublicReadDb,
   tryCaseLawPublicRead,
 } from "@/api/lib/case-law-public-read-db";
-import { readCourtRegistry } from "@/api/lib/case-law/court-presentation";
 import {
   finishDecisionReadTiming,
   startDecisionReadTiming,
 } from "@/api/lib/case-law/decision-read-timing";
-import { loadPublicCourtWeights } from "@/api/lib/case-law/public-case-law-config";
 import { resourceIdSchema } from "@/api/lib/custom-schema";
 import { answeredPageOutcome } from "@/api/lib/legal-search/merged-search-part";
 import {
@@ -425,41 +419,6 @@ const listDecisionProvisions = createSafePublicSubjectFollowUpHandler({
 });
 
 /** Decisions citing a provision. */
-const listCitingDecisions = createSafeBoundedPublicHandler(
-  {
-    effect: "unverified",
-    contract: "patch",
-    accountAccess: ACCOUNT_ACCESS.sandbox,
-    mcp: { type: "internal", reason: "public_indexing" },
-    cache: { kind: "none" },
-    response: withPublicCountryUnavailable(
-      safePublicHandlerResponseSchemasWithStatusText(
-        citingDecisionsSuccessResponseSchema,
-      ),
-    ),
-    aggregateMutation: {
-      type: "independent",
-      reason:
-        "Reads the public corpus's decisions citing one provision; writes nothing.",
-    },
-    body: listCitingDecisionsBodySchema,
-  },
-  async function* ({ body }) {
-    const response = yield* Result.await(
-      Result.tryPromise(
-        async () =>
-          await listCitingDecisionsHandler(body, {
-            caseLawDb: caseLawPublicReadDb,
-            courtRegistry: await readCourtRegistry(loadPublicCourtWeights),
-          }),
-      ),
-    );
-
-    return Result.ok(
-      projectResponseText(response, citingDecisionsSuccessResponseSchema),
-    );
-  },
-);
 
 type SearchDecisionsAnswer = CaseLawSearchHandlerAnswer;
 

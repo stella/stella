@@ -256,6 +256,7 @@ const archiveAs = async (
       }),
       memberRole: sessionMemberRole("member"),
       params: { skillId },
+      query: { state: "published" },
       body,
       safeDb: callerDb(caller),
       scopedDb: NO_DB,

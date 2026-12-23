@@ -2481,6 +2481,64 @@ export const agentSkillResourcePolicies = () => [
 ];
 
 /**
+ * A draft is readable by whoever can see its skill and written by whoever may
+ * edit it, like the skill's own files. Discarding or publishing empties it;
+ * the row itself goes only with the skill, so nothing may delete it.
+ */
+export const agentSkillDraftPolicies = () => [
+  p.pgPolicy("agent_skill_draft_select", {
+    for: "select",
+    to: stella,
+    using: agentSkillChildVisibleCheck("agent_skill_drafts"),
+  }),
+  p.pgPolicy("agent_skill_draft_insert", {
+    for: "insert",
+    to: stella,
+    withCheck: agentSkillChildWriteCheck("agent_skill_drafts"),
+  }),
+  p.pgPolicy("agent_skill_draft_update", {
+    for: "update",
+    to: stella,
+    using: agentSkillChildWriteCheck("agent_skill_drafts"),
+    withCheck: agentSkillChildWriteCheck("agent_skill_drafts"),
+  }),
+];
+
+const agentSkillDraftFileOwnerCheck = sql`current_user = (SELECT pg_catalog.pg_get_userbyid(relowner) FROM pg_catalog.pg_class WHERE oid = 'public.agent_skill_draft_files'::regclass)`;
+
+export const agentSkillDraftFilePolicies = () => [
+  // The triggers that keep a deleted file's draft and its original run as the
+  // table's owner; forced row security would hide every row from them.
+  p.pgPolicy("agent_skill_draft_files_owner_access", {
+    for: "all",
+    to: "public",
+    using: agentSkillDraftFileOwnerCheck,
+    withCheck: agentSkillDraftFileOwnerCheck,
+  }),
+  p.pgPolicy("agent_skill_draft_file_select", {
+    for: "select",
+    to: stella,
+    using: agentSkillChildVisibleCheck("agent_skill_draft_files"),
+  }),
+  p.pgPolicy("agent_skill_draft_file_insert", {
+    for: "insert",
+    to: stella,
+    withCheck: agentSkillChildWriteCheck("agent_skill_draft_files"),
+  }),
+  p.pgPolicy("agent_skill_draft_file_update", {
+    for: "update",
+    to: stella,
+    using: agentSkillChildWriteCheck("agent_skill_draft_files"),
+    withCheck: agentSkillChildWriteCheck("agent_skill_draft_files"),
+  }),
+  p.pgPolicy("agent_skill_draft_file_delete", {
+    for: "delete",
+    to: stella,
+    using: agentSkillChildWriteCheck("agent_skill_draft_files"),
+  }),
+];
+
+/**
  * Revisions are written only by the `record_agent_skill_revision` trigger
  * (SECURITY DEFINER), so the app role gets a select policy and nothing else:
  * with no insert/update/delete policy, row security refuses those outright.

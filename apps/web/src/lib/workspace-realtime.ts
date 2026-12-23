@@ -353,6 +353,16 @@ export const RESOURCE_MUTATION_CONTRACTS = {
   installCatalogueEntry: {
     resources: [RESOURCE_TYPE.AGENT_SKILL, RESOURCE_TYPE.MCP_CONNECTOR],
   },
+  // Publish a skill's draft, or give all or part of it up.
+  settleSkillDraft: {
+    resources: [
+      RESOURCE_TYPE.AGENT_SKILL,
+      RESOURCE_TYPE.AGENT_SKILL_COMMENT,
+      RESOURCE_TYPE.AGENT_SKILL_PROPOSAL,
+      RESOURCE_TYPE.AGENT_SKILL_RESOURCE,
+      RESOURCE_TYPE.AGENT_SKILL_REVISION,
+    ],
+  },
   uninstallCatalogueEntry: {
     resources: [
       RESOURCE_TYPE.AGENT_SKILL,

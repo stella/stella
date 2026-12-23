@@ -433,6 +433,7 @@ const answerDecision = async (
 
   const tier = await answerWithSystemOne({
     generation: (prompt, questionCount) => ({
+      completion: "case-law.research-answers",
       userId: input.admission.userId,
       dataClass: "customer",
       task: "short-text",

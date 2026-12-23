@@ -1,3 +1,4 @@
+// parser-output-unchanged: [case-law-citations] The read window over stored citations changes; extraction and stored rows do not.
 // parser-output-unchanged: [case-law-citations] The shelf predicate and source column alias only read published versions. Citation extraction still uses languageGroupWorkKey.
 /**
  * The work a decision row belongs to: one judgment, however many language
@@ -612,6 +613,13 @@ type WorkCitationStreamOptions = {
    * by a read of a single version's whole range, which its index bounds.
    */
   limit: number | undefined;
+  /**
+   * Canonical rows the caller keeps in id order (for paginated reads). When
+   * set on an outgoing multi-version read, every version's range stops at the
+   * `canonicalLimit`-th row of the lowest populated version, because every row
+   * of that version is canonical and nothing after it can reach the page.
+   */
+  canonicalLimit?: number | undefined;
 };
 
 /**
@@ -629,6 +637,143 @@ const hostQueuedSql = (decisionId: SQLWrapper | string) =>
  */
 export const citationHostQueuedSql = (decisionId: SafeId<"caseLawDecision">) =>
   hostQueuedSql(decisionId);
+
+type CitationRow = typeof caseLawCitations.$inferSelect;
+
+type OutgoingCanonicalWindowSqlOptions = {
+  capped: SQLWrapper;
+  workIds: SQL;
+  canonicalAnchorId: SafeId<"caseLawDecision">;
+};
+
+// Batches outgoing far-end work lookups and distinct rival probes over the capped window.
+const outgoingCanonicalWindowSql = ({
+  capped,
+  workIds,
+  canonicalAnchorId,
+}: OutgoingCanonicalWindowSqlOptions): SQL =>
+  // sql-perf-allow: bounded by capped citation window and DECISION_WORK_MANIFESTATIONS_MAX per group
+  sql`WITH
+    capped AS MATERIALIZED (
+      SELECT capped_rows.*,
+             row_number() OVER (ORDER BY capped_rows.id)::int AS ordinal
+        FROM (${capped}) capped_rows
+    ),
+    distinct_far_decisions AS (
+      SELECT DISTINCT capped.edge_cited_decision_id AS decision_id
+        FROM capped
+       WHERE capped.edge_cited_decision_id IS NOT NULL
+         AND EXISTS (
+           SELECT 1
+             FROM capped non_lowest
+            WHERE non_lowest.edge_citing_decision_id > ${canonicalAnchorId}
+         )
+    ),
+    far_decision_groups AS (
+      SELECT d.decision_id, p.language_group_key
+        FROM distinct_far_decisions d
+        LEFT JOIN ${publishedCaseLawDecisions} p
+          ON p.id = d.decision_id
+    ),
+    distinct_far_groups AS (
+      SELECT DISTINCT language_group_key
+        FROM far_decision_groups
+       WHERE language_group_key IS NOT NULL
+    ),
+    far_group_versions AS (
+      SELECT g.language_group_key,
+             array_agg(v.id ORDER BY v.id) AS members
+        FROM distinct_far_groups g
+        CROSS JOIN LATERAL (${groupWorkVersionsSql(sql`g.language_group_key`)}) v
+       WHERE v.is_version
+       GROUP BY g.language_group_key
+    ),
+    far_end_work AS (
+      SELECT fg.decision_id,
+             CASE
+               WHEN gv.members IS NOT NULL AND fg.decision_id = ANY (gv.members)
+                 THEN 'g:' || fg.language_group_key
+               ELSE 'd:' || fg.decision_id::text
+             END AS work_key,
+             CASE
+               WHEN gv.members IS NOT NULL AND fg.decision_id = ANY (gv.members)
+                 THEN gv.members
+               ELSE ARRAY[fg.decision_id]::uuid[]
+             END AS work_members
+        FROM far_decision_groups fg
+        LEFT JOIN far_group_versions gv
+          ON gv.language_group_key = fg.language_group_key
+    ),
+    window_identities AS (
+      SELECT c.*,
+             CASE
+               WHEN c.edge_cited_decision_id IS NULL THEN 'u:' || c.citation_text
+               ELSE coalesce(fw.work_key, 'd:' || c.edge_cited_decision_id::text)
+             END AS edge_key,
+             fw.work_members AS cited_work_members,
+             first_value(c.edge_citing_decision_id) OVER (
+               PARTITION BY
+                 CASE
+                   WHEN c.edge_cited_decision_id IS NULL THEN 'u:' || c.citation_text
+                   ELSE coalesce(fw.work_key, 'd:' || c.edge_cited_decision_id::text)
+                 END,
+                 c.kind
+               ORDER BY c.edge_citing_decision_id
+             ) AS min_in_window_citing_id
+        FROM capped c
+        LEFT JOIN far_end_work fw
+          ON fw.decision_id = c.edge_cited_decision_id
+    ),
+    distinct_probes AS (
+      SELECT DISTINCT
+             edge_key,
+             kind,
+             min_in_window_citing_id,
+             edge_cited_decision_id IS NULL AS is_unresolved,
+             CASE WHEN edge_cited_decision_id IS NULL THEN citation_text ELSE NULL END AS unresolved_text,
+             cited_work_members
+        FROM window_identities
+       WHERE min_in_window_citing_id > ${canonicalAnchorId}
+    ),
+    probe_results AS (
+      SELECT dp.edge_key,
+             dp.kind,
+             NOT EXISTS (
+               SELECT 1
+                 FROM ${caseLawCitations} canonical_rival
+                WHERE canonical_rival.citing_decision_id = ANY (${workIds})
+                  AND canonical_rival.citing_decision_id < dp.min_in_window_citing_id
+                  AND canonical_rival.kind = dp.kind
+                  AND (
+                        (dp.is_unresolved
+                          AND canonical_rival.cited_decision_id IS NULL
+                          AND canonical_rival.citation_text = dp.unresolved_text)
+                     OR (NOT dp.is_unresolved
+                          AND canonical_rival.cited_decision_id = ANY (dp.cited_work_members))
+                      )
+             ) AS is_canonical
+        FROM distinct_probes dp
+    )
+    SELECT wi.id,
+           wi.citation_text,
+           wi.section_index,
+           wi.polarity,
+           wi.doctrinal_treatment,
+           wi.evidence_quote,
+           wi.related_id,
+           wi.edge_citing_decision_id,
+           wi.edge_cited_decision_id,
+           wi.kind,
+           wi.ordinal,
+           CASE
+             WHEN wi.edge_citing_decision_id = ${canonicalAnchorId} THEN true
+             WHEN wi.edge_citing_decision_id > wi.min_in_window_citing_id THEN false
+             ELSE pr.is_canonical
+           END AS canonical
+      FROM window_identities wi
+      LEFT JOIN probe_results pr
+        ON pr.edge_key = wi.edge_key
+       AND pr.kind = wi.kind`;
 
 /**
  * The work's citation rows in citation-id order: the first `limit` rows
@@ -657,11 +802,49 @@ export const workCitationStream = ({
   where,
   after,
   limit,
+  canonicalLimit,
 }: WorkCitationStreamOptions) => {
   const { anchor, related } = CITATION_WORK_ENDPOINTS[direction];
   if (limit === undefined && !isSingleManifestationWork(work)) {
     return panic("A read over several versions needs a window");
   }
+  // Other consumers require a SQL relation even for an empty direction.
+  // Detail pages short-circuit that case before constructing the stream.
+  const populated = work.citationAnchors?.[direction];
+  const anchors =
+    populated !== undefined && populated.length > 0
+      ? populated
+      : work.manifestationIds;
+  const canonicalAnchorId = anchors.at(0);
+  if (canonicalAnchorId === undefined) {
+    return panic("A work holds at least its subject");
+  }
+  const useCanonicalRule = canonicalRuleApplies(direction, work);
+  const outgoingCutoff =
+    useCanonicalRule &&
+    direction === "outgoing" &&
+    canonicalLimit !== undefined &&
+    canonicalLimit > 0
+      ? sql`coalesce(
+          (${tx
+            .select({ id: caseLawCitations.id })
+            .from(caseLawCitations)
+            .where(
+              and(
+                eq(caseLawCitations.citingDecisionId, canonicalAnchorId),
+                where,
+                after === undefined
+                  ? undefined
+                  : gt(caseLawCitations.id, after),
+              ),
+            )
+            .orderBy(asc(caseLawCitations.id))
+            .offset(canonicalLimit - 1)
+            .limit(1)}),
+          'ffffffff-ffff-ffff-ffff-ffffffffffff'::uuid
+        )`
+      : undefined;
+
   const branch = (manifestationId: SafeId<"caseLawDecision">) =>
     tx
       .select({
@@ -692,15 +875,11 @@ export const workCitationStream = ({
             : undefined,
           where,
           after === undefined ? undefined : gt(caseLawCitations.id, after),
+          outgoingCutoff === undefined
+            ? undefined
+            : sql`${caseLawCitations.id} <= (${outgoingCutoff})`,
         ),
       );
-  // Other consumers require a SQL relation even for an empty direction.
-  // Detail pages short-circuit that case before constructing the stream.
-  const populated = work.citationAnchors?.[direction];
-  const anchors =
-    populated !== undefined && populated.length > 0
-      ? populated
-      : work.manifestationIds;
   const [first, ...rest] = anchors.map(branch);
   if (first === undefined) {
     return panic("A work holds at least its subject");
@@ -730,27 +909,54 @@ export const workCitationStream = ({
   if (limit !== undefined) {
     capped.orderBy(asc(anchored.id)).limit(limit);
   }
+
   const rows = capped.as("work_citation_capped");
-  const canonical = canonicalRuleApplies(direction, work)
-    ? canonicalWorkCitationSql({
-        direction,
-        workIds: decisionWorkIdsSql(work),
-        row: {
-          citingDecisionId: rows.citingDecisionId,
-          citedDecisionId: rows.citedDecisionId,
-          kind: rows.kind,
-          citationText: rows.citationText,
-        },
-      })
-    : sql<boolean>`true`;
+  const window =
+    useCanonicalRule && direction === "outgoing"
+      ? {
+          source: sql`(${outgoingCanonicalWindowSql({
+            capped,
+            workIds: decisionWorkIdsSql(work),
+            canonicalAnchorId,
+          })}) AS "work_citation_capped"`,
+          ordinal: sql<number>`"work_citation_capped"."ordinal"`,
+          canonical: sql<boolean>`"work_citation_capped"."canonical"`,
+        }
+      : {
+          source: sql`${rows}`,
+          ordinal: sql<number>`row_number() OVER (ORDER BY ${rows.id})`,
+          canonical: useCanonicalRule
+            ? canonicalWorkCitationSql({
+                direction,
+                workIds: decisionWorkIdsSql(work),
+                row: {
+                  citingDecisionId: rows.citingDecisionId,
+                  citedDecisionId: rows.citedDecisionId,
+                  kind: rows.kind,
+                  citationText: rows.citationText,
+                },
+              })
+            : sql<boolean>`true`,
+        };
+  // Both sources expose the capped columns under one alias, so every reader
+  // sees one row type whichever of them the window reads.
   return tx
     .select({
-      id: rows.id,
-      citationText: rows.citationText,
-      sectionIndex: rows.sectionIndex,
-      polarity: rows.polarity,
-      doctrinalTreatment: rows.doctrinalTreatment,
-      evidenceQuote: rows.evidenceQuote,
+      id: sql<CitationRow["id"]>`${rows.id}`.as("id"),
+      citationText: sql<CitationRow["citationText"]>`${rows.citationText}`.as(
+        "citation_text",
+      ),
+      sectionIndex: sql<CitationRow["sectionIndex"]>`${rows.sectionIndex}`.as(
+        "section_index",
+      ),
+      polarity: sql<CitationRow["polarity"]>`${rows.polarity}`.as("polarity"),
+      doctrinalTreatment:
+        sql<DoctrineTreatment | null>`${rows.doctrinalTreatment}`.as(
+          "doctrinal_treatment",
+        ),
+      evidenceQuote: sql<string | null>`${rows.evidenceQuote}`.as(
+        "evidence_quote",
+      ),
       relatedId: (direction === "outgoing"
         ? sql<SafeId<"caseLawDecision"> | null>`CASE WHEN ${rows.relatedId} IS NOT NULL AND ${hostQueuedSql(rows.relatedId)} THEN NULL ELSE ${rows.relatedId} END`
         : sql<SafeId<"caseLawDecision"> | null>`${rows.relatedId}`
@@ -761,17 +967,20 @@ export const workCitationStream = ({
       farEndId: sql<SafeId<"caseLawDecision"> | null>`${rows.relatedId}`.as(
         "far_end_id",
       ),
-      citingDecisionId: rows.citingDecisionId,
-      citedDecisionId: rows.citedDecisionId,
-      kind: rows.kind,
-      ordinal: sql<number>`row_number() OVER (ORDER BY ${rows.id})`.as(
-        "ordinal",
-      ),
+      citingDecisionId: sql<
+        SafeId<"caseLawDecision">
+      >`${rows.citingDecisionId}`.as("edge_citing_decision_id"),
+      citedDecisionId:
+        sql<SafeId<"caseLawDecision"> | null>`${rows.citedDecisionId}`.as(
+          "edge_cited_decision_id",
+        ),
+      kind: sql<CitationRow["kind"]>`${rows.kind}`.as("kind"),
+      ordinal: window.ordinal.as("ordinal"),
       // Computed here, once per row the window yields: the window is never
       // flattened into its reader (it holds a window function), so a filter
       // and a count over it read this column instead of probing again.
-      canonical: canonical.as("canonical"),
+      canonical: window.canonical.as("canonical"),
     })
-    .from(rows)
+    .from(window.source)
     .as("work_citation_window");
 };

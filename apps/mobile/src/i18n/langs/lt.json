@@ -122,6 +122,7 @@
       "title": "Redaguoti žinutę"
     },
     "elsewhereBrowser": "Šis žingsnis vyksta jūsų kompiuterio naršyklėje, per stella plėtinį. Norėdami jį užbaigti, atidarykite šį pokalbį ten, stella.",
+    "elsewhereComputer": "Šis veiksmas yra iš jūsų kompiuteryje vykusio paleidimo, kuris jau baigėsi, todėl į jį atsakyti nebegalima. Sustabdykite jį ir išsiųskite naują žinutę.",
     "elsewhereConnector": "Šis žingsnis prijungia programą. Saugumo sumetimais programos prijungiamos stella kompiuteryje, ne programėlėje.",
     "elsewhereReview": "Peržiūrėkite siūlomus pakeitimus dokumentų rengyklėje. Tada grįžkite čia ir atnaujinkite pokalbį.",
     "elsewhereSecret": "Šiam žingsniui reikia rakto. Saugumo sumetimais raktai pridedami stella kompiuteryje, ne programėlėje.",
@@ -441,6 +442,7 @@
     },
     "stepCount": "{count, plural, one {# žingsnis} few {# žingsniai} other {# žingsnių} many {# žingsnių}}",
     "stop": "Sustabdyti",
+    "stopFailed": "Atsakymo sustabdyti nepavyko. Bandykite dar kartą.",
     "submitAnswers": "Pateikti atsakymus",
     "takePhoto": "Nufotografuoti",
     "threadLoadFailed": "Nepavyko įkelti šio pokalbio.",

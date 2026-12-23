@@ -176,6 +176,7 @@ const turnInput = (
     url: "https://mcp.example.test/mcp",
     token: MCP_TOKEN,
   },
+  stellaTools: async () => Result.ok({ all: new Set(), reads: new Set() }),
   browser: null,
   transcript: [
     { role: "user", content: "Find the leases." },
@@ -665,6 +666,36 @@ describe("ACP adapter over a stdio agent", () => {
       status: "failed",
     });
     expect(events.at(-1)?.type).toBe("turn.completed");
+  });
+
+  test("a step that may be a stella tool is approved once only", async () => {
+    const { events } = await run("unnamed_permission", {
+      overrides: () => ({
+        stellaTools: async () =>
+          Result.ok({ all: new Set(["save_document"]), reads: new Set() }),
+      }),
+      onEvent: async (event, turn) => {
+        if (event.type === "approval.requested") {
+          await turn.respond({
+            type: "approval",
+            requestId: event.request.requestId,
+            decision: "deny",
+          });
+        }
+      },
+    });
+    expect(
+      ofType(events, "approval.requested").map(({ request }) => [
+        request.toolCall.id,
+        request.options.map(({ decision }) => decision),
+      ]),
+    ).toEqual([
+      ["call-no-kind", ["approve", "deny"]],
+      ["call-other", ["approve", "deny"]],
+      ["call-tool-name", ["approve", "deny"]],
+      ["call-edit", ["approve", "approve_for_session", "deny"]],
+      ["call-command", ["approve", "approve_for_session", "deny"]],
+    ]);
   });
 
   test("an interrupt cancels the session, withdraws pending requests and ends the turn interrupted", async () => {

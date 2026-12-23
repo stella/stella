@@ -1,9 +1,9 @@
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { afterAll, afterEach, expect, mock, test } from "bun:test";
 
+import type { SkillEditAccess } from "@stll/api-contract";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
-import type { SkillEditAccess } from "@/components/inspector/skill-history/skill-history.logic";
 import messages from "@/i18n/langs/en.json";
 
 import type { SkillPathMove } from "./skill-tree-paths.logic";
@@ -24,7 +24,9 @@ const { IntlProvider } = await import("use-intl");
 const { useFileTreeSelection } =
   await import("@/components/file-tree/use-file-tree-selection");
 const { visibleFileTreeIds } = await import("@/components/file-tree/file-tree");
-const { buildSkillNodes, SkillFileTree } = await import("./skill-editor");
+const { skillFileNodes } =
+  await import("@/components/skill-changes/skill-file-nodes");
+const { SkillFileTree } = await import("./skill-editor");
 
 afterEach(cleanup);
 afterAll(async () => await unregisterDomEnvironment());
@@ -51,7 +53,7 @@ const mount = (access: SkillEditAccess = "content") => {
     (_files: string[], _folders: string[]) => undefined,
   );
   const archive = mock(() => undefined);
-  const nodes = buildSkillNodes(resources, [], "en");
+  const nodes = skillFileNodes(resources, [], "en");
 
   const orderedIds = visibleFileTreeIds(
     nodes,
@@ -83,6 +85,7 @@ const mount = (access: SkillEditAccess = "content") => {
         onToggleCollapsed={() => undefined}
         operations={{
           skillId: "019a0000-0000-7000-8000-000000000111",
+          state: "draft",
           upload,
           move,
           archive,
@@ -97,6 +100,7 @@ const mount = (access: SkillEditAccess = "content") => {
         renamingFolderPath={renaming}
         renamingResourceId={null}
         resources={resources}
+        changedFiles={[]}
         selected={null}
         selection={selection}
         setRenameValue={setRenameValue}

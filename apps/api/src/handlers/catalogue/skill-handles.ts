@@ -1,7 +1,7 @@
 import type { agentSkills } from "@/api/db/schema";
 import {
   canManageSkill,
-  canReadActiveSkillBody,
+  canOpenPublishedSkillChat,
 } from "@/api/lib/agent-skills/access";
 import type { SafeId } from "@/api/lib/branded-types";
 import { hasManagementPermission } from "@/api/lib/permission-authorization";
@@ -19,6 +19,7 @@ type CatalogueSkillHandleRow = Pick<
   | "id"
   | "invocation"
   | "origin"
+  | "publication"
   | "scope"
   | "slug"
   | "userId"
@@ -45,6 +46,8 @@ const UNPROJECTED_SKILL_HANDLE_COLUMNS = [
   "sourceUrl",
   // Body integrity is checked when the skill is read or edited.
   "contentHash",
+  // Counts the writes behind an edit's version, not eligibility.
+  "copyWrites",
   // Skill content is not part of catalogue handles.
   "body",
   // Slash-command discovery owns command handles separately.
@@ -97,7 +100,7 @@ export const resolveCatalogueSkillHandleMaps = ({
   });
   const chatSkillRowBySlug = selectCatalogueSkillRows({
     isCandidate: (row) =>
-      canReadActiveSkillBody({
+      canOpenPublishedSkillChat({
         ...row,
         memberRole,
         skillUserId: row.userId,

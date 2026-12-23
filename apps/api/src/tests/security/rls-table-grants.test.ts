@@ -213,6 +213,8 @@ const POST_BOOTSTRAP_INSERT_ONLY_TABLES = new Set([
 // Invoker-maintained projections may track state changes; deletion is owned
 // by the source row's cascading foreign key, never the request role.
 const POST_BOOTSTRAP_MUTABLE_PROJECTION_TABLES = new Set([
+  // Publishing or discarding empties a draft; the row leaves with its skill.
+  "agent_skill_drafts",
   "time_entry_timer_states",
   "time_daily_targets",
   // Action state transitions use UPDATE; owner cleanup and thread cascades delete.

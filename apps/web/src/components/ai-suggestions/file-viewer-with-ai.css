@@ -55,6 +55,40 @@
   bottom: var(--document-panel-bottom-inset, 0px) !important;
 }
 
+/* On a page one file fills (`pageDockedComposer`) the stack is part of the
+ * scrolling page and sticks to its bottom edge. It takes its own room there,
+ * at whatever height it has, so nothing is reserved for it and no veil is
+ * needed: its ground is the page's. */
+[data-page-docked-composer="docked"]
+  [data-file-viewer-ai]
+  > [data-slot="docked-chat-column"] {
+  position: sticky;
+  inset-block-end: 0;
+  margin-block-start: auto;
+  padding-block: 0.5rem 0.875rem;
+  background: var(--background);
+  pointer-events: auto;
+}
+
+[data-page-docked-composer="docked"] [data-slot="composer-veil"] {
+  display: none;
+}
+
+[data-page-docked-composer="docked"]
+  [data-file-viewer-ai]
+  [data-docked-composer-clearance] {
+  padding-block-end: 1.5rem;
+}
+
+/* Text brought into view stops above the stack. Only while the text has the
+ * cursor: typing in the stack itself must not move the page. */
+[data-page-docked-composer="docked"]:has(
+  [data-file-viewer-ai]
+    :is(.md-editor, [data-docked-composer-clearance]):focus-within
+) {
+  scroll-padding-block-end: calc(var(--page-composer-height, 0px) + 3rem);
+}
+
 /* A legal reader scrolls its own paper rather than Folio's viewport. Reserve
  * the same trailing space so the last paragraph can clear the composer stack
  * instead of resting under it. Box-sizing keeps the reserve inside the paper's

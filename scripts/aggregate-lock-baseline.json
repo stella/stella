@@ -1430,12 +1430,6 @@
   },
   {
     "file": "apps/api/src/lib/agent-skills/content-hash.ts",
-    "fingerprint": "8c1b0e9d097eaf434d8602af04120eab4f3d3e17573052f9b3887e5c25186d0e",
-    "count": 1,
-    "reason": "The skill row lock now selects the timestamp to compare before a resource write. The predicate, lock mode and transaction are unchanged."
-  },
-  {
-    "file": "apps/api/src/lib/agent-skills/content-hash.ts",
     "fingerprint": "b2d38628d5502c60dc8a4e8f1f907983354c073f775be9645d7c1c58914c476a",
     "count": 1,
     "reason": "builder-for in apps/api/src/lib/agent-skills/content-hash.ts: Existing transaction coordination; migrate this acquisition through the aggregate owner."

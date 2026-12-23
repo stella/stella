@@ -111,7 +111,7 @@ export const PdfBreadcrumb = () => {
   return (
     <>
       <BreadcrumbQueryContent view={fileNameView} />
-      <BreadcrumbItem>
+      <BreadcrumbItem className="min-w-16">
         {/* The stored file's type, not the PDF the viewer renders from it. */}
         <DocumentIcon
           className="size-3.5 shrink-0"

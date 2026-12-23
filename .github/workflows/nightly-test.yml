@@ -59,32 +59,6 @@ jobs:
           if-no-files-found: warn
           retention-days: 30
 
-  # A recorded publisher page ages with the calendar, not with a change, so
-  # no pull request checks it. Owner: case-law ingestion.
-  case-law-fixture-freshness:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    permissions:
-      contents: read
-    steps:
-      - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - name: Setup Bun
-        uses: stella/.github/actions/setup-bun-cached@a4f213c17b1859653b66b5cecb061c02bc8ea656
-        with:
-          save: ${{ github.ref == 'refs/heads/main' }}
-          bun-version-file: "package.json"
-      - name: Install dependencies
-        timeout-minutes: 5
-        run: bash scripts/retry.sh bun ci --ignore-scripts
-        env:
-          NPM_TOKEN: ""
-      - name: Report page fixtures due for re-recording
-        working-directory: apps/api
-        run: bun scripts/case-law-fixture-freshness.ts
-
   workspace-replay:
     runs-on: ubuntu-24.04
     timeout-minutes: 44
@@ -752,10 +726,5 @@ jobs:
           bun scripts/ci-generated-sources.ts restore "$RUNNER_TEMP/generated-sources"
 
       - name: Trace repository script tests
-        timeout-minutes: 20
-        run: bun scripts/run-unlisted-script-tests.ts --verify-declarations --timeout 35000
-
-      - name: Trace depth repository script tests
-        if: ${{ !cancelled() }}
-        timeout-minutes: 20
-        run: bun scripts/run-unlisted-script-tests.ts --depth --verify-declarations --timeout 120000
+        timeout-minutes: 40
+        run: bun scripts/run-unlisted-script-tests.ts --verify-declarations --timeout 35000 --depth-timeout 120000

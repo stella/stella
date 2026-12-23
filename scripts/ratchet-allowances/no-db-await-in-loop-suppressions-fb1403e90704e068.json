@@ -1,0 +1,6 @@
+{
+  "metric": "no-db-await-in-loop-suppressions",
+  "file": "apps/api/src/lib/agent-skills/skills.ts",
+  "delta": 1,
+  "reason": "At most REQUESTED_SKILLS_PRELOAD_MAX (three) requested skills are read, one after the other; each read resolves its own skill and files."
+}

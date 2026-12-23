@@ -51,6 +51,7 @@ import {
 } from "@/api/lib/chat/projections";
 import { clauseDirectiveWarningSchema } from "@/api/lib/clauses/clause-directives";
 import { columnWidth } from "@/api/lib/db/column-width";
+import { CONDITION_DECISION_ID } from "@/api/lib/docx/ai-condition-question";
 import {
   buildAiConditionDecider,
   buildAiFieldGenerator,
@@ -3164,6 +3165,7 @@ const handlePreviewTemplateConditionsTool: TypedMcpToolHandler<
           ]),
           usageMetering: { ...usageMetering, callId: Bun.randomUUIDv7() },
           generation: {
+            completion: CONDITION_DECISION_ID,
             dataClass: "customer",
             userId: context.userId,
             managedAIResidency:

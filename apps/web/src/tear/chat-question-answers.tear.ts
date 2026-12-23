@@ -39,6 +39,7 @@ import {
   createChatRuntime,
   sendThreadChatMessage,
 } from "@/features/chat/chat-runtime";
+import { UNREAD_APPROVAL_CEILING } from "@/features/chat/chat-test-fixtures";
 import { toChatThreadId } from "@/lib/chat-thread-ref";
 import { toSafeId } from "@/lib/safe-id";
 
@@ -505,6 +506,7 @@ const createPage = (): Page => {
   const server = createServer();
   const leaveNetwork = joinNetwork(server.serve);
   const runtime = createChatRuntime({
+    approvalCeiling: UNREAD_APPROVAL_CEILING,
     activeTurnId: toSafeId<"chatTurn">(RUNS[0].turnId),
     activeTurnSteering: CHAT_TURN_STEERING.steerable,
     context: undefined,

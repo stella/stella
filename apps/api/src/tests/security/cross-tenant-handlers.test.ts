@@ -374,10 +374,14 @@ import { createDesktopBillingDraftRequest } from "@/api/tests/helpers/desktop-bi
 import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
 import { createTestOrgAISettingsGetter } from "@/api/tests/helpers/handler-context";
 import { testScannedFile } from "@/api/tests/helpers/scanned-file";
+import { captureSeededRows } from "@/api/tests/helpers/seeded-rows";
 import { skillBlindTestStateFields } from "@/api/tests/helpers/skill-blind-test-state-fields";
 import { serveForTest } from "@/api/tests/helpers/test-server";
 import type { TestServer } from "@/api/tests/helpers/test-server";
-import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import {
+  asTestConnectorTools,
+  asTestRaw,
+} from "@/api/tests/helpers/test-tool-set";
 import {
   driverScopedDb,
   testTransaction,
@@ -404,8 +408,13 @@ const listReaderAnnotations = createListReaderAnnotations({ readCopies });
 const listReaderAnswers = createListReaderAnswers({ readCopies });
 const lookupResearchAnswers = createLookupResearchAnswers({ readCopies });
 
-beforeEach(() => {
+// Every case starts from the seeded rows, whatever ran before it. A case that
+// needs an earlier step takes that step in its own `arrange`.
+let restoreSeededRows: () => Promise<void>;
+
+beforeEach(async () => {
   streamChatStub.mockClear();
+  await restoreSeededRows();
 });
 
 type TestHandlerContext = {
@@ -445,6 +454,8 @@ type IsolationContext = {
 
 type IsolationCase = {
   name: string;
+  /** Steps on top of the seeded rows, taken before either tenant's call. */
+  arrange?: (context: IsolationContext) => Promise<void>;
   runAAgainstB: (context: IsolationContext) => Promise<unknown>;
   runBPositive: (context: IsolationContext) => Promise<unknown>;
   expectDenied: (result: unknown, context: IsolationContext) => void;
@@ -801,8 +812,8 @@ const chatLimitThreadB = toSafeId<"chatThread">(
 const chatLimitCancelThreadB = toSafeId<"chatThread">(
   "22222222-2222-4222-8222-222222222324",
 );
-// A chat of B's with two queued messages; the queue's cases run in order and
-// each positive one leaves the queue as the next expects it.
+// A chat of B's with two queued messages; a case that needs the queue further
+// along arranges it with `chatQueueSteps`.
 const chatQueueThreadB = toSafeId<"chatThread">(
   "22222222-2222-4222-8222-222222222330",
 );
@@ -911,7 +922,7 @@ const sendChatMessage = createSendMessage({
         closeClients: close,
         sourceTools: {},
       }),
-      tools: {},
+      tools: asTestConnectorTools({}),
     };
   },
   loadWebSearchProviders: async () => ({
@@ -1010,7 +1021,7 @@ const writeSkillBlindTestB = async (context: TestHandlerContext) => {
     await runHandler(stopSkillBlindTest, context, { params }),
     await runHandler(decideSkillBlindTestPoint, context, {
       params,
-      body: { pointId: "p1", decision: "found" },
+      body: { answer: "withSkill", pointId: "p1", decision: "found" },
     }),
   ].map(getStatusCode);
 };
@@ -1079,6 +1090,56 @@ const chatQueueOfB = async () => ({
       .where(eq(chatQueueHolds.threadId, chatQueueThreadB))
   ).map(({ reason }) => reason),
 });
+
+const rejectDocxSuggestionB = async ({
+  ids: testIds,
+  workspaceB,
+}: IsolationContext) =>
+  await runHandler(resolveDocxSuggestion, workspaceB, {
+    params: {
+      workspaceId: testIds.wsB1,
+      entityId: testIds.entityB1,
+      suggestionId: testIds.docxSuggestionB1,
+    },
+    body: { status: "rejected" },
+  });
+
+/** The queue's owner taking one step, by the route the product takes. */
+const chatQueueSteps = {
+  enqueueThird: async ({ sameUserWorkspaceB }) =>
+    await runHandler(enqueueChatMessage, sameUserWorkspaceB, {
+      params: { threadId: chatQueueThreadB },
+      body: { send: queuedSendOf(chatQueuedThirdB, "Third") },
+    }),
+  editFirst: async ({ sameUserWorkspaceB }) =>
+    await runHandler(replaceQueuedChatMessage, sameUserWorkspaceB, {
+      params: { threadId: chatQueueThreadB, messageId: chatQueuedFirstB },
+      body: { revision: 0, send: queuedSendOf(chatQueuedFirstB, "Edited") },
+    }),
+  moveThirdFirst: async ({ sameUserWorkspaceB }) =>
+    await runHandler(moveQueuedChatMessage, sameUserWorkspaceB, {
+      params: { threadId: chatQueueThreadB, messageId: chatQueuedThirdB },
+      body: { beforeId: chatQueuedFirstB },
+    }),
+  pause: async ({ sameUserWorkspaceB }) =>
+    await runHandler(pauseChatQueue, sameUserWorkspaceB, {
+      params: { threadId: chatQueueThreadB },
+    }),
+  sendSecondNow: async ({ sameUserWorkspaceB }) =>
+    await runHandler(sendQueuedChatMessageNow, sameUserWorkspaceB, {
+      params: { threadId: chatQueueThreadB, messageId: chatQueuedSecondB },
+    }),
+} satisfies Record<string, (context: IsolationContext) => Promise<unknown>>;
+
+const arrangeChatQueue =
+  (...steps: (keyof typeof chatQueueSteps)[]) =>
+  async (context: IsolationContext) => {
+    for (const step of steps) {
+      const result = await chatQueueSteps[step](context);
+      expect(result).not.toBeInstanceOf(Error);
+      expect(getStatusCode(result)).toBeNull();
+    }
+  };
 
 const chatToolGrantExists = async (grantId: SafeId<"chatToolGrant">) =>
   (
@@ -1881,8 +1942,6 @@ const isolationCases: IsolationCase[] = [
       expectPageContainsId(result, testIds.docxSuggestionB1),
   },
   {
-    // The positive run rejects B's suggestion; the revert case below returns
-    // it to pending, so the fixture leaves the matrix as it entered.
     name: "docx suggestion resolve",
     runAAgainstB: async ({ ids: testIds, workspaceA }) =>
       await runHandler(resolveDocxSuggestion, workspaceA, {
@@ -1893,20 +1952,14 @@ const isolationCases: IsolationCase[] = [
         },
         body: { status: "rejected" },
       }),
-    runBPositive: async ({ ids: testIds, workspaceB }) =>
-      await runHandler(resolveDocxSuggestion, workspaceB, {
-        params: {
-          workspaceId: testIds.wsB1,
-          entityId: testIds.entityB1,
-          suggestionId: testIds.docxSuggestionB1,
-        },
-        body: { status: "rejected" },
-      }),
+    runBPositive: rejectDocxSuggestionB,
     expectDenied: expectStatus(404),
     expectPositive: (result) => expect(result).toEqual({ updated: true }),
   },
   {
     name: "docx suggestion revert",
+    arrange: async (context) =>
+      expect(await rejectDocxSuggestionB(context)).toEqual({ updated: true }),
     runAAgainstB: async ({ ids: testIds, workspaceA }) =>
       await runHandler(revertDocxSuggestion, workspaceA, {
         params: {
@@ -4040,11 +4093,7 @@ const isolationCases: IsolationCase[] = [
       }),
       queue: await chatQueueOfB(),
     }),
-    runBPositive: async ({ sameUserWorkspaceB }) =>
-      await runHandler(enqueueChatMessage, sameUserWorkspaceB, {
-        params: { threadId: chatQueueThreadB },
-        body: { send: queuedSendOf(chatQueuedThirdB, "Third") },
-      }),
+    runBPositive: chatQueueSteps.enqueueThird,
     expectDenied: (result) => {
       expect(getStatusCode(recordField(result, "response"))).toBe(404);
       expect(recordField(result, "queue")).toEqual({
@@ -4062,6 +4111,7 @@ const isolationCases: IsolationCase[] = [
   },
   {
     name: "chat queued message replace",
+    arrange: arrangeChatQueue("enqueueThird"),
     runAAgainstB: async ({ workspaceA }) => ({
       response: await runHandler(replaceQueuedChatMessage, workspaceA, {
         params: { threadId: chatQueueThreadB, messageId: chatQueuedFirstB },
@@ -4069,11 +4119,7 @@ const isolationCases: IsolationCase[] = [
       }),
       queue: await chatQueueOfB(),
     }),
-    runBPositive: async ({ sameUserWorkspaceB }) =>
-      await runHandler(replaceQueuedChatMessage, sameUserWorkspaceB, {
-        params: { threadId: chatQueueThreadB, messageId: chatQueuedFirstB },
-        body: { revision: 0, send: queuedSendOf(chatQueuedFirstB, "Edited") },
-      }),
+    runBPositive: chatQueueSteps.editFirst,
     expectDenied: (result) => {
       expect(getStatusCode(recordField(result, "response"))).toBe(404);
       expect(recordField(result, "queue")).toEqual({
@@ -4092,6 +4138,7 @@ const isolationCases: IsolationCase[] = [
   },
   {
     name: "chat queued message move",
+    arrange: arrangeChatQueue("enqueueThird", "editFirst"),
     runAAgainstB: async ({ workspaceA }) => ({
       response: await runHandler(moveQueuedChatMessage, workspaceA, {
         params: { threadId: chatQueueThreadB, messageId: chatQueuedThirdB },
@@ -4099,15 +4146,8 @@ const isolationCases: IsolationCase[] = [
       }),
       queue: await chatQueueOfB(),
     }),
-    runBPositive: async ({ sameUserWorkspaceB }) => {
-      const response = await runHandler(
-        moveQueuedChatMessage,
-        sameUserWorkspaceB,
-        {
-          params: { threadId: chatQueueThreadB, messageId: chatQueuedThirdB },
-          body: { beforeId: chatQueuedFirstB },
-        },
-      );
+    runBPositive: async (context) => {
+      const response = await chatQueueSteps.moveThirdFirst(context);
       return { response, queue: await chatQueueOfB() };
     },
     expectDenied: (result) => {
@@ -4142,10 +4182,8 @@ const isolationCases: IsolationCase[] = [
       }),
       queue: await chatQueueOfB(),
     }),
-    runBPositive: async ({ sameUserWorkspaceB }) => {
-      const response = await runHandler(pauseChatQueue, sameUserWorkspaceB, {
-        params: { threadId: chatQueueThreadB },
-      });
+    runBPositive: async (context) => {
+      const response = await chatQueueSteps.pause(context);
       return { response, holds: (await chatQueueOfB()).holds };
     },
     expectDenied: (result) => {
@@ -4157,6 +4195,7 @@ const isolationCases: IsolationCase[] = [
   },
   {
     name: "chat queue resume",
+    arrange: arrangeChatQueue("pause"),
     runAAgainstB: async ({ workspaceA }) => ({
       response: await runHandler(resumeChatQueue, workspaceA, {
         params: { threadId: chatQueueThreadB },
@@ -4182,20 +4221,15 @@ const isolationCases: IsolationCase[] = [
     // Nothing runs in B's chat, so its own Send now only moves the message
     // first; the server's queue sender sends it.
     name: "chat queued message send now",
+    arrange: arrangeChatQueue("enqueueThird", "editFirst", "moveThirdFirst"),
     runAAgainstB: async ({ workspaceA }) => ({
       response: await runHandler(sendQueuedChatMessageNow, workspaceA, {
         params: { threadId: chatQueueThreadB, messageId: chatQueuedSecondB },
       }),
       queue: await chatQueueOfB(),
     }),
-    runBPositive: async ({ sameUserWorkspaceB }) => {
-      const response = await runHandler(
-        sendQueuedChatMessageNow,
-        sameUserWorkspaceB,
-        {
-          params: { threadId: chatQueueThreadB, messageId: chatQueuedSecondB },
-        },
-      );
+    runBPositive: async (context) => {
+      const response = await chatQueueSteps.sendSecondNow(context);
       return {
         response,
         first: (await chatQueueOfB()).items.at(0)?.id,
@@ -4217,6 +4251,12 @@ const isolationCases: IsolationCase[] = [
   },
   {
     name: "chat queued message cancel",
+    arrange: arrangeChatQueue(
+      "enqueueThird",
+      "editFirst",
+      "moveThirdFirst",
+      "sendSecondNow",
+    ),
     runAAgainstB: async ({ workspaceA }) => ({
       response: await runHandler(cancelQueuedChatMessage, workspaceA, {
         params: { threadId: chatQueueThreadB, messageId: chatQueuedSecondB },
@@ -4694,10 +4734,12 @@ const isolationCases: IsolationCase[] = [
     runAAgainstB: async ({ workspaceA }) =>
       await runHandler(getSkill, workspaceA, {
         params: { skillId: agentSkillB },
+        query: { state: "published" },
       }),
     runBPositive: async ({ workspaceB }) =>
       await runHandler(getSkill, workspaceB, {
         params: { skillId: agentSkillB },
+        query: { state: "published" },
       }),
     expectDenied: expectStatus(404),
     expectPositive: (result) =>
@@ -6125,6 +6167,7 @@ testState.beforeAll(async () => {
     appVersion: "1.0.0",
     locale: "en-US",
   });
+  restoreSeededRows = await captureSeededRows(testDb);
 });
 
 describe("cross-tenant handler isolation", () => {
@@ -6139,6 +6182,7 @@ describe("cross-tenant handler isolation", () => {
         isolationCases.find((candidate) => candidate.name === name) ??
         panic("Missing withdrawal isolation case");
       const context = createIsolationContext();
+      await testCase.arrange?.(context);
       const beforeA = await testCase.runAAgainstB(context);
       const beforeB = await testCase.runBPositive(context);
       testCase.expectDenied(beforeA, context);
@@ -6211,6 +6255,7 @@ describe("cross-tenant handler isolation", () => {
   for (const testCase of isolationCases) {
     test(`${testCase.name}: workspace A cannot read workspace/org B resource IDs`, async () => {
       const context = createIsolationContext();
+      await testCase.arrange?.(context);
 
       const result = await testCase.runAAgainstB(context);
 
@@ -6219,6 +6264,7 @@ describe("cross-tenant handler isolation", () => {
 
     test(`${testCase.name}: fixture exposes the target inside its own tenant`, async () => {
       const context = createIsolationContext();
+      await testCase.arrange?.(context);
 
       const result = await testCase.runBPositive(context);
 

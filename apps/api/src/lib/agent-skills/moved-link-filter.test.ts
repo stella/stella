@@ -19,7 +19,7 @@ import { createMovedLinkFilter, type MovedText } from "./moved-link-filter";
 
 const { posix } = pathUtils;
 
-const EXPECTED_AT = "2026-01-01T00:00:00.000Z";
+const COPY_VERSION = "1.0";
 
 const NAMES = [
   "terms.md",
@@ -233,7 +233,7 @@ const movedText = async ({ files, moves }: Skill) => {
         originalMediaType: null,
       })),
       moves,
-      expectedUpdatedAt: EXPECTED_AT,
+      expectedCopyVersion: COPY_VERSION,
     })
   ).unwrap();
   return new Map(changes.map(({ path, content }) => [path, content]));
@@ -336,7 +336,7 @@ describe("the text a move may parse", () => {
         { path: "small.md", content: "Text", originalMediaType: null },
       ],
       moves: new Map([["small.md", "docs/small.md"]]),
-      expectedUpdatedAt: EXPECTED_AT,
+      expectedCopyVersion: COPY_VERSION,
     });
 
   test("a large file with a link to the moved one refuses the move", async () => {

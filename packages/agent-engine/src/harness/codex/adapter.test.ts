@@ -230,6 +230,7 @@ const turnInput = (
     url: "https://mcp.example.test/mcp",
     token: MCP_TOKEN,
   },
+  stellaTools: async () => Result.ok({ all: new Set(), reads: new Set() }),
   browser: null,
   transcript,
   inputFiles: [],

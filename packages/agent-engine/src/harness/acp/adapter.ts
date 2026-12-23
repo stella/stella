@@ -29,6 +29,7 @@ import {
 } from "../events";
 import { packageCacheEnvironment } from "../package-cache";
 import { redactingSkillPaths } from "../skill-redaction";
+import { knownStellaTools } from "../stella-tools";
 import { toolPathEnvironment } from "../tool-path";
 import { buildTurnPrompt } from "../transcript-handoff";
 import { settlesWithin } from "../turn-lifecycle";
@@ -1169,6 +1170,9 @@ const startTurn = async (
   if (!path.isAbsolute(input.workspaceDir)) {
     panic("ACP adapter: the workspace directory must be an absolute path");
   }
+  // Read while the agent starts; it never rejects. An ACP agent's stella
+  // writes ask at every level.
+  const reading = knownStellaTools(input, options.onBackgroundError);
   const sessionHolder: { id: string | null } = { id: null };
   const session = new AcpTurnSession({
     gracePeriodMs: options.gracePeriodMs,
@@ -1264,6 +1268,7 @@ const startTurn = async (
   }
   sessionHolder.id = sessionId;
   session.steers(steers(agent, options.definition));
+  session.knowsStellaTools(await reading);
   session.begin(sessionId, continuation);
   session.prompted(
     client.request("session/prompt", {
