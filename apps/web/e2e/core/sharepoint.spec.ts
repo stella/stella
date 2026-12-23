@@ -81,7 +81,7 @@ test(
 
     try {
       // Enable SharePoint and saving back to SharePoint in organization settings.
-      await page.goto("/settings/organization/integrations", {
+      await page.goto("/settings/organization/connections", {
         waitUntil: "commit",
       });
       const enableSwitch = page.getByRole("switch", {
@@ -95,7 +95,7 @@ test(
       await apiWrite(request, {
         method: "put",
         path: "v1/sharepoint/capabilities",
-        body: { capabilities: ["files.read", "files.write"] },
+        body: { capabilities: ["files.read", "files.readwrite"] },
       });
 
       // Connect the user's Microsoft account through the local Microsoft OAuth server.

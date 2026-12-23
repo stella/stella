@@ -30,6 +30,10 @@ const tokenResponseSchema = v.object({
   access_token: v.pipe(v.string(), v.nonEmpty()),
 });
 
+const authServerMetadataSchema = v.object({
+  token_endpoint: v.pipe(v.string(), v.url()),
+});
+
 const startLoopbackCallbackServer = async () => {
   const captured = new Map<string, { code: string; state: string }>();
   const waiters = new Map<
@@ -98,7 +102,18 @@ test(
     const matter = await createTestWorkspace(request, "agent-connect-matter");
     const callback = await startLoopbackCallbackServer();
     // A real CLI or agent holds no browser session cookies and sends no Origin.
-    const cliRequest = await playwrightRequest.newContext();
+    // Pass an empty storageState explicitly so Playwright does not inherit the project's session cookies.
+    const cliRequest = await playwrightRequest.newContext({
+      storageState: { cookies: [], origins: [] },
+    });
+    const metadataResponse = await cliRequest.get(
+      `${E2E_API_ORIGIN}/.well-known/oauth-authorization-server`,
+    );
+    expect(metadataResponse.ok(), await metadataResponse.text()).toBe(true);
+    const { token_endpoint: tokenEndpoint } = v.parse(
+      authServerMetadataSchema,
+      await metadataResponse.json(),
+    );
 
     const authorizeClient = async ({
       clientName,
@@ -151,18 +166,15 @@ test(
         .click(ready);
 
       const { code } = await codePromise;
-      const tokenResponse = await cliRequest.post(
-        `${AUTH_BASE_URL}/oauth2/token`,
-        {
-          form: {
-            grant_type: "authorization_code",
-            code,
-            redirect_uri: callback.redirectUri,
-            client_id: clientId,
-            code_verifier: verifier,
-          },
+      const tokenResponse = await cliRequest.post(tokenEndpoint, {
+        form: {
+          grant_type: "authorization_code",
+          code,
+          redirect_uri: callback.redirectUri,
+          client_id: clientId,
+          code_verifier: verifier,
         },
-      );
+      });
       expect(tokenResponse.ok(), await tokenResponse.text()).toBe(true);
       const { access_token: accessToken } = v.parse(
         tokenResponseSchema,

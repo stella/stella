@@ -49,7 +49,7 @@ test(
       ready,
     );
     await expect(
-      page.getByRole("heading", { level: 1, name: TOOL_HEADING }),
+      page.getByRole("heading", { level: 1, name: TOOL_HEADING, exact: true }),
     ).toBeVisible(ready);
 
     // Verify the download affordance is rendered with a real GitHub archive link.
@@ -66,7 +66,7 @@ test(
     // Reload the tool page directly and confirm it renders the same content signed out.
     await page.reload({ waitUntil: "commit" });
     await expect(
-      page.getByRole("heading", { level: 1, name: TOOL_HEADING }),
+      page.getByRole("heading", { level: 1, name: TOOL_HEADING, exact: true }),
     ).toBeVisible(ready);
     await expect(downloadLink).toBeVisible(ready);
 

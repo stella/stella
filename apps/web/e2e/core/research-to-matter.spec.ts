@@ -21,12 +21,11 @@ const RESEARCH_QUESTION = "When does the notice period start?";
 const MATTER_LINK_NOTE = "Key Supreme Court holding on notice period start.";
 
 const searchDecisionSchema = v.object({
-  items: v.array(
+  hits: v.array(
     v.object({
       id: v.string(),
       caseNumber: v.string(),
       slug: v.nullable(v.string()),
-      courtSlug: v.optional(v.nullable(v.string())),
     }),
   ),
 });
@@ -57,23 +56,24 @@ test(
             },
           },
         );
+        const raw = await response.text();
         if (!response.ok()) {
-          return false;
+          return `${String(response.status())}: ${raw.slice(0, 400)}`;
         }
-        const parsed = v.safeParse(searchDecisionSchema, await response.json());
+        const parsed = v.safeParse(searchDecisionSchema, JSON.parse(raw));
         if (!parsed.success) {
-          return false;
+          return `unparsed: ${raw.slice(0, 400)}`;
         }
-        const match = parsed.output.items.find(
+        const match = parsed.output.hits.find(
           ({ caseNumber }) => caseNumber === TARGET_CASE_NUMBER,
         );
         if (match) {
           decisionId = match.id;
-          return true;
+          return match.caseNumber;
         }
-        return false;
+        return parsed.output.hits.map(({ caseNumber }) => caseNumber);
       }, ready)
-      .toBe(true);
+      .toBe(TARGET_CASE_NUMBER);
 
     // Open the decision from the search results and move it to the main reader.
     await page.goto(

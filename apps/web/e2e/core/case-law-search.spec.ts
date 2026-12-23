@@ -19,7 +19,7 @@ const REASONING_SNIPPET =
   "výpovědní doba začíná dnem doručení výpovědi druhé smluvní straně";
 
 const searchResultsSchema = v.object({
-  items: v.array(v.object({ caseNumber: v.string() })),
+  hits: v.array(v.object({ caseNumber: v.string() })),
 });
 
 test(
@@ -40,22 +40,19 @@ test(
             },
           },
         );
+        const raw = await response.text();
         if (!response.ok()) {
-          return false;
+          return `${String(response.status())}: ${raw.slice(0, 400)}`;
         }
-        const parsed = v.safeParse(searchResultsSchema, await response.json());
+        const parsed = v.safeParse(searchResultsSchema, JSON.parse(raw));
         if (!parsed.success) {
-          return false;
+          return `unparsed: ${raw.slice(0, 400)}`;
         }
-        const caseNumbers = new Set(
-          parsed.output.items.map(({ caseNumber }) => caseNumber),
-        );
-        return (
-          caseNumbers.has(TARGET_CASE_NUMBER) &&
-          caseNumbers.has(OTHER_COURT_CASE_NUMBER)
-        );
+        return parsed.output.hits.map(({ caseNumber }) => caseNumber);
       }, ready)
-      .toBe(true);
+      .toEqual(
+        expect.arrayContaining([TARGET_CASE_NUMBER, OTHER_COURT_CASE_NUMBER]),
+      );
 
     await page.goto("/law/cases?country=cze", { waitUntil: "commit" });
     const searchBox = page.getByRole("searchbox", {

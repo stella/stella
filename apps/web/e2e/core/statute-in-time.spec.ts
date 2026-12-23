@@ -92,9 +92,9 @@ test(
     await page.locator('[data-contents-anchor="par_2"]').click(ready);
     await expect(page.locator('[data-anchor="par_2"]')).toBeInViewport(ready);
 
-    // Switch to the 2021 consolidation through the version menu (not the date picker).
-    await page.getByRole("button", { name: /Jan 1, 2026\s*–/u }).click(ready);
-    await page.getByRole("button", { name: /Jan 1, 2021\s*–/u }).click(ready);
+    // Switch to the 2021 consolidation through the version menu (not the date picker or Compare button).
+    await page.getByRole("button", { name: /^Jan 1, 2026\s*–/u }).click(ready);
+    await page.getByRole("button", { name: /^Jan 1, 2021\s*–/u }).click(ready);
 
     await expect(page).toHaveURL(
       new RegExp(`/law/cze/statutes/${ACT_SLUG}/v/${HISTORICAL_VERSION}`, "u"),
