@@ -66,6 +66,7 @@ export const TimeReportPage = () => {
     <ReportPage
       organizationId={organizationId}
       userId={userId}
+      timezoneId={timezoneId}
       filter={filter}
       period={period}
       onChange={(next, nextPeriod) =>
@@ -81,12 +82,14 @@ export const TimeReportPage = () => {
 const ReportPage = ({
   organizationId,
   userId,
+  timezoneId,
   filter,
   period,
   onChange,
 }: {
   organizationId: string;
   userId: string;
+  timezoneId: string;
   filter: ReportFilter;
   period: ReportPeriod;
   onChange: (filter: ReportFilter, period: ReportPeriod) => void;
@@ -103,6 +106,7 @@ const ReportPage = ({
           <QueryViewFeedback view={view} />
         )
       }
+      timezoneId={timezoneId}
       filter={filter}
       period={period}
       onChange={onChange}
@@ -114,6 +118,8 @@ type ReportLayoutProps = {
   data: TimeReportResult | undefined;
   failed?: boolean;
   feedback?: ReactNode;
+  /** The zone the page reads "today" in. */
+  timezoneId: string;
   filter: ReportFilter;
   period: ReportPeriod;
   onChange: (filter: ReportFilter, period: ReportPeriod) => void;
@@ -122,6 +128,7 @@ export const ReportLayout = ({
   data,
   failed,
   feedback,
+  timezoneId,
   filter,
   period,
   onChange,
@@ -171,7 +178,7 @@ export const ReportLayout = ({
             label={t(REPORT_LABELS.from)}
           >
             <DatePickerPopover
-              day="personal"
+              day={{ timeZone: timezoneId }}
               labelledBy="report-from"
               value={filter.from}
               maxDate={filter.to}
@@ -188,7 +195,7 @@ export const ReportLayout = ({
           </ReportControlField>
           <ReportControlField labelId="report-to" label={t(REPORT_LABELS.to)}>
             <DatePickerPopover
-              day="personal"
+              day={{ timeZone: timezoneId }}
               labelledBy="report-to"
               value={filter.to}
               minDate={filter.from}

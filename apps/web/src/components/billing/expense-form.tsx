@@ -35,13 +35,13 @@ import { Textarea } from "@stll/ui/textarea";
 
 import { DEFAULT_CURRENCY } from "@/components/billing/format-currency";
 import { MatterCombobox } from "@/components/billing/matter-combobox";
+import { todayIn } from "@/components/billing/work-week.logic";
 import {
   BlockingFields,
   useBlockingSubmission,
 } from "@/components/blocking-form";
 import { DatePickerPopover } from "@/components/date-picker-popover";
 import { useFormattingLocale } from "@/i18n/formatting-context";
-import { localISODate } from "@/lib/local-iso-date";
 import { schemaFormOptions, toFormErrors } from "@/lib/schema";
 
 export type ExpenseFormValues = {
@@ -57,6 +57,8 @@ export type ExpenseFormValues = {
 
 type ExpenseFormProps = {
   workspaceId: string;
+  /** The zone the caller sends with the expense: the API reads "today" in it. */
+  timezoneId: string;
   defaultValues?: Partial<ExpenseFormValues>;
   onSubmit: (values: ExpenseFormValues) => Promise<void>;
   onCancel?: () => void;
@@ -99,6 +101,7 @@ const amountPlaceholder = ({ currency, locale }: AmountPlaceholderOptions) => {
 
 export const ExpenseForm = ({
   workspaceId,
+  timezoneId,
   defaultValues,
   onSubmit,
   onCancel,
@@ -181,7 +184,7 @@ export const ExpenseForm = ({
       submitValues: "schema-output",
       defaultValues: {
         matterId: defaultValues?.matterId ?? "",
-        dateIncurred: defaultValues?.dateIncurred ?? localISODate(),
+        dateIncurred: defaultValues?.dateIncurred ?? todayIn(timezoneId),
         currency: initialCurrency,
         category: defaultValues?.category ?? "other",
         description: defaultValues?.description ?? "",
@@ -247,7 +250,7 @@ export const ExpenseForm = ({
             <form.Field name="dateIncurred">
               {(field) => (
                 <DatePickerPopover
-                  day="personal"
+                  day={{ timeZone: timezoneId }}
                   {...submission.picker(field.name)}
                   id={`${fieldId}-date`}
                   labelledBy={`${fieldId}-date-label`}

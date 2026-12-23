@@ -4,6 +4,7 @@ import { useSuspenseQuery } from "@tanstack/react-query";
 import { Result } from "better-result";
 import { useTranslations } from "use-intl";
 
+import { Temporal } from "@stll/time";
 import { Button } from "@stll/ui/button";
 import { Dialog, DialogPopup, DialogTitle } from "@stll/ui/dialog";
 import { PlusIcon } from "@stll/ui/icons";
@@ -40,6 +41,7 @@ export const ExpenseListView = ({
   const t = useTranslations();
   const [formOpen, setFormOpen] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
+  const timezoneId = Temporal.Now.timeZoneId();
 
   const { data: expenses } = useSuspenseQuery(
     expensesOptions(workspaceId, {
@@ -86,7 +88,7 @@ export const ExpenseListView = ({
           await createExpense.mutateAsync({
             workspaceId,
             ...values,
-            timezoneId: Intl.DateTimeFormat().resolvedOptions().timeZone,
+            timezoneId,
           }),
       );
       if (Result.isOk(result) && owner.isCurrent()) {
@@ -179,6 +181,7 @@ export const ExpenseListView = ({
               defaultValues={{ dateIncurred: dateFrom }}
               onCancel={() => setFormOpen(false)}
               onSubmit={handleCreate}
+              timezoneId={timezoneId}
               workspaceId={workspaceId}
             />
           </div>
@@ -218,6 +221,7 @@ export const ExpenseListView = ({
                 }}
                 onCancel={() => setEditingId(null)}
                 onSubmit={handleEdit}
+                timezoneId={timezoneId}
                 workspaceId={workspaceId}
               />
             )}

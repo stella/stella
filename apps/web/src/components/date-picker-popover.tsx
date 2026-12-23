@@ -12,9 +12,9 @@ import { useOrganizationToday } from "@/lib/organization/organization-today";
 /**
  * Whose calendar day the picker calls today: the organization's for a date the
  * organization keeps, the person's own for a filter or a view, or the day in
- * the time zone a record is stored with.
+ * the time zone a record is sent with or a page reads its own today in.
  */
-export type PickerDay = "organization" | "personal" | { timeZone: string };
+type PickerDay = "organization" | "personal" | { timeZone: string };
 
 type DatePickerPopoverProps = Omit<UIDatePickerPopoverProps, "getToday"> & {
   day: PickerDay;

@@ -1,5 +1,13 @@
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
-import { afterAll, afterEach, describe, expect, spyOn, test } from "bun:test";
+import {
+  afterAll,
+  afterEach,
+  describe,
+  expect,
+  setSystemTime,
+  spyOn,
+  test,
+} from "bun:test";
 import * as v from "valibot";
 
 import { cents } from "@stll/money";
@@ -34,6 +42,7 @@ const originalFetch = globalThis.fetch;
 
 afterEach(async () => {
   globalThis.fetch = originalFetch;
+  setSystemTime();
   await act(async () => {
     cleanup();
   });
@@ -184,7 +193,9 @@ const serveQueue = (
   return calls;
 };
 
-const Harness = ({ member }: { member: string | undefined }) => {
+type HarnessProps = { member: string | undefined; timezoneId: string };
+
+const Harness = ({ member, timezoneId }: HarnessProps) => {
   const [filter, setFilter] = useState({
     date: MONDAY,
     member,
@@ -197,11 +208,12 @@ const Harness = ({ member }: { member: string | undefined }) => {
       onThisWeek={() => setFilter({ ...filter, date: MONDAY })}
       organizationId={ORGANIZATION_ID}
       userId={APPROVER_ID}
+      timezoneId={timezoneId}
     />
   );
 };
 
-const mount = (member?: string) => {
+const mount = (member?: string, timezoneId = "UTC") => {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false, staleTime: Infinity } },
   });
@@ -219,7 +231,7 @@ const mount = (member?: string) => {
       <IntlProvider locale="en" messages={messages} timeZone="UTC">
         <FormattingProvider locale="en-GB" timeZone="UTC">
           <Suspense fallback={null}>
-            <Harness member={member} />
+            <Harness member={member} timezoneId={timezoneId} />
           </Suspense>
         </FormattingProvider>
       </IntlProvider>
@@ -615,3 +627,24 @@ describe("approving time by person", () => {
     ).toBeTruthy();
   });
 });
+
+test.each([
+  { timezoneId: "Pacific/Pago_Pago", today: "2026-10-27" },
+  { timezoneId: "Pacific/Kiritimati", today: "2026-10-29" },
+])(
+  "the week's calendar marks today in $timezoneId, the page's zone",
+  async ({ timezoneId, today }) => {
+    setSystemTime(new Date("2026-10-28T10:30:00.000Z"));
+    serveQueue([]);
+    mount(undefined, timezoneId);
+    fireEvent.click(await screen.findByRole("button", { name: /26 Oct/u }));
+    // The floating calendar is not laid out here, so it has no visible roles.
+    await waitFor(() =>
+      expect(
+        document.querySelector(
+          `button[data-date="${today}"][aria-current="date"]`,
+        ) === null,
+      ).toBe(false),
+    );
+  },
+);

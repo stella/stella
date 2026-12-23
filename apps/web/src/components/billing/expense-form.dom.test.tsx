@@ -6,6 +6,7 @@ import {
   describe,
   expect,
   mock,
+  setSystemTime,
   spyOn,
   test,
 } from "bun:test";
@@ -37,6 +38,7 @@ const SUBMIT_LABEL = "Record expense";
 
 afterEach(async () => {
   mock.restore();
+  setSystemTime();
   await act(async () => {
     cleanup();
   });
@@ -46,7 +48,7 @@ afterAll(async () => {
 });
 
 const mount = (
-  { locale = "en", localeMessages = messages } = {},
+  { locale = "en", localeMessages = messages, timezoneId = "UTC" } = {},
   completion = Promise.resolve(),
 ) => {
   const submitted: unknown[] = [];
@@ -71,6 +73,7 @@ const mount = (
               await completion;
             }}
             submitLabel={SUBMIT_LABEL}
+            timezoneId={timezoneId}
             workspaceId={WORKSPACE_ID}
           />
         </FormattingProvider>
@@ -260,3 +263,31 @@ test("creating an expense refreshes an observed filtered list without a live eve
   expect(methods).toEqual(["PUT", "GET"]);
   client.clear();
 });
+
+test.each([
+  { timezoneId: "Pacific/Pago_Pago", today: "2026-01-05" },
+  { timezoneId: "Pacific/Kiritimati", today: "2026-01-07" },
+])(
+  "an expense and its calendar start on today in $timezoneId",
+  async ({ timezoneId, today }) => {
+    setSystemTime(new Date("2026-01-06T10:30:00.000Z"));
+    const { client, submitted } = mount({ timezoneId });
+    fireEvent.click(
+      screen.getByRole("button", {
+        name: (name) => name.startsWith(messages.billing.expenses.dateIncurred),
+      }),
+    );
+    // The floating calendar is not laid out here, so it has no visible roles.
+    await waitFor(() =>
+      expect(
+        document.querySelector(
+          `button[data-date="${today}"][aria-current="date"]`,
+        ) === null,
+      ).toBe(false),
+    );
+    await submit();
+    await waitFor(() => expect(submitted).toHaveLength(1));
+    expect(submitted.at(0)).toMatchObject({ dateIncurred: today });
+    client.clear();
+  },
+);

@@ -16,6 +16,8 @@ import { useFormatter } from "@/i18n/formatting-context";
 type WeekNavigatorProps = {
   /** Any day of the week on show. */
   date: string;
+  /** The zone the page reads "today" in. */
+  timezoneId: string;
   onSelectDate: (date: string) => void;
   onToday: () => void;
 };
@@ -23,6 +25,7 @@ type WeekNavigatorProps = {
 /** Move a week at a time, or open the calendar to jump to any week. */
 export const WeekNavigator = ({
   date,
+  timezoneId,
   onSelectDate,
   onToday,
 }: WeekNavigatorProps) => {
@@ -50,7 +53,7 @@ export const WeekNavigator = ({
       }
       range={
         <DatePickerPopover
-          day="personal"
+          day={{ timeZone: timezoneId }}
           hideClear
           onChange={(value) => {
             if (value !== null) {
