@@ -614,9 +614,9 @@ type DocumentField = {
  * a file serve the web interface and repeat parts of the document, so no
  * caller receives them.
  */
-const documentFieldOutput = ({ content, id, propertyId }: DocumentField) => {
+const documentFieldOutput = ({ content, ...field }: DocumentField) => {
   if (content.type !== "file") {
-    return { id, propertyId, content };
+    return { ...field, content };
   }
   const {
     pdfDerivative: _pdfDerivative,
@@ -625,7 +625,7 @@ const documentFieldOutput = ({ content, id, propertyId }: DocumentField) => {
     thumbnailFileId: _thumbnailFileId,
     ...file
   } = content;
-  return { id, propertyId, content: file };
+  return { ...field, content: file };
 };
 
 type CurrentDocumentForState = {
