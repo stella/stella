@@ -240,15 +240,18 @@ test("an ordinary registration cannot replace enrolled Postgres coverage", () =>
 });
 
 test("removing an outcome together with its evidence cannot lower the browser floor", () => {
-  const base =
-    '/* @core-comment */ const CORE_WORKFLOW = { edit: "@core-edit", close: "@core-close" }';
+  const base = [
+    'const CORE_WORKFLOW = { ...area.tags }; tag.startsWith("@core-");',
+    '/* @core-comment */ const tags = { edit: "@core-edit" };',
+    'const tags = { close: "@core-close" };',
+  ];
   expect(missingBrowserOutcomes(base, ["@core-edit", "@core-new"])).toEqual([
     "Restore browser outcome @core-close",
   ]);
   expect(
     missingBrowserOutcomes(base, ["@core-close", "@core-edit", "@core-new"]),
   ).toEqual([]);
-  expect(() => missingBrowserOutcomes("", [])).toThrow("No core");
+  expect(() => missingBrowserOutcomes([""], [])).toThrow("No core");
 });
 
 test("model inventory retains indirect work, links background actions and ignores test fixtures", () => {
