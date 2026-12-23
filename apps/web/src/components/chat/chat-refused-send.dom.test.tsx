@@ -137,6 +137,7 @@ const serve = (history: StoredMessage[]) => {
         model: null,
         olderCursor: null,
         reasoningEffort: null,
+        access: { type: "owner", sharing: "private" },
         threadExists: state.revision > 0,
         threadRevision:
           state.revision === 0 ? null : `revision-${String(state.revision)}`,
