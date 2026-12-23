@@ -11,6 +11,7 @@ import {
 import { eq } from "drizzle-orm";
 
 import { CORRESPONDENCE_DROP_REASONS } from "@stll/api-contract/correspondence";
+import { REALTIME_EVENT_TYPE } from "@stll/api-contract/realtime-events";
 
 import { member, organization, user } from "@/api/db/auth-schema";
 import {
@@ -32,6 +33,11 @@ import {
 } from "@/api/lib/email/inbound/ses";
 import { drainInboundMailQueue } from "@/api/lib/email/inbound/sqs";
 import { logger } from "@/api/lib/observability/logger";
+import { startSse, stopSse } from "@/api/lib/sse";
+import {
+  createSseBroadcastPublisher,
+  parseRedisPayload,
+} from "@/api/lib/sse-broadcast";
 import {
   type GatedTestDb,
   openGatedTestDatabase,
@@ -125,6 +131,26 @@ const drops = async () =>
         .where(eq(correspondenceDropLogs.organizationId, organizationId)),
   );
 
+/** The matters told that their correspondence changed, in order. */
+const announced: string[] = [];
+const publisher = createSseBroadcastPublisher({
+  createClient: () => ({
+    connect: async () => undefined,
+    close: () => undefined,
+    onClose: () => () => undefined,
+    publish: async (_channel, raw) => {
+      const payload = parseRedisPayload(raw);
+      if (
+        payload?.scope === "workspace" &&
+        payload.event.type === REALTIME_EVENT_TYPE.CORRESPONDENCE_CHANGED
+      ) {
+        announced.push(payload.id);
+      }
+      return 1;
+    },
+  }),
+});
+
 type DrainHarnessOptions = {
   beforeDelete?: () => Promise<void>;
   abortCommit?: () => boolean;
@@ -217,6 +243,22 @@ if (!databaseUrl || !runPostgresTests) {
 
     beforeAll(async () => {
       s3 = startFakeS3();
+      startSse(
+        {
+          sessions: async () => new Set(),
+          user: async () => ({ member: false, liveSessionIds: new Set() }),
+          workspace: async () => new Set(),
+        },
+        {
+          createClient: () => ({
+            close: () => undefined,
+            connected: true,
+            onReconnect: () => () => undefined,
+            subscribe: async () => 1,
+          }),
+          publisher,
+        },
+      );
       await db.insert(user).values({
         id: memberId,
         name: "Member",
@@ -259,10 +301,12 @@ if (!databaseUrl || !runPostgresTests) {
     }, 60_000);
 
     afterAll(() => {
+      stopSse();
       s3.stop();
     });
 
     beforeEach(async () => {
+      announced.length = 0;
       await fixtureScoped()(
         async (tx) =>
           await tx
@@ -318,6 +362,25 @@ if (!databaseUrl || !runPostgresTests) {
             reason === "message_too_large" || reason === "unauthorized_sender",
         ).toSorted(),
       );
+    });
+
+    test("a filed, repeated or refused delivery reaches the open views of its matter", async () => {
+      const { queue, drain } = drainHarness();
+      for (const [deliveryId, from] of [
+        ["announced", "member@example.test"],
+        ["announced-again", "member@example.test"],
+        ["refused", "outsider@outside.test"],
+      ] as const) {
+        s3.put(bucket, `${keyPrefix}${deliveryId}`, message(from, "announced"));
+        queue.enqueue(notification({ deliveryId, from }));
+        announced.length = 0;
+        // db-await-in-loop: each delivery is settled before the next arrives
+        expect((await drain()).unwrap()).toMatchObject({ retry: 0 });
+        await publisher.settled();
+        expect(announced).toEqual([workspaceId]);
+      }
+      expect(await records()).toHaveLength(1);
+      expect(await drops()).toHaveLength(1);
     });
 
     test.each([
@@ -385,6 +448,7 @@ if (!databaseUrl || !runPostgresTests) {
       expect((await drain()).unwrap()).toMatchObject({ retry: 1, dropped: 0 });
       expect(await drops()).toHaveLength(0);
       expect(await records()).toHaveLength(0);
+      expect(announced).toEqual([]);
       expect(s3.objects.has(`${bucket}/${keyPrefix}${deliveryId}`)).toBe(true);
       expect(queue.remaining()).toHaveLength(1);
       abortCommit = false;
