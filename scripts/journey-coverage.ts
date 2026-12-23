@@ -270,7 +270,7 @@ const currentState = () => {
 
 /** Queue names as the source of an earlier revision lists them. */
 const queueNames = (source: string) =>
-  [...source.matchAll(/^ {2}"?([a-z0-9-]+)"?: "/gmu)].map(
+  [...source.matchAll(/^ {2}"?([a-z0-9-]+)"?:\s+"/gmu)].map(
     ([, name]) => name ?? panic("Unnamed queue"),
   );
 
