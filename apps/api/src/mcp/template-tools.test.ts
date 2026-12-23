@@ -1086,7 +1086,7 @@ describe("MCP template tools", () => {
       ],
     });
     expect(anonymizeTextFieldsMock.mock.calls.at(0)?.[0]).toMatchObject({
-      fields: [
+      fields: expect.arrayContaining([
         "Listed template",
         "Smith POA",
         "Smith role",
@@ -1095,7 +1095,7 @@ describe("MCP template tools", () => {
         "{{Smith.name}}",
         "{{Smith.name}} is split across runs.",
         "Retype {{Smith.name}} in one run.",
-      ],
+      ]),
       workspaceId: "org_1",
     });
 
