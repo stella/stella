@@ -93,6 +93,7 @@ import type {
 } from "@/components/chat/chat-ui-tools";
 import { DockedChatStackProvider } from "@/components/chat/docked-chat-stack";
 import { useQuestionPlaceholder } from "@/components/chat/use-question-placeholder";
+import { isPageEscape } from "@/components/page-escape";
 import { useAIKeyGate } from "@/components/require-ai-key";
 import { isInputType } from "@/components/templates/template-field-manifest";
 import { SUGGEST_TEMPLATE_FIELDS_TOOL_SCOPE } from "@/features/chat/chat-query-contract";
@@ -124,7 +125,6 @@ import type { ChatThreadId, ChatThreadRef } from "@/lib/chat-thread-ref";
 import { detached } from "@/lib/detached";
 import { unwrapApiResponse } from "@/lib/errors/api";
 import { notifyUserError } from "@/lib/errors/user-toast";
-import { isPageEscape } from "@/lib/page-escape";
 import { toSafeId } from "@/lib/safe-id";
 import { inputTypeValueKind } from "@/lib/value-types";
 import { suggestionChange } from "@/routes/knowledge/-components/template-studio-edits";

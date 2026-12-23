@@ -244,7 +244,7 @@ error next to the field.
   toast of its own.
   [test: packages/ui/src/components/destructive-confirm.dom.test.tsx]
 - **Escape belongs to the open dialog.** A page-wide Escape listener asks
-  `isPageEscape`. [test: apps/web/src/lib/page-escape.dom.test.ts]
+  `isPageEscape`. [test: apps/web/src/components/page-escape.dom.test.ts]
 - **The confirm button names the action** ("Delete rate table"), never "OK",
   "Yes" or "Confirm". [test: apps/web/src/one-click-delete.test.ts]
 - **A dialog reports unsaved work** through `DialogFormState`, on web and

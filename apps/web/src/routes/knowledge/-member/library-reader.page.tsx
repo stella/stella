@@ -62,6 +62,7 @@ import { LEGAL_READER_LAYOUT_CLASS_NAME } from "@/components/legal-reader/legal-
 import { OutlineJumpField } from "@/components/legal-reader/outline-jump-field";
 import { ReaderParagraphsPending } from "@/components/legal-reader/reader-text.pending";
 import { useWebReaderTextScale } from "@/components/legal-reader/use-web-reader-text-scale";
+import { isPageEscape } from "@/components/page-escape";
 import { openPublicLawChat } from "@/components/public-law-ask";
 import { QueryViewFeedback } from "@/components/query-view-feedback";
 import { useCommentSubmission } from "@/components/selection-comment";
@@ -103,7 +104,6 @@ import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
 import { detached } from "@/lib/detached";
 import { useFindSurface } from "@/lib/find-owner";
 import { CapabilityAction } from "@/lib/organization/feature-access/capability-actions";
-import { isPageEscape } from "@/lib/page-escape";
 import { queryView } from "@/lib/query-view.logic";
 import { prefetchRouteQuery } from "@/lib/react-query";
 import { readStoredJson, writeStoredJson } from "@/lib/stored-json";

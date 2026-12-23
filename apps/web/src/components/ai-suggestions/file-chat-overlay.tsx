@@ -160,6 +160,7 @@ import type { DocxEditModeResult } from "@/components/docx/docx-browser-editor.l
 import { useInspectorCommandStore } from "@/components/inspector/inspector-command-store";
 import { FILE_CHAT_DRAFT_DELIVERY } from "@/components/inspector/inspector-store-types";
 import { getLiveEditor } from "@/components/live-editor";
+import { isPageEscape } from "@/components/page-escape";
 import { useAIKeyGate } from "@/components/require-ai-key";
 import {
   type ChatSendDestination,
@@ -212,7 +213,6 @@ import {
 } from "@/lib/chat-thread-ref";
 import { detached } from "@/lib/detached";
 import { notifyUserError, notifyUserProblem } from "@/lib/errors/user-toast";
-import { isPageEscape } from "@/lib/page-escape";
 import { fileOverlaySkillDocument } from "@/lib/prompts/chat-skill-availability.logic";
 import {
   matchReservedChatCommand,

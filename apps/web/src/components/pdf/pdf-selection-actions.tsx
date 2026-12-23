@@ -13,6 +13,7 @@ import { stellaToast } from "@stll/ui/toast";
 
 import { FileViewerWithAI } from "@/components/ai-suggestions/file-viewer-with-ai";
 import { PdfSignPlacementBar } from "@/components/inspector/pdf-sign-placement-viewer";
+import { isPageEscape } from "@/components/page-escape";
 import { SELECTION_REFUSAL } from "@/components/pdf/annotations/document-mark-anchor.logic";
 import type { SelectionRefusal } from "@/components/pdf/annotations/document-mark-anchor.logic";
 import {
@@ -36,7 +37,6 @@ import type { PdfSelectionMarking } from "@/components/pdf/pdf-selection-toolbar
 import { useFormatter } from "@/i18n/formatting-context";
 import { detached } from "@/lib/detached";
 import { useMatterNumberingEnabled } from "@/lib/organization/use-matter-numbering";
-import { isPageEscape } from "@/lib/page-escape";
 import { usePDFStore } from "@/lib/pdf/pdf-context";
 import { queryView } from "@/lib/query-view.logic";
 import { workspaceOptions } from "@/lib/workspaces/queries";

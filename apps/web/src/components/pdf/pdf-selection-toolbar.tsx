@@ -16,6 +16,7 @@ import { useSelectionCopyControl } from "@/components/copy-control";
 import { useInspectorCommandStore } from "@/components/inspector/inspector-command-store";
 import { FILE_CHAT_DRAFT_DELIVERY } from "@/components/inspector/inspector-store-types";
 import type { FileChatHandoff } from "@/components/inspector/inspector-store-types";
+import { isPageEscape } from "@/components/page-escape";
 import {
   pdfPageLocator,
   pdfPassageCitation,
@@ -40,7 +41,6 @@ import {
   selectionToolbarAnchor,
 } from "@/components/selection-toolbar.logic";
 import { useMessageLocale } from "@/i18n/message-locale";
-import { isPageEscape } from "@/lib/page-escape";
 
 /**
  * Whether the viewer floats the document's chat composer, the only place a

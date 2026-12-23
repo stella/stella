@@ -42,6 +42,7 @@ import {
 import type { SelectionAnchor } from "@/components/legal-reader/annotations/selection-anchor";
 import type { ReaderAnnotationController } from "@/components/legal-reader/annotations/use-reader-annotation-history";
 import { useReaderAnnotationShortcuts } from "@/components/legal-reader/annotations/use-reader-annotation-shortcuts";
+import { isPageEscape } from "@/components/page-escape";
 import { SelectionCommentAction } from "@/components/selection-comment";
 import { SelectionToolbar } from "@/components/selection-toolbar";
 import {
@@ -61,7 +62,6 @@ import {
 import Tooltip from "@/components/tooltip";
 import { detached } from "@/lib/detached";
 import { CapabilityAction } from "@/lib/organization/feature-access/capability-actions";
-import { isPageEscape } from "@/lib/page-escape";
 
 type AnnotationToolbarProps = {
   /** A mark the reader clicked; the bar edits it instead of the selection. */

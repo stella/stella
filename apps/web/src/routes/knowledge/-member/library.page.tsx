@@ -87,6 +87,7 @@ import {
   CollectionSortDirectionIcon,
   CollectionToolbarRow,
 } from "@/components/collection-toolbar.pending";
+import { isPageEscape } from "@/components/page-escape";
 import { QueryViewFeedback } from "@/components/query-view-feedback";
 import {
   LIBRARY_KIND_PRESENTATION,
@@ -160,7 +161,6 @@ import {
   libraryStyleSetsOptions,
   libraryTemplatesOptions,
 } from "@/lib/knowledge/library-queries";
-import { isPageEscape } from "@/lib/page-escape";
 import { queryView } from "@/lib/query-view.logic";
 import { toSafeId } from "@/lib/safe-id";
 import { useQueryViewError } from "@/lib/use-query-view";

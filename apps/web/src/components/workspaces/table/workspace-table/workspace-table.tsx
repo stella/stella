@@ -20,6 +20,7 @@ import { useLayoutMeasurement, useObservedValue } from "@stll/ui/effects-dom";
 import { SIDEWAYS_SCROLLER_PROPS } from "@stll/ui/sideways-scroller";
 import { cn } from "@stll/ui/utils";
 
+import { isPageEscape } from "@/components/page-escape";
 import {
   addColumnHeaderCellStyle,
   addColumnRailStyle,
@@ -87,7 +88,6 @@ import {
 } from "@/components/workspaces/table/workspace-table/row-window.logic";
 import { WorkspaceTableSkeletonRows } from "@/components/workspaces/table/workspace-table/skeleton-rows";
 import { TOOLBAR_ROW_HEIGHT_PX } from "@/lib/consts";
-import { isPageEscape } from "@/lib/page-escape";
 import type { TableContentMode } from "@/lib/workspaces/table-store";
 
 type WorkspaceTableProps<TRow extends TableRowData> = {

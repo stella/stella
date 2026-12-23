@@ -3,7 +3,7 @@ import { afterAll, afterEach, expect, test } from "bun:test";
 
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
-import { isPageEscape } from "@/lib/page-escape";
+import { isPageEscape } from "@/components/page-escape";
 
 GlobalRegistrator.register();
 

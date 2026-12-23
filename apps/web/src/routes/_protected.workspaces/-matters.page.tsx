@@ -23,6 +23,7 @@ import { PlusIcon } from "@stll/ui/icons";
 import { CollectionEmpty } from "@/components/collection-empty";
 import { toSearchQuery } from "@/components/collection-empty.logic";
 import { EmptyScreen } from "@/components/empty-screen";
+import { isPageEscape } from "@/components/page-escape";
 import {
   SEARCH_MISS_PER_GROUP,
   SearchMissElsewhere,
@@ -31,7 +32,6 @@ import {
 import { usePermissions } from "@/hooks/use-permissions";
 import { useFormattingLocale } from "@/i18n/formatting-context";
 import { detached } from "@/lib/detached";
-import { isPageEscape } from "@/lib/page-escape";
 import { type QueryView, queryView } from "@/lib/query-view.logic";
 import {
   isMatterInStatusView,
