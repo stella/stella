@@ -7,7 +7,7 @@ export type AnonymizeChatWorkerRequest = {
   text: string;
   workspaceId: string;
   /** Terms whose passages the result reports next to the detected names. */
-  listedTerms?: readonly ListedTerm[];
+  listedTerms: readonly ListedTerm[];
   excludedCanonicals?: readonly string[];
 };
 

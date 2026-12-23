@@ -4,7 +4,11 @@ import type { GazetteerEntry, PipelineConfig } from "@stll/anonymize-wasm";
 import { foldSearchMatchText } from "@stll/text-normalize";
 
 import { buildChatAnonPipelineConfig, toChatAnonEntityLabel } from "./index";
-import type { ChatAnonPipeline, ChatAnonRuntime } from "./index";
+import type {
+  ChatAnonEntityLabel,
+  ChatAnonPipeline,
+  ChatAnonRuntime,
+} from "./index";
 import {
   findFileAnonymizationMatches,
   prepareFileAnonymizationText,
@@ -26,7 +30,10 @@ const TYPO_MATCH_SCORE = 0.85;
 const GERMAN_GENITIVE_ENDINGS = ["", "s", "es", "ens"] as const;
 
 const foldedWords = (text: string): string[] =>
-  foldSearchMatchText(text).match(/[\p{L}\p{N}]+/gu) ?? [];
+  Array.from(
+    foldSearchMatchText(text).matchAll(/[\p{L}\p{N}]+/gu),
+    ([word]) => word,
+  );
 
 /** Uncased scripts and capitals throughout both count as written like a name. */
 const isLowerCase = (text: string): boolean =>
@@ -66,7 +73,7 @@ const sharedBeginnings = (
   return shared;
 };
 
-const PERSON_LABEL = "person";
+const PERSON_LABEL = "person" satisfies ChatAnonEntityLabel;
 
 /** The engine label of one term, so a match says which term it belongs to. */
 const termLabel = (index: number): string => `listed-term-${index}`;

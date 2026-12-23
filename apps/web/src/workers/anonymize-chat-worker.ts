@@ -69,7 +69,7 @@ const handle = async (
     id,
     text,
     workspaceId,
-    listedTerms = [],
+    listedTerms,
     excludedCanonicals,
     locale = defaultLocale,
   } = request;

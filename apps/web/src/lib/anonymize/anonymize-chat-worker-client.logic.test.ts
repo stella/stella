@@ -106,7 +106,11 @@ const RESULT = {
   listed: [],
 } satisfies AnonymizeChatWorkerResult;
 
-const REQUEST = { text: "Jan Novák", workspaceId: "matter-1" } as const;
+const REQUEST = {
+  text: "Jan Novák",
+  workspaceId: "matter-1",
+  listedTerms: [],
+} as const;
 
 const captureRejection = async (promise: Promise<unknown>): Promise<unknown> =>
   await rejectionOf(promise);
