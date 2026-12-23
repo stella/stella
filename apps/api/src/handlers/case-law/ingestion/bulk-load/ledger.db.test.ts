@@ -16,7 +16,9 @@ import type { Transaction } from "@/api/db/types";
 import type { BulkLoadShardKey } from "@/api/handlers/case-law/ingestion/bulk-load/ledger";
 import {
   claimBulkLoadChunkTx,
+  isBulkPartLoadedTx,
   markBulkLoadShardObjectsTx,
+  markBulkPartRestoredTx,
   openBulkLoadShardTx,
   readBulkLoadPartProgress,
   recordBulkLoadChunkTx,
@@ -44,6 +46,7 @@ import {
   type ExclusiveCitationGraphTransaction,
   runExclusiveCitationGraphTransaction,
 } from "@/api/lib/case-law/citation-graph-transaction";
+import { executedRows } from "@/api/lib/db/executed-rows";
 import { testTransaction } from "@/api/tests/helpers/test-transaction";
 import { createTestPglite } from "@/api/tests/pglite-test-db";
 
@@ -443,6 +446,134 @@ test("only a loaded shard's objects are marked, and marking again keeps the firs
   expect(await mark()).toBe(true);
   expect(await markedAt()).toEqual(first);
   expect((await open()).unwrap("the shard reopens").objectsMarked).toBe(true);
+});
+
+test("a part is loaded only once every shard a load opened is marked", async () => {
+  const isLoaded = async (named: { runId?: string; part?: string } = {}) =>
+    await inTx(
+      async (tx) =>
+        await isBulkPartLoadedTx(tx, {
+          sourceId: SOURCE_ID,
+          runId: key.runId,
+          part: TEST_PART,
+          ...named,
+        }),
+    );
+  expect(await isLoaded()).toBe(false);
+  (await open()).unwrap("the shard opens");
+  expect(await isLoaded()).toBe(false);
+  const { decisions } = shard.manifest;
+  await inGate(
+    async (tx) =>
+      await recordBulkLoadChunkTx(tx, {
+        key,
+        fromRecord: 0,
+        toRecord: decisions,
+        inserted: decisions,
+        exceptions: [],
+      }),
+  );
+  // Every row the ledger holds is loaded, and the part's next shard is not in it.
+  expect(await isLoaded()).toBe(false);
+  expect(
+    await inTx(async (tx) => await markBulkLoadShardObjectsTx(tx, key)),
+  ).toBe(true);
+  expect(await isLoaded()).toBe(true);
+  expect(await isLoaded({ part: `${TEST_PART}-other` })).toBe(false);
+  expect(await isLoaded({ runId: `${key.runId}-other` })).toBe(false);
+  // One shard still unmarked keeps the whole part from being loaded.
+  const [marked] = await db.select().from(caseLawBulkLoadShards);
+  await db.insert(caseLawBulkLoadShards).values({
+    ...(marked ?? expect.unreachable()),
+    shardId: `${key.shardId}-next`,
+    objectsMarkedAt: null,
+  });
+  expect(await isLoaded()).toBe(false);
+  await db
+    .update(caseLawBulkLoadShards)
+    .set({
+      finalization: {
+        location: TEST_EXTRACT,
+        manifest: null,
+        outcome: "retained-unversioned",
+      },
+    })
+    .where(eq(caseLawBulkLoadShards.shardId, `${key.shardId}-next`));
+  expect(await isLoaded()).toBe(true);
+});
+
+test("a restored shard is not loaded and does not open again, whatever its checkpoint held", async () => {
+  const load = {
+    sourceId: SOURCE_ID,
+    runId: key.runId,
+    extract: TEST_EXTRACT,
+    part: TEST_PART,
+  };
+  for (const checkpoint of ["pinned", "absent"] as const) {
+    // db-await-in-loop: each checkpoint is one case on an empty ledger
+    await db.delete(caseLawBulkLoadExceptions).where(sql`true`);
+    await db.delete(caseLawBulkLoadShards).where(sql`true`);
+    (await open()).unwrap("the shard opens");
+    await db
+      .update(caseLawBulkLoadShards)
+      .set({
+        nextRecord: shard.manifest.decisions,
+        inserted: shard.manifest.decisions,
+        loadedAt: sql`now()`,
+        objectsMarkedAt: sql`now()`,
+        ...(checkpoint === "absent" ? { finalization: null } : {}),
+      })
+      .where(eq(caseLawBulkLoadShards.shardId, key.shardId));
+    expect(await inTx(async (tx) => await isBulkPartLoadedTx(tx, load))).toBe(
+      true,
+    );
+    await inGate(async (tx) => await markBulkPartRestoredTx(tx, load));
+    expect(await inTx(async (tx) => await isBulkPartLoadedTx(tx, load))).toBe(
+      false,
+    );
+    const reopened = await open();
+    expect(reopened.isErr() ? reopened.error : "opened").toMatchObject({
+      message: expect.stringContaining("was restored"),
+      refusal: { type: "ledger-mismatch" },
+    });
+  }
+});
+
+test("a login the ledger does not admit reads whether a part is loaded", async () => {
+  (await open()).unwrap("the shard opens");
+  await db
+    .update(caseLawBulkLoadShards)
+    .set({
+      nextRecord: shard.manifest.decisions,
+      inserted: shard.manifest.decisions,
+      loadedAt: sql`now()`,
+      objectsMarkedAt: sql`now()`,
+    })
+    .where(eq(caseLawBulkLoadShards.shardId, key.shardId));
+  await db.execute(sql`CREATE ROLE ledger_test_login NOLOGIN NOBYPASSRLS`);
+  await db.execute(sql`GRANT stella_ingestion TO ledger_test_login`);
+  try {
+    const roles = await inTx(async (tx) => {
+      await tx.execute(sql`SET LOCAL ROLE ledger_test_login`);
+      const loaded = await isBulkPartLoadedTx(tx, {
+        sourceId: SOURCE_ID,
+        runId: key.runId,
+        part: TEST_PART,
+      });
+      const [role] = executedRows(
+        await tx.execute(sql`SELECT current_user::text AS name`),
+      );
+      return { loaded, role };
+    });
+    // The caller goes on in the role it had.
+    expect(roles).toEqual({
+      loaded: true,
+      role: { name: "ledger_test_login" },
+    });
+  } finally {
+    await db.execute(sql`DROP OWNED BY ledger_test_login`);
+    await db.execute(sql`DROP ROLE ledger_test_login`);
+  }
 });
 
 test("a chunk whose counts or exception lines do not tile its lines is refused before any write", async () => {

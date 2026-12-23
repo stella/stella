@@ -550,6 +550,25 @@ test("an anchor the new document renames still leads to its text", async () => {
   expect(to).not.toBe(from);
 });
 
+test("a dry run names a bounded sample of the changed texts, the same one each time", async () => {
+  const numbers = Array.from({ length: 33 }, (_, index) => index + 1);
+  await insertAll(corpusOf(numbers));
+  const part = await transform(
+    // The last decision keeps its text.
+    new Map([...editedCorpus(numbers), [33, stated(33)]]),
+    "run-replace",
+  );
+  const first = await survey(part);
+  if (!("writes" in first) || first.writes !== "replace") {
+    return expect.unreachable();
+  }
+  const { textChanged, textChangedSample } = first;
+  expect(textChanged).toBe(32);
+  expect(new Set(textChangedSample).size).toBe(30);
+  expect(textChangedSample).not.toContain((await rowOf(33)).id);
+  expect(await survey(part)).toEqual(first);
+});
+
 test("a dry run tells text, structure and parser version apart, writes nothing, and a run then does what it counted", async () => {
   const before = corpusOf([1, 2, 3, 4, 5]);
   await insertAll(before);
@@ -576,6 +595,7 @@ test("a dry run tells text, structure and parser version apart, writes nothing, 
     decisions: 6,
     quarantined: {},
     textChanged: 1,
+    textChangedSample: [(await rowOf(1)).id],
     structureOnly: 2,
     parserVersionOnly: 1,
     unchanged: 1,

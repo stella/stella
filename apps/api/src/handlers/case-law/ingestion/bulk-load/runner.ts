@@ -1178,6 +1178,11 @@ const checkPartProgress = ({
         `Shard ${row.shardId} was opened by a load that ${row.writes}s; transform the part again to ${writes} its decisions`,
       );
     }
+    if (row.finalization?.outcome === "restored") {
+      return ledgerMismatch(
+        `The load of shard ${row.shardId} was restored; transform the part again to ${writes} its decisions`,
+      );
+    }
     if (
       !row.objectsMarked &&
       row.finalization?.versions &&

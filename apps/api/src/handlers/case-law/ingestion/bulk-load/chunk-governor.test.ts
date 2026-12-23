@@ -159,6 +159,7 @@ test("a stopped run is told so before the load is asked about, and after", async
 
 test("only a stopped run asks to be run again", () => {
   expect(governedRunExitCode({ type: "stopped" })).toBe(2);
+  expect(governedRunExitCode({ type: "refused" })).toBe(1);
   for (const type of ["surveyed", "loaded", "restored", "complete"]) {
     expect(governedRunExitCode({ type })).toBe(0);
   }

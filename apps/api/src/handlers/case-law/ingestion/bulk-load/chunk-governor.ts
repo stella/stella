@@ -261,6 +261,17 @@ export type ChunkGovernor = ReturnType<typeof createChunkGovernor>;
 /** The exit code of a run a rerun resumes: the governor, or a stop, ended it. */
 const RETRYABLE_EXIT_CODE = 2;
 
+/** The exit code of a run that did not start: the same call is refused again. */
+const REFUSED_EXIT_CODE = 1;
+
 /** How a load, a restore or a twin run tells its launcher what became of it. */
-export const governedRunExitCode = ({ type }: { type: string }): number =>
-  type === "stopped" ? RETRYABLE_EXIT_CODE : 0;
+export const governedRunExitCode = ({ type }: { type: string }): number => {
+  switch (type) {
+    case "stopped":
+      return RETRYABLE_EXIT_CODE;
+    case "refused":
+      return REFUSED_EXIT_CODE;
+    default:
+      return 0;
+  }
+};

@@ -13,9 +13,12 @@
  * keeps resolving, the copy leaves search and every public list, and nothing
  * is deleted. A pair whose rows hold other content by now is left alone,
  * logged (`case_law.source_twins.pair_left`) and counted by its reason.
+ * To link, a file whose part is not loaded to its end by the run that made
+ * it, both named by the key (`<run>/twins/<part>/twin-pairs.ndjson`), is
+ * refused.
  * `--action unlink` puts the same pairs back as they were: the publisher
  * identity names the twin's own row again and the row is live. A file with
- * one line undoes one group.
+ * one line, under any key, undoes one group.
  *
  * A dry run (the default) counts where each pair stands and writes nothing.
  * `--apply` writes page by page under the shared load governor, holding the
@@ -32,6 +35,7 @@ import { Temporal } from "@stll/time";
 import { createDatabaseLoadVerdictReader } from "@/api/db/backfill-runtime";
 import type { Transaction } from "@/api/db/types";
 import { governedRunExitCode } from "@/api/handlers/case-law/ingestion/bulk-load/chunk-governor";
+import { isBulkPartLoadedTx } from "@/api/handlers/case-law/ingestion/bulk-load/ledger";
 import { runExclusiveCitationGraphTransaction } from "@/api/lib/case-law/citation-graph-transaction";
 import {
   failOverranMaintenancePass,
@@ -47,6 +51,7 @@ import {
   parseSourceTwinPairs,
   runSourceTwins,
   SOURCE_TWIN_ACTIONS,
+  sourceTwinPartOf,
 } from "@/api/scripts/link-source-twins-plan";
 import {
   flagInteger,
@@ -80,6 +85,10 @@ const statedAction = optionalFlagValue({
 const action =
   SOURCE_TWIN_ACTIONS.find((known) => known === statedAction) ??
   panic(`--action is link or unlink, not ${statedAction}. ${USAGE}`);
+const namedPart = sourceTwinPartOf({ action, pairsKey });
+const twinPart = namedPart.isErr()
+  ? panic(`${namedPart.error.message}. ${USAGE}`)
+  : namedPart.value;
 const pageSize = flagInteger({ name: "page", fallback: 200, usage: USAGE });
 
 /** A few hundred thousand pairs at a few hundred bytes a line. */
@@ -137,6 +146,11 @@ await runScriptWithErrorOutput(async () => {
     sourceId,
     action,
     dryRun: !apply,
+    isPartLoaded: async (tx) =>
+      await isBulkPartLoadedTx(tx, {
+        sourceId,
+        ...(twinPart ?? panic("Unlinking waits for no part")),
+      }),
     pageSize,
     read: reads.ingestionDb,
     write: async (work) => {

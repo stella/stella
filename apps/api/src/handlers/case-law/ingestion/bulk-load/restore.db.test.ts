@@ -33,12 +33,14 @@ import {
 import { envBase } from "@/api/env-base";
 import { courtListenerImport } from "@/api/handlers/case-law/ingestion/adapters/courtlistener/import";
 import { governedRunExitCode } from "@/api/handlers/case-law/ingestion/bulk-load/chunk-governor";
+import { isBulkPartLoadedTx } from "@/api/handlers/case-law/ingestion/bulk-load/ledger";
 import {
   decodePriorSave,
   encodePriorSave,
 } from "@/api/handlers/case-law/ingestion/bulk-load/prior-save";
 import type { BulkRestoreOptions } from "@/api/handlers/case-law/ingestion/bulk-load/restore-part";
 import type { BulkLoadWriteDoor } from "@/api/handlers/case-law/ingestion/bulk-load/runner";
+import { TEST_PART } from "@/api/handlers/case-law/ingestion/bulk-load/test-transform-output";
 import { createSafeId, toSafeId } from "@/api/lib/branded-types";
 import { executedRows } from "@/api/lib/db/executed-rows";
 import { parseCorpusLocation } from "@/api/lib/legal-search/corpus-location";
@@ -207,6 +209,16 @@ const withdraw = async (n: number) =>
     .update(caseLawDecisions)
     .set({ textWithdrawnAt: new Date("2026-12-01T00:00:00Z") })
     .where(eq(caseLawDecisions.sourceDocumentId, clusterId(n)));
+
+const isLoaded = async (runId: string) =>
+  await scopedDb(
+    async (tx) =>
+      await isBulkPartLoadedTx(tx, {
+        sourceId: SOURCE_ID,
+        runId,
+        part: TEST_PART,
+      }),
+  );
 
 /** The kinds a restore logged for the decisions it left. */
 const leftLog = () => {
@@ -730,6 +742,7 @@ test("a restore stopped after a committed chunk goes on where it stopped", async
     await rejectionOf(restore("run-replace", { write: dying })),
   ).toBeInstanceOf(Error);
   const halfway = await writersOf();
+  expect(await isLoaded("run-replace")).toBe(false);
   const resumed = await restore("run-replace");
   expect(resumed).toMatchObject({
     type: "restored",
@@ -741,6 +754,44 @@ test("a restore stopped after a committed chunk goes on where it stopped", async
   expect(
     [...finished].filter(([document, by]) => halfway.get(document) === by),
   ).toHaveLength(2);
+});
+
+test("a load a restore wrote over is loaded only once another run replaces it", async () => {
+  const numbers = [1, 2, 3, 4, 5];
+  await insertAll(corpusOf(numbers));
+  const part = await transform(editedCorpus(numbers), "run-replace");
+  expect(await isLoaded("run-replace")).toBe(false);
+  loadedSummary(await load(part, "replace"));
+  expect(await isLoaded("run-replace")).toBe(true);
+
+  // Neither a dry run nor a restore that wrote nothing back changes that.
+  await restore("run-replace", { dryRun: true });
+  expect(await isLoaded("run-replace")).toBe(true);
+  await rejectionOf(
+    restore("run-replace", {
+      write: async () => await Promise.reject(new Error("no lane")),
+    }),
+  );
+  expect(await isLoaded("run-replace")).toBe(true);
+
+  expect(await restore("run-replace")).toMatchObject({
+    summary: { restored: 5 },
+  });
+  expect(await isLoaded("run-replace")).toBe(false);
+  // The same load again would mark its shards without writing a decision.
+  const restored = await writersOf();
+  for (const dryRun of [true, false]) {
+    expect(await load(part, "replace", { dryRun })).toMatchObject({
+      type: "stopped",
+      stop: { type: "refused", refusal: { type: "ledger-mismatch" } },
+    });
+  }
+  expect(await isLoaded("run-replace")).toBe(false);
+  expect(await writersOf()).toEqual(restored);
+
+  await replaceAll(editedCorpus(numbers), "run-again");
+  expect(await isLoaded("run-again")).toBe(true);
+  expect(await isLoaded("run-replace")).toBe(false);
 });
 
 test("two replacements are undone newest first, and a restored corpus can be replaced again", async () => {

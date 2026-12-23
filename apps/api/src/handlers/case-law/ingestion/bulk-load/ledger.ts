@@ -25,6 +25,7 @@ import {
 import type { SafeId } from "@/api/lib/branded-types";
 import type { ExclusiveCitationGraphTransaction } from "@/api/lib/case-law/citation-graph-transaction";
 import { fitsColumn } from "@/api/lib/db/column-width";
+import { asIngestionRole } from "@/api/lib/db/ingestion-role";
 import { readBounded } from "@/api/lib/db/read-bounded";
 import { abortTransaction } from "@/api/lib/db/transaction-abort";
 
@@ -242,6 +243,14 @@ export const openBulkLoadShardTx = async (
       }),
     );
   }
+  if (row.finalization?.outcome === "restored") {
+    return Result.err(
+      new BulkLoadRefusedError({
+        message: `Shard ${key.shardId} of run ${key.runId} was restored; transform the part again to ${writes} its decisions`,
+        refusal: { type: "ledger-mismatch" },
+      }),
+    );
+  }
   const pinned = completeVersions(row.finalization?.versions);
   if (
     (pinned && !isDeepStrictEqual(versions, pinned)) ||
@@ -430,6 +439,98 @@ export const markBulkLoadShardObjectsTx = async (
     where: isNotNull(shards.loadedAt),
   });
   return marked.length === 1;
+};
+
+/**
+ * Record that a restore wrote saved states back over a part's load, in the
+ * transaction that writes them: the part is not loaded any more, however far
+ * the restore got, and no rerun of the load makes it so.
+ */
+export const markBulkPartRestoredTx = async (
+  tx: ExclusiveCitationGraphTransaction<Transaction>,
+  {
+    sourceId,
+    runId,
+    extract,
+    part,
+  }: {
+    sourceId: SafeId<"caseLawSource">;
+    runId: string;
+    extract: string;
+    part: string;
+  },
+): Promise<void> => {
+  const { finalization } = caseLawBulkLoadShards;
+  // audit: skip — bulk load progress bookkeeping for public case-law data
+  await tx
+    .update(caseLawBulkLoadShards)
+    .set({
+      finalization: sql`COALESCE(${finalization}, '{}'::jsonb) || '{"outcome":"restored"}'::jsonb`,
+      updatedAt: sql`now()`,
+    })
+    .where(
+      and(
+        eq(caseLawBulkLoadShards.sourceId, sourceId),
+        eq(caseLawBulkLoadShards.runId, runId),
+        eq(caseLawBulkLoadShards.extract, extract),
+        eq(caseLawBulkLoadShards.part, part),
+        sql`${finalization} ->> 'outcome' IS DISTINCT FROM 'restored'`,
+      ),
+    );
+};
+
+/**
+ * Whether a run's load of a part ended and stands. The ledger holds only the shards a
+ * load opened, so rows that are all loaded may be the first few of a part. A
+ * load marks its shards' objects, or records why it keeps them, only once
+ * every shard of the part is loaded: that is what tells an ended load. A
+ * restore that wrote anything back takes it away again.
+ *
+ * Read as the ingestion role: the ledger admits no other, and to its owner it
+ * would look empty.
+ */
+export const isBulkPartLoadedTx = async (
+  tx: Transaction,
+  {
+    sourceId,
+    runId,
+    part,
+  }: { sourceId: SafeId<"caseLawSource">; runId: string; part: string },
+): Promise<boolean> => {
+  const read = await asIngestionRole(
+    tx,
+    async () =>
+      await readBounded(
+        tx
+          .select({
+            objectsMarkedAt: caseLawBulkLoadShards.objectsMarkedAt,
+            finalization: caseLawBulkLoadShards.finalization,
+          })
+          .from(caseLawBulkLoadShards)
+          .where(
+            and(
+              eq(caseLawBulkLoadShards.sourceId, sourceId),
+              eq(caseLawBulkLoadShards.runId, runId),
+              eq(caseLawBulkLoadShards.part, part),
+            ),
+          ),
+        BULK_PART_SHARDS_MAX,
+      ),
+  );
+  if (read.type === "overflow") {
+    return panic(
+      `Part ${part} of run ${runId} holds more than ${BULK_PART_SHARDS_MAX} ledger shards`,
+    );
+  }
+  return (
+    read.rows.length > 0 &&
+    read.rows.every(
+      ({ finalization, objectsMarkedAt }) =>
+        finalization?.outcome !== "restored" &&
+        (objectsMarkedAt !== null ||
+          finalization?.outcome === "retained-unversioned"),
+    )
+  );
 };
 
 /**

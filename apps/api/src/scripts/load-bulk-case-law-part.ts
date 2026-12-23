@@ -29,7 +29,8 @@
  * A dry run (the default) checks the part is complete and admitted, and
  * surveys what a load would write; it writes nothing. For a replacement it
  * counts the decisions by what would change: `textChanged`, `structureOnly`,
- * `parserVersionOnly`, `unchanged` and `held`. `--apply` loads the
+ * `parserVersionOnly`, `unchanged` and `held`, and names up to 30 of the
+ * first by id (`textChangedSample`). `--apply` loads the
  * part chunk by chunk under the shared load governor, holding the case-law
  * maintenance lane for one chunk at a time; a stopped load names why, and
  * running it again resumes from the ledger. Every committed chunk logs
