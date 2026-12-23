@@ -2390,6 +2390,7 @@
     "DropdownMenuTrigger.appearance": ["caption", "default"],
     "EntityActionsButton.align": ["center", "end", "start"],
     "EntityActionsButton.side": ["bottom", "left", "right", "top"],
+    "EntityActionsButton.size": ["sm", "xs"],
     "Field.density": ["default", "snug"],
     "Field.layout": ["inline", "stack"],
     "FieldFace.density": ["default", "snug"],
