@@ -602,7 +602,7 @@ type NewestAuditRowsOptions = {
 export const newestAuditRows = (
   tx: Pick<PgAsyncDatabase<PgQueryResultHKT>, "select">,
   { walks, limit }: NewestAuditRowsOptions,
-): Subquery<"audit_logs", Record<string, unknown>> => {
+): Subquery<"audit_logs"> => {
   const walk = (condition: SQL | undefined) =>
     tx
       .select()

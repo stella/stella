@@ -411,6 +411,148 @@ type CategoryRows =
   | { type: "one-walk"; condition: SQL | undefined }
   | { type: "two-walks"; stored: SQL | undefined; legacy: SQL | undefined };
 
+type CategoryRowsOptions = {
+  legacyResourceKind: () => SQL<string>;
+  legacyWorkspaceTeamEvent: () => SQL<boolean>;
+};
+
+/**
+ * The rows of a category. Each side of `two-walks` fixes its category, so an
+ * index hands its rows out newest first and the walk ends with the page. One
+ * condition for both sides leaves no such index: the planner may then read
+ * and sort everything the matter has left.
+ */
+const createCategoryRows = ({
+  legacyResourceKind,
+  legacyWorkspaceTeamEvent,
+}: CategoryRowsOptions) => {
+  const taskEntityResourceCondition = () =>
+    and(
+      inArray(auditLogs.resourceType, ENTITY_ACTIVITY_RESOURCE_TYPES),
+      sql`${legacyResourceKind()} = 'task'`,
+    ) ?? sql`false`;
+
+  const legacyCategoryCondition = (category: ActivityCategory): SQL => {
+    switch (category) {
+      case "documents":
+        return (
+          or(
+            eq(auditLogs.resourceType, AUDIT_RESOURCE_TYPE.USER_FILE),
+            and(
+              inArray(auditLogs.resourceType, ENTITY_ACTIVITY_RESOURCE_TYPES),
+              sql`coalesce(${legacyResourceKind()}, '') <> 'task'`,
+            ),
+          ) ?? sql`false`
+        );
+      case "tasks":
+        return (
+          and(
+            inArray(auditLogs.resourceType, ENTITY_ACTIVITY_RESOURCE_TYPES),
+            sql`${legacyResourceKind()} = 'task'`,
+          ) ?? sql`false`
+        );
+      case "matter":
+        return (
+          and(
+            eq(auditLogs.resourceType, AUDIT_RESOURCE_TYPE.WORKSPACE),
+            sql`NOT ${legacyWorkspaceTeamEvent()}`,
+          ) ?? sql`false`
+        );
+      case "team":
+        return (
+          or(
+            inArray(auditLogs.resourceType, [
+              AUDIT_RESOURCE_TYPE.WORKSPACE_MEMBER,
+              AUDIT_RESOURCE_TYPE.WORKSPACE_CONTACT,
+            ]),
+            and(
+              eq(auditLogs.resourceType, AUDIT_RESOURCE_TYPE.WORKSPACE),
+              legacyWorkspaceTeamEvent(),
+            ),
+          ) ?? sql`false`
+        );
+      case "court":
+        return eq(
+          auditLogs.resourceType,
+          AUDIT_RESOURCE_TYPE.CASE_LAW_MATTER_LINK,
+        );
+      case "automation":
+        return eq(auditLogs.resourceType, AUDIT_RESOURCE_TYPE.FLOW_RUN);
+      case "correspondence":
+        return eq(auditLogs.resourceType, AUDIT_RESOURCE_TYPE.CORRESPONDENCE);
+      default: {
+        category satisfies never;
+        return panic(`Unhandled category: ${String(category)}`);
+      }
+    }
+  };
+
+  return (category: MatterActivityCategory): CategoryRows => {
+    switch (category) {
+      case "all":
+        return { type: "one-walk", condition: undefined };
+      case "tasks":
+        // A task's entry counts whatever category it was stored with, so its
+        // rows have no category to walk by.
+        return {
+          type: "one-walk",
+          condition: or(
+            eq(auditLogs.activityCategory, category),
+            and(
+              isNull(auditLogs.activityCategory),
+              legacyCategoryCondition(category),
+            ),
+            taskEntityResourceCondition(),
+          ),
+        };
+      case "documents":
+        return {
+          type: "two-walks",
+          stored: and(
+            eq(auditLogs.activityCategory, category),
+            or(
+              notInArray(auditLogs.resourceType, [
+                ...ENTITY_ACTIVITY_RESOURCE_TYPES,
+              ]),
+              sql`coalesce(${legacyResourceKind()}, '') <> 'task'`,
+            ),
+          ),
+          legacy: and(
+            isNull(auditLogs.activityCategory),
+            legacyCategoryCondition(category),
+          ),
+        };
+      case "automation":
+        return {
+          type: "two-walks",
+          stored: eq(auditLogs.activityCategory, category),
+          legacy: and(
+            isNull(auditLogs.activityCategory),
+            or(
+              ne(auditLogs.performerType, "user"),
+              legacyCategoryCondition(category),
+            ),
+          ),
+        };
+      case "matter":
+      case "team":
+      case "court":
+      case "correspondence":
+        return {
+          type: "two-walks",
+          stored: eq(auditLogs.activityCategory, category),
+          legacy: and(
+            isNull(auditLogs.activityCategory),
+            legacyCategoryCondition(category),
+          ),
+        };
+      default:
+        category satisfies never;
+        return panic(`Unhandled category: ${String(category)}`);
+    }
+  };
+};
+
 const createActivityExpressions = (context: AuditReadContext) => {
   const projectedChanges = auditReadChangesSql(context, auditLogs);
   const projectedContactChanges = auditReadChangesSql(
@@ -431,12 +573,6 @@ const createActivityExpressions = (context: AuditReadContext) => {
     siblingDeletedEntityMimeType,
     legacyResourceKind,
   } = createEntitySnapshotExpressions(context);
-  const taskEntityResourceCondition = () =>
-    and(
-      inArray(auditLogs.resourceType, ENTITY_ACTIVITY_RESOURCE_TYPES),
-      sql`${legacyResourceKind()} = 'task'`,
-    ) ?? sql`false`;
-
   const legacyWorkspaceTeamEvent = () =>
     sql<boolean>`(
     ${projectedChanges} ? 'membersAdded'
@@ -513,131 +649,10 @@ end`;
   else null
 end`;
 
-  const legacyCategoryCondition = (category: ActivityCategory): SQL => {
-    switch (category) {
-      case "documents":
-        return (
-          or(
-            eq(auditLogs.resourceType, AUDIT_RESOURCE_TYPE.USER_FILE),
-            and(
-              inArray(auditLogs.resourceType, ENTITY_ACTIVITY_RESOURCE_TYPES),
-              sql`coalesce(${legacyResourceKind()}, '') <> 'task'`,
-            ),
-          ) ?? sql`false`
-        );
-      case "tasks":
-        return (
-          and(
-            inArray(auditLogs.resourceType, ENTITY_ACTIVITY_RESOURCE_TYPES),
-            sql`${legacyResourceKind()} = 'task'`,
-          ) ?? sql`false`
-        );
-      case "matter":
-        return (
-          and(
-            eq(auditLogs.resourceType, AUDIT_RESOURCE_TYPE.WORKSPACE),
-            sql`NOT ${legacyWorkspaceTeamEvent()}`,
-          ) ?? sql`false`
-        );
-      case "team":
-        return (
-          or(
-            inArray(auditLogs.resourceType, [
-              AUDIT_RESOURCE_TYPE.WORKSPACE_MEMBER,
-              AUDIT_RESOURCE_TYPE.WORKSPACE_CONTACT,
-            ]),
-            and(
-              eq(auditLogs.resourceType, AUDIT_RESOURCE_TYPE.WORKSPACE),
-              legacyWorkspaceTeamEvent(),
-            ),
-          ) ?? sql`false`
-        );
-      case "court":
-        return eq(
-          auditLogs.resourceType,
-          AUDIT_RESOURCE_TYPE.CASE_LAW_MATTER_LINK,
-        );
-      case "automation":
-        return eq(auditLogs.resourceType, AUDIT_RESOURCE_TYPE.FLOW_RUN);
-      case "correspondence":
-        return eq(auditLogs.resourceType, AUDIT_RESOURCE_TYPE.CORRESPONDENCE);
-      default: {
-        category satisfies never;
-        return panic(`Unhandled category: ${String(category)}`);
-      }
-    }
-  };
-
-  /**
-   * The rows of a category. Each side of `two-walks` fixes its category, so an
-   * index hands its rows out newest first and the walk ends with the page. One
-   * condition for both sides leaves no such index: the planner may then read
-   * and sort everything the matter has left.
-   */
-  const categoryRows = (category: MatterActivityCategory): CategoryRows => {
-    switch (category) {
-      case "all":
-        return { type: "one-walk", condition: undefined };
-      case "tasks":
-        // A task's entry counts whatever category it was stored with, so its
-        // rows have no category to walk by.
-        return {
-          type: "one-walk",
-          condition: or(
-            eq(auditLogs.activityCategory, category),
-            and(
-              isNull(auditLogs.activityCategory),
-              legacyCategoryCondition(category),
-            ),
-            taskEntityResourceCondition(),
-          ),
-        };
-      case "documents":
-        return {
-          type: "two-walks",
-          stored: and(
-            eq(auditLogs.activityCategory, category),
-            or(
-              notInArray(auditLogs.resourceType, [
-                ...ENTITY_ACTIVITY_RESOURCE_TYPES,
-              ]),
-              sql`coalesce(${legacyResourceKind()}, '') <> 'task'`,
-            ),
-          ),
-          legacy: and(
-            isNull(auditLogs.activityCategory),
-            legacyCategoryCondition(category),
-          ),
-        };
-      case "automation":
-        return {
-          type: "two-walks",
-          stored: eq(auditLogs.activityCategory, category),
-          legacy: and(
-            isNull(auditLogs.activityCategory),
-            or(
-              ne(auditLogs.performerType, "user"),
-              legacyCategoryCondition(category),
-            ),
-          ),
-        };
-      case "matter":
-      case "team":
-      case "court":
-      case "correspondence":
-        return {
-          type: "two-walks",
-          stored: eq(auditLogs.activityCategory, category),
-          legacy: and(
-            isNull(auditLogs.activityCategory),
-            legacyCategoryCondition(category),
-          ),
-        };
-      default:
-        category satisfies never;
-        return panic(`Unhandled category: ${String(category)}`);
-    }
-  };
+  const categoryRows = createCategoryRows({
+    legacyResourceKind,
+    legacyWorkspaceTeamEvent,
+  });
 
   const activityActionCondition = (action: MatterActivityAction): SQL => {
     if (action === "all") {
