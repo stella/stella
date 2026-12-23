@@ -57,7 +57,7 @@ const hashes = async (files: readonly string[]) =>
     await Promise.all(
       files.map(async (file) => [
         file,
-        sha256Hex(await Bun.file(path.join(REPOSITORY, file)).arrayBuffer()),
+        sha256Hex(await Bun.file(path.join(REPOSITORY, file)).bytes()),
       ]),
     ),
   );
@@ -101,7 +101,7 @@ const write = async () => {
 };
 
 if (import.meta.main) {
-  switch (process.argv.at(2)) {
+  switch (process.argv.at(2) ?? "") {
     case "--print":
       process.stdout.write(flutedGlassSvg());
       break;

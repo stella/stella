@@ -4,6 +4,8 @@
 // carry no ground of their own, so the same rays sit on a light and on a dark
 // surface; only their strength differs.
 
+import { panic } from "better-result";
+
 /** The drawing's own coordinates. Surfaces stretch it to their shape. */
 const WIDTH = 1000;
 const HEIGHT = 975;
@@ -209,10 +211,10 @@ const rayGradient = (
   index: number,
   scope: string,
 ) => {
-  const stops = OPACITY_STOPS.map(
-    (offset, stop) =>
-      `<stop offset="${offset}%" stop-color="${colour}" stop-opacity="${opacities[stop]}"/>`,
-  );
+  const stops = OPACITY_STOPS.map((offset, stop) => {
+    const opacity = opacities[stop] ?? panic("A ray has an opacity per stop.");
+    return `<stop offset="${offset}%" stop-color="${colour}" stop-opacity="${opacity}"/>`;
+  });
   return `<linearGradient id="${scope}-ray-${index}" x1="0" y1="0" x2="0" y2="1">${stops.join("")}</linearGradient>`;
 };
 

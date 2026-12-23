@@ -15,7 +15,7 @@
     "apps/landing/public/brand/stella-wordmark.svg": "88a166d78b584cca1dcb7d126e1c319409fbcc90f6c4c982c31f966caab59051",
     "apps/landing/scripts/render-og-card.ts": "5b79c84566fad55d5532ac29c077f464bf5691f615d858203ac79d7c58497cb5",
     "apps/landing/src/lib/og-card-text.ts": "8e12442da9afe8a759e8f62f73bb2be8a8541178fac58e4a8fb5b02fba327741",
-    "apps/landing/src/lib/og-card.ts": "12ceace53ae9517c4ef9c4d3eca049fe9d71209826185f30f9b716c43c4ede54"
+    "apps/landing/src/lib/og-card.ts": "0817a5561643bb667bfd9ab0f9b18be5839ba13a7811f0055dba65a08937318d"
   },
   "phone": {
     "height": 1688,

@@ -41,7 +41,7 @@ type OgCardOptions = {
  */
 export const renderOgCard = async (options: OgCardOptions): Promise<Buffer> => {
   const face = CARD_FACES[options.direction ?? "ltr"];
-  const rendered = new Resvg(await cardSvg(options), {
+  const rendered = new Resvg(cardSvg(options), {
     fitTo: { mode: "width", value: WIDTH },
     font: { fontFiles: [face.path], loadSystemFonts: false },
   }).render();
@@ -52,11 +52,11 @@ export const renderOgCard = async (options: OgCardOptions): Promise<Buffer> => {
     .buffer();
 };
 
-const cardSvg = async ({
+const cardSvg = ({
   headline,
   badge,
   direction = "ltr",
-}: OgCardOptions): Promise<string> => {
+}: OgCardOptions): string => {
   const rtl = direction === "rtl";
   // The whole card mirrors, not just the text: an Arabic reader starts at the
   // right edge, so the wordmark and the headline both anchor there.

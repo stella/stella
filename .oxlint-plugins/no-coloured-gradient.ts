@@ -120,7 +120,7 @@ const GRADIENT_ELEMENT = /^(?:linear|radial)gradient$/iu;
 const GRADIENT_MARKUP = /<(?:linear|radial)gradient\b/iu;
 
 const isColouredStop = (token: string): boolean => {
-  const arbitrary = ARBITRARY_STOP.exec(token)?.groups?.["value"];
+  const arbitrary = ARBITRARY_STOP.exec(token)?.groups?.value;
   return arbitrary === undefined
     ? COLOURED_STOP.test(classBaseName(token))
     : namesColour(arbitrary);
