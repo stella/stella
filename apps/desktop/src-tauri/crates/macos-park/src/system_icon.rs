@@ -50,7 +50,8 @@ pub fn system_icon_png(icon: SystemIcon<'_>) -> Option<Vec<u8>> {
 }
 
 fn blank_document_png(size: NSSize) -> Option<Vec<u8>> {
-  png(&image(SystemIcon::ContentType(BLANK_DOCUMENT_TYPE))?, size)
+  let blank = image(SystemIcon::ContentType(BLANK_DOCUMENT_TYPE))?;
+  png(&blank, size)
 }
 
 fn image(icon: SystemIcon<'_>) -> Option<Retained<NSImage>> {

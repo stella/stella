@@ -8,16 +8,16 @@
     <link href="./static-dialog.css" rel="stylesheet" />
   </head>
   <body>
-    <div class="dialog">
+    <main class="dialog">
       <div class="avatar" id="avatar"></div>
-      <div class="title" id="title"></div>
-      <div class="subtitle" id="subtitle"></div>
-      <div class="file-name" id="fileName"></div>
+      <h1 class="title" id="title"></h1>
+      <p class="subtitle" id="subtitle"></p>
+      <p class="file-name" id="fileName"></p>
       <div class="actions">
         <button data-variant="secondary" id="denyBtn"></button>
         <button data-variant="primary" id="allowBtn"></button>
       </div>
-    </div>
+    </main>
     <script type="module">
       import { installNativeContextMenuPolicy } from "../shared/native-context-menu";
       import { styleDialogButtons } from "./static-dialog-buttons";
@@ -25,7 +25,8 @@
       installNativeContextMenuPolicy(document);
       styleDialogButtons();
     </script>
-    <script>
+    <script type="module">
+      import { fitStaticDialog } from "./static-dialog-fit.js";
       // Params and wording both arrive in the URL hash, set by Rust when it
       // opens the window: the dialog carries no strings of its own, so it
       // speaks whatever language the rest of the app is running in.
@@ -85,6 +86,11 @@
         .addEventListener("click", function () {
           respond(true);
         });
+      fitStaticDialog((size) =>
+        window.__TAURI_INTERNALS__
+          ? window.__TAURI_INTERNALS__.invoke("fit_static_dialog", size)
+          : Promise.resolve(null),
+      );
     </script>
   </body>
 </html>

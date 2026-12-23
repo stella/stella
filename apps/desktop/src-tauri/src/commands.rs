@@ -223,7 +223,7 @@ pub async fn fit_static_dialog(
 ) -> Result<StaticDialogBounds, String> {
   if !matches!(
     window.label(),
-    "selfhost-connect-dialog" | "pdf-sign-dialog"
+    "selfhost-connect-dialog" | "pdf-sign-dialog" | "takeover-dialog"
   ) {
     return Err("Only static approval dialogs can request content sizing".into());
   }

@@ -28,7 +28,7 @@ body {
   @apply w-full shrink-0 px-6 pt-14 pb-5;
 }
 
-/* The takeover request opens at one fixed size, without a title-bar inset. */
+/* The takeover request keeps the system's own title bar above it. */
 .dialog:has(> .avatar) {
   @apply pt-7;
 }
@@ -59,7 +59,7 @@ body {
 }
 
 .file-name {
-  @apply bg-muted text-muted-foreground mx-auto mb-5 block w-fit max-w-full truncate rounded-md px-2.5 py-1 text-xs;
+  @apply bg-muted text-foreground mx-auto mb-5 w-fit max-w-full rounded-lg px-3 py-1.5 text-center text-sm font-medium wrap-anywhere;
 }
 
 /* Signing: the file and the certificate are read at a glance; the rest

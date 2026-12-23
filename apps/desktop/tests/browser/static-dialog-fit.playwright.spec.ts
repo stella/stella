@@ -44,9 +44,10 @@ for (const file of locales) {
     throw new TypeError("Missing dialog catalogue");
   }
   const strings = flattenStrings(catalog.dialog);
-  for (const kind of ["selfhost-connect", "pdf-sign"] as const) {
+  for (const kind of ["selfhost-connect", "pdf-sign", "takeover"] as const) {
     test(`${locale} ${kind} fits its localized content`, async ({ page }) => {
-      await page.setViewportSize({ width: 420, height: 320 });
+      // Shorter than any dialog, so only its own fit can give it room.
+      await page.setViewportSize({ width: 420, height: 100 });
       await page.exposeFunction(
         "resizeDialog",
         async ({ width, height }: { width: number; height: number }) => {
@@ -78,6 +79,8 @@ for (const file of locales) {
         strings: JSON.stringify(strings),
         webOrigin: "https://matters.example.test",
         apiBaseUrl: "https://api.matters.example.test",
+        requester: "Aleksandra Wiśniewska-Kowalczyk",
+        fileName: "Commercial lease renewal — Riverside office premises.docx",
         documentName:
           "Commercial lease renewal — Riverside office premises.pdf",
         workspaceName: "Riverside office lease renewal",
@@ -105,7 +108,7 @@ for (const file of locales) {
             return (
               rect.bottom <= innerHeight &&
               rect.width <= innerWidth &&
-              innerHeight > 320
+              innerHeight !== 100
             );
           }),
         )
@@ -118,9 +121,12 @@ for (const file of locales) {
             ?.getBoundingClientRect().top ?? 0,
       }));
       expect(layout.scrolling).toBe(false);
-      expect(layout.firstContentTop).toBeGreaterThanOrEqual(
-        TITLE_BAR_CLEARANCE,
-      );
+      // The takeover request keeps the system's own title bar.
+      if (kind !== "takeover") {
+        expect(layout.firstContentTop).toBeGreaterThanOrEqual(
+          TITLE_BAR_CLEARANCE,
+        );
+      }
       await expect(page.getByRole("button").last()).toBeInViewport({
         ratio: 1,
       });
