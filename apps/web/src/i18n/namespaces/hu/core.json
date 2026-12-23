@@ -616,7 +616,7 @@
       "invoiceSellerVatIdMissing": "Az eladói profilból hiányzik a közösségi adószám.",
       "invoiceTaxableSupplyDateMissing": "A számlán nincs teljesítési dátum.",
       "invoiceTransitionUnavailable": "A számla jelenlegi állapota nem teszi lehetővé ezt a műveletet.",
-      "legalHoldActive": "A törlés le van tiltva, mert ezeket az adatokat meg kell őrizni.",
+      "legalHoldActive": "A törlés le van tiltva, mert ezekre az adatokra jogi megőrzés vonatkozik. Ezt előbb egy tulajdonosnak vagy adminisztrátornak kell feloldania.",
       "legalSourceEntityLimitReached": "Ez az ügy elérte az elemek korlátját, ezért a dokumentum nem hozható létre.",
       "legalSourceFilePropertyMissing": "Ebből az ügyből hiányzik egy fájltulajdonság, ezért a dokumentum nem hozható létre.",
       "letterheadNotApplied": "Nem sikerült hozzáadni a levélpapírt. Ellenőrizze az élőfejeket és az élőlábakat, vagy kapcsolja ki a levélpapírt, majd próbálja újra.",

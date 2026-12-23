@@ -616,7 +616,7 @@
       "invoiceSellerVatIdMissing": "Il profilo emittente non ha una partita IVA.",
       "invoiceTaxableSupplyDateMissing": "La fattura non ha una data di effettuazione dell’operazione.",
       "invoiceTransitionUnavailable": "Lo stato attuale della fattura non consente questa azione.",
-      "legalHoldActive": "L’eliminazione è bloccata perché questi record devono essere conservati.",
+      "legalHoldActive": "L’eliminazione è bloccata perché questi record sono soggetti a un blocco a fini legali. Prima un proprietario o un amministratore deve rimuoverlo.",
       "legalSourceEntityLimitReached": "Questa pratica ha raggiunto il limite di elementi, quindi non è stato possibile creare il documento.",
       "legalSourceFilePropertyMissing": "In questa pratica manca una proprietà file, quindi non è stato possibile creare il documento.",
       "letterheadNotApplied": "Impossibile aggiungere la carta intestata. Controlla le intestazioni e i piè di pagina o disattiva la carta intestata e riprova.",

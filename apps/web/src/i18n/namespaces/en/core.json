@@ -616,7 +616,7 @@
       "invoiceSellerVatIdMissing": "The seller profile has no VAT ID.",
       "invoiceTaxableSupplyDateMissing": "The invoice has no taxable supply date.",
       "invoiceTransitionUnavailable": "The invoice's current status doesn't allow this action.",
-      "legalHoldActive": "Deletion is blocked because these records must be preserved.",
+      "legalHoldActive": "Deletion is blocked because these records are under a legal hold. An owner or admin must release the hold first.",
       "legalSourceEntityLimitReached": "This matter has reached its item limit, so the document could not be created.",
       "legalSourceFilePropertyMissing": "This matter is missing a file property, so the document could not be created.",
       "letterheadNotApplied": "Couldn't add the letterhead. Check the headers and footers or turn off letterhead and try again.",

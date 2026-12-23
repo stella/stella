@@ -616,7 +616,7 @@
       "invoiceSellerVatIdMissing": "Pardavėjo profilyje nenurodytas PVM mokėtojo kodas.",
       "invoiceTaxableSupplyDateMissing": "Sąskaitoje nenurodyta paslaugų suteikimo data.",
       "invoiceTransitionUnavailable": "Dabartinė sąskaitos būsena neleidžia atlikti šio veiksmo.",
-      "legalHoldActive": "Ištrynimas užblokuotas, nes šie įrašai turi būti išsaugoti.",
+      "legalHoldActive": "Ištrynimas užblokuotas, nes šiems įrašams taikoma teisinio saugojimo prievolė. Pirmiausia ją turi panaikinti savininkas arba administratorius.",
       "legalSourceEntityLimitReached": "Šioje byloje pasiektas elementų limitas, todėl dokumento sukurti nepavyko.",
       "legalSourceFilePropertyMissing": "Šioje byloje trūksta failo ypatybės, todėl dokumento sukurti nepavyko.",
       "letterheadNotApplied": "Nepavyko pridėti firminio blanko. Patikrinkite puslapines antraštes ir poraštes arba išjunkite firminį blanką ir bandykite dar kartą.",
