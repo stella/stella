@@ -8,6 +8,7 @@ import { sha256Hex } from "@stll/sha256/bun";
 
 import type { ScopedDb } from "@/api/db/safe-db-types";
 import { caseLawDecisions } from "@/api/db/schema";
+import type { ChunkGrant } from "@/api/handlers/case-law/ingestion/bulk-load/chunk-governor";
 import { BulkLoadRefusedError } from "@/api/handlers/case-law/ingestion/bulk-load/refusal";
 import { hasPreparedUsableAst } from "@/api/handlers/case-law/ingestion/pipeline/decision-projection";
 import type { SafeId } from "@/api/lib/branded-types";
@@ -61,6 +62,7 @@ type StoredPointers = Awaited<ReturnType<typeof readStoredPointers>>[number];
 type ReadStoredOptions = {
   scopedDb: ScopedDb;
   decisionIds: readonly SafeId<"caseLawDecision">[];
+  grant: ChunkGrant;
   signal?: AbortSignal;
 };
 
@@ -77,9 +79,10 @@ export type StoredDocuments<T> = ReadonlyMap<
  * again.
  */
 const readStored = async <T>(
-  { scopedDb, decisionIds, signal }: ReadStoredOptions,
+  { scopedDb, decisionIds, grant, signal }: ReadStoredOptions,
   read: (row: StoredPointers) => Promise<T>,
 ): Promise<Result<StoredDocuments<T>, BulkLoadRefusedError>> => {
+  grant.assertCovers(decisionIds.length);
   if (decisionIds.length === 0) {
     return Result.ok(new Map());
   }

@@ -5,6 +5,7 @@ import { drizzle } from "drizzle-orm/pglite";
 import fc from "fast-check";
 import * as v from "valibot";
 
+import { defaultConfig } from "@stll/db-load-gate/health";
 import { DECISION_IDENTIFIER_TYPES } from "@stll/legal-ast/decision-identifier";
 import { assertProperty, propertyTestTimeout } from "@stll/property-testing";
 import { rejectionOf } from "@stll/property-testing/rejection";
@@ -31,10 +32,12 @@ import {
 } from "@/api/db/schema";
 import { envBase } from "@/api/env-base";
 import { courtListenerImport } from "@/api/handlers/case-law/ingestion/adapters/courtlistener/import";
+import { governedRunExitCode } from "@/api/handlers/case-law/ingestion/bulk-load/chunk-governor";
 import {
   decodePriorSave,
   encodePriorSave,
 } from "@/api/handlers/case-law/ingestion/bulk-load/prior-save";
+import type { BulkRestoreOptions } from "@/api/handlers/case-law/ingestion/bulk-load/restore-part";
 import type { BulkLoadWriteDoor } from "@/api/handlers/case-law/ingestion/bulk-load/runner";
 import { createSafeId, toSafeId } from "@/api/lib/branded-types";
 import { executedRows } from "@/api/lib/db/executed-rows";
@@ -293,6 +296,80 @@ test("a restored decision is byte for byte what it was, with the links and ident
       .from(caseLawCitations)
       .where(eq(caseLawCitations.citingDecisionId, citing)),
   ).toEqual([{ to: id }]);
+});
+
+test("a restore's dry run asks before every chunk, says how far it read and stops when told", async () => {
+  await insertAll(corpusOf([1, 2, 3, 4]));
+  await replaceAll(editedCorpus([1, 2, 3, 4]), "run-replace");
+  const governorAnswering = (
+    verdict: () => "normal" | "stop",
+    events: string[] = [],
+  ): BulkRestoreOptions["governor"] => {
+    let now = 1_000_000;
+    return {
+      readVerdict: async () => {
+        events.push("asked");
+        return await Promise.resolve({ kind: verdict(), signals: [] });
+      },
+      config: { ...defaultConfig, busyWindows: [], maxHeldMs: 60_000 },
+      clock: () => now,
+      sleep: async (milliseconds) => {
+        events.push("waited");
+        now += milliseconds;
+        await Promise.resolve();
+      },
+    };
+  };
+  const chunking = { initial: 1, floor: 1, attempts: 2 };
+  const events: string[] = [];
+  const progress: unknown[] = [];
+  const surveyed = await restore("run-replace", {
+    dryRun: true,
+    chunking,
+    governor: governorAnswering(() => "normal", events),
+    log: (event, fields) => {
+      if (event === "case_law.bulk_restore.survey_progress") {
+        progress.push(fields);
+      }
+    },
+  });
+  expect(surveyed).toMatchObject({ type: "surveyed" });
+  expect(events).toEqual([1, 2, 3, 4].flatMap(() => ["asked", "waited"]));
+  expect(progress.at(-1)).toMatchObject({ decisions: 4, partDecisions: 4 });
+
+  let asked = 0;
+  const stopped = await restore("run-replace", {
+    dryRun: true,
+    chunking,
+    governor: governorAnswering(() => {
+      asked += 1;
+      return asked === 1 ? "normal" : "stop";
+    }),
+  });
+  expect(stopped).toMatchObject({
+    type: "stopped",
+    stop: { type: "governor-stopped", verdict: "stop" },
+    summary: { restored: 1 },
+  });
+  expect(governedRunExitCode(stopped)).toBe(2);
+
+  const stop = new AbortController();
+  const reason = new DOMException("The task was stopped", "AbortError");
+  const read: string[] = [];
+  const stopping = restore("run-replace", {
+    dryRun: true,
+    chunking,
+    signal: stop.signal,
+    governor: governorAnswering(() => {
+      stop.abort(reason);
+      return "normal";
+    }),
+    log: (event) => {
+      read.push(event);
+    },
+  });
+  expect(await rejectionOf(stopping)).toBe(reason);
+  expect(read).toEqual([]);
 });
 
 test("an identifier someone declared after the replacement stays", async () => {
