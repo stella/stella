@@ -370,7 +370,7 @@ export const linkSupersededIndexDecisions = async ({
       return stopped("governor");
     }
     const start = next;
-    // db-await-in-loop: one page per transaction under the exclusive graph gate, as the governor admits them
+    // One page per transaction under the exclusive graph gate, as the governor admits them.
     const ran = await underLane(
       async (transact) => await linkPageFrom(start, transact),
     );
