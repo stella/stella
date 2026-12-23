@@ -114,8 +114,10 @@ await runScriptWithErrorOutput(async () => {
   const stop = openScriptStop();
   const clock = () => Temporal.Now.instant().epochMilliseconds;
   const config = schedulerBackfillConfig();
+  // The plan's session waits for the load itself; the verdict must not.
+  const verdicts = await openCaseLawReadOnlySession({ reads: "self-governed" });
   const readVerdict = createDatabaseLoadVerdictReader({
-    db: { transaction: async (work) => await ingestionDb(work) },
+    db: { transaction: async (work) => await verdicts.ingestionDb(work) },
     tableName: "case_law_decisions",
     config,
     clock,
