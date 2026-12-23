@@ -1,4 +1,5 @@
 import { accessArea } from "./areas/access";
+import type { WorkflowArea } from "./areas/area";
 import { chatArea } from "./areas/chat";
 import { contactsArea } from "./areas/contacts";
 import { documentsArea } from "./areas/documents";
@@ -9,6 +10,7 @@ import { moneyArea } from "./areas/money";
 import {
   EVIDENCE_ANNOTATION,
   MOCK_ANNOTATION,
+  SCREEN_ANNOTATION,
   type WorkflowSequence,
 } from "./evidence";
 
@@ -42,6 +44,34 @@ export const REQUIRED_EVIDENCE = {
   ...moneyArea.required,
 } as const satisfies Record<WorkflowTag, WorkflowSequence>;
 
+const areas: readonly WorkflowArea[] = [
+  accessArea,
+  chatArea,
+  contactsArea,
+  documentsArea,
+  emailArea,
+  legalArea,
+  mattersArea,
+  moneyArea,
+];
+
+/** What each journey claims to cover beyond its writes, by tag. */
+export const JOURNEY_COVERS = new Map(
+  areas.flatMap(({ covers }) => Object.entries(covers ?? {})),
+);
+
+/** Every note a passing journey leaves, evidence first and in order. */
+export const requiredAnnotations = (tag: WorkflowTag) => [
+  ...REQUIRED_EVIDENCE[tag].map((description) => ({
+    type: EVIDENCE_ANNOTATION,
+    description,
+  })),
+  ...(JOURNEY_COVERS.get(tag)?.screens ?? []).map((description) => ({
+    type: SCREEN_ANNOTATION,
+    description,
+  })),
+];
+
 type WorkflowAnnotation = { type: string; description?: string | undefined };
 
 const evidenceFailures = (
@@ -68,6 +98,31 @@ const evidenceFailures = (
     : [`${tag} missing ordered evidence: ${missing.join(", ")}`];
 };
 
+const screenFailures = (
+  tag: WorkflowTag,
+  annotations: readonly WorkflowAnnotation[],
+) => {
+  const opened = new Set(
+    annotations
+      .filter(({ type }) => type === SCREEN_ANNOTATION)
+      .map(({ description }) => description),
+  );
+  const missing = (JOURNEY_COVERS.get(tag)?.screens ?? []).filter(
+    (screen) => !opened.has(screen),
+  );
+  return missing.length === 0
+    ? []
+    : [`${tag} never opened a screen it covers: ${missing.join(", ")}`];
+};
+
+const journeyFailures = (
+  tag: WorkflowTag,
+  annotations: readonly WorkflowAnnotation[],
+) => [
+  ...evidenceFailures(tag, annotations),
+  ...screenFailures(tag, annotations),
+];
+
 /** What a journey that just ran did not show, for the test to report itself. */
 export const missingEvidence = ({
   tags,
@@ -78,7 +133,7 @@ export const missingEvidence = ({
 }) =>
   Object.values(CORE_WORKFLOW)
     .filter((tag) => tags.includes(tag))
-    .flatMap((tag) => evidenceFailures(tag, annotations));
+    .flatMap((tag) => journeyFailures(tag, annotations));
 
 type WorkflowRun = {
   title?: string | undefined;
@@ -132,7 +187,7 @@ const workflowVerdict = (
       failures: [`${tag} must pass on its first and only attempt`],
     };
   }
-  const failures = evidenceFailures(tag, result.annotations);
+  const failures = journeyFailures(tag, result.annotations);
   return {
     tag,
     outcome:
