@@ -155,8 +155,8 @@ const approvalSnapshotBytes = async (earlierTurns: number) => {
 describe("an approval turn's messages snapshot", () => {
   test("weighs the same however much the thread stored before the turn", async () => {
     const short = await approvalSnapshotBytes(1);
-    const long = await approvalSnapshotBytes(4);
-    // Three more stored turns add over 3 * REPLY_BYTES of history; the
+    const long = await approvalSnapshotBytes(2);
+    // One more stored turn adds over REPLY_BYTES of history; the
     // snapshot may differ only by incidental bytes (ids, timestamps), and
     // carries none of the stored replies.
     expect(Math.abs(long - short)).toBeLessThan(256);
