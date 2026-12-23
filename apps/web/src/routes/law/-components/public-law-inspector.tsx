@@ -98,6 +98,7 @@ const MemberInspectorPersistence = ({ user }: { user: AuthenticatedUser }) => {
     userId: user.id,
   };
   useInspectorTabPersistence(scope);
+  useForgetEndedMatters(scope);
   useCloseEndedMatterTabs(scope);
   return null;
 };

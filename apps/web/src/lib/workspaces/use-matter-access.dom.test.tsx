@@ -43,7 +43,9 @@ const { act, cleanup, renderHook, waitFor } =
   await import("@testing-library/react");
 const { QueryClient, QueryClientProvider } =
   await import("@tanstack/react-query");
-const { useMatterAccess } = await import("./use-matter-access");
+const { useForgetEndedMatters, useMatterAccess } =
+  await import("./use-matter-access");
+const { workspacesNavigationOptions } = await import("./queries");
 
 beforeEach(() => {
   list = Promise.withResolvers<Response>();
@@ -123,4 +125,50 @@ test("names nothing and forgets nothing when the matter list cannot be read", as
   await waitFor(() => expect(client.isFetching()).toBe(0));
   expect(result.current.size).toBe(0);
   expect(ended).toEqual([]);
+});
+
+test.each([
+  { left: ENDED, kept: false, why: "closed" },
+  { left: ARCHIVED, kept: true, why: "archived" },
+  { left: UNREADABLE, kept: true, why: "unreadable for now" },
+])("a matter that is $why leaves the list", async ({ left, kept }) => {
+  const caller = { organizationId: "organization", userId: "user" };
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
+  const readList = async (...ids: string[]) => {
+    list = Promise.withResolvers<Response>();
+    list.resolve(
+      Response.json({
+        items: [],
+        nextCursor: null,
+        workspaces: ids.map((id) => ({
+          id,
+          name: "Lease review",
+          lastActivityAt: "2026-11-01T12:00:00.000Z",
+        })),
+        features: { timeBilling: false },
+      }),
+    );
+    await client.query({
+      ...workspacesNavigationOptions(caller),
+      staleTime: 0,
+    });
+  };
+  await readList(LISTED, left);
+  const found = ["search", "lease"];
+  client.setQueryData(found, [{ workspaceId: left }]);
+  renderHook(() => useForgetEndedMatters(caller), {
+    wrapper: ({ children }: { children: ReactNode }) => (
+      <QueryClientProvider client={client}>{children}</QueryClientProvider>
+    ),
+  });
+
+  await readList(LISTED);
+  await waitFor(() => {
+    const asked = client.getQueryState(["workspaces", left]);
+    expect(kept ? asked?.status !== "pending" : asked === undefined).toBe(true);
+    expect(client.isFetching()).toBe(0);
+    expect(client.getQueryData(found) !== undefined).toBe(kept);
+  });
 });

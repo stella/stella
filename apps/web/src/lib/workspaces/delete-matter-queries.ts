@@ -1,10 +1,181 @@
-import type { QueryClient, QueryKey } from "@tanstack/react-query";
+import { hashKey } from "@tanstack/react-query";
+import type { Query, QueryClient, QueryKey } from "@tanstack/react-query";
 
+import { rootKeys } from "@/lib/account/auth-query-keys.logic";
+import { detached } from "@/lib/detached";
+import { APIError } from "@/lib/errors/api";
 import { isWorkspaceQueryKey } from "@/lib/workspace-realtime";
 import {
+  workspaceOptions,
   workspacesNavigationOptions,
   workspacesOptions,
 } from "@/lib/workspaces/queries";
+import type { WorkspaceNavigationCaller } from "@/lib/workspaces/queries.logic";
+
+const AUTH_QUERY_HASHES: ReadonlySet<string> = new Set(
+  Object.values(rootKeys).map((queryKey) => hashKey(queryKey)),
+);
+
+const isPlainObject = (value: object): boolean => {
+  const prototype: unknown = Object.getPrototypeOf(value);
+  return prototype === Object.prototype || prototype === null;
+};
+
+/** Whether an answer names the matter. Files and class instances are opaque. */
+const answerMentions = (answer: unknown, workspaceId: string): boolean => {
+  const seen = new WeakSet<object>();
+  const waiting: unknown[] = [answer];
+  while (waiting.length > 0) {
+    const value = waiting.pop();
+    if (typeof value === "string" && value.includes(workspaceId)) {
+      return true;
+    }
+    if (typeof value !== "object" || value === null || seen.has(value)) {
+      continue;
+    }
+    seen.add(value);
+    if (Array.isArray(value)) {
+      for (const item of value) {
+        waiting.push(item);
+      }
+    } else if (isPlainObject(value)) {
+      for (const [key, item] of Object.entries(value)) {
+        waiting.push(key, item);
+      }
+    }
+  }
+  return false;
+};
+
+const belongsToAnotherMatter = (query: Query, workspaceId: string): boolean => {
+  const reads = query.meta?.resourceReads;
+  return (
+    reads !== undefined &&
+    !("type" in reads) &&
+    reads.scope.type === "workspace" &&
+    reads.scope.workspaceId !== workspaceId
+  );
+};
+
+const empty = (query: Query) => {
+  // Not `reset()`: that cancels a read a page may be waiting for, and brings
+  // back the data a restored query was created with.
+  query.setState({
+    data: undefined,
+    dataUpdatedAt: 0,
+    error: null,
+    status: "pending",
+  });
+};
+
+/**
+ * Drops the answers that can still name a matter closed to the reader.
+ *
+ * Search, mentions and lists read across matters under keys that name none, so
+ * no list of queries is kept here. An answer nobody is looking at goes unless
+ * it is declared to belong to another matter: it is only a cache, and a new
+ * query is covered without being registered. An answer on screen that names the
+ * matter is emptied and read again, so its view loads instead of showing the
+ * old one; the others stay, so the reader's open work is left alone.
+ */
+export const dropEndedMatterAnswers = (
+  queryClient: QueryClient,
+  workspaceId: string,
+): void => {
+  const cache = queryClient.getQueryCache();
+  const judgeOnceAnswered = async (query: Query) => {
+    await Promise.allSettled([query.promise]);
+    if (!answerMentions(query.state.data, workspaceId)) {
+      return;
+    }
+    empty(query);
+    await queryClient.refetchQueries({
+      type: "active",
+      predicate: (candidate) => candidate === query,
+    });
+  };
+  const restarted = new Set<Query>();
+  for (const query of cache.getAll()) {
+    const observed = query.getObserversCount() > 0;
+    if (
+      AUTH_QUERY_HASHES.has(query.queryHash) ||
+      // A view of the matter itself is leaving; reading it again would only
+      // meet the same refusal.
+      (observed && isWorkspaceQueryKey(query.queryKey, workspaceId))
+    ) {
+      continue;
+    }
+    const mentions = answerMentions(query.state.data, workspaceId);
+    if (query.state.fetchStatus !== "idle") {
+      // Asked before the matter ended, perhaps: judged again once it answers.
+      if (mentions) {
+        empty(query);
+      }
+      detached(judgeOnceAnswered(query), "ended-matters.judge-answer");
+    } else if (observed) {
+      if (mentions) {
+        empty(query);
+        restarted.add(query);
+      }
+    } else if (mentions || !belongsToAnotherMatter(query, workspaceId)) {
+      // Emptied too: an observer that moved on to another key may still show
+      // this answer while the next one loads.
+      empty(query);
+      cache.remove(query);
+    }
+  }
+  detached(
+    queryClient.refetchQueries({
+      type: "active",
+      predicate: (query) => restarted.has(query),
+    }),
+    "ended-matters.read-again",
+  );
+};
+
+/**
+ * Follows the reader's matter list and drops the answers of a matter that left
+ * it, in every tab and wherever the reader is. A matter also leaves the list
+ * when it is archived, so the matter itself is asked first.
+ */
+export const watchEndedMatters = (
+  queryClient: QueryClient,
+  caller: WorkspaceNavigationCaller,
+): (() => void) => {
+  const { queryKey } = workspacesNavigationOptions(caller);
+  const queryHash = hashKey(queryKey);
+  const listedIds = () =>
+    queryClient.getQueryData(queryKey)?.workspaces.map(({ id }) => id);
+  let known = listedIds() ?? [];
+  const dropIfEnded = async (workspaceId: string) => {
+    try {
+      await queryClient.query({
+        ...workspaceOptions(workspaceId),
+        retry: false,
+        staleTime: 0,
+      });
+    } catch (error) {
+      if (APIError.is(error) && error.status === 404) {
+        dropEndedMatterAnswers(queryClient, workspaceId);
+      }
+    }
+  };
+  return queryClient.getQueryCache().subscribe((event) => {
+    if (
+      event.type !== "updated" ||
+      event.action.type !== "success" ||
+      event.query.queryHash !== queryHash
+    ) {
+      return;
+    }
+    const listed = listedIds() ?? [];
+    const left = known.filter((id) => !listed.includes(id));
+    known = listed;
+    for (const workspaceId of left) {
+      detached(dropIfEnded(workspaceId), "ended-matters.drop-answers");
+    }
+  });
+};
 
 /** Drops everything cached from a matter that was deleted or closed to the reader. */
 export const removeMatterQueries = async (
@@ -17,6 +188,7 @@ export const removeMatterQueries = async (
   };
   await queryClient.cancelQueries(filters);
   queryClient.removeQueries(filters);
+  dropEndedMatterAnswers(queryClient, workspaceId);
 };
 
 type DeleteMatterQueriesOptions = {

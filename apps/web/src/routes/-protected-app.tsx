@@ -98,6 +98,7 @@ import {
   workspaceOptions,
   workspacesNavigationOptions,
 } from "@/lib/workspaces/queries";
+import { useForgetEndedMatters } from "@/lib/workspaces/use-matter-access";
 import { shouldForceSidebarCollapsed } from "@/routes/-inspector-pane-width";
 import { ChatMenuContent } from "@/routes/-protected-app/-components/chat-menu-content";
 import { ExactDuplicateUploadDialog } from "@/routes/-protected-app/-components/exact-duplicate-upload-dialog";
@@ -249,6 +250,10 @@ const ProtectedAppFrameInner = ({
   const routeMatterChromeStyle = matterChromeStyle(activeMatterColor);
   // Restore the authenticated tab scope before any previous scope can paint.
   const reserveRestoredPane = useInspectorTabPersistence({
+    organizationId: inspectorBroadcastOrganizationId,
+    userId: inspectorBroadcastUserId,
+  });
+  useForgetEndedMatters({
     organizationId: inspectorBroadcastOrganizationId,
     userId: inspectorBroadcastUserId,
   });

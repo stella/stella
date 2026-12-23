@@ -1,9 +1,13 @@
-import { useQueries, useQuery } from "@tanstack/react-query";
+import { useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 
 import { useExternalSyncEffect, useLatestCallback } from "@stll/ui/effects";
 
 import { APIError } from "@/lib/errors/api";
 import { queryView } from "@/lib/query-view.logic";
+import {
+  dropEndedMatterAnswers,
+  watchEndedMatters,
+} from "@/lib/workspaces/delete-matter-queries";
 import {
   workspaceOptions,
   workspacesNavigationOptions,
@@ -33,6 +37,7 @@ export const useMatterAccess = ({
   workspaceIds,
   onEnded,
 }: UseMatterAccessOptions): ReadonlyMap<string, string> => {
+  const queryClient = useQueryClient();
   const ids = [...new Set(workspaceIds)];
   const listView = queryView(
     useQuery({
@@ -80,7 +85,12 @@ export const useMatterAccess = ({
     }
   }
 
-  const forget = useLatestCallback(onEnded);
+  const forget = useLatestCallback((endedIds: readonly string[]) => {
+    onEnded(endedIds);
+    for (const id of endedIds) {
+      dropEndedMatterAnswers(queryClient, id);
+    }
+  });
   const endedKey = ended.join(",");
   useExternalSyncEffect(() => {
     if (endedKey !== "") {
@@ -89,4 +99,16 @@ export const useMatterAccess = ({
   }, [endedKey, forget]);
 
   return names;
+};
+
+/** Forgets the answers of matters that close to the member while they work. */
+export const useForgetEndedMatters = ({
+  organizationId,
+  userId,
+}: WorkspaceNavigationCaller): void => {
+  const queryClient = useQueryClient();
+  useExternalSyncEffect(
+    () => watchEndedMatters(queryClient, { organizationId, userId }),
+    [queryClient, organizationId, userId],
+  );
 };
