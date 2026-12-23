@@ -226,7 +226,8 @@ geometrically.
   visually hidden until focus reveals it (a skip link, the data
   table's keyboard row action) stays in the tab order by design. [review]
 
-Report an outcome with `@stll/ui/toast` and put a field error next to the field.
+Report a completed or background outcome with `@stll/ui/toast` and put a field
+error next to the field.
 
 ## Destructive Actions
 
@@ -246,25 +247,32 @@ Report an outcome with `@stll/ui/toast` and put a field error next to the field.
 
 ## Saving, Failure & Drafts
 
-- **Say how a surface saves.** One that saves by itself shows saving, saved
-  and failed in one fixed place; one with a Save button shows that there are
-  unsaved changes. Never mix the two on one surface. [review]
+- **Say how a form or editor saves.** An editor that saves as the person
+  types shows saving, saved and failed in one fixed place; a form with a Save
+  button shows that there are unsaved changes. One form, card or editor uses
+  one of the two; a page may hold both kinds, and a switch or inline cell
+  needs no saved status. [review]
 - **A failed save stays visible** beside the work, with a retry, until it
-  succeeds or the person discards it. A toast that fades is not enough.
+  succeeds or the person discards it. A toast alone is not enough.
   [review]
-- **Leaving never drops a draft silently.** Pages register unsaved work
-  through `useUnsavedWork` (`no-direct-unsaved-work-guard`); dialogs report
-  it through `DialogFormState`.
-  [test: apps/web/src/dialog-form-inventory.test.ts]
+- **Leaving never drops a draft silently.** A web page registers unsaved work
+  through `useUnsavedWork`, the only place for route blockers and unload
+  handlers (`no-direct-unsaved-work-guard`); no check finds a page that
+  registers nothing. [review]
+- **A dialog reports unsaved work** through `DialogFormState`, on web and
+  desktop. [test: apps/web/src/dialog-form-inventory.test.ts]
 - **An error says what happened and what to do next.** Name the action that
-  failed, whether anything was saved, and the step that gets past it. [review]
+  failed and the step that gets past it. When a failed write may have saved
+  part of the work (a batch, several steps, autosave), say what was saved.
+  [review]
 
 ## One Name per Action
 
 An action has one verb across web, desktop, mobile and chat, in button,
-dialog, toast and menu alike: "Delete" destroys, "Remove" takes an item out of
-a place it can return to, "Discard" drops unsaved work, "Archive" can be
-restored. Reuse the existing translation before adding a string. [review]
+dialog, toast and menu alike. In English, "Delete" destroys, "Remove" takes an
+item out of a place it can return to, "Discard" drops unsaved work, "Archive"
+can be restored. `apps/web/src/i18n/glossary.json` maps "Delete" and "Remove"
+to the other languages, some of which use one verb for both. [review]
 
 ## Lists, Settings Pages & Search
 
