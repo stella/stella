@@ -189,6 +189,7 @@ testRlsWriteWorkflow(
                 editionLabel,
                 publicationYear: null,
                 publisher: null,
+                publicationPlace: null,
                 isbn: null,
                 primaryActEliOverride: null,
                 editorialCutoffDate: lawAsOf,
