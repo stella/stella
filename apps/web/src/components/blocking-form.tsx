@@ -148,6 +148,7 @@ type BlockingFormProps = Pick<
  * The caller owns validation and user-visible mutation errors. */
 export const BlockingForm = ({
   busy = false,
+  sharedFlight,
   validate,
   onSubmit,
   children,
@@ -160,6 +161,7 @@ export const BlockingForm = ({
 }: BlockingFormProps) => {
   const { pending, submit } = useBlockingSubmission({
     busy,
+    sharedFlight,
     validate,
     onSubmit,
   });

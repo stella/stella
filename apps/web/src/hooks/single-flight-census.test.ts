@@ -258,6 +258,17 @@ describe("create forms submit once", () => {
     expect(hooks.has("useCreateTimeEntry")).toBe(true);
   });
 
+  test("a write under a shared flight keeps its request id as long as the flight", () => {
+    const shortLived = sources
+      .filter(
+        ({ sourceText }) =>
+          sourceText.includes("useSharedFlight(") &&
+          /useIdempotentSubmit\(\s*\)/u.test(sourceText),
+      )
+      .map(({ relativePath }) => relativePath);
+    expect(shortLived).toEqual([]);
+  });
+
   // timeout: The web source inventory and parsing its candidate forms are CPU-bound.
   test(
     "every create form uses the guard or says why it need not",

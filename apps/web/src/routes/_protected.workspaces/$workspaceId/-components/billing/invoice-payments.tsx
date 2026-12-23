@@ -326,13 +326,20 @@ type RecordPaymentDialogProps = {
   onOpenChange: (open: boolean) => void;
 };
 
+const recordPaymentKey = (workspaceId: string, invoiceId: string) => [
+  ...invoicesKeys.byId(workspaceId, invoiceId),
+  "recordPayment",
+];
+
 export const RecordPaymentDialog = ({
   open,
   onOpenChange,
   ...form
 }: RecordPaymentDialogProps) => {
   const { id, activeOrganizationId } = useAuthenticatedUser();
-  const submit = useIdempotentSubmit();
+  const submit = useIdempotentSubmit(
+    recordPaymentKey(form.workspaceId, form.invoiceId),
+  );
   return (
     <Dialog onOpenChange={onOpenChange} open={open}>
       <DialogPopup className="max-w-md">
@@ -496,10 +503,7 @@ const RecordPaymentForm = ({
     }
   };
 
-  const flight = useSharedFlight([
-    ...invoicesKeys.byId(workspaceId, invoiceId),
-    "recordPayment",
-  ]);
+  const flight = useSharedFlight(recordPaymentKey(workspaceId, invoiceId));
   const submission = useBlockingSubmission({
     sharedFlight: flight,
     onSubmit: submitPayment,

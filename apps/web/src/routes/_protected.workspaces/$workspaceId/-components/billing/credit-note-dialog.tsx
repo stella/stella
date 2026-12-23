@@ -83,6 +83,11 @@ const PROBLEM_LABELS = {
   more_than_line: "billing.invoices.credit.amountTooHigh",
 } as const satisfies Record<CreditAmountProblem, TranslationKey>;
 
+const creditNoteKey = (workspaceId: string, invoiceId: string) => [
+  ...invoicesKeys.byId(workspaceId, invoiceId),
+  "createCreditNote",
+];
+
 type CreditNoteDialogProps = {
   invoice: CreditedInvoice;
   workspaceId: string;
@@ -100,7 +105,9 @@ export const CreditNoteDialog = ({
   onOpenChange,
   ...props
 }: CreditNoteDialogProps) => {
-  const submit = useIdempotentSubmit();
+  const submit = useIdempotentSubmit(
+    creditNoteKey(props.workspaceId, props.invoice.id),
+  );
   return (
     <Dialog onOpenChange={onOpenChange} open={open}>
       <DialogPopup className="max-w-lg">
@@ -190,10 +197,7 @@ const CreditNoteForm = ({
       );
     },
   });
-  const flight = useSharedFlight([
-    ...invoicesKeys.byId(workspaceId, invoice.id),
-    "createCreditNote",
-  ]);
+  const flight = useSharedFlight(creditNoteKey(workspaceId, invoice.id));
   const create = useMutation({
     mutationFn: createCreditNote,
     onSuccess: async (created) => {

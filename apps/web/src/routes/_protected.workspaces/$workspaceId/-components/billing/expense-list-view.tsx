@@ -52,15 +52,16 @@ export const ExpenseListView = ({
 
   const matterNameMap = useMatterNameMap(workspaceId);
 
-  const createExpense = useCreateExpense();
+  const saveKey = (id: string) => [
+    ...expensesQueryRoot(workspaceId),
+    "saveExpense",
+    id,
+  ];
+  const createExpense = useCreateExpense(saveKey("new"));
   const owner = useAsyncOwner(
     JSON.stringify([workspaceId, formOpen, editingId]),
   );
-  const save = useSharedFlight([
-    ...expensesQueryRoot(workspaceId),
-    "saveExpense",
-    editingId ?? "new",
-  ]);
+  const save = useSharedFlight(saveKey(editingId ?? "new"));
   const updateExpense = useUpdateExpense();
   const deleteExpense = useDeleteExpense();
 

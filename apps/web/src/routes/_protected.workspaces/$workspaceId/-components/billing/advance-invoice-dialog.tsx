@@ -64,14 +64,16 @@ type AdvanceInvoiceVars = {
   amountMinor: number;
 };
 
-/**
- * Creates the draft and its one line. The dialog holds it rather than the
- * form, so a retry after the form was closed repeats the same submission.
- */
-const useCreateAdvanceInvoice = () => {
+const advanceInvoiceKey = (workspaceId: string) => [
+  ...invoicesKeys.all(workspaceId),
+  "createAdvanceInvoice",
+];
+
+/** Creates the draft and its one line. */
+const useCreateAdvanceInvoice = (workspaceId: string) => {
   const t = useTranslations();
   const queryClient = useQueryClient();
-  const submit = useIdempotentSubmit();
+  const submit = useIdempotentSubmit(advanceInvoiceKey(workspaceId));
   return resourceMutation({
     mutation: "createAdvanceInvoice",
     queryClient,
@@ -167,7 +169,7 @@ export const AdvanceInvoiceDialog = ({
   onOpenChange,
 }: AdvanceInvoiceDialogProps) => {
   const t = useTranslations();
-  const createAdvanceInvoice = useCreateAdvanceInvoice();
+  const createAdvanceInvoice = useCreateAdvanceInvoice(workspaceId);
   return (
     <Dialog onOpenChange={onOpenChange} open={open}>
       <DialogPopup className="max-w-md">
@@ -227,10 +229,7 @@ const AdvanceInvoiceForm = ({
   const amountMinor =
     amount !== null && amount.isOk() && amount.value > 0 ? amount.value : null;
   const trimmed = description.trim();
-  const flight = useSharedFlight([
-    ...invoicesKeys.all(workspaceId),
-    "createAdvanceInvoice",
-  ]);
+  const flight = useSharedFlight(advanceInvoiceKey(workspaceId));
   const create = useMutation({
     mutationFn: createAdvanceInvoice,
     onSuccess: async (created) => {

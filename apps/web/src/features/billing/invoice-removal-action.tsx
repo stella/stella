@@ -436,14 +436,20 @@ const CorrectInvoiceButton = ({ onCorrect }: { onCorrect: () => void }) => {
   ) : null;
 };
 
+const correctInvoiceKey = (workspaceId: string, invoiceId: string) => [
+  ...invoicesKeys.byId(workspaceId, invoiceId),
+  "correctInvoice",
+];
+
 const CorrectInvoiceDialog = ({
   invoice,
   open,
   onClose,
   workspaceId,
 }: InvoiceRemovalProps & { open: boolean; onClose: () => void }) => {
-  // Outlives the form: a retry after a lost reply finds the first correction.
-  const submit = useIdempotentSubmit();
+  const submit = useIdempotentSubmit(
+    correctInvoiceKey(workspaceId, invoice.id),
+  );
   return (
     <Dialog
       onOpenChange={(next) => {
@@ -480,10 +486,7 @@ const CorrectInvoiceForm = ({
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const isMounted = useIsMounted();
-  const flight = useSharedFlight([
-    ...invoicesKeys.byId(workspaceId, invoice.id),
-    "correctInvoice",
-  ]);
+  const flight = useSharedFlight(correctInvoiceKey(workspaceId, invoice.id));
   const number = invoice.invoiceNumber ?? "";
 
   const correctInvoice = resourceMutation({

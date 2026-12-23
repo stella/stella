@@ -1,5 +1,3 @@
-import { useState } from "react";
-
 import { useForm, useSelector } from "@tanstack/react-form";
 import {
   useInfiniteQuery,
@@ -9,6 +7,7 @@ import {
 } from "@tanstack/react-query";
 import { panic, Result } from "better-result";
 import { useTranslations } from "use-intl";
+import { createStore, useStore } from "zustand";
 
 import { INVOICE_SEND_LIMITS } from "@stll/api-contract";
 import { Temporal } from "@stll/time";
@@ -50,6 +49,7 @@ import { unwrapApiResponse } from "@/lib/errors/api";
 import { notifyUserError } from "@/lib/errors/user-toast";
 import { useIdempotentSubmit } from "@/lib/idempotency/use-idempotent-submit";
 import type { FeatureAdmission } from "@/lib/organization/feature-access/access";
+import { clientKeyedState } from "@/lib/query-client-state";
 import { queryView } from "@/lib/query-view.logic";
 import type { QueryView } from "@/lib/query-view.logic";
 import { MEDIUM_DATE_SHORT_TIME_FORMAT } from "@/lib/relative-time";
@@ -88,6 +88,15 @@ const invoiceApi = ({ workspaceId, invoiceId }: InvoiceRef) =>
     invoiceId: toSafeId<"invoice">(invoiceId),
   });
 
+/** What the last send left without an answer, or nothing. */
+type UnansweredSend =
+  { type: "none" } | { type: "open" | "unknown"; requestId: string };
+
+/** Kept past the dialog, like the flight and the request id it belongs to. */
+const unansweredSends = clientKeyedState(() =>
+  createStore<UnansweredSend>(() => ({ type: "none" })),
+);
+
 type SendInvoiceFormProps = InvoiceRef & {
   admission: FeatureAdmission<"invoice-links">;
   invoiceNumber: string;
@@ -108,10 +117,8 @@ export const SendInvoiceForm = ({
   const rootT = useTranslations();
   const queryClient = useQueryClient();
   const isMounted = useIsMounted();
-  const flight = useSharedFlight([
-    ...invoicesKeys.byId(workspaceId, invoiceId),
-    "sendInvoice",
-  ]);
+  const sendKey = [...invoicesKeys.byId(workspaceId, invoiceId), "sendInvoice"];
+  const flight = useSharedFlight(sendKey);
   const userId = useAuthenticatedUser().id;
   const sends = queryView(
     useQuery(invoiceSendsOptions({ workspaceId, invoiceId, userId })),
@@ -148,14 +155,12 @@ export const SendInvoiceForm = ({
 
   // The same addresses and note keep one id until their send is answered, so
   // a retry after a lost reply finds the first send instead of emailing again.
-  const submit = useIdempotentSubmit();
-  const [unanswered, setUnanswered] = useState<{
-    requestId: string;
-    outcome: "open" | "unknown";
-  } | null>(null);
+  const submit = useIdempotentSubmit(sendKey);
+  const unansweredStore = unansweredSends(queryClient, [...sendKey, userId]);
+  const unanswered = useStore(unansweredStore);
   const recordedSend =
-    sends.type === "items"
-      ? sends.items.items.find(({ id }) => id === unanswered?.requestId)
+    sends.type === "items" && unanswered.type !== "none"
+      ? sends.items.items.find(({ id }) => id === unanswered.requestId)
       : undefined;
 
   const send = async (values: { recipients: string[]; message: string }) => {
@@ -179,14 +184,24 @@ export const SendInvoiceForm = ({
       if (outcome !== "open") {
         submit.reset();
       }
-      setUnanswered(outcome === "finished" ? null : { requestId, outcome });
+      unansweredStore.setState(
+        outcome === "finished"
+          ? { type: "none" }
+          : { type: outcome, requestId },
+        true,
+      );
       if (outcome === "unknown") {
-        // The form keeps this answer in view until the next send.
+        // The form keeps this answer in view until the next send; a dialog
+        // closed meanwhile shows it when opened again.
+        if (!isMounted()) {
+          stellaToast.add({ type: "warning", title: t("outcomeUnknown") });
+        }
         return null;
       }
       notifyUserError(sent.error, t("failed"));
       return null;
     }
+    unansweredStore.setState({ type: "none" }, true);
     return sent.value;
   };
 
@@ -230,7 +245,11 @@ export const SendInvoiceForm = ({
       onClose={onClose}
       onSent={onSent}
       replyTo={sends.type === "items" ? sends.items.replyTo : null}
-      outcomeUnknown={unanswered?.outcome === "unknown"}
+      outcomeUnknown={
+        unanswered.type === "unknown" &&
+        (recordedSend === undefined ||
+          recordedSend.deliveryStatus === "pending")
+      }
       recordedSend={recordedSend}
       send={send}
       title={title}
