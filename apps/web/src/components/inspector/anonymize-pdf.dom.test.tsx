@@ -313,6 +313,7 @@ test.each(["completed", "pending"])(
       ),
     );
     const empty = {
+      listed: [],
       pairs: [],
       redactedText: "",
       entityCount: 0,
@@ -436,6 +437,7 @@ test("export rechecks the masking policy after preview and refuses a failed refr
     ),
   );
   spyOn(scanner, "anonymizeChatTextInWorker").mockResolvedValue({
+    listed: [],
     pairs: [],
     redactedText: "",
     entityCount: 0,
@@ -530,6 +532,7 @@ test("organization matches override local ignores and a changed rendition blocks
     ),
   );
   spyOn(scanner, "anonymizeChatTextInWorker").mockResolvedValue({
+    listed: [],
     pairs: [],
     redactedText: "",
     entityCount: 0,

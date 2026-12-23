@@ -88,7 +88,7 @@ export const readDocumentMask = async (
   if (text.length > LIMITS.extractedContentMaxChars) {
     return Result.err(unavailable());
   }
-  const matches = documentMaskMatches(text, terms);
+  const matches = await documentMaskMatches(text, terms);
   const current = (await fileFieldQuery(scopedDb, fieldId, workspaceId)).at(0);
   if (
     current?.content.type !== "file" ||

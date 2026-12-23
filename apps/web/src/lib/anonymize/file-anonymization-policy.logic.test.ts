@@ -1,6 +1,9 @@
 import { expect, test } from "bun:test";
 
-import { collectFileAnonymizationTerms } from "./file-anonymization-policy.logic";
+import {
+  collectFileAnonymizationTerms,
+  listedFileTerms,
+} from "./file-anonymization-policy.logic";
 
 test("exclusions apply to each detected and vocabulary surface independently", () => {
   const vocabulary = [
@@ -38,4 +41,22 @@ test("disabled vocabulary cannot introduce masks and duplicate detections collap
       excludedCanonicals: [],
     }),
   ).toEqual([{ text: "Example Ltd", label: "organization" }]);
+});
+
+test("detection searches enabled terms without their excepted spellings", () => {
+  const term = (canonical: string, enabled: boolean) => ({
+    enabled,
+    canonical,
+    label: "organization",
+    variants: [`${canonical} Ltd`],
+  });
+  expect(
+    listedFileTerms(
+      [term("Example", true), term("Harbour", true), term("Hidden", false)],
+      ["EXAMPLE", "harbour ltd"],
+    ),
+  ).toEqual([
+    { canonical: "Example Ltd", label: "organization", variants: [] },
+    { canonical: "Harbour", label: "organization", variants: [] },
+  ]);
 });

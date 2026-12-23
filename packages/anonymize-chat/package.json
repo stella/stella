@@ -27,6 +27,7 @@
   "sideEffects": false,
   "exports": {
     ".": "./src/index.ts",
+    "./listed-terms": "./src/listed-terms.ts",
     "./normalization": "./src/normalization.ts",
     "./transport-error": "./src/transport-error.ts"
   },
@@ -35,7 +36,7 @@
   },
   "scripts": {
     "clean": "git clean -xdf dist .cache .turbo node_modules",
-    "build": "rm -rf dist && bun build src/index.ts src/normalization.ts src/transport-error.ts --outdir=dist --target=node --packages=external --dts --splitting",
+    "build": "rm -rf dist && bun build src/index.ts src/listed-terms.ts src/normalization.ts src/transport-error.ts --outdir=dist --target=node --packages=external --dts --splitting",
     "pack:dry-run": "bun pm pack --dry-run",
     "test": "bun test",
     "test:property": "bun test --preload @stll/property-testing/preload $(grep -rlE 'fc\\.assert|assertProperty' src --include='*.test.ts')",

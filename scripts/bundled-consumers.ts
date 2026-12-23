@@ -591,7 +591,7 @@ export const BUNDLED_CONSUMERS = [
   {
     file: "packages/anonymize-chat/package.json",
     command:
-      "bun build src/index.ts src/normalization.ts src/transport-error.ts --outdir=dist --target=node --packages=external --dts --splitting",
+      "bun build src/index.ts src/listed-terms.ts src/normalization.ts src/transport-error.ts --outdir=dist --target=node --packages=external --dts --splitting",
     bootCheck: {
       type: "ci-job",
       workflow: ".github/workflows/ci.yml",

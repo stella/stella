@@ -85,19 +85,33 @@ describe("anonymization detection cache key", () => {
     const a = buildAnonymizationDetectionKey({
       text: "Acme Corp",
       excludedCanonicals: new Set(["beta", "alpha"]),
+      listedTerms: [],
     });
     const b = buildAnonymizationDetectionKey({
       text: "Acme Corp",
       excludedCanonicals: new Set(["alpha", "beta"]),
+      listedTerms: [],
     });
     expect(a).toBe(b);
   });
 
   test("literal punctuation cannot move a boundary between exceptions or document text", () => {
     const keys = [
-      { excludedCanonicals: ["alpha|beta"], text: "prefix~body" },
-      { excludedCanonicals: ["alpha", "beta"], text: "prefix~body" },
-      { excludedCanonicals: ["alpha", "beta~prefix"], text: "body" },
+      {
+        excludedCanonicals: ["alpha|beta"],
+        listedTerms: [],
+        text: "prefix~body",
+      },
+      {
+        excludedCanonicals: ["alpha", "beta"],
+        listedTerms: [],
+        text: "prefix~body",
+      },
+      {
+        excludedCanonicals: ["alpha", "beta~prefix"],
+        listedTerms: [],
+        text: "body",
+      },
     ].map(buildAnonymizationDetectionKey);
     expect(new Set(keys).size).toBe(keys.length);
   });
@@ -106,22 +120,40 @@ describe("anonymization detection cache key", () => {
     const without = buildAnonymizationDetectionKey({
       text: "Acme Corp",
       excludedCanonicals: new Set(),
+      listedTerms: [],
     });
     const withExclusion = buildAnonymizationDetectionKey({
       text: "Acme Corp",
       excludedCanonicals: new Set(["acme corp"]),
+      listedTerms: [],
     });
     expect(without).not.toBe(withExclusion);
+  });
+
+  test("changes when the listed terms change", () => {
+    const keys = [
+      [],
+      [{ canonical: "Acme", label: "organization", variants: [] }],
+    ].map((listedTerms) =>
+      buildAnonymizationDetectionKey({
+        text: "Acme Corp",
+        excludedCanonicals: [],
+        listedTerms,
+      }),
+    );
+    expect(new Set(keys).size).toBe(keys.length);
   });
 
   test("changes when the text changes", () => {
     const first = buildAnonymizationDetectionKey({
       text: "Acme Corp",
       excludedCanonicals: new Set(["alpha"]),
+      listedTerms: [],
     });
     const second = buildAnonymizationDetectionKey({
       text: "Beta Corp",
       excludedCanonicals: new Set(["alpha"]),
+      listedTerms: [],
     });
     expect(first).not.toBe(second);
   });
@@ -200,10 +232,12 @@ describe("anonymization detection settlement", () => {
     const requestKey = buildAnonymizationDetectionKey({
       text: "Jan Novák",
       excludedCanonicals: [],
+      listedTerms: [],
     });
     const currentKey = buildAnonymizationDetectionKey({
       text: "Jan Novák and Eva Nováková",
       excludedCanonicals: [],
+      listedTerms: [],
     });
 
     expect(currentKey).not.toBe(requestKey);

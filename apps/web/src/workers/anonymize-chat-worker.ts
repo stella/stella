@@ -4,6 +4,10 @@ import { panic } from "better-result";
 
 import { runChatAnonPipeline } from "@stll/anonymize-chat";
 import type { ChatAnonRuntime } from "@stll/anonymize-chat";
+import {
+  findListedTermPassages,
+  listedTermSurfaces,
+} from "@stll/anonymize-chat/listed-terms";
 import { loadNameDictionaries } from "@stll/anonymize-data";
 import * as anonymizeRuntime from "@stll/anonymize-wasm";
 import type { PipelineConfig } from "@stll/anonymize-wasm";
@@ -58,7 +62,7 @@ const handle = async (
     id,
     text,
     workspaceId,
-    gazetteerEntries = [],
+    listedTerms = [],
     excludedCanonicals,
     locale = defaultLocale,
   } = request;
@@ -73,16 +77,26 @@ const handle = async (
         createPipelineContext: anonymizeRuntime.createPipelineContext,
         deanonymise: anonymizeRuntime.deanonymise,
       };
-      return await runChatAnonPipeline({
+      const detected = await runChatAnonPipeline({
         runtime,
         dictionaries,
         text,
         locale,
         workspaceId,
-        gazetteerEntries,
         excludedCanonicals,
         context,
       });
+      const passages = await findListedTermPassages({
+        runtime,
+        terms: listedTerms,
+        text,
+      });
+      return {
+        ...detected,
+        listed: listedTermSurfaces(text, passages).map(
+          ({ surface, label }) => ({ original: surface, label }),
+        ),
+      };
     });
     return { id, ok: true, result };
   } catch (error) {

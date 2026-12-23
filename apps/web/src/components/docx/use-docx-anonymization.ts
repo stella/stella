@@ -2,6 +2,7 @@ import { useMemo, useRef } from "react";
 
 import type { EditorView } from "@tiptap/pm/view";
 
+import type { ListedTerm } from "@stll/anonymize-chat/listed-terms";
 import type { FolioAnonymizationTerm } from "@stll/folio-react";
 import { useExternalSyncEffect, useKeyedState } from "@stll/ui/effects";
 
@@ -11,6 +12,7 @@ import {
   useIsAnonymizationActive,
 } from "@/components/inspector/inspector-anonymization-store";
 import { anonymizeChatTextInWorker } from "@/lib/anonymize/anonymize-chat-worker-client";
+import { listedFileTerms } from "@/lib/anonymize/file-anonymization-policy.logic";
 import { useDocumentMaskPolicy } from "@/lib/anonymize/use-document-mask-policy";
 
 import { startAnonymizationDetection } from "./docx-anonymization-detection";
@@ -77,6 +79,7 @@ export const useDocxAnonymizationHighlights = ({
   // exclusions without re-installing itself on every keystroke /
   // mutation.
   const excludedCanonicalsRef = useRef<readonly string[]>([]);
+  const listedTermsRef = useRef<readonly ListedTerm[]>([]);
   useExternalSyncEffect(() => {
     if (isAnonymizationActive && policyReadFailed) {
       useInspectorAnonymizationStore
@@ -103,6 +106,7 @@ export const useDocxAnonymizationHighlights = ({
       fieldId,
       onDetected: setDetectedAnonymizationTerms,
       readExcludedCanonicals: () => excludedCanonicalsRef.current,
+      readListedTerms: () => listedTermsRef.current,
       view,
       workspaceId,
     });
@@ -133,10 +137,15 @@ export const useDocxAnonymizationHighlights = ({
       : buildExcludedCanonicalsSet(policy.allowlist.entries);
   useExternalSyncEffect(() => {
     excludedCanonicalsRef.current = [...excludedCanonicalsSet];
+    listedTermsRef.current = listedFileTerms(
+      workspaceTermEntries ?? [],
+      excludedCanonicalsSet,
+    );
     // Kick the detection right away so worker-found terms that
-    // the user just added to the allowlist disappear.
+    // the user just added to the allowlist disappear, and a term just
+    // listed is found in all its forms.
     detectionRef.current?.run();
-  }, [excludedCanonicalsSet]);
+  }, [excludedCanonicalsSet, workspaceTermEntries]);
   // oxlint-disable-next-line no-manual-memo/no-manual-memo -- load-bearing, without this memo boundary the React Compiler does not cache this value
   const mergedAnonymizationTerms = useMemo<FolioAnonymizationTerm[]>(() => {
     if (
