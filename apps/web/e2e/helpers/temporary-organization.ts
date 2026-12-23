@@ -63,6 +63,8 @@ export type TemporaryOrganization = {
   organizationId: string;
   /** A new user who accepted an invitation, with the organization active. */
   addMember: (label: string) => Promise<APIRequestContext>;
+  /** Deletes the account of somebody `addMember` returned, before the cleanup. */
+  deleteAccount: (member: APIRequestContext) => Promise<void>;
   /** Deletes the organization with everything in it, then its users. */
   cleanup: () => Promise<void>;
 };
@@ -141,6 +143,15 @@ export const createTemporaryOrganization = async ({
         expect(accepted.ok(), await accepted.text()).toBe(true);
         await activate(member.api, created);
         return member.api;
+      },
+      deleteAccount: async (member) => {
+        const index = users.findIndex((user) => user.api === member);
+        const user = users.at(index);
+        if (index < 1 || user === undefined) {
+          throw new Error("Only an added member's account can be deleted here");
+        }
+        await deleteTemporaryUser(user.api, user.email);
+        users.splice(index, 1);
       },
       cleanup: async () => {
         try {
