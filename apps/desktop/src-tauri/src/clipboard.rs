@@ -53,6 +53,8 @@ use crate::clipboard_image_export::{ExportReconcileError, stable_clipboard_file}
 use image::{DynamicImage, ImageDecoder, codecs::bmp::BmpDecoder};
 #[cfg(target_os = "macos")]
 use std::path::PathBuf;
+#[cfg(target_os = "windows")]
+use stella_desktop_macos::{ClipboardTurn, ClipboardTurns};
 
 pub const HISTORY_EVENT: &str = "clipboard-history-changed";
 const HISTORY_LOADING_ERROR: &str = "clipboard history is still loading";
@@ -4023,6 +4025,8 @@ struct HistoryClipboardHandler {
   clipboard: ClipboardContext,
   manager: ClipboardAppState,
   telemetry: DesktopTelemetry,
+  #[cfg(target_os = "windows")]
+  turns: ClipboardTurns,
 }
 
 enum ClipboardImageCaptureAttempt {
@@ -4041,6 +4045,18 @@ fn resolve_clipboard_image_capture(
 
 impl ClipboardHandler for HistoryClipboardHandler {
   fn on_clipboard_change(&mut self) {
+    // The app that copied may no longer be in front after the wait below.
+    let source_capture = frontmost_source_app(&self.app);
+    #[cfg(target_os = "windows")]
+    let source_capture = {
+      let turn = self.turns.wait();
+      self.report_missed_clips();
+      match turn {
+        ClipboardTurn::Ready { replaced: false } => source_capture,
+        ClipboardTurn::Ready { replaced: true } => frontmost_source_app(&self.app),
+        ClipboardTurn::AlreadyRead | ClipboardTurn::Unanswered => return,
+      }
+    };
     // Re-read formats while holding the publication lock: a stale watcher
     // observation must never remove an export just published by a copy.
     let Ok(mut manager) = self.manager.lock() else {
@@ -4091,7 +4107,6 @@ impl ClipboardHandler for HistoryClipboardHandler {
     if !windows_clipboard_history_allows_capture(&self.clipboard, &formats) {
       return;
     }
-    let source_capture = frontmost_source_app(&self.app);
     if let Some(source) = &source_capture {
       let Ok(manager) = self.manager.lock() else {
         self.telemetry.capture(DesktopErrorReport {
@@ -4186,6 +4201,24 @@ impl ClipboardHandler for HistoryClipboardHandler {
 }
 
 impl HistoryClipboardHandler {
+  /// Reports how many clips their programs never handed over, a number only.
+  #[cfg(target_os = "windows")]
+  fn report_missed_clips(&mut self) {
+    let missed = self.turns.take_missed();
+    if missed == 0 {
+      return;
+    }
+    tracing::warn!(missed, "clips were not read: their program did not answer");
+    self.telemetry.capture_with_reason(
+      DesktopErrorReport {
+        window: DesktopTelemetryWindow::Clipboard,
+        operation: DesktopTelemetryOperation::ClipboardWatcherRead,
+        code: DesktopTelemetryErrorCode::FormatReadFailed,
+      },
+      DesktopTelemetryReason::CopySourceUnanswered,
+    );
+  }
+
   /// Captures a copied image file as an image clip. Every other file
   /// selection is left alone: the history holds clips, not a file manager.
   fn capture_copied_image_file(
@@ -4918,6 +4951,8 @@ pub fn initialize_and_watch(
     clipboard,
     manager,
     telemetry: telemetry.clone(),
+    #[cfg(target_os = "windows")]
+    turns: ClipboardTurns::default(),
   };
   // Reconcile once before polling so a copy made while the desktop process was
   // starting or rebuilding is not lost behind the watcher's initial baseline.
