@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import fc from "fast-check";
 
 import { assertProperty, propertyTestTimeout } from "@stll/property-testing";
+import { normalizeUnicode } from "@stll/text-normalize";
 
 import {
   buildSearchPreviewPassages,
@@ -140,9 +141,47 @@ describe("stored text passages", () => {
     );
   });
 
+  test.each([
+    ["a no-break space", "\u00A0"],
+    ["a tab", "\t"],
+  ])("break between words separated by %s", (_name, space) => {
+    const text = `slovo${space}`.repeat(20_000);
+    const { passages } = cutStoredTextPassages({ title: "", text });
+    for (const { content } of passages) {
+      expect(
+        content
+          .trim()
+          .split(/\s+/u)
+          .every((word) => word === "slovo"),
+      ).toBe(true);
+    }
+  });
+
+  test.each([
+    ["composed", "NFC", "NFD"],
+    ["decomposed", "NFD", "NFC"],
+  ] as const)(
+    "find an excerpt in %s text, whichever way it spells its accents",
+    (_name, stored, shown) => {
+      const phrase = "náhrady škody";
+      const text = normalizeUnicode(
+        `${"slovo ".repeat(100_000)}${phrase} k věci`,
+        stored,
+      );
+      const { passages } = cutStoredTextPassages({
+        title: "",
+        text,
+        excerpt: normalizeUnicode(phrase, shown),
+      });
+      expect(passages.at(0)?.content).toContain(
+        normalizeUnicode(phrase, stored),
+      );
+    },
+  );
+
   test(
-    "an excerpt, right or wrong, only adds a passage of the text in front",
-    async () => {
+    "a preview excerpt never changes the passages searched after its own",
+    () => {
       const text = `${texts.sentences}[a-z]+ (x|y) $1 \\d${texts.paragraphs}`;
       const plain = cutStoredTextPassages({ title: "Title", text });
       const excerpts = fc.oneof(
@@ -152,7 +191,7 @@ describe("stored text passages", () => {
           .map(([start, length]) => text.slice(start, start + length)),
         fc.constantFrom("", " ", "…", ".*", "(", "[a-z]+ (x|y) $1 \\d"),
       );
-      await assertProperty(
+      assertProperty(
         "a preview excerpt never changes the passages searched after its own",
         fc.property(excerpts, (excerpt) => {
           const { coverage, passages } = cutStoredTextPassages({

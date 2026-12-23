@@ -2,7 +2,11 @@ import { sql } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
 
 import { SEARCH_PREVIEW_EXCERPT_MAX_LENGTH } from "@stll/api-contract/limits";
-import { arabicNormalize, escapeRegExp } from "@stll/text-normalize";
+import {
+  arabicNormalize,
+  escapeRegExp,
+  normalizeUnicode,
+} from "@stll/text-normalize";
 
 import { LIMITS } from "@/api/lib/limits";
 
@@ -103,8 +107,8 @@ export const STORED_TEXT_PASSAGE_LIMIT = 10;
 const PASSAGE_BREAK_LOOKBACK = 2000;
 /** How far back a passage's start moves to begin with a whole word. */
 const WORD_LOOKBACK = 200;
-/** What a passage may break after, best first. */
-const PASSAGE_BREAKS = ["\n", ". ", " "] as const;
+/** What a passage may break after, best first; then after any white space. */
+const PASSAGE_BREAKS = ["\n", ". "] as const;
 
 const wholeCharacterOffset = (text: string, offset: number): number => {
   // Read inside a surrogate pair, a code point is the pair's second half.
@@ -135,10 +139,15 @@ export const passageEnd = (text: string, limit: number): number => {
       return from + at + boundary.length;
     }
   }
-  return wholeCharacterOffset(text, limit);
+  const space = tail.search(/\s\S*$/u);
+  return space === -1 ? wholeCharacterOffset(text, limit) : from + space + 1;
 };
 
-/** Where the text holds the excerpt, however either breaks its lines. */
+/**
+ * Where the text holds the excerpt, however either breaks its lines or
+ * composes its accents. Both spellings are looked for in the text as it is,
+ * so the position is one in that text.
+ */
 const excerptOffset = (text: string, excerpt: string): number | null => {
   const fragment = excerpt
     .split(/…|\.{3}/u)
@@ -150,7 +159,14 @@ const excerptOffset = (text: string, excerpt: string): number | null => {
   }
   const pattern = fragment
     .split(/\s+/u)
-    .map((word) => escapeRegExp(word))
+    .map((word) => {
+      const spellings = new Set([
+        word,
+        normalizeUnicode(word, "NFC"),
+        normalizeUnicode(word, "NFD"),
+      ]);
+      return `(?:${[...spellings].map((spelling) => escapeRegExp(spelling)).join("|")})`;
+    })
     .join(String.raw`\s+`);
   const offset = text.search(new RegExp(pattern, "u"));
   return offset === -1 ? null : offset;
