@@ -80,7 +80,10 @@ import { UsageFallbackNotice } from "@/components/usage/usage-fallback-notice";
 import { useHasHostedEntitlement } from "@/components/usage/use-has-hosted-entitlement";
 import { useUsageLimit } from "@/components/usage/use-usage-limit";
 import { env } from "@/env";
-import { useChatThreadAnonymization } from "@/features/chat/chat-runtime-registry";
+import {
+  endSharedChatThreadOnDevice,
+  useChatThreadAnonymization,
+} from "@/features/chat/chat-runtime-registry";
 import { ChatActiveSkillIntro } from "@/features/chat/components/chat-active-skill-intro";
 import { ChatActiveSkillLabel } from "@/features/chat/components/chat-active-skill-label";
 import { useChatSession } from "@/features/chat/hooks/use-chat-session";
@@ -203,6 +206,13 @@ export const WorkspaceChatThreadPage = () => {
       workspaceId={workspaceId}
     />
   );
+};
+
+const ShareEndedCleanupLifecycle = ({ cleanup }: { cleanup: () => void }) => {
+  useMountEffect(() => {
+    cleanup();
+  });
+  return null;
 };
 
 const WebSearchSeedLifecycle = ({ seed }: { seed: () => void }) => {
@@ -775,7 +785,22 @@ export const ChatThreadPage = ({
   );
 
   if (sharedChatEnded(data)) {
-    return <ChatThreadShareEnded />;
+    return (
+      <>
+        <ShareEndedCleanupLifecycle
+          key={`${activeOrganizationId}:${threadKey}`}
+          cleanup={() => {
+            endSharedChatThreadOnDevice({
+              activeOrganizationId,
+              keepMainQuery: true,
+              queryClient,
+              threadRef,
+            });
+          }}
+        />
+        <ChatThreadShareEnded threadRef={threadRef} />
+      </>
+    );
   }
 
   return (
