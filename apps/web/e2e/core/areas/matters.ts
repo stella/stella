@@ -281,4 +281,4 @@ export const mattersArea = {
       pattern: /^GET \/v1\/organization-settings\/document-designs$/u,
     },
   },
-} as const satisfies WorkflowArea;
+} as const satisfies WorkflowArea<typeof tags>;
