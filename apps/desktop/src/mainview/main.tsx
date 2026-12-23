@@ -39,6 +39,7 @@ import {
   rejectionReason,
   reportDesktopError,
 } from "../telemetry/desktop-telemetry";
+import type { NamedWindow } from "./named-windows";
 import "./index.css";
 
 const REACT_ROOT_KEY = Symbol.for("legal.stella.desktop.react-root");
@@ -55,67 +56,50 @@ const SETTINGS_SCREEN: WindowScreen = {
   frame: PAGE_FRAME,
 };
 
+const NAMED_WINDOW_SCREENS: Record<NamedWindow, WindowScreen> = {
+  clipboard: {
+    load: async () => import("../clipboard/ClipboardApp"),
+    // The mark keeps the window's own material on show.
+    frame: `${CLIPBOARD_WINDOW_CLASS} min-h-dvh`,
+  },
+  "clipboard-editor": {
+    load: async () => import("../clipboard/ClipboardEditor"),
+    frame: `clipboard-editor-window ${PAGE_FRAME}`,
+  },
+  activity: {
+    load: async () => import("../activity/ActivityApp"),
+    frame: PAGE_FRAME,
+  },
+  onboarding: {
+    load: async () => import("../onboarding/OnboardingApp"),
+    frame: PAGE_FRAME,
+  },
+  transcribe: {
+    load: async () => import("../transcribe/TranscribeApp"),
+    frame: PAGE_FRAME,
+  },
+  "accessibility-guide": {
+    load: async () => import("../onboarding/AccessibilityGuideApp"),
+    frame: null,
+  },
+  "dictation-notice": {
+    load: async () => import("./DictationNoticeApp"),
+    frame: null,
+  },
+  "dictation-preview": {
+    load: async () => import("../dictation/DictationPreviewApp"),
+    frame: null,
+  },
+  "dictation-fix": {
+    load: async () => import("../dictation/DictationFixApp"),
+    frame: null,
+  },
+};
+
 /** The screen of every window but Settings, by window label. */
-const WINDOW_SCREENS: ReadonlyMap<string, WindowScreen> = new Map([
-  [
-    "clipboard",
-    {
-      load: async () => import("../clipboard/ClipboardApp"),
-      // The mark keeps the window's own material on show.
-      frame: `${CLIPBOARD_WINDOW_CLASS} min-h-dvh`,
-    },
-  ],
-  [
-    "clipboard-editor",
-    {
-      load: async () => import("../clipboard/ClipboardEditor"),
-      frame: `clipboard-editor-window ${PAGE_FRAME}`,
-    },
-  ],
-  [
-    "activity",
-    {
-      load: async () => import("../activity/ActivityApp"),
-      frame: PAGE_FRAME,
-    },
-  ],
-  [
-    "onboarding",
-    {
-      load: async () => import("../onboarding/OnboardingApp"),
-      frame: PAGE_FRAME,
-    },
-  ],
-  [
-    "transcribe",
-    {
-      load: async () => import("../transcribe/TranscribeApp"),
-      frame: PAGE_FRAME,
-    },
-  ],
-  [
-    "accessibility-guide",
-    {
-      load: async () => import("../onboarding/AccessibilityGuideApp"),
-      frame: null,
-    },
-  ],
-  [
-    "dictation-notice",
-    { load: async () => import("./DictationNoticeApp"), frame: null },
-  ],
-  [
-    "dictation-preview",
-    {
-      load: async () => import("../dictation/DictationPreviewApp"),
-      frame: null,
-    },
-  ],
-  [
-    "dictation-fix",
-    { load: async () => import("../dictation/DictationFixApp"), frame: null },
-  ],
-]);
+const WINDOW_SCREENS: ReadonlyMap<string, WindowScreen> = new Map(
+  Object.entries(NAMED_WINDOW_SCREENS),
+);
 
 const isReactRoot = (value: unknown): value is ReactRoot =>
   typeof value === "object" &&
