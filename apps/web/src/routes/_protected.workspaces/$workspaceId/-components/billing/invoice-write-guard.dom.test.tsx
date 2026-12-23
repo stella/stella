@@ -21,6 +21,8 @@ const { AuthenticatedUserProvider } =
   await import("@/lib/authenticated-user-context");
 const { AdvanceDeductionDialog } = await import("./advance-deduction-dialog");
 const { invoicesKeys } = await import("@/lib/workspaces/queries/invoices");
+const { organizationSettingsKeys } =
+  await import("@/queries/organization-settings-keys.logic");
 const { RecordPaymentDialog } = await import("./invoice-payments");
 const WORKSPACE = "matter-1";
 const INVOICE = "invoice-1";
@@ -50,6 +52,16 @@ const openDialog = (
     defaultOptions: { mutations: { retry: false } },
   });
   clients.push(client);
+  // The day comes from the organization's settings; no test here reads them.
+  for (const organizationId of ["organization-1", "organization-2"]) {
+    client.setQueryData(
+      organizationSettingsKeys.byCaller({
+        organizationId,
+        userId: "billing-member",
+      }),
+      { timeZone: "UTC" },
+    );
+  }
   const props = {
     workspaceId: WORKSPACE,
     open: true,

@@ -57,7 +57,7 @@ import { detached } from "@/lib/detached";
 import { toAPIError, unwrapApiResponse } from "@/lib/errors/api";
 import { notifyUserError } from "@/lib/errors/user-toast";
 import { useIdempotentSubmit } from "@/lib/idempotency/use-idempotent-submit";
-import { localISODate } from "@/lib/local-iso-date";
+import { useOrganizationToday } from "@/lib/organization/organization-today";
 import { allInvoicesQueryRoot } from "@/lib/resource-query-roots.logic";
 import { toSafeId } from "@/lib/safe-id";
 import { schemaFormOptions, toFormErrors } from "@/lib/schema";
@@ -334,6 +334,7 @@ const RecordPaymentForm = ({
   const locale = useFormattingLocale();
   const invalidate = useInvalidateInvoices();
   const refund = kind === "refund";
+  const today = useOrganizationToday();
   const paidOnLabelId = useId();
   const isMounted = useIsMounted();
   // An unconfirmed request may already be recorded and counted in the refreshed
@@ -397,7 +398,7 @@ const RecordPaymentForm = ({
       submitValues: "schema-output",
       defaultValues: {
         amountInputValue: majorUnitInput(outstandingAmount, currency, locale),
-        paidOn: localISODate(),
+        paidOn: today ?? "",
         method: DEFAULT_PAYMENT_METHOD,
         reference: "",
       },
