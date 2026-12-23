@@ -292,6 +292,20 @@ const fileMimeTypesJoin = sql`
   ) document_files
 `;
 
+/**
+ * Whether a document holds a file of the given types, as `file_field` like
+ * the join below. `LIMIT` keeps it a lookup per ranked row: as a plain
+ * `EXISTS` the planner reads the files of every document up front.
+ */
+const heldMimeTypeJoin = (mimeTypes: readonly string[]) => sql`
+  LEFT JOIN LATERAL (
+    SELECT f.id AS field_id
+    ${currentFileFields}
+      AND field_content.content ->> 'mimeType' = ANY(${typedPgArray(mimeTypes, "text")})
+    LIMIT 1
+  ) file_field ON true
+`;
+
 const fileFieldJoin = (mimeTypes: readonly string[]) => {
   const mimeFilter =
     mimeTypes.length > 0
@@ -922,6 +936,51 @@ const readGlobalSearch = async (
     selectedWorkspaceIds,
   });
 
+  // The page is ranked first; the editor, the file it opens and the headline
+  // are read for its rows only. The lateral `LIMIT`s keep those reads a lookup
+  // per row: a plain join lets the planner scan every entity instead.
+  const rankedDocuments = sql`
+    SELECT
+      sd.entity_id,
+      sd.organization_id,
+      sd.workspace_id,
+      w.name AS workspace_name,
+      sd.kind,
+      sd.title,
+      sd.searchable_text,
+      sd.updated_at,
+      ${searchTier(sql`sd.title`)},
+      ${searchScore({ tsv: sql`sd.tsv`, updatedAt: sql`sd.updated_at` })}
+    FROM search_documents sd
+    JOIN workspaces w ON w.id = sd.workspace_id
+    ${sqlWhen(
+      restrictToEntities,
+      () => sql`
+    LEFT JOIN entities e
+      ON e.id = sd.entity_id
+      AND e.workspace_id = sd.workspace_id
+    `,
+    )}
+    ${sqlWhen(mimeTypes.length > 0, () => heldMimeTypeJoin(mimeTypes))}
+    WHERE sd.organization_id = ${organizationId}
+      ${entityTypeFilter}
+      ${entityEditorFilter}
+      ${entityMimeFilter}
+      ${entityUpdatedFilter}
+      ${entityTextSearchFilter}
+      ${globalSearchCursorSql({
+        cursor: searchCursor,
+        tier: searchTierValue(sql`sd.title`),
+        score: searchScoreValue({
+          tsv: sql`sd.tsv`,
+          updatedAt: sql`sd.updated_at`,
+        }),
+        id: sql`'entity:' || sd.entity_id::text`,
+      })}
+      ${entityWorkspaceFilter}
+    ORDER BY ${searchOrderBy({ id: sql`sd.entity_id`, updatedAt: sql`sd.updated_at` })}
+    LIMIT ${fetchLimit}
+  `;
   const entityPromise = rowsWhen(
     includeHits && hasSelectedEntityType(selected),
     () =>
@@ -930,44 +989,36 @@ const readGlobalSearch = async (
       SELECT
         sd.entity_id AS id,
         sd.workspace_id,
-        w.name AS workspace_name,
+        sd.workspace_name,
         sd.kind AS type,
         sd.title,
         e.parent_id,
-        editor.name AS last_edited_by_name,
-        editor.image AS last_edited_by_image,
+        e.last_edited_by_name,
+        e.last_edited_by_image,
         file_field.field_id AS file_field_id,
         file_field.property_id AS file_property_id,
         file_field.mime_type,
         ${searchHeadline(sql`sd.title || ' ' || sd.searchable_text`)},
-        ${searchTier(sql`sd.title`)},
-        ${searchScore({ tsv: sql`sd.tsv`, updatedAt: sql`sd.updated_at` })},
+        sd.tier,
+        sd.score,
         sd.updated_at
-      FROM search_documents sd
-      JOIN workspaces w ON w.id = sd.workspace_id
-      LEFT JOIN entities e
-        ON e.id = sd.entity_id
-        AND e.workspace_id = sd.workspace_id
-      LEFT JOIN "user" editor ON editor.id = e.last_edited_by
+      FROM (
+        ${rankedDocuments}
+      ) sd
+      LEFT JOIN LATERAL (
+        SELECT
+          document_entity.current_version_id,
+          document_entity.parent_id,
+          editor.name AS last_edited_by_name,
+          editor.image AS last_edited_by_image
+        FROM entities document_entity
+        LEFT JOIN "user" editor ON editor.id = document_entity.last_edited_by
+        WHERE document_entity.id = sd.entity_id
+          AND document_entity.workspace_id = sd.workspace_id
+        LIMIT 1
+      ) e ON true
       ${selectedFileFieldJoin}
-      WHERE sd.organization_id = ${organizationId}
-        ${entityTypeFilter}
-        ${entityEditorFilter}
-        ${entityMimeFilter}
-        ${entityUpdatedFilter}
-        ${entityTextSearchFilter}
-        ${entityWorkspaceFilter}
-        ${globalSearchCursorSql({
-          cursor: searchCursor,
-          tier: searchTierValue(sql`sd.title`),
-          score: searchScoreValue({
-            tsv: sql`sd.tsv`,
-            updatedAt: sql`sd.updated_at`,
-          }),
-          id: sql`'entity:' || sd.entity_id::text`,
-        })}
       ORDER BY ${searchOrderBy({ id: sql`sd.entity_id`, updatedAt: sql`sd.updated_at` })}
-      LIMIT ${fetchLimit}
     `,
         "objects",
       ),
