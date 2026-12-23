@@ -561,6 +561,17 @@ Make each pass on its own:
 7. **Collisions.** Nothing overlaps text or a control, nothing is
    clipped, nothing scrolls sideways, at either width or direction.
 
+8. **The newcomer.** Give the picture alone, without its route or the
+   code, to a reviewer who plays a senior partner: excellent at law, no
+   interest in software. They answer four questions in their own words.
+   What is this page? What is it worth to me? What do I click next?
+   Which words did I not understand? A wrong or slow answer is a fault
+   of the page. Repair it with a plain name, one sentence that says what
+   the page is good for, and one visible action; help hidden behind an
+   icon does not count. Listed names, amounts and dates that are not the
+   reader's own are marked as an example, or they read as someone else's
+   file.
+
 Write the findings down the way a designer would tell a colleague:
 "the row's secondary line starts 8px left of its title", not "could
 be more polished". Fix in this order, because later items cannot

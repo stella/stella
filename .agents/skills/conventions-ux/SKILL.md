@@ -87,13 +87,6 @@ should recognise it without reading the name.
   coloured dot, a second wave or a new glyph in its place is a second
   language. A preview of stella is built from the parts stella is built from,
   such as `SidebarPreviewFrame`. [review]
-- **One glass on every surface.** `FlutedGlass` takes no artwork and no
-  colour: a screen picks `calm` or `heavy`, and the dark theme shows the same
-  rays at half strength. Where no component can draw it (a phone image, an
-  installer, a shared link's card), the picture is rendered by
-  `scripts/brand-glass-images.ts`, never exported by hand.
-  [test: .oxlint-plugins/__tests__/no-coloured-gradient.test.ts,
-  scripts/brand-glass-images.test.ts]
 - **Prefer the real icon.** An app, a file type or a system setting is shown
   with the icon people already know, read from the operating system where it
   offers one (its permissions, its menu bar or taskbar). A glyph of ours is
@@ -567,6 +560,17 @@ Make each pass on its own:
    each one shot, each one designed (see Empty States, Loading States).
 7. **Collisions.** Nothing overlaps text or a control, nothing is
    clipped, nothing scrolls sideways, at either width or direction.
+
+8. **The newcomer.** Give the picture alone, without its route or the
+   code, to a reviewer who plays a senior partner: excellent at law, no
+   interest in software. They answer four questions in their own words.
+   What is this page? What is it worth to me? What do I click next?
+   Which words did I not understand? A wrong or slow answer is a fault
+   of the page. Repair it with a plain name, one sentence that says what
+   the page is good for, and one visible action; help hidden behind an
+   icon does not count. Listed names, amounts and dates that are not the
+   reader's own are marked as an example, or they read as someone else's
+   file.
 
 Write the findings down the way a designer would tell a colleague:
 "the row's secondary line starts 8px left of its title", not "could
