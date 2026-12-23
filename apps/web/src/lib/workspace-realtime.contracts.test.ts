@@ -569,6 +569,23 @@ test("a public token write settles without touching any session query", async ()
   }
 });
 
+test("a group write refreshes everything a grant on a skill refreshes, here and for everyone else", () => {
+  const { manageOrganizationGroups, manageSkillAccess } =
+    RESOURCE_MUTATION_CONTRACTS;
+  expect(manageOrganizationGroups.resources).toEqual([
+    RESOURCE_TYPE.ORGANIZATION,
+    ...manageSkillAccess.resources,
+  ]);
+  const refreshed = getWorkspaceRealtimeQueryActions(
+    {
+      type: REALTIME_EVENT_TYPE.RESOURCE_SET_UPDATED,
+      resourceType: RESOURCE_TYPE.AGENT_SKILL,
+    },
+    { workspaceId: WORKSPACE_ID, queryClient: new QueryClient() },
+  ).map(({ queryKey }) => queryKey);
+  expect(refreshed).toContainEqual(catalogueQueryRoot());
+});
+
 test("cache invalidation failures preserve every registered mutation's committed result", async () => {
   const mutationNames = Object.keys(RESOURCE_MUTATION_CONTRACTS).filter(
     (
