@@ -175,7 +175,6 @@
         "drizzle-orm": "catalog:",
         "entities": "^9.0.0",
         "franc": "catalog:",
-        "hyparquet": "^1.35.1",
         "jose": "^6.3.1",
         "mailauth": "8.2.1",
         "mdast-util-from-markdown": "2.1.0",
@@ -216,7 +215,6 @@
         "@electric-sql/pglite": "^0.6.3",
         "@modelcontextprotocol/client": "2.5.0",
         "@modelcontextprotocol/ext-apps": "^2.1.0",
-        "@myriaddreamin/typst-ts-renderer": "0.7.0",
         "@playwright/test": "^1.66.0",
         "@standard-schema/spec": "^1.1.0",
         "@stll/api-client": "workspace:*",
@@ -232,6 +230,7 @@
         "bun-types": "catalog:",
         "drizzle-kit": "catalog:",
         "fast-check": "catalog:",
+        "hyparquet": "^1.35.1",
         "openai": "7.76.0",
         "tsrs": "catalog:",
       },
@@ -2277,7 +2276,6 @@
     "@mistralai/mistralai": {
       "ws": "8.23.2",
     },
-    "@modelcontextprotocol/sdk": "1.32.2",
     "@react-native/dev-middleware": {
       "ws": "7.5.15",
     },
@@ -2289,7 +2287,6 @@
       "seroval-plugins": "1.9.1",
     },
     "adm-zip": "0.6.1",
-    "body-parser": "2.4.0",
     "brace-expansion": "5.1.4",
     "cross-spawn": "7.1.2",
     "dompurify": "3.5.1",
@@ -2301,7 +2298,6 @@
     },
     "http-cache-semantics": "4.3.0",
     "ioredis": "6.2.0",
-    "ip-address": "10.7.7",
     "katex": "0.19.1",
     "launch-editor": "2.14.2",
     "lucide-react": "1.93.0",
@@ -3227,8 +3223,6 @@
     "@msgpackr-extract/msgpackr-extract-linux-x64": ["@msgpackr-extract/msgpackr-extract-linux-x64@3.0.6", "", { "os": "linux", "cpu": "x64" }, "sha512-7zKNTbhIGdVO4gsGFNd39g5Go3jN+fuizvWe8SrbGSck9Pcr8x9I5GbtUX1JzBLMaUuI/tcB0JKEYn8RNjKhFg=="],
 
     "@msgpackr-extract/msgpackr-extract-win32-x64": ["@msgpackr-extract/msgpackr-extract-win32-x64@3.0.6", "", { "os": "win32", "cpu": "x64" }, "sha512-J1mT1tp4v9aqcRwUtFrdJ94yei2SlIKm243nWK5bCyOPNnnNknaPzjG6a2Aa5OSfXE36rrth0X2OPHpispZTJw=="],
-
-    "@myriaddreamin/typst-ts-renderer": ["@myriaddreamin/typst-ts-renderer@0.7.0", "", {}, "sha512-3sXIGxZn9MufPrPn6251DeuLf2FIEILYNzY5lX0XOJmaIYqgvQ3qpfqkCjgQD+splBvt5R1N3BuuNFrZKsHhMw=="],
 
     "@myriaddreamin/typst-ts-web-compiler": ["@myriaddreamin/typst-ts-web-compiler@0.7.0", "", {}, "sha512-nMwMcfOBy5pABPDuVM7/u8425SxhPUM+OJe6daqqgVOT3+neCTz4JKwx2L8XasfEHTNvd0cUI07LR9q5ADo7Gw=="],
 
