@@ -112,8 +112,8 @@ export const createSweepContactExtractionUploadsTask =
     let after: string | null = null;
     for (let page = 0; page < SWEEP_PAGES; page += 1) {
       signal.throwIfAborted();
-      // db-await-in-loop: one bounded page per round, up to SWEEP_PAGES.
       const expired: Awaited<ReturnType<typeof readExpiredPage>> =
+        // db-await-in-loop: one bounded page per round, up to SWEEP_PAGES.
         await readExpiredPage(db, { after, cutoff });
       const deletions = await mapWithConcurrency({
         items: expired.items,
@@ -149,20 +149,23 @@ export const createSweepContactExtractionUploadsTask =
       }
       if (cleared.length > 0) {
         // db-await-in-loop: a page's rows go before the next page is read.
-        const removed = await withAggregateTransaction(
-          db,
-          async (tx) =>
-            await tx
-              .delete(contactExtractionUploads)
-              .where(
-                and(
-                  inArray(contactExtractionUploads.id, cleared),
-                  expiredBy(cutoff),
-                ),
-              )
-              .returning({ id: contactExtractionUploads.id }),
-        );
-        counts.swept += removed.length;
+        counts.swept += await withAggregateTransaction(db, async (tx) => {
+          const removed = await tx
+            .delete(contactExtractionUploads)
+            .where(
+              and(
+                inArray(contactExtractionUploads.id, cleared),
+                expiredBy(cutoff),
+              ),
+            )
+            .returning({ id: contactExtractionUploads.id });
+          await recordSystemAudit(
+            tx,
+            "system:contact-extraction-upload-sweep",
+            { subject: runId, counts: { sweptUploads: removed.length } },
+          );
+          return removed.length;
+        });
       }
       after = expired.nextCursor;
       if (after === null || now() >= deadline) {
@@ -170,10 +173,6 @@ export const createSweepContactExtractionUploadsTask =
       }
     }
 
-    await recordSystemAudit(db, "system:contact-extraction-upload-sweep", {
-      subject: runId,
-      counts: { sweptUploads: counts.swept },
-    });
     logger.info("scheduler.contact_extraction_uploads_swept", {
       "contactExtractionUploads.swept": counts.swept,
       "contactExtractionUploads.held": counts.held,

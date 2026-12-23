@@ -137,6 +137,25 @@ test("an expired upload goes with its object, used or not", async () => {
   expect((await sweep()).deletedKeys).toEqual([]);
 });
 
+test("a run over several pages records each page it deleted", async () => {
+  await testDb
+    .insert(contactExtractionUploads)
+    .values(
+      Array.from({ length: CONTACT_EXTRACTION_SWEEP_PAGE_SIZE + 1 }, () =>
+        uploadRow(CUTOFF_MS),
+      ),
+    );
+
+  const { audited } = await sweep();
+
+  expect(await remaining()).toEqual([]);
+  expect(
+    audited
+      .map(({ counts }) => counts["sweptUploads"] ?? 0)
+      .toSorted((left, right) => right - left),
+  ).toEqual([CONTACT_EXTRACTION_SWEEP_PAGE_SIZE, 1]);
+});
+
 test("held uploads stay, and more than a page of them stops nobody else", async () => {
   const held = Array.from(
     { length: CONTACT_EXTRACTION_SWEEP_PAGE_SIZE + 1 },
