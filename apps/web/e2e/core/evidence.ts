@@ -185,13 +185,13 @@ const inOrder = (owner: EvidenceOwner, apply: () => void) => {
   }
 };
 
-const withIdentity = (
+const withIdentity = <T extends string | readonly string[]>(
   owner: EvidenceOwner,
-  identity: Promise<string | undefined>,
-  bind: (id: string) => void,
+  identity: Promise<T | undefined>,
+  bind: (id: T) => void,
 ) => {
   owner.pending = Promise.all([owner.pending, identity]).then(([, id]) => {
-    if (id) {
+    if (id !== undefined && id.length > 0) {
       bind(id);
     }
     return undefined;
@@ -432,6 +432,23 @@ const openedSession = responseId(
   >,
 );
 
+const batchOutcome = v.object({
+  results: v.array(v.object({ id: v.string(), status: v.string() })),
+});
+
+const batchIdentities = async (response: BrowserResponse, status: string) => {
+  const decoded = await Result.tryPromise(async () => await response.json?.());
+  if (Result.isError(decoded)) {
+    return undefined;
+  }
+  const parsed = v.safeParse(batchOutcome, decoded.value);
+  return parsed.success
+    ? parsed.output.results
+        .filter((result) => result.status === status)
+        .map(({ id }) => id)
+    : undefined;
+};
+
 const responseIdentity = async (
   response: BrowserResponse,
   id: v.GenericSchema<unknown, string>,
@@ -517,12 +534,19 @@ const observeBrowserResponse = (
       observeSend(owner, request);
       return kind;
     }
-    const { creates } = write;
+    const { creates, moves } = write;
     const target = writeTarget(write.body, request, match);
     if (!target) {
       return kind;
     }
-    if (creates) {
+    if (moves) {
+      withIdentity(owner, batchIdentities(response, moves.status), (moved) => {
+        const id = owner.targets.get(moves.target);
+        if (id !== undefined && moved.includes(id)) {
+          bindWrite(owner, kind, { ...target, [moves.target]: id });
+        }
+      });
+    } else if (creates) {
       withIdentity(owner, responseIdentity(response, creates.id), (id) => {
         bindWrite(owner, kind, { ...target, [creates.target]: id });
       });

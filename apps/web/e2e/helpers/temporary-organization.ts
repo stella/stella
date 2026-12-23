@@ -54,13 +54,15 @@ const invitationSchema = v.object({ id: v.string() });
 
 type CreateTemporaryOrganizationOptions = { label: string; webUrl: string };
 
+type InvitedRole = "admin" | "member";
+
 export type TemporaryOrganization = {
   /** The owner's session, with the organization active. */
   api: APIRequestContext;
   email: string;
   organizationId: string;
   /** A new user who accepted an invitation, with the organization active. */
-  addMember: (label: string) => Promise<APIRequestContext>;
+  addMember: (label: string, role?: InvitedRole) => Promise<APIRequestContext>;
   /** Deletes the organization with everything in it, then its users. */
   cleanup: () => Promise<void>;
   /** Removes what a failed setup left behind, then throws its error. */
@@ -158,11 +160,11 @@ export const createTemporaryOrganization = async ({
       api,
       email,
       organizationId: created,
-      addMember: async (memberLabel) => {
+      addMember: async (memberLabel, role = "member") => {
         const member = await signUp(memberLabel);
         const invited = await api.post(
           `${E2E_API_ORIGIN}/api/auth/organization/invite-member`,
-          { data: { email: member.email, role: "member" } },
+          { data: { email: member.email, role } },
         );
         expect(invited.ok(), await invited.text()).toBe(true);
         const { id } = v.parse(invitationSchema, await invited.json());
