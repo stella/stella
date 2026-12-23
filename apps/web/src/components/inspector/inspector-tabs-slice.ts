@@ -438,6 +438,7 @@ export const createInspectorTabsSlice = (
   minimized: false,
   reviveSuggestion: null,
   attachedScopeKey: null,
+  uncheckedMatterIds: new Set(),
 
   createGroup: ({ name, color }) => {
     const id = `custom:${createUuid()}`;
@@ -1591,6 +1592,14 @@ export const inspectorTabMatterId = (tab: InspectorTab): string | null => {
       return panic("Unhandled inspector tab");
     }
   }
+};
+
+export const isUncheckedMatterTab = (
+  { uncheckedMatterIds }: Pick<InspectorTabsStore, "uncheckedMatterIds">,
+  tab: InspectorTab,
+): boolean => {
+  const matterId = inspectorTabMatterId(tab);
+  return matterId !== null && uncheckedMatterIds.has(matterId);
 };
 
 export const closeTabsForDeletedEntities = (

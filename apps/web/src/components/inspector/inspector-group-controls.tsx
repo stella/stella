@@ -36,7 +36,9 @@ import { TruncatedText } from "@stll/ui/truncated-text";
 
 import { useInspectorGroupTransfer } from "@/components/inspector/inspector-group-transfer";
 import { getInspectorTabGroupId } from "@/components/inspector/inspector-groups.logic";
+import { isUncheckedMatterTab } from "@/components/inspector/inspector-tabs-slice";
 import { useInspectorTabsStore } from "@/components/inspector/inspector-tabs-store";
+import type { InspectorTab } from "@/components/inspector/inspector-tabs-store";
 import { groupNameInput } from "@/components/inspector/inspector-text-input.logic";
 import { QueryViewFeedback } from "@/components/query-view-feedback";
 import { EntityKindIcon } from "@/components/workspaces/entity-kind-icon";
@@ -58,6 +60,9 @@ export type InspectorGroupPresentation = {
 /** Open tabs by group, in the order the rail and the phone switcher show them. */
 export type InspectorGroups = ReturnType<typeof useInspectorGroups>;
 
+const withTabLabel = (tab: InspectorTab, label: string): InspectorTab =>
+  tab.type === "pdf" ? { ...tab, label, fileName: label } : { ...tab, label };
+
 export const useInspectorGroups = () => {
   const t = useTranslations();
   const { activeOrganizationId, id: userId } = useAuthenticatedUser();
@@ -75,8 +80,10 @@ export const useInspectorGroups = () => {
       tabs: s.tabs,
       groups: s.groups,
       groupAssignments: s.groupAssignments,
+      uncheckedMatterIds: s.uncheckedMatterIds,
     })),
   );
+  const loadingLabel = t("common.loading");
   const byId = new Map<string, InspectorGroupPresentation>();
   if (data !== undefined) {
     for (const matter of data.workspaces) {
@@ -104,7 +111,10 @@ export const useInspectorGroups = () => {
   }
   const groupedTabs = new Map<string, typeof state.tabs>();
   const ungroupedTabs: typeof state.tabs = [];
-  for (const tab of state.tabs) {
+  for (const savedTab of state.tabs) {
+    const tab = isUncheckedMatterTab(state, savedTab)
+      ? withTabLabel(savedTab, loadingLabel)
+      : savedTab;
     const groupId = getInspectorTabGroupId(state, tab);
     if (groupId === null) {
       ungroupedTabs.push(tab);

@@ -24,6 +24,7 @@ import {
 import { selectInspectorTab } from "@/components/inspector/inspector-tab-selection";
 import { InspectorTabSwitcherMenu } from "@/components/inspector/inspector-tab-switcher";
 import { resolveInspectorMatterColor } from "@/components/inspector/inspector-tab-workspace";
+import { isUncheckedMatterTab } from "@/components/inspector/inspector-tabs-slice";
 import {
   isGenericInspectorTab,
   useInspectorTabsStore,
@@ -104,10 +105,11 @@ export const InspectorPanel = ({
   const t = useTranslations();
   const canUpdateEntity = usePermissions({ entity: ["update"] });
   const activeOrganizationId = useAuthenticatedUser().activeOrganizationId;
-  const { tabs, activeId } = useInspectorTabsStore(
+  const { tabs, activeId, uncheckedMatterIds } = useInspectorTabsStore(
     useShallow((s) => ({
       tabs: s.tabs,
       activeId: s.activeId,
+      uncheckedMatterIds: s.uncheckedMatterIds,
     })),
   );
   const closeTab = useInspectorTabsStore((s) => s.closeTab);
@@ -228,7 +230,11 @@ export const InspectorPanel = ({
     }
   }, [suggestionOwnerRouteActive, clearReviveSuggestion]);
 
-  const activeTab = tabs.find((tab) => tab.id === activeId);
+  const selectedTab = tabs.find((tab) => tab.id === activeId);
+  const isSelectedTabUnchecked =
+    selectedTab !== undefined &&
+    isUncheckedMatterTab({ uncheckedMatterIds }, selectedTab);
+  const activeTab = isSelectedTabUnchecked ? undefined : selectedTab;
   const workspaceMatterColor =
     workspaceId === undefined
       ? null
@@ -267,7 +273,13 @@ export const InspectorPanel = ({
 
   const handleCloseTab = (tabId: string) => {
     clearAnonymization(tabId);
-    closeTab(tabId, { suggestRevive: true });
+    const state = useInspectorTabsStore.getState();
+    const closing = state.tabs.find((tab) => tab.id === tabId);
+    closeTab(tabId, {
+      // The offer to reopen a tab names it.
+      suggestRevive:
+        closing !== undefined && !isUncheckedMatterTab(state, closing),
+    });
   };
 
   const handleOpenFullView = async () => {
@@ -338,7 +350,10 @@ export const InspectorPanel = ({
   // Keep at most MAX_MOUNTED_PDFS viewers mounted to limit memory.
   // The active tab is always mounted; the rest are the most recently
   // viewed ones. Tabs beyond the limit unmount (and re-load on switch).
-  const pdfTabs = tabs.filter((tab): tab is FileTab => tab.type === "pdf");
+  const pdfTabs = tabs.filter(
+    (tab): tab is FileTab =>
+      tab.type === "pdf" && !isUncheckedMatterTab({ uncheckedMatterIds }, tab),
+  );
 
   const pdfRecency = usePdfRecencyStore((state) => state.ids);
   const mountedPdfIds = new Set(pdfRecency);
@@ -393,6 +408,16 @@ export const InspectorPanel = ({
             tabs={tabs}
           />
         </div>
+
+        {!minimized && isSelectedTabUnchecked && (
+          <div className="bg-background flex flex-1 flex-col overflow-hidden">
+            <InspectorTabHeader
+              label={t("common.loading")}
+              onClose={() => handleCloseTab(selectedTab.id)}
+            />
+            <MetadataPanelSkeleton />
+          </div>
+        )}
 
         {/* Task content */}
         {!minimized && activeTab?.type === "task" && (

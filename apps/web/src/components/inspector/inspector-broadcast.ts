@@ -25,6 +25,7 @@ import {
   type TaskTab,
 } from "@/components/inspector/inspector-store-types";
 import {
+  inspectorTabMatterId,
   isGenericInspectorTab,
   reconcileSharedInspectorTabs,
 } from "@/components/inspector/inspector-tabs-slice";
@@ -918,7 +919,13 @@ const restorePersistedTabs = (
   store.setState({
     ...(keepsTabsOnScreen
       ? {}
-      : { tabs, activeId: persisted.activeId ?? tabs.at(0)?.id ?? null }),
+      : {
+          tabs,
+          activeId: persisted.activeId ?? tabs.at(0)?.id ?? null,
+          uncheckedMatterIds: new Set(
+            tabs.flatMap((tab) => inspectorTabMatterId(tab) ?? []),
+          ),
+        }),
     groups: persisted.groups,
     groupAssignments: persisted.groupAssignments,
     collapsedGroupIds: persisted.collapsedGroupIds,
