@@ -211,27 +211,26 @@ search_projection_repair_queue.attempts         integer             default,not 
 search_projection_repair_queue.next_attempt_at  timestamptz         default,not null  templates.ts:845
 ```
 
-## extracted_content · `extractedContent` · templates.ts:878
-
-One row per entity with extracted plaintext encrypted for search and downstream retrieval.
+## extracted_content · `extractedContent` · templates.ts:889
 
 ```text
-extracted_content.{...entityFeatureGateColumns()}           spread                                templates.ts:881
-extracted_content.{...entityFeatureWorkspaceGateColumns()}  spread                                templates.ts:882
-extracted_content.entity_id                                 safeUuid            pk,fk,not null    templates.ts:883
-extracted_content.organization_id                           safeOrganizationId  fk,not null       templates.ts:884
-extracted_content.workspace_id                              safeWorkspaceId     fk,not null       templates.ts:889
-extracted_content.source_entity_version_id                  safeUuid            fk,null           templates.ts:891  Immutable source identity; null only for pre-provenance rows.
-extracted_content.source_field_id                           safeUuid            fk,null           templates.ts:894
-extracted_content.source_file_id                            uuid                null              templates.ts:898
-extracted_content.source_sha256_hex                         varchar             null              templates.ts:899
-extracted_content.ocr_run_id                                safeUuid            null              templates.ts:901  OCR-only derivative identity; null for native extraction rows.
-extracted_content.ocr_processor_version                     integer             null              templates.ts:902
-extracted_content.ocr_payload_ciphertext                    bytea               null              templates.ts:904  Encrypted versioned page geometry used by viewers and regeneration.
-extracted_content.ocr_payload_iv                            bytea               null              templates.ts:905
-extracted_content.ciphertext                                bytea               not null          templates.ts:906
-extracted_content.iv                                        bytea               not null          templates.ts:907
-extracted_content.char_count                                integer             not null          templates.ts:908
-extracted_content.language                                  varchar             null              templates.ts:909
-extracted_content.extracted_at                              timestamptz         default,not null  templates.ts:910
+extracted_content.{...entityFeatureGateColumns()}           spread                                templates.ts:892
+extracted_content.{...entityFeatureWorkspaceGateColumns()}  spread                                templates.ts:893
+extracted_content.entity_id                                 safeUuid            pk,fk,not null    templates.ts:894
+extracted_content.organization_id                           safeOrganizationId  fk,not null       templates.ts:895
+extracted_content.workspace_id                              safeWorkspaceId     fk,not null       templates.ts:900
+extracted_content.source_entity_version_id                  safeUuid            fk,null           templates.ts:902  Immutable source identity; null only for pre-provenance rows.
+extracted_content.source_field_id                           safeUuid            fk,null           templates.ts:905
+extracted_content.source_file_id                            uuid                null              templates.ts:909
+extracted_content.source_sha256_hex                         varchar             null              templates.ts:910
+extracted_content.ocr_run_id                                safeUuid            null              templates.ts:912  OCR-only derivative identity; null for native extraction rows.
+extracted_content.ocr_processor_version                     integer             null              templates.ts:913
+extracted_content.ocr_payload_ciphertext                    bytea               null              templates.ts:915  Encrypted versioned page geometry used by viewers and regeneration.
+extracted_content.ocr_payload_iv                            bytea               null              templates.ts:916
+extracted_content.ciphertext                                bytea               not null          templates.ts:917
+extracted_content.iv                                        bytea               not null          templates.ts:918
+extracted_content.char_count                                integer             not null          templates.ts:919
+extracted_content.language                                  varchar             null              templates.ts:920
+extracted_content.citations_outcome                         text                default,not null  templates.ts:922  Closed citation-indexing outcome for this extraction.
+extracted_content.extracted_at                              timestamptz         default,not null  templates.ts:926
 ```

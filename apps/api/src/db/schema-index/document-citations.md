@@ -26,8 +26,7 @@ document_citations.decision_identifier              jsonb               null    
 document_citations.provision_reference              jsonb               null         document-citations.ts:47
 document_citations.eli                              text                null         document-citations.ts:48
 document_citations.anchor                           text                null         document-citations.ts:49
-document_citations.reader_path                      text                null         document-citations.ts:50
-document_citations.resolution                       text                not null     document-citations.ts:51
-document_citations.decision_id                      safeUuid            null         document-citations.ts:54  Resolution is a snapshot.
-document_citations.legislation_document_id          safeUuid            null         document-citations.ts:55
+document_citations.resolution                       text                not null     document-citations.ts:50
+document_citations.decision_id                      safeUuid            null         document-citations.ts:53  Resolution is a snapshot.
+document_citations.legislation_document_id          safeUuid            null         document-citations.ts:54
 ```

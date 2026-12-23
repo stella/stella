@@ -42,6 +42,7 @@ apps/api/src/lib/desktop-runner/store.ts
 apps/api/src/lib/desktop-runner/tool-grants.ts
 apps/api/src/lib/document-citations/extract.ts
 apps/api/src/lib/document-citations/project.ts
+apps/api/src/lib/document-citations/read-links.ts
 apps/api/src/lib/document-citations/resolve.ts
 apps/api/src/lib/document-types/defaults.ts
 apps/api/src/lib/docx-authoring/check-edit-revisions.ts
