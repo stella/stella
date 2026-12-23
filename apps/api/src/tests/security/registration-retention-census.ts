@@ -109,8 +109,9 @@ export const collectRetentionWrites = ({
   declarations,
 }: CensusOptions) => {
   const files = new Map<string, SourceFile>();
-  const fileOf = new Map<Node, SourceFile>();
-  const parentOf = new Map<Node, Node>();
+  // Weak, so that a file dropped from `files` frees its tree.
+  const fileOf = new WeakMap<Node, SourceFile>();
+  const parentOf = new WeakMap<Node, Node>();
   const getFile = (name: string) => {
     const existing = files.get(name);
     if (existing) {
@@ -942,6 +943,8 @@ export const collectRetentionWrites = ({
     }
   }
   for (const name of new Set([...roots, ...routeRoots])) {
+    const wasRead = files.has(name);
+    let seeded = false;
     const file = getFile(name);
     if (!file) {
       issues.add(`${name}: unresolved root`);
@@ -949,6 +952,7 @@ export const collectRetentionWrites = ({
     }
     for (const node of file.calls) {
       if (factories.has(factoryName(node.callee) ?? "")) {
+        seeded = true;
         visit(node);
       }
       if (
@@ -965,9 +969,15 @@ export const collectRetentionWrites = ({
           overridesSession ? options : node.callee.object,
         );
         if (handler && !requiresSession) {
+          seeded = true;
           visit(handler);
         }
       }
+    }
+    // Most roots hold no seed. Keeping their trees would grow the census with
+    // every handler; a later import parses the file again.
+    if (!wasRead && !seeded) {
+      files.delete(name);
     }
   }
   return { tables: [...tables].toSorted(), issues: [...issues].toSorted() };
