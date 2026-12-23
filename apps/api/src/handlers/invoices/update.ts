@@ -34,7 +34,10 @@ import {
   tInvoiceDocumentType,
   validateInvoiceDocument,
 } from "@/api/lib/billing/invoice-document-type";
-import { redecideDraftLineVat } from "@/api/lib/billing/invoice-line-vat";
+import {
+  type DraftForLineVat,
+  redecideDraftLineVat,
+} from "@/api/lib/billing/invoice-line-vat";
 import {
   lockDraftInvoiceForLines,
   recalculateInvoiceTotals,
@@ -375,7 +378,7 @@ const sellerProfileIsAvailable = async (
 
 type SettleLineVatOptions = {
   scope: Omit<Parameters<typeof lockDraftInvoiceForLines>[1], "matterLocks">;
-  draft: Parameters<typeof redecideDraftLineVat>[1]["draft"];
+  draft: DraftForLineVat;
   now: Date;
   recordAuditEvent: AuditRecorder;
 };
@@ -397,6 +400,7 @@ const settleLineVat = async (
         organizationId: scope.organizationId,
         draft,
         now,
+        recordAuditEvent,
       });
 };
 
@@ -404,9 +408,7 @@ type SettleDraftAmountsOptions = {
   scope: { invoiceId: SafeId<"invoice">; workspaceId: SafeId<"workspace"> };
   /** The draft before the update, with the document type after it. */
   existing: NonNullable<Awaited<ReturnType<typeof lockInvoiceInStatus>>>;
-  vatChanges: Partial<
-    Pick<typeof invoices.$inferSelect, (typeof VAT_FIELDS)[number]>
-  >;
+  vatChanges: Partial<Pick<DraftForLineVat, (typeof VAT_FIELDS)[number]>>;
   recalculateVat: boolean;
   deductionChange: Parameters<typeof applyAdvanceDeductionChange>[1];
   signChanged: boolean;

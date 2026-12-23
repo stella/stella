@@ -62,6 +62,8 @@ testPostgresWriteWorkflow(
               organizationId: session.activeOrganizationId,
               draft,
               now: target.seededAt,
+              // Preparation: only the issue below is audited.
+              recordAuditEvent: async () => undefined,
             }),
           ).toEqual(Result.ok("changed"));
         });

@@ -1,4 +1,4 @@
-import { Result } from "better-result";
+import { panic, Result } from "better-result";
 import { and, eq, isNull, ne } from "drizzle-orm";
 import * as v from "valibot";
 
@@ -10,7 +10,6 @@ import type { Transaction } from "@/api/db/root";
 import type { SafeDbError } from "@/api/db/safe-db";
 import { resultTx } from "@/api/db/safe-db";
 import { BILLING_STATUS, expenses, timeEntries } from "@/api/db/schema";
-import type { invoices } from "@/api/db/schema";
 import { invoiceRealtimeUpdates } from "@/api/handlers/realtime-resource-sets";
 import { ACCOUNT_ACCESS, createSafeHandler } from "@/api/lib/api-handlers";
 import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
@@ -19,6 +18,7 @@ import { UNPRICED_TIME_ENTRY_CURRENCY } from "@/api/lib/billing-constants";
 import { flatFeeInvoiceRefusal } from "@/api/lib/billing/invoice-arrangements";
 import {
   decideDraftVat,
+  type DraftForLineVat,
   invoiceLineVat,
 } from "@/api/lib/billing/invoice-line-vat";
 import {
@@ -110,8 +110,7 @@ const statedLineVat = ({
 
 type LineVatOptions = {
   organizationId: SafeId<"organization">;
-  invoice: Parameters<typeof decideDraftVat>[1]["draft"] &
-    Pick<typeof invoices.$inferSelect, "documentType">;
+  invoice: DraftForLineVat;
   stated: LineVat | null;
 };
 

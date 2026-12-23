@@ -15,6 +15,7 @@ import { createSafeId, toSafeId } from "@/api/lib/branded-types";
 const NO_VAT = {
   vatRateBps: 0,
   vatTreatment: "not_vat_payer",
+  vatBasis: "stated",
   exemptionReason: null,
 } as const;
 

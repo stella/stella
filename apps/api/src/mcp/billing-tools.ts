@@ -1922,7 +1922,8 @@ const BILLING_TOOL_DEFINITIONS = [
       'detail "full" adds the invoice\'s lines with ' +
       "their recorded source values, totals with the VAT breakdown, taxable " +
       "supply date, seller profile id, buyer, and attached time entries and " +
-      "expenses; a client invoice needs access to every matter it bills.",
+      "expenses, and the contentRevision that finalize takes; " +
+      "a client invoice needs access to every matter it bills.",
     inputSchema: listInvoicesArgsSchema,
     inputAbsence: {
       document_type: AGENT_INPUT_ABSENCE.noFilter,

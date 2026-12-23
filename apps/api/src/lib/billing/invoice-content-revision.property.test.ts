@@ -48,12 +48,15 @@ const rowArb = (columns: readonly string[]): fc.Arbitrary<Row> =>
 
 const contentArb = fc.record({
   // An amount is stated on every invoice whose lines are its content.
-  invoice: rowArb(COLUMNS.invoice).map((row) => ({ ...row, netAmount: 0 })),
+  invoice: rowArb(COLUMNS.invoice).map((row): Row => ({
+    ...row,
+    netAmount: 0,
+  })),
   seller: rowArb(COLUMNS.seller),
   lines: fc.uniqueArray(
     fc
       .tuple(rowArb(COLUMNS.lines), fc.uuid(), fc.string())
-      .map(([row, id, name]) => ({ ...row, id, workspace: { name } })),
+      .map(([row, id, name]): Row => ({ ...row, id, workspace: { name } })),
     { selector: ({ id }) => id, minLength: 1, maxLength: 6 },
   ),
   originalNumber: fc.option(fc.string()),
@@ -63,9 +66,16 @@ type Content = {
   seller: Row;
   lines: Row[];
   originalNumber: string | null;
+  matterName?: string;
 };
 
-const revisionOf = ({ invoice, seller, lines, originalNumber }: Content) =>
+const revisionOf = ({
+  invoice,
+  seller,
+  lines,
+  originalNumber,
+  matterName = "Matter",
+}: Content) =>
   invoiceContentRevision(
     asTestRaw<StatedInvoice>({
       ...invoice,
@@ -81,6 +91,7 @@ const revisionOf = ({ invoice, seller, lines, originalNumber }: Content) =>
           seller,
         ),
       originalNumber,
+      matterName,
     },
   );
 
@@ -146,6 +157,23 @@ describe("the content revision of an invoice", () => {
             originalNumber: `${content.originalNumber}-changed`,
           }),
         ).not.toBe(revision);
+      }),
+    );
+  });
+
+  test("covers the matter's name where the work prints under it", () => {
+    assertProperty(
+      "invoice content revision covers a printed matter name",
+      fc.property(contentArb, (content) => {
+        const renamed = { ...content, matterName: "Renamed matter" };
+        expect(revisionOf(renamed)).toBe(revisionOf(content));
+        const unlined = {
+          ...content,
+          invoice: { ...content.invoice, netAmount: null },
+        };
+        expect(
+          revisionOf({ ...unlined, matterName: "Renamed matter" }),
+        ).not.toBe(revisionOf(unlined));
       }),
     );
   });

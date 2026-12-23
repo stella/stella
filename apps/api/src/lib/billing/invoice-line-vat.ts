@@ -16,6 +16,11 @@ import {
   vatRates,
 } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
+import {
+  AUDIT_ACTION,
+  AUDIT_RESOURCE_TYPE,
+  type AuditRecorder,
+} from "@/api/lib/audit-log";
 import { type LineVat, priceLines } from "@/api/lib/billing/invoice-lines";
 import type { SafeId } from "@/api/lib/branded-types";
 import { readBounded } from "@/api/lib/db/read-bounded";
@@ -114,7 +119,7 @@ type ReadDraftVatDecisionOptions = {
  * the buyer's country. An archived seller still counts, because the draft can
  * still be issued under it.
  */
-export const readDraftVatDecision = async (
+const readDraftVatDecision = async (
   tx: Transaction,
   {
     organizationId,
@@ -170,6 +175,10 @@ type VatDraft = Pick<
   | "invoiceDate"
   | "taxableSupplyDate"
 >;
+
+/** A draft whose lines take their VAT from it. */
+export type DraftForLineVat = VatDraft &
+  Pick<typeof invoices.$inferSelect, "documentType">;
 
 type DraftVatOptions = {
   organizationId: SafeId<"organization">;
@@ -250,8 +259,9 @@ type RedecideDraftLineVatOptions = {
   invoiceId: SafeId<"invoice">;
   organizationId: SafeId<"organization">;
   /** The draft as the calling update leaves it. */
-  draft: VatDraft & Pick<typeof invoices.$inferSelect, "documentType">;
+  draft: DraftForLineVat;
   now: Date;
+  recordAuditEvent: AuditRecorder;
 };
 
 /**
@@ -262,7 +272,13 @@ type RedecideDraftLineVatOptions = {
  */
 export const redecideDraftLineVat = async (
   tx: Transaction,
-  { invoiceId, organizationId, draft, now }: RedecideDraftLineVatOptions,
+  {
+    invoiceId,
+    organizationId,
+    draft,
+    now,
+    recordAuditEvent,
+  }: RedecideDraftLineVatOptions,
 ): Promise<Result<"changed" | "unchanged", HandlerError>> => {
   if (draft.documentType === "credit_note") {
     return Result.ok("unchanged");
@@ -305,7 +321,6 @@ export const redecideDraftLineVat = async (
   const ids = priced.value.map((line) => line.id);
   const amounts = (values: readonly number[]) =>
     sql`${typedPgArray(values.map(String), "text")}::bigint[]`;
-  // audit: skip - the calling update records the change that decided the VAT
   await tx
     .update(invoiceLines)
     .set({
@@ -328,5 +343,25 @@ export const redecideDraftLineVat = async (
         sql`${invoiceLines.id} = priced.id`,
       ),
     );
+  const statedVat = ({
+    id,
+    vatRateBps,
+    vatTreatment,
+  }: LineRate & { id: SafeId<"invoiceLine"> }) => ({
+    id,
+    vatRateBps,
+    vatTreatment,
+  });
+  await recordAuditEvent(tx, {
+    action: AUDIT_ACTION.UPDATE,
+    resourceType: AUDIT_RESOURCE_TYPE.INVOICE,
+    resourceId: invoiceId,
+    changes: {
+      lineVat: {
+        old: outdated.map(statedVat),
+        new: priced.value.map(statedVat),
+      },
+    },
+  });
   return Result.ok("changed");
 };

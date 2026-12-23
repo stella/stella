@@ -95,9 +95,10 @@ const readStatedParties = async (
     organizationId,
     originalInvoiceId,
     sellerProfileId,
+    workspaceId,
   }: Pick<
     StatedInvoice,
-    "organizationId" | "originalInvoiceId" | "sellerProfileId"
+    "organizationId" | "originalInvoiceId" | "sellerProfileId" | "workspaceId"
   >,
 ) => {
   const seller =
@@ -120,7 +121,18 @@ const readStatedParties = async (
           },
           columns: { invoiceNumber: true },
         });
+  const matter =
+    workspaceId === null
+      ? undefined
+      : await tx.query.workspaces.findFirst({
+          where: {
+            id: { eq: workspaceId },
+            organizationId: { eq: organizationId },
+          },
+          columns: { name: true },
+        });
   return {
+    matterName: matter?.name ?? null,
     seller: seller ?? null,
     originalNumber: original?.invoiceNumber ?? null,
   };
@@ -129,7 +141,7 @@ const readStatedParties = async (
 type StatedParties = Awaited<ReturnType<typeof readStatedParties>>;
 
 const statedValues = <TColumn extends string>(
-  row: Readonly<Record<TColumn, StableStringifyInput>>,
+  row: Readonly<Record<NoInfer<TColumn>, StableStringifyInput>>,
   columns: Readonly<Record<TColumn, true>>,
 ): Record<string, StableStringifyInput> =>
   Object.fromEntries(
@@ -148,7 +160,7 @@ const byId = (a: { id: string }, b: { id: string }) => {
 /** The digest itself, over rows in any order. */
 export const invoiceContentRevision = (
   invoice: StatedInvoice,
-  { seller, originalNumber }: StatedParties,
+  { matterName, seller, originalNumber }: StatedParties,
 ): string =>
   sha256Hex(
     stableStringify({
@@ -167,6 +179,7 @@ export const invoiceContentRevision = (
       attachedWork:
         invoice.netAmount === null
           ? {
+              matterName,
               timeEntries: invoice.timeEntries
                 .toSorted(byId)
                 .map((entry) => statedValues(entry, STATED_TIME_ENTRY_COLUMNS)),
