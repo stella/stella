@@ -1,6 +1,14 @@
+import * as v from "valibot";
+
 // Browser suites that run in a workflow of their own and count in the night's
 // verdict. The night reads their result for its own commit and never runs them.
-import * as v from "valibot";
+import type { Temporal } from "@stll/time";
+
+import {
+  expiredGaps,
+  harnessTag,
+  type ScenarioGap,
+} from "../apps/web/e2e/local-run/scenarios";
 
 export const LOCAL_RUN_SUITE = "Local run suite";
 
@@ -83,4 +91,28 @@ export const ownSuiteResult = ({
     default:
       return { name, passed: false, detail: `unknown, ${conclusion} (${url})` };
   }
+};
+
+/**
+ * The scenarios the local run suite has no test for yet: open ones only count,
+ * one past its last day fails the night.
+ */
+export const localRunGapResult = (
+  gaps: readonly ScenarioGap[],
+  today: Temporal.PlainDate,
+): OwnSuiteResult => {
+  const expired = expiredGaps(gaps, today);
+  return {
+    name: "Local run scenarios",
+    passed: expired.length === 0,
+    detail:
+      expired.length === 0
+        ? `${String(gaps.length)} open gaps, none past its last day`
+        : `gaps past their last day: ${expired
+            .map(
+              ({ group, scenario, harness, until }) =>
+                `${group} ${scenario} ${harnessTag(harness)} (${until})`,
+            )
+            .join(", ")}`,
+  };
 };

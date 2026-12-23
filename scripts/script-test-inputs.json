@@ -369,6 +369,7 @@
     "scripts/legal-atlas-image-scope.test.ts": ["**"],
     "scripts/lint.test.ts": ["**"],
     "scripts/local-readiness-curl.test.ts": ["**"],
+    "scripts/local-run-capabilities.test.ts": [],
     "scripts/local-run-e2e-workflow.test.ts": ["**"],
     "scripts/lockfile-workspace-versions.test.ts": ["**"],
     "scripts/mailauth-nodemailer-resolution.test.ts": ["bun.lock"],

@@ -82,6 +82,7 @@
     "./mcp-list-selection": "./src/mcp-list-selection.ts",
     "./mcp-tool-name": "./src/mcp-tool-name.ts",
     "./own-key": "./src/own-key.ts",
+    "./owned-completion-kinds": "./src/owned-completion-kinds.ts",
     "./mcp-tool-names": "./src/mcp-tool-names.gen.ts",
     "./mcp-chat-tool-policy": "./src/mcp-chat-tool-policy.gen.ts",
     "./untrusted-content-fence": "./src/untrusted-content-fence.ts",
