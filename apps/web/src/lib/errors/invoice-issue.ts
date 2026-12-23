@@ -29,6 +29,7 @@ export const INVOICE_ISSUE_ERROR_KEYS = {
   invoice_taxable_supply_date_missing:
     "errors.apiCodes.invoiceTaxableSupplyDateMissing",
   invoice_original_missing: "errors.apiCodes.invoiceOriginalMissing",
+  invoice_line_vat_outdated: "errors.apiCodes.invoiceLineVatOutdated",
   invoice_exemption_reason_missing:
     "errors.apiCodes.invoiceExemptionReasonMissing",
 } as const satisfies Record<InvoiceIssueBlockerCode, TranslationKey>;
@@ -73,6 +74,7 @@ export const invoiceIssueFixOf = (
     case "buyer":
       return { type: "client_contact", labelKey: "contacts.editContact" };
     case "invoice":
+    case "lines":
       return { type: "invoice_field", labelKey: "common.details" };
     default:
       blocker satisfies never;
