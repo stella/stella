@@ -19,6 +19,27 @@ type EntityVersionUploadTarget = {
   entityId: string;
 };
 
+/**
+ * Rereads a document's versions and files. An upload replaces the current
+ * file's bytes, so open viewers must not keep the previous version's cached
+ * buffer. Also due after a failure: a failed reply does not prove that the
+ * version was not saved.
+ */
+export const useRefreshEntityVersions = ({
+  workspaceId,
+  entityId,
+}: EntityVersionUploadTarget) => {
+  const queryClient = useQueryClient();
+  return async () => {
+    await Promise.all([
+      queryClient.invalidateQueries({
+        queryKey: entityVersionsKeys.all({ workspaceId, entityId }),
+      }),
+      queryClient.invalidateQueries({ queryKey: filesKeys.all() }),
+    ]);
+  };
+};
+
 /** Adds a chosen or dropped file as a document's next version and tells the
  * person when that did not happen. */
 export const useEntityVersionUpload = ({
@@ -27,19 +48,8 @@ export const useEntityVersionUpload = ({
 }: EntityVersionUploadTarget) => {
   const t = useTranslations();
   const analytics = useAnalytics();
-  const queryClient = useQueryClient();
+  const refresh = useRefreshEntityVersions({ workspaceId, entityId });
   const [isUploading, setIsUploading] = useState(false);
-
-  // The upload replaces the entity's current file bytes; open viewers must not
-  // keep the previous version's cached buffer.
-  const refresh = async () => {
-    await Promise.all([
-      queryClient.invalidateQueries({
-        queryKey: entityVersionsKeys.all({ workspaceId, entityId }),
-      }),
-      queryClient.invalidateQueries({ queryKey: filesKeys.all() }),
-    ]);
-  };
 
   const settle = async (result: EntityVersionUploadResult) => {
     switch (result.type) {
@@ -57,7 +67,6 @@ export const useEntityVersionUpload = ({
           result.error,
           t("workspaces.files.versionUploadFailed"),
         );
-        // A failed reply does not prove that the version was not saved.
         await refresh();
         return;
       case ENTITY_VERSION_UPLOAD_RESULT.uploaded:
