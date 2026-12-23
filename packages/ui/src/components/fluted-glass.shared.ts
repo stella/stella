@@ -1,6 +1,6 @@
 // The rays of the brand's fluted glass, the one drawing every surface shows:
 // `FlutedGlass` on the web and on the desktop, the website's hero, the
-// phone's images and the installers (`scripts/render-brand-glass.ts`). They
+// phone's images and the installers (`scripts/brand-glass-images.ts`). They
 // carry no ground of their own, so the same rays sit on a light and on a dark
 // surface; only their strength differs.
 

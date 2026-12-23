@@ -38,7 +38,7 @@ test("no app keeps a drawing of the glass of its own", async () => {
   const backdrops = await Promise.all(
     drawings.map(async (file) => {
       const svg = await Bun.file(path.join(REPOSITORY, file)).text();
-      const gradients = svg.match(/<(?:linear|radial)Gradient\b/gu) ?? [];
+      const gradients = svg.match(/<(?:linear|radial)gradient\b/giu) ?? [];
       return gradients.length >= BACKDROP_GRADIENTS ? [file] : [];
     }),
   );

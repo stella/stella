@@ -87,6 +87,22 @@ should recognise it without reading the name.
   coloured dot, a second wave or a new glyph in its place is a second
   language. A preview of stella is built from the parts stella is built from,
   such as `SidebarPreviewFrame`. [review]
+- **One glass on every surface.** `FlutedGlass` takes no artwork and no
+  colour: a screen picks `calm` or `heavy`, and the dark theme shows the same
+  blue rays. Where no component can draw it (a phone image, an
+  installer, a shared link's card), the picture is rendered by
+  `scripts/brand-glass-images.ts`, never exported by hand.
+  [test: .oxlint-plugins/__tests__/no-coloured-gradient.test.ts,
+  scripts/brand-glass-images.test.ts]
+- **Sign-in shows the plain sky.** It is a form people pass every day, so
+  no glass stands behind it: only the wash that follows the time of day
+  (`auth-sky.logic.ts`), on the web, the phone and in Outlook. No other
+  screen fades into it. [test: scripts/auth-sky.test.ts]
+- **People read on clear ground.** The glass stands beside the words: the
+  rays rise on the side the lines end at, thin out towards the text and mirror
+  with the reading direction. Only one large sentence on its own may stand on
+  the glass; a form, a list or small print never does.
+  [test: apps/landing/src/lib/og-card.test.ts]
 - **Prefer the real icon.** An app, a file type or a system setting is shown
   with the icon people already know, read from the operating system where it
   offers one (its permissions, its menu bar or taskbar). A glyph of ours is
