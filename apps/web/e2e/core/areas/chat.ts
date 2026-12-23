@@ -87,6 +87,7 @@ export const chatArea = {
       domain: "templates",
     },
   },
+  asks: {},
   reads: {
     skill: {
       pattern: /^GET \/v1\/skills\/(?<skillId>[^/]+)$/u,

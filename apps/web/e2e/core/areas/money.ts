@@ -54,6 +54,7 @@ export const moneyArea = {
       },
     },
   },
+  asks: {},
   reads: {
     "time-entry": {
       pattern:

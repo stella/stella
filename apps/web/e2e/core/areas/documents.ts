@@ -156,6 +156,7 @@ export const documentsArea = {
       body: v.object({ entityId: identifier }),
     },
   },
+  asks: {},
   reads: {
     versions: {
       pattern:
