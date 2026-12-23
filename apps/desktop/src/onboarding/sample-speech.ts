@@ -11,7 +11,7 @@ const BREATH_SECONDS = 0.5;
 
 /** How loud the sample phrase is `seconds` in, as a microphone would hear
  *  it. The same time always gives the same loudness. */
-export const sampleSpeechLoudness = (seconds: number): number => {
+const sampleSpeechLoudness = (seconds: number): number => {
   if (seconds % PHRASE_SECONDS > PHRASE_SECONDS - BREATH_SECONDS) {
     return SILENT_DBFS;
   }

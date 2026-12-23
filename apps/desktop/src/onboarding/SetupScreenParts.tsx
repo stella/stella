@@ -182,21 +182,6 @@ export const ChoiceCard = ({
   );
 };
 
-/** What a screen sends and keeps, one plain line each. */
-export const Facts = ({ facts }: { facts: readonly string[] }) => (
-  <ul className="text-muted-foreground flex flex-col gap-1.5 px-1 text-sm">
-    {facts.map((fact) => (
-      <li className="flex gap-2" key={fact}>
-        <span
-          aria-hidden="true"
-          className="bg-muted-foreground mt-2 size-1 shrink-0 rounded-full"
-        />
-        <span className="min-w-0 text-pretty">{fact}</span>
-      </li>
-    ))}
-  </ul>
-);
-
 /** The state could not be read: says so and offers to read again. */
 export const Unread = ({ onReload }: { onReload: () => void }) => {
   const t = useTranslations("onboarding");
