@@ -1,0 +1,230 @@
+import { panic } from "better-result";
+import { randomUUID } from "node:crypto";
+import * as v from "valibot";
+
+import { apiGet, apiPost, E2E_API_ORIGIN } from "../helpers/api";
+import { test } from "../helpers/own-organization-test";
+import type { ApiOk } from "../helpers/route-mock";
+import { expect } from "../helpers/test";
+import { PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS } from "../helpers/wait-budgets";
+import { createTestWorkspace } from "../helpers/workspace";
+import { CORE_WORKFLOW } from "./workflows";
+
+type ReaderAnnotations = ApiOk<"v1/reader/annotations", "get">;
+type ResearchAnswers = ApiOk<"v1/case/research/answers/lookup", "post">;
+type MatterLinks = ApiOk<"v1/case/matter-links/:workspaceId", "get">;
+
+const TARGET_CASE_NUMBER = "DEMO 21 Cdo 901/2025";
+const SEARCH_TERM = "výpovědní doba";
+const PASSAGE_QUOTE = "výpovědní doba začíná dnem doručení";
+const COMMENT_BODY = "Notice period starts on delivery, not dispatch.";
+const RESEARCH_QUESTION = "When does the notice period start?";
+const MATTER_LINK_NOTE = "Key Supreme Court holding on notice period start.";
+
+const searchDecisionSchema = v.object({
+  items: v.array(
+    v.object({
+      id: v.string(),
+      caseNumber: v.string(),
+      slug: v.nullable(v.string()),
+      courtSlug: v.optional(v.nullable(v.string())),
+    }),
+  ),
+});
+
+const createdLinkSchema = v.object({
+  id: v.string(),
+  decisionId: v.string(),
+  note: v.nullable(v.string()),
+});
+
+test(
+  "annotating a decision, running a research question column, and linking to a matter with replay",
+  { tag: CORE_WORKFLOW.researchToMatter },
+  async ({ page, request }) => {
+    const ready = { timeout: PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS };
+    const matter = await createTestWorkspace(request, "notice-period-dispute");
+
+    // Wait for the real search index to serve the seeded decision.
+    let decisionId = "";
+    await expect
+      .poll(async () => {
+        const response = await request.post(
+          `${E2E_API_ORIGIN}/v1/case/decisions/search`,
+          {
+            data: {
+              country: "CZE",
+              search: SEARCH_TERM,
+            },
+          },
+        );
+        if (!response.ok()) {
+          return false;
+        }
+        const parsed = v.safeParse(searchDecisionSchema, await response.json());
+        if (!parsed.success) {
+          return false;
+        }
+        const match = parsed.output.items.find(
+          ({ caseNumber }) => caseNumber === TARGET_CASE_NUMBER,
+        );
+        if (match) {
+          decisionId = match.id;
+          return true;
+        }
+        return false;
+      }, ready)
+      .toBe(true);
+
+    // Open the decision from the search results and move it to the main reader.
+    await page.goto(
+      `/law/cases?country=cze&q=${encodeURIComponent(SEARCH_TERM)}`,
+      { waitUntil: "commit" },
+    );
+    const targetRow = page.getByText(TARGET_CASE_NUMBER, { exact: true });
+    await expect(targetRow).toBeVisible(ready);
+    await targetRow.click(ready);
+    const inspector = page.locator('[data-slot="inspector-dock-pane"]');
+    await inspector
+      .getByRole("link", { name: "Move to main view", exact: true })
+      .click(ready);
+    await expect(page).toHaveURL(/\/law\/cze\/cases\//u, ready);
+
+    // Select a passage in the decision body and save a comment annotation.
+    const paragraph = page.getByText(PASSAGE_QUOTE).first();
+    await expect(paragraph).toBeVisible(ready);
+    const selected = await paragraph.evaluate((element, quote) => {
+      const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
+      let node = walker.nextNode();
+      while (node !== null) {
+        const text = node.textContent ?? "";
+        const start = text.indexOf(quote);
+        if (start !== -1) {
+          const range = document.createRange();
+          range.setStart(node, start);
+          range.setEnd(node, start + quote.length);
+          const selection = window.getSelection();
+          selection?.removeAllRanges();
+          selection?.addRange(range);
+          document.dispatchEvent(new Event("selectionchange"));
+          element.dispatchEvent(new MouseEvent("mouseup", { bubbles: true }));
+          return true;
+        }
+        node = walker.nextNode();
+      }
+      return false;
+    }, PASSAGE_QUOTE);
+    expect(selected).toBe(true);
+
+    await page
+      .getByRole("button", { name: "Comment", exact: true })
+      .click(ready);
+    const commentBox = page.getByRole("textbox", {
+      name: "Comment text",
+      exact: true,
+    });
+    await expect(commentBox).toBeVisible(ready);
+    await commentBox.fill(COMMENT_BODY);
+    await page
+      .getByRole("button", { name: /^(Save|Post|Comment)$/u })
+      .last()
+      .click(ready);
+    await expect(page.getByText(COMMENT_BODY)).toBeVisible(ready);
+
+    // Reload and verify the annotation persisted both on screen and through the API.
+    await page.reload({ waitUntil: "commit" });
+    await expect(page.getByText(COMMENT_BODY)).toBeVisible(ready);
+    const storedAnnotations = await apiGet<ReaderAnnotations>(
+      request,
+      `/reader/annotations?targetType=decision&targetId=${encodeURIComponent(decisionId)}`,
+    );
+    expect(
+      storedAnnotations.items.some(
+        (item) => item.kind === "comment" && item.body === COMMENT_BODY,
+      ),
+    ).toBe(true);
+
+    // Return to the case-law table, add a research question column, and run AI cells.
+    await page.goto(
+      `/law/cases?country=cze&q=${encodeURIComponent(SEARCH_TERM)}`,
+      { waitUntil: "commit" },
+    );
+    await expect(targetRow).toBeVisible(ready);
+    await page
+      .getByRole("button", { name: "New column", exact: true })
+      .first()
+      .click(ready);
+    const columnDialog = page.getByRole("dialog");
+    await expect(columnDialog).toBeVisible(ready);
+    await columnDialog.getByRole("textbox").first().fill(RESEARCH_QUESTION);
+    await columnDialog
+      .getByRole("button", { name: "Create column", exact: true })
+      .click(ready);
+    await expect(columnDialog).toBeHidden(ready);
+
+    const columnHeader = page.getByRole("button", {
+      name: new RegExp(
+        RESEARCH_QUESTION.replace(/[.*+?^${}()|[\]\\]/gu, "\\$&"),
+        "u",
+      ),
+    });
+    await expect(columnHeader).toBeVisible(ready);
+    await columnHeader.click(ready);
+    await page
+      .getByRole("button", { name: "Run column (this page)", exact: true })
+      .click(ready);
+    const confirmDialog = page.getByRole("alertdialog");
+    if (await confirmDialog.isVisible()) {
+      await confirmDialog
+        .getByRole("button", { name: /^(Run|Confirm)/u })
+        .click(ready);
+    }
+
+    // Wait for the background AI cell job to complete and verify via independent lookup.
+    await expect
+      .poll(async () => {
+        const answers = await apiPost<ResearchAnswers>(
+          request,
+          "/case/research/answers/lookup",
+          { decisionIds: [decisionId] },
+        );
+        return answers.items.some(
+          (answer) =>
+            answer.decisionId === decisionId && answer.state === "answered",
+        );
+      }, ready)
+      .toBe(true);
+
+    // Link the decision to the matter with an idempotent replay (simulating a lost reply).
+    const idempotencyKey = randomUUID();
+    const linkRequest = async () =>
+      await request.post(
+        `${E2E_API_ORIGIN}/v1/case/matter-links/${matter.id}`,
+        {
+          headers: { "Idempotency-Key": idempotencyKey },
+          data: {
+            decisionId,
+            note: MATTER_LINK_NOTE,
+          },
+        },
+      );
+    const firstReply = await linkRequest();
+    expect(firstReply.ok()).toBe(true);
+    const firstLink = v.parse(createdLinkSchema, await firstReply.json());
+    const replayedReply = await linkRequest();
+    expect(replayedReply.ok()).toBe(true);
+    const replayedLink = v.parse(createdLinkSchema, await replayedReply.json());
+    expect(replayedLink.id).toBe(firstLink.id);
+
+    const matterLinks = await apiGet<MatterLinks>(
+      request,
+      `/case/matter-links/${matter.id}`,
+    );
+    const storedLink =
+      matterLinks.items.find((item) => item.decisionId === decisionId) ??
+      panic("Linked decision was not stored on the matter");
+    expect(matterLinks.items).toHaveLength(1);
+    expect(storedLink.id).toBe(firstLink.id);
+    expect(storedLink.note).toBe(MATTER_LINK_NOTE);
+  },
+);
