@@ -37,7 +37,6 @@ import { CreateProperty } from "@/components/workspaces/create-property";
 import { EditableField } from "@/components/workspaces/editable-field";
 import { Justification } from "@/components/workspaces/justification";
 import { WorkflowQueryFeedback } from "@/components/workspaces/workflow-query-feedback";
-import { normalizeOptionalArray } from "@/lib/arrays";
 import { TOOLBAR_ROW_HEIGHT } from "@/lib/consts";
 import { detached } from "@/lib/detached";
 import { queryView } from "@/lib/query-view.logic";
@@ -671,7 +670,7 @@ const DocumentCitationsPanelSection = ({
     });
   return (
     <DocumentCitations
-      citations={normalizeOptionalArray(entity.citations)}
+      citations={entity.citations}
       citationsStatus={entity.citationsStatus ?? "not_indexed"}
       hasMore={entity.hasMoreCitations === true}
       heading={(title) => <SectionHeading>{title}</SectionHeading>}

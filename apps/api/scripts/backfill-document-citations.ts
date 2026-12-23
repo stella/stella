@@ -17,6 +17,7 @@ import { rootDb } from "@/api/db/root";
 import { entities, extractedContent } from "@/api/db/schema";
 import { type SafeId, toSafeId } from "@/api/lib/branded-types";
 import { withAggregateTransaction } from "@/api/lib/db/aggregate-lock";
+import { logger } from "@/api/lib/observability/logger";
 import { createCursorPage } from "@/api/lib/pagination";
 import { upsertSearchDocument } from "@/api/lib/search/index-entity";
 
@@ -46,6 +47,7 @@ const readPage = async (after: SafeId<"entity"> | undefined) =>
 const defaultLoadVerdict = createDatabaseLoadVerdictReader({
   db: { transaction: (work) => withAggregateTransaction(rootDb, work) },
   tableName: "document_citations",
+  warn: logger.warn,
 });
 
 type BackfillDependencies = {

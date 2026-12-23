@@ -30,7 +30,7 @@ export type DocumentCitationsPage = {
 };
 
 type DocumentCitationsProps = {
-  citations: readonly EntityDocumentCitation[];
+  citations: readonly EntityDocumentCitation[] | undefined;
   citationsStatus: DocumentCitationsStatus;
   hasMore: boolean;
   nextCursor: string | null;
@@ -124,7 +124,15 @@ export const DocumentCitations = ({
 
   const seen = new Set<number>();
   const allCitations: EntityDocumentCitation[] = [];
-  for (const item of [...citations, ...extraCitations]) {
+  if (citations !== undefined) {
+    for (const item of citations) {
+      if (!seen.has(item.ordinal)) {
+        seen.add(item.ordinal);
+        allCitations.push(item);
+      }
+    }
+  }
+  for (const item of extraCitations) {
     if (!seen.has(item.ordinal)) {
       seen.add(item.ordinal);
       allCitations.push(item);
