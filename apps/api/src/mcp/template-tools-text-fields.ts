@@ -130,13 +130,8 @@ const configureSkeleton = (
         ...(field.input_type === undefined || field.input_type === "text"
           ? {}
           : { input_type: field.input_type }),
-        // The SAME object the field above carries, never a copy: the
-        // anonymized surface rewrites an AI prompt and a lookup format
-        // template in place through `fields[].source`, and a copy here would
-        // hand back the original text the redaction just removed. The label
-        // is deliberately absent for that reason — it is a string, so it
-        // cannot be shared, and it is already in `fields[]` to read.
-        source: field.source,
+        // The label stays out: it is in `fields[]` to read.
+        source: structuredClone(field.source),
       })),
       ...payload.arrays.flatMap((group) =>
         group.itemFieldPaths
@@ -180,12 +175,72 @@ const templateFieldOptionItems = (
     return options ? options.map((_option, index) => ({ index, options })) : [];
   });
 
-const templateFieldFormatItems = (
-  payload: TemplateDetailPayload,
-): readonly { key: string; template: string }[] =>
-  payload.fields.flatMap((field) =>
-    field.source.type === "lookup" ? arrayOrEmpty(field.source.formats) : [],
-  );
+type TemplateFieldSource = TemplateDetailField["source"];
+
+const lookupFormats = (source: TemplateFieldSource) =>
+  source.type === "lookup" ? arrayOrEmpty(source.formats) : [];
+
+/** What the author wrote about who fills a field, wherever a source stands. */
+const fieldSourceTextFieldSpecs = (
+  organizationId: string,
+): readonly McpTextFieldSpec<TemplateFieldSource>[] => [
+  textUnitTextFieldSpec({
+    path: "prompt",
+    scopeId: organizationId,
+    units: (source: TemplateFieldSource) =>
+      source.type === "ai"
+        ? [
+            textUnit(
+              () => source.prompt,
+              (value) => {
+                source.prompt = value;
+              },
+            ),
+          ]
+        : [],
+  }),
+  textUnitTextFieldSpec({
+    path: "expression",
+    scopeId: organizationId,
+    units: (source: TemplateFieldSource) =>
+      source.type === "formula" || source.type === "condition"
+        ? [
+            textUnit(
+              () => source.expression,
+              (value) => {
+                source.expression = value;
+              },
+            ),
+          ]
+        : [],
+  }),
+  textUnitTextFieldSpec({
+    path: "formats[].key",
+    scopeId: organizationId,
+    units: (source: TemplateFieldSource) =>
+      lookupFormats(source).map((format) =>
+        textUnit(
+          () => format.key,
+          (value) => {
+            format.key = value;
+          },
+        ),
+      ),
+  }),
+  textUnitTextFieldSpec({
+    path: "formats[].template",
+    scopeId: organizationId,
+    units: (source: TemplateFieldSource) =>
+      lookupFormats(source).map((format) =>
+        textUnit(
+          () => format.template,
+          (value) => {
+            format.template = value;
+          },
+        ),
+      ),
+  }),
+];
 
 /** The path an entry is known by: the author's own word for a field. */
 const pathTextUnits = (entries: readonly { path: string }[]): TextUnit[] =>
@@ -237,28 +292,15 @@ const buildTemplateStructureTextFieldSpecs = (
       validation.pattern = value;
     },
   }),
-  defineTextFieldSpec({
-    path: "fields[].source.expression",
-    items: (payload: TemplateDetailPayload) =>
-      payload.fields.flatMap(({ source }) =>
-        source.type === "formula" || source.type === "condition"
-          ? [source]
-          : [],
-      ),
-    scope: () => organizationId,
-    read: (source) => source.expression,
-    apply: (source, value) => {
-      source.expression = value;
-    },
+  ...nestTextFieldSpecs(fieldSourceTextFieldSpecs(organizationId), {
+    path: (inner) => `fields[].source.${inner}`,
+    views: ({ fields }: TemplateDetailPayload) =>
+      fields.map(({ source }) => source),
   }),
-  defineTextFieldSpec({
-    path: "fields[].source.formats[].key",
-    items: templateFieldFormatItems,
-    scope: () => organizationId,
-    read: (format) => format.key,
-    apply: (format, value) => {
-      format.key = value;
-    },
+  ...nestTextFieldSpecs(fieldSourceTextFieldSpecs(organizationId), {
+    path: (inner) => `configure.fields[].source.${inner}`,
+    views: ({ configure }: TemplateDetailPayload) =>
+      configure.fields.map(({ source }) => source),
   }),
   textUnitTextFieldSpec({
     path: "configure.fields[].path",
@@ -347,18 +389,6 @@ const buildTemplateDetailTextFieldSpecs = (
     },
   }),
   defineTextFieldSpec({
-    path: "fields[].source.prompt",
-    items: (payload: TemplateDetailPayload) => payload.fields,
-    scope: () => organizationId,
-    read: (field: TemplateDetailField) =>
-      field.source.type === "ai" ? field.source.prompt : undefined,
-    apply: (field: TemplateDetailField, value) => {
-      if (field.source.type === "ai") {
-        field.source.prompt = value;
-      }
-    },
-  }),
-  defineTextFieldSpec({
     path: "fields[].options[]",
     items: templateFieldOptionItems,
     scope: () => organizationId,
@@ -366,15 +396,6 @@ const buildTemplateDetailTextFieldSpecs = (
       item.options[item.index],
     apply: (item: { index: number; options: string[] }, value) => {
       item.options[item.index] = value;
-    },
-  }),
-  defineTextFieldSpec({
-    path: "fields[].source.formats[].template",
-    items: templateFieldFormatItems,
-    scope: () => organizationId,
-    read: (format: { key: string; template: string }) => format.template,
-    apply: (format: { key: string; template: string }, value) => {
-      format.template = value;
     },
   }),
   defineTextFieldSpec({
