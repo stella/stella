@@ -936,11 +936,16 @@ const readGlobalSearch = async (
   // and the headline are read for its rows only. The subquery and the lateral
   // `LIMIT`s keep those reads a lookup per row: a plain join lets the planner
   // scan every matter or entity instead.
+  // A selection of matters joins their names while ranking: the joined rows
+  // keep the read on the matters' own documents, where the planner would
+  // otherwise walk the whole office by date until the page is full.
+  const joinsSelectedMatters = selectedWorkspaceIds.length > 0;
   const rankedDocuments = sql`
     SELECT
       sd.entity_id,
       sd.organization_id,
       sd.workspace_id,
+      ${sqlWhen(joinsSelectedMatters, () => sql`w.name AS workspace_name,`)}
       sd.kind,
       sd.title,
       sd.searchable_text,
@@ -948,6 +953,7 @@ const readGlobalSearch = async (
       ${searchTier(sql`sd.title`)},
       ${searchScore({ tsv: sql`sd.tsv`, updatedAt: sql`sd.updated_at` })}
     FROM search_documents sd
+    ${sqlWhen(joinsSelectedMatters, () => sql`JOIN workspaces w ON w.id = sd.workspace_id`)}
     ${sqlWhen(
       restrictToEntities,
       () => sql`
@@ -984,8 +990,12 @@ const readGlobalSearch = async (
       SELECT
         sd.entity_id AS id,
         sd.workspace_id,
-        (SELECT w.name FROM workspaces w WHERE w.id = sd.workspace_id)
-          AS workspace_name,
+        ${
+          joinsSelectedMatters
+            ? sql`sd.workspace_name`
+            : sql`(SELECT w.name FROM workspaces w WHERE w.id = sd.workspace_id)
+          AS workspace_name`
+        },
         sd.kind AS type,
         sd.title,
         e.parent_id,
