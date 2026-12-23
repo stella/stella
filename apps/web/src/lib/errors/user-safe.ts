@@ -8,6 +8,7 @@ import { ChatAttachmentReadError } from "@/features/chat/lib/chat-attachment-rea
 import {
   APIError,
   isDisplayableAPIError,
+  isUnconfirmedWriteError,
   toAPIError,
   type ToAPIErrorProps,
 } from "@/lib/errors/api";
@@ -61,15 +62,18 @@ export const userErrorMessage = (
 
 /**
  * `Result.tryPromise` wraps whatever a call threw, so the typed error the
- * message depends on sits one level down. A transport failure stays wrapped:
- * it says nothing about the operation, so the caller's own wording stands.
+ * message depends on sits one level down. A lost connection or a timeout reads
+ * the same whether or not a caller wrapped it. The other transport failures
+ * have no message for a person, so the caller's own wording stands.
  */
 const unwrapThrown = (error: unknown): unknown => {
   if (!UnhandledException.is(error)) {
     return error;
   }
   const { cause } = error;
-  return APIError.is(cause) && cause.transportKind !== undefined
+  return APIError.is(cause) &&
+    cause.transportKind !== undefined &&
+    !isUnconfirmedWriteError(cause)
     ? error
     : cause;
 };
