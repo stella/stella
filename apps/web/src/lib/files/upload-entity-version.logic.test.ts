@@ -168,4 +168,46 @@ describe("entity version upload completion", () => {
     expect(events).toEqual(["put", "finalize"]);
     expect(waits).toEqual([]);
   });
+
+  test("a cancel ends the upload in every state after the bytes are stored", async () => {
+    const cancelled = new DOMException("Aborted", "AbortError");
+    const abortedRequest = toAPIError({
+      kind: "aborted",
+      status: 0,
+      value: null,
+    });
+    const duringFinalize = finalizeAfter([abortedRequest]);
+    expect(await rejectionOf(duringFinalize.saved)).toBe(abortedRequest);
+    expect(duringFinalize.events).toEqual(["put", "finalize"]);
+
+    const events: string[] = [];
+    const duringWait = completeEntityVersionUpload({
+      abort: async () => {
+        events.push("abort");
+      },
+      finalize: async () => {
+        events.push("finalize");
+        throw lostReply();
+      },
+      put: async () => new Response(null, { status: 200 }),
+      wait: async () => {
+        throw cancelled;
+      },
+    });
+    expect(await rejectionOf(duringWait)).toBe(cancelled);
+    expect(events).toEqual(["finalize"]);
+  });
+
+  test("a cancelled storage upload does not wait for its cleanup", async () => {
+    const cancelled = new DOMException("Aborted", "AbortError");
+    const operation = completeEntityVersionUpload({
+      abort: async () => await Promise.withResolvers<undefined>().promise,
+      finalize: async () => panic("Nothing was stored"),
+      put: async () => {
+        throw cancelled;
+      },
+      wait: async () => panic("Nothing was stored"),
+    });
+    expect(await rejectionOf(operation)).toBe(cancelled);
+  });
 });

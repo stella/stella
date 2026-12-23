@@ -72,16 +72,13 @@ import {
   draggable,
   dropTargetForElements,
 } from "@/lib/drag-and-drop/element-registration";
-import { unwrapApiResponse } from "@/lib/errors/api";
+import { isCancellation, unwrapApiResponse } from "@/lib/errors/api";
 import { ClientOperationError } from "@/lib/errors/client";
 import { readQueryResult } from "@/lib/errors/query-result";
 import { notifyUserError, notifyUserProblem } from "@/lib/errors/user-toast";
 import { fileOptions } from "@/lib/files/queries";
-import {
-  ENTITY_VERSION_UPLOAD_RESULT,
-  uploadEntityVersion,
-} from "@/lib/files/upload-entity-version";
-import { useRefreshEntityVersions } from "@/lib/files/use-entity-version-upload";
+import { ENTITY_VERSION_UPLOAD_RESULT } from "@/lib/files/upload-entity-version";
+import { useSendEntityVersion } from "@/lib/files/use-entity-version-upload";
 import { usePDFDocument } from "@/lib/pdf/hooks/use-pdf-document";
 import { pdfDocumentKey } from "@/lib/pdf/manual-redaction.logic";
 import { drawCleanScanPage } from "@/lib/pdf/page-editor/clean-scan-canvas";
@@ -833,7 +830,7 @@ const LoadedPDFPageOrganizer = ({
   const format = useFormatter();
   const hotkeyPlatform = useHydrationSafeHotkeyPlatform();
   const analytics = useAnalytics();
-  const refreshVersions = useRefreshEntityVersions({ workspaceId, entityId });
+  const sendEntityVersion = useSendEntityVersion();
   const savedRef = useRef(false);
   const abortRef = useRef<AbortController | null>(null);
   const uploadOwnerRef = useRef(createPageOrganizerUploadOwner());
@@ -964,7 +961,7 @@ const LoadedPDFPageOrganizer = ({
   };
 
   const reportOperationError = (error: unknown) => {
-    if (error instanceof DOMException && error.name === "AbortError") {
+    if (isCancellation(error)) {
       return;
     }
     analytics.captureError(error, {
@@ -1064,7 +1061,7 @@ const LoadedPDFPageOrganizer = ({
           uploadOwnerRef.current.cancel(pendingUpload);
           return { type: "cancelled" } as const;
         }
-        const uploadResult = await uploadEntityVersion({
+        const uploadResult = await sendEntityVersion({
           workspaceId,
           entityId,
           file: makeFile(bytes, `${baseName}.pdf`),
@@ -1077,9 +1074,7 @@ const LoadedPDFPageOrganizer = ({
             uploadOwnerRef.current.cancel(pendingUpload);
             return { type: "cancelled" } as const;
           case ENTITY_VERSION_UPLOAD_RESULT.failed:
-            await refreshVersions();
-            // The operation runner owns the report; it also tells an abort
-            // from a refusal.
+            // The operation runner owns the report.
             throw uploadResult.error;
           default:
             uploadResult satisfies never;
@@ -1094,11 +1089,6 @@ const LoadedPDFPageOrganizer = ({
         if (provisional.type !== "provisional") {
           return provisional;
         }
-        if (!operationOwner.isCurrent(request)) {
-          uploadOwnerRef.current.cancelCurrent();
-          return { type: "cancelled" } as const;
-        }
-        await refreshVersions();
         if (!operationOwner.isCurrent(request)) {
           uploadOwnerRef.current.cancelCurrent();
           return { type: "cancelled" } as const;
@@ -1742,8 +1732,6 @@ const LoadedPDFPageOrganizer = ({
               {tCommon("cancel")}
             </AlertDialogClose>
             <Button
-              disabled={isBusy}
-              disabledReason={reasons.busy}
               onClick={() => {
                 if (navigationBlocker.status === "blocked") {
                   navigationBlocker.proceed();

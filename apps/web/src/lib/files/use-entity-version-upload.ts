@@ -1,10 +1,12 @@
-import { useState } from "react";
-
-import { useQueryClient } from "@tanstack/react-query";
+import { type QueryClient, useQueryClient } from "@tanstack/react-query";
 import { panic } from "better-result";
 import { useTranslations } from "use-intl";
+import { create } from "zustand";
+
+import { stellaToast } from "@stll/ui/toast";
 
 import { useAnalytics } from "@/lib/analytics/provider";
+import { detached } from "@/lib/detached";
 import { notifyUserError } from "@/lib/errors/user-toast";
 import { filesKeys } from "@/lib/files/queries";
 import {
@@ -19,24 +21,96 @@ type EntityVersionUploadTarget = {
   entityId: string;
 };
 
+type UploadingEntitiesState = {
+  /** One entry per running upload. */
+  entityIds: readonly string[];
+};
+
+const useUploadingEntitiesStore = create<UploadingEntitiesState>(() => ({
+  entityIds: [],
+}));
+
+const retainEntityUpload = (entityId: string) => {
+  useUploadingEntitiesStore.setState(({ entityIds }) => ({
+    entityIds: [...entityIds, entityId],
+  }));
+  return () => {
+    useUploadingEntitiesStore.setState(({ entityIds }) => ({
+      entityIds: entityIds.toSpliced(entityIds.indexOf(entityId), 1),
+    }));
+  };
+};
+
 /**
  * Rereads a document's versions and files. An upload replaces the current
  * file's bytes, so open viewers must not keep the previous version's cached
- * buffer. Also due after a failure: a failed reply does not prove that the
- * version was not saved.
+ * buffer.
  */
-export const useRefreshEntityVersions = ({
-  workspaceId,
-  entityId,
-}: EntityVersionUploadTarget) => {
+const refreshEntityVersions = async (
+  queryClient: QueryClient,
+  { workspaceId, entityId }: EntityVersionUploadTarget,
+) => {
+  await Promise.all([
+    queryClient.invalidateQueries({
+      queryKey: entityVersionsKeys.all({ workspaceId, entityId }),
+    }),
+    queryClient.invalidateQueries({ queryKey: filesKeys.all() }),
+  ]);
+};
+
+type SendEntityVersionOptions = EntityVersionUploadTarget & {
+  file: File;
+  /** Aborts the upload together with the surface that needs its answer. */
+  signal?: AbortSignal | undefined;
+};
+
+/**
+ * Owns a version upload while it runs. Its toast shows the progress and
+ * offers Cancel wherever the person goes, so closing the surface that started
+ * the upload neither hides it nor drops the file. The caller reports the
+ * answer.
+ */
+export const useSendEntityVersion = () => {
+  const t = useTranslations();
   const queryClient = useQueryClient();
-  return async () => {
-    await Promise.all([
-      queryClient.invalidateQueries({
-        queryKey: entityVersionsKeys.all({ workspaceId, entityId }),
-      }),
-      queryClient.invalidateQueries({ queryKey: filesKeys.all() }),
-    ]);
+  return async ({
+    workspaceId,
+    entityId,
+    file,
+    signal,
+  }: SendEntityVersionOptions): Promise<EntityVersionUploadResult> => {
+    const cancellation = new AbortController();
+    const release = retainEntityUpload(entityId);
+    const toastId = stellaToast.loading(t("common.uploading"), {
+      description: file.name,
+      action: {
+        label: t("common.cancel"),
+        onClick: () => cancellation.abort(),
+      },
+    });
+    const result = await uploadEntityVersion({
+      workspaceId,
+      entityId,
+      file,
+      signal:
+        signal === undefined
+          ? cancellation.signal
+          : AbortSignal.any([signal, cancellation.signal]),
+    });
+    stellaToast.close(toastId);
+    release();
+    const refreshed = refreshEntityVersions(queryClient, {
+      workspaceId,
+      entityId,
+    });
+    if (result.type === ENTITY_VERSION_UPLOAD_RESULT.uploaded) {
+      await refreshed;
+    } else {
+      // A lost or cancelled answer does not prove that the version was not
+      // saved, and the person need not wait for the reread.
+      detached(refreshed, "entity-version-upload.refresh");
+    }
+    return result;
   };
 };
 
@@ -48,12 +122,16 @@ export const useEntityVersionUpload = ({
 }: EntityVersionUploadTarget) => {
   const t = useTranslations();
   const analytics = useAnalytics();
-  const refresh = useRefreshEntityVersions({ workspaceId, entityId });
-  const [isUploading, setIsUploading] = useState(false);
+  const send = useSendEntityVersion();
+  const isUploading = useUploadingEntitiesStore(({ entityIds }) =>
+    entityIds.includes(entityId),
+  );
 
-  const settle = async (result: EntityVersionUploadResult) => {
+  const upload = async (file: File) => {
+    const result = await send({ workspaceId, entityId, file });
     switch (result.type) {
       case ENTITY_VERSION_UPLOAD_RESULT.cancelled:
+      case ENTITY_VERSION_UPLOAD_RESULT.uploaded:
         return;
       case ENTITY_VERSION_UPLOAD_RESULT.failed:
         analytics.captureError(result.error, {
@@ -67,21 +145,11 @@ export const useEntityVersionUpload = ({
           result.error,
           t("workspaces.files.versionUploadFailed"),
         );
-        await refresh();
-        return;
-      case ENTITY_VERSION_UPLOAD_RESULT.uploaded:
-        await refresh();
         return;
       default:
         result satisfies never;
         panic(`Unhandled entity version upload: ${String(result)}`);
     }
-  };
-
-  const upload = async (file: File) => {
-    setIsUploading(true);
-    await settle(await uploadEntityVersion({ workspaceId, entityId, file }));
-    setIsUploading(false);
   };
 
   return { isUploading, upload };
