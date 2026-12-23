@@ -33,19 +33,9 @@ export type ContactDetailSection =
   | "notes"
   | "matters";
 
-const PERSON_SECTIONS: readonly ContactDetailSection[] = [
+const SECTIONS: readonly ContactDetailSection[] = [
   "identity",
   "personalDetails",
-  "communication",
-  "billingAddress",
-  "owners",
-  "customFields",
-  "notes",
-  "matters",
-];
-
-const ORGANIZATION_SECTIONS: readonly ContactDetailSection[] = [
-  "identity",
   "communication",
   "billing",
   "billingAddress",
@@ -56,15 +46,17 @@ const ORGANIZATION_SECTIONS: readonly ContactDetailSection[] = [
 ];
 
 /**
- * The sections a contact's page shows, in their order: a person's details
- * after the identity, an organization's billing after its communication. Both
- * can be invoiced, so both have a billing address. The
- * page and its loading view both lay out this list.
+ * The sections a contact's page shows, in their order. Only a person has
+ * personal details; a person in business is invoiced as an organization is,
+ * under a registration number and a VAT ID of its own. The page and its
+ * loading view both lay out this list.
  */
 export const contactDetailSections = (
   type: ContactType,
 ): readonly ContactDetailSection[] =>
-  type === "person" ? PERSON_SECTIONS : ORGANIZATION_SECTIONS;
+  type === "person"
+    ? SECTIONS
+    : SECTIONS.filter((section) => section !== "personalDetails");
 
 /** The sections that take the grid's whole width. */
 export const CONTACT_WIDE_SECTION_CLASS = "md:col-span-2";

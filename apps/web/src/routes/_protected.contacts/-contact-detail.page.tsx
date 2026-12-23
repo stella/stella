@@ -97,7 +97,6 @@ const BillingSection = ({ contact }: { contact: ContactData }) => {
   const billingCountry = normalizeCountry(contact.billingAddress?.country);
   const ico = (contact.registrationNumber ?? "").replaceAll(/[\s-]/gu, "");
   const hasCzechRegistration =
-    contact.type === "organization" &&
     billingCountry.ok &&
     billingCountry.value.alpha2 === "CZ" &&
     PLAUSIBLE_ICO.test(ico);

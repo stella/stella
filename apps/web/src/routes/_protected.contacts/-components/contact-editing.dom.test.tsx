@@ -1539,3 +1539,39 @@ test("someone who may not change contacts reads the billing address", async () =
   page.close();
   expect(posts).toEqual([]);
 });
+
+test("a person in business has a VAT ID on the page, and a registry entry to open", async () => {
+  const data = {
+    ...contact(A, null),
+    registrationNumber: "12345678",
+    billingAddress: { country: "CZ" },
+  } satisfies ContactData;
+  const page = await openContact(data);
+  expect(
+    page.view
+      .getByRole("link", { name: messages.contacts.create.aresTitle })
+      .getAttribute("href"),
+  ).toBe("/knowledge/company-formats/ares/12345678");
+
+  const vatId = page.view
+    .getByText(messages.common.vatId)
+    .parentElement?.querySelector("button");
+  if (!vatId) {
+    throw new Error("The VAT ID row can be edited");
+  }
+  testing.fireEvent.click(vatId);
+  const input = document.activeElement ?? document.body;
+  testing.fireEvent.change(input, { target: { value: "CZ8001011234" } });
+  testing.fireEvent.blur(input);
+  expect((await nextPost()).body).toEqual({ vatId: "CZ8001011234" });
+
+  const written = { ...data, vatId: "CZ8001011234" };
+  serverContacts.set(A, written);
+  await settlePosts(page.client);
+  page.close();
+  const reloaded = await openContact(written);
+  expect(
+    reloaded.view.getByRole("button", { name: "CZ8001011234" }),
+  ).toBeDefined();
+  reloaded.close();
+});
