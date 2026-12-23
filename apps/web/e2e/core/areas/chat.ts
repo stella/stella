@@ -4,6 +4,10 @@ import {
   AUDIT_ACTION,
   AUDIT_RESOURCE_TYPE,
 } from "@stll/api-contract/audit-log";
+import {
+  CHAT_TURN_INTENT,
+  type ChatTurnIntent,
+} from "@stll/api-contract/chat-turn-request";
 
 import type { WorkflowArea } from "./area";
 
@@ -14,7 +18,20 @@ const tags = {
   chat: "@core-chat-rename",
   newThread: "@core-chat-new-thread",
   sendAfterStop: "@core-chat-send-after-stop",
+  answerAgain: "@core-chat-answer-again",
+  editMessage: "@core-chat-edit-message",
+  regenerate: "@core-chat-regenerate",
 } as const;
+
+/**
+ * The journey that takes each rewrite of stored chat history from the page to
+ * the server and back. A new way to rewrite it does not compile without one.
+ */
+export const CHAT_REWRITE_JOURNEY = {
+  [CHAT_TURN_INTENT.answerAgain]: tags.answerAgain,
+  [CHAT_TURN_INTENT.edit]: tags.editMessage,
+  [CHAT_TURN_INTENT.regenerate]: tags.regenerate,
+} as const satisfies Record<ChatTurnIntent, (typeof tags)[keyof typeof tags]>;
 
 const savedTemplate = [
   "save-template",
@@ -67,6 +84,32 @@ export const chatArea = {
       "send",
       "send",
       "send",
+      "messages",
+      "navigation",
+      "messages",
+    ],
+    [tags.answerAgain]: [
+      "send",
+      "send-answer-again",
+      "messages",
+      "send-answer-again",
+      "messages",
+      "navigation",
+      "messages",
+    ],
+    [tags.editMessage]: [
+      "send",
+      "send",
+      "send",
+      "send-edit",
+      "messages",
+      "navigation",
+      "messages",
+    ],
+    [tags.regenerate]: [
+      "send",
+      "send",
+      "send-regenerate",
       "messages",
       "navigation",
       "messages",

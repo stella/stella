@@ -49,6 +49,10 @@ from the route files, such as `/time/approvals`. The observer follows the
 address bar of every tab, records the screen's name without its identifiers, and
 fails a journey that never opened a screen it covers.
 
+A send that rewrites stored chat history counts as `send-<intent>`, never as
+`send`. `CHAT_REWRITE_JOURNEY` in `areas/chat.ts` names the journey of each
+intent, so a new intent does not compile without one.
+
 ## What needs a journey
 
 Every resource a person can save, every screen and every queue needs a journey.
