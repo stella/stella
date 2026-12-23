@@ -6,6 +6,11 @@ import * as diffOwner from "@/api/lib/entity-versions/compute-version-diff";
 import * as derivativeOwner from "@/api/lib/file-derivative-queue";
 import { HAPPY_PATH_TIMEOUT_MS } from "@/api/tests/test-timeouts";
 
+// Read once, before any spy: a spy left by a fixture that never got to restore
+// it would otherwise end up calling itself.
+const derivative = derivativeOwner.enqueuePdfDerivativeOrMarkFailed;
+const diff = diffOwner.computeVersionDiffStats;
+
 type TailOutcome = { type: "success" } | { type: "failure"; error: unknown };
 
 /**
@@ -35,9 +40,6 @@ export const observeFinishTails = () => {
         throw error;
       }
     };
-  // Read before the spies replace them, or each spy would call itself.
-  const derivative = derivativeOwner.enqueuePdfDerivativeOrMarkFailed;
-  const diff = diffOwner.computeVersionDiffStats;
   const spies = [
     spyOn(
       derivativeOwner,

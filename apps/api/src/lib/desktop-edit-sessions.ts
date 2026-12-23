@@ -2,6 +2,7 @@ import { and, eq, isNull, sql } from "drizzle-orm";
 import { createHmac, timingSafeEqual } from "node:crypto";
 
 import { DESKTOP_HANDOFF_LIFETIME_SECONDS } from "@stll/api-contract/desktop-handoff";
+import { workspaceAcceptsWrites } from "@stll/api-contract/workspace-status";
 import { DAY_IN_MS, Temporal } from "@stll/time";
 
 import { member, user } from "@/api/db/auth-schema";
@@ -431,7 +432,8 @@ type ReadFinishedSessionOptions = AuthorizeDesktopEditSessionOptions & {
 /**
  * The stored result of a finish sent again after its reply was lost. Answers
  * only the session's last token, for as long as an edit token lives, while its
- * creator can still edit and the version concerned still exists. A cancelled
+ * matter accepts writes, its creator can still edit and the version concerned
+ * still exists. A cancelled
  * session answers only when what it had stored is what its base version holds,
  * so a closed session never hides a draft that did not become a version.
  */
@@ -460,6 +462,7 @@ export const readFinishedDesktopEditSession = async (
         sessionStatus: desktopEditSessions.status,
         sessionTokenHash: desktopEditSessions.sessionTokenHash,
         workspaceId: desktopEditSessions.workspaceId,
+        workspaceStatus: workspaces.status,
       })
       .from(desktopEditSessions)
       .innerJoin(workspaces, eq(desktopEditSessions.workspaceId, workspaces.id))
@@ -483,6 +486,7 @@ export const readFinishedDesktopEditSession = async (
       session.sessionTokenHash,
       hashDesktopEditSessionToken(sessionToken),
     ) ||
+    !workspaceAcceptsWrites(session.workspaceStatus) ||
     !canWriteWorkspaceEntities(session)
   ) {
     return null;

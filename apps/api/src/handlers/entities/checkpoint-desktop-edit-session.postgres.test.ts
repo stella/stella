@@ -7,12 +7,14 @@ import {
   describe,
   expect,
   setSystemTime,
+  spyOn,
   test,
 } from "bun:test";
-import { and, eq } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 
 import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
 import { markdownToStellaDocx } from "@stll/docx-authoring/markdown";
+import { waitForExternalState } from "@stll/property-testing/external-state";
 import { sha256Hex } from "@stll/sha256/node";
 import { createTestClock } from "@stll/test-kit";
 
@@ -41,6 +43,7 @@ import {
 import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
 import { observeFinishTails } from "@/api/tests/helpers/finish-tails";
 import { createTestHandlerContext } from "@/api/tests/helpers/handler-context";
+import { countHeldLockWaiters } from "@/api/tests/helpers/held-lock-waiters";
 import {
   installRecordingAnalytics,
   installRecordingLogger,
@@ -428,11 +431,12 @@ describe.skipIf(!enabled)("a repeated edit-session request", () => {
     ["lease ended", 401],
     ["permission lost", 403],
     ["matter archived", 409],
+    ["matter deleting", 409],
   ] as const)(
     "refuses an autosave sent again once the session is over: %s",
     async (ending, code) => {
       const opened = await openBrowser();
-      await fixture.save(opened, first);
+      const { rotatedSessionToken } = await fixture.save(opened, first);
       const target = eq(desktopEditSessions.id, opened.sessionId);
       switch (ending) {
         case "revoked":
@@ -460,9 +464,12 @@ describe.skipIf(!enabled)("a repeated edit-session request", () => {
             );
           break;
         case "matter archived":
+        case "matter deleting":
           await rootDb
             .update(workspaces)
-            .set({ status: "archived" })
+            .set({
+              status: ending === "matter archived" ? "archived" : "deleting",
+            })
             .where(eq(workspaces.id, fixture.f.workspaceId));
           break;
         default:
@@ -470,6 +477,47 @@ describe.skipIf(!enabled)("a repeated edit-session request", () => {
       }
       const before = await fixture.read();
       expect(await fixture.send(opened, first)).toMatchObject({ code });
+      const read = spyOn(Blob.prototype, "arrayBuffer");
+      try {
+        expect(
+          await fixture.send(opened, second, rotatedSessionToken),
+        ).toMatchObject({ code });
+        // The matter's status is only read once the bytes may be stored.
+        expect(read.mock.calls).toHaveLength(code === 409 ? 1 : 0);
+      } finally {
+        read.mockRestore();
+      }
+      expect(await fixture.read()).toEqual(before);
+    },
+  );
+
+  test.each(["a new save", "a save sent again"] as const)(
+    "refuses %s when access ends while it waits for the lock",
+    async (request) => {
+      const opened = await openBrowser();
+      const { rotatedSessionToken } = await fixture.save(opened, first);
+      const before = await fixture.read();
+      const { sent } = await rootDb.transaction(async (holder) => {
+        await holder
+          .select({ id: workspaces.id })
+          .from(workspaces)
+          .where(eq(workspaces.id, fixture.f.workspaceId))
+          .for("update");
+        const waiting =
+          request === "a new save"
+            ? fixture.send(opened, second, rotatedSessionToken)
+            : fixture.send(opened, first);
+        await waitForExternalState({
+          description: "the authorized save waits for the matter's row",
+          read: async () =>
+            (await countHeldLockWaiters(
+              async (text) => await holder.execute(sql.raw(text)),
+            )) > 0,
+        });
+        await holder.delete(member).where(eq(member.userId, fixture.f.userId));
+        return { sent: waiting };
+      });
+      expect(await sent).toMatchObject({ code: 403 });
       expect(await fixture.read()).toEqual(before);
     },
   );
@@ -479,6 +527,8 @@ describe.skipIf(!enabled)("a repeated edit-session request", () => {
     ["after a day", "refused"],
     ["permission lost", "refused"],
     ["version deleted", "refused"],
+    ["matter archived", "refused"],
+    ["matter deleting", "refused"],
     ["discard", "refused"],
     ["earlier token", "refused"],
   ] as const)("a finish sent again, %s, is %s", async (ending, answer) => {
@@ -498,6 +548,12 @@ describe.skipIf(!enabled)("a repeated edit-session request", () => {
     );
     if (ending === "permission lost") {
       await rootDb.delete(member).where(eq(member.userId, fixture.f.userId));
+    }
+    if (ending === "matter archived" || ending === "matter deleting") {
+      await rootDb
+        .update(workspaces)
+        .set({ status: ending === "matter archived" ? "archived" : "deleting" })
+        .where(eq(workspaces.id, fixture.f.workspaceId));
     }
     if (ending === "version deleted") {
       await rootDb

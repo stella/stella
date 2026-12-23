@@ -28,6 +28,7 @@ import { liveDesktopEditSessionPredicates } from "@/api/lib/desktop-edit-session
 import {
   authorizeDesktopEditCheckpointReplay,
   authorizeDesktopEditSession,
+  canSessionCreatorStillEdit,
   computeTokenExpiresAt,
   DESKTOP_EDIT_SESSION_TAKEN_OVER_CODE,
   DESKTOP_EDIT_SESSION_TAKEN_OVER_MESSAGE,
@@ -129,6 +130,40 @@ const inspectCheckpoint = async ({
   return { scanWarnings };
 };
 
+const refuseCheckpoint = (
+  reason: Exclude<
+    Awaited<ReturnType<typeof authorizeDesktopEditSession>>["status"],
+    "authorized"
+  >,
+) => {
+  switch (reason) {
+    case "missing":
+      return status(404, {
+        message: "Desktop edit session not found.",
+      });
+    case "token-mismatch":
+      return status(409, {
+        code: DESKTOP_EDIT_SESSION_TAKEN_OVER_CODE,
+        message: DESKTOP_EDIT_SESSION_TAKEN_OVER_MESSAGE,
+      });
+    case "token-expired":
+      return status(401, {
+        code: "desktop_edit_session_token_expired",
+        message:
+          "Desktop edit session token has expired. Reopen the file from stella.",
+      });
+    case "permission-revoked":
+      return status(403, {
+        code: "desktop_edit_session_permission_revoked",
+        message:
+          "Desktop edit permission was revoked. Reopen the file from stella.",
+      });
+    default:
+      reason satisfies never;
+      return panic("Unhandled checkpoint refusal");
+  }
+};
+
 export const checkpointDesktopEditSessionHandler = async ({
   body: { file, sessionToken },
   sessionId,
@@ -139,6 +174,13 @@ export const checkpointDesktopEditSessionHandler = async ({
     sessionId,
     sessionToken,
   });
+  // Only a session that may still store or answer these bytes reads them.
+  if (
+    currentAuthority.status !== "authorized" &&
+    currentAuthority.status !== "token-mismatch"
+  ) {
+    return refuseCheckpoint(currentAuthority.status);
+  }
   const buffer = await file.arrayBuffer();
   const sha256Hex = hashDesktopEditCheckpoint(buffer);
   const authorizedSession =
@@ -149,34 +191,8 @@ export const checkpointDesktopEditSessionHandler = async ({
           contentSha256Hex: sha256Hex,
         })
       : currentAuthority;
-
-  if (authorizedSession.status === "missing") {
-    return status(404, {
-      message: "Desktop edit session not found.",
-    });
-  }
-
-  if (authorizedSession.status === "token-mismatch") {
-    return status(409, {
-      code: DESKTOP_EDIT_SESSION_TAKEN_OVER_CODE,
-      message: DESKTOP_EDIT_SESSION_TAKEN_OVER_MESSAGE,
-    });
-  }
-
-  if (authorizedSession.status === "token-expired") {
-    return status(401, {
-      code: "desktop_edit_session_token_expired",
-      message:
-        "Desktop edit session token has expired. Reopen the file from stella.",
-    });
-  }
-
-  if (authorizedSession.status === "permission-revoked") {
-    return status(403, {
-      code: "desktop_edit_session_permission_revoked",
-      message:
-        "Desktop edit permission was revoked. Reopen the file from stella.",
-    });
+  if (authorizedSession.status !== "authorized") {
+    return refuseCheckpoint(authorizedSession.status);
   }
 
   const canonicalMimeType = desktopEditMimeTypeForFileType(
@@ -238,6 +254,10 @@ export const checkpointDesktopEditSessionHandler = async ({
       return status(409, {
         message: "Desktop edit session is already closed.",
       });
+    }
+    // Access may have ended while this request waited for the lock.
+    if (!(await canSessionCreatorStillEdit(tx, sessionId))) {
+      return refuseCheckpoint("permission-revoked");
     }
 
     const presented = matchCheckpointToken(existingSession, {
