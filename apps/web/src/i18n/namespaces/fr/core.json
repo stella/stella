@@ -616,7 +616,7 @@
       "invoiceSellerVatIdMissing": "Le profil vendeur n’indique pas le numéro de TVA.",
       "invoiceTaxableSupplyDateMissing": "La facture n’indique pas la date de la prestation.",
       "invoiceTransitionUnavailable": "Le statut actuel de la facture ne permet pas cette action.",
-      "legalHoldActive": "La suppression est bloquée, car ces documents doivent être conservés.",
+      "legalHoldActive": "La suppression est bloquée, car ces documents font l’objet d’une conservation légale. Un propriétaire ou un administrateur doit d’abord la lever.",
       "legalSourceEntityLimitReached": "Ce dossier a atteint la limite d’éléments, le document n’a donc pas pu être créé.",
       "legalSourceFilePropertyMissing": "Il manque une propriété de fichier dans ce dossier, le document n’a donc pas pu être créé.",
       "letterheadNotApplied": "Impossible d’ajouter le papier à en-tête. Vérifiez les en-têtes et les pieds de page ou désactivez le papier à en-tête, puis réessayez.",
