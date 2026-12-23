@@ -29,7 +29,7 @@ const config = {
   effect: "unverified",
   contract: "patch",
   description:
-    "Read one internal library work with all editions, revisions, and durable ingestion job status.",
+    "Read one internal library work with its editions, revisions, and durable ingestion job status. editionsTruncated says that more exist than are listed.",
   permissions: { workspace: ["read"] },
   accountAccess: ACCOUNT_ACCESS.sandbox,
   mcp: {

@@ -14,7 +14,7 @@ import {
   createMembershipScopedDb,
 } from "@/api/db/scoped";
 import listEntityLinks from "@/api/handlers/tasks/entity-links/list";
-import { createSafeId } from "@/api/lib/branded-types";
+import { createSafeId, toSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
 import { LIMITS } from "@/api/lib/limits";
 import type { MemberRole } from "@/api/lib/member-roles";
@@ -377,7 +377,10 @@ describe("a task with more links than one read lists", () => {
         throw new Error(`The links were not listed: ${JSON.stringify(page)}`);
       }
       seen.push(...page.items.map(({ id }) => id));
-      cursor = page.nextCursor ?? undefined;
+      cursor =
+        page.nextCursor === null
+          ? undefined
+          : toSafeId<"entityLink">(page.nextCursor);
     } while (cursor !== undefined);
 
     expect(seen).toHaveLength(OUTGOING + INCOMING);

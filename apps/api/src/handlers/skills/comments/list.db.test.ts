@@ -9,6 +9,7 @@ import {
   insertTestSkill,
   skillHandlerContext,
 } from "@/api/tests/helpers/agent-skill-db";
+import { testTransaction } from "@/api/tests/helpers/test-transaction";
 import {
   getRlsFixture,
   releaseRlsFixture,
@@ -42,7 +43,7 @@ const seedComments = async (count: number) => {
   const revision =
     (await testDb.transaction(
       async (tx) =>
-        await loadLatestSkillRevision(tx, {
+        await loadLatestSkillRevision(testTransaction(tx), {
           skillId,
           organizationId: ids.orgB,
         }),
