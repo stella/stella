@@ -860,6 +860,9 @@ const fixtureRuleOverrides = [
   fixtureRuleOverride("review-decision-map-owner.fixture.ts", [
     "review-decision-map-owner/review-decision-map-owner",
   ]),
+  fixtureRuleOverride("due-rows-in-laps.fixture.ts", [
+    "due-rows-in-laps/due-rows-in-laps",
+  ]),
   fixtureRuleOverride("text-mark-not-in-button.fixture.tsx", [
     "text-mark-not-in-button/text-mark-not-in-button",
   ]),
@@ -2637,6 +2640,7 @@ const config = {
     "./.oxlint-plugins/field-parts-inside-field.ts",
     "./.oxlint-plugins/no-dom-node-poll-assertion.ts",
     "./.oxlint-plugins/review-decision-map-owner.ts",
+    "./.oxlint-plugins/due-rows-in-laps.ts",
     "./.oxlint-plugins/text-mark-not-in-button.ts",
     "./.oxlint-plugins/require-safe-window-open.ts",
     "./.oxlint-plugins/require-safe-outbound-target.ts",
@@ -5371,6 +5375,17 @@ const config = {
       ],
       rules: {
         "no-hand-drawn-voice/no-hand-drawn-voice": "error",
+      },
+    },
+    {
+      // A job gets past the rows that stay due.
+      files: [
+        "apps/api/src/lib/scheduler/tasks/**/*.ts",
+        "apps/api/src/lib/**/*{sweep,reconcile,reconciliation,recovery,retention,cleanup,expiry,reaper,repair}*.ts",
+      ],
+      excludeFiles: ["**/*.test.ts"],
+      rules: {
+        "due-rows-in-laps/due-rows-in-laps": "error",
       },
     },
     {
