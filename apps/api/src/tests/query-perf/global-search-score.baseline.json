@@ -2160,6 +2160,10 @@
       "ratio": 1.27,
       "owner": "search/index-global.ts: counts, facets and filters read every entity to join the matching ones"
     },
+    "facetMimeType/fileName/any/none/first/member#rowsRead@hidden": {
+      "ratio": 2.02,
+      "owner": "search/index-global.ts: counts, facets and filters read every entity to join the matching ones"
+    },
     "facetMimeType/fileName/document/matterAndDate/first/owner#pages@hidden": {
       "ratio": 1.41,
       "owner": "search/index-global.ts: counts, facets and filters read every entity to join the matching ones"
@@ -2384,12 +2388,20 @@
       "ratio": 1.48,
       "owner": "workspaces/authorized-workspace-ids.ts: every call lists all matters its caller may open"
     },
+    "hits/common/any/none/first/member#pages@matters": {
+      "ratio": 1.13,
+      "owner": "workspaces/authorized-workspace-ids.ts: every call lists all matters its caller may open"
+    },
     "hits/common/any/none/first/member#rowsRead@hidden": {
       "ratio": 1.14,
       "owner": "workspaces/authorized-workspace-ids.ts: every call lists all matters its caller may open"
     },
     "hits/common/any/none/first/member#rowsRead@matters": {
       "ratio": 1.19,
+      "owner": "workspaces/authorized-workspace-ids.ts: every call lists all matters its caller may open"
+    },
+    "hits/common/any/none/second/member#pages@matters": {
+      "ratio": 1.13,
       "owner": "workspaces/authorized-workspace-ids.ts: every call lists all matters its caller may open"
     },
     "hits/common/any/none/second/member#rowsRead@hidden": {
@@ -2420,6 +2432,10 @@
       "ratio": 1.94,
       "owner": "search/index-global.ts: counts, facets and filters read every entity to join the matching ones"
     },
+    "hits/fileName/any/none/first/member#pages@matters": {
+      "ratio": 1.13,
+      "owner": "workspaces/authorized-workspace-ids.ts: every call lists all matters its caller may open"
+    },
     "hits/fileName/any/none/first/member#rowsRead@hidden": {
       "ratio": 1.15,
       "owner": "workspaces/authorized-workspace-ids.ts: every call lists all matters its caller may open"
@@ -2430,6 +2446,10 @@
     },
     "hits/name/any/none/first/member#pages@matters": {
       "ratio": 1.13,
+      "owner": "workspaces/authorized-workspace-ids.ts: every call lists all matters its caller may open"
+    },
+    "hits/name/any/none/first/member#rowsRead@matters": {
+      "ratio": 1.14,
       "owner": "workspaces/authorized-workspace-ids.ts: every call lists all matters its caller may open"
     },
     "hits/noHit/any/matter/first/member#rowsRead@hidden": {
@@ -2446,6 +2466,10 @@
     },
     "hits/noHit/any/matterAndDate/first/member#rowsRead@matters": {
       "ratio": 1.36,
+      "owner": "workspaces/authorized-workspace-ids.ts: every call lists all matters its caller may open"
+    },
+    "hits/noHit/any/none/first/member#rowsRead@matters": {
+      "ratio": 1.14,
       "owner": "workspaces/authorized-workspace-ids.ts: every call lists all matters its caller may open"
     },
     "hits/noHit/chat/date/first/member#pages@hidden": {
@@ -2465,7 +2489,7 @@
       "owner": "workspaces/authorized-workspace-ids.ts: every call lists all matters its caller may open"
     },
     "hits/none/any/date/first/member#pages@hidden": {
-      "ratio": 1.45,
+      "ratio": 1.46,
       "owner": "workspaces/authorized-workspace-ids.ts: every call lists all matters its caller may open"
     },
     "hits/none/any/date/first/member#pages@matters": {
@@ -2572,12 +2596,20 @@
       "ratio": 1.79,
       "owner": "workspaces/authorized-workspace-ids.ts: every call lists all matters its caller may open"
     },
+    "hits/phrase/any/none/first/member#pages@matters": {
+      "ratio": 1.14,
+      "owner": "workspaces/authorized-workspace-ids.ts: every call lists all matters its caller may open"
+    },
     "hits/phrase/any/none/first/member#rowsRead@matters": {
       "ratio": 1.13,
       "owner": "workspaces/authorized-workspace-ids.ts: every call lists all matters its caller may open"
     },
     "hits/rare/any/none/first/member#pages@matters": {
       "ratio": 1.13,
+      "owner": "workspaces/authorized-workspace-ids.ts: every call lists all matters its caller may open"
+    },
+    "hits/rare/any/none/first/member#rowsRead@matters": {
+      "ratio": 1.14,
       "owner": "workspaces/authorized-workspace-ids.ts: every call lists all matters its caller may open"
     },
     "hits/rare/matter/matterAndDate/first/member#pages@hidden": {
@@ -2596,9 +2628,17 @@
       "ratio": 1.79,
       "owner": "workspaces/authorized-workspace-ids.ts: every call lists all matters its caller may open"
     },
+    "hits/several/any/mimeType/far/owner#pages@hidden": {
+      "ratio": 1.14,
+      "owner": "search/index-global.ts: counts, facets and filters read every entity to join the matching ones"
+    },
     "hits/several/any/mimeType/far/owner#rowsRead@hidden": {
       "ratio": 2.3,
       "owner": "search/index-global.ts: counts, facets and filters read every entity to join the matching ones"
+    },
+    "hits/several/any/none/first/member#pages@matters": {
+      "ratio": 1.13,
+      "owner": "workspaces/authorized-workspace-ids.ts: every call lists all matters its caller may open"
     },
     "hits/several/any/none/first/member#rowsRead@hidden": {
       "ratio": 1.14,
