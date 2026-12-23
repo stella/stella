@@ -14,13 +14,16 @@ const BUILD_DIRECTORY = path.resolve(import.meta.dirname, "../dist/browser");
 type TaskPaneOptions = {
   /** Whether this Outlook can open the sign-in window. */
   dialogs: "supported" | "unsupported";
+  /** `later`: the pane has been open on this device before. `no-memory`: the
+   *  device lets it remember nothing. */
+  start: "first" | "later" | "no-memory";
   width: number;
 };
 
 /** Opens the pane signed out, as a person who just added stella sees it. */
 export const openTaskPane = async (
   page: Page,
-  { dialogs, width }: TaskPaneOptions,
+  { dialogs, start, width }: TaskPaneOptions,
 ) => {
   await page.setViewportSize({ height: 720, width });
   await page.route("**/*", async (route) => {
@@ -54,6 +57,20 @@ export const openTaskPane = async (
     await route.fulfill({ body: "", contentType: "text/javascript" });
   });
   await page.addInitScript(installOffice, dialogs === "supported");
+  if (start === "later") {
+    await page.addInitScript(() => {
+      localStorage.setItem("stella.outlook.started.v1", "1");
+    });
+  }
+  if (start === "no-memory") {
+    await page.addInitScript(() => {
+      Object.defineProperty(window, "localStorage", {
+        get: () => {
+          throw new DOMException("Blocked", "SecurityError");
+        },
+      });
+    });
+  }
   await page.goto(`${PANE_ORIGIN}/taskpane.html`);
 };
 

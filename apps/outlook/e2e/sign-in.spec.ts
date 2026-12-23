@@ -15,7 +15,7 @@ for (const width of WIDTHS) {
   test(`the signed-out pane is a setup screen, and stays one after a closed sign-in (${String(width)}px)`, async ({
     page,
   }) => {
-    await openTaskPane(page, { dialogs: "supported", width });
+    await openTaskPane(page, { dialogs: "supported", start: "later", width });
     const pane = page.locator("body");
     await expect(
       page.getByRole("heading", {
@@ -37,7 +37,11 @@ for (const width of WIDTHS) {
 test("an Outlook that cannot open the sign-in says so before the click", async ({
   page,
 }) => {
-  await openTaskPane(page, { dialogs: "unsupported", width: 320 });
+  await openTaskPane(page, {
+    dialogs: "unsupported",
+    start: "later",
+    width: 320,
+  });
   await expect(page.getByRole("alert")).toContainText("Update Outlook");
   await expect(page.locator("[data-step-action=primary]")).toBeDisabled();
 });

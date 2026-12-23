@@ -110,7 +110,8 @@ should recognise it without reading the name.
   add-in and never again. A screen that asks for nothing has no button; any
   press moves it on. No surface builds an opening of its own.
   [test: packages/ui/src/components/brand-opening.dom.test.tsx,
-  apps/desktop/tests/browser/onboarding-opening.playwright.spec.ts]
+  apps/desktop/tests/browser/onboarding-opening.playwright.spec.ts,
+  apps/outlook/e2e/opening.spec.ts]
 - **Prefer the real icon.** An app, a file type or a system setting is shown
   with the icon people already know, read from the operating system where it
   offers one (its permissions, its menu bar or taskbar). A glyph of ours is
