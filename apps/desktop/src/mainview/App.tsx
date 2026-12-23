@@ -72,7 +72,6 @@ import { AgentSubscriptionsSection } from "./AgentSubscriptionsSection";
 import type { AgentSettingsFocus } from "./AgentSubscriptionsSection";
 import { AppearanceSetting } from "./AppearanceSetting";
 import { ClipboardSettingsSections } from "./ClipboardSettings";
-import { commandErrorMessage } from "./command-error";
 import { DictationSetting } from "./DictationSetting";
 import { KeepAwakeSection } from "./KeepAwakeSection";
 import { LocalLinkedFoldersSection } from "./LocalLinkedFoldersSection";
@@ -959,7 +958,7 @@ const App = () => {
           setError(null);
           setState(nextState);
         });
-      } catch (fetchError) {
+      } catch {
         if (
           disposed ||
           revision !== snapshotRevision.current ||
@@ -968,7 +967,7 @@ const App = () => {
           return;
         }
 
-        setError(commandErrorMessage(fetchError, t("errorReadState")));
+        setError(t("errorReadState"));
       }
     };
 
@@ -1094,69 +1093,78 @@ const App = () => {
         setError(null);
         setState(nextState);
       });
-    } catch (updateError) {
+    } catch {
       if (edit !== latestEdit.current) {
         return;
       }
       const confirmed = confirmedSnapshot.current;
       startTransition(() => {
         setState(confirmed);
-        setError(commandErrorMessage(updateError, t("errorUpdatePreferences")));
+        setError(t("errorUpdatePreferences"));
       });
     }
   };
 
   const handleCopyDiagnostics = async () => {
-    try {
-      await invoke<boolean>("copy_diagnostics");
-      setError(null);
-    } catch (copyError) {
-      setError(commandErrorMessage(copyError, t("errorCopyDiagnostics")));
-    }
+    // The native side answers `false` when the system refused.
+    const result = await Result.tryPromise(async () =>
+      invoke<boolean>("copy_diagnostics"),
+    );
+    setError(
+      Result.isOk(result) && result.value ? null : t("errorCopyDiagnostics"),
+    );
   };
 
   const handleEmailSupport = async () => {
-    try {
-      await invoke<boolean>("email_support");
-      setError(null);
-    } catch (emailError) {
-      setError(commandErrorMessage(emailError, t("errorEmailSupport")));
-    }
+    // The native side answers `false` when the system refused.
+    const result = await Result.tryPromise(async () =>
+      invoke<boolean>("email_support"),
+    );
+    setError(
+      Result.isOk(result) && result.value ? null : t("errorEmailSupport"),
+    );
   };
 
   const handleRevealSupportRoot = async () => {
-    try {
-      await invoke<boolean>("reveal_support_root");
-      setError(null);
-    } catch (revealError) {
-      setError(commandErrorMessage(revealError, t("errorRevealAppData")));
-    }
+    // The native side answers `false` when the system refused.
+    const result = await Result.tryPromise(async () =>
+      invoke<boolean>("reveal_support_root"),
+    );
+    setError(
+      Result.isOk(result) && result.value ? null : t("errorRevealAppData"),
+    );
   };
 
   const handleLanguageChange = async (language: SupportedLanguage) => {
     try {
       await setPreferredLanguage(language);
       setError(null);
-    } catch (languageError) {
-      setError(commandErrorMessage(languageError, t("errorUpdateLanguage")));
+    } catch {
+      setError(t("errorUpdateLanguage"));
     }
   };
 
   const [disconnecting, setDisconnecting] = useState<DisconnectStep>("idle");
   const handleOpenStellaWeb = async () => {
-    try {
-      if (accountState.status === "reconnectRequired") {
-        const files = await invoke<unknown>("account_disconnect");
-        setAccountState({
-          status: "disconnected",
-          server: accountState.server,
-        });
-        setDisconnecting(disconnectStepAfter(files));
+    if (accountState.status === "reconnectRequired") {
+      const files = await Result.tryPromise(async () =>
+        invoke<unknown>("account_disconnect"),
+      );
+      if (Result.isError(files)) {
+        setError(t("errorDisconnectAccount"));
+        return;
       }
+      setAccountState({
+        status: "disconnected",
+        server: accountState.server,
+      });
+      setDisconnecting(disconnectStepAfter(files.value));
+    }
+    try {
       await invoke("open_stella_account");
       setError(null);
-    } catch (openError) {
-      setError(commandErrorMessage(openError, t("errorOpenStellaWeb")));
+    } catch {
+      setError(t("errorOpenStellaWeb"));
     }
   };
 
@@ -1175,10 +1183,8 @@ const App = () => {
         setError(null);
         return;
       })
-      .catch((disconnectError: unknown) => {
-        setError(
-          commandErrorMessage(disconnectError, t("errorDisconnectAccount")),
-        );
+      .catch(() => {
+        setError(t("errorDisconnectAccount"));
       });
   };
 

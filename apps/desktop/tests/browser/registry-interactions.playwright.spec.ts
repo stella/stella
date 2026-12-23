@@ -1551,7 +1551,7 @@ for (const language of ["en", "ar"] as const) {
           } else {
             const error =
               surface === "settings"
-                ? "Deliberate disconnect failure"
+                ? messages.settings.errorDisconnectAccount
                 : messages.clipboard.registryErrorConnect;
             if (surface === "settings") {
               await expect(

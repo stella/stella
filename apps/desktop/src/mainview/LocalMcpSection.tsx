@@ -1,9 +1,16 @@
 import { useState } from "react";
+import type { ReactNode } from "react";
 
 import { invoke } from "@tauri-apps/api/core";
 import { Result } from "better-result";
 import { useTranslations } from "use-intl";
 
+import {
+  Accordion,
+  AccordionItem,
+  AccordionPanel,
+  AccordionTrigger,
+} from "@stll/ui/accordion";
 import { Button } from "@stll/ui/button";
 import { CheckIcon, ClipboardCopyIcon } from "@stll/ui/icons";
 import {
@@ -16,6 +23,7 @@ import { Switch } from "@stll/ui/switch";
 import { useNativeStatus } from "./AgentSubscriptionsSection";
 
 const LOCAL_MCP_SETTINGS_EVENT = "local-mcp-settings-changed";
+const DEVELOPER_ITEM = "developer";
 
 type LocalMcpSettingsSnapshot = {
   signedIn: boolean;
@@ -66,7 +74,44 @@ export const LocalMcpSection = () => {
     return null;
   }
 
-  return <LocalMcpRows refresh={refresh} snapshot={snapshot} />;
+  return (
+    <DeveloperAccess
+      sharing={snapshot.shareActivity || snapshot.shareTranscribe}
+    >
+      <LocalMcpRows refresh={refresh} snapshot={snapshot} />
+    </DeveloperAccess>
+  );
+};
+
+/** Folded, as on the web, except while data is being shared: what leaves
+ *  the app stays in view. */
+const DeveloperAccess = ({
+  children,
+  sharing,
+}: {
+  children: ReactNode;
+  sharing: boolean;
+}) => {
+  const t = useTranslations("localMcp");
+  return (
+    <Accordion defaultValue={sharing ? [DEVELOPER_ITEM] : []}>
+      <AccordionItem value={DEVELOPER_ITEM}>
+        <AccordionTrigger className="min-h-11">
+          <span className="flex flex-col items-start gap-0.5 text-start">
+            <span className="text-foreground text-sm font-medium">
+              {t("developerTitle")}
+            </span>
+            <span className="text-muted-foreground text-desc font-normal">
+              {t("developerDescription")}
+            </span>
+          </span>
+        </AccordionTrigger>
+        <AccordionPanel>
+          <div className="px-px py-2">{children}</div>
+        </AccordionPanel>
+      </AccordionItem>
+    </Accordion>
+  );
 };
 
 const LocalMcpRows = ({
