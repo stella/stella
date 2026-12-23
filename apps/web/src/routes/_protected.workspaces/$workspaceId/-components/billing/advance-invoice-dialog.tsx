@@ -39,6 +39,7 @@ import { invokeCapability } from "@/lib/capabilities/capability-request";
 import { toAPIError, unwrapApiResponse } from "@/lib/errors/api";
 import { notifyUserError } from "@/lib/errors/user-toast";
 import { useIdempotentSubmit } from "@/lib/idempotency/use-idempotent-submit";
+import type { InvoicePrefillGrant } from "@/lib/permissions/permission-grant";
 import { toSafeId } from "@/lib/safe-id";
 import { resourceMutation } from "@/lib/workspace-realtime";
 import {
@@ -151,6 +152,7 @@ const useCreateAdvanceInvoice = () => {
 };
 
 type AdvanceInvoiceDialogProps = {
+  grant: InvoicePrefillGrant;
   workspaceId: string;
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -162,6 +164,7 @@ type AdvanceInvoiceDialogProps = {
  * for review before it is issued.
  */
 export const AdvanceInvoiceDialog = ({
+  grant,
   workspaceId,
   open,
   onOpenChange,
@@ -181,6 +184,7 @@ export const AdvanceInvoiceDialog = ({
             }
           >
             <AdvanceInvoiceForm
+              grant={grant}
               key={workspaceId}
               createAdvanceInvoice={createAdvanceInvoice}
               onClose={() => onOpenChange(false)}
@@ -194,10 +198,12 @@ export const AdvanceInvoiceDialog = ({
 };
 
 const AdvanceInvoiceForm = ({
+  grant,
   workspaceId,
   onClose,
   createAdvanceInvoice,
 }: {
+  grant: InvoicePrefillGrant;
   workspaceId: string;
   createAdvanceInvoice: ReturnType<typeof useCreateAdvanceInvoice>;
   onClose: () => void;
@@ -208,7 +214,7 @@ const AdvanceInvoiceForm = ({
   const isMounted = useIsMounted();
   const queryClient = useQueryClient();
   const { data: prefill } = useSuspenseQuery(
-    invoicePrefillOptions(workspaceId),
+    invoicePrefillOptions(grant, { workspaceId }),
   );
   const descriptionId = useId();
   const amountId = useId();

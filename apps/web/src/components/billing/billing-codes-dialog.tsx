@@ -33,6 +33,7 @@ import {
   useBlockingSubmission,
 } from "@/components/blocking-form";
 import Tooltip from "@/components/tooltip";
+import { usePermissionGrant } from "@/hooks/use-permission-grant";
 import type { TranslationKey } from "@/i18n/types";
 import { useAnalytics } from "@/lib/analytics/provider";
 import { api } from "@/lib/api";
@@ -47,6 +48,7 @@ import { describeUserError, notifyUserError } from "@/lib/errors/user-toast";
 import { useIdempotentMutation } from "@/lib/idempotency/use-idempotent-mutation";
 import type { IdempotentRequest } from "@/lib/idempotency/use-idempotent-submit";
 import { useObservedMutationState } from "@/lib/idempotency/use-observed-mutation-state";
+import { RATE_CARD_READ_PERMISSION } from "@/lib/permissions/permission-grant";
 import { toSafeId } from "@/lib/safe-id";
 import {
   requiredTrimmedStringSchema,
@@ -56,7 +58,10 @@ import {
 import { resourceMutation } from "@/lib/workspace-realtime";
 import { billingCodesManagementOptions } from "@/lib/workspaces/queries/billing-codes";
 import { RATE_OWNER_SCOPE } from "@/lib/workspaces/queries/rate-owner";
-import type { BillingCodeListOwner } from "@/lib/workspaces/queries/rate-owner";
+import type {
+  BillingCodeListOwner,
+  BillingCodeSource,
+} from "@/lib/workspaces/queries/rate-owner";
 
 type CodeType = "task" | "activity";
 
@@ -187,6 +192,7 @@ const TeamBillingCodesDialog = ({
 }) => {
   const analytics = useAnalytics();
   const queryClient = useQueryClient();
+  const access = usePermissionGrant(RATE_CARD_READ_PERMISSION);
   const endpoint = api["firm-billing-codes"];
   const captureError = (error: Error) => {
     analytics.captureError(error, {
@@ -215,11 +221,18 @@ const TeamBillingCodesDialog = ({
     }),
     onError: captureError,
   });
+  if (access.type !== "granted") {
+    return null;
+  }
   return (
     <BillingCodesPanel
       onOpenChange={onOpenChange}
       open={open}
-      owner={{ scope: RATE_OWNER_SCOPE.ORGANIZATION, organizationId }}
+      owner={{
+        scope: RATE_OWNER_SCOPE.ORGANIZATION,
+        organizationId,
+        grant: access.grant,
+      }}
       createCode={async (values) => await createCode.mutateAsync(values)}
     />
   );
@@ -233,7 +246,7 @@ const BillingCodesPanel = ({
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  owner: BillingCodeListOwner;
+  owner: BillingCodeSource;
   createCode: (values: CreateCodeVars) => Promise<unknown>;
 }) => {
   const t = useTranslations();
@@ -335,7 +348,7 @@ type CodeEdits = {
 
 type CodeEditsOptions = {
   code: BillingCode;
-  owner: BillingCodeListOwner;
+  owner: BillingCodeSource;
   handlerId: `${string}:${string}`;
   save: (active: boolean) => Promise<unknown>;
   drop: () => Promise<unknown>;
@@ -405,7 +418,7 @@ const BillingCodeRow = ({
   owner,
 }: {
   code: BillingCode;
-  owner: BillingCodeListOwner;
+  owner: BillingCodeSource;
 }) => {
   // A matter shows the team's codes but changes only its own.
   if (code.scope !== owner.scope) {
@@ -423,7 +436,7 @@ const MatterBillingCodeRow = ({
   owner,
 }: {
   code: BillingCode;
-  owner: Extract<BillingCodeListOwner, { scope: "matter" }>;
+  owner: Extract<BillingCodeSource, { scope: "matter" }>;
 }) => {
   const queryClient = useQueryClient();
   const { workspaceId } = owner;
@@ -466,7 +479,7 @@ const TeamBillingCodeRow = ({
   owner,
 }: {
   code: BillingCode;
-  owner: Extract<BillingCodeListOwner, { scope: "organization" }>;
+  owner: Extract<BillingCodeSource, { scope: "organization" }>;
 }) => {
   const queryClient = useQueryClient();
   const endpoint = api["firm-billing-codes"];

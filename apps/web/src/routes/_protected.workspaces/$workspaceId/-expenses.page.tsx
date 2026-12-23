@@ -25,6 +25,9 @@ export function ExpensesPage() {
   const t = useTranslations();
   const format = useFormatter();
   const locale = useFormattingLocale();
+  const grant = routeApi.useRouteContext({
+    select: (context) => context.billingGrant,
+  });
   const workspaceId = routeApi.useParams({
     select: (p) => p.workspaceId,
   });
@@ -108,6 +111,7 @@ export function ExpensesPage() {
         <ExpenseListView
           dateFrom={dateFrom}
           dateTo={dateTo}
+          grant={grant}
           workspaceId={workspaceId}
         />
       </Suspense>

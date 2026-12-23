@@ -6,7 +6,7 @@ import { BILLING_MATTER_READ_PERMISSION } from "@stll/permissions";
 
 import { isTimeBillingRouteEnabled } from "@/hooks/use-time-billing-preview";
 import { getAnalytics } from "@/lib/analytics/provider";
-import { ensureMemberPermission } from "@/lib/auth-queries";
+import { ensurePermissionGrant } from "@/lib/auth-queries";
 import { detached } from "@/lib/detached";
 import { prefetchNonCriticalInfiniteQuery } from "@/lib/react-query";
 import {
@@ -30,11 +30,12 @@ export const Route = createFileRoute(
     documentType: search.documentType ?? null,
   }),
   beforeLoad: async ({ context, params }) => {
+    const billingGrant = await ensurePermissionGrant({
+      queryClient: context.queryClient,
+      permissions: BILLING_MATTER_READ_PERMISSION,
+    });
     if (
-      !(await ensureMemberPermission({
-        queryClient: context.queryClient,
-        permissions: BILLING_MATTER_READ_PERMISSION,
-      })) ||
+      billingGrant === null ||
       !(await isTimeBillingRouteEnabled(context.queryClient, {
         userId: context.user.id,
         organizationId: context.user.activeOrganizationId,
@@ -45,6 +46,7 @@ export const Route = createFileRoute(
         params: { workspaceId: params.workspaceId },
       });
     }
+    return { billingGrant };
   },
   loader: ({ context, params, deps, location }) => {
     // Only prefetch the invoice list on the index view; detail and new-invoice
@@ -58,11 +60,11 @@ export const Route = createFileRoute(
     detached(
       prefetchNonCriticalInfiniteQuery(
         context.queryClient,
-        invoicesInfiniteOptions(
-          params.workspaceId,
-          INVOICES_PAGE_SIZE,
-          deps.documentType,
-        ),
+        invoicesInfiniteOptions(context.billingGrant, {
+          workspaceId: params.workspaceId,
+          limit: INVOICES_PAGE_SIZE,
+          documentType: deps.documentType,
+        }),
         (error: unknown) => {
           getAnalytics().captureError(error, {
             fingerprintKey: "workspaces.workspaceId.invoices.loader:failure",

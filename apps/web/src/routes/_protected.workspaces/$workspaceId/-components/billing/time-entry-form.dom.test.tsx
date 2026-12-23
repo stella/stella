@@ -3,6 +3,7 @@ import { panic, Result } from "better-result";
 import { afterAll, afterEach, describe, expect, test } from "bun:test";
 
 import { localeInputText } from "@stll/money";
+import { BILLING_MATTER_READ_PERMISSION } from "@stll/permissions";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
 import messages from "@/i18n/langs/en.json";
@@ -26,8 +27,8 @@ const { entitySummariesOptions } =
 const { billingCodesOptions } =
   await import("@/lib/workspaces/queries/billing-codes");
 const { resolvedRateOptions } = await import("@/lib/workspaces/queries/rates");
-const { rateReadGrantFor } =
-  await import("@/lib/workspaces/queries/rate-read-grant");
+const { ownerGrant } =
+  await import("@/lib/permissions/permission-grant.test-fixtures");
 const { roleOptions, activeMemberOptions } = await import("@/lib/auth-queries");
 const { detached } = await import("@/lib/detached");
 const { toSafeId } = await import("@/lib/safe-id");
@@ -56,13 +57,10 @@ afterAll(async () => {
   await unregisterDomEnvironment();
 });
 
-const OWNER_GRANT =
-  rateReadGrantFor({ role: "owner", billingAccess: false }) ??
-  panic("An owner reads rates");
+const OWNER_GRANT = ownerGrant(BILLING_MATTER_READ_PERMISSION);
 
 const rateOptions = (activityCode: string) =>
-  resolvedRateOptions({
-    grant: OWNER_GRANT,
+  resolvedRateOptions(OWNER_GRANT, {
     workspaceId: WORKSPACE_ID,
     userId: USER_ID,
     date: DATE_WORKED,

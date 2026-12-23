@@ -2,6 +2,7 @@ import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { afterAll, afterEach, expect, spyOn, test } from "bun:test";
 
 import { cents } from "@stll/money";
+import { BILLING_MATTER_READ_PERMISSION } from "@stll/permissions";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
 import { toSafeId } from "@/lib/safe-id";
@@ -41,10 +42,14 @@ const { panic } = await import("better-result");
 const { roleOptions } = await import("@/lib/auth-queries");
 const { AuthenticatedUserProvider } =
   await import("@/lib/authenticated-user-context");
+const { ownerGrant } =
+  await import("@/lib/permissions/permission-grant.test-fixtures");
 const { invoiceByIdOptions } =
   await import("@/lib/workspaces/queries/invoices");
 const { Route: invoiceRoute } =
   await import("@/routes/_protected.workspaces/$workspaceId/invoices/$invoiceId");
+
+const GRANT = ownerGrant(BILLING_MATTER_READ_PERMISSION);
 
 type Invoice = Awaited<
   ReturnType<NonNullable<ReturnType<typeof invoiceByIdOptions>["queryFn"]>>
@@ -319,7 +324,10 @@ const mountInvoice = async (
     } satisfies OrganizationSettings,
   );
   client.setQueryData(
-    invoiceByIdOptions(WORKSPACE_ID, INVOICE_ID).queryKey,
+    invoiceByIdOptions(GRANT, {
+      workspaceId: WORKSPACE_ID,
+      invoiceId: INVOICE_ID,
+    }).queryKey,
     shownInvoice,
   );
 
@@ -335,6 +343,7 @@ const mountInvoice = async (
   const page = router.createRoute({
     getParentRoute: () => protectedRoute,
     path: "/workspaces/$workspaceId/invoices/$invoiceId",
+    beforeLoad: () => ({ billingGrant: GRANT }),
     component,
     loader: async ({ params }) => {
       if (statusServer?.routeReads === true) {
@@ -440,11 +449,17 @@ test("editing an invoice saves only the edited fields and keeps a colleague's ne
   });
   // A colleague's change arrives while the form is open.
   await act(async () => {
-    client.setQueryData(invoiceByIdOptions(WORKSPACE_ID, INVOICE_ID).queryKey, {
-      ...draftInvoice,
-      dueDate: "2026-03-01",
-      notes: "Newer notes",
-    });
+    client.setQueryData(
+      invoiceByIdOptions(GRANT, {
+        workspaceId: WORKSPACE_ID,
+        invoiceId: INVOICE_ID,
+      }).queryKey,
+      {
+        ...draftInvoice,
+        dueDate: "2026-03-01",
+        notes: "Newer notes",
+      },
+    );
   });
   await act(async () => {
     fireEvent.click(view.getByRole("button", { name: messages.common.save }));
@@ -462,10 +477,16 @@ test("a field put back to its opening value keeps a colleague's newer one", asyn
   const notes = view.getByLabelText(messages.common.notes);
   fireEvent.change(notes, { target: { value: "Typed by mistake" } });
   await act(async () => {
-    client.setQueryData(invoiceByIdOptions(WORKSPACE_ID, INVOICE_ID).queryKey, {
-      ...draftInvoice,
-      notes: "Newer notes",
-    });
+    client.setQueryData(
+      invoiceByIdOptions(GRANT, {
+        workspaceId: WORKSPACE_ID,
+        invoiceId: INVOICE_ID,
+      }).queryKey,
+      {
+        ...draftInvoice,
+        notes: "Newer notes",
+      },
+    );
   });
   fireEvent.change(notes, { target: { value: draftInvoice.notes } });
   fireEvent.change(view.getByLabelText(messages.common.reference), {
@@ -1184,7 +1205,10 @@ test.each(
 
 test("opening an invoice while its status changes shows it as out of date", async () => {
   const page = await mountStatusActions("draft");
-  const { queryKey } = invoiceByIdOptions(WORKSPACE_ID, INVOICE_ID);
+  const { queryKey } = invoiceByIdOptions(GRANT, {
+    workspaceId: WORKSPACE_ID,
+    invoiceId: INVOICE_ID,
+  });
   const change = Promise.withResolvers<undefined>();
   const opening = Promise.withResolvers<Response>();
   const answer = page.server.answer.bind(page.server);

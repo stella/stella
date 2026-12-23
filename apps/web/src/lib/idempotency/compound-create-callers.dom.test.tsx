@@ -4,6 +4,7 @@ import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { panic } from "better-result";
 import { afterAll, afterEach, expect, test } from "bun:test";
 
+import { BILLING_MATTER_READ_PERMISSION } from "@stll/permissions";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 import { parseTimeZoneId } from "@stll/time";
 
@@ -25,6 +26,8 @@ const { viewTemplatesOptions } =
   await import("@/lib/workspaces/queries/view-templates");
 const { organizationSettingsOptions } =
   await import("@/queries/organization-settings");
+const { ownerGrant } =
+  await import("@/lib/permissions/permission-grant.test-fixtures");
 const { useComposerSubmit } =
   await import("@/components/billing/invoice-composer");
 const { TemplatePickerDialog } =
@@ -169,7 +172,11 @@ const ComposerSubmitButton = ({
 }: {
   onDone: Parameters<typeof useComposerSubmit>[0]["onDone"];
 }) => {
-  const submit = useComposerSubmit({ workspaceId, onDone });
+  const submit = useComposerSubmit({
+    grant: ownerGrant(BILLING_MATTER_READ_PERMISSION),
+    workspaceId,
+    onDone,
+  });
   return (
     <button
       type="button"

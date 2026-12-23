@@ -5931,7 +5931,21 @@ const config = {
           "error",
           { allowedFiles: ["apps/web/src/hooks/use-unsaved-work.ts"] },
         ],
-        "@tanstack/query/exhaustive-deps": "error",
+        // A `PermissionGrant` proves the caller may read; it does not change
+        // what the read returns, so it is no part of a query's key.
+        "@tanstack/query/exhaustive-deps": [
+          "error",
+          {
+            allowlist: {
+              types: [
+                "PermissionGrant",
+                "BillingReadGrant",
+                "InvoicePrefillGrant",
+                "RateCardReadGrant",
+              ],
+            },
+          },
+        ],
         "@tanstack/query/infinite-query-property-order": "error",
         "@tanstack/query/mutation-property-order": "error",
         "@tanstack/query/no-rest-destructuring": "error",

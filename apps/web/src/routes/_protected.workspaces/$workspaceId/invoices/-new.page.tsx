@@ -18,8 +18,11 @@ const routeApi = getRouteApi(
 export function NewInvoicePage() {
   const t = useTranslations();
   const workspaceId = routeApi.useParams({ select: (p) => p.workspaceId });
+  const grant = routeApi.useRouteContext({
+    select: (context) => context.prefillGrant,
+  });
   const { data: prefill } = useSuspenseQuery(
-    invoicePrefillOptions(workspaceId),
+    invoicePrefillOptions(grant, { workspaceId }),
   );
   const pendingApprovalCount = usePendingApprovalCount(workspaceId);
   return (
@@ -43,6 +46,7 @@ export function NewInvoicePage() {
       <ScrollArea className="flex-1">
         {/* Keyed so another matter starts from its own selection. */}
         <InvoiceComposer
+          grant={grant}
           key={workspaceId}
           prefill={prefill}
           pendingApprovalCount={pendingApprovalCount}

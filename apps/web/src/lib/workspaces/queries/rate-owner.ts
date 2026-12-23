@@ -5,6 +5,8 @@ import type {
   RateTableScope,
 } from "@stll/api-contract/billing";
 
+import type { RateCardReadGrant } from "@/lib/permissions/permission-grant";
+
 export const RATE_OWNER_SCOPE = {
   MATTER: "matter",
   ORGANIZATION: "organization",
@@ -44,21 +46,33 @@ export type BillingCodeListOwner = Extract<
 >;
 
 /**
+ * Whose billing codes to list. Any member lists a matter's; the team's own
+ * list is part of its rate cards, and is read with their grant.
+ */
+export type BillingCodeSource =
+  | Extract<BillingCodeListOwner, { scope: typeof RATE_OWNER_SCOPE.MATTER }>
+  | (Extract<
+      BillingCodeListOwner,
+      { scope: typeof RATE_OWNER_SCOPE.ORGANIZATION }
+    > & { grant: RateCardReadGrant });
+
+/**
  * The owner whose code list a rate line of `owner` picks from: a matter's
  * list holds its own codes and the team's; a card names only team codes.
  */
 export const activityCodeOwnerFor = (
   owner: RateOwner,
-): BillingCodeListOwner => {
+  grant: RateCardReadGrant,
+): BillingCodeSource => {
   switch (owner.scope) {
     case RATE_OWNER_SCOPE.MATTER:
       return owner;
     case RATE_OWNER_SCOPE.ORGANIZATION:
-      return owner;
     case RATE_OWNER_SCOPE.CLIENT:
       return {
         scope: RATE_OWNER_SCOPE.ORGANIZATION,
         organizationId: owner.organizationId,
+        grant,
       };
     default:
       owner satisfies never;

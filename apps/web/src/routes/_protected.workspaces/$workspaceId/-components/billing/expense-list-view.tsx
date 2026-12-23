@@ -13,6 +13,7 @@ import type { ExpenseFormValues } from "@/components/billing/expense-form";
 import { formatCurrencyAmount } from "@/components/billing/format-currency";
 import { useAsyncOwner } from "@/hooks/use-async-owner";
 import { useSingleFlight } from "@/hooks/use-single-flight";
+import type { BillingReadGrant } from "@/lib/permissions/permission-grant";
 import {
   useCreateExpense,
   useDeleteExpense,
@@ -25,6 +26,7 @@ import { useMatterNameMap } from "@/routes/_protected.workspaces/$workspaceId/-c
 import { ExpenseListFrame } from "./expense-row.pending";
 
 type ExpenseListViewProps = {
+  grant: BillingReadGrant;
   workspaceId: string;
   dateFrom: string;
   dateTo: string;
@@ -32,6 +34,7 @@ type ExpenseListViewProps = {
 };
 
 export const ExpenseListView = ({
+  grant,
   workspaceId,
   dateFrom,
   dateTo,
@@ -42,10 +45,9 @@ export const ExpenseListView = ({
   const [editingId, setEditingId] = useState<string | null>(null);
 
   const { data: expenses } = useSuspenseQuery(
-    expensesOptions(workspaceId, {
-      dateFrom,
-      dateTo,
-      ...(matterId ? { matterId } : {}),
+    expensesOptions(grant, {
+      workspaceId,
+      filters: { dateFrom, dateTo, ...(matterId ? { matterId } : {}) },
     }),
   );
 

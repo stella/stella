@@ -32,9 +32,11 @@ import { billableCurrencies } from "@/components/billing/invoice-composer.logic"
 import { ContactReadError } from "@/components/contact-read-error";
 import { DatePickerPopover } from "@/components/date-picker-popover";
 import { detached } from "@/lib/detached";
+import type { InvoicePrefillGrant } from "@/lib/permissions/permission-grant";
 import { clientInvoicePrefillOptions } from "@/lib/workspaces/queries/invoices";
 
 type ClientInvoiceComposerProps = {
+  grant: InvoicePrefillGrant;
   clientId: string;
   clientName: string;
   open: boolean;
@@ -42,6 +44,7 @@ type ClientInvoiceComposerProps = {
 };
 
 export const ClientInvoiceComposer = ({
+  grant,
   clientId,
   clientName,
   open,
@@ -58,14 +61,20 @@ export const ClientInvoiceComposer = ({
           </SheetDescription>
         </SheetHeader>
         <ScrollArea className="min-h-0 flex-1">
-          {open && <ClientInvoiceSelection clientId={clientId} />}
+          {open && <ClientInvoiceSelection clientId={clientId} grant={grant} />}
         </ScrollArea>
       </SheetPopup>
     </Sheet>
   );
 };
 
-const ClientInvoiceSelection = ({ clientId }: { clientId: string }) => {
+const ClientInvoiceSelection = ({
+  clientId,
+  grant,
+}: {
+  clientId: string;
+  grant: InvoicePrefillGrant;
+}) => {
   const t = useTranslations();
   const [periodStart, setPeriodStart] = useState<string | null>(null);
   const [periodEnd, setPeriodEnd] = useState<string | null>(null);
@@ -74,7 +83,10 @@ const ClientInvoiceSelection = ({ clientId }: { clientId: string }) => {
   // none, so the confirmation lives above everything the prefill decides.
   const [saved, setSaved] = useState<SavedInvoice | null>(null);
   const query = useQuery(
-    clientInvoicePrefillOptions(clientId, { periodStart, periodEnd }),
+    clientInvoicePrefillOptions(grant, {
+      clientId,
+      period: { periodStart, periodEnd },
+    }),
   );
   const matters = query.data?.matters.filter(
     (matter) => matter.prefill.billingMode !== "flat_fee",
@@ -137,6 +149,7 @@ const ClientInvoiceSelection = ({ clientId }: { clientId: string }) => {
   } else {
     content = (
       <InvoiceComposer
+        grant={grant}
         key={`${clientId}:${periodStart ?? ""}:${periodEnd ?? ""}:${currency}`}
         onSaved={setSaved}
         // Approvals are per matter; the client view has no single matter to
@@ -162,6 +175,7 @@ const ClientInvoiceSelection = ({ clientId }: { clientId: string }) => {
   if (saved !== null) {
     return (
       <IssuedState
+        grant={grant}
         actions={
           <Button onClick={() => setSaved(null)} variant="outline">
             {t("billing.invoices.createInvoice")}

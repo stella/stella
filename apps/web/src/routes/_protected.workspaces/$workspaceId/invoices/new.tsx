@@ -1,7 +1,8 @@
 import { createFileRoute, redirect } from "@tanstack/react-router";
 
-import { ensureMemberPermission } from "@/lib/auth-queries";
+import { ensurePermissionGrant } from "@/lib/auth-queries";
 import { detached } from "@/lib/detached";
+import { INVOICE_PREFILL_PERMISSION } from "@/lib/permissions/permission-grant";
 import { ensureRouteQueryData } from "@/lib/react-query";
 import { invoicePrefillOptions } from "@/lib/workspaces/queries/invoices";
 import { prefetchPendingApprovals } from "@/routes/_protected.workspaces/$workspaceId/-components/billing/new-invoice-loader";
@@ -13,18 +14,17 @@ export const Route = createFileRoute(
   "/_protected/workspaces/$workspaceId/invoices/new",
 )({
   beforeLoad: async ({ context, params }) => {
-    if (
-      !(await ensureMemberPermission({
-        queryClient: context.queryClient,
-        permissions: { invoice: ["create"], billing: ["read"] },
-      }))
-    ) {
-      redirect({
+    const prefillGrant = await ensurePermissionGrant({
+      queryClient: context.queryClient,
+      permissions: INVOICE_PREFILL_PERMISSION,
+    });
+    if (prefillGrant === null) {
+      throw redirect({
         to: "/workspaces/$workspaceId/invoices",
         params: { workspaceId: params.workspaceId },
-        throw: true,
       });
     }
+    return { prefillGrant };
   },
   loader: async ({ context, params }) => {
     // A hint only: never awaited, so a failed count cannot block the route.
@@ -38,7 +38,9 @@ export const Route = createFileRoute(
     );
     await ensureRouteQueryData(
       context.queryClient,
-      invoicePrefillOptions(params.workspaceId),
+      invoicePrefillOptions(context.prefillGrant, {
+        workspaceId: params.workspaceId,
+      }),
     );
   },
   pendingComponent: NewInvoicePending,

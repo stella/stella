@@ -20,7 +20,10 @@ export const Route = createFileRoute(
       load: async () =>
         await ensureRouteQueryData(
           context.queryClient,
-          invoiceByIdOptions(params.workspaceId, params.invoiceId),
+          invoiceByIdOptions(context.billingGrant, {
+            workspaceId: params.workspaceId,
+            invoiceId: params.invoiceId,
+          }),
         ),
     });
   },

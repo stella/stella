@@ -29,7 +29,11 @@ export const withBillingRead = <const T extends Partial<PermissionMap>>(
   };
 };
 
-export const BILLING_MATTER_READ_PERMISSION = withBillingRead({});
+/** Spelled out, so its type names exactly the rights it asks for. */
+export const BILLING_MATTER_READ_PERMISSION = {
+  billing: ["read"],
+  workspace: ["read"],
+} satisfies PermissionInput;
 
 export const ac = createAccessControl(statements);
 

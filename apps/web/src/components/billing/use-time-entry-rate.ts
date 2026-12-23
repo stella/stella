@@ -3,10 +3,11 @@ import { useState } from "react";
 import { useQueries } from "@tanstack/react-query";
 import { useTranslations } from "use-intl";
 
+import { BILLING_MATTER_READ_PERMISSION } from "@stll/permissions";
 import { useLatestCallback } from "@stll/ui/effects";
 
+import { usePermissionGrant } from "@/hooks/use-permission-grant";
 import { usePermissions } from "@/hooks/use-permissions";
-import { useRateReadAccess } from "@/hooks/use-rate-read-access";
 import { queryView } from "@/lib/query-view.logic";
 import { resolvedRateOptions } from "@/lib/workspaces/queries/rates";
 import type { ResolvedRateOptions } from "@/lib/workspaces/queries/rates";
@@ -16,7 +17,7 @@ import { isTimeEntryRateRequired } from "@/lib/workspaces/time-entry-rate-error.
 export const useResolvedRate = (lookup: ResolvedRateOptions | null) =>
   useQueries({
     queries: (lookup === null ? [] : [lookup]).map((item) =>
-      resolvedRateOptions(item),
+      resolvedRateOptions(item.grant, item),
     ),
   }).at(0);
 
@@ -55,7 +56,7 @@ export const useTimeEntryRate = ({
   date,
   billable,
 }: TimeEntryRateOptions) => {
-  const access = useRateReadAccess();
+  const access = usePermissionGrant(BILLING_MATTER_READ_PERMISSION);
   const [refusal, setRefusal] = useState<TimeEntryRateOptions | null>(null);
   const needed = billable && workspaceId !== null;
   const query = useResolvedRate(

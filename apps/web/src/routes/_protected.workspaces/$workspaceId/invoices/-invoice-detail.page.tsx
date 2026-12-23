@@ -220,7 +220,12 @@ const InvoiceDetail = ({
   const [recordPaymentOpen, setRecordPaymentOpen] = useState(false);
   const canUpdateInvoice = usePermissions({ invoice: ["update"] });
 
-  const detail = useSuspenseQuery(invoiceByIdOptions(workspaceId, invoiceId));
+  const grant = routeApi.useRouteContext({
+    select: (context) => context.billingGrant,
+  });
+  const detail = useSuspenseQuery(
+    invoiceByIdOptions(grant, { workspaceId, invoiceId }),
+  );
   const { data: invoice } = detail;
 
   const invalidateAll = () => {
@@ -241,6 +246,7 @@ const InvoiceDetail = ({
   const { handleLineDirtyChange, hasUnsavedLineEdits } = useDirtyLineTracker();
 
   const transition = useInvoiceTransition({
+    grant,
     workspaceId,
     invoiceId,
     read: detail,
@@ -321,12 +327,17 @@ const InvoiceDetail = ({
           />
           {invoice.status !== "draft" && invoice.status !== "void" && (
             <InvoiceExportMenu
+              grant={grant}
               invoiceId={invoiceId}
               workspaceId={workspaceId}
             />
           )}
           <IssueCreditNoteAction invoice={invoice} workspaceId={workspaceId} />
-          <DeductAdvanceAction detail={detail} workspaceId={workspaceId} />
+          <DeductAdvanceAction
+            detail={detail}
+            grant={grant}
+            workspaceId={workspaceId}
+          />
           <InvoiceActions
             hasUnsavedLineEdits={hasUnsavedLineEdits}
             invoiceStatus={invoiceStatus}

@@ -65,12 +65,19 @@ import { detached } from "@/lib/detached";
 import { APIError, unwrapApiResponse } from "@/lib/errors/api";
 import { notifyUserError } from "@/lib/errors/user-toast";
 import { appToday } from "@/lib/local-iso-date";
+import type { BillingReadGrant } from "@/lib/permissions/permission-grant";
 import { invoicesKeys } from "@/lib/workspaces/queries/invoices";
 import { resourceQueryOptions } from "@/lib/workspaces/resource-query-options";
 
 import { downloadInvoiceFile, PRODUCT_NAMES } from "./invoice-download";
 
-export const MonthlyReportDialog = ({ onClose }: { onClose: () => void }) => {
+export const MonthlyReportDialog = ({
+  grant,
+  onClose,
+}: {
+  grant: BillingReadGrant;
+  onClose: () => void;
+}) => {
   const { id: userId, activeOrganizationId: organizationId } =
     useAuthenticatedUser();
   return (
@@ -84,6 +91,7 @@ export const MonthlyReportDialog = ({ onClose }: { onClose: () => void }) => {
     >
       <DialogPopup className="max-w-3xl">
         <MonthlyReport
+          grant={grant}
           key={JSON.stringify([organizationId, userId])}
           organizationId={organizationId}
           userId={userId}
@@ -95,10 +103,49 @@ export const MonthlyReportDialog = ({ onClose }: { onClose: () => void }) => {
 
 const ARCHIVE_TIMEOUT_MS = 120_000;
 
+type MonthlyReportOptions = {
+  organizationId: string;
+  userId: string;
+  month: string;
+  basis: InvoiceReport["basis"];
+};
+
+const monthlyReportOptions = (
+  grant: BillingReadGrant,
+  { organizationId, userId, month, basis }: MonthlyReportOptions,
+) =>
+  resourceQueryOptions(
+    queryOptions({
+      queryKey: [
+        ...invoicesKeys.root(),
+        "monthly",
+        organizationId,
+        userId,
+        month,
+        basis,
+      ],
+      queryFn: async ({ signal }) =>
+        unwrapApiResponse(
+          await api["invoice-reports"].monthly.get({
+            grant,
+            query: { month, basis },
+            fetch: { signal },
+          }),
+        ),
+      gcTime: 0,
+    }),
+    {
+      resources: [RESOURCE_TYPE.INVOICE, RESOURCE_TYPE.WORKSPACE],
+      scope: { type: "organization", organizationId, userId },
+    },
+  );
+
 const MonthlyReport = ({
+  grant,
   organizationId,
   userId,
 }: {
+  grant: BillingReadGrant;
   organizationId: string;
   userId: string;
 }) => {
@@ -112,30 +159,7 @@ const MonthlyReport = ({
   const [format, setFormat] = useState<InvoiceReportFormat>("none");
   const month = period.toString().slice(0, 7);
   const report = useQuery(
-    resourceQueryOptions(
-      queryOptions({
-        queryKey: [
-          ...invoicesKeys.root(),
-          "monthly",
-          organizationId,
-          userId,
-          month,
-          basis,
-        ],
-        queryFn: async ({ signal }) =>
-          unwrapApiResponse(
-            await api["invoice-reports"].monthly.get({
-              query: { month, basis },
-              fetch: { signal },
-            }),
-          ),
-        gcTime: 0,
-      }),
-      {
-        resources: [RESOURCE_TYPE.INVOICE, RESOURCE_TYPE.WORKSPACE],
-        scope: { type: "organization", organizationId, userId },
-      },
-    ),
+    monthlyReportOptions(grant, { organizationId, userId, month, basis }),
   );
   const refresh = () => detached(report.refetch(), "invoice-reports.refresh");
   const download = useMutation({

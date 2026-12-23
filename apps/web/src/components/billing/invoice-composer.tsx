@@ -66,6 +66,7 @@ import {
 import { userErrorFromThrown } from "@/lib/errors/user-safe";
 import { notifyUserError } from "@/lib/errors/user-toast";
 import { useIdempotentSubmit } from "@/lib/idempotency/use-idempotent-submit";
+import type { BillingReadGrant } from "@/lib/permissions/permission-grant";
 import { expensesQueryRoot } from "@/lib/resource-query-roots.logic";
 import { toSafeId } from "@/lib/safe-id";
 import { resourceMutation } from "@/lib/workspace-realtime";
@@ -280,6 +281,7 @@ export type SavedInvoice = {
 };
 
 type InvoiceComposerProps = {
+  grant: BillingReadGrant;
   client?: ClientComposer;
   workspaceId: string;
   prefill: InvoicePrefill;
@@ -303,6 +305,7 @@ type InvoiceComposerProps = {
  * totals the invoice gets, computed by the same calculation the API runs.
  */
 export const InvoiceComposer = ({
+  grant,
   workspaceId,
   prefill,
   client,
@@ -363,6 +366,7 @@ export const InvoiceComposer = ({
         ),
     )?.workspaceId ?? workspaceId;
   const submit = useComposerSubmit({
+    grant,
     workspaceId: invoiceWorkspaceId,
     ...(client === undefined ? {} : { client }),
     onDone: (invoice) => {
@@ -377,6 +381,7 @@ export const InvoiceComposer = ({
   if (issued !== null) {
     return (
       <IssuedState
+        grant={grant}
         buyerName={prefill.buyer.buyerName}
         invoice={issued}
         workspaceId={issued.workspaceId}
@@ -590,10 +595,12 @@ type CreateInvoiceBody = Parameters<ReturnType<typeof api.invoices>["put"]>[0];
  * does an issue or read that fails after the draft was saved.
  */
 export const useComposerSubmit = ({
+  grant,
   workspaceId,
   client,
   onDone,
 }: {
+  grant: BillingReadGrant;
   workspaceId: string;
   client?: ClientComposer;
   onDone: (invoice: ComposedInvoice) => void;
@@ -693,13 +700,19 @@ export const useComposerSubmit = ({
       finalize: async (invoiceId) =>
         await transitionInvoice({
           queryClient,
+          grant,
           workspaceId,
           invoiceId,
           action: "finalize",
           onFoundUndone: notifyIssueFailed,
         }),
       read: async (id) =>
-        await readCurrentInvoice(queryClient, workspaceId, id),
+        await readCurrentInvoice({
+          queryClient,
+          grant,
+          workspaceId,
+          invoiceId: id,
+        }),
     });
     const { created } = outcome;
     const lastReadAt = invoiceLastReadAt(queryClient, workspaceId, created.id);
@@ -1784,6 +1797,7 @@ const BilledHoursInput = ({
 };
 
 type IssuedStateProps = {
+  grant: BillingReadGrant;
   workspaceId: string;
   invoice: ComposedInvoice;
   buyerName: string | null;
@@ -1832,6 +1846,7 @@ const useComposedTitle = (invoice: ComposedInvoice): string => {
 };
 
 export const IssuedState = ({
+  grant,
   workspaceId,
   invoice: composed,
   buyerName,
@@ -1840,7 +1855,7 @@ export const IssuedState = ({
   const t = useTranslations();
   const format = useFormatter();
   const detail = useQuery({
-    ...invoiceByIdOptions(workspaceId, composed.id),
+    ...invoiceByIdOptions(grant, { workspaceId, invoiceId: composed.id }),
     enabled: needsReading(composed),
   });
   const lastRead =
@@ -1852,6 +1867,7 @@ export const IssuedState = ({
           lastReadAt: detail.dataUpdatedAt,
         });
   const transition = useInvoiceTransition({
+    grant,
     workspaceId,
     invoiceId: composed.id,
     read: detail,

@@ -6,7 +6,7 @@ import { Temporal } from "@stll/time";
 import { isTimeBillingRouteEnabled } from "@/hooks/use-time-billing-preview";
 import { getFormattingLocale } from "@/i18n/i18n-store";
 import { getAnalytics } from "@/lib/analytics/provider";
-import { ensureMemberPermission } from "@/lib/auth-queries";
+import { ensurePermissionGrant } from "@/lib/auth-queries";
 import { detached } from "@/lib/detached";
 import { prefetchRouteQuery } from "@/lib/react-query";
 import { entitySummariesOptions } from "@/lib/workspaces/queries/entities";
@@ -22,11 +22,12 @@ export const Route = createFileRoute(
   "/_protected/workspaces/$workspaceId/expenses",
 )({
   beforeLoad: async ({ context, params }) => {
+    const billingGrant = await ensurePermissionGrant({
+      queryClient: context.queryClient,
+      permissions: BILLING_MATTER_READ_PERMISSION,
+    });
     if (
-      !(await ensureMemberPermission({
-        queryClient: context.queryClient,
-        permissions: BILLING_MATTER_READ_PERMISSION,
-      })) ||
+      billingGrant === null ||
       !(await isTimeBillingRouteEnabled(context.queryClient, {
         userId: context.user.id,
         organizationId: context.user.activeOrganizationId,
@@ -37,6 +38,7 @@ export const Route = createFileRoute(
         params: { workspaceId: params.workspaceId },
       });
     }
+    return { billingGrant };
   },
   loader: ({ context, params }) => {
     // Prefetch the current week's expenses using the exact same range
@@ -53,7 +55,10 @@ export const Route = createFileRoute(
     detached(
       prefetchRouteQuery(
         context.queryClient,
-        expensesOptions(params.workspaceId, { dateFrom, dateTo }),
+        expensesOptions(context.billingGrant, {
+          workspaceId: params.workspaceId,
+          filters: { dateFrom, dateTo },
+        }),
         (error: unknown) => {
           getAnalytics().captureError(error, {
             fingerprintKey: "workspaces.workspaceId.expenses.loader:failure",

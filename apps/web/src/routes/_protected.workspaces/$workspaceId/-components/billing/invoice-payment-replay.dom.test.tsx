@@ -3,6 +3,7 @@ import { afterAll, afterEach, expect, spyOn, test } from "bun:test";
 
 import { CAPABILITY_REQUEST_HEADER } from "@stll/api-contract/capability-request";
 import { cents } from "@stll/money";
+import { BILLING_MATTER_READ_PERMISSION } from "@stll/permissions";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
 import messages from "@/i18n/langs/en.json";
@@ -21,6 +22,8 @@ const { stellaToast } = await import("@stll/ui/toast");
 const { FormattingProvider } = await import("@/i18n/formatting-context");
 const { AuthenticatedUserProvider } =
   await import("@/lib/authenticated-user-context");
+const { ownerGrant } =
+  await import("@/lib/permissions/permission-grant.test-fixtures");
 const { invoiceByIdOptions } =
   await import("@/lib/workspaces/queries/invoices");
 const { formatCurrencyAmount } =
@@ -305,7 +308,12 @@ const checkPaymentCorrection = async (reply: "received" | "lost") => {
   });
   clients.push(client);
   const Payments = () => {
-    const { data } = useQuery(invoiceByIdOptions(WORKSPACE, INVOICE));
+    const { data } = useQuery(
+      invoiceByIdOptions(ownerGrant(BILLING_MATTER_READ_PERMISSION), {
+        workspaceId: WORKSPACE,
+        invoiceId: INVOICE,
+      }),
+    );
     return data ? (
       <InvoicePaymentsSection
         workspaceId={WORKSPACE}

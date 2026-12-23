@@ -52,6 +52,8 @@ import {
   inboxKeys,
   inboxSignalOptions,
 } from "@/lib/inbox/queries";
+import { INVOICE_PREFILL_PERMISSION } from "@/lib/permissions/permission-grant";
+import { ownerGrant } from "@/lib/permissions/permission-grant.test-fixtures";
 import {
   agentSkillsQueryRoot,
   catalogueQueryRoot,
@@ -146,10 +148,18 @@ const previousInvalidationFor = (factory: string): PreviousInvalidation => {
     }
     case "invoicesKeys.all": {
       const target = invoicesKeys.all(WORKSPACE_ID);
+      const grant = ownerGrant(INVOICE_PREFILL_PERMISSION);
       const readers = [
-        invoiceByIdOptions(WORKSPACE_ID, "invoice-coverage"),
-        invoicePrefillOptions(WORKSPACE_ID),
-        invoicesInfiniteOptions(WORKSPACE_ID, 20, null),
+        invoiceByIdOptions(grant, {
+          workspaceId: WORKSPACE_ID,
+          invoiceId: "invoice-coverage",
+        }),
+        invoicePrefillOptions(grant, { workspaceId: WORKSPACE_ID }),
+        invoicesInfiniteOptions(grant, {
+          workspaceId: WORKSPACE_ID,
+          limit: 20,
+          documentType: null,
+        }),
       ];
       return {
         target,

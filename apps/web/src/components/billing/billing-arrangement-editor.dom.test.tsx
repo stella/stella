@@ -2,6 +2,7 @@ import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { panic } from "better-result";
 import { afterAll, afterEach, expect, mock, spyOn, test } from "bun:test";
 
+import { BILLING_MATTER_READ_PERMISSION } from "@stll/permissions";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
 import messages from "@/i18n/langs/en.json";
@@ -17,9 +18,12 @@ const { QueryClient, QueryClientProvider } =
   await import("@tanstack/react-query");
 const { IntlProvider } = await import("use-intl");
 const { FormattingProvider } = await import("@/i18n/formatting-context");
+const { ownerGrant } =
+  await import("@/lib/permissions/permission-grant.test-fixtures");
 const { BillingArrangementEditor } =
   await import("./billing-arrangement-editor");
 
+const GRANT = ownerGrant(BILLING_MATTER_READ_PERMISSION);
 const workspaceId = "0194b6ec-9fff-7192-8d35-d7071cc24883";
 const key = [...ratesQueryRoot(workspaceId), "arrangement"];
 const hourly = { mode: "hourly", currency: "EUR", revision: 1 };
@@ -41,8 +45,10 @@ const mount = (initial: typeof hourly | null, peer = false) => {
     <QueryClientProvider client={client}>
       <IntlProvider locale="en" messages={messages} timeZone="UTC">
         <FormattingProvider locale="en" timeZone="UTC">
-          <BillingArrangementEditor workspaceId={workspaceId} />
-          {peer && <BillingArrangementEditor workspaceId={workspaceId} />}
+          <BillingArrangementEditor grant={GRANT} workspaceId={workspaceId} />
+          {peer && (
+            <BillingArrangementEditor grant={GRANT} workspaceId={workspaceId} />
+          )}
         </FormattingProvider>
       </IntlProvider>
     </QueryClientProvider>,

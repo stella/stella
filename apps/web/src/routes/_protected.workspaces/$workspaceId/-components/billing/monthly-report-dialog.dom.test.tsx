@@ -4,6 +4,7 @@ import { ok } from "node:assert";
 
 import { CAPABILITY_REQUEST_HEADER } from "@stll/api-contract/capability-request";
 import type { InvoiceReport } from "@stll/api-contract/invoice-report";
+import { BILLING_MATTER_READ_PERMISSION } from "@stll/permissions";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
 import messages from "@/i18n/langs/en.json";
@@ -21,6 +22,8 @@ const { IntlProvider } = await import("use-intl");
 const { FormattingProvider } = await import("@/i18n/formatting-context");
 const { AuthenticatedUserProvider } =
   await import("@/lib/authenticated-user-context");
+const { ownerGrant } =
+  await import("@/lib/permissions/permission-grant.test-fixtures");
 const { MonthlyReportDialog } = await import("./monthly-report-dialog");
 const clients: InstanceType<typeof QueryClient>[] = [];
 afterEach(async () => {
@@ -114,7 +117,10 @@ test("month navigation downloads the selected preview revision across matters", 
                 wordEditShortcut: null,
               }}
             >
-              <MonthlyReportDialog onClose={() => undefined} />
+              <MonthlyReportDialog
+                grant={ownerGrant(BILLING_MATTER_READ_PERMISSION)}
+                onClose={() => undefined}
+              />
             </AuthenticatedUserProvider>
           </FormattingProvider>
         </IntlProvider>

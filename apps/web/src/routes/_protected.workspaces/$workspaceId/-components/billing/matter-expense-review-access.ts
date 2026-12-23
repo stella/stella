@@ -2,10 +2,16 @@ import { useQuery } from "@tanstack/react-query";
 import type { QueryClient } from "@tanstack/react-query";
 import { useRouteContext } from "@tanstack/react-router";
 
+import { BILLING_MATTER_READ_PERMISSION } from "@stll/permissions";
 import type { PermissionInput } from "@stll/permissions";
 
+import { usePermissionGrant } from "@/hooks/use-permission-grant";
 import { usePermissions } from "@/hooks/use-permissions";
-import { ensureMemberPermission } from "@/lib/auth-queries";
+import {
+  ensureMemberPermission,
+  ensurePermissionGrant,
+} from "@/lib/auth-queries";
+import type { BillingReadGrant } from "@/lib/permissions/permission-grant";
 import { queryView } from "@/lib/query-view.logic";
 import { ensureRouteQueryData } from "@/lib/react-query";
 import { useQueryViewError } from "@/lib/use-query-view";
@@ -13,17 +19,17 @@ import { workspaceOptions } from "@/lib/workspaces/queries";
 
 const APPROVER = { expense: ["approve"] } satisfies PermissionInput;
 
-/** What the matter lead needs besides leading: the list itself needs billing. */
-const REVIEWING_LEAD = {
-  billing: ["read"],
-  expense: ["update"],
-} satisfies PermissionInput;
+/** What the matter lead needs besides leading. */
+const REVIEWING_LEAD = { expense: ["update"] } satisfies PermissionInput;
 
 /**
- * Whether the reader approves this matter's expenses: with the approve grant,
- * or as its lead when they can already list them.
+ * The grant to list this matter's expenses, for whoever approves them: with
+ * the approve permission, or as its lead. Null for anyone else.
  */
-export const useReviewsMatterExpenses = (workspaceId: string): boolean => {
+export const useMatterExpensesReviewGrant = (
+  workspaceId: string,
+): BillingReadGrant | null => {
+  const access = usePermissionGrant(BILLING_MATTER_READ_PERMISSION);
   const approves = usePermissions(APPROVER);
   const mayReviewAsLead = usePermissions(REVIEWING_LEAD);
   const userId = useRouteContext({
@@ -33,32 +39,39 @@ export const useReviewsMatterExpenses = (workspaceId: string): boolean => {
   const workspace = queryView(
     useQuery({
       ...workspaceOptions(workspaceId),
-      enabled: !approves && mayReviewAsLead,
+      enabled: access.type === "granted" && !approves && mayReviewAsLead,
     }),
   );
-  useQueryViewError(workspace, "useReviewsMatterExpenses:workspace");
-  return (
+  useQueryViewError(workspace, "useMatterExpensesReviewGrant:workspace");
+  const reviews =
     approves ||
     (mayReviewAsLead &&
       workspace.type === "items" &&
-      workspace.items.leadUserId === userId)
-  );
+      workspace.items.leadUserId === userId);
+  return access.type === "granted" && reviews ? access.grant : null;
 };
 
-type ReviewsMatterExpensesOptions = {
+type MatterExpensesReviewOptions = {
   queryClient: QueryClient;
   userId: string;
   workspaceId: string;
 };
 
 /** The same answer for a route loader. */
-export const ensureReviewsMatterExpenses = async ({
+export const ensureMatterExpensesReviewGrant = async ({
   queryClient,
   userId,
   workspaceId,
-}: ReviewsMatterExpensesOptions): Promise<boolean> => {
+}: MatterExpensesReviewOptions): Promise<BillingReadGrant | null> => {
+  const grant = await ensurePermissionGrant({
+    queryClient,
+    permissions: BILLING_MATTER_READ_PERMISSION,
+  });
+  if (grant === null) {
+    return null;
+  }
   if (await ensureMemberPermission({ queryClient, permissions: APPROVER })) {
-    return true;
+    return grant;
   }
   if (
     !(await ensureMemberPermission({
@@ -66,11 +79,11 @@ export const ensureReviewsMatterExpenses = async ({
       permissions: REVIEWING_LEAD,
     }))
   ) {
-    return false;
+    return null;
   }
   const { leadUserId } = await ensureRouteQueryData(
     queryClient,
     workspaceOptions(workspaceId),
   );
-  return leadUserId === userId;
+  return leadUserId === userId ? grant : null;
 };
