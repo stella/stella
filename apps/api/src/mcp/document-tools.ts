@@ -608,20 +608,21 @@ const loadVersionHistory = async ({
  * a file serve the web interface and repeat parts of the document, so no
  * caller receives them.
  */
-const documentFieldOutput = <TField extends { content: FieldContent }>(
-  field: TField,
-) => {
-  if (field.content.type !== "file") {
-    return { ...field, content: field.content };
+const documentFieldOutput = <TField extends { content: FieldContent }>({
+  content,
+  ...field
+}: TField) => {
+  if (content.type !== "file") {
+    return { ...field, content };
   }
   const {
     pdfDerivative: _pdfDerivative,
     placeholder: _placeholder,
     thumbnailDerivative: _thumbnailDerivative,
     thumbnailFileId: _thumbnailFileId,
-    ...content
-  } = field.content;
-  return { ...field, content };
+    ...file
+  } = content;
+  return { ...field, content: file };
 };
 
 type CurrentDocumentForState = {
