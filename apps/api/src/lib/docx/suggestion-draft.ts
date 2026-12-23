@@ -162,6 +162,7 @@ type OwnEditSessionOptions = {
   userId: SafeId<"user">;
   /** The session the client names; absent, the person's newest open one. */
   editSessionId: SafeId<"desktopEditSession"> | undefined;
+  now: Date;
 };
 
 /**
@@ -175,9 +176,9 @@ export const findOwnBrowserEditSession = async ({
   entityId,
   userId,
   editSessionId,
-}: OwnEditSessionOptions) => {
-  const now = new Date();
-  return (
+  now,
+}: OwnEditSessionOptions) =>
+  (
     await shareNewestDesktopEditSession(
       tx,
       allOf([
@@ -193,7 +194,6 @@ export const findOwnBrowserEditSession = async ({
       ]),
     )
   )?.id;
-};
 
 /**
  * Room for every suggestion a document may have pending, at some 90

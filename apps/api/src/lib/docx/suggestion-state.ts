@@ -40,9 +40,32 @@ export type SuggestionEvent =
   | { type: "revert"; userId: SafeId<"user"> }
   | { type: "save"; sessionId: EditSessionId; mention: DraftMention };
 
+/** Why a decision was not taken. Whoever sent it must be told which. */
+export const SUGGESTION_REFUSAL = {
+  notFound: "not_found",
+  decided: "decided",
+  alreadyOpen: "already_open",
+  /** Another person accepted it in a draft they have not finished. */
+  appliedByOther: "applied_by_other",
+  /** The person's own unfinished draft contains it. */
+  heldInDraft: "held_in_draft",
+  /** The edit session the acceptance names is over. */
+  sessionEnded: "session_ended",
+} as const;
+
+export type SuggestionRefusal =
+  (typeof SUGGESTION_REFUSAL)[keyof typeof SUGGESTION_REFUSAL];
+
+/** What a decision on one suggestion answers. */
+export type SuggestionDecision =
+  { updated: true } | { updated: false; reason: SuggestionRefusal };
+
+export const refuseDecision = (reason: SuggestionRefusal) =>
+  ({ updated: false, reason }) as const;
+
 export type SuggestionMove =
   /** The event does not apply here; whoever sent it must be told. */
-  | { type: "refused" }
+  | { type: "refused"; reason: SuggestionRefusal }
   /** The suggestion already stands where the event would put it. */
   | { type: "kept" }
   | { type: "free" }
@@ -50,7 +73,8 @@ export type SuggestionMove =
   | { type: "held"; sessionId: EditSessionId }
   | { type: "decided"; status: "accepted" | "rejected" };
 
-const REFUSED = { type: "refused" } as const;
+const refused = (reason: keyof typeof SUGGESTION_REFUSAL) =>
+  ({ type: "refused", reason: SUGGESTION_REFUSAL[reason] }) as const;
 const KEPT = { type: "kept" } as const;
 const FREE = { type: "free" } as const;
 
@@ -59,7 +83,7 @@ const accept = (
   sessionId: EditSessionId | undefined,
 ): SuggestionMove => {
   if (state.type === "held") {
-    return state.sessionId === sessionId ? KEPT : REFUSED;
+    return state.sessionId === sessionId ? KEPT : refused("heldInDraft");
   }
   return sessionId === undefined
     ? { type: "decided", status: "accepted" }
@@ -91,27 +115,35 @@ export const moveSuggestion = (
   event: SuggestionEvent,
 ): SuggestionMove => {
   if (state.type === "decided") {
-    return event.type === "revert" ? FREE : REFUSED;
+    return event.type === "revert" ? FREE : refused("decided");
   }
-  const inSession = state.type !== "free";
+  if (event.type === "save") {
+    return state.type !== "free" && state.sessionId !== event.sessionId
+      ? refused("appliedByOther")
+      : save(state, event.sessionId, event.mention);
+  }
+  if (state.type !== "free" && state.ownerId !== event.userId) {
+    return refused("appliedByOther");
+  }
   switch (event.type) {
     case "accept":
-      return inSession && state.ownerId !== event.userId
-        ? REFUSED
-        : accept(state, event.sessionId);
+      return accept(state, event.sessionId);
     case "reject":
-      return state.type === "held" ||
-        (inSession && state.ownerId !== event.userId)
-        ? REFUSED
+      return state.type === "held"
+        ? refused("heldInDraft")
         : { type: "decided", status: "rejected" };
     case "revert":
-      return state.type === "claimed" && state.ownerId === event.userId
-        ? FREE
-        : REFUSED;
-    case "save":
-      return inSession && state.sessionId !== event.sessionId
-        ? REFUSED
-        : save(state, event.sessionId, event.mention);
+      switch (state.type) {
+        case "free":
+          return refused("alreadyOpen");
+        case "claimed":
+          return FREE;
+        case "held":
+          return refused("heldInDraft");
+        default:
+          state satisfies never;
+          return panic("Unhandled suggestion state");
+      }
     default:
       event satisfies never;
       return panic("Unhandled suggestion event");

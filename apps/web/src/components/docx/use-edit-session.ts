@@ -38,6 +38,7 @@ import {
   closeDocxDraft,
   type DraftSuggestion,
   noteDraftSaved,
+  noteDraftSaveFailed,
   noteDraftSent,
   openDocxDraft,
   removeDraftSuggestions,
@@ -450,10 +451,15 @@ export const useEditSession = ({
     const checkpoint = queue.then(
       async () => await saveCheckpointNow(docxBuffer, suggestions),
     );
-    checkpointQueueRef.current = Promise.allSettled([checkpoint]).then(() => {
-      pendingWrites.current--;
-      return undefined;
-    });
+    checkpointQueueRef.current = Promise.allSettled([checkpoint]).then(
+      ([settled]) => {
+        pendingWrites.current--;
+        if (settled.status === "rejected" || settled.value.type !== "saved") {
+          noteDraftSaveFailed(entityId);
+        }
+        return undefined;
+      },
+    );
     return await checkpoint;
   };
 

@@ -79,14 +79,13 @@ describe("docx suggestion resolve/revert state transitions", () => {
     expect(afterFirst?.appliedMode).toBe("direct");
     expect(afterFirst?.resolvedByUserId).toBe(ids.userA1);
 
-    // A second resolve finds no pending row (WHERE status = 'pending'): the
-    // affected-row count is authoritative, so this is a `{ updated: false }`
-    // no-op rather than a silent double-write that would overwrite the mode.
+    // A second resolve finds the row decided, so it is refused with that
+    // reason rather than a silent double-write that would overwrite the mode.
     const second = await runHandler(resolveDocxSuggestion, context, {
       params,
       body: { status: "rejected" },
     });
-    expect(second).toEqual({ updated: false });
+    expect(second).toEqual({ updated: false, reason: "decided" });
 
     const afterSecond = await readSuggestion(suggestionId);
     expect(afterSecond?.status).toBe("accepted");
@@ -137,7 +136,7 @@ describe("docx suggestion resolve/revert state transitions", () => {
     expect(afterFirst?.resolvedByUserId).toBeNull();
 
     const second = await runHandler(revertDocxSuggestion, context, { params });
-    expect(second).toEqual({ updated: false });
+    expect(second).toEqual({ updated: false, reason: "already_open" });
   });
 
   test("reverting an already-pending suggestion is a no-op", async () => {
@@ -152,7 +151,7 @@ describe("docx suggestion resolve/revert state transitions", () => {
         params: { workspaceId: ids.wsA1, entityId: ids.entityA1, suggestionId },
       },
     );
-    expect(result).toEqual({ updated: false });
+    expect(result).toEqual({ updated: false, reason: "already_open" });
 
     const row = await readSuggestion(suggestionId);
     expect(row?.status).toBe("pending");

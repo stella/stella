@@ -33,6 +33,7 @@ const {
   leftSavedDrafts,
   noteDraftApply,
   noteDraftSaved,
+  noteDraftSaveFailed,
   noteDraftSent,
   openDocxDraft,
   readDraftSuggestions,
@@ -198,9 +199,9 @@ test("an undone step takes back only its own changes, once", () => {
 test("another decision waits until no saved draft holds the suggestion", async () => {
   const waiting = () => {
     let left = false;
-    const settled = leftSavedDrafts(["term"]).then(() => {
-      left = true;
-      return undefined;
+    const settled = leftSavedDrafts(["term"]).then((result) => {
+      left = result;
+      return result;
     });
     return { hasLeft: () => left, settled };
   };
@@ -214,14 +215,19 @@ test("another decision waits until no saved draft holds the suggestion", async (
   await Promise.resolve();
   expect(undone.hasLeft()).toBe(false);
   noteDraftSaved(SESSION_ID, ["other"]);
-  await undone.settled;
+  expect(await undone.settled).toBe(true);
 
   // An unanswered save may have been stored, so it counts as well.
   noteDraftSent(SESSION_ID, ["term"]);
   const ended = waiting();
   await Promise.resolve();
   expect(ended.hasLeft()).toBe(false);
+  // The save failed: nothing waits for one that may never come.
+  noteDraftSaveFailed(ENTITY_ID);
+  expect(await ended.settled).toBe(false);
+
+  const closed = waiting();
   closeDocxDraft(SESSION_ID, "no_changes");
-  await ended.settled;
-  await leftSavedDrafts(["term"]);
+  expect(await closed.settled).toBe(true);
+  expect(await leftSavedDrafts(["term"])).toBe(true);
 });

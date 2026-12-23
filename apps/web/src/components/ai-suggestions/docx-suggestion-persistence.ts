@@ -7,17 +7,15 @@
  * also updates the hydration cache here, so no caller can write the server and
  * leave the cache listing a stale pending set.
  *
- * Resolve and revert classify the outcome. Both endpoints only mutate a row
- * when its server-side precondition holds (resolve requires
- * status='pending'; revert requires status<>'pending') and report the
- * affected-row count as `{ updated }`. So the caller can tell three cases
- * apart and reconcile local/editor state accordingly:
+ * Resolve and revert classify the outcome, so the caller can reconcile local
+ * and editor state accordingly:
  *
  *   - "synced"  the write landed; server and editor agree.
- *   - "stale"   the row was NOT in the expected state (already resolved
- *               elsewhere / a concurrent write won). Local state should be
- *               reconciled, not treated as a transport failure.
- *   - "failed"  the request itself failed (network / server error).
+ *   - "failed"  the request itself failed (network / server error), or could
+ *               not be sent because the open draft was not saved.
+ *   - a refusal the server left the row as it is and says why. Local state
+ *               takes the place the reason names; see
+ *               `settleRefusedSuggestions`.
  *
  * Analytics capture is deliberately NOT done here: callers own the toast
  * and telemetry decision so a batch can surface a single toast for many
@@ -25,7 +23,7 @@
  */
 
 import type { QueryClient } from "@tanstack/react-query";
-import { Result } from "better-result";
+import { Result, TaggedError } from "better-result";
 import type { UnhandledException } from "better-result";
 
 import { DOCX_SUGGESTIONS_PENDING_LIMIT_ERROR_CODE } from "@stll/api-contract";
@@ -47,13 +45,28 @@ import {
 } from "@/components/docx/docx-draft-suggestions";
 import type { ChatThreadId } from "@/features/chat/chat-thread-ref-types";
 import { api } from "@/lib/api";
+import type { WebApiRoutes } from "@/lib/api-contract";
 import { APIError, apiRetryDelayMs, unwrapApiResponse } from "@/lib/errors/api";
 import { createSubmitIntent } from "@/lib/idempotency/idempotent-submit.logic";
 import { toSafeId } from "@/lib/safe-id";
 import { createUuid } from "@/lib/uuid";
 import { readDocxSuggestionCreatedAt } from "@/lib/workspaces/queries/docx-suggestions";
 
-export type DocxResolveResult = "synced" | "stale" | "failed";
+type SuggestionEndpoint =
+  WebApiRoutes["docx-suggestions"][":workspaceId"]["entity"][":entityId"];
+
+/** Why the server left a suggestion as it is. */
+export type DocxSuggestionRefusal = Extract<
+  SuggestionEndpoint["suggestion"][":suggestionId"]["resolve"]["patch"]["response"][200],
+  { updated: false }
+>["reason"];
+
+export type DocxResolveResult = "synced" | "failed" | DocxSuggestionRefusal;
+
+/** The open draft still holds the suggestion, and its save did not land. */
+class SavedDraftHoldsSuggestionError extends TaggedError(
+  "SavedDraftHoldsSuggestionError",
+)<{ message: string }> {}
 
 type DocxSuggestionTarget = {
   queryClient: QueryClient;
@@ -259,8 +272,8 @@ export const resolveDocxSuggestionRequest = async ({
   // owns a fresh receipt, shared only by its transport retry.
   const intent = createSubmitIntent(createUuid);
   const request = intent.request();
-  if (body.status === "rejected") {
-    await leftSavedDrafts([suggestionId]);
+  if (body.status === "rejected" && !(await leftSavedDrafts([suggestionId]))) {
+    return "failed";
   }
   const { result } = await sendWithReceipt(
     { queryClient, workspaceId, entityId },
@@ -271,7 +284,15 @@ export const resolveDocxSuggestionRequest = async ({
         .resolve.patch(body, request);
       return unwrapApiResponse(response);
     },
-    async () => {
+    async ({ updated }) => {
+      if (!updated) {
+        await refetchDocxSuggestionsList({
+          queryClient,
+          workspaceId,
+          entityId,
+        });
+        return;
+      }
       await writeDocxSuggestionsCache({
         queryClient,
         workspaceId,
@@ -287,7 +308,7 @@ export const resolveDocxSuggestionRequest = async ({
     return "failed";
   }
   if (!result.value.updated) {
-    return "stale";
+    return result.value.reason;
   }
   if (body.status === "accepted" && draftApply !== undefined) {
     addDraftSuggestion(
@@ -309,7 +330,8 @@ type RevertDocxSuggestionRequestArgs = DocxSuggestionTarget & {
 type DocxRevertResult = DocxResolveResult | "pending-limit";
 
 /**
- * Revert a resolved suggestion back to pending server-side.
+ * Revert a resolved suggestion back to pending server-side, once the open
+ * draft no longer holds it.
  */
 export const revertDocxSuggestionRequest = async ({
   queryClient,
@@ -317,6 +339,9 @@ export const revertDocxSuggestionRequest = async ({
   entityId,
   suggestion,
 }: RevertDocxSuggestionRequestArgs): Promise<DocxRevertResult> => {
+  if (!(await leftSavedDrafts([suggestion.id]))) {
+    return "failed";
+  }
   const intent = createSubmitIntent(createUuid);
   const request = intent.request();
   const { result, replayed } = await sendWithReceipt(
@@ -330,9 +355,6 @@ export const revertDocxSuggestionRequest = async ({
     },
     async ({ updated }) => {
       if (!updated) {
-        // Nothing reverted: the row was already pending, or no longer matches.
-        // The response cannot tell which, so the list is read from the server
-        // again rather than assuming a pending row.
         await refetchDocxSuggestionsList({
           queryClient,
           workspaceId,
@@ -362,17 +384,18 @@ export const revertDocxSuggestionRequest = async ({
       ? "pending-limit"
       : "failed";
   }
-  return result.value.updated ? "synced" : "stale";
+  return result.value.updated ? "synced" : result.value.reason;
 };
+
+export type RefusedSuggestion = { id: string; reason: DocxSuggestionRefusal };
 
 type RejectPendingDocxSuggestionsRequestArgs = DocxSuggestionTarget & {
   suggestionIds: readonly string[];
 };
 
 /**
- * Reject every listed suggestion that is still pending server-side. Ids that
- * are already resolved are skipped by the server and leave the pending cache
- * all the same, since none of them is pending afterwards.
+ * Reject every listed suggestion that is still open server-side. The others
+ * come back with the reason, and the list is read again for them.
  */
 export const rejectPendingDocxSuggestionsRequest = async ({
   queryClient,
@@ -380,9 +403,18 @@ export const rejectPendingDocxSuggestionsRequest = async ({
   entityId,
   suggestionIds,
 }: RejectPendingDocxSuggestionsRequestArgs): Promise<
-  Result<void, UnhandledException>
+  Result<
+    { refused: readonly RefusedSuggestion[] },
+    UnhandledException | SavedDraftHoldsSuggestionError
+  >
 > => {
-  await leftSavedDrafts(suggestionIds);
+  if (!(await leftSavedDrafts(suggestionIds))) {
+    return Result.err(
+      new SavedDraftHoldsSuggestionError({
+        message: "The open draft was not saved without the suggestions.",
+      }),
+    );
+  }
   // No chunking: create caps a document's pending rows at the same bound the
   // bulk reject body accepts, so every pending id fits in one request.
   const result = await Result.tryPromise(async () => {
@@ -398,14 +430,19 @@ export const rejectPendingDocxSuggestionsRequest = async ({
   if (Result.isError(result)) {
     return Result.err(result.error);
   }
-  await writeDocxSuggestionsCache({
-    queryClient,
-    workspaceId,
-    entityId,
-    write: {
-      type: DOCX_SUGGESTION_CACHE_WRITE.leavePending,
-      suggestionIds,
-    },
-  });
-  return Result.ok(undefined);
+  const { rejectedIds, refused } = result.value;
+  if (refused.length > 0) {
+    await refetchDocxSuggestionsList({ queryClient, workspaceId, entityId });
+  } else {
+    await writeDocxSuggestionsCache({
+      queryClient,
+      workspaceId,
+      entityId,
+      write: {
+        type: DOCX_SUGGESTION_CACHE_WRITE.leavePending,
+        suggestionIds: rejectedIds,
+      },
+    });
+  }
+  return Result.ok({ refused });
 };

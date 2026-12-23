@@ -133,7 +133,7 @@ test.each(["NetworkError", "TimeoutError"])(
             body === JSON.stringify({ suggestionIds: [serverId] })
           ) {
             pending.delete(serverId);
-            return Response.json({ updated: 1 });
+            return Response.json({ rejectedIds: [serverId], refused: [] });
           }
           return Response.json({}, { status: 400 });
         },
@@ -223,9 +223,11 @@ test.each(
           if (writes.length <= losses) {
             throw new DOMException("Response lost", "TimeoutError");
           }
-          return Response.json({
-            updated: (key && receipts.get(key)) ?? updated,
-          });
+          return Response.json(
+            ((key && receipts.get(key)) ?? updated)
+              ? { updated: true }
+              : { updated: false, reason: "decided" },
+          );
         },
         { preconnect: () => undefined },
       ),
@@ -249,7 +251,7 @@ test.each(
               await revertDocxSuggestionRequest({ ...target, suggestion: row }),
           },
         ],
-        standing: ["synced"],
+        stands: (result) => result === "synced",
         run: async (_member, write) => await write(),
         rollback: () => {
           editorText = "text";
@@ -258,7 +260,7 @@ test.each(
       expect(serverStatus).toBe(winner);
       expect(commits).toBe(winner === "accepted" ? 1 : 0);
       expect(editorText).toBe(winner === "accepted" ? "" : "text");
-      expect(results).toEqual([winner === "accepted" ? "synced" : "stale"]);
+      expect(results).toEqual([winner === "accepted" ? "synced" : "decided"]);
       expect(writes).toHaveLength(losses + 1);
       expect(writes.at(0)?.key).toBeTruthy();
       expect(writes.at(0)?.body).toBe(
@@ -371,7 +373,11 @@ test("a lost undo reply leaves the accepted text undone and the suggestion pendi
           serverStatus = "pending";
           throw new DOMException("Committed without a reply", "NetworkError");
         }
-        return Response.json({ updated: key !== null && key === writes.at(0) });
+        return Response.json(
+          key !== null && key === writes.at(0)
+            ? { updated: true }
+            : { updated: false, reason: "already_open" },
+        );
       },
       { preconnect: () => undefined },
     ),
@@ -390,7 +396,7 @@ test("a lost undo reply leaves the accepted text undone and the suggestion pendi
           undo: async () => "failed",
         },
       ],
-      standing: ["synced", "stale"],
+      stands: (result) => result === "synced",
       run: async (_member, write) => await write(),
       rollback: () => {
         editorText = "";

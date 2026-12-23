@@ -77,6 +77,7 @@ import {
   resolveDocxSuggestionRequest,
   revertDocxSuggestionRequest,
 } from "@/components/ai-suggestions/docx-suggestion-persistence";
+import type { RefusedSuggestion } from "@/components/ai-suggestions/docx-suggestion-persistence";
 import {
   FileChatEmptyPlaceholder,
   useFileChatPlaceholder,
@@ -93,7 +94,10 @@ import {
   PENDING_REVIEW_PROMPT_STATUS,
   PendingReviewNewThreadPrompt,
 } from "@/components/ai-suggestions/pending-review-new-thread-prompt";
-import { replayResolvedSuggestions } from "@/components/ai-suggestions/review-change-resolution.logic";
+import {
+  replayResolvedSuggestions,
+  settleRefusedSuggestions,
+} from "@/components/ai-suggestions/review-change-resolution.logic";
 import { queueChatReview } from "@/components/ai-suggestions/review-inspector";
 import { reviewOperationSkipReason } from "@/components/ai-suggestions/review-operation-utils";
 import { reviewQueueBridge } from "@/components/ai-suggestions/review-queue-bridge";
@@ -2483,6 +2487,7 @@ const FileChatOverlayInner = ({
     const persistedIds = pendingItems.flatMap((item) =>
       item.persisted === true ? [item.id] : [],
     );
+    let refusedRows: readonly RefusedSuggestion[] = [];
     if (persistedIds.length > 0) {
       if (activeFile === undefined || workspaceId === undefined) {
         panic("Persisted DOCX suggestions require a workspace file");
@@ -2505,13 +2510,16 @@ const FileChatOverlayInner = ({
         notifyUserError(rejected.error, t("docxReview.persistFailed"));
         return false;
       }
+      refusedRows = rejected.value.refused;
+      settleRefusedSuggestions(reviewEntityId, refusedRows);
     }
+    const refused = new Set(refusedRows.map(({ id }) => id));
     // Mirror the server before the rotation resets the session, so a handoff
     // that fails afterwards leaves no rejected row actionable. Unpersisted
     // rows never reached the server and are dropped with the session.
     useReviewStore.getState().setStatusBatch(
       reviewEntityId,
-      pendingItems.map((item) => item.id),
+      pendingItems.flatMap(({ id }) => (refused.has(id) ? [] : [id])),
       "rejected",
     );
     if (persistedIds.length === 0) {

@@ -695,6 +695,7 @@
     "review": {
       "acceptChange": "Nõustu muudatusega",
       "acceptedInDraft": "Aktsepteeritud mustandis, veel lõpetamata",
+      "continueDraft": "Jätka mustandiga",
       "acceptFinding": "Aktsepteeri leid",
       "addNote": "Lisa kommentaar vastaspoolele",
       "addNotePlaceholder": "Mida vastaspool peaks nägema",

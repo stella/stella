@@ -1027,14 +1027,18 @@ describe.skipIf(!enabled)("suggestions accepted in an edit session", () => {
       await accept(mine, opened.sessionId);
       await saveWith(opened, first, applied(mine));
       const colleague = fixture.colleagueId;
-      expect(await decide(mine, { status: "rejected" }, colleague)).toEqual({
-        updated: false,
-      });
-      expect(await accept(mine, undefined, colleague)).toEqual({
-        updated: false,
-      });
-      expect(await rejectPending([mine], colleague)).toMatchObject({
+      const taken = { updated: false, reason: "applied_by_other" } as const;
+      expect(await decide(mine, { status: "rejected" }, colleague)).toEqual(
+        taken,
+      );
+      expect(await accept(mine, undefined, colleague)).toEqual(taken);
+      const unknown = createSafeId<"docxSuggestion">();
+      expect(await rejectPending([mine, unknown], colleague)).toEqual({
         rejectedIds: [],
+        refused: [
+          { id: mine, reason: "applied_by_other" },
+          { id: unknown, reason: "not_found" },
+        ],
       });
 
       const session = eq(desktopEditSessions.id, opened.sessionId);
@@ -1052,9 +1056,15 @@ describe.skipIf(!enabled)("suggestions accepted in an edit session", () => {
           draftHolder: null,
         });
       }
-      expect(await accept(mine, opened.sessionId)).toEqual({ updated: false });
+      expect(await accept(mine, opened.sessionId)).toEqual({
+        updated: false,
+        reason: "session_ended",
+      });
       // It is pending already, whatever session it still names.
-      expect(await revert(mine)).toEqual({ updated: false });
+      expect(await revert(mine)).toEqual({
+        updated: false,
+        reason: "already_open",
+      });
       expect(await decide(mine, { status: "rejected" }, colleague)).toEqual({
         updated: true,
       });
@@ -1090,13 +1100,14 @@ describe.skipIf(!enabled)("suggestions accepted in an edit session", () => {
     const lapsed = new Date(clock.now() + SESSION_TOKEN_TTL_MS + 1000);
     setSystemTime(lapsed);
 
-    expect(await decide(mine, { status: "rejected" }, colleague)).toEqual({
-      updated: false,
-    });
+    const taken = { updated: false, reason: "applied_by_other" } as const;
+    expect(await decide(mine, { status: "rejected" }, colleague)).toEqual(
+      taken,
+    );
     expect(await rejectPending([mine], colleague)).toMatchObject({
       rejectedIds: [],
     });
-    expect(await revert(mine, colleague)).toEqual({ updated: false });
+    expect(await revert(mine, colleague)).toEqual(taken);
     expect(await holderSeenBy(colleague, mine)).toEqual({
       status: "pending",
       draftHolder: "other",
@@ -1138,10 +1149,9 @@ describe.skipIf(!enabled)("suggestions accepted in an edit session", () => {
     await accept(rejected, opened.sessionId);
     const saved = await saveWith(opened, first, applied(undone, rejected));
     // The stored draft would still publish their text.
-    expect(await revert(undone)).toEqual({ updated: false });
-    expect(await decide(rejected, { status: "rejected" })).toEqual({
-      updated: false,
-    });
+    const inDraft = { updated: false, reason: "held_in_draft" } as const;
+    expect(await revert(undone)).toEqual(inDraft);
+    expect(await decide(rejected, { status: "rejected" })).toEqual(inDraft);
 
     const next = await saveWith(
       opened,
@@ -1237,6 +1247,13 @@ describe.skipIf(!enabled)("suggestions accepted in an edit session", () => {
               case "save": {
                 revision += 1;
                 const listed = event.contains.map(at);
+                // Only a decided one may be refused; nobody else edits here.
+                const decided = new Set<string>();
+                for (const id of listed) {
+                  if ((await stored(id)).status !== "pending") {
+                    decided.add(id);
+                  }
+                }
                 const saved = await fixture.send(
                   opened,
                   await draft(`Revision ${revision}.`),
@@ -1248,14 +1265,12 @@ describe.skipIf(!enabled)("suggestions accepted in an edit session", () => {
                   return;
                 }
                 token = saved.rotatedSessionToken;
-                const refused = new Set<string>(
-                  saved.suggestions.type === "recorded"
-                    ? saved.suggestions.refusedIds
-                    : panic("The save did not record its list"),
-                );
-                // Someone else decided a refused one: its text stays as the
-                // person's own edit.
-                inDraft = new Set(listed.filter((id) => !refused.has(id)));
+                expect(saved.suggestions).toEqual({
+                  type: "recorded",
+                  refusedIds: listed.filter((id) => decided.has(id)),
+                });
+                // The text of a decided one stays as the person's own edit.
+                inDraft = new Set(listed.filter((id) => !decided.has(id)));
                 return;
               }
               case "lapse":
@@ -1503,7 +1518,10 @@ describe.skipIf(!enabled)("suggestions accepted in an edit session", () => {
         .where(eq(desktopEditSessions.id, opened.sessionId));
       return { deciding };
     });
-    expect(await outcome.deciding).toEqual({ updated: false });
+    expect(await outcome.deciding).toEqual({
+      updated: false,
+      reason: "session_ended",
+    });
     expect(await stored(late)).toMatchObject({
       status: "pending",
       editSessionId: null,

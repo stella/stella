@@ -223,7 +223,10 @@ describe("the per-document pending suggestion cap", () => {
 
     // Reverting a row that is already pending adds nothing, so it stays the
     // usual no-op rather than a refusal.
-    expect(await revertIn(entityId, pendingId)).toEqual({ updated: false });
+    expect(await revertIn(entityId, pendingId)).toEqual({
+      updated: false,
+      reason: "already_open",
+    });
 
     await testDb
       .update(docxSuggestions)

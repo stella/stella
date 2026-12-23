@@ -162,6 +162,7 @@ export const ReviewBar = ({
     rejectChange,
     acceptAll,
     revertChange,
+    continueDraft,
     navigateTo,
   } = useReviewActions({
     entityId,
@@ -390,6 +391,17 @@ export const ReviewBar = ({
           {t("docxReview.readOnlyNotice")}
         </span>
       )}
+      {activeChange?.members[0].resumedFromDraft === true &&
+        continueDraft !== null && (
+          <Button
+            className="h-7 px-2.5 text-xs"
+            onClick={continueDraft}
+            size="sm"
+            variant="ghost"
+          >
+            {t("inspector.review.continueDraft")}
+          </Button>
+        )}
       {applyBlockReason !== "unsafe" && activeAction === "revert" && (
         <ReviewDecisionActions
           onRevert={revertActive}

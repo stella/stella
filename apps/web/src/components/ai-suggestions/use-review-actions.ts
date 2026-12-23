@@ -48,6 +48,7 @@ import type {
 } from "@/components/ai-suggestions/review-change-apply.logic";
 import {
   settleChangeResolutions,
+  settleRefusedSuggestions,
   settleSkippedApplies,
 } from "@/components/ai-suggestions/review-change-resolution.logic";
 import type {
@@ -112,12 +113,21 @@ export type ReviewActions = {
   revertChange: (change: ReviewChange) => void;
   /** Accept every pending change in `changes`, in order. */
   acceptAll: (changes: readonly ReviewChange[]) => Promise<void>;
+  /** Open the reviewer's unfinished draft again; null while it is open. */
+  continueDraft: (() => void) | null;
   /** Focus a change and scroll the document to it. */
   navigateTo: (change: ReviewChange) => void;
 };
 
 type ReviewFeedback =
   DocxWriteResult | Awaited<ReturnType<typeof settleSkippedApplies>>;
+
+/** One toast for a batch: the one with the lowest rank. */
+type ReviewNotice = { rank: number; show: () => void };
+
+/** The change is gone from the review, or already back in it. */
+const revertStands = (result: DocxWriteResult) =>
+  result === "synced" || result === "already_open" || result === "not_found";
 
 type PersistChangeOptions = {
   context: "accept" | "reject" | "revert";
@@ -384,16 +394,15 @@ export const useReviewActions = ({
   // permanently diverge:
   //   - "failed" (transport error): roll the local resolution BACK and
   //     capture telemetry, so the user can retry against a clean state.
-  //   - "stale" (the server row was not in the expected state — already
-  //     resolved elsewhere / a concurrent write won): roll the local
-  //     resolution back too (server is authoritative) but do not treat it
-  //     as an error for telemetry.
+  //   - a refusal (the server left the row as it is and says why): roll the
+  //     local resolution back too, then put the row where the reason says it
+  //     is. Not an error for telemetry.
   //   - "synced": nothing to do.
 
   // Per-suggestion serialization queue. A suggestion's server mutations
   // (resolve / revert) must run in submission order: a fast Accept-then-
   // Revert could otherwise send the revert first — it would hit a still-
-  // `pending` server row, return `"stale"` (treated as a local no-op) while
+  // `pending` server row, be refused (treated as a local no-op) while
   // the resolve lands afterward and flips the server row to `accepted`,
   // leaving local pending / server accepted so a reload re-arms the
   // suggestion. Chaining each id's network calls guarantees the revert runs
@@ -422,33 +431,49 @@ export const useReviewActions = ({
 
   // Surface at most one toast for a batch of resolve results, preferring
   // the transport failure over a stale-row reconcile.
+  const noticeFor = (result: ReviewFeedback): ReviewNotice | null => {
+    const warn = (title: string) => () => {
+      stellaToast.add({ title, type: "warning" });
+    };
+    switch (result) {
+      case "synced":
+      case "already_open":
+        return null;
+      case "failed":
+        return {
+          rank: 0,
+          show: () =>
+            notifyUserProblem("reported", t("docxReview.persistFailed")),
+        };
+      case "pending-limit":
+        return {
+          rank: 1,
+          show: () =>
+            notifyUserProblem("expected", t("docxReview.pendingLimitReached")),
+        };
+      case "outdated":
+        return { rank: 2, show: warn(t("docxReview.suggestionOutOfDate")) };
+      case "not-applied":
+      case "session_ended":
+        return { rank: 3, show: warn(t("docxReview.notApplied")) };
+      case "applied_by_other":
+      case "held_in_draft":
+        return { rank: 4, show: warn(t("inspector.review.acceptedInDraft")) };
+      case "decided":
+      case "not_found":
+        return { rank: 5, show: warn(t("docxReview.staleResolution")) };
+      default:
+        result satisfies never;
+        return panic(`Unhandled review result: ${String(result)}`);
+    }
+  };
   const surfaceBatchResolveToast = useLatestCallback(
     (results: readonly ReviewFeedback[]) => {
-      if (results.includes("failed")) {
-        notifyUserProblem("reported", t("docxReview.persistFailed"));
-        return;
-      }
-      if (results.includes("pending-limit")) {
-        notifyUserProblem("expected", t("docxReview.pendingLimitReached"));
-        return;
-      }
-      if (results.includes("outdated")) {
-        stellaToast.add({
-          title: t("docxReview.suggestionOutOfDate"),
-          type: "warning",
-        });
-        return;
-      }
-      if (results.includes("not-applied")) {
-        stellaToast.add({ title: t("docxReview.notApplied"), type: "warning" });
-        return;
-      }
-      if (results.includes("stale")) {
-        stellaToast.add({
-          title: t("docxReview.staleResolution"),
-          type: "warning",
-        });
-      }
+      results
+        .flatMap((result) => noticeFor(result) ?? [])
+        .toSorted((a, b) => a.rank - b.rank)
+        .at(0)
+        ?.show();
     },
   );
 
@@ -464,12 +489,13 @@ export const useReviewActions = ({
     resolutions,
     rollback,
   }: PersistChangeOptions): Promise<readonly DocxWriteResult[]> => {
-    const { results, undone } = await settleChangeResolutions({
+    const { results, refused, undone } = await settleChangeResolutions({
       resolutions,
-      standing: ["synced"],
+      stands: (result) => result === "synced",
       rollback,
       run: async (member, write) => await runSerialized(member.id, write),
     });
+    settleRefusedSuggestions(entityId, refused);
     if (results.includes("failed") || undone.includes("failed")) {
       captureResolveFailure(context);
     }
@@ -689,7 +715,7 @@ export const useReviewActions = ({
   const rejectChange = useLatestCallback((change: ReviewChange) => {
     // Claim from the LIVE store, same as accept: a rapid double-click fires two
     // rejects that both captured a "pending" change. Without the claim the
-    // second call enqueues a resolve that comes back "stale" and the rollback
+    // second call enqueues a resolve that comes back refused and the rollback
     // flips the shared card back to pending while the server row stays
     // rejected.
     // Rejecting a queued proposal only updates review state. A staged
@@ -866,9 +892,9 @@ export const useReviewActions = ({
         (async () => {
           // Compensate every successful server write even if the original
           // view is gone and the local editor transaction cannot be replayed.
-          const { results, undone } = await settleChangeResolutions({
+          const { results, refused, undone } = await settleChangeResolutions({
             resolutions,
-            standing: ["synced", "stale"],
+            stands: revertStands,
             run: async (member, write) => await runSerialized(member.id, write),
             rollback: () => {
               const live = readLiveMembers(change, "applying");
@@ -907,18 +933,16 @@ export const useReviewActions = ({
               }
             },
           });
-          if (
-            results.every((result) => result === "synced" || result === "stale")
-          ) {
+          if (results.every(revertStands)) {
             releaseClaim(members, "applying");
+            settleRefusedSuggestions(entityId, refused);
             return;
           }
+          settleRefusedSuggestions(entityId, refused);
           if (results.includes("failed") || undone.includes("failed")) {
             captureResolveFailure("revert");
           }
-          surfaceBatchResolveToast(
-            results.filter((result) => result !== "stale"),
-          );
+          surfaceBatchResolveToast(results);
         })(),
       ),
       "use-review-actions.persist-revert",
@@ -966,6 +990,12 @@ export const useReviewActions = ({
     rejectChange,
     revertChange,
     acceptAll,
+    continueDraft:
+      docxEditable || requestDocxEditMode === undefined
+        ? null
+        : () => {
+            detached(ensureUnlocked(), "use-review-actions.continue-draft");
+          },
     navigateTo,
   };
 };

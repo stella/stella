@@ -39,6 +39,8 @@ import { ClientTelemetryError } from "@/lib/errors/telemetry";
 import { queryView } from "@/lib/query-view.logic";
 import { docxSuggestionsOptions } from "@/lib/workspaces/queries/docx-suggestions";
 
+import { readOpenDraft } from "./docx-draft-suggestions";
+
 type UseSyncDocxSuggestionsInput = {
   workspaceId: string;
   entityId: string;
@@ -49,14 +51,21 @@ type ListedSuggestion = Awaited<
   ReturnType<NonNullable<ReturnType<typeof docxSuggestionsOptions>["queryFn"]>>
 >["items"][number];
 
-/** A pending row already accepted in an unfinished draft is not open. */
-const readRowStatus = ({
-  status,
-  draftHolder,
-}: Pick<
-  ListedSuggestion,
-  "status" | "draftHolder"
->): ReviewSuggestionStatus => {
+/**
+ * A pending row already accepted in an unfinished draft is not open. While the
+ * draft is open in this tab, the tab knows better than its last save.
+ */
+const readRowStatus = (
+  {
+    id,
+    status,
+    draftHolder,
+  }: Pick<ListedSuggestion, "id" | "status" | "draftHolder">,
+  openDraft: ReadonlySet<string> | null,
+): ReviewSuggestionStatus => {
+  if (openDraft !== null && draftHolder !== "other") {
+    return openDraft.has(id) ? "accepted" : status;
+  }
   switch (draftHolder) {
     case "self":
       return "accepted";
@@ -138,6 +147,7 @@ export const useSyncDocxSuggestions = ({
       snapshotBlocks.map((block) => [block.id, block]),
     );
 
+    const openDraft = readOpenDraft(entityId);
     const items = data.items.flatMap((row): ReviewSuggestion[] => {
       // `opPayload` is intentionally opaque in the persistence schema. Parse
       // it again at this hydration boundary: rows can predate the server
@@ -160,14 +170,16 @@ export const useSyncDocxSuggestions = ({
         );
         return [];
       }
+      const status = readRowStatus(row, openDraft);
       const base = {
         id: row.id,
         origin: row.origin,
         proposalBatchId: row.createdAt.toISOString(),
         severity: row.severity,
         area: row.area,
-        status: readRowStatus(row),
-        ...(row.draftHolder === "self" && {
+        status,
+        // Only pending rows are listed, so an accepted one is in a draft.
+        ...(status === "accepted" && {
           resumedFromDraft: true as const,
         }),
         applyMode: row.appliedMode,
