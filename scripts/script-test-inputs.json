@@ -233,6 +233,12 @@
     "scripts/code-quality-task-budget.test.ts": ["**"],
     "scripts/codemod-icons.test.ts": ["packages/ui/**"],
     "scripts/contract-domain-ledger.test.ts": ["**"],
+    "scripts/core-journeys.test.ts": [
+      ".github/workflows/core-journeys.yml",
+      "apps/web/e2e/core/**",
+      "apps/web/package.json",
+      "docs/capability-coverage.md"
+    ],
     "scripts/create-release-manifest.test.sh": ["**"],
     "scripts/crypto-inventory.test.ts": [
       ".oxlint-plugins/crypto-algorithm-policy.ts",

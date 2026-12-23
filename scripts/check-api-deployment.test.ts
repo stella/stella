@@ -542,6 +542,94 @@ describe("API deployment health receipt", () => {
     expect(continuing.send).toBe(false);
   });
 
+  test("core journeys report every red night", async () => {
+    for (const history of [[], ["success"], ["failure", "failure"]]) {
+      const outage = await detectOutage({
+        conclusion: "failure",
+        history,
+        jobs: { jobs: [] },
+        workflow: "core-journeys.yml",
+        event: "schedule",
+      });
+      expect(outage.send, JSON.stringify(history)).toBe(true);
+    }
+  });
+
+  test("the core journeys alert names the journeys, or says there is no verdict", async () => {
+    const steps = workflowSteps(
+      await alertWorkflow(),
+      "scheduled-run-alerts.yml",
+    );
+    const read = steps.find(({ run }) => run.includes("Core journeys"))?.run;
+    const send = steps.find(({ run }) => run.includes("$WEBHOOK_URL"))?.run;
+    if (read === undefined || send === undefined) {
+      expect.unreachable("alerts require a journeys and a send step");
+    }
+    const verdictJob = {
+      jobs: [
+        { name: "Journeys (part 1)", check_run_url: checkRun(1) },
+        { name: "Verdict", check_run_url: checkRun(2) },
+      ],
+    };
+    const missing = "No verdict was recorded";
+    const message = "Failed: docx-close. Flaky: chat-rename";
+    const annotations = [
+      { title: "", message: "Process completed with exit code 1." },
+      { title: "Core journeys", message },
+    ];
+    for (const { jobs, found, detail } of [
+      { jobs: verdictJob, found: annotations, detail: message },
+      { jobs: verdictJob, found: annotations.slice(0, 1), detail: missing },
+      { jobs: { jobs: [] }, found: annotations, detail: missing },
+    ]) {
+      const directory = mkdtempSync(path.join(tmpdir(), "journeys-alert-"));
+      try {
+        const output = path.join(directory, "output");
+        const env = {
+          ...process.env,
+          GH_RETRY_SCRIPT: path.resolve(import.meta.dir, "gh-retry.sh"),
+          GITHUB_OUTPUT: output,
+          GITHUB_REPOSITORY: "stella/stella",
+          RUN_ID: "42",
+          TEST_JOBS: JSON.stringify(jobs),
+          TEST_ANNOTATIONS: JSON.stringify(found),
+        };
+        const gh = `gh() {
+  case "$*" in
+    *"/runs/42/jobs"*) printf '%s' "$TEST_JOBS" ;;
+    *"/check-runs/2/annotations"*) printf '%s' "$TEST_ANNOTATIONS" ;;
+    *) return 1 ;;
+  esac
+}; export -f gh`;
+        Bun.spawnSync(["bash", "-c", `${gh}\n${read}`], { env });
+        // The runner keeps the last value written for an output.
+        const written = readFileSync(output, "utf-8").trim().split("\n").at(-1);
+        expect(written).toBe(`detail=${detail}`);
+        const sent = Bun.spawnSync(
+          ["bash", "-c", `curl() { cat; }; export -f curl\n${send}`],
+          {
+            env: {
+              ...env,
+              ALERT_KIND: "Failed workflow",
+              DETAIL: detail,
+              HEAD_BRANCH: "main",
+              HEAD_SHA: RUN_SHA,
+              RUN_EVENT: "schedule",
+              RUN_URL: "https://example.test/run",
+              WEBHOOK_HEADERS: "",
+              WEBHOOK_TOKEN: "token",
+              WEBHOOK_URL: "https://example.test/hook",
+              WORKFLOW_NAME: "Core journeys",
+            },
+          },
+        );
+        expect(sent.stdout.toString()).toContain(`). ${detail}. Run: `);
+      } finally {
+        rmSync(directory, { force: true, recursive: true });
+      }
+    }
+  });
+
   test("a failed decision step still sends", async () => {
     const workflow: unknown = await alertWorkflow();
     const jobs = isRecord(workflow) ? workflow["jobs"] : undefined;

@@ -37,10 +37,14 @@ new object's ID from a create response.
 ## Execution
 
 The regular browser suite includes the inspector close and full-view exit
-tests in `specs/upload-docx.spec.ts`. The expanded inventory runs nightly
-against the production build. The reporter requires one
+tests in `specs/upload-docx.spec.ts`. `core-journeys.yml` runs the whole
+inventory every night against the production build, in parts. The parts carry
+no verdict: the reporter judges their merged reports. It requires one
 first-attempt success for each tag and rejects missing, duplicate, skipped,
-unexpectedly failing or retried cases.
+unexpectedly failing or retried cases, so a missing part fails the night.
+A failed journey runs a second time. If it passes, the report calls it flaky
+and the night still fails. The flaky-test quarantine admits Bun tests only, so
+it cannot excuse a journey.
 
 With the seeded browser stack configured, run
 `bun --filter @stll/web test:e2e:core` for the whole inventory.
@@ -48,6 +52,6 @@ For diagnosis only, use `--grep @core-docx --reporter=list` to select the
 document cases without asserting that the other workflows ran.
 
 Run `bun apps/api/scripts/chat-mutation-matrix.ts --only docx-last-slot-leave`
-in an isolated checkout to exercise the save boundary. The nightly mutation
-job runs the matrix. PR checks validate the targets and the owning test runner
+in an isolated checkout to exercise the save boundary. The matrix runs on
+demand. PR checks validate the targets and the owning test runner
 checks that the registered scenario ran when its file was selected.

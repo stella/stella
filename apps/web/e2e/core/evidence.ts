@@ -81,6 +81,35 @@ const reads = [
 ] as const;
 
 type BrowserWriteKind = (typeof writes)[number][0] | "send-second-thread";
+
+/**
+ * The capability domain a write saves in, as docs/capability-coverage.md
+ * names it. Sign-in state and personal acknowledgements belong to none.
+ */
+export const WRITE_DOMAIN = {
+  "update-skill": "skills",
+  "create-list": "lists",
+  propose: "docx-suggestions",
+  "resolve-proposal": "docx-suggestions",
+  checkpoint: "entities",
+  finalize: "entities",
+  send: "chat",
+  "send-second-thread": "chat",
+  "rename-chat": "chat",
+  upload: "uploads",
+  restore: "entities",
+  "rename-file": "entities",
+  "update-matter": "matters",
+  "save-template": "templates",
+  "create-task": "tasks",
+  "update-task": "tasks",
+  activate: null,
+  accept: null,
+} as const satisfies Record<BrowserWriteKind, string | null>;
+
+export const isBrowserWrite = (kind: string): kind is BrowserWriteKind =>
+  Object.hasOwn(WRITE_DOMAIN, kind);
+
 type IndependentRead =
   | (typeof reads)[number][0]
   | "second-thread-messages"

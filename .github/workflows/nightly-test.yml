@@ -60,8 +60,9 @@ jobs:
           retention-days: 30
 
   workspace-replay:
+    if: github.event_name == 'schedule'
     runs-on: ubuntu-24.04
-    timeout-minutes: 44
+    timeout-minutes: 34
     permissions:
       contents: read
       packages: read
@@ -143,27 +144,10 @@ jobs:
         if: ${{ !cancelled() && steps.web-ready.outcome == 'success' }}
         uses: ./.github/actions/flaky-test-quarantine
 
-      - name: Exercise core workflows against the production build
-        id: core-workflows
-        env:
-          E2E_EXPECT_DEV_ROUTES: "false"
-        if: ${{ !cancelled() && steps.web-ready.outcome == 'success' }}
-        timeout-minutes: 10
-        run: bash "$GITHUB_WORKSPACE/.github/actions/setup-playwright/run-in-image.sh" bun --filter @stll/web test:e2e:core
-
-      - name: Upload core workflow traces
-        if: failure() && steps.core-workflows.outcome == 'failure'
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: nightly-core-workflows-${{ github.run_id }}
-          path: apps/web/e2e/test-results/core/
-          if-no-files-found: warn
-          retention-days: 7
-
       - name: Explore workspace interactions
         id: workspace-exploration
         timeout-minutes: 15
-        if: ${{ !cancelled() && github.event_name == 'schedule' && steps.web-ready.outcome == 'success' }}
+        if: ${{ !cancelled() && steps.web-ready.outcome == 'success' }}
         env:
           E2E_SOAK_SEED: ${{ github.run_id }}
           E2E_SOAK_STEPS: "200"
