@@ -6,6 +6,7 @@ import {
   INVOICE_LAYOUTS,
   INVOICE_LINE_INPUT_LIMITS,
   INVOICE_LINE_SOURCES,
+  INVOICE_LINE_VAT_BASES,
   INVOICE_PAYMENT_INPUT_LIMITS,
   INVOICE_PAYMENT_METHODS,
   INVOICE_SEND_LIMITS,
@@ -1389,6 +1390,10 @@ export const invoiceLines = p.pgTable(
     unitPrice: centsColumn("unit_price").notNull(),
     vatRateBps: p.integer("vat_rate_bps").notNull(),
     vatTreatment: p.text("vat_treatment", { enum: VAT_TREATMENTS }).notNull(),
+    // Whether the VAT follows the invoice's seller, buyer and date or was stated
+    // by a person. Null on lines written before it was recorded; read through
+    // `lineVatBasis`.
+    vatBasis: p.text("vat_basis", { enum: INVOICE_LINE_VAT_BASES }),
     // The statutory basis printed for exempt and non-VAT-payer invoice lines.
     exemptionReason: p.text("exemption_reason"),
     netAmount: centsColumn("net_amount").notNull(),

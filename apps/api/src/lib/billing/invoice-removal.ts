@@ -28,6 +28,7 @@ import {
   createDraftInvoice,
   createInvoiceInput,
 } from "@/api/lib/billing/invoice-create-operation";
+import { lineVatBasis } from "@/api/lib/billing/invoice-line-vat";
 import {
   insertInvoiceLines,
   type InvoiceLineDraft,
@@ -260,6 +261,7 @@ const correctableLines = async (
         vatAmount: invoiceLines.vatAmount,
         vatRateBps: invoiceLines.vatRateBps,
         vatTreatment: invoiceLines.vatTreatment,
+        vatBasis: invoiceLines.vatBasis,
         exemptionReason: invoiceLines.exemptionReason,
         billingPurpose: invoiceLines.billingPurpose,
       })
@@ -624,6 +626,7 @@ const replacementLineDraft = (line: CorrectableLine): InvoiceLineDraft => ({
   netAmount: line.netAmount,
   vatRateBps: line.vatRateBps,
   vatTreatment: line.vatTreatment,
+  vatBasis: lineVatBasis(line),
   exemptionReason: line.exemptionReason,
   source: INVOICE_LINE_SOURCE.MANUAL,
   billingPurpose:

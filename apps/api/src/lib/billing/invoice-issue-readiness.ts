@@ -17,6 +17,10 @@ import {
 
 import { invoiceLines, invoices, sellerProfiles } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
+import {
+  decideDraftVat,
+  lineVatDecisionState,
+} from "@/api/lib/billing/invoice-line-vat";
 import type { InvoiceBuyerSnapshot } from "@/api/lib/billing/invoice-prefill.logic";
 import { invoiceInMatter } from "@/api/lib/billing/invoice-scope";
 import { findDefaultNumberSeries } from "@/api/lib/billing/number-series";
@@ -160,6 +164,8 @@ export const readInvoiceIssueBlockers = async (
         buyerAddressLine1: invoices.buyerAddressLine1,
         buyerCity: invoices.buyerCity,
         buyerCountry: invoices.buyerCountry,
+        invoiceDate: invoices.invoiceDate,
+        taxableSupplyDate: invoices.taxableSupplyDate,
       })
       .from(invoices)
       .where(eq(invoices.id, candidate.id))
@@ -167,6 +173,8 @@ export const readInvoiceIssueBlockers = async (
     tx
       .select({
         vatTreatment: invoiceLines.vatTreatment,
+        vatRateBps: invoiceLines.vatRateBps,
+        vatBasis: invoiceLines.vatBasis,
         exemptionReason: invoiceLines.exemptionReason,
       })
       .from(invoiceLines)
@@ -198,6 +206,16 @@ export const readInvoiceIssueBlockers = async (
   ]);
   const buyer =
     buyerRows.at(0) ?? panic("The invoice being issued is locked and exists");
+  // Without a seller nothing is decided, and that is its own blocker. A credit
+  // note repeats its original's VAT.
+  const decision =
+    candidate.sellerProfileId === null ||
+    candidate.documentType === "credit_note"
+      ? null
+      : await decideDraftVat(tx, {
+          organizationId,
+          draft: { ...buyer, sellerProfileId: candidate.sellerProfileId },
+        });
   const document: InvoiceIssueDocument = {
     documentType: candidate.documentType,
     issuance: candidate.finalizedAt === null ? "first" : "reissue",
@@ -206,7 +224,12 @@ export const readInvoiceIssueBlockers = async (
     buyer: issueBuyerOf(buyer),
     taxableSupplyDate: candidate.taxableSupplyDate,
     original: originals.at(0) ?? null,
-    lines,
+    lines: lines.map((line) => ({
+      vatTreatment: line.vatTreatment,
+      exemptionReason: line.exemptionReason,
+      vatDecision:
+        decision === null ? "current" : lineVatDecisionState(line, decision),
+    })),
   };
   return {
     blockers: invoiceIssueBlockers(document),
@@ -270,6 +293,11 @@ const BLOCKER_TEXT = {
     message: "The credit note does not reference an issued original invoice",
     hint: "Create the credit note with the originalInvoiceId of the issued invoice it corrects (invoices.create).",
   },
+  invoice_line_vat_outdated: {
+    message:
+      "The VAT of a line is not what the invoice's seller, buyer and date decide",
+    hint: "Send sellerProfileId with invoices.update, also when it is unchanged, to decide the VAT again; or state the line's VAT with invoices.lines.update. Then finalize again.",
+  },
   invoice_exemption_reason_missing: {
     message: "An exempt line has no statutory exemption basis",
     hint: "Set exemptionReason on every exempt or non-VAT-payer line with invoices.lines.update, then finalize again.",
@@ -277,7 +305,7 @@ const BLOCKER_TEXT = {
 } as const satisfies Record<InvoiceIssueBlockerCode, BlockerText>;
 
 const requiredBy = (blocker: InvoiceIssueBlocker) =>
-  blocker.party === "settings"
+  blocker.party === "settings" || blocker.party === "lines"
     ? ""
     : ` (required by ${INVOICE_ISSUE_RULE_CITATIONS[blocker.rule]})`;
 

@@ -608,6 +608,7 @@
       "invoiceBuyerNameMissing": "Nenurodytas kliento pavadinimas.",
       "invoiceBuyerVatIdMissing": "Sąskaitai su atvirkštiniu apmokestinimu reikia kliento PVM mokėtojo kodo.",
       "invoiceExemptionReasonMissing": "Kiekvienai neapmokestinamai eilutei reikia atleidimo nuo mokesčio teisinio pagrindo.",
+      "invoiceLineVatOutdated": "Kai kurių eilučių PVM neatitinka sąskaitos pardavėjo, kliento ir datos. Patikrinkite kiekvienos eilutės PVM tarifą, tada išrašykite sąskaitą.",
       "invoiceNumberSeriesMissing": "Nustatykite numatytąją sąskaitų numerių seriją organizacijos nustatymų skiltyje Numerių serijos, tada išrašykite sąskaitą.",
       "invoiceOriginalMissing": "Kreditinė sąskaita turi nurodyti išrašytą sąskaitą, kurią ji koreguoja.",
       "invoiceSellerAddressMissing": "Pardavėjo profilyje reikia viso adreso: gatvės, miesto ir šalies.",
