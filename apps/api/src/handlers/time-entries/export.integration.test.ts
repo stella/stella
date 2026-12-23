@@ -21,7 +21,10 @@ import { LIMITS } from "@/api/lib/limits";
 import { DOCUMENT_BYTES_ADMISSION } from "@/api/lib/load/document-bytes-admission";
 import { cents } from "@/api/lib/money";
 import { sessionMemberRole } from "@/api/lib/permission-authorization";
-import { createTestHandlerContext } from "@/api/tests/helpers/handler-context";
+import {
+  createTestHandlerContext,
+  NO_DB,
+} from "@/api/tests/helpers/handler-context";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import { enrolledTimeBillingSnapshot } from "@/api/tests/helpers/time-billing-enrolment";
 import {
@@ -145,6 +148,7 @@ const context = () => ({
   session: { activeOrganizationId: ids.orgA },
   memberRole: sessionMemberRole("owner"),
   safeDb: safeDb(),
+  scopedDb: NO_DB,
   featureAccessSnapshot: enrolledTimeBillingSnapshot({
     organizationId: ids.orgA,
     userId: ids.userAdmin,

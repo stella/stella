@@ -35,8 +35,14 @@ export const timeEntryExportQuerySchema = v.object({
   workItemId: v.optional(resourceIdSchema("entity")),
 });
 
-/** Rows per statement, and the most a matter holds (enforced on insert). */
-const TIME_ENTRY_EXPORT_LIMITS = {
+type TimeEntryExportLimits = {
+  /** Rows one statement fetches. */
+  pageRows: number;
+  /** The most entries a matter holds, which the insert enforces. */
+  maxRows: number;
+};
+
+const TIME_ENTRY_EXPORT_LIMITS: TimeEntryExportLimits = {
   pageRows: LIMITS.timeEntryExportPageRows,
   maxRows: LIMITS.timeEntriesPerWorkspace,
 };
@@ -48,7 +54,7 @@ export type TimeEntryExportHandlerProps = {
   query: v.InferOutput<typeof timeEntryExportQuerySchema>;
   /** The instant whose organization day dates the export. */
   at?: Temporal.Instant;
-  limits?: typeof TIME_ENTRY_EXPORT_LIMITS;
+  limits?: TimeEntryExportLimits;
 };
 
 /** One rendered export and the number of entries it carries. */
