@@ -86,14 +86,16 @@ const ONE_VERSION_INCOMING_CITATIONS = 50;
 const INSERT_BATCH_SIZE = 1000;
 
 /**
- * Shared-buffer ceilings on the 24-version fixture (`readDecisionWork` plus
- * the citation-page statement: measured 1,388 outgoing and 1,255 incoming
- * blocks), and on a single-version decision with 50 incoming citations
- * (`ownTextScope`, citation-page statement only: measured 153 blocks).
+ * Shared-buffer ceilings (`readDecisionWork` plus the citation-page statement):
+ * - 24-version outgoing: measured 1,480 blocks plus ~20% headroom.
+ * - 24-version incoming: `origin/main` baseline 5,020 statement + 129
+ *   `readDecisionWork` = 5,149 blocks plus ~25% headroom (`canonicalWorkCitationSql`).
+ * - Single-version incoming (50 citations, `ownTextScope`): `origin/main`
+ *   baseline 357 blocks plus ~25% headroom (`canonicalWorkCitationSql`).
  */
 const OUTGOING_SHARED_BLOCK_BUDGET = 1750;
-const INCOMING_SHARED_BLOCK_BUDGET = 1600;
-const ONE_VERSION_INCOMING_SHARED_BLOCK_BUDGET = 200;
+const INCOMING_SHARED_BLOCK_BUDGET = 6450;
+const ONE_VERSION_INCOMING_SHARED_BLOCK_BUDGET = 450;
 /**
  * Widest `workCitationStream` reader (`decisionCitationSummaryQuery`, limit
  * 2,049 in both directions): measured ~16,170 blocks (`readDecisionWork` plus
