@@ -9,8 +9,7 @@ type OrganizationTodayGateProps = {
 
 /**
  * Renders a form that starts on the organization's day once that day is known.
- * A form reads its start values when it mounts, so one mounted earlier would
- * keep an empty date.
+ * One mounted earlier would have no date to show.
  */
 export const OrganizationTodayGate = ({
   children,

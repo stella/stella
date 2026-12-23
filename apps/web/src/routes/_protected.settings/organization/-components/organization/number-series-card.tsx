@@ -166,15 +166,20 @@ const NumberSeriesCardBody = ({
           <Label htmlFor="number-series-issue-date">
             {t("billing.numberSeries.issueDate")}
           </Label>
-          <DatePickerPopover
-            id="number-series-issue-date"
-            value={date}
-            onChange={(next) => {
-              if (next !== null) {
-                setPickedDate(next);
-              }
-            }}
-          />
+          {today.type === "items" ? (
+            <DatePickerPopover
+              getToday={() => today.items}
+              id="number-series-issue-date"
+              value={date}
+              onChange={(next) => {
+                if (next !== null) {
+                  setPickedDate(next);
+                }
+              }}
+            />
+          ) : (
+            <QueryViewFeedback view={today} />
+          )}
         </>
       }
     >

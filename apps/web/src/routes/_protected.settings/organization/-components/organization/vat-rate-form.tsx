@@ -23,15 +23,16 @@ import { schemaFormOptions, toFormErrors } from "@/lib/schema";
 import { vatRateFormSchema, vatRatePercentInput } from "./vat-rate-form.logic";
 
 type VatRateFormProps = {
-  /** The rate to edit, or the day a new one starts on. */
-  initial:
-    { type: "edit"; rate: VatRate } | { type: "create"; validFrom: string };
+  initial: { type: "edit"; rate: VatRate } | { type: "create" };
+  /** The organization's day: a new rate starts on it unless one is picked. */
+  today: string;
   pending: boolean;
   onCancel: () => void;
   onSubmit: (values: VatRateInput) => Promise<void>;
 };
 export const VatRateForm = ({
   initial,
+  today,
   pending,
   onCancel,
   onSubmit,
@@ -42,18 +43,20 @@ export const VatRateForm = ({
   const form = useForm(
     schemaFormOptions({
       schema: vatRateFormSchema({
-        required: t("common.required"),
-        invalidField: t("errors.actionFailed"),
-        invalidRate: t("billing.vatRates.invalidRate"),
-        invalidPeriod: t("billing.vatRates.invalidPeriod"),
+        today,
+        messages: {
+          required: t("common.required"),
+          invalidField: t("errors.actionFailed"),
+          invalidRate: t("billing.vatRates.invalidRate"),
+          invalidPeriod: t("billing.vatRates.invalidPeriod"),
+        },
       }),
       submitValues: "schema-output",
       defaultValues: {
         code: rate?.code ?? "",
         name: rate?.name ?? "",
         ratePercent: vatRatePercentInput(rate?.rateBps ?? 0),
-        validFrom:
-          initial.type === "edit" ? initial.rate.validFrom : initial.validFrom,
+        validFrom: rate?.validFrom ?? null,
         validTo: rate?.validTo ?? "",
       },
       onSubmit: async ({ value }) => {
@@ -153,6 +156,7 @@ export const VatRateForm = ({
                 </FieldLabel>
                 <DatePickerPopover
                   disabled={disabled}
+                  getToday={() => today}
                   id={`${id}-from`}
                   labelledBy={`${id}-from-label`}
                   onChange={(date) => {
@@ -160,7 +164,7 @@ export const VatRateForm = ({
                       field.handleChange(date ?? "");
                     }
                   }}
-                  value={field.state.value}
+                  value={field.state.value ?? today}
                 />
                 <FieldError />
               </Field>
@@ -174,6 +178,7 @@ export const VatRateForm = ({
                 </FieldLabel>
                 <DatePickerPopover
                   disabled={disabled}
+                  getToday={() => today}
                   id={`${id}-to`}
                   labelledBy={`${id}-to-label`}
                   onChange={(date) => {

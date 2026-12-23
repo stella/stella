@@ -375,18 +375,22 @@ const VatRatesCardBody = ({ organizationId }: { organizationId: string }) => {
   );
 };
 
-type VatRateEditorProps = Omit<Parameters<typeof VatRateForm>[0], "initial"> & {
+type VatRateEditorProps = Omit<
+  Parameters<typeof VatRateForm>[0],
+  "initial" | "today"
+> & {
   dialog: Extract<RateDialog, { type: "create" | "edit" }>;
 };
 
-/** A new rate starts on the organization's day. */
-const VatRateEditor = ({ dialog, ...form }: VatRateEditorProps) =>
-  dialog.type === "edit" ? (
-    <VatRateForm key={dialog.rate.id} {...form} initial={dialog} />
-  ) : (
-    <OrganizationTodayGate>
-      {(validFrom) => (
-        <VatRateForm {...form} initial={{ type: "create", validFrom }} />
-      )}
-    </OrganizationTodayGate>
-  );
+const VatRateEditor = ({ dialog, ...form }: VatRateEditorProps) => (
+  <OrganizationTodayGate>
+    {(today) => (
+      <VatRateForm
+        key={dialog.type === "edit" ? dialog.rate.id : dialog.type}
+        {...form}
+        initial={dialog}
+        today={today}
+      />
+    )}
+  </OrganizationTodayGate>
+);

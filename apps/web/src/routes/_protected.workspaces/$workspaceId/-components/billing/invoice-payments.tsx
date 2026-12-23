@@ -384,7 +384,8 @@ const RecordPaymentForm = ({
   const schema = v.pipe(
     v.strictObject({
       amountInputValue: v.string(),
-      paidOn: v.pipe(v.string(), v.isoDate()),
+      // Null until a date is picked: the payment follows the current day.
+      paidOn: v.nullable(v.pipe(v.string(), v.isoDate()), today),
       method: v.picklist(INVOICE_PAYMENT_METHODS),
       reference: v.pipe(
         v.string(),
@@ -438,12 +439,14 @@ const RecordPaymentForm = ({
       submitValues: "schema-output",
       defaultValues: {
         amountInputValue: majorUnitInput(outstandingAmount, currency, locale),
-        paidOn: today,
+        paidOn: null,
         method: DEFAULT_PAYMENT_METHOD,
         reference: "",
       },
-      onSubmit: async ({ value }) => {
+      onSubmit: async ({ formApi, value }) => {
         setUnconfirmedAmount(value.amount);
+        // Sent once, the day stays: a retry after midnight is the same payment.
+        formApi.setFieldValue("paidOn", value.paidOn);
         const response = await submit.run({
           operation: `invoices.${workspaceId}.${invoiceId}.payments.create`,
           body: {
@@ -569,13 +572,14 @@ const RecordPaymentForm = ({
                   </FieldLabel>
                   <DatePickerPopover
                     {...submission.picker(field.name)}
+                    getToday={() => today}
                     labelledBy={paidOnLabelId}
                     onChange={(value) => {
                       if (!submission.pending) {
                         field.handleChange(value ?? "");
                       }
                     }}
-                    value={field.state.value}
+                    value={field.state.value ?? today}
                   />
                 </Field>
               )}

@@ -227,6 +227,7 @@ export const useKeyedState = <T>(
 type Clock = {
   now: number;
   readonly listeners: Set<() => void>;
+  readonly tick: () => void;
   timer: ReturnType<typeof setInterval> | null;
 };
 const clocks = new Map<number, Clock>();
@@ -243,6 +244,12 @@ const clockFor = (intervalMs: number): Clock => {
   const created: Clock = {
     now: Temporal.Now.instant().epochMilliseconds,
     listeners: new Set(),
+    tick: () => {
+      created.now = Temporal.Now.instant().epochMilliseconds;
+      for (const listener of created.listeners) {
+        listener();
+      }
+    },
     timer: null,
   };
   clocks.set(intervalMs, created);
@@ -254,13 +261,7 @@ const clockFor = (intervalMs: number): Clock => {
 const startClock = (
   clock: Clock,
   intervalMs: number,
-): ReturnType<typeof setInterval> =>
-  setInterval(() => {
-    clock.now = Temporal.Now.instant().epochMilliseconds;
-    for (const listener of clock.listeners) {
-      listener();
-    }
-  }, intervalMs);
+): ReturnType<typeof setInterval> => setInterval(clock.tick, intervalMs);
 
 // The clock's time for a render. A clock nobody has subscribed to since it
 // last ticked is refreshed first, so a component mounting after a pause does
@@ -286,12 +287,17 @@ const subscribeClock = (intervalMs: number) => {
     if (clock.timer === null) {
       clock.now = Temporal.Now.instant().epochMilliseconds;
       clock.timer = startClock(clock, intervalMs);
+      // The timer stands still while the device sleeps or the page is hidden.
+      globalThis.addEventListener("focus", clock.tick);
+      document.addEventListener("visibilitychange", clock.tick);
     }
     return () => {
       clock.listeners.delete(onChange);
       if (clock.listeners.size === 0 && clock.timer !== null) {
         clearInterval(clock.timer);
         clock.timer = null;
+        globalThis.removeEventListener("focus", clock.tick);
+        document.removeEventListener("visibilitychange", clock.tick);
       }
     };
   };
@@ -315,6 +321,17 @@ export const useNow = (intervalMs: number, serverNow?: number): number =>
     () => readClock(intervalMs),
     () => serverNow ?? readClock(intervalMs),
   );
+
+/**
+ * What `read` makes of the current time, such as a calendar day. Every render
+ * reads the clock itself, never the time of the last tick, so a component that
+ * mounts just after a change starts on the new value. `read` returns the same
+ * primitive until its answer changes; a running time belongs in `useNow`.
+ */
+export const useClockReading = <T extends boolean | number | string>(
+  intervalMs: number,
+  read: () => T,
+): T => useSyncExternalStore(subscribeClock(intervalMs), read, read);
 
 export type DebouncedCallback<TArgs extends readonly unknown[], TResult> = ((
   ...args: TArgs
