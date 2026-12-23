@@ -78,6 +78,7 @@ export const mattersArea = {
       body: v.object({ taskId: identifier }),
     },
   },
+  asks: {},
   reads: {
     matter: { pattern: /^GET \/v1\/workspaces\/(?<workspaceId>[^/]+)$/u },
     task: {

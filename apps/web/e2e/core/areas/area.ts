@@ -26,6 +26,12 @@ type WriteKind = {
   moves?: { target: string; status: string };
 };
 
+/**
+ * A request the browser sends that saves nothing, such as a search or a public
+ * page. It can open a journey but never counts as covering a domain.
+ */
+type AskKind = { pattern: RegExp };
+
 type ReadKind = {
   pattern: RegExp;
   /** Refuses a response that does not show the changed resource. */
@@ -33,6 +39,7 @@ type ReadKind = {
 };
 
 export type WriteKinds = Readonly<Record<string, WriteKind>>;
+export type AskKinds = Readonly<Record<string, AskKind>>;
 export type ReadKinds = Readonly<Record<string, ReadKind>>;
 
 /**
@@ -44,6 +51,7 @@ export type WorkflowArea = {
   tags: Readonly<Record<string, `@core-${string}`>>;
   required: Readonly<Record<string, readonly string[]>>;
   writes: WriteKinds;
+  asks: AskKinds;
   reads: ReadKinds;
 };
 

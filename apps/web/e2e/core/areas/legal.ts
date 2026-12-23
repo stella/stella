@@ -69,6 +69,7 @@ export const legalArea = {
       domain: "sharepoint",
     },
   },
+  asks: {},
   reads: {
     "reader-annotations": {
       pattern: /^GET \/v1\/reader\/annotations$/u,
