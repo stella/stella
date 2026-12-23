@@ -56,7 +56,7 @@ const requeueLimit = parseRequeueLimit(Bun.argv.slice(2));
 // serializes with every other maintenance pass.
 const { ingestionDb } =
   requeueLimit === undefined
-    ? await openCaseLawReadOnlySession()
+    ? await openCaseLawReadOnlySession({ reads: "interactive" })
     : await enterCaseLawMaintenanceLane();
 
 const sourceId = await loadDeferredDocumentSourceId(

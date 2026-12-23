@@ -16,7 +16,9 @@ import { openCaseLawReadOnlySession } from "@/api/lib/case-law/maintenance-lane"
 
 await runScriptWithErrorOutput(async () => {
   // Only reads, so it takes no lane and never blocks a writer.
-  const { ingestionDb } = await openCaseLawReadOnlySession();
+  const { ingestionDb } = await openCaseLawReadOnlySession({
+    reads: "whole-table",
+  });
   const census = await ingestionDb(
     async (tx) => await readHeldDecisionAttachmentCensus(tx),
   );
