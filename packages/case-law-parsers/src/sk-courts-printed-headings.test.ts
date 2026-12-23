@@ -265,8 +265,9 @@ test.each(RECORDED)(
       court: header("Súd:") ?? "",
       decisionDate: undefined,
       decisionType: undefined,
-      onOmittedMetadataRows: (rows) => {
-        omitted.push(...rows);
+      onOmittedLines: ({ metadataRows, pageHeaders }) => {
+        omitted.push(...metadataRows);
+        expect(pageHeaders).toEqual([]);
       },
     });
 

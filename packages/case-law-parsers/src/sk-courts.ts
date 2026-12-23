@@ -71,6 +71,7 @@ import {
 } from "@stll/legal-ast/inline-line";
 import { readInlineLetterSpacing } from "@stll/legal-ast/letter-spacing";
 import { LINE_JOIN } from "@stll/legal-ast/line-wrap";
+import { isPageDocketHeader } from "@stll/legal-ast/page-furniture";
 import {
   PRINTED_LABEL_KIND,
   printedLabelOpensParagraph,
@@ -95,6 +96,22 @@ import { collapseLetterSpacing } from "@stll/text-normalize";
 
 // ── Public API ─────────────────────────────────────────────
 
+/** A page's running header, with the page it was printed on, from 1. */
+type SkPageHeader = { readonly pageNumber: number; readonly text: string };
+
+/** The printed lines the parser keeps out of the text, each as printed. */
+export type SkOmittedLines = {
+  /** The portal's table on the first page. */
+  readonly metadataRows: readonly string[];
+  /** The running headers, in page order. */
+  readonly pageHeaders: readonly SkPageHeader[];
+};
+
+export const NO_SK_OMITTED_LINES: SkOmittedLines = {
+  metadataRows: [],
+  pageHeaders: [],
+};
+
 type ParseSkDecisionInput = {
   /** Raw PDF bytes. */
   pdfBytes: Uint8Array;
@@ -103,7 +120,7 @@ type ParseSkDecisionInput = {
   court: string;
   decisionDate: string | undefined;
   decisionType: string | undefined;
-  onOmittedMetadataRows?: (rows: readonly string[]) => void;
+  onOmittedLines?: (omitted: SkOmittedLines) => void;
   /** Override for source.system in the AST. */
   sourceSystem?: string;
 };
@@ -139,7 +156,7 @@ export const parseSkDecisionPdf = async (
     buildSkDecisionPdfBlocks({
       lines,
       metadata: input,
-      onOmittedMetadataRows: input.onOmittedMetadataRows,
+      onOmittedLines: input.onOmittedLines,
     }),
     { parser: "sk-courts", caseNumber: input.caseNumber },
   );
@@ -666,15 +683,46 @@ const mergeWrappedLines = (lines: readonly PdfLine[]): PdfLine[] => {
 type BuildSkDecisionPdfBlocksOptions = {
   lines: readonly PdfLine[];
   metadata: Pick<ParseSkDecisionInput, "court" | "caseNumber" | "ecli">;
-  onOmittedMetadataRows?: ParseSkDecisionInput["onOmittedMetadataRows"];
+  onOmittedLines?: ParseSkDecisionInput["onOmittedLines"];
+};
+
+type PageHeaderSplit = { lines: PdfLine[]; pageHeaders: SkPageHeader[] };
+
+/** Take each page's running header off before its lines join a paragraph. */
+const withoutPageHeaders = (
+  printed: readonly PdfLine[],
+  docket: string,
+): PageHeaderSplit => {
+  const lines: PdfLine[] = [];
+  const pageHeaders: SkPageHeader[] = [];
+  let pageIndex: number | undefined;
+  for (const line of printed) {
+    const pageNumber = line.pageIndex + 1;
+    const opensPage = line.pageIndex !== pageIndex;
+    pageIndex = line.pageIndex;
+    if (
+      opensPage &&
+      isPageDocketHeader({ text: line.text, pageNumber, docket })
+    ) {
+      pageHeaders.push({ pageNumber, text: line.text });
+    } else {
+      lines.push(line);
+    }
+  }
+  return { lines, pageHeaders };
 };
 
 /** Match a whole extracted line against metadata before merging can append body text. */
 export const buildSkDecisionPdfBlocks = ({
-  lines,
+  lines: printedLines,
   metadata,
-  onOmittedMetadataRows,
+  onOmittedLines,
 }: BuildSkDecisionPdfBlocksOptions): Block[] => {
+  const { lines, pageHeaders } = withoutPageHeaders(
+    printedLines,
+    metadata.caseNumber,
+  );
+  let metadataRows: readonly string[] = [];
   const repeatedHeaders = new Set([
     `Súd: ${metadata.court}`,
     `Spisová značka: ${metadata.caseNumber}`,
@@ -706,16 +754,17 @@ export const buildSkDecisionPdfBlocks = ({
     )
   ) {
     firstBodyLine = table.length;
-    onOmittedMetadataRows?.(table.map((line) => line.text.trim()));
+    metadataRows = table.map((line) => line.text.trim());
   }
+  onOmittedLines?.({ metadataRows, pageHeaders });
   while (
     firstBodyLine < lines.length &&
     repeatedHeaders.has(lines.at(firstBodyLine)?.text.trim() ?? "")
   ) {
     firstBodyLine++;
   }
-  // Digits at page boundaries can be amounts or numbered points; without
-  // a source-backed pagination signal they remain source content.
+  // Other digits at page boundaries can be amounts or numbered points; only
+  // the header that names the page and the docket is known to be the page's.
   return classifyLines(
     mergeWrappedLines(lines.slice(firstBodyLine)).map(readLetterSpacing),
   );
