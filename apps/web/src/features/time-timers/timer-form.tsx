@@ -2,7 +2,7 @@ import { type ReactNode, useId, useState } from "react";
 
 import { useForm } from "@tanstack/react-form";
 import { useQuery } from "@tanstack/react-query";
-import { Link } from "@tanstack/react-router";
+import { panic } from "better-result";
 import { useNow, useTranslations } from "use-intl";
 import * as v from "valibot";
 
@@ -11,7 +11,6 @@ import {
   TIME_ENTRY_BILLABLE_DEFAULT,
   TIME_ENTRY_NARRATIVE_MAX_LENGTH,
 } from "@stll/api-contract/billing";
-import { BILLING_MATTER_READ_PERMISSION } from "@stll/permissions";
 import { Temporal } from "@stll/time";
 import { Button } from "@stll/ui/button";
 import { Checkbox } from "@stll/ui/checkbox";
@@ -20,6 +19,12 @@ import { Label } from "@stll/ui/label";
 import { Textarea } from "@stll/ui/textarea";
 
 import { formatCurrencyAmount } from "@/components/billing/format-currency";
+import { MissingRateNotice } from "@/components/billing/missing-rate-notice";
+import {
+  useMissingRateMessage,
+  useTimeEntryRate,
+} from "@/components/billing/use-time-entry-rate";
+import type { TimeEntryRateStatus } from "@/components/billing/use-time-entry-rate";
 import {
   BlockingFields,
   useBlockingSubmission,
@@ -36,13 +41,11 @@ import {
   formatTimerSeconds,
   type TimeTimer,
 } from "@/features/time-timers/timer.logic";
-import { usePermissions } from "@/hooks/use-permissions";
 import { useFormatter } from "@/i18n/formatting-context";
 import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
 import { detached } from "@/lib/detached";
-import { queryView } from "@/lib/query-view.logic";
 import { schemaFormOptions } from "@/lib/schema";
-import { resolvedRateOptions } from "@/lib/workspaces/queries/rates";
+import { isTimeEntryRateRequired } from "@/lib/workspaces/time-entry-rate-error.logic";
 import { organizationSettingsOptions } from "@/queries/organization-settings";
 
 type TimerFormProps = {
@@ -54,15 +57,13 @@ type TimerFormProps = {
 type TimerSubmitDisabledReasonOptions = {
   isPending: boolean;
   policyFailed: boolean;
-  missingRate: boolean;
-  rateLoading: boolean;
-  rateFailed: boolean;
+  rateStatus: TimeEntryRateStatus;
+  missingRateMessage: string;
   t: (
     key:
       | "common.saving"
       | "common.loadFailed"
       | "common.loading"
-      | "billing.rates.effectiveRateRequired"
       | "billing.quickEntry.rateReadFailed",
   ) => string;
 };
@@ -70,24 +71,26 @@ type TimerSubmitDisabledReasonOptions = {
 const timerSubmitDisabledReason = ({
   isPending,
   policyFailed,
-  missingRate,
-  rateLoading,
-  rateFailed,
+  rateStatus,
+  missingRateMessage,
   t,
 }: TimerSubmitDisabledReasonOptions) => {
   if (isPending) {
     return t("common.saving");
   }
-  if (missingRate) {
-    return t("billing.rates.effectiveRateRequired");
+  switch (rateStatus) {
+    case "missing":
+      return missingRateMessage;
+    case "failed":
+      return t("billing.quickEntry.rateReadFailed");
+    case "loading":
+      return t("common.loading");
+    case "ready":
+      return policyFailed ? t("common.loadFailed") : t("common.loading");
+    default:
+      rateStatus satisfies never;
+      return panic("Unhandled time entry rate status");
   }
-  if (rateFailed) {
-    return t("billing.quickEntry.rateReadFailed");
-  }
-  if (rateLoading) {
-    return t("common.loading");
-  }
-  return policyFailed ? t("common.loadFailed") : t("common.loading");
 };
 
 const roundBilledMinutes = (
@@ -100,61 +103,19 @@ const roundBilledMinutes = (
   return roundToBillingIncrement(workedMinutes, roundingUnitMinutes);
 };
 
-const useTimerRateResolution = ({
-  timer,
-  billable,
-  canReadBilling,
-  matterId,
-  userId,
-  timezoneId,
-}: {
-  timer: TimeTimer | null;
-  billable: boolean;
-  canReadBilling: boolean;
-  matterId: string | null;
-  userId: string;
-  timezoneId: string;
-}) => {
-  const shouldResolveRate =
-    timer !== null && billable && canReadBilling && matterId !== null;
-  const workDate =
-    timer !== null
-      ? Temporal.Instant.from(timer.startedAt)
-          .toZonedDateTimeISO(timezoneId)
-          .toPlainDate()
-          .toString()
-      : Temporal.Now.plainDateISO(timezoneId).toString();
-  const rateQuery = useQuery({
-    ...resolvedRateOptions({
-      workspaceId: matterId ?? "",
-      userId,
-      date: workDate,
-      activityCode: "",
-    }),
-    enabled: shouldResolveRate,
-  });
-  const resolvedRate =
-    rateQuery.data !== undefined && rateQuery.data.hourlyRate !== null
-      ? {
-          hourlyRate: rateQuery.data.hourlyRate,
-          currency: rateQuery.data.currency,
-        }
-      : null;
-  return {
-    rateQuery,
-    resolvedRate,
-    missingRate: shouldResolveRate && rateQuery.data?.hourlyRate === null,
-    rateLoading: shouldResolveRate && rateQuery.isPending,
-    rateFailed: shouldResolveRate && rateQuery.isError,
-  };
-};
+/** The work date a timer's entry gets: the day it was started. */
+const timerWorkDate = (timer: TimeTimer | null, timezoneId: string) =>
+  timer === null
+    ? Temporal.Now.plainDateISO(timezoneId).toString()
+    : Temporal.Instant.from(timer.startedAt)
+        .toZonedDateTimeISO(timezoneId)
+        .toPlainDate()
+        .toString();
 
 export const TimerForm = ({ timer, initialMatter, onDone }: TimerFormProps) => {
   const t = useTranslations();
   const format = useFormatter();
   const user = useAuthenticatedUser();
-  const canManageRates = usePermissions({ rate: ["create"] });
-  const canReadBilling = usePermissions(BILLING_MATTER_READ_PERMISSION);
   const id = useId();
   const [matter, setMatter] = useState(initialMatter);
   const [billable, setBillable] = useState(TIME_ENTRY_BILLABLE_DEFAULT);
@@ -172,15 +133,15 @@ export const TimerForm = ({ timer, initialMatter, onDone }: TimerFormProps) => {
       userId: user.id,
     }),
   );
-  const { rateQuery, resolvedRate, missingRate, rateLoading, rateFailed } =
-    useTimerRateResolution({
-      timer,
-      billable,
-      canReadBilling,
-      matterId: matter?.id ?? null,
-      userId: user.id,
-      timezoneId: user.timezoneId,
-    });
+  const rate = useTimeEntryRate({
+    workspaceId: matter?.id ?? null,
+    userId: user.id,
+    activityCode: null,
+    date: timerWorkDate(timer, user.timezoneId),
+    // A timer is priced once it becomes an entry.
+    billable: timer !== null && billable,
+  });
+  const missingRateMessage = useMissingRateMessage();
   const requiresNarrative =
     timer !== null && policy.data?.timeNarrativeRequired === true;
 
@@ -231,7 +192,14 @@ export const TimerForm = ({ timer, initialMatter, onDone }: TimerFormProps) => {
                         onPrepared: () => setPrepared(value),
                       },
               },
-          { onSuccess: onDone },
+          {
+            onSuccess: onDone,
+            onError: (error) => {
+              if (isTimeEntryRateRequired(error)) {
+                rate.recordRefusal();
+              }
+            },
+          },
         );
       },
     }),
@@ -239,8 +207,7 @@ export const TimerForm = ({ timer, initialMatter, onDone }: TimerFormProps) => {
 
   const submitBlocked =
     mutation.isPending ||
-    (timer !== null &&
-      (!policy.data || missingRate || rateLoading || rateFailed));
+    (timer !== null && (!policy.data || rate.status !== "ready"));
 
   const submission = useBlockingSubmission({
     busy: mutation.isPending,
@@ -250,9 +217,8 @@ export const TimerForm = ({ timer, initialMatter, onDone }: TimerFormProps) => {
   const submitDisabledReason = timerSubmitDisabledReason({
     isPending: mutation.isPending,
     policyFailed: policy.isError,
-    missingRate,
-    rateLoading,
-    rateFailed,
+    rateStatus: rate.status,
+    missingRateMessage,
     t,
   });
 
@@ -339,25 +305,22 @@ export const TimerForm = ({ timer, initialMatter, onDone }: TimerFormProps) => {
         {timer !== null && (
           <TimerConfirmSummary
             billable={billable}
-            canManageRates={canManageRates}
             formattedElapsed={formattedElapsed}
             id={id}
             matterId={matter?.id ?? null}
-            missingRate={missingRate}
+            missingRate={rate.status === "missing"}
             rateFeedback={
-              billable ? (
-                <QueryViewFeedback view={queryView(rateQuery)} />
-              ) : null
+              rate.view === null ? null : <QueryViewFeedback view={rate.view} />
             }
-            resolvedRate={resolvedRate}
+            resolvedRate={rate.resolvedRate}
             roundedMinutes={roundedMinutes}
             onBillableChange={setBillable}
-            onRetryRate={() =>
-              detached(rateQuery.refetch(), "timer-form.retry-rate")
-            }
+            onRetryRate={rate.retry}
           />
         )}
-        <TimerError error={mutation.error} />
+        {!isTimeEntryRateRequired(mutation.error) && (
+          <TimerError error={mutation.error} />
+        )}
         {timer !== null && policy.error !== null && (
           <div className="flex items-center gap-2">
             <p className="text-destructive text-sm" role="alert">
@@ -407,12 +370,11 @@ type TimerConfirmSummaryProps = {
   roundedMinutes: number;
   billable: boolean;
   matterId: string | null;
-  canManageRates: boolean;
   missingRate: boolean;
   resolvedRate: { hourlyRate: number; currency: string } | null;
   rateFeedback: ReactNode;
   onBillableChange: (billable: boolean) => void;
-  onRetryRate: () => void;
+  onRetryRate: () => Promise<void>;
 };
 
 const TimerConfirmSummary = ({
@@ -421,7 +383,6 @@ const TimerConfirmSummary = ({
   roundedMinutes,
   billable,
   matterId,
-  canManageRates,
   missingRate,
   resolvedRate,
   rateFeedback,
@@ -451,6 +412,8 @@ const TimerConfirmSummary = ({
       </div>
       <div className="flex items-center gap-2">
         <Checkbox
+          aria-describedby={missingRate ? `${id}-rate-error` : undefined}
+          aria-invalid={missingRate}
           checked={billable}
           id={`${id}-billable`}
           onCheckedChange={onBillableChange}
@@ -458,44 +421,13 @@ const TimerConfirmSummary = ({
         <Label htmlFor={`${id}-billable`}>{t("billing.billable")}</Label>
       </div>
       {missingRate && matterId !== null && (
-        <div className="flex flex-col gap-2" role="alert">
-          <p className="text-destructive">
-            {t("billing.rates.effectiveRateRequired")}
-          </p>
-          <div className="flex flex-wrap gap-1.5">
-            <Button
-              onClick={() => onBillableChange(false)}
-              size="sm"
-              type="button"
-              variant="outline"
-            >
-              {t("billing.rates.logNonBillable")}
-            </Button>
-            <Button
-              onClick={onRetryRate}
-              size="sm"
-              type="button"
-              variant="ghost"
-            >
-              {t("common.retry")}
-            </Button>
-            {canManageRates && (
-              <Button
-                render={
-                  <Link
-                    params={{ workspaceId: matterId }}
-                    search={{ rates: "manage" }}
-                    to="/workspaces/$workspaceId/timesheets"
-                  />
-                }
-                size="sm"
-                variant="outline"
-              >
-                {t("billing.rates.addRate")}
-              </Button>
-            )}
-          </div>
-        </div>
+        <MissingRateNotice
+          id={`${id}-rate-error`}
+          matterId={matterId}
+          onLogNonBillable={() => onBillableChange(false)}
+          onRetry={onRetryRate}
+          size="sm"
+        />
       )}
       {rateFeedback}
     </div>

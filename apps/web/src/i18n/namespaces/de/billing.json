@@ -441,6 +441,7 @@
     },
     "rates": {
       "addRate": "Tarif hinzufügen",
+      "askForRate": "Für diese Akte, diese Person und dieses Datum ist kein Stundensatz hinterlegt. Bitten Sie einen Administrator, einen Stundensatz zu hinterlegen, oder erfassen Sie die Zeit als nicht abrechenbar.",
       "createRateCard": "Tarifliste erstellen",
       "createRateTable": "Tariftabelle erstellen",
       "defaultRate": "Standardtarif",
