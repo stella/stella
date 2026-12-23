@@ -914,6 +914,64 @@ describe("sending an invoice by link", () => {
   );
 
   test.each([
+    {
+      code: "invoice_not_renderable",
+      seed: async () => {
+        const invoiceId = await seedInvoice({
+          status: INVOICE_STATUS.FINALIZED,
+        });
+        const sellerProfileId = createSafeId<"sellerProfile">();
+        seededSellerIds.push(sellerProfileId);
+        await testDb.insert(sellerProfiles).values({
+          id: sellerProfileId,
+          organizationId: ids.orgA,
+          legalName: "Mistyped account",
+          country: "CZ",
+          defaultCurrency: "CZK",
+          iban: "CZ3301000000000002970298",
+        });
+        await testDb
+          .update(invoices)
+          .set({ sellerProfileId })
+          .where(eq(invoices.id, invoiceId));
+        return invoiceId;
+      },
+    },
+    {
+      code: "invoice_original_unavailable",
+      seed: async () => {
+        const originalId = await seedInvoice({ status: INVOICE_STATUS.DRAFT });
+        await testDb
+          .update(invoices)
+          .set({ invoiceNumber: null })
+          .where(eq(invoices.id, originalId));
+        return await seedCreditNote(originalId, {
+          amount: 1000,
+          status: INVOICE_STATUS.FINALIZED,
+        });
+      },
+    },
+  ])(
+    "an invoice whose page would answer $code is refused with it before any email",
+    async ({ code, seed }) => {
+      const invoiceId = await seed();
+      const recipient = `${code}@example.test`;
+      expect(await send(invoiceId, [recipient])).toMatchObject({
+        code: 409,
+        response: { code },
+      });
+      expect(delivered.some(({ to }) => to === recipient)).toBe(false);
+      expect(await sendRows(invoiceId)).toEqual([]);
+      expect(await invoiceStatus(invoiceId)).toBe(INVOICE_STATUS.FINALIZED);
+
+      const { token } = await createStandaloneLink(invoiceId);
+      const page = await post(server, "view", { token });
+      expect(page.status).toBe(409);
+      expect(await page.json()).toMatchObject({ code });
+    },
+  );
+
+  test.each([
     { deployed: false, granted: false },
     { deployed: false, granted: true },
     { deployed: true, granted: false },
