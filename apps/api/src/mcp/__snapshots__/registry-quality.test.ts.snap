@@ -5673,7 +5673,7 @@ exports[`MCP registry quality (advanced surface) tool surface snapshot (name, sc
       "destructiveHint": "List tasks does not change state.",
       "openWorldHint": "List tasks is confined to the private workspace or a bounded computation."
     },
-    "description": "List one matter's tasks (matter_id), or those of every matter you can read; filter by status, due date, or assignee. Soonest due first, undated last. detail \\"full\\" adds the task's fields, assignees, and linked entities.",
+    "description": "List tasks. Omit matter_id to cover every matter you can read; filter by status, due date, or assignee. Soonest due first, undated last. detail \\"full\\" adds the task's fields, assignees, and linked entities.",
     "annotations": {
       "title": "List tasks",
       "destructiveHint": false,
@@ -14643,7 +14643,7 @@ exports[`MCP registry quality (default surface) tool surface snapshot (name, sco
       "destructiveHint": "List tasks does not change state.",
       "openWorldHint": "List tasks is confined to the private workspace or a bounded computation."
     },
-    "description": "List one matter's tasks (matter_id), or those of every matter you can read; filter by status, due date, or assignee. Soonest due first, undated last. detail \\"full\\" adds the task's fields, assignees, and linked entities.",
+    "description": "List tasks. Omit matter_id to cover every matter you can read; filter by status, due date, or assignee. Soonest due first, undated last. detail \\"full\\" adds the task's fields, assignees, and linked entities.",
     "annotations": {
       "title": "List tasks",
       "destructiveHint": false,
@@ -20855,7 +20855,7 @@ exports[`MCP registry quality (anonymized surface) tool surface snapshot (name, 
       "destructiveHint": "List tasks does not change state.",
       "openWorldHint": "List tasks is confined to the private workspace or a bounded computation."
     },
-    "description": "List one matter's tasks (matter_id), or those of every matter you can read; filter by status, due date, or assignee. Soonest due first, undated last. detail \\"full\\" adds the task's fields, assignees, and linked entities.",
+    "description": "List tasks. Omit matter_id to cover every matter you can read; filter by status, due date, or assignee. Soonest due first, undated last. detail \\"full\\" adds the task's fields, assignees, and linked entities.",
     "annotations": {
       "title": "List tasks",
       "destructiveHint": false,

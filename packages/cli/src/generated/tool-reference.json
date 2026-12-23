@@ -387,7 +387,7 @@
   {
     "access": "read",
     "command": ["task", "list"],
-    "description": "List one matter's tasks (matter_id), or those of every matter you can read; filter by status, due date, or assignee. Soonest due first, undated last. detail \"full\" adds the task's fields, assignees, and linked entities.",
+    "description": "List tasks. Omit matter_id to cover every matter you can read; filter by status, due date, or assignee. Soonest due first, undated last. detail \"full\" adds the task's fields, assignees, and linked entities.",
     "name": "list_tasks",
     "title": "List tasks"
   },
