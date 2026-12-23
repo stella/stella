@@ -905,15 +905,23 @@
   },
   "knowledge": {
     "agentSkills": {
+      "accessAdd": "إضافة أشخاص أو مجموعات",
+      "accessAdmin": "مسؤول",
+      "accessAll": "كل المهارات",
+      "accessChoose": "اختيار المهارات",
+      "accessEdit": "يمكنه التعديل",
+      "accessHelp": "يسري أعلى مستوى لدى الشخص. من يمكنه العرض يستطيع استخدام المهارة واقتراح التغييرات، ومن يمكنه التعديل يستطيع تغييرها ونشرها، ويدير المسؤولون صلاحيات الوصول. يتمتع مالكو المؤسسة ومسؤولوها دائمًا بصلاحيات المسؤول.",
+      "accessInherited": "موروث من كل المهارات",
+      "accessTitle": "من لديه حق الوصول",
+      "accessView": "يمكنه العرض",
       "availabilityClient": "عميل واحد",
       "availabilityClientBadgeHelp": "متاحة فقط في الملفات القانونية لعميل واحد.",
       "availabilityClientHelp": "لا يمكن استخدامها إلا في الملفات القانونية لهذا العميل. لا يمكن تغيير ذلك لاحقًا.",
       "availabilityFixedHelp": "حُدِّد عند إنشاء المهارة، ولا يمكن تغييره.",
-      "availabilityLabel": "متاحة في",
+      "availabilityLabel": "تُستخدم في",
       "availabilityMatter": "ملف قانوني واحد",
       "availabilityMatterBadgeHelp": "متاحة فقط في ملف قانوني واحد.",
       "availabilityMatterHelp": "لا يمكن استخدامها إلا في هذا الملف القانوني. لا يمكن تغيير ذلك لاحقًا.",
-      "availabilityOrganization": "المؤسسة بأكملها",
       "availabilityTeamNeedsMatter": "لمشاركة مهارة مع الفريق، اختر الملف القانوني المخصصة له. لا يمكن تغيير ذلك لاحقًا.",
       "blindTests": {
         "addPoint": "إضافة نقطة",
@@ -1230,7 +1238,6 @@
       },
       "reviewFiles": "مراجعة تغييرات الملفات",
       "scopePrivate": "أنا فقط",
-      "scopeTeam": "الجميع في الفريق",
       "selectFiles": "تحديد الملفات",
       "selectSkillToImport": "اختر مهارة واحدة على الأقل.",
       "selectionLimit": "يمكنك تحديد ما يصل إلى {count, plural, zero {# مهارة} one {مهارة واحدة (#)} two {مهارتين (#)} few {# مهارات} many {# مهارة} other {# مهارة}} في المرة الواحدة.",
@@ -1667,7 +1674,7 @@
       "form": {
         "scope": "مدى الظهور",
         "scopePrivate": "أنا فقط",
-        "scopeTeam": "الجميع في الفريق"
+        "scopeTeam": "الجميع في المؤسسة"
       }
     }
   },

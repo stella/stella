@@ -79,6 +79,7 @@ test("both catalogue paths project canonical skill access for every credential, 
   for (const memberRole of authorities) {
     for (const skill of rows) {
       const canDelete = mayWriteSkill({ memberRole, skill, write: "delete" });
+      const canEdit = mayWriteSkill({ memberRole, skill, write: "edit" });
       const canRead = canReadActiveSkillBody({ memberRole, skill, userId });
       const response: Parameters<
         typeof appendCustomSkillEntries
@@ -95,6 +96,9 @@ test("both catalogue paths project canonical skill access for every credential, 
       expect(response.at(0)?.installedSkillId ?? null).toBe(
         canDelete ? skill.id : null,
       );
+      expect(response.at(0)?.editableSkillId ?? null).toBe(
+        canEdit && (canRead || canDelete) ? skill.id : null,
+      );
       expect(response.at(0)?.chatSkillId ?? null).toBe(
         canRead ? skill.id : null,
       );
@@ -106,6 +110,9 @@ test("both catalogue paths project canonical skill access for every credential, 
       });
       expect(handles.installedSkillIdBySlug.get(skill.slug)).toBe(
         canDelete ? skill.id : undefined,
+      );
+      expect(handles.editableSkillIdBySlug.get(skill.slug)).toBe(
+        canEdit ? skill.id : undefined,
       );
       expect(handles.chatSkillIdBySlug.get(skill.slug)).toBe(
         canRead ? skill.id : undefined,

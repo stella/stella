@@ -100,6 +100,11 @@ export const resolveCatalogueSkillHandleMaps = ({
     preferTeam,
     rows,
   });
+  const editableSkillRowBySlug = selectCatalogueSkillRows({
+    isCandidate: (skill) => mayWriteSkill({ memberRole, skill, write: "edit" }),
+    preferTeam,
+    rows,
+  });
   const chatSkillRowBySlug = selectCatalogueSkillRows({
     isCandidate: (row) =>
       canOpenPublishedSkillChat({ memberRole, skill: row, userId }),
@@ -109,6 +114,7 @@ export const resolveCatalogueSkillHandleMaps = ({
 
   return {
     chatSkillIdBySlug: mapSkillIdsBySlug(chatSkillRowBySlug),
+    editableSkillIdBySlug: mapSkillIdsBySlug(editableSkillRowBySlug),
     enabledBySlug: mapSkillEnabledBySlug(visibleRowBySlug),
     invocationBySlug: new Map(
       [...visibleRowBySlug].map(([slug, row]) => [slug, row.invocation]),

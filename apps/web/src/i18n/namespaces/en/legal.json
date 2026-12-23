@@ -905,15 +905,23 @@
   },
   "knowledge": {
     "agentSkills": {
+      "accessAdd": "Add people or groups",
+      "accessAdmin": "Admin",
+      "accessAll": "All skills",
+      "accessChoose": "Choose skills",
+      "accessEdit": "Can edit",
+      "accessHelp": "The highest level a person has applies. People who can view can use the skill and propose changes. People who can edit can change and publish it. Admins manage access. Organization owners and admins always have admin access.",
+      "accessInherited": "Inherited from all skills",
+      "accessTitle": "Who has access",
+      "accessView": "Can view",
       "availabilityClient": "One client",
       "availabilityClientBadgeHelp": "Available only in one client's matters.",
       "availabilityClientHelp": "Usable only in this client's matters. This can't be changed later.",
       "availabilityFixedHelp": "Set when the skill was created. It can't be changed.",
-      "availabilityLabel": "Available in",
+      "availabilityLabel": "Used in",
       "availabilityMatter": "One matter",
       "availabilityMatterBadgeHelp": "Available only in one matter.",
       "availabilityMatterHelp": "Usable only in this matter. This can't be changed later.",
-      "availabilityOrganization": "Whole organization",
       "availabilityTeamNeedsMatter": "To share a skill with the team, choose the matter it is for. This can't be changed later.",
       "blindTests": {
         "addPoint": "Add a point",
@@ -1230,7 +1238,6 @@
       },
       "reviewFiles": "Review file changes",
       "scopePrivate": "Only me",
-      "scopeTeam": "Everyone in the team",
       "selectFiles": "Select files",
       "selectSkillToImport": "Select at least one skill.",
       "selectionLimit": "Select up to {count, plural, one {# skill} other {# skills}} at once.",
@@ -1667,7 +1674,7 @@
       "form": {
         "scope": "Visibility",
         "scopePrivate": "Only me",
-        "scopeTeam": "Everyone in the team"
+        "scopeTeam": "Everyone in the organization"
       }
     }
   },

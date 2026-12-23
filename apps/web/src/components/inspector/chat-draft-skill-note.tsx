@@ -12,11 +12,12 @@ type ChatDraftSkillNoteProps = {
 /** Says that a chat runs a skill with changes nobody else has yet. */
 export const ChatDraftSkillNote = ({ skill }: ChatDraftSkillNoteProps) => {
   const t = useTranslations();
-  const { detail } = useSkillView({
+  const { detail, missing } = useSkillView({
     lookAtDraft: true,
     skillId: skill?.state === "draft" ? skill.skillId : undefined,
   });
   if (
+    missing !== null ||
     detail.data === undefined ||
     (detail.data.publication === "published" && detail.data.draft === null)
   ) {

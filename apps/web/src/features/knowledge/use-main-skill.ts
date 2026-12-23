@@ -19,8 +19,8 @@ export const useMainSkill = (): ActiveSkillChatContext | undefined => {
     shouldThrow: false,
     select: (match) => match.params.skillId,
   });
-  const { access, detail } = useSkillView({ skillId });
-  const detailView = queryView(detail);
+  const { access, detail, missing } = useSkillView({ skillId });
+  const detailView = missing ?? queryView(detail);
   useQueryViewError(detailView, "useMainSkill:query");
   if (skillId === undefined || detailView.type !== "items") {
     return undefined;

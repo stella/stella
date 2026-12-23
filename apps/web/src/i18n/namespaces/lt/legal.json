@@ -905,15 +905,23 @@
   },
   "knowledge": {
     "agentSkills": {
+      "accessAdd": "Pridėti žmonių arba grupių",
+      "accessAdmin": "Administratorius",
+      "accessAll": "Visi įgūdžiai",
+      "accessChoose": "Pasirinkti įgūdžius",
+      "accessEdit": "Gali redaguoti",
+      "accessHelp": "Taikomas aukščiausias asmens turimas lygis. Kas gali peržiūrėti, gali naudoti įgūdį ir siūlyti pakeitimus. Kas gali redaguoti, gali jį keisti ir skelbti. Administratoriai valdo prieigą. Organizacijos savininkai ir administratoriai visada turi administratoriaus teises.",
+      "accessInherited": "Paveldėta iš visų įgūdžių",
+      "accessTitle": "Kas turi prieigą",
+      "accessView": "Gali peržiūrėti",
       "availabilityClient": "Vienas klientas",
       "availabilityClientBadgeHelp": "Prieinamas tik vieno kliento bylose.",
       "availabilityClientHelp": "Naudojamas tik šio kliento bylose. Vėliau to pakeisti negalima.",
       "availabilityFixedHelp": "Nustatyta kuriant įgūdį. To pakeisti negalima.",
-      "availabilityLabel": "Prieinama",
+      "availabilityLabel": "Kur naudojamas",
       "availabilityMatter": "Viena byla",
       "availabilityMatterBadgeHelp": "Prieinamas tik vienoje byloje.",
       "availabilityMatterHelp": "Naudojamas tik šioje byloje. Vėliau to pakeisti negalima.",
-      "availabilityOrganization": "Visa organizacija",
       "availabilityTeamNeedsMatter": "Norėdami bendrinti įgūdį su komanda, pasirinkite bylą, kuriai jis skirtas. Vėliau to pakeisti negalima.",
       "blindTests": {
         "addPoint": "Pridėti punktą",
@@ -1230,7 +1238,6 @@
       },
       "reviewFiles": "Peržiūrėti failų pakeitimus",
       "scopePrivate": "Tik man",
-      "scopeTeam": "Visiems komandoje",
       "selectFiles": "Pasirinkti failus",
       "selectSkillToImport": "Pasirinkite bent vieną įgūdį.",
       "selectionLimit": "Vienu metu pasirinkite iki {count, plural, one {# įgūdžio} few {# įgūdžių} many {# įgūdžio} other {# įgūdžių}}.",
@@ -1667,7 +1674,7 @@
       "form": {
         "scope": "Matomumas",
         "scopePrivate": "Tik aš",
-        "scopeTeam": "Visi komandoje"
+        "scopeTeam": "Visi organizacijoje"
       }
     }
   },

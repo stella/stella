@@ -905,15 +905,23 @@
   },
   "knowledge": {
     "agentSkills": {
+      "accessAdd": "Pievienot personas vai grupas",
+      "accessAdmin": "Administrators",
+      "accessAll": "Visas prasmes",
+      "accessChoose": "Izvēlēties prasmes",
+      "accessEdit": "Var rediģēt",
+      "accessHelp": "Ir spēkā augstākais līmenis, kas personai ir. Kas var skatīt, var izmantot prasmi un ierosināt izmaiņas. Kas var rediģēt, var to mainīt un publicēt. Administratori pārvalda piekļuvi. Organizācijas īpašniekiem un administratoriem vienmēr ir administratora tiesības.",
+      "accessInherited": "Mantots no visām prasmēm",
+      "accessTitle": "Kam ir piekļuve",
+      "accessView": "Var skatīt",
       "availabilityClient": "Viens klients",
       "availabilityClientBadgeHelp": "Pieejama tikai viena klienta lietās.",
       "availabilityClientHelp": "Izmantojama tikai šī klienta lietās. Vēlāk to nevarēs mainīt.",
       "availabilityFixedHelp": "Iestatīts, veidojot prasmi. To nevar mainīt.",
-      "availabilityLabel": "Pieejama",
+      "availabilityLabel": "Kur izmanto",
       "availabilityMatter": "Viena lieta",
       "availabilityMatterBadgeHelp": "Pieejama tikai vienā lietā.",
       "availabilityMatterHelp": "Izmantojama tikai šajā lietā. Vēlāk to nevarēs mainīt.",
-      "availabilityOrganization": "Visa organizācija",
       "availabilityTeamNeedsMatter": "Lai kopīgotu prasmi ar komandu, izvēlieties lietu, kurai tā paredzēta. Vēlāk to nevarēs mainīt.",
       "blindTests": {
         "addPoint": "Pievienot punktu",
@@ -1230,7 +1238,6 @@
       },
       "reviewFiles": "Pārskatīt failu izmaiņas",
       "scopePrivate": "Tikai es",
-      "scopeTeam": "Visi komandā",
       "selectFiles": "Atlasīt failus",
       "selectSkillToImport": "Atlasiet vismaz vienu prasmi.",
       "selectionLimit": "Vienlaikus atlasiet ne vairāk kā {count, plural, zero {# prasmes} one {# prasmi} other {# prasmes}}.",
@@ -1667,7 +1674,7 @@
       "form": {
         "scope": "Redzamība",
         "scopePrivate": "Tikai es",
-        "scopeTeam": "Visi komandā"
+        "scopeTeam": "Visi organizācijā"
       }
     }
   },

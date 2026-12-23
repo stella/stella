@@ -25,7 +25,7 @@ describe("catalogue removal", () => {
     expect(catalogueRemoval(nativeToolEntry({}))).toBe("immediate");
   });
 
-  test("a skill without an edit handle cannot be removed", () => {
+  test("a skill without an uninstall handle cannot be removed", () => {
     expect(catalogueRemoval(skillEntry({ installedSkillId: null }))).toBe(
       "none",
     );
@@ -58,6 +58,7 @@ const commonFields = (): Omit<CatalogueSkill, "kind"> => ({
   icon: null,
   installState: "installed",
   installedConnectorSlug: null,
+  editableSkillId: null,
   installedSkillId: null,
   invocation: null,
   binding: null,

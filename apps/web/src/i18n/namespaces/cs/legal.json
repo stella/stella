@@ -905,15 +905,23 @@
   },
   "knowledge": {
     "agentSkills": {
+      "accessAdd": "Přidat osoby nebo skupiny",
+      "accessAdmin": "Admin",
+      "accessAll": "Všechny dovednosti",
+      "accessChoose": "Vybrat dovednosti",
+      "accessEdit": "Úpravy",
+      "accessHelp": "Platí nejvyšší úroveň, kterou člověk má. Čtení dovoluje dovednost používat a navrhovat změny, Úpravy dovolují ji měnit a zveřejňovat, Admin spravuje přístupy. Vlastníci a administrátoři organizace mají vždy úroveň Admin.",
+      "accessInherited": "Zděděno ze všech dovedností",
+      "accessTitle": "Kdo má přístup",
+      "accessView": "Čtení",
       "availabilityClient": "Jeden klient",
       "availabilityClientBadgeHelp": "Dostupná jen ve spisech jednoho klienta.",
       "availabilityClientHelp": "Použitelná jen ve spisech tohoto klienta. Později to nelze změnit.",
       "availabilityFixedHelp": "Nastaveno při vytvoření dovednosti. Nelze to změnit.",
-      "availabilityLabel": "Dostupné v",
+      "availabilityLabel": "Kde se používá",
       "availabilityMatter": "Jeden spis",
       "availabilityMatterBadgeHelp": "Dostupná jen v jednom spisu.",
       "availabilityMatterHelp": "Použitelná jen v tomto spisu. Později to nelze změnit.",
-      "availabilityOrganization": "Celá organizace",
       "availabilityTeamNeedsMatter": "Chcete-li dovednost sdílet s týmem, vyberte spis, pro který je určena. Později to nelze změnit.",
       "blindTests": {
         "addPoint": "Přidat bod",
@@ -1230,7 +1238,6 @@
       },
       "reviewFiles": "Zkontrolovat změny souborů",
       "scopePrivate": "Jen já",
-      "scopeTeam": "Všichni v týmu",
       "selectFiles": "Vybrat soubory",
       "selectSkillToImport": "Vyberte alespoň jednu dovednost.",
       "selectionLimit": "Najednou můžete vybrat nejvýše {count, plural, one {# dovednost} few {# dovednosti} many {# dovedností} other {# dovedností}}.",
@@ -1667,7 +1674,7 @@
       "form": {
         "scope": "Viditelnost",
         "scopePrivate": "Pouze já",
-        "scopeTeam": "Všichni v týmu"
+        "scopeTeam": "Všichni v organizaci"
       }
     }
   },

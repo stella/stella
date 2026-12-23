@@ -905,15 +905,23 @@
   },
   "knowledge": {
     "agentSkills": {
+      "accessAdd": "Lisa inimesi või rühmi",
+      "accessAdmin": "Haldur",
+      "accessAll": "Kõik oskused",
+      "accessChoose": "Vali oskused",
+      "accessEdit": "Muutmine",
+      "accessHelp": "Kehtib inimese kõrgeim tase. Vaatamine lubab oskust kasutada ja muudatusi soovitada, Muutmine lubab seda muuta ja avaldada, Haldur haldab juurdepääsu. Organisatsiooni omanikel ja halduritel on alati halduri tase.",
+      "accessInherited": "Päritud kõigilt oskustelt",
+      "accessTitle": "Kellel on juurdepääs",
+      "accessView": "Vaatamine",
       "availabilityClient": "Üks klient",
       "availabilityClientBadgeHelp": "Saadaval ainult ühe kliendi toimikutes.",
       "availabilityClientHelp": "Kasutatav ainult selle kliendi toimikutes. Seda ei saa hiljem muuta.",
       "availabilityFixedHelp": "Määrati oskuse loomisel. Seda ei saa muuta.",
-      "availabilityLabel": "Saadaval",
+      "availabilityLabel": "Kus kasutatakse",
       "availabilityMatter": "Üks toimik",
       "availabilityMatterBadgeHelp": "Saadaval ainult ühes toimikus.",
       "availabilityMatterHelp": "Kasutatav ainult selles toimikus. Seda ei saa hiljem muuta.",
-      "availabilityOrganization": "Kogu organisatsioon",
       "availabilityTeamNeedsMatter": "Oskuse jagamiseks meeskonnaga valige toimik, mille jaoks see on mõeldud. Seda ei saa hiljem muuta.",
       "blindTests": {
         "addPoint": "Lisa punkt",
@@ -1230,7 +1238,6 @@
       },
       "reviewFiles": "Vaata failimuudatused üle",
       "scopePrivate": "Ainult mina",
-      "scopeTeam": "Kõik meeskonnas",
       "selectFiles": "Vali failid",
       "selectSkillToImport": "Valige vähemalt üks oskus.",
       "selectionLimit": "Vali korraga kuni {count, plural, one {# oskus} other {# oskust}}.",
@@ -1667,7 +1674,7 @@
       "form": {
         "scope": "Nähtavus",
         "scopePrivate": "Ainult mina",
-        "scopeTeam": "Kõik meeskonnas"
+        "scopeTeam": "Kõik organisatsioonis"
       }
     }
   },

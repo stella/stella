@@ -905,15 +905,23 @@
   },
   "knowledge": {
     "agentSkills": {
+      "accessAdd": "Añadir personas o grupos",
+      "accessAdmin": "Administración",
+      "accessAll": "Todas las habilidades",
+      "accessChoose": "Elegir habilidades",
+      "accessEdit": "Puede editar",
+      "accessHelp": "Se aplica el nivel más alto que tenga cada persona. Quienes pueden ver pueden usar la habilidad y proponer cambios. Quienes pueden editar pueden modificarla y publicarla. Quienes administran gestionan el acceso. Los propietarios y administradores de la organización siempre tienen permisos de administración.",
+      "accessInherited": "Heredado de todas las habilidades",
+      "accessTitle": "Quién tiene acceso",
+      "accessView": "Puede ver",
       "availabilityClient": "Un cliente",
       "availabilityClientBadgeHelp": "Disponible solo en los asuntos de un cliente.",
       "availabilityClientHelp": "Solo se puede usar en los asuntos de este cliente. No se puede cambiar después.",
       "availabilityFixedHelp": "Se fijó al crear la habilidad. No se puede cambiar.",
-      "availabilityLabel": "Disponible en",
+      "availabilityLabel": "Se usa en",
       "availabilityMatter": "Un asunto",
       "availabilityMatterBadgeHelp": "Disponible solo en un asunto.",
       "availabilityMatterHelp": "Solo se puede usar en este asunto. No se puede cambiar después.",
-      "availabilityOrganization": "Toda la organización",
       "availabilityTeamNeedsMatter": "Para compartir una habilidad con el equipo, elija el asunto al que está destinada. No se puede cambiar después.",
       "blindTests": {
         "addPoint": "Añadir un punto",
@@ -1230,7 +1238,6 @@
       },
       "reviewFiles": "Revisar cambios en archivos",
       "scopePrivate": "Solo yo",
-      "scopeTeam": "Todos en el equipo",
       "selectFiles": "Seleccionar archivos",
       "selectSkillToImport": "Seleccione al menos una habilidad.",
       "selectionLimit": "Selecciona hasta {count, plural, one {# habilidad} many {# habilidades} other {# habilidades}} a la vez.",
@@ -1667,7 +1674,7 @@
       "form": {
         "scope": "Visibilidad",
         "scopePrivate": "Solo yo",
-        "scopeTeam": "Todos en el equipo"
+        "scopeTeam": "Todos en la organización"
       }
     }
   },

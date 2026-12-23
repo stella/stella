@@ -7,8 +7,9 @@ import type { SkillCitationCheckState } from "@stll/api-contract/skill-build";
 import type { TranslationKey } from "@/i18n/types";
 import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
 import { detached } from "@/lib/detached";
+import { isMissingResourceError } from "@/lib/errors/route-resource";
 import { skillCitationCheckOptions } from "@/lib/knowledge/skill-build-queries";
-import { queryView } from "@/lib/query-view.logic";
+import { queryView, queryViewError } from "@/lib/query-view.logic";
 import { useQueryViewError } from "@/lib/use-query-view";
 import { SkillBuildLoadFailed } from "@/routes/knowledge/-member/skill-build/skill-build-load-failed";
 
@@ -35,6 +36,10 @@ export const SkillCitationCheckNotice = ({
     useQuery(skillCitationCheckOptions(organizationId, userId, skillId)),
   );
   useQueryViewError(view, "SkillCitationCheckNotice:query");
+  // The page itself says that the skill was not found.
+  if (isMissingResourceError(queryViewError(view))) {
+    return null;
+  }
   switch (view.type) {
     case "pending":
     case "empty":

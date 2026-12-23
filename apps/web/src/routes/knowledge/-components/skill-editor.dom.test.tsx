@@ -49,8 +49,12 @@ const { AIAvailabilityProvider } = await import("@/components/require-ai-key");
 const { aiAvailabilityOptions } =
   await import("@/lib/organization/ai-config-queries");
 const { roleOptions } = await import("@/lib/auth-queries");
-const { skillDetailOptions, skillProposalsOptions, skillRevisionsOptions } =
-  await import("@/lib/knowledge/queries");
+const {
+  knowledgeKeys,
+  skillDetailOptions,
+  skillProposalsOptions,
+  skillRevisionsOptions,
+} = await import("@/lib/knowledge/queries");
 const { organizationOptions } = await import("@/lib/organization/queries");
 const { toSafeId } = await import("@/lib/safe-id");
 const { workspacesNavigationOptions } =
@@ -851,23 +855,35 @@ test("a refused invocation change snaps back to the saved setting", async () => 
   });
 });
 
-test("the invocation control is disabled for someone who cannot edit the skill", async () => {
-  const { patches } = mount({ ownerUserId: "someone-else" });
+test("someone who cannot edit the skill reads its settings as text", async () => {
+  mount({ ownerUserId: "someone-else" });
   await openSettings();
-  expect(invocationControl().hasAttribute("disabled")).toBe(true);
-  expect(patches).toEqual([]);
+  expect(
+    screen.getByText(messages.knowledge.agentSkills.invocationAuto),
+  ).toBeTruthy();
+  expect(
+    screen.queryByRole("combobox", { name: messages.common.whenToUse }),
+  ).toBeNull();
+  for (const name of [
+    messages.common.name,
+    messages.knowledge.skills.commandLabel,
+  ]) {
+    expect(screen.queryByRole("textbox", { name })).toBeNull();
+  }
 });
 
-test("an unbound private skill reads as available only to its author", async () => {
+test("an unbound private skill is used in all matters by its author alone", async () => {
   mount();
   await openSettings();
   expect(
     screen.getByText(messages.knowledge.agentSkills.availabilityLabel),
   ).toBeTruthy();
-  // Once as the scope chip, once as where the skill is available.
   expect(
-    screen.getAllByText(messages.knowledge.skills.form.scopePrivate),
-  ).toHaveLength(2);
+    screen.getByText(messages.knowledge.skills.form.scopePrivate),
+  ).toBeTruthy();
+  expect(
+    screen.getByText(messages.inspector.matterPicker.allMatters),
+  ).toBeTruthy();
   expect(
     screen.getByText(messages.knowledge.agentSkills.availabilityFixedHelp),
   ).toBeTruthy();
@@ -2476,6 +2492,25 @@ test("a reload stays in full screen, and Escape first closes an open menu", asyn
 
 const fileAddress = (path: string) =>
   `${skillAddress}?${new URLSearchParams({ file: path }).toString()}`;
+
+test("a skill that is no longer the reader's to open leaves nothing of it on the page or in its panel", async () => {
+  const { answer, client } = mount({
+    history: router.createMemoryHistory({ initialEntries: [skillAddress] }),
+    panelBeside: true,
+  });
+  expect(await screen.findAllByRole("textbox")).not.toHaveLength(0);
+  answer.readStatus = 404;
+  await act(async () => {
+    await client.invalidateQueries({ queryKey: knowledgeKeys.skills.root });
+  });
+  await waitFor(() => {
+    expect(screen.queryAllByText(messages.publicTools.notFound).length).toBe(2);
+  });
+  expect(screen.queryByRole("textbox")).toBeNull();
+  expect(screen.queryByRole("combobox")).toBeNull();
+  // The breadcrumb leaves it to the page, and so does the citation check.
+  expect(document.body.textContent).not.toContain("Clause review");
+});
 
 test("a file opens from its address, and Back returns to the instructions", async () => {
   const history = router.createMemoryHistory({

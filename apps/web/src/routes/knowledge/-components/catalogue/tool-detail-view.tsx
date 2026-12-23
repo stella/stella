@@ -21,6 +21,7 @@ import { detached } from "@/lib/detached";
 import { notifyUserError } from "@/lib/errors/user-toast";
 import {
   type CatalogueDisplayEntry,
+  getEditableSkillId,
   isEffectivelyInstalled,
 } from "@/lib/knowledge/catalogue-types";
 
@@ -143,14 +144,15 @@ const ToolDetailContent = ({
   const install = useInstallEntry(organizationId);
   const uninstall = useUninstallEntry(entry, organizationId);
 
+  const editableSkillId = getEditableSkillId(entry);
   const onEditSkill = () => {
-    if (entry.kind !== "skill" || entry.installedSkillId === null) {
+    if (editableSkillId === null) {
       return;
     }
     detached(
       navigate({
         to: "/knowledge/tools/skills/$skillId",
-        params: { skillId: entry.installedSkillId },
+        params: { skillId: editableSkillId },
       }),
       "tool-detail-view.navigate",
     );
@@ -200,19 +202,17 @@ const ToolDetailContent = ({
               {t("common.add")}
             </Button>
           )}
-          {installed &&
-            entry.kind === "skill" &&
-            entry.installedSkillId !== null && (
-              <Button
-                className="flex-1"
-                onClick={onEditSkill}
-                type="button"
-                variant="outline"
-              >
-                <PencilIcon className="size-4" />
-                {t("knowledge.agentSkills.editSkill")}
-              </Button>
-            )}
+          {editableSkillId !== null && (
+            <Button
+              className="flex-1"
+              onClick={onEditSkill}
+              type="button"
+              variant="outline"
+            >
+              <PencilIcon className="size-4" />
+              {t("knowledge.agentSkills.editSkill")}
+            </Button>
+          )}
           {canRemove && (
             <Button
               className="flex-1"

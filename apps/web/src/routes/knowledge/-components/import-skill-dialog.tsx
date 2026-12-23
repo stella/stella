@@ -448,7 +448,10 @@ const ImportSkillDialogBody = ({
                 }}
                 value={scope}
               >
-                <SelectTrigger className="w-44" id="import-skill-scope">
+                <SelectTrigger
+                  className="w-fit min-w-44"
+                  id="import-skill-scope"
+                >
                   <SelectValue />
                 </SelectTrigger>
                 <SelectPopup>

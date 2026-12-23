@@ -905,15 +905,23 @@
   },
   "knowledge": {
     "agentSkills": {
+      "accessAdd": "Aggiungi persone o gruppi",
+      "accessAdmin": "Admin",
+      "accessAll": "Tutte le skill",
+      "accessChoose": "Scegli le skill",
+      "accessEdit": "Può modificare",
+      "accessHelp": "Si applica il livello più alto di ogni persona. Chi può visualizzare può usare la skill e proporre modifiche. Chi può modificare può cambiarla e pubblicarla. Gli amministratori gestiscono gli accessi. I proprietari e gli amministratori dell’organizzazione hanno sempre i diritti di amministrazione.",
+      "accessInherited": "Ereditato da tutte le skill",
+      "accessTitle": "Chi ha accesso",
+      "accessView": "Può visualizzare",
       "availabilityClient": "Un cliente",
       "availabilityClientBadgeHelp": "Disponibile solo nelle pratiche di un cliente.",
       "availabilityClientHelp": "Utilizzabile solo nelle pratiche di questo cliente. Non potrà essere modificato in seguito.",
       "availabilityFixedHelp": "Impostato alla creazione della skill. Non può essere modificato.",
-      "availabilityLabel": "Disponibile in",
+      "availabilityLabel": "Si usa in",
       "availabilityMatter": "Una pratica",
       "availabilityMatterBadgeHelp": "Disponibile solo in una pratica.",
       "availabilityMatterHelp": "Utilizzabile solo in questa pratica. Non potrà essere modificato in seguito.",
-      "availabilityOrganization": "Intera organizzazione",
       "availabilityTeamNeedsMatter": "Per condividere una skill con il team, scegli la pratica a cui è destinata. Non potrà essere modificato in seguito.",
       "blindTests": {
         "addPoint": "Aggiungi un punto",
@@ -1230,7 +1238,6 @@
       },
       "reviewFiles": "Rivedi modifiche ai file",
       "scopePrivate": "Solo io",
-      "scopeTeam": "Tutti nel team",
       "selectFiles": "Seleziona file",
       "selectSkillToImport": "Seleziona almeno una skill.",
       "selectionLimit": "Seleziona al massimo {count, plural, one {# skill} many {# skill} other {# skill}} alla volta.",
@@ -1667,7 +1674,7 @@
       "form": {
         "scope": "Visibilità",
         "scopePrivate": "Solo io",
-        "scopeTeam": "Tutti nel team"
+        "scopeTeam": "Tutti nell’organizzazione"
       }
     }
   },

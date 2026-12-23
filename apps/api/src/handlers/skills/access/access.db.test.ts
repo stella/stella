@@ -589,8 +589,7 @@ test("an edit-only credential cannot spend the owner's implicit administration",
   });
 });
 
-const refused409 = (reason: string) =>
-  expect.objectContaining({ code: 409, refusal: reason });
+const refused409 = (refusal: string) => ({ code: 409, refusal });
 
 test("a member keeps the last grant that administers a skill, and an owner may take it", async () => {
   const mine = { ...person, skillId };
@@ -600,7 +599,7 @@ test("a member keeps the last grant that administers a skill, and an owner may t
     await remove(reviewer, mine),
     await set(reviewer, mine, "edit"),
   ]) {
-    expect(handlerFailure(refused)).toEqual(
+    expect(handlerFailure(refused)).toMatchObject(
       refused409(SKILL_ACCESS_ERROR.lastAdmin),
     );
   }
@@ -611,7 +610,7 @@ test("a member keeps the last grant that administers a skill, and an owner may t
     .where(eq(member.id, ids.memberA2org));
   try {
     expect(handlerFailure(await set(reviewer, colleague, "admin"))).toBeNull();
-    expect(handlerFailure(await remove(reviewer, mine))).toEqual(
+    expect(handlerFailure(await remove(reviewer, mine))).toMatchObject(
       refused409(SKILL_ACCESS_ERROR.lastAdmin),
     );
   } finally {
@@ -645,7 +644,7 @@ test("an administering group counts as another Admin while somebody is in it", a
     await db
       .delete(organizationGroupMembers)
       .where(eq(organizationGroupMembers.groupId, groupId));
-    expect(handlerFailure(await remove(memberAdmin, mine))).toEqual(
+    expect(handlerFailure(await remove(memberAdmin, mine))).toMatchObject(
       refused409(SKILL_ACCESS_ERROR.lastAdmin),
     );
     await db
@@ -703,7 +702,7 @@ test("a skill that holds the billing guideline stays open to everyone, in either
 
   // Restricted first: its file is no guideline until everyone has the skill.
   expect(handlerFailure(await remove(owner, everyone))).toBeNull();
-  expect(handlerFailure(await chooseGuideline([file]))).toEqual(
+  expect(handlerFailure(await chooseGuideline([file]))).toMatchObject(
     refused409(BILLING_GUIDELINE_RESTRICTED_SKILL_CODE),
   );
   expect(await db.$count(billingGuidelineFiles)).toBe(0);
@@ -712,14 +711,16 @@ test("a skill that holds the billing guideline stays open to everyone, in either
   expect(handlerFailure(await set(owner, all, "view"))).toBeNull();
   expect(handlerFailure(await chooseGuideline([file]))).toBeNull();
   const refused = handlerFailure(await remove(owner, all));
-  expect(refused).toEqual(refused409(SKILL_ACCESS_ERROR.billingGuideline));
+  expect(refused).toMatchObject(
+    refused409(SKILL_ACCESS_ERROR.billingGuideline),
+  );
   expect(refused?.message).toContain("references/billing.md");
   expect(refused?.message).toContain("Review draft");
 
   // With its own grant beside it, either one may go, but not both.
   expect(handlerFailure(await set(owner, everyone, "view"))).toBeNull();
   expect(handlerFailure(await remove(owner, all))).toBeNull();
-  expect(handlerFailure(await remove(owner, everyone))).toEqual(
+  expect(handlerFailure(await remove(owner, everyone))).toMatchObject(
     refused409(SKILL_ACCESS_ERROR.billingGuideline),
   );
   // Another recipient and another skill are nobody's guideline.
@@ -753,7 +754,9 @@ test("a guideline in a skill the caller cannot open is counted and not named", a
   const all = { ...organization, skillId: null };
   expect(handlerFailure(await set(owner, all, "view"))).toBeNull();
   const refused = handlerFailure(await remove(owner, all));
-  expect(refused).toEqual(refused409(SKILL_ACCESS_ERROR.billingGuideline));
+  expect(refused).toMatchObject(
+    refused409(SKILL_ACCESS_ERROR.billingGuideline),
+  );
   expect(refused?.message).not.toContain("billing.md");
 });
 
