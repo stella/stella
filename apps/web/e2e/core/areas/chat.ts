@@ -57,8 +57,9 @@ export const chatArea = {
   required: {
     [tags.template]: savedTemplate,
     [tags.templateAiEdit]: ["send", ...savedTemplate],
+    // agent-skills.spec.ts commits description and name via PATCH, then
+    // publishes via POST /publish (no third PATCH).
     [tags.teamSkill]: [
-      "update-skill",
       "update-skill",
       "update-skill",
       "skill",
