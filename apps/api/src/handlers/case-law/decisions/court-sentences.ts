@@ -8,7 +8,10 @@ import {
 import { caseLawCourtSentences, caseLawSources } from "@/api/db/schema";
 import type { SafeId } from "@/api/lib/branded-types";
 import type { CaseLawPublicReadTransaction } from "@/api/lib/case-law-public-read-db";
-import { storedCourtSentences } from "@/api/lib/case-law/court-sentences";
+import {
+  jurisdictionHasCourtSentences,
+  storedCourtSentences,
+} from "@/api/lib/case-law/court-sentences";
 import { allowsDerivedAi } from "@/api/lib/legal-search/corpus-source";
 import { truncateTextBytes } from "@/api/lib/search/response-text-bounds";
 
@@ -19,10 +22,15 @@ import { truncateTextBytes } from "@/api/lib/search/response-text-bounds";
 export const readDecisionCourtSentences = async ({
   tx,
   decisionId,
+  jurisdiction,
 }: {
   tx: CaseLawPublicReadTransaction;
   decisionId: SafeId<"caseLawDecision">;
+  jurisdiction: string;
 }): Promise<CourtSentenceRecord[]> => {
+  if (!jurisdictionHasCourtSentences(jurisdiction)) {
+    return [];
+  }
   const rows = await tx
     .select({
       sourceUrl: caseLawCourtSentences.sourceUrl,

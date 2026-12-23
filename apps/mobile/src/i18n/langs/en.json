@@ -837,6 +837,7 @@
     "warmTitle": "Keep microphone warm"
   },
   "law": {
+    "courtSentencesReadFailed": "The court’s legal sentences could not be loaded",
     "headnote": "Headnote",
     "loadFailed": "Case law could not be loaded.",
     "newest": "Newest decisions",

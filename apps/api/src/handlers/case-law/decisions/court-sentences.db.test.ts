@@ -21,6 +21,7 @@ import {
   corpusIndexGenerations,
   corpusIndexProjectionStates,
 } from "@/api/db/schema";
+import { readDecisionCourtSentences } from "@/api/handlers/case-law/decisions/court-sentences";
 import { readDecisionHandler } from "@/api/handlers/case-law/decisions/get";
 import {
   projectDecisionReader,
@@ -353,6 +354,51 @@ test("a record attached to a retired copy answers for the decision it was retire
     sourceDocumentId: (await attachment()).sourceDocumentId,
   });
   expect(await fingerprint(canonical)).toBe(without);
+});
+
+test("removing a record reaches the decision its host was retired into, once the retired row is gone", async () => {
+  const canonical = await storeDecision(`${RECORD.ecli.slice(0, -1)}2`);
+  const without = await fingerprint(canonical);
+  await attachSentences();
+  await db.insert(caseLawDecisionAliases).values({
+    retiredDecisionId: decisionId,
+    canonicalDecisionId: canonical,
+    pairKind: CASE_LAW_DECISION_ALIAS_PAIR_KIND.republished,
+  });
+  await db.delete(caseLawDecisions).where(eq(caseLawDecisions.id, decisionId));
+  await mirrorUntilIdle();
+  await db.transaction(
+    async (tx) =>
+      await advanceCorpusProjectionDesiredStateTx(testTransaction(tx), {
+        family: "case_law",
+        entityId: canonical,
+      }),
+  );
+  expect(await searched(canonical)).toEqual(SENTENCES);
+  expect(await fingerprint(canonical)).not.toBe(without);
+
+  await removeHeldAttachmentAtPublisher({
+    scopedDb: createIngestionRoleScopedDb(db),
+    sourceId: sentenceSource,
+    sourceDocumentId: (await attachment()).sourceDocumentId,
+  });
+  expect(await fingerprint(canonical)).toBe(without);
+  expect(await searched(canonical)).toEqual([]);
+});
+
+test("a decision of a jurisdiction without such a source pays no query", async () => {
+  const tx = asTestRaw<CaseLawPublicReadTransaction>({
+    select: () => panic("No query is due"),
+  });
+  expect(
+    await readDecisionCourtSentences({ tx, decisionId, jurisdiction: "CZE" }),
+  ).toEqual([]);
+  // The same transaction refuses a jurisdiction that has one.
+  expect(
+    await rejectionOf(
+      readDecisionCourtSentences({ tx, decisionId, jurisdiction: "SVK" }),
+    ),
+  ).toBeDefined();
 });
 
 test("the view is the reader's alone, and the records behind it stay closed to it", async () => {

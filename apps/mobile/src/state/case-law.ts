@@ -298,6 +298,23 @@ const textFieldsSchema = v.object({
   summary: v.optional(textFieldSchema, absentField),
 });
 
+/** A court's own legal sentences about a decision, as this app could read them. */
+type DecisionCourtSentences =
+  | { readonly type: "none" }
+  | {
+      readonly type: "records";
+      readonly records: readonly CourtSentenceRecord[];
+    }
+  | { readonly type: "unreadable" };
+
+const courtSentencesSchema = v.pipe(
+  courtSentenceRecordsSchema,
+  v.transform((records): DecisionCourtSentences => ({
+    type: "records",
+    records,
+  })),
+);
+
 const decisionSchema = v.object({
   id: v.pipe(v.string(), v.minLength(1)),
   caseNumber: v.string(),
@@ -320,10 +337,10 @@ const decisionSchema = v.object({
     v.nullable(v.enum(DECISION_BODY_UNAVAILABLE_REASON)),
   ),
   textFields: v.optional(textFieldsSchema, () => v.parse(textFieldsSchema, {})),
-  // Drawn whole or not at all: an unreadable record never costs the decision.
-  courtLegalSentences: v.fallback(
-    v.optional(courtSentenceRecordsSchema),
-    undefined,
+  // An unreadable record never costs the decision, and never reads as none:
+  // the fallback sits inside, since outside it would answer an absent key too.
+  courtLegalSentences: v.optional(
+    v.fallback(courtSentencesSchema, { type: "unreadable" }),
   ),
   fulltext: v.nullish(v.string()),
   sourceUrl: v.nullish(v.string()),
@@ -345,7 +362,7 @@ export type Decision = {
   readonly caseNumberType: DecisionPrimaryReferenceType;
   readonly textFields: ReadDecisionTextFields;
   /** A court's own legal sentences about the decision, with their source. */
-  readonly courtLegalSentences: readonly CourtSentenceRecord[];
+  readonly courtLegalSentences: DecisionCourtSentences;
   /** Plain judgment text when the structured document has no body. */
   readonly fulltext: string | null;
   readonly sourceUrl: string | null;
@@ -384,7 +401,7 @@ export const readDecision = async ({
     blocks: legacyDecisionBlocks(decision.documentAst),
     caseNumberType: decision.caseNumberType,
     textFields: decision.textFields,
-    courtLegalSentences: decision.courtLegalSentences ?? [],
+    courtLegalSentences: decision.courtLegalSentences ?? { type: "none" },
     fulltext: decision.fulltext ?? null,
     sourceUrl: decision.sourceUrl ?? null,
     webPath: createCaseLawDecisionPath(

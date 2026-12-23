@@ -1948,13 +1948,19 @@ export const removeHeldAttachmentAtPublisher = async ({
               .where(eq(caseLawDecisions.id, stored.hostDecisionId))
               .limit(1)
           ).at(0);
-    // A host retired since is searched as the decision it was retired into.
+    // A host retired since is searched as the decision it was retired into,
+    // also once its own row is gone.
     const projected =
-      host === undefined ? undefined : await projectedHostTx(tx, host.id);
+      stored.hostDecisionId === null
+        ? undefined
+        : await projectedHostTx(tx, stored.hostDecisionId);
     const projectionLock =
-      host === undefined || projected === undefined
+      projected === undefined
         ? null
-        : await lockHostProjectionsTx(tx, [projected, host]);
+        : await lockHostProjectionsTx(
+            tx,
+            host === undefined ? [projected] : [projected, host],
+          );
     // audit: skip — publisher removal of a source record; its host decision stays
     await tx
       .delete(caseLawHeldDecisionAttachments)
@@ -1973,13 +1979,16 @@ export const removeHeldAttachmentAtPublisher = async ({
         },
         { countedInputs: "kept" },
       );
-      if (projectionLock !== null) {
-        for (const entityId of new Set([host.id, projected?.id ?? host.id])) {
-          await synchronizeLockedCorpusProjectionDesiredStateTx(tx, {
-            lock: projectionLock,
-            subject: { family: "case_law", entityId },
-          });
-        }
+    }
+    if (projected !== undefined && projectionLock !== null) {
+      for (const entityId of new Set([
+        projected.id,
+        host?.id ?? projected.id,
+      ])) {
+        await synchronizeLockedCorpusProjectionDesiredStateTx(tx, {
+          lock: projectionLock,
+          subject: { family: "case_law", entityId },
+        });
       }
     }
     await clearIngestionFailureEvidenceTx(tx, { sourceId, sourceDocumentId });

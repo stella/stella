@@ -837,6 +837,7 @@
     "warmTitle": "Trzymaj mikrofon w gotowości"
   },
   "law": {
+    "courtSentencesReadFailed": "Nie udało się wczytać tez sądu",
     "headnote": "Teza",
     "loadFailed": "Nie udało się wczytać orzecznictwa.",
     "newest": "Najnowsze orzeczenia",

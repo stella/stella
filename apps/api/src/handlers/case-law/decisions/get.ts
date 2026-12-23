@@ -1315,7 +1315,11 @@ export const readDecisionHandler = definePublicLawSharedQuery(
       listCaseFileDocuments({ tx, decision, cursor: caseFileCursor }),
       readOwnReviews({ tx, decisionId, countries: subject.countries }),
       decisionTextShown(decision)
-        ? readDecisionCourtSentences({ tx, decisionId })
+        ? readDecisionCourtSentences({
+            tx,
+            decisionId,
+            jurisdiction: decision.country,
+          })
         : [],
     ]);
 

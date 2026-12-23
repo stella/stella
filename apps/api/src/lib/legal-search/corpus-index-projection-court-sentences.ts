@@ -2,15 +2,13 @@ import { panic } from "better-result";
 import { sql } from "drizzle-orm";
 import * as v from "valibot";
 
-import { IMPORT_SOURCE_MANIFESTS } from "@stll/case-law-ingestion-core/adapter-manifest";
-
 import type { Transaction } from "@/api/db/types";
 import type { SafeId } from "@/api/lib/branded-types";
-import { storedCourtSentences } from "@/api/lib/case-law/court-sentences";
 import {
-  COURT_SENTENCE_SOURCE_KEYS,
-  courtSentenceRowsSql,
-} from "@/api/lib/case-law/court-sentences-sql";
+  jurisdictionHasCourtSentences,
+  storedCourtSentences,
+} from "@/api/lib/case-law/court-sentences";
+import { courtSentenceRowsSql } from "@/api/lib/case-law/court-sentences-sql";
 import { executedRows } from "@/api/lib/db/executed-rows";
 import { readAsIngestionRole } from "@/api/lib/db/ingestion-role";
 
@@ -18,10 +16,6 @@ type SentenceDecision = {
   id: SafeId<"caseLawDecision">;
   jurisdiction: string;
 };
-
-const SENTENCE_JURISDICTIONS: ReadonlySet<string> = new Set(
-  COURT_SENTENCE_SOURCE_KEYS.map((key) => IMPORT_SOURCE_MANIFESTS[key].country),
-);
 
 const rowSchema = v.object({
   decisionId: v.string(),
@@ -47,7 +41,7 @@ export const readCaseLawCourtSentences = async (
     decisions.map(({ id }): [string, string[]] => [String(id), []]),
   );
   const ids = decisions
-    .filter(({ jurisdiction }) => SENTENCE_JURISDICTIONS.has(jurisdiction))
+    .filter(({ jurisdiction }) => jurisdictionHasCourtSentences(jurisdiction))
     .map(({ id }) => id);
   if (ids.length === 0) {
     return byDecision;

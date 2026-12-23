@@ -837,6 +837,7 @@
     "warmTitle": "Nechat mikrofon zapnutý"
   },
   "law": {
+    "courtSentencesReadFailed": "Právní věty soudu se nepodařilo načíst",
     "headnote": "Právní věta",
     "loadFailed": "Judikaturu se nepodařilo načíst.",
     "newest": "Nejnovější rozhodnutí",
