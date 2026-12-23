@@ -98,7 +98,10 @@ test(
         .getByRole("button", { exact: true, name: "Upload new version" })
         .click(ready);
       await (await chooser).setFiles({ ...file, buffer: second });
-      await expect(current(2)).toBeVisible(ready);
+      await expect(
+        current(2),
+        "the stored version appears after the lost reply",
+      ).toBeVisible(ready);
       expect(replyLost).toBe(true);
       await expect(page.getByText("Version upload failed")).toHaveCount(0);
       const [reserved, ...finalized] = sent;

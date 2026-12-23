@@ -53,11 +53,10 @@ const pathsOf = ({ items }: Tree) => {
       ? item.name
       : `${pathOf(item.parentId)}/${item.name}`;
   };
-  return new Map(
-    [...byId].map(([entityId, { stored }]) => [
-      pathOf(entityId),
-      { entityId, stored },
-    ]),
+  // A list, since two files of one name in one folder must stay two.
+  return [...byId].map(
+    ([entityId, { stored }]) =>
+      [pathOf(entityId), { entityId, stored }] as const,
   );
 };
 
@@ -125,7 +124,7 @@ test(
           buffer: neighbourBytes,
         },
       );
-      const read = async (workspaceId: string) =>
+      const list = async (workspaceId: string) =>
         pathsOf(
           await apiPost<Tree>(
             request,
@@ -133,11 +132,21 @@ test(
             {},
           ),
         );
-      const expectPaths = async (workspaceId: string, expected: string[]) => {
+      const read = async (workspaceId: string) =>
+        new Map(await list(workspaceId));
+      const expectPaths = async (
+        workspaceId: string,
+        expected: string[],
+        message = "the matter holds exactly these folders and files",
+      ) => {
         await expect
-          .poll(async () => [...(await read(workspaceId)).keys()].toSorted(), {
-            timeout: PLAYWRIGHT_EXPECT_TIMEOUT_60_SECONDS_MS,
-          })
+          .poll(
+            async () =>
+              (await list(workspaceId))
+                .map(([filePath]) => filePath)
+                .toSorted(),
+            { message, timeout: PLAYWRIGHT_EXPECT_TIMEOUT_60_SECONDS_MS },
+          )
           .toEqual(expected.toSorted());
       };
 
@@ -253,7 +262,11 @@ test(
         page.getByText("Copied to Matter", { exact: true }),
       ).toBeVisible(ready);
       await expect(dialog).toBeHidden(ready);
-      await expectPaths(archive.id, [AGREEMENT]);
+      await expectPaths(
+        archive.id,
+        [AGREEMENT],
+        "the repeated copy makes one file",
+      );
 
       const object = new URL(
         `/${bucket}/${session.activeOrganizationId}/${matter.id}/${agreement.fileId}.docx`,
