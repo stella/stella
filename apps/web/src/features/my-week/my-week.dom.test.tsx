@@ -1848,9 +1848,10 @@ describe("missing effective rate", () => {
         });
         await waitFor(() => expect(toasts).toHaveBeenCalled());
         await findEnabledAction(acceptLabel);
-        expect(toasts.mock.calls.map(([toast]) => toast.title)).toEqual([
-          message,
-        ]);
+        expect(toasts).toHaveBeenCalledTimes(1);
+        expect(toasts).toHaveBeenCalledWith(
+          expect.objectContaining({ title: message }),
+        );
       } finally {
         toasts.mockRestore();
       }
