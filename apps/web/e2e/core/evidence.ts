@@ -47,10 +47,39 @@ const writes = [
     /^POST \/v1\/entities\/(?<workspaceId>[^/]+)\/entity\/(?<entityId>[^/]+)\/versions\/[^/]+\/restore$/u,
   ],
   ["rename-file", /^PATCH \/v1\/entities\/(?<workspaceId>[^/]+)\/rename$/u],
+  ["create-matter", /^PUT \/v1\/workspaces$/u],
   ["update-matter", /^POST \/v1\/workspaces\/(?<workspaceId>[^/]+)$/u],
+  [
+    "archive-matter",
+    /^POST \/v1\/workspaces\/(?<workspaceId>[^/]+)\/archive$/u,
+  ],
+  [
+    "unarchive-matter",
+    /^POST \/v1\/workspaces\/(?<workspaceId>[^/]+)\/unarchive$/u,
+  ],
+  ["delete-matter", /^DELETE \/v1\/workspaces\/(?<workspaceId>[^/]+)$/u],
   ["save-template", /^POST \/v1\/templates\/(?<templateId>[^/]+)\/document$/u],
   ["create-task", /^PUT \/v1\/tasks\/(?<workspaceId>[^/]+)$/u],
   ["update-task", /^PATCH \/v1\/tasks\/(?<workspaceId>[^/]+)$/u],
+  ["assign-task", /^POST \/v1\/tasks\/(?<workspaceId>[^/]+)\/assignees$/u],
+  ["create-view", /^PUT \/v1\/views\/(?<workspaceId>[^/]+)$/u],
+  [
+    "export-report",
+    /^POST \/v1\/workspaces\/(?<workspaceId>[^/]+)\/reports\/export$/u,
+  ],
+  ["update-org-settings", /^POST \/v1\/organization-settings$/u],
+  ["apply-vat-preset", /^POST \/v1\/vat-rates\/apply-preset$/u],
+  ["create-seller-profile", /^POST \/v1\/seller-profiles$/u],
+  ["create-document-type", /^POST \/v1\/document-types$/u],
+  ["create-style-set", /^PUT \/v1\/style-sets$/u],
+  [
+    "upload-letterhead",
+    /^POST \/v1\/organization-settings\/document-designs\/letterheads$/u,
+  ],
+  [
+    "create-styled-document",
+    /^PUT \/v1\/entities\/(?<workspaceId>[^/]+)\/blank-document-from-style-set$/u,
+  ],
   ["log-time", /^PUT \/v1\/time-entries\/(?<workspaceId>[^/]+)$/u],
   ["submit-time", /^POST \/v1\/time-entries\/me\/submissions$/u],
   ["approve-time", /^POST \/v1\/time-entries\/approve$/u],
@@ -78,10 +107,26 @@ const reads = [
     /^GET \/v1\/entities\/(?<workspaceId>[^/]+)\/entity\/(?<entityId>[^/]+)$/u,
   ],
   ["tree", /^POST \/v1\/entities\/(?<workspaceId>[^/]+)\/filesystem-tree$/u],
+  ["matters", /^GET \/v1\/workspaces$/u],
   ["matter", /^GET \/v1\/workspaces\/(?<workspaceId>[^/]+)$/u],
+  ["search", /^POST \/v1\/search$/u],
+  ["notifications", /^GET \/v1\/notifications$/u],
   ["title", /^GET \/v1\/chat\/threads\/(?<threadId>[^/]+)\/title$/u],
   ["messages", /^GET \/v1\/chat\/threads\/([^/]+)\/messages$/u],
   ["task", /^GET \/v1\/tasks\/(?<workspaceId>[^/]+)\/(?<taskId>[^/]+)$/u],
+  ["calendar-tasks", /^POST \/v1\/tasks\/(?<workspaceId>[^/]+)\/calendar$/u],
+  ["deadlines", /^GET \/v1\/workspaces\/(?<workspaceId>[^/]+)\/deadlines$/u],
+  ["views", /^GET \/v1\/views\/(?<workspaceId>[^/]+)$/u],
+  [
+    "report-export",
+    /^GET \/v1\/workspaces\/(?<workspaceId>[^/]+)\/reports\/(?<exportId>[^/]+)$/u,
+  ],
+  ["org-settings", /^GET \/v1\/organization-settings$/u],
+  ["vat-rates", /^GET \/v1\/vat-rates$/u],
+  ["seller-profiles", /^GET \/v1\/seller-profiles$/u],
+  ["document-types", /^GET \/v1\/document-types$/u],
+  ["style-sets", /^GET \/v1\/style-sets$/u],
+  ["document-designs", /^GET \/v1\/organization-settings\/document-designs$/u],
   [
     "time-entry",
     /^GET \/v1\/time-entries\/(?<workspaceId>[^/]+)\/(?<timeEntryId>[^/]+)$/u,
@@ -112,10 +157,24 @@ export const WRITE_DOMAIN = {
   upload: "uploads",
   restore: "entities",
   "rename-file": "entities",
+  "create-matter": "matters",
   "update-matter": "matters",
+  "archive-matter": "matters",
+  "unarchive-matter": "matters",
+  "delete-matter": "matters",
   "save-template": "templates",
   "create-task": "tasks",
   "update-task": "tasks",
+  "assign-task": "tasks",
+  "create-view": "views",
+  "export-report": "reports",
+  "update-org-settings": "organization-settings",
+  "apply-vat-preset": "vat-rates",
+  "create-seller-profile": "seller-profiles",
+  "create-document-type": "document-types",
+  "create-style-set": "style-sets",
+  "upload-letterhead": "organization-settings",
+  "create-styled-document": "entities",
   "log-time": "time-entries",
   "submit-time": "time-entries",
   "approve-time": "time-entries",
@@ -465,6 +524,7 @@ const bodyTargets = {
     listId: v.optional(v.pipe(v.string(), v.nonEmpty())),
   }),
   "update-task": v.object({ taskId: v.pipe(v.string(), v.nonEmpty()) }),
+  "assign-task": v.object({ taskId: v.pipe(v.string(), v.nonEmpty()) }),
   "rename-file": entityTarget,
 } as const;
 
@@ -514,6 +574,7 @@ const writeTarget = (
   if (
     kind !== "create-task" &&
     kind !== "update-task" &&
+    kind !== "assign-task" &&
     kind !== "rename-file"
   ) {
     return { ...match.groups };
@@ -542,8 +603,12 @@ type BrowserResponse = Pick<Response, "ok" | "serverAddr"> & {
 
 const identityKeys = {
   open: "sessionId",
+  "create-matter": "id",
   "create-list": "id",
   "create-task": "entityId",
+  "create-view": "id",
+  "export-report": "exportId",
+  "create-styled-document": "entityId",
   "log-time": "id",
   "create-invoice": "id",
 } as const satisfies {
@@ -551,15 +616,29 @@ const identityKeys = {
     "v1/entities/:workspaceId/desktop-edit-sessions/open",
     "post"
   >;
+  "create-matter": keyof ApiOk<"v1/workspaces", "put">;
   "create-list": keyof ApiOk<"v1/lists/:workspaceId", "put">;
   "create-task": keyof ApiOk<"v1/tasks/:workspaceId", "put">;
+  "create-view": keyof ApiOk<"v1/views/:workspaceId", "put">;
+  "export-report": keyof ApiOk<
+    "v1/workspaces/:workspaceId/reports/export",
+    "post"
+  >;
+  "create-styled-document": keyof ApiOk<
+    "v1/entities/:workspaceId/blank-document-from-style-set",
+    "put"
+  >;
   "log-time": keyof ApiOk<"v1/time-entries/:workspaceId", "put">;
   "create-invoice": keyof ApiOk<"v1/invoices/:workspaceId", "put">;
 };
 
 const createdTargets = {
+  "create-matter": "workspaceId",
   "create-list": "listId",
   "create-task": "taskId",
+  "create-view": "viewId",
+  "export-report": "exportId",
+  "create-styled-document": "entityId",
   "log-time": "timeEntryId",
   "create-invoice": "invoiceId",
 } as const;
