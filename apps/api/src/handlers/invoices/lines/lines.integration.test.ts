@@ -14,6 +14,7 @@ import { calculateDocumentTotals } from "@stll/invoicing";
 import { assertProperty } from "@stll/property-testing";
 
 import { user as authUser } from "@/api/db/auth-schema";
+import type { SafeDb } from "@/api/db/safe-db";
 import {
   BILLING_STATUS,
   expenses,
@@ -63,10 +64,7 @@ import {
 } from "@/api/tests/helpers/issuing-seller";
 import { serveForTest } from "@/api/tests/helpers/test-server";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
-import {
-  driverScopedDb,
-  testTransaction,
-} from "@/api/tests/helpers/test-transaction";
+import { testTransaction } from "@/api/tests/helpers/test-transaction";
 import {
   getRlsFixture,
   releaseRlsFixture,
@@ -589,8 +587,8 @@ describe("invoice lines", () => {
       const exportContext = {
         organizationId: ids.orgA,
         workspaceId: ids.wsA1,
-        scopedDb: driverScopedDb(
-          createScopedDb(testDb, [ids.wsA1], ids.orgA, ids.userA1),
+        safeDb: asTestRaw<SafeDb>(
+          createSafeDb(testDb, [ids.wsA1], ids.orgA, ids.userA1),
         ),
         query: {
           workItemId: ids.entityA1,
@@ -598,7 +596,7 @@ describe("invoice lines", () => {
           dateTo: dateWorked,
         },
       };
-      const csv = await exportCsvHandler(exportContext);
+      const csv = (await exportCsvHandler(exportContext)).unwrap().body;
       const courtesy = csv
         .split("\n")
         .filter((row) => row.includes("Courtesy work"));
@@ -607,12 +605,12 @@ describe("invoice lines", () => {
         true,
       );
       const pdf = new TextDecoder().decode(
-        await exportPdfHandler(exportContext),
+        (await exportPdfHandler(exportContext)).unwrap().body,
       );
       expect(pdf).toContain("Rate: USD 200.00/hr  Amount: USD 0.00");
       expect(pdf).toContain("Total Amount: USD 200.00");
       const ledes = await exportLedesHandler(exportContext);
-      const ledesText = ledes.unwrap();
+      const ledesText = ledes.unwrap().body;
       expect(ledesText).not.toContain("Courtesy work");
       expect(ledesText).toContain("|200.00|");
       expect(ledesText).toContain("Drafted the response");

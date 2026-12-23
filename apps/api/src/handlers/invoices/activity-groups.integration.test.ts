@@ -5,6 +5,7 @@ import { eq, inArray } from "drizzle-orm";
 import { TIME_ENTRY_ACTIVITY_GROUP } from "@stll/api-contract";
 
 import { user as authUser } from "@/api/db/auth-schema";
+import type { SafeDb } from "@/api/db/safe-db";
 import { featureEnrolments, invoices, timeEntries } from "@/api/db/schema";
 import { createSafeDb, createScopedDb } from "@/api/db/scoped";
 import { exportCsvHandler } from "@/api/handlers/time-entries/csv/export";
@@ -104,8 +105,8 @@ const seedEntries = async () => {
 const exportContext = () => ({
   organizationId: ids.orgA,
   workspaceId: ids.wsA2,
-  scopedDb: driverScopedDb(
-    createScopedDb(db, [ids.wsA2], ids.orgA, ids.userAdmin),
+  safeDb: asTestRaw<SafeDb>(
+    createSafeDb(db, [ids.wsA2], ids.orgA, ids.userAdmin),
   ),
   query: { dateFrom: DAY, dateTo: DAY },
 });
@@ -152,19 +153,23 @@ test("matter exports include their explicit client activity group and exclude or
   const ledes = await exportLedesHandler(context);
   expect(Result.isError(ledes)).toBe(false);
   if (Result.isOk(ledes)) {
-    expect(ledes.value).toContain("Exported client work");
-    expect(ledes.value).not.toContain("Private internal work");
+    expect(ledes.value.body).toContain("Exported client work");
+    expect(ledes.value.body).not.toContain("Private internal work");
   }
-  const csv = await exportCsvHandler(context);
+  const csv = (await exportCsvHandler(context)).unwrap().body;
   expect(csv).toContain("Activity Group");
   expect(csv).toContain("Exported client work");
   expect(csv).not.toContain("Private internal work");
-  const pdf = new TextDecoder().decode(await exportPdfHandler(context));
+  const pdf = new TextDecoder().decode(
+    (await exportPdfHandler(context)).unwrap().body,
+  );
   expect(pdf).toContain("Activity group: client");
   expect(pdf).not.toContain("Private internal work");
   // The owner can see the internal row: exclusion is the report's scope, not RLS hiding it.
   expect(
-    await context.scopedDb((tx) =>
+    await driverScopedDb(
+      createScopedDb(db, [ids.wsA2], ids.orgA, ids.userAdmin),
+    )((tx) =>
       tx.query.timeEntries.findFirst({
         where: { id: { eq: internalId } },
       }),

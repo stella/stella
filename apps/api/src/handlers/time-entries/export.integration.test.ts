@@ -1,0 +1,344 @@
+import { panic } from "better-result";
+import {
+  afterAll,
+  beforeAll,
+  beforeEach,
+  expect,
+  setDefaultTimeout,
+  test,
+} from "bun:test";
+import { and, eq, inArray, sql } from "drizzle-orm";
+
+import { user as authUser } from "@/api/db/auth-schema";
+import { auditLogs, featureEnrolments, timeEntries } from "@/api/db/schema";
+import { createSafeDb, readInSnapshot } from "@/api/db/scoped";
+import { toResponse } from "@/api/http/respond";
+import { AUDIT_ACTION, createAuditRecorder } from "@/api/lib/audit-log";
+import { createSafeId } from "@/api/lib/branded-types";
+import { readAllPages } from "@/api/lib/db/read-all-pages";
+import { HandlerError } from "@/api/lib/errors/tagged-errors";
+import { LIMITS } from "@/api/lib/limits";
+import { DOCUMENT_BYTES_ADMISSION } from "@/api/lib/load/document-bytes-admission";
+import { cents } from "@/api/lib/money";
+import { sessionMemberRole } from "@/api/lib/permission-authorization";
+import { createTestHandlerContext } from "@/api/tests/helpers/handler-context";
+import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { enrolledTimeBillingSnapshot } from "@/api/tests/helpers/time-billing-enrolment";
+import {
+  getRlsFixture,
+  releaseRlsFixture,
+} from "@/api/tests/security/rls-fixture";
+import type { TestIds } from "@/api/tests/security/rls-helpers";
+import type { TestDatabase } from "@/api/tests/security/test-utils";
+
+import exportCsv, { exportCsvHandler } from "./csv/export";
+import type { TimeEntryExportHandlerProps } from "./export-query";
+import exportLedes, { exportLedesHandler } from "./ledes/export";
+import exportPdf, { exportPdfHandler } from "./pdf/export";
+
+// timeout: inserts and exports more than ten thousand entries on PGlite
+setDefaultTimeout(120_000);
+
+/** One hour at this rate, so N entries total N times ten. */
+const RATE = cents(1000);
+const DAYS = ["2031-03-01", "2031-03-02", "2031-03-02", "2031-03-02"] as const;
+const SELECTION = { dateFrom: "2031-03-01", dateTo: "2031-03-31" } as const;
+
+let db: TestDatabase;
+let ids: TestIds;
+
+const cleanup = async () => {
+  await db
+    .delete(timeEntries)
+    .where(
+      and(
+        eq(timeEntries.workspaceId, ids.wsA2),
+        inArray(timeEntries.dateWorked, [...DAYS, "2031-03-03"]),
+      ),
+    );
+  await db
+    .delete(auditLogs)
+    .where(
+      and(
+        eq(auditLogs.resourceId, ids.wsA2),
+        eq(auditLogs.action, AUDIT_ACTION.DOWNLOAD),
+      ),
+    );
+};
+
+beforeAll(async () => {
+  const fixture = await getRlsFixture();
+  db = fixture.testDb;
+  ids = fixture.ids;
+  await db
+    .update(authUser)
+    .set({ emailVerified: true })
+    .where(eq(authUser.id, ids.userAdmin));
+  await db
+    .insert(featureEnrolments)
+    .values({
+      organizationId: ids.orgA,
+      userId: ids.userAdmin,
+      featureId: "time-billing",
+    })
+    .onConflictDoNothing();
+});
+beforeEach(cleanup);
+afterAll(async () => {
+  try {
+    await cleanup();
+  } finally {
+    await releaseRlsFixture();
+  }
+});
+
+const entry = (dateWorked: string, narrative: string) => ({
+  id: createSafeId<"timeEntry">(),
+  organizationId: ids.orgA,
+  workspaceId: ids.wsA2,
+  userId: ids.userAdmin,
+  dateWorked,
+  timezoneId: "UTC",
+  durationMinutes: 60,
+  billedMinutes: 60,
+  rateAtEntry: RATE,
+  currency: "USD",
+  narrative,
+  status: "approved" as const,
+});
+
+/** `count` entries over two days, inserted by the server in one statement. */
+const seedMany = async (count: number) => {
+  const template = entry("2031-03-01", "");
+  await db.insert(timeEntries).values(template);
+  await db.execute(sql`
+    INSERT INTO time_entries
+    SELECT (jsonb_populate_record(
+      t, jsonb_build_object(
+        'id', gen_random_uuid(),
+        'date_worked', CASE WHEN n % 2 = 0 THEN '2031-03-01' ELSE '2031-03-02' END,
+        'narrative', 'Entry ' || n || '.'
+      )
+    )).*
+    FROM time_entries t, generate_series(1, ${count}::int) n
+    WHERE t.id = ${template.id}
+  `);
+  await db.delete(timeEntries).where(eq(timeEntries.id, template.id));
+};
+
+const safeDb = () => createSafeDb(db, [ids.wsA2], ids.orgA, ids.userAdmin);
+
+const props = (
+  limits?: TimeEntryExportHandlerProps["limits"],
+): TimeEntryExportHandlerProps => ({
+  safeDb: asTestRaw<TimeEntryExportHandlerProps["safeDb"]>(safeDb()),
+  organizationId: ids.orgA,
+  workspaceId: ids.wsA2,
+  query: SELECTION,
+  ...(limits === undefined ? {} : { limits }),
+});
+
+const context = () => ({
+  query: SELECTION,
+  workspaceId: ids.wsA2,
+  user: { id: ids.userAdmin },
+  session: { activeOrganizationId: ids.orgA },
+  memberRole: sessionMemberRole("owner"),
+  safeDb: safeDb(),
+  featureAccessSnapshot: enrolledTimeBillingSnapshot({
+    organizationId: ids.orgA,
+    userId: ids.userAdmin,
+  }),
+  audit: createAuditRecorder({
+    organizationId: ids.orgA,
+    workspaceId: ids.wsA2,
+    userId: ids.userAdmin,
+    request: new Request("https://example.test/time-entries/export"),
+    server: null,
+  }),
+});
+
+const recordedCounts = async () =>
+  (
+    await db
+      .select({ metadata: auditLogs.metadata })
+      .from(auditLogs)
+      .where(
+        and(
+          eq(auditLogs.resourceId, ids.wsA2),
+          eq(auditLogs.action, AUDIT_ACTION.DOWNLOAD),
+        ),
+      )
+  ).map(({ metadata }) => metadata);
+
+const ledesLines = (text: string) => text.split("\n").slice(2);
+const narrativesIn = (text: string) =>
+  [...text.matchAll(/Entry \d+\./gu)].map(([match]) => match);
+
+test("every format carries each entry once across page borders inside one day", async () => {
+  const seeded = [...DAYS, ...DAYS, "2031-03-03"].map((day, index) =>
+    entry(day, `Entry ${String(index)}.`),
+  );
+  await db.insert(timeEntries).values(seeded);
+  const expected = seeded
+    .toSorted((a, b) =>
+      `${a.dateWorked}${a.id}` < `${b.dateWorked}${b.id}` ? -1 : 1,
+    )
+    .map(({ narrative }) => narrative);
+
+  for (const pageRows of [1, 2, 4, seeded.length, seeded.length + 1]) {
+    const limits = { pageRows, maxRows: seeded.length };
+    const csv = (await exportCsvHandler(props(limits))).unwrap();
+    const ledes = (await exportLedesHandler(props(limits))).unwrap();
+    const pdf = (await exportPdfHandler(props(limits))).unwrap();
+
+    expect(narrativesIn(csv.body)).toEqual(expected);
+    expect(narrativesIn(ledes.body)).toEqual(expected);
+    const pdfText = new TextDecoder().decode(pdf.body);
+    expect(narrativesIn(pdfText)).toEqual(expected);
+    expect(pdfText).toContain("Entries: 9");
+    expect(pdfText).toContain("Total Amount: USD 90.00");
+    expect([csv, ledes, pdf].map(({ entryCount }) => entryCount)).toEqual([
+      9, 9, 9,
+    ]);
+    for (const line of ledesLines(ledes.body)) {
+      expect(line.split("|").slice(4, 7)).toEqual([
+        "90.00",
+        "20310301",
+        "20310303",
+      ]);
+    }
+  }
+});
+
+test("the endpoints deliver more entries than the row limit of other exports, and record the true count", async () => {
+  const count =
+    Math.max(LIMITS.exportRowLimit, LIMITS.timeEntryExportPageRows) + 1;
+  await seedMany(count);
+
+  const csv = await exportCsv.handler(
+    createTestHandlerContext<Parameters<typeof exportCsv.handler>[0]>(
+      context(),
+    ),
+  );
+  if (typeof csv !== "string") {
+    panic("Expected the CSV text");
+  }
+  expect(csv.split("\n")).toHaveLength(count + 1);
+  expect(new Set(narrativesIn(csv)).size).toBe(count);
+
+  const ledes = await exportLedes.handler(
+    createTestHandlerContext<Parameters<typeof exportLedes.handler>[0]>(
+      context(),
+    ),
+  );
+  if (typeof ledes !== "string") {
+    panic("Expected the LEDES text");
+  }
+  expect(new Set(narrativesIn(ledes)).size).toBe(count);
+  expect(ledesLines(ledes)).toHaveLength(count);
+  expect(ledesLines(ledes).at(0)?.split("|").at(4)).toBe(
+    `${String(count * 10)}.00`,
+  );
+
+  const pdfContext =
+    createTestHandlerContext<Parameters<typeof exportPdf.handler>[0]>(
+      context(),
+    );
+  const pdf = toResponse(
+    await exportPdf.handler(pdfContext),
+    pdfContext.set,
+    exportPdf.config.responseMediaType,
+  );
+  expect(pdf.status).toBe(200);
+  expect(pdf.headers.get("content-type")).toBe(
+    exportPdf.config.transport.response.mediaTypes[0],
+  );
+  const pdfText = await pdf.text();
+  expect(pdfText.startsWith("%PDF-")).toBe(true);
+  expect(pdfText).toContain(`Entries: ${String(count)}`);
+  expect(new Set(narrativesIn(pdfText)).size).toBe(count);
+
+  const recorded = await recordedCounts();
+  expect(recorded).toHaveLength(3);
+  for (const format of ["csv", "ledes", "pdf"]) {
+    expect(recorded).toContainEqual(
+      expect.objectContaining({ format, rowCount: count }),
+    );
+  }
+});
+
+test("an export waits for the process's file budget before it reads", async () => {
+  await db.insert(timeEntries).values(entry(DAYS[0], "Entry 0."));
+  const release = await DOCUMENT_BYTES_ADMISSION.acquire(
+    LIMITS.documentBytesInFlight,
+    LIMITS.documentBytesAdmissionWaitMs,
+  );
+  if (release === null) {
+    panic("Expected the whole budget");
+  }
+  let settled = false;
+  const pending = (async () => {
+    const answer = await exportCsv.handler(
+      createTestHandlerContext<Parameters<typeof exportCsv.handler>[0]>(
+        context(),
+      ),
+    );
+    settled = true;
+    return answer;
+  })();
+  try {
+    expect(await recordedCounts()).toEqual([]);
+    expect(settled).toBe(false);
+  } finally {
+    release();
+  }
+  expect(await pending).toContain("Entry 0.");
+  expect(DOCUMENT_BYTES_ADMISSION.inUseBytes()).toBe(0);
+  expect(await recordedCounts()).toHaveLength(1);
+});
+
+test("a selection above what a matter holds is refused, never shortened", async () => {
+  await db
+    .insert(timeEntries)
+    .values(DAYS.map((day, index) => entry(day, `Entry ${String(index)}.`)));
+
+  for (const run of [exportCsvHandler, exportLedesHandler, exportPdfHandler]) {
+    const result = await run(props({ pageRows: 2, maxRows: DAYS.length - 1 }));
+    const error = result.isErr() ? result.error : panic("Expected a refusal");
+    expect(error).toBeInstanceOf(HandlerError);
+    expect(error).toMatchObject({ status: 413, code: "too_many_entries" });
+  }
+  expect(await recordedCounts()).toEqual([]);
+});
+
+test("a page that fails fails the read, and a read without a snapshot is refused", async () => {
+  await db
+    .insert(timeEntries)
+    .values(DAYS.map((day, index) => entry(day, `Entry ${String(index)}.`)));
+  let pages = 0;
+  const pageAfter = (_last: { id: string } | null) => ({
+    limit: async (limit: number) => {
+      pages += 1;
+      return pages === 1
+        ? Array.from({ length: limit }, (_, index) => ({ id: String(index) }))
+        : panic("The second page failed");
+    },
+  });
+
+  const failed = await readInSnapshot(
+    safeDb(),
+    async (tx) =>
+      await readAllPages({ tx, pageRows: 2, maxRows: 10, pageAfter }),
+  );
+  expect(failed.isErr()).toBe(true);
+  expect(pages).toBe(2);
+
+  pages = 0;
+  const unsafe = await safeDb()(
+    async (tx) =>
+      await readAllPages({ tx, pageRows: 2, maxRows: 10, pageAfter }),
+  );
+  expect(unsafe.isErr()).toBe(true);
+  expect(pages).toBe(0);
+});
