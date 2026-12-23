@@ -47,6 +47,7 @@ import {
 } from "@stll/api-contract/error";
 import { HOSTED_CHECKOUT_REFUSAL_CODE } from "@stll/api-contract/hosted-checkout";
 import { LEGAL_HOLD_ACTIVE } from "@stll/api-contract/legal-holds";
+import { LIBRARY_TITLE_PAGE_UNREADABLE_CODE } from "@stll/api-contract/library";
 import {
   MATTER_STEWARD_HANDOVER_REQUIRED_CODE,
   MATTER_VISIBILITY_WIDENING_UNCONFIRMED_CODE,
@@ -669,6 +670,8 @@ const CODE_ERROR_KEYS = {
     "errors.apiCodes.legalSourceEntityLimitReached",
   legal_source_file_property_missing:
     "errors.apiCodes.legalSourceFilePropertyMissing",
+  [LIBRARY_TITLE_PAGE_UNREADABLE_CODE]:
+    "errors.apiCodes.libraryTitlePageUnreadable",
   [LETTERHEAD_NOT_APPLIED_CODE]: "errors.apiCodes.letterheadNotApplied",
   mcp_oauth_binding_invalid: "errors.apiCodes.mcpOAuthBindingInvalid",
   mcp_authorization_approval_required:

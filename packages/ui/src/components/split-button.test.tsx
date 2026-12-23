@@ -1,3 +1,4 @@
+import type { ComponentProps } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 
 import { expect, test } from "bun:test";
@@ -66,4 +67,28 @@ test("a menu disabled with a reason keeps its chevron focusable and says why", (
   expect(chevron).toContain('aria-disabled="true"');
   expect(chevron).not.toMatch(/\sdisabled(?:=""|\s|>)/u);
   expect(markup).toContain("Saving the answer language");
+});
+
+test.each([
+  { variant: "outline" },
+  { variant: "ghost" },
+] as const satisfies readonly Pick<
+  ComponentProps<typeof SplitButton>,
+  "variant"
+>[])("the $variant variant says whether it draws a line of its own", (look) => {
+  const markup = renderToStaticMarkup(
+    <SplitButton
+      {...look}
+      menu={null}
+      menuLabel="More create options"
+      onPrimaryClick={() => undefined}
+    >
+      Create document
+    </SplitButton>,
+  );
+  const root = /<div[^>]*data-slot="split-button"[^>]*>/u.exec(markup)?.at(0);
+  expect(root).toBeDefined();
+  expect(root?.includes("hover:border-border")).toBe(
+    look.variant === "outline",
+  );
 });

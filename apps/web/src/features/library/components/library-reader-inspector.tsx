@@ -1,9 +1,12 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 
 import { useQuery } from "@tanstack/react-query";
 import { useTranslations } from "use-intl";
 
+import type { ReleasedCitationStyleId } from "@stll/api-contract/citation-styles";
 import type { ReaderAnnotationVisibility } from "@stll/api-contract/legal-reader-annotations";
+import type { LibraryContributor } from "@stll/api-contract/library-contributors";
+import type { CitationGap } from "@stll/citations/format-citation";
 import { ExternalCitationLink } from "@stll/decision-reader/citation-link";
 import { Badge } from "@stll/ui/badge";
 import { UserText } from "@stll/ui/bidi-text";
@@ -11,7 +14,6 @@ import { Button } from "@stll/ui/button";
 import {
   BookTextIcon,
   CalendarIcon,
-  CopyFromMenuIcon,
   ExternalLinkIcon,
   FileTextIcon,
   GlobeIcon,
@@ -24,8 +26,11 @@ import {
 import { ScrollArea } from "@stll/ui/scroll-area";
 import { TruncatedText } from "@stll/ui/truncated-text";
 
-import { useCopyControl } from "@/components/copy-control";
+import { useSelectionCopyControl } from "@/components/copy-control";
 import { QueryViewFeedback } from "@/components/query-view-feedback";
+import { citeBook } from "@/features/library/cited-book";
+import { BookCopyMenu } from "@/features/library/components/book-copy-menu";
+import type { CopiedPassage } from "@/features/library/components/book-copy-menu";
 import { useOpenLibraryCitation } from "@/features/library/library-citation-anchors";
 import {
   formatByteSize,
@@ -37,8 +42,8 @@ import {
   librarySectionCitationsOptions,
 } from "@/features/library/library-queries";
 import { useFormatter } from "@/i18n/formatting-context";
+import type { TranslationKey } from "@/i18n/types";
 import { optionalArray } from "@/lib/arrays";
-import { detached } from "@/lib/detached";
 import { queryView } from "@/lib/query-view.logic";
 
 export type ReaderInspectorTab = "notes" | "citations" | "book";
@@ -67,6 +72,8 @@ type ReaderEditionPart = {
 
 type LibraryReaderInspectorProps = {
   activeTab: ReaderInspectorTab;
+  /** Null while the organization's settings are not known. */
+  citationStyle: ReleasedCitationStyleId | null;
   onTabChange: (tab: ReaderInspectorTab) => void;
   organizationId: string;
   editionId: string;
@@ -82,6 +89,8 @@ type LibraryReaderInspectorProps = {
   work: {
     title: string;
     authors: string[];
+    contributors: LibraryContributor[];
+    language: string | null;
     workKind: string;
     jurisdiction: string | null;
     primaryActEli: string | null;
@@ -89,7 +98,8 @@ type LibraryReaderInspectorProps = {
   edition: {
     editionLabel: string | null;
     publicationYear: number | null;
-    publisher?: string | null;
+    publisher: string | null;
+    publicationPlace: string | null;
     isbn?: string | null;
     editorialCutoffDate?: string | null;
     sourceFilename: string;
@@ -97,29 +107,84 @@ type LibraryReaderInspectorProps = {
   parts: readonly ReaderEditionPart[];
 };
 
+/** The details of a book a person can add when a citation lacks them. */
+type BookGap = Extract<
+  CitationGap,
+  "author-surname" | "place" | "publisher" | "year"
+>;
+
+const NAMED_GAPS = {
+  "author-surname": "internalLibrary.contributors.surname",
+  place: "internalLibrary.placeLabel",
+  publisher: "internalLibrary.publisherLabel",
+  year: "internalLibrary.yearLabel",
+} as const satisfies Record<BookGap, TranslationKey>;
+
+const isNamedGap = (gap: CitationGap): gap is BookGap =>
+  Object.hasOwn(NAMED_GAPS, gap);
+
+/** The book's own citation, and what its details lack for the style. */
+export const BookCitation = ({
+  book,
+  citationStyle: style,
+}: {
+  book: CopiedPassage["book"];
+  citationStyle: ReleasedCitationStyleId;
+}) => {
+  const t = useTranslations();
+  const barRef = useRef<HTMLDivElement>(null);
+  const copy = useSelectionCopyControl({
+    ownsSelection: () => false,
+    rootRef: barRef,
+  });
+  const cited = citeBook({ book, pages: null, style });
+  if (cited === null) {
+    return null;
+  }
+  const missing = cited.missing.filter(isNamedGap);
+  return (
+    <div className="flex flex-col gap-1.5 rounded-md border px-3 py-2">
+      <div className="flex items-start justify-between gap-2" ref={barRef}>
+        <bdi className="min-w-0 flex-1 py-1 text-pretty" dir="auto">
+          {cited.text.runs.map(({ style: face, text }) =>
+            face === "italic" ? (
+              <em key={`italic:${text}`}>{text}</em>
+            ) : (
+              <span key={`plain:${text}`}>{text}</span>
+            ),
+          )}
+        </bdi>
+        <BookCopyMenu
+          barRef={barRef}
+          copy={copy}
+          passage={{ book, pages: null, quote: "", style }}
+        />
+      </div>
+      {missing.length === 0 ? null : (
+        <p className="text-muted-foreground text-2xs">
+          {t("internalLibrary.citationMissing", {
+            details: missing.map((gap) => t(NAMED_GAPS[gap])).join(", "),
+          })}
+        </p>
+      )}
+    </div>
+  );
+};
+
 const BookDetailsTab = ({
+  citationStyle,
   work,
   edition,
   parts,
 }: {
+  citationStyle: ReleasedCitationStyleId | null;
   work: LibraryReaderInspectorProps["work"];
   edition: LibraryReaderInspectorProps["edition"];
   parts: readonly ReaderEditionPart[];
 }) => {
   const t = useTranslations();
   const format = useFormatter();
-  const copyControl = useCopyControl({ confirmation: "toast" });
   const statuteChip = formatStatuteEliChip(work.primaryActEli);
-
-  const citationText = [
-    work.authors.length > 0 ? work.authors.join(", ") : null,
-    work.title,
-    edition.editionLabel,
-    edition.publisher ?? null,
-    edition.publicationYear !== null ? String(edition.publicationYear) : null,
-  ]
-    .filter((piece): piece is string => piece !== null && piece.length > 0)
-    .join(". ");
 
   const metadataRows = [
     ...(edition.editionLabel
@@ -135,6 +200,14 @@ const BookDetailsTab = ({
           {
             label: t("internalLibrary.publisherLabel"),
             value: edition.publisher,
+          },
+        ]
+      : []),
+    ...(edition.publicationPlace
+      ? [
+          {
+            label: t("internalLibrary.placeLabel"),
+            value: edition.publicationPlace,
           },
         ]
       : []),
@@ -175,22 +248,9 @@ const BookDetailsTab = ({
         ) : null}
       </div>
 
-      <Button
-        className="w-full"
-        onClick={() => {
-          detached(
-            copyControl.copy(citationText),
-            "library.copy-book-citation",
-          );
-        }}
-        size="sm"
-        variant="outline"
-      >
-        <CopyFromMenuIcon className="size-3.5" />
-        {copyControl.copied
-          ? t("internalLibrary.citationCopied")
-          : t("internalLibrary.copyBookCitation")}
-      </Button>
+      {citationStyle === null ? null : (
+        <BookCitation book={{ edition, work }} citationStyle={citationStyle} />
+      )}
 
       <ul className="divide-y rounded-md border">
         {metadataRows.map((row) => (
@@ -392,6 +452,7 @@ const CitationsTab = ({
 
 export const LibraryReaderInspector = ({
   activeTab,
+  citationStyle,
   onTabChange,
   organizationId,
   editionId,
@@ -634,7 +695,12 @@ export const LibraryReaderInspector = ({
         ) : null}
 
         {activeTab === "book" ? (
-          <BookDetailsTab edition={edition} parts={parts} work={work} />
+          <BookDetailsTab
+            citationStyle={citationStyle}
+            edition={edition}
+            parts={parts}
+            work={work}
+          />
         ) : null}
       </ScrollArea>
     </aside>

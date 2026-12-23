@@ -6,20 +6,19 @@ import { assertProperty, propertyTestTimeout } from "@stll/property-testing";
 import { parseTimeZoneId, Temporal } from "@stll/time";
 import type { TimeZoneId } from "@stll/time";
 
-import type { SafeDb, ScopedDb } from "@/api/db/safe-db";
+import type { SafeDb } from "@/api/db/safe-db";
 import { BILLING_STATUS } from "@/api/db/schema";
 import type { PracticeJurisdiction } from "@/api/db/schema";
 import { settingsSelectFixture } from "@/api/handlers/organization-settings/settings-select.fixture";
 import { updateOrganizationSettingsHandler } from "@/api/handlers/organization-settings/update";
-import { exportLedesHandler } from "@/api/handlers/time-entries/ledes/export";
-import { exportPdfHandler } from "@/api/handlers/time-entries/pdf/export";
+import type { TimeEntryExportData } from "@/api/handlers/time-entries/export-query";
+import { renderLedes } from "@/api/handlers/time-entries/ledes/export";
+import { renderTimesheetPdf } from "@/api/handlers/time-entries/pdf/export";
 import { toSafeId } from "@/api/lib/branded-types";
+import { cents } from "@/api/lib/money";
 import { daysUntilDate } from "@/api/lib/scouts/work-attention.logic";
 import { resolveWorkAsOf } from "@/api/lib/work-obligations/at-risk";
-import {
-  scopedDbDouble,
-  transactionDouble,
-} from "@/api/tests/helpers/test-transaction";
+import { transactionDouble } from "@/api/tests/helpers/test-transaction";
 
 // Every path that decides "which day is it" for an organization must answer
 // with the calendar day in the organization's zone, including the hours after
@@ -103,14 +102,15 @@ const moment: fc.Arbitrary<Moment> = fc
     };
   });
 
-const timeEntryRow = {
+const timeEntryRow: TimeEntryExportData["rows"][number] = {
   id: toSafeId<"timeEntry">("te_1"),
   activityGroup: "client",
   userId: "user_1",
+  workItemId: null,
   dateWorked: "2026-06-14",
   durationMinutes: 60,
   billedMinutes: 60,
-  rateAtEntry: 10_000,
+  rateAtEntry: cents(10_000),
   currency: "USD",
   narrative: "Work",
   invoiceNarrative: null,
@@ -121,16 +121,11 @@ const timeEntryRow = {
   activityCode: null,
 };
 
-/** The export's first read answers with the rows and the organization's zone. */
-const exportScopedDb = (zone: TimeZoneId): ScopedDb => {
-  let call = 0;
-  return scopedDbDouble(async () => {
-    call += 1;
-    return call === 1
-      ? { rows: [timeEntryRow], timeZone: zone }
-      : [{ id: "user_1", name: "Alice" }];
-  });
-};
+const exportData = (zone: TimeZoneId): TimeEntryExportData => ({
+  rows: [timeEntryRow],
+  userMap: new Map([["user_1", "Alice"]]),
+  timeZone: zone,
+});
 
 type SettingsRow = {
   timeZone: TimeZoneId | null;
@@ -194,18 +189,15 @@ describe("organization day (properties)", () => {
 
   test(
     "the LEDES invoice is dated on the organization's day",
-    async () => {
-      await assertProperty(
+    () => {
+      assertProperty(
         "the LEDES invoice is dated on the organization's day",
-        fc.asyncProperty(moment, async ({ zone, at, oracle }) => {
-          const result = await exportLedesHandler({
-            scopedDb: exportScopedDb(zone),
+        fc.property(moment, ({ zone, at, oracle }) => {
+          const ledes = renderLedes({
+            ...exportData(zone),
             workspaceId,
-            organizationId,
-            query: {},
             at,
-          });
-          const ledes = result.unwrap();
+          }).unwrap().body;
           const invoiceDate = ledes.split("\n").at(2)?.split("|").at(0);
           expect(invoiceDate).toBe(oracle.replaceAll("-", ""));
         }),
@@ -216,14 +208,12 @@ describe("organization day (properties)", () => {
 
   test(
     "the PDF timesheet is generated on the organization's day",
-    async () => {
-      await assertProperty(
+    () => {
+      assertProperty(
         "the PDF timesheet is generated on the organization's day",
-        fc.asyncProperty(moment, async ({ zone, at, oracle }) => {
-          const pdf = await exportPdfHandler({
-            scopedDb: exportScopedDb(zone),
-            workspaceId,
-            organizationId,
+        fc.property(moment, ({ zone, at, oracle }) => {
+          const pdf = renderTimesheetPdf({
+            ...exportData(zone),
             query: {},
             at,
           });

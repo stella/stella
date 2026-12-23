@@ -21,6 +21,7 @@ import {
 } from "@/api/lib/auth";
 import type { SafeId } from "@/api/lib/branded-types";
 import { readOpenRunChatThread } from "@/api/lib/desktop-runner/store";
+import { admitRunCall } from "@/api/lib/desktop-runner/tool-grants";
 import { isMemberRole } from "@/api/lib/member-roles";
 import type { McpSession } from "@/api/mcp/auth";
 import { createRunChatScopeReader } from "@/api/mcp/chat-facts";
@@ -166,6 +167,7 @@ export const buildMcpSecurityPrincipal = async ({
             runId: credential.runId,
             safeDb: safeDbFromScoped(bootstrapScope.scopedDb),
           }),
+          admitRunCall: async (call) => Result.ok(await admitRunCall(db, call)),
         }
       : {}),
     createOperationDatabaseScope,

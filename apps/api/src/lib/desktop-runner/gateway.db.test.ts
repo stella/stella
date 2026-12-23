@@ -243,8 +243,11 @@ const mintGate: {
     release: Promise<void>;
   } | null;
 } = { held: null };
-const mintRunToken: MintRunToken = async () => {
+/** The kinds of token minted for each run, in order. */
+const mintedKinds = new Map<string, string[]>();
+const mintRunToken: MintRunToken = async ({ kind, runId }) => {
   mintedTokens += 1;
+  mintedKinds.set(runId, [...(mintedKinds.get(runId) ?? []), kind]);
   const held = mintGate.held;
   if (held !== null) {
     mintGate.held = null;
@@ -7872,6 +7875,37 @@ describe("undoing the file changes made since a message", () => {
     }
     return await desktop.receive("run.start", ofRun(started.runId));
   };
+
+  test("a run's token says whether a chat started it, at its start and after a reconnect", async () => {
+    const threadId = await newThread();
+    const chat = { threadId, turnId: await newTurn(threadId) };
+    for (const [started, kind] of [
+      [{ chat }, "desktop_chat"],
+      [{}, "standalone"],
+    ] as const) {
+      const desktopId = Bun.randomUUIDv7();
+      const desktop = await openDesktop(undoInstance, desktopId);
+      await desktop.hello();
+      const run = (
+        await control.startRun({ ...startInput(desktopId), ...started })
+      ).unwrap();
+      const runId =
+        run.type === "assigned"
+          ? run.runId
+          : panic(`the run was not assigned: ${run.type}`);
+      await desktop.receive("run.start", ofRun(runId));
+      desktop.send({ type: "run.accepted", runId });
+      desktop.send(textEvent(runId, 1, "Working"));
+      await desktop.receive("ack", ofRun(runId));
+      await desktop.close();
+
+      const back = await openDesktop(undoInstance, desktopId);
+      await back.hello([{ runId, lastSeq: 1 }]);
+      await back.receive("run.token", ofRun(runId));
+      expect(mintedKinds.get(runId)).toEqual([kind, kind]);
+      await back.close();
+    }
+  });
 
   /** A completed turn whose run saved the folder first, unless told not to. */
   const finishedTurn = async (

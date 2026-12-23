@@ -861,6 +861,17 @@
         "ledes": "Elektroninis sąskaitų išrašymas (LEDES)",
         "title": "DI atsiskaitymo juodraščiai"
       },
+      "citationStyle": {
+        "description": "Stilius, kuriuo kopijuojamos citatos.",
+        "example": "Pavyzdys:",
+        "styles": {
+          "cz": "Čekiškas stilius (ISO 690)",
+          "eu": "ES institucijų stilius",
+          "national": "Nacionalinis stilius",
+          "oscola": "Britiškas stilius (OSCOLA)"
+        },
+        "title": "Citavimo stilius"
+      },
       "connections": {
         "noneOffered": "SharePoint ir OneDrive šiame diegime nesukonfigūruoti. Paprašykite diegimą prižiūrinčio asmens juos sukonfigūruoti."
       },

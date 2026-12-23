@@ -222,6 +222,7 @@
         "./capabilities/library.editions.search.json",
         "./capabilities/library.editions.sections.citations.list.json",
         "./capabilities/library.editions.sections.get.json",
+        "./capabilities/library.editions.update.json",
         "./capabilities/library.get.json",
         "./capabilities/library.imports.create.json",
         "./capabilities/library.imports.previews.create.json",

@@ -5,6 +5,7 @@ import { ADAPTER_KEYS } from "@stll/case-law-ingestion-core/ingestion-constants"
 
 import { authRelationsPart } from "@/api/db/auth-schema";
 import {
+  CASE_LAW_CORPUS_MIRROR_STATUS,
   CASE_LAW_DECISION_ALIAS_PAIR_KIND,
   caseLawDecisionAliases,
   caseLawDecisions,
@@ -14,6 +15,7 @@ import {
 import { createSafeId } from "@/api/lib/branded-types";
 import { readSkCourtIndexHeldDecisions } from "@/api/lib/case-law/sk-court-index-held";
 import type { SkCourtIndexEntry } from "@/api/lib/legal-search/sk-collection-enrichment";
+import { skNssIndexEntry } from "@/api/tests/helpers/sk-nss-index-fixture";
 import { testTransaction } from "@/api/tests/helpers/test-transaction";
 import { createTestPglite } from "@/api/tests/pglite-test-db";
 
@@ -29,30 +31,7 @@ const entries: SkCourtIndexEntry[] = Array.from(
   { length: LISTED },
   (_, index) =>
     index === 0
-      ? {
-          status: "read",
-          record: {
-            ecli: ecliOf(1),
-            docket: "7Ssk/1/2024",
-            fileNumber: "9600000001",
-            decisionDate: "2024-02-29",
-            panel: "7Ssk",
-            form: "A",
-            outcome: "A",
-            originCourt: null,
-            originDocket: null,
-            keywords: { source: "court-index", values: [] },
-            issuedUnder: null,
-            substantiveProvisions: null,
-            proceduralProvisions: null,
-            citedCases: [],
-            collection: { status: "not-published" },
-            constitutionalReview: { status: "not-stated" },
-            legalSentences: [],
-            separateOpinion: "not-stated",
-            chamber: "ordinary",
-          },
-        }
+      ? skNssIndexEntry(1)
       : { status: "unreadable", ecli: ecliOf(index + 1), fields: ["A"] },
 );
 
@@ -82,6 +61,7 @@ test("keeps listed decisions with their source, whatever the index's size", asyn
     sourceId?: typeof portal;
     ecli?: string;
     metadata?: Record<string, unknown>;
+    corpusMirrorStatus?: typeof CASE_LAW_CORPUS_MIRROR_STATUS.PENDING;
   }) => ({
     id: createSafeId<"caseLawDecision">(),
     sourceId: portal,
@@ -107,6 +87,7 @@ test("keeps listed decisions with their source, whatever the index's size", asyn
     court: COURT,
     sourceId: other,
     ecli: ecliOf(1),
+    corpusMirrorStatus: CASE_LAW_CORPUS_MIRROR_STATUS.PENDING,
   });
   const retired = row({
     caseNumber: "7Ssk/4/2024",
@@ -146,6 +127,7 @@ test("keeps listed decisions with their source, whatever the index's size", asyn
       docket: "7Ssk/1/2024",
       fileNumber: "9600000001",
       decisionDate: "2024-02-29",
+      corpusMirrorStatus: "settled",
     },
     {
       id: otherCourt.id,
@@ -154,6 +136,7 @@ test("keeps listed decisions with their source, whatever the index's size", asyn
       docket: "7Ssk/2/2024",
       fileNumber: null,
       decisionDate: "2024-02-29",
+      corpusMirrorStatus: "settled",
     },
     {
       id: elsewhere.id,
@@ -162,6 +145,7 @@ test("keeps listed decisions with their source, whatever the index's size", asyn
       docket: "7Ssk/3/2024",
       fileNumber: null,
       decisionDate: "2024-02-29",
+      corpusMirrorStatus: "pending",
     },
   ]);
 });

@@ -4,6 +4,7 @@ import { type SQL, sql } from "drizzle-orm";
 import {
   ADAPTER_KEYS,
   type AdapterKey,
+  IMPORT_SOURCE_KEYS,
 } from "@stll/case-law-ingestion-core/ingestion-constants";
 
 import { CASE_LAW_DECISION_ALIAS_PAIR_KIND } from "@/api/db/schema";
@@ -189,6 +190,18 @@ const sourceAuthoritySql = (sourceAdapterKey: SQL): SQL =>
   });
 
 /**
+ * A row of the court's index is a copy whose complete ECLI names one decision:
+ * it retires as a `publisher-copy`, never on docket, date and type, which two
+ * decisions of one file can share. The subquery names no outer column, so the
+ * database reads it once.
+ */
+const isNotIndexCopySql = (row: SQL): SQL => sql`
+  ${row}.source_id <> ALL (ARRAY(
+    SELECT copy_source.id FROM case_law_sources copy_source
+     WHERE copy_source.adapter_key = ${IMPORT_SOURCE_KEYS.SK_NSS_INDEX}
+  ))`;
+
+/**
  * Two decisions from different publishers that name the same ruling, as a
  * condition on their table aliases. Not true when either lacks a docket, a
  * date or a type.
@@ -202,6 +215,8 @@ const sameRulingSql = (leftAlias: string, rightAlias: string): SQL => {
   );
   return sql`(
     ${left}.source_id <> ${right}.source_id
+    AND ${isNotIndexCopySql(left)}
+    AND ${isNotIndexCopySql(right)}
     AND ${left}.country = ${right}.country
     AND ${sameCourt}
     AND ${left}.docket_family_key = ${right}.docket_family_key
@@ -453,6 +468,11 @@ export type ReadPartHosts = (
  *   a pair, so each must still hold the content that was compared:
  *   `comparedContentHash` gives it by decision, and a pair with another
  *   content, or none given, is skipped. Several twins share one canonical.
+ * - `publisher-copy`: the court index's copy of a decision the portal has
+ *   since published, named by the complete ECLI alone. The portal's row must
+ *   still hold the text that was checked, which `checkedContentHash` gives by
+ *   its id, and be the portal's only decision of that ECLI. Stored as
+ *   `republished`: one ruling from two publishers.
  */
 export type RepublishedPairKind =
   | { type: typeof CASE_LAW_DECISION_ALIAS_PAIR_KIND.republished }
@@ -463,7 +483,19 @@ export type RepublishedPairKind =
   | {
       type: typeof CASE_LAW_DECISION_ALIAS_PAIR_KIND.sourceTwin;
       comparedContentHash: ReadonlyMap<SafeId<"caseLawDecision">, string>;
+    }
+  | {
+      type: "publisher-copy";
+      checkedContentHash: ReadonlyMap<SafeId<"caseLawDecision">, string>;
     };
+
+/** The kind an alias of the pair is stored and reversed under. */
+const storedPairKindOf = ({
+  type,
+}: RepublishedPairKind): CaseLawDecisionAliasPairKind =>
+  type === "publisher-copy"
+    ? CASE_LAW_DECISION_ALIAS_PAIR_KIND.republished
+    : type;
 
 /**
  * The pairs of a batch, as `retired_id` and `canonical_id`, with what its
@@ -519,6 +551,20 @@ const requestedPairsSql = async (
             ${compared("canonical")}
           ) AS pair(retired_id, canonical_id, retired_content, canonical_content)`;
     }
+    case "publisher-copy":
+      return sql`
+        SELECT retired_id, canonical_id, canonical_content
+          FROM unnest(
+            ${decisionIdArray(candidates, "duplicate")},
+            ${decisionIdArray(candidates, "canonical")},
+            ARRAY[${sql.join(
+              candidates.map(
+                ({ canonical }) =>
+                  sql`${kind.checkedContentHash.get(canonical.id) ?? null}`,
+              ),
+              sql`, `,
+            )}]::text[]
+          ) AS pair(retired_id, canonical_id, canonical_content)`;
     default:
       kind satisfies never;
       return panic(`Unhandled republished pair kind: ${String(kind)}`);
@@ -556,6 +602,30 @@ export const twinsHoldComparedContentSql = (): SQL =>
        AND COALESCE(retired.content_hash = requested.retired_content, false)
        AND COALESCE(canonical.content_hash = requested.canonical_content, false))`;
 
+const isFromSourceSql = (
+  row: SQL,
+  sourceAdapterKey: string,
+): SQL => sql`EXISTS (
+  SELECT 1 FROM case_law_sources source
+   WHERE source.id = ${row}.source_id
+     AND source.adapter_key = ${sourceAdapterKey})`;
+
+/** Whether the joined `retired` copy may still retire under `canonical`. */
+const copyMayRetireSql = (): SQL =>
+  sql`(${isFromSourceSql(sql`retired`, IMPORT_SOURCE_KEYS.SK_NSS_INDEX)}
+       AND ${isFromSourceSql(sql`canonical`, ADAPTER_KEYS.SK_COURTS)}
+       AND COALESCE(upper(retired.ecli) = upper(canonical.ecli), false)
+       AND retired.text_withdrawn_at IS NULL
+       AND canonical.text_withdrawn_at IS NULL
+       AND COALESCE(canonical.content_hash = requested.canonical_content, false)
+       AND NOT EXISTS (
+         SELECT 1 FROM case_law_decisions other
+          WHERE other.source_id = canonical.source_id
+            AND upper(other.ecli) = upper(canonical.ecli)
+            AND other.id <> canonical.id
+            AND other.retired_at IS NULL
+            AND other.redacted_at IS NULL))`;
+
 /** Whether a joined pair is still one its kind may alias. */
 const stillMatchesSql = (kind: RepublishedPairKind): SQL => {
   switch (kind.type) {
@@ -566,6 +636,8 @@ const stillMatchesSql = (kind: RepublishedPairKind): SQL => {
                   AND COALESCE(requested.points_at_host, false))`;
     case CASE_LAW_DECISION_ALIAS_PAIR_KIND.sourceTwin:
       return twinsHoldComparedContentSql();
+    case "publisher-copy":
+      return copyMayRetireSql();
     default:
       kind satisfies never;
       return panic(`Unhandled republished pair kind: ${String(kind)}`);
@@ -714,7 +786,7 @@ export const applyRepublishedDecisionBatch = async (
       ), aliases AS (
         INSERT INTO case_law_decision_aliases
           (retired_decision_id, canonical_decision_id, pair_kind)
-        SELECT DISTINCT retired_id, canonical_id, ${kind.type}
+        SELECT DISTINCT retired_id, canonical_id, ${storedPairKindOf(kind)}
           FROM moved
         RETURNING retired_decision_id
       ), moved_identities AS (

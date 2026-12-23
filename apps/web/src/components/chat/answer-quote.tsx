@@ -5,7 +5,14 @@ import { useQuery } from "@tanstack/react-query";
 import { panic } from "better-result";
 import { useTranslations } from "use-intl";
 
+import { READER_COPY_MODES } from "@stll/api-contract/legal-reader-annotations";
+import { NATIONAL_CITATION_STYLE } from "@stll/citations/citation-style";
 import { formatNationalDecision } from "@stll/citations/national-decision";
+import {
+  citationStyleChoice,
+  citePrimarySource,
+} from "@stll/citations/primary-citation";
+import type { PrimarySource } from "@stll/citations/primary-citation";
 import { quotationMarksFor } from "@stll/citations/quotation";
 import { isPlainPrimaryClick } from "@stll/decision-reader/citation-click";
 import { decisionCaseName } from "@stll/decision-reader/decision-text.logic";
@@ -17,11 +24,9 @@ import { Button } from "@stll/ui/button";
 import {
   AlertTriangleIcon,
   BookTextIcon,
-  ChevronDownIcon,
   CircleCheckIcon,
-  CopyFromMenuIcon,
 } from "@stll/ui/icons";
-import { Popover, PopoverPanel, PopoverTrigger } from "@stll/ui/popover";
+import { PopoverPanel } from "@stll/ui/popover";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "@stll/ui/tooltip";
 
 import {
@@ -34,14 +39,20 @@ import {
   useAnswerCitedDecisions,
   useAnswerQuoteChecks,
 } from "@/components/chat/chat-decision-citation";
-import { CopyControlFeedback, useCopyControl } from "@/components/copy-control";
-import { CitationCopyOptions } from "@/components/legal-reader/citation-copy-options";
+import { useCopyControl } from "@/components/copy-control";
+import { CopySplitButton } from "@/components/copy-split-button";
+import {
+  CitationCopyOptions,
+  citedQuoteText,
+} from "@/components/legal-reader/citation-copy-options";
+import { CitationStyleLine } from "@/components/legal-reader/citation-style-line";
 import { decisionCitationMetadata } from "@/components/references/decision-citation-chip.logic";
 import { useOpenDecisionTab } from "@/features/case-law/open-decision-tab";
 import { decisionOptions } from "@/features/case-law/queries/decisions";
 import { useFormatter } from "@/i18n/formatting-context";
 import { parseDecisionDate } from "@/lib/decision-date";
 import { detached } from "@/lib/detached";
+import { useCitationStyles } from "@/lib/organization/use-citation-style";
 import { queryView } from "@/lib/query-view.logic";
 import { useQueryViewError } from "@/lib/use-query-view";
 
@@ -93,7 +104,9 @@ const QuoteAttribution = ({
   const { decision, located } = verified;
   const metadata = decisionCitationMetadata(decision);
   const readerHref = `${metadata.readerUrl}#${encodeURIComponent(located.anchorId)}`;
-  const citation = formatNationalDecision({
+  const styles = useCitationStyles();
+  const source = {
+    type: "decision",
     caseNumber: decision.caseNumber,
     caseNumberType: decision.caseNumberType,
     country: decision.country,
@@ -110,8 +123,25 @@ const QuoteAttribution = ({
         ? null
         : { first: located.paragraph, last: located.paragraph },
     pincite: null,
-  });
-  const source =
+  } as const satisfies PrimarySource;
+  const citation = citePrimarySource(
+    source,
+    styles?.primary.style ?? NATIONAL_CITATION_STYLE,
+  );
+  const styleChoice =
+    styles === null ? null : citationStyleChoice(source, styles.primary);
+  const citedQuote =
+    citation === null
+      ? null
+      : {
+          citation,
+          marks: quotationMarksFor({
+            country: decision.country,
+            language: decision.language,
+          }),
+          quote,
+        };
+  const place =
     located.paragraph === null
       ? decision.caseNumber
       : `${decision.caseNumber}, ${t("caseLaw.citation.paragraphMark", {
@@ -149,11 +179,11 @@ const QuoteAttribution = ({
             />
           }
         >
-          <BidiText as="span">{source}</BidiText>
+          <BidiText as="span">{place}</BidiText>
         </TooltipTrigger>
         <TooltipPopup>
           {t("chat.answerQuote.verifiedHint", {
-            source: citation ?? decision.caseNumber,
+            source: formatNationalDecision(source) ?? decision.caseNumber,
           })}
         </TooltipPopup>
       </Tooltip>
@@ -167,30 +197,47 @@ const QuoteAttribution = ({
         <BookTextIcon aria-hidden="true" className="size-3.5" />
         {t("chat.answerQuote.showInDecision")}
       </Button>
-      {citation !== null && (
-        <Popover onOpenChange={setCopyOpen} open={copyOpen}>
-          <PopoverTrigger
-            render={<Button className="-my-1" size="xs" variant="ghost" />}
-          >
-            {/* The chosen format confirms here, where the reader pressed. */}
-            <CopyControlFeedback control={quoteCopy} icon={CopyFromMenuIcon} />
-            <ChevronDownIcon aria-hidden="true" className="size-3" />
-          </PopoverTrigger>
-          <PopoverPanel align="start" className="w-auto">
-            <CitationCopyOptions
-              control={quoteCopy}
-              citation={citation}
-              marks={quotationMarksFor({
-                country: decision.country,
-                language: decision.language,
-              })}
-              onCopied={() => {
-                setCopyOpen(false);
-              }}
-              quote={quote}
-            />
-          </PopoverPanel>
-        </Popover>
+      {citedQuote !== null && (
+        <div className="-my-1 inline-flex">
+          {/* The chosen format confirms on Copy, where the reader pressed. */}
+          <CopySplitButton
+            control={quoteCopy}
+            menu={
+              <PopoverPanel
+                align="start"
+                className="w-[min(29rem,calc(100vw-1rem))]"
+              >
+                <CitationCopyOptions
+                  {...citedQuote}
+                  control={quoteCopy}
+                  onCopied={() => {
+                    setCopyOpen(false);
+                  }}
+                  {...(styles === null || styleChoice === null
+                    ? {}
+                    : {
+                        styleLine: (
+                          <CitationStyleLine
+                            {...styleChoice}
+                            onChoose={styles.choose}
+                          />
+                        ),
+                      })}
+                />
+              </PopoverPanel>
+            }
+            modes={READER_COPY_MODES}
+            onCopy={(mode) => {
+              detached(
+                quoteCopy.copy(citedQuoteText(citedQuote, mode)),
+                "answer-quote.copy",
+              );
+            }}
+            onOpenChange={setCopyOpen}
+            open={copyOpen}
+            surface="popover"
+          />
+        </div>
       )}
     </figcaption>
   );

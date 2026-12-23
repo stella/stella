@@ -11,6 +11,7 @@ import type {
   chatMessages,
   chatQueuedMessages,
   chatThreads,
+  citationStyleUserChoices,
   dictationLearnedFixes,
   legalReaderAnnotations,
   legalReaderAnswerMessages,
@@ -92,6 +93,9 @@ type AccountExportProjectionSignatures = {
     organizationId: SafeId<"organization">,
     row: typeof dictationLearnedFixes.$inferSelect,
   ) => Promise<unknown>;
+  citation_style_user_choices: (
+    row: typeof citationStyleUserChoices.$inferSelect,
+  ) => unknown;
   template_lookup_format_user_defaults: (
     row: typeof templateLookupFormatUserDefaults.$inferSelect,
   ) => unknown;

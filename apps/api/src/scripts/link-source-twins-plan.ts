@@ -103,6 +103,37 @@ export const parseSourceTwinPairs = (
   return Result.ok(pairs);
 };
 
+const PAIRS_KEY =
+  /(?:^|\/)(?<runId>[a-z0-9][a-z0-9.-]*)\/twins\/(?<part>[a-z0-9][a-z0-9-]*)\/twin-pairs\.ndjson$/u;
+
+export class SourceTwinKeyError extends TaggedError("SourceTwinKeyError")<{
+  message: string;
+}> {}
+
+/**
+ * The transform run and extract part a file's key names: the load a link waits
+ * for. Undoing waits for none, so its file may be kept under any key.
+ */
+export const sourceTwinPartOf = ({
+  action,
+  pairsKey,
+}: {
+  action: SourceTwinAction;
+  pairsKey: string;
+}): Result<{ runId: string; part: string } | null, SourceTwinKeyError> => {
+  if (action === "unlink") {
+    return Result.ok(null);
+  }
+  const { runId, part } = PAIRS_KEY.exec(pairsKey)?.groups ?? {};
+  return runId === undefined || part === undefined
+    ? Result.err(
+        new SourceTwinKeyError({
+          message: `To link, --pairs-key is <run>/twins/<part>/twin-pairs.ndjson, not ${pairsKey}`,
+        }),
+      )
+    : Result.ok({ runId, part });
+};
+
 /** Where a named pair stands in the database, the first that applies. */
 const SOURCE_TWIN_STATES = [
   /** One of the two documents has no stored decision. */
@@ -250,6 +281,7 @@ export type SourceTwinCounts = Readonly<Record<string, number>>;
 export type SourceTwinRun = { counts: SourceTwinCounts } & (
   | { type: "complete" }
   | { type: "stopped"; stop: "governor" | "lane-busy"; nextPair: number }
+  | { type: "refused"; refusal: "part-not-loaded" }
 );
 
 type SourceTwinWrite = <T>(
@@ -261,6 +293,13 @@ export type SourceTwinRunOptions = {
   sourceId: SafeId<"caseLawSource">;
   action: SourceTwinAction;
   dryRun: boolean;
+  /**
+   * Whether the load of the file's part ended and stands. The compared
+   * content does not tell: a row an older parser read may hold it already, and
+   * once retired it is no longer the load's to replace. Asked before the run
+   * and again in every page's transaction.
+   */
+  isPartLoaded: (tx: Transaction) => Promise<boolean>;
   /** The most pairs one transaction writes. */
   pageSize: number;
   read: <T>(work: (tx: Transaction) => Promise<T>) => Promise<T>;
@@ -339,13 +378,16 @@ const UNLINKED = {
  * once the lane lets the page in. The aliases are the run's
  * only state: a pair that already stands as the action leaves it is counted
  * and passed, so a stopped run resumes by running again. A dry run surveys the
- * same pages under the same governor and writes none.
+ * same pages under the same governor and writes none. Neither links, nor
+ * counts for it, before the part's load ended or once a restore wrote over
+ * it; unlinking is always possible.
  */
 export const runSourceTwins = async ({
   pairs,
   sourceId,
   action,
   dryRun,
+  isPartLoaded,
   pageSize,
   read,
   write,
@@ -373,6 +415,10 @@ export const runSourceTwins = async ({
       });
     }
   };
+  signal?.throwIfAborted();
+  if (action === "link" && !(await read(isPartLoaded))) {
+    return { type: "refused", refusal: "part-not-loaded", counts: counts() };
+  }
   const chunks = createChunkGovernor({
     governor,
     initialSize: pageSize,
@@ -402,10 +448,15 @@ export const runSourceTwins = async ({
     );
     const readingAt = governor.clock();
     // db-await-in-loop: one survey per page, read right before the page's write
-    const surveyed = await read(
-      async (tx) =>
-        await surveySourceTwinsTx(tx, sourceId, page, admission.grant),
+    const surveyed = await read(async (tx) =>
+      // A page that writes nothing never asks in the write below.
+      action === "link" && !(await isPartLoaded(tx))
+        ? null
+        : await surveySourceTwinsTx(tx, sourceId, page, admission.grant),
     );
+    if (surveyed === null) {
+      return { type: "refused", refusal: "part-not-loaded", counts: counts() };
+    }
     const readMs = measuredMs(governor.clock, readingAt);
     const twins = surveyed.flatMap(({ pair, state, stored }) =>
       state === ACTS_ON[action] && stored !== null ? [{ pair, stored }] : [],
@@ -439,6 +490,12 @@ export const runSourceTwins = async ({
       if (recheck.type !== "run" || recheck.size < page.length) {
         return { type: "deferred" as const, recheck };
       }
+      // A restore marks the part in a transaction that holds this same
+      // exclusive graph gate, so its mark is either committed and read here
+      // or waits until the page is: the ledger rows need no lock of their own.
+      if (action === "link" && !(await isPartLoaded(tx))) {
+        return { type: "part-not-loaded" as const };
+      }
       admittedAt = governor.clock();
       return {
         type: "written" as const,
@@ -448,6 +505,9 @@ export const runSourceTwins = async ({
     });
     if (ran.type === "busy") {
       return { type: "stopped", stop: "lane-busy", nextPair, counts: counts() };
+    }
+    if (ran.value.type === "part-not-loaded") {
+      return { type: "refused", refusal: "part-not-loaded", counts: counts() };
     }
     if (ran.value.type === "deferred") {
       chunks.refused();

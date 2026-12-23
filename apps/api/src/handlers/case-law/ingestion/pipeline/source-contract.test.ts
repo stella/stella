@@ -43,6 +43,22 @@ describe("source contract", () => {
     });
   }
 
+  test("a source that publishes no decisions declares no decision identity", () => {
+    const companions = listSourceRegistrations()
+      .map(({ key }) => sourceContractForAdapter(key))
+      .filter(
+        ({ heldDecisionAttachment }) =>
+          heldDecisionAttachment?.recordKind === "companion",
+      );
+    expect(companions.length).toBeGreaterThan(0);
+    for (const { adapterKey, statedEcliIdentity } of companions) {
+      expect({ adapterKey, statedEcliIdentity }).toEqual({
+        adapterKey,
+        statedEcliIdentity: STATED_ECLI_IDENTITY.NONE,
+      });
+    }
+  });
+
   test("a key no manifest declares never adopts by ECLI", () => {
     expect(
       sourceContractForAdapter(`unregistered-${Bun.randomUUIDv7()}`)

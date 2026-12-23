@@ -26,6 +26,10 @@ import {
   type DesktopRunnerRequestEvent,
 } from "@stll/api-contract/chat-local-run-request";
 import {
+  spelledOutName,
+  spelledOutValue,
+} from "@stll/api-contract/chat-local-run-shown-text";
+import {
   CHAT_LOCAL_RUN_INTERRUPT_REASONS,
   CHAT_LOCAL_RUN_PARENT_CALL_METADATA_KEY,
   chatLocalRunApprovalReason,
@@ -58,7 +62,6 @@ import {
   type HarnessUsage,
   spelledOutReason,
 } from "./events";
-import { spelledOutName, spelledOutValue } from "./shown-text";
 import {
   HARNESS_TOOL_NAMES,
   shownToolInput,

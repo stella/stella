@@ -958,7 +958,7 @@ case_law_sitemap_shard_files.range_start_date  date         null      case-law.t
 case_law_sitemap_shard_files.range_start_id    uuid         null      case-law.ts:4547
 case_law_sitemap_shard_files.range_end_date    date         null      case-law.ts:4549  The rendered range's end as the shard row named it; null to the month's end.
 case_law_sitemap_shard_files.range_end_id      uuid         null      case-law.ts:4550
-case_law_sitemap_shard_files.body_format       varchar      not null  case-law.ts:4552  Which encoding of the shard read's answer `body` holds; another is never served.
+case_law_sitemap_shard_files.body_format       varchar      not null  case-law.ts:4552  Which build's encoding of the shard read's answer `body` holds; see `SITEMAP_SHARD_BUILDS`.
 case_law_sitemap_shard_files.body              bytea        not null  case-law.ts:4554  The shard read's answer as gzip-compressed JSON.
 case_law_sitemap_shard_files.rendered_at       timestamptz  not null  case-law.ts:4556  When the renderer read the decisions the body lists.
 ```

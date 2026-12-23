@@ -10,6 +10,11 @@ import * as v from "valibot";
 
 import type { ChatLocalRunNoticeCapability } from "@stll/api-contract/chat-local-run-notice";
 import type { ChatLocalRunToolNamedBy } from "@stll/api-contract/chat-local-run-request";
+import {
+  spelledOutName,
+  spelledOutText,
+  spelledOutValue,
+} from "@stll/api-contract/chat-local-run-shown-text";
 import { chatLocalRunApprovalMessage } from "@stll/api-contract/chat-local-run-tool";
 import type { ChatLocalRunQuestion } from "@stll/api-contract/chat-run-target";
 import {
@@ -27,7 +32,6 @@ import type {
   AskedAction,
   TouchedPath,
 } from "./approval-paths";
-import { spelledOutName, spelledOutText, spelledOutValue } from "./shown-text";
 import type { HarnessStepOutput } from "./step-output";
 
 type DesktopRunnerApprovalDecision =

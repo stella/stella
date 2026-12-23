@@ -1258,7 +1258,6 @@
       "failed": "El inicio de sesión no se completó. Inténtalo de nuevo.",
       "unreachable": "Ningún servidor stella respondió en esta dirección."
     },
-    "headline": "Claridad en cada caso.",
     "options": "Opciones de inicio de sesión",
     "serverDescription": "La aplicación inicia sesión en stella. Indica otro servidor solo si tu organización tiene uno propio.",
     "serverLabel": "Dirección del servidor",

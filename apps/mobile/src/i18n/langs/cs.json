@@ -1258,7 +1258,6 @@
       "failed": "Přihlášení se nedokončilo. Zkuste to znovu.",
       "unreachable": "Na této adrese neodpověděl žádný server stella."
     },
-    "headline": "Jasno v každém případě.",
     "options": "Možnosti přihlášení",
     "serverDescription": "Aplikace se přihlašuje ke službě stella. Jiný server zadejte, jen pokud vaše organizace provozuje vlastní.",
     "serverLabel": "Adresa serveru",

@@ -45,6 +45,8 @@ export type HeldDecisionAttachmentCensus = {
   adapterKey: string;
   /** Listed identities still held as unread-detail evidence. */
   unreadDetail: { count: number };
+  /** Records about decisions no source holds yet, retained and never a row. */
+  unmatched: { count: number };
   /**
    * Attached records whose host decision is gone or redacted: an erasure or
    * a merge that did not park them. Should be 0.
@@ -117,12 +119,31 @@ const declaredAttachments = (): Declared[] =>
     ([key, declaration]) => [key, declaration] as const,
   );
 
+/** Whether a failure's record has no attachment row, matched or parked. */
+const hasNoAttachment = (tx: Transaction) =>
+  notExists(
+    tx
+      .select({ id: caseLawHeldDecisionAttachments.sourceDocumentId })
+      .from(caseLawHeldDecisionAttachments)
+      .where(
+        and(
+          eq(
+            caseLawHeldDecisionAttachments.sourceId,
+            caseLawIngestionFailureEvidence.sourceId,
+          ),
+          eq(
+            caseLawHeldDecisionAttachments.sourceDocumentId,
+            caseLawIngestionFailureEvidence.sourceDocumentId,
+          ),
+        ),
+      ),
+  );
+
 const unreadDetailCount = async (
   tx: Transaction,
   sourceIds: ReturnType<typeof sourcesForAdapter>,
 ): Promise<number> => {
   const evidence = caseLawIngestionFailureEvidence;
-  const attachments = caseLawHeldDecisionAttachments;
   const rows = tx
     .selectDistinct({
       sourceId: evidence.sourceId,
@@ -149,20 +170,32 @@ const unreadDetailCount = async (
               ),
             ),
         ),
-        notExists(
-          tx
-            .select({ id: attachments.sourceDocumentId })
-            .from(attachments)
-            .where(
-              and(
-                eq(attachments.sourceId, evidence.sourceId),
-                eq(attachments.sourceDocumentId, evidence.sourceDocumentId),
-              ),
-            ),
-        ),
+        hasNoAttachment(tx),
       ),
     );
   return await countRows(tx, rows.as("unread_detail"));
+};
+
+const unmatchedCount = async (
+  tx: Transaction,
+  sourceIds: ReturnType<typeof sourcesForAdapter>,
+): Promise<number> => {
+  const evidence = caseLawIngestionFailureEvidence;
+  const rows = tx
+    .selectDistinct({
+      sourceId: evidence.sourceId,
+      sourceDocumentId: evidence.sourceDocumentId,
+    })
+    .from(evidence)
+    .where(
+      and(
+        inArray(evidence.sourceId, sourceIds),
+        eq(evidence.errorType, INGESTION_PARK_KIND.HELD_UNMATCHED),
+        // Evidence outlives the attachment a later run made.
+        hasNoAttachment(tx),
+      ),
+    );
+  return await countRows(tx, rows.as("unmatched"));
 };
 
 const sourcesForAdapter = (tx: Transaction, adapterKey: string) =>
@@ -296,6 +329,7 @@ const censusOf = async (
   return {
     adapterKey,
     unreadDetail: { count: await unreadDetailCount(tx, sourceIds) },
+    unmatched: { count: await unmatchedCount(tx, sourceIds) },
     hostVanished: { count: vanishedCount, sample: vanishedSample },
     ownRowsMatchingHost: {
       count: duplicateCount,

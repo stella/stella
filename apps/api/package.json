@@ -238,7 +238,6 @@
     "drizzle-orm": "catalog:",
     "entities": "^9.0.0",
     "franc": "catalog:",
-    "hyparquet": "^1.35.1",
     "jose": "^6.3.1",
     "mailauth": "8.2.1",
     "mdast-util-from-markdown": "2.1.0",
@@ -279,7 +278,6 @@
     "@electric-sql/pglite": "^0.6.3",
     "@modelcontextprotocol/client": "2.5.0",
     "@modelcontextprotocol/ext-apps": "^2.1.0",
-    "@myriaddreamin/typst-ts-renderer": "0.7.0",
     "@playwright/test": "^1.66.0",
     "@standard-schema/spec": "^1.1.0",
     "@stll/api-client": "workspace:*",
@@ -295,6 +293,7 @@
     "bun-types": "catalog:",
     "drizzle-kit": "catalog:",
     "fast-check": "catalog:",
+    "hyparquet": "^1.35.1",
     "openai": "7.76.0",
     "tsrs": "catalog:"
   },

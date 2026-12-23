@@ -23,7 +23,10 @@ import {
   listStellaTools,
 } from "@stll/agent-engine";
 
-import { listStaticMcpToolDefinitions } from "@/api/mcp/static-tool-definitions";
+import {
+  listServedMcpToolDefinitions,
+  listStaticMcpToolDefinitions,
+} from "@/api/mcp/static-tool-definitions";
 
 /**
  * Every tool of the stella MCP server, called by each coding agent at each
@@ -44,7 +47,10 @@ const UNCLASSIFIED_TOOL = "unclassified_tool";
 const registered = [
   ...new Map(
     [
-      ...listStaticMcpToolDefinitions("default"),
+      ...listServedMcpToolDefinitions({
+        mode: "default",
+        session: { sessionCredentialType: "agent_run" },
+      }),
       ...listStaticMcpToolDefinitions("advanced"),
     ].map((tool) => [tool.name, tool]),
   ).values(),

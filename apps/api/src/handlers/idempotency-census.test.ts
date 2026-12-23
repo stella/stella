@@ -67,6 +67,10 @@ const ROOT_MUTATION_DISPOSITIONS = {
     type: "non-replay",
     reason: "current-state",
   },
+  "PATCH /v1/library/editions/:editionId": {
+    type: "non-replay",
+    reason: "current-state",
+  },
   "PATCH /v1/library/editions/:editionId/annotations/:annotationId": {
     type: "non-replay",
     reason: "current-state",
@@ -99,6 +103,10 @@ const ROOT_MUTATION_DISPOSITIONS = {
     reason: "external-effect",
   },
   "POST /v1/library/imports/uploads/inspect": {
+    type: "non-replay",
+    reason: "read",
+  },
+  "POST /v1/library/title-pages/extract": {
     type: "non-replay",
     reason: "read",
   },
@@ -1050,6 +1058,10 @@ const ROOT_MUTATION_DISPOSITIONS = {
     reason: "current-state",
   },
   "POST /v1/organization-settings/local-runs/network": {
+    type: "non-replay",
+    reason: "current-state",
+  },
+  "POST /v1/organization-settings/my-citation-style": {
     type: "non-replay",
     reason: "current-state",
   },

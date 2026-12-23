@@ -1,0 +1,6 @@
+{
+  "metric": "no-db-await-in-loop-suppressions",
+  "file": "apps/api/src/scripts/link-superseded-index-decisions-plan.ts",
+  "delta": 1,
+  "reason": "Keyset pages of one read, where each page starts after the last id of the page before."
+}

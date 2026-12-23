@@ -59,6 +59,7 @@ export const ACTION_KINDS = {
   "flow.background": MODEL_BACKGROUND,
   "editor.autocomplete": MODEL_ACTION,
   "contacts.extract-power-of-attorney": MODEL_ACTION,
+  "library.read-title-page": MODEL_ACTION,
   "clauses.rewrite": MODEL_ACTION,
   "templates.prefill": MODEL_ACTION,
   "templates.suggest-fields": MODEL_ACTION,

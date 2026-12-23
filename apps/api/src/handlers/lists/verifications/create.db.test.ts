@@ -34,6 +34,7 @@ import {
   NO_AUDIT,
   NO_DB,
 } from "@/api/tests/helpers/handler-context";
+import { interceptSafeDb } from "@/api/tests/helpers/intercept-safe-db";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import {
   getRlsFixture,
@@ -90,10 +91,13 @@ describe("verification creation requires complete AI admission", () => {
       });
       const scoped = createSafeDb(testDb, [ids.wsA1], ids.orgA, ids.userA1);
       let transactions = 0;
-      const safeDb: typeof scoped = async (operation) => {
-        transactions++;
-        return await scoped(operation);
-      };
+      const safeDb = interceptSafeDb(
+        scoped,
+        (run) => async (operation, retry) => {
+          transactions++;
+          return await run(operation, retry);
+        },
+      );
       try {
         const result = await createVerification.handler(
           createTestHandlerContext<
