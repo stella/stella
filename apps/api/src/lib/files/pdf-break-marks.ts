@@ -36,7 +36,7 @@ type DropBreakMarksOptions = { lines: PageLines; glyphs: PageGlyphs };
  * stays: joined words are the worse error. Stored marks count these spaces
  * and read the glyphs as they are.
  */
-export const dropBreakMarks = ({
+const dropBreakMarks = ({
   lines,
   glyphs,
 }: DropBreakMarksOptions): PageLines => {
