@@ -41,6 +41,9 @@ response gives the bound entry the expected status. `accepts` refuses a read
 that does not show the changed resource. A journey may use kinds that another
 area registers; two areas may not register the same request.
 
+A dropped folder counts as uploaded once every file it reserved is stored; the
+write after it names the document the journey follows.
+
 `watchColleague` adds a second person's browser to the evidence.
 
 ## Execution

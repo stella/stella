@@ -20,7 +20,9 @@ const tags = {
   checkpoints: "@core-docx-checkpoints",
   unchanged: "@core-docx-unchanged",
   restore: "@core-docx-restore",
+  compareVersion: "@core-docx-compare",
   upload: "@core-file-drop",
+  organizeFiles: "@core-file-organize",
   rename: "@core-file-rename",
 } as const;
 
@@ -40,16 +42,6 @@ const acceptedDecision = [
   "download",
 ] as const;
 const approved = ["send", "entity", "download", "versions"] as const;
-const createdUpload = v.pipe(
-  v.object({
-    finalizedResult: v.object({
-      type: v.literal("entity_create"),
-      entityId: identifier,
-    }),
-  }),
-  v.transform(({ finalizedResult }) => finalizedResult.entityId),
-);
-
 export const documentsArea = {
   tags,
   required: {
@@ -116,6 +108,31 @@ export const documentsArea = {
       "download",
       "download",
     ],
+    // The first finalize reply is lost on purpose; the repeated one counts.
+    [tags.compareVersion]: [
+      "upload-version",
+      "versions",
+      "label-version",
+      "navigation",
+      "versions",
+      "download",
+      "download",
+    ],
+    // The first copy reply is lost on purpose; the repeated one counts.
+    [tags.organizeFiles]: [
+      "upload-folder",
+      "upload",
+      "tree",
+      "move-file",
+      "tree",
+      "copy-file",
+      "delete-file",
+      "tree",
+      "download",
+      "navigation",
+      "tree",
+      "download",
+    ],
     [tags.upload]: ["upload", "tree", "entity", "download", "navigation"],
     [tags.rename]: ["rename-file", "navigation", "entity"],
   },
@@ -140,15 +157,48 @@ export const documentsArea = {
         /^POST \/v1\/desktop-edit-sessions\/(?<sessionId>[^/]+)\/finalize$/u,
       domain: "entities",
     },
-    upload: {
-      pattern: /^POST \/v1\/uploads\/(?<workspaceId>[^/]+)\/[^/]+\/finalize$/u,
+    "upload-folder": {
+      pattern:
+        /^POST \/v1\/uploads\/(?<workspaceId>[^/]+)\/entity-create\/tree$/u,
       domain: "uploads",
-      creates: { target: "entityId", id: createdUpload },
+    },
+    // `evidence.ts` reads what was stored: a document, a folder's last file, or
+    // a version, which counts as `upload-version`.
+    upload: {
+      pattern:
+        /^POST \/v1\/uploads\/(?<workspaceId>[^/]+)\/([^/]+)\/finalize$/u,
+      domain: "uploads",
     },
     restore: {
       pattern:
         /^POST \/v1\/entities\/(?<workspaceId>[^/]+)\/entity\/(?<entityId>[^/]+)\/versions\/[^/]+\/restore$/u,
       domain: "entities",
+    },
+    "label-version": {
+      pattern:
+        /^PATCH \/v1\/entities\/(?<workspaceId>[^/]+)\/entity\/(?<entityId>[^/]+)\/versions\/[^/]+\/label$/u,
+      domain: "entities",
+    },
+    "move-file": {
+      pattern: /^PATCH \/v1\/entities\/(?<workspaceId>[^/]+)\/move$/u,
+      domain: "entities",
+      body: v.object({ entityId: identifier }),
+    },
+    "copy-file": {
+      pattern:
+        /^POST \/v1\/entities\/(?<workspaceId>[^/]+)\/copy-to-workspace$/u,
+      domain: "entities",
+      body: v.object({ entityId: identifier }),
+    },
+    // Counts a deletion of exactly one file: a request that names several
+    // proves nothing about the one the journey follows.
+    "delete-file": {
+      pattern: /^DELETE \/v1\/entities\/(?<workspaceId>[^/]+)$/u,
+      domain: "entities",
+      body: v.pipe(
+        v.object({ entityIds: v.strictTuple([identifier]) }),
+        v.transform(({ entityIds: [entityId] }) => ({ entityId })),
+      ),
     },
     "rename-file": {
       pattern: /^PATCH \/v1\/entities\/(?<workspaceId>[^/]+)\/rename$/u,

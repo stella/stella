@@ -831,9 +831,9 @@ test("upload evidence follows the finalized document through the tree, stored fi
   try {
     post("entity-create/tree");
     post("presign");
-    post("wrong/finalize", { type: "entity_version", entityId: "other" });
     post("empty/finalize");
     post("upload/finalize", { type: "entity_create", entityId: "saved" });
+    post("wrong/finalize", { type: "entity_version", entityId: "other" });
     await tree("other", "saved");
     await tree("m", "other");
     await tree("m", "saved");
@@ -856,6 +856,82 @@ test("upload evidence follows the finalized document through the tree, stored fi
     "tree",
     "entity",
     "download",
+  ]);
+});
+
+test("a folder counts once every reserved file is stored, and one document is moved, copied and deleted", async () => {
+  const annotations: TestInfo["annotations"] = [];
+  const workflow =
+    startWorkflow({ tags: [CORE_WORKFLOW.organizeFiles], annotations }) ??
+    panic("Missing observer");
+  const send = (method: string, path: string, body: unknown, reply: unknown) =>
+    workflow.response({
+      request: () => ({
+        method: () => method,
+        url: () => `http://localhost/v1/${path}`,
+        postDataJSON: () => body,
+      }),
+      json: async () => reply,
+      ok: () => true,
+      serverAddr: async () => ({ ipAddress: "127.0.0.1", port: 3001 }),
+    });
+  const finalize = (uploadId: string, type: string) =>
+    send("POST", `uploads/m/${uploadId}/finalize`, undefined, {
+      finalizedResult: { type, entityId: uploadId },
+    });
+  try {
+    send("POST", "uploads/m/entity-create/tree", undefined, {
+      files: [{ uploadId: "a" }, { uploadId: "b" }],
+    });
+    finalize("a", "entity_create");
+    finalize("a", "entity_create");
+    send("PATCH", "entities/other/move", { entityId: "b" }, {});
+    finalize("b", "entity_create");
+    send("PATCH", "entities/m/move", { entityId: "b" }, {});
+    send("POST", "entities/m/copy-to-workspace", { entityId: "a" }, {});
+    send("POST", "entities/m/copy-to-workspace", { entityId: "b" }, {});
+    send("DELETE", "entities/m", { entityIds: ["a"] }, {});
+    send("DELETE", "entities/m", { entityIds: ["b", "a"] }, {});
+    send("DELETE", "entities/m", { entityIds: ["b"] }, {});
+  } finally {
+    await workflow.stop();
+  }
+  expect(annotations.map(({ description }) => description)).toEqual([
+    "upload-folder",
+    "upload",
+    "move-file",
+    "copy-file",
+    "delete-file",
+  ]);
+});
+
+test("a stored version and its name must belong to one document", async () => {
+  const annotations: TestInfo["annotations"] = [];
+  const workflow =
+    startWorkflow({ tags: [CORE_WORKFLOW.compareVersion], annotations }) ??
+    panic("Missing observer");
+  const send = (method: string, path: string, reply: unknown) =>
+    workflow.response({
+      request: () => ({
+        method: () => method,
+        url: () => `http://localhost/v1/${path}`,
+      }),
+      json: async () => reply,
+      ok: () => true,
+      serverAddr: async () => ({ ipAddress: "127.0.0.1", port: 3001 }),
+    });
+  try {
+    send("POST", "uploads/m/one/finalize", {
+      finalizedResult: { type: "entity_version", entityId: "document" },
+    });
+    send("PATCH", "entities/m/entity/other/versions/v/label", {});
+    send("PATCH", "entities/m/entity/document/versions/v/label", {});
+  } finally {
+    await workflow.stop();
+  }
+  expect(annotations.map(({ description }) => description)).toEqual([
+    "upload-version",
+    "label-version",
   ]);
 });
 

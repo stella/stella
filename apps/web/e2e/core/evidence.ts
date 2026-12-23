@@ -50,7 +50,8 @@ const reads = {
 
 type RouteWriteKind = keyof typeof writes;
 type RouteReadKind = keyof typeof reads;
-type BrowserWriteKind = RouteWriteKind | "send-second-thread";
+type BrowserWriteKind =
+  RouteWriteKind | "send-second-thread" | "upload-version";
 
 const isRouteWrite = (kind: string): kind is RouteWriteKind =>
   Object.hasOwn(writes, kind);
@@ -61,11 +62,25 @@ const routeWrites = Object.keys(writes).filter(isRouteWrite);
 const routeReads = Object.keys(reads).filter(isRouteRead);
 
 export const isBrowserWrite = (kind: string): kind is BrowserWriteKind =>
-  kind === "send-second-thread" || isRouteWrite(kind);
+  kind === "send-second-thread" ||
+  kind === "upload-version" ||
+  isRouteWrite(kind);
+
+/** The kinds that share a request with a registered one, by that kind. */
+const routeWriteOf = (kind: BrowserWriteKind): RouteWriteKind => {
+  switch (kind) {
+    case "send-second-thread":
+      return "send";
+    case "upload-version":
+      return "upload";
+    default:
+      return kind;
+  }
+};
 
 /** The capability domain a write saves in, or null when it has none. */
 export const writeDomain = (kind: BrowserWriteKind) =>
-  writes[kind === "send-second-thread" ? "send" : kind].domain;
+  writes[routeWriteOf(kind)].domain;
 
 type IndependentRead =
   | RouteReadKind
@@ -102,6 +117,8 @@ type EvidenceOwner = {
   sessions: Map<string, { workspaceId: string; entityId: string }>;
   targets: Map<string, string>;
   uploadFields?: Set<string>;
+  /** The uploads of a dropped folder's files, by upload id. */
+  folderUploads: Map<string, "reserved" | "stored">;
   chatTurns: Map<string, Set<string>>;
   observe: (response: BrowserResponse) => void;
 };
@@ -181,6 +198,17 @@ const withIdentity = <T extends string | readonly string[]>(
   });
 };
 
+// One request finalizes a new document, a new version and each file of a
+// dropped folder. Only its reply and the folder's reservation tell them apart.
+const finalizedUpload = v.object({
+  finalizedResult: v.object({
+    type: v.picklist(["entity_create", "entity_version"]),
+    entityId: identifier,
+  }),
+});
+const reservedFolder = v.object({
+  files: v.array(v.object({ uploadId: identifier })),
+});
 const uploadedTree = v.object({
   items: v.array(v.object({ entityId: v.string() })),
 });
@@ -432,9 +460,9 @@ const batchIdentities = async (response: BrowserResponse, status: string) => {
     : undefined;
 };
 
-const responseIdentity = async (
+const responseIdentity = async <T>(
   response: BrowserResponse,
-  id: v.GenericSchema<unknown, string>,
+  id: v.GenericSchema<unknown, T>,
 ) => {
   const decoded = await Result.tryPromise(async () => await response.json?.());
   if (Result.isError(decoded)) {
@@ -472,6 +500,54 @@ const bindWrite = (
     }
     record(owner, kind);
   }
+};
+
+const reservedUploads = v.pipe(
+  reservedFolder,
+  v.transform(({ files }) => files.map(({ uploadId }) => uploadId)),
+);
+
+/** What the upload was for, and the document it stored. */
+const storedUpload = v.pipe(
+  finalizedUpload,
+  v.transform(
+    ({ finalizedResult: { type, entityId } }) => [type, entityId] as const,
+  ),
+);
+
+type BindUploadOptions = {
+  owner: EvidenceOwner;
+  target: Record<string, string>;
+  uploadId: string | undefined;
+  stored: v.InferOutput<typeof storedUpload>;
+};
+
+const bindUpload = ({
+  owner,
+  target,
+  uploadId,
+  stored: [type, entityId],
+}: BindUploadOptions) => {
+  if (type === "entity_version") {
+    bindWrite(owner, "upload-version", { ...target, entityId });
+    return;
+  }
+  // A folder counts once every file it reserved is stored. None of its files
+  // becomes the target: the next write names the one the person works on.
+  const inFolder =
+    uploadId === undefined ? undefined : owner.folderUploads.get(uploadId);
+  if (uploadId !== undefined && inFolder !== undefined) {
+    owner.folderUploads.set(uploadId, "stored");
+    if (
+      inFolder === "reserved" &&
+      [...owner.folderUploads.values()].every((state) => state === "stored") &&
+      matchesTarget(owner, target)
+    ) {
+      record(owner, "upload");
+    }
+    return;
+  }
+  bindWrite(owner, "upload", { ...target, entityId });
 };
 
 const observeBrowserResponse = (
@@ -519,7 +595,23 @@ const observeBrowserResponse = (
     }
     const { creates, moves } = write;
     const target = writeTarget(write.body, request, match);
-    if (moves) {
+    if (target && kind === "upload") {
+      const uploadId = match.at(2);
+      withIdentity(owner, responseIdentity(response, storedUpload), (stored) =>
+        bindUpload({ owner, target, uploadId, stored }),
+      );
+    } else if (target && kind === "upload-folder") {
+      withIdentity(
+        owner,
+        responseIdentity(response, reservedUploads),
+        (uploadIds) => {
+          for (const reserved of uploadIds) {
+            owner.folderUploads.set(reserved, "reserved");
+          }
+          bindWrite(owner, kind, target);
+        },
+      );
+    } else if (moves) {
       withIdentity(owner, batchIdentities(response, moves.status), (moved) => {
         const id = owner.targets.get(moves.target);
         if (id !== undefined && moved.includes(id)) {
@@ -560,6 +652,7 @@ export const startWorkflow = (info: Pick<TestInfo, "tags" | "annotations">) => {
     boundary: 0,
     targets: new Map<string, string>(),
     chatTurns: new Map<string, Set<string>>(),
+    folderUploads: new Map(),
     observe: (response) => {
       if (current === owner && observeBrowserResponse(owner, response)) {
         // Chromium has no network peer for a synthetic response (including
