@@ -1138,7 +1138,6 @@ type DeletedRows<TRow extends Record<string, unknown>> = PromiseLike<TRow[]> & {
 };
 
 type QueueDeletedObjectsOptions<TRow extends Record<string, unknown>> = {
-  deleted: DeletedRows<TRow>;
   /** Every object a deleted row names; null for one with no key. */
   keysOf: (row: TRow) => readonly (string | null)[];
   s3KeysToDelete: string[];
@@ -1150,11 +1149,10 @@ type QueueDeletedObjectsOptions<TRow extends Record<string, unknown>> = {
  * would go without its objects. Every step here that frees objects queues
  * them through this.
  */
-const queueDeletedObjects = async <TRow extends Record<string, unknown>>({
-  deleted,
-  keysOf,
-  s3KeysToDelete,
-}: QueueDeletedObjectsOptions<TRow>): Promise<TRow[]> => {
+const queueDeletedObjects = async <TRow extends Record<string, unknown>>(
+  deleted: DeletedRows<TRow>,
+  { keysOf, s3KeysToDelete }: QueueDeletedObjectsOptions<TRow>,
+): Promise<TRow[]> => {
   const rows = await deleted;
   pushEach(
     s3KeysToDelete,
@@ -1195,9 +1193,8 @@ export const deleteDesktopEditSessionsAndHandoffs = async ({
         ),
       ),
     );
-  await queueDeletedObjects({
-    s3KeysToDelete,
-    deleted: tx
+  await queueDeletedObjects(
+    tx
       .delete(desktopEditSessions)
       .where(
         and(
@@ -1223,18 +1220,23 @@ export const deleteDesktopEditSessionsAndHandoffs = async ({
           ),
         workspaceId: desktopEditSessions.workspaceId,
       }),
-    keysOf: (row) =>
-      row.hasCheckpoint
-        ? [
-            createFileKey({
-              fileId: row.checkpointFileId,
-              mimeType: desktopEditMimeTypeForFileType(row.fileType),
-              organizationId: brandPersistedOrganizationId(row.organizationId),
-              workspaceId: brandPersistedWorkspaceId(row.workspaceId),
-            }),
-          ]
-        : [],
-  });
+    {
+      s3KeysToDelete,
+      keysOf: (row) =>
+        row.hasCheckpoint
+          ? [
+              createFileKey({
+                fileId: row.checkpointFileId,
+                mimeType: desktopEditMimeTypeForFileType(row.fileType),
+                organizationId: brandPersistedOrganizationId(
+                  row.organizationId,
+                ),
+                workspaceId: brandPersistedWorkspaceId(row.workspaceId),
+              }),
+            ]
+          : [],
+    },
+  );
 };
 
 const DELETE_PDF_SIGNING_SESSIONS_TABLES = [
@@ -1289,9 +1291,8 @@ export const deletePendingUploads = async ({
 }: DeletePendingUploadsParams): Promise<void> => {
   // A live writer's later finalize finds no row and routes through its own
   // exact-key cleanup.
-  const uploads = await queueDeletedObjects({
-    s3KeysToDelete,
-    deleted: tx
+  const uploads = await queueDeletedObjects(
+    tx
       .delete(pendingUploads)
       .where(
         and(
@@ -1311,10 +1312,13 @@ export const deletePendingUploads = async ({
         status: pendingUploads.status,
         workspaceId: pendingUploads.workspaceId,
       }),
-    // A finalized upload's object belongs to the document it became.
-    keysOf: (row) =>
-      row.status === "finalized" ? [] : pendingUploadS3KeysForDeletion(row),
-  });
+    {
+      s3KeysToDelete,
+      // A finalized upload's object belongs to the document it became.
+      keysOf: (row) =>
+        row.status === "finalized" ? [] : pendingUploadS3KeysForDeletion(row),
+    },
+  );
   await preserveBufferObjectCleanupIntents(
     tx,
     uploads.filter(
@@ -1343,22 +1347,24 @@ export const deleteFileComparisonUploads = async ({
   currentUserId,
   s3KeysToDelete,
 }: DeleteFileComparisonUploadsParams): Promise<void> => {
-  await queueDeletedObjects({
-    s3KeysToDelete,
-    deleted: tx
+  await queueDeletedObjects(
+    tx
       .delete(fileComparisonUploads)
       .where(eq(fileComparisonUploads.userId, currentUserId))
       .returning({
         id: fileComparisonUploads.id,
         organizationId: fileComparisonUploads.organizationId,
       }),
-    keysOf: (row) => [
-      fileComparisonObjectKey({
-        organizationId: row.organizationId,
-        uploadId: row.id,
-      }),
-    ],
-  });
+    {
+      s3KeysToDelete,
+      keysOf: (row) => [
+        fileComparisonObjectKey({
+          organizationId: row.organizationId,
+          uploadId: row.id,
+        }),
+      ],
+    },
+  );
 };
 
 export type DeleteUserFilesParams = {
@@ -1420,9 +1426,8 @@ export const deleteUserFiles = async ({
   // over one reclamation window; their keys join the durable cleanup request.
   // Claims cannot outlive their absolute lease, so reclamation waits until
   // every possible publication has stopped, storage cancellation included.
-  const exportObjects = await queueDeletedObjects({
-    s3KeysToDelete,
-    deleted: tx
+  const exportObjects = await queueDeletedObjects(
+    tx
       .delete(accountExports)
       .where(eq(accountExports.userId, currentUserId))
       .returning({
@@ -1432,11 +1437,13 @@ export const deleteUserFiles = async ({
             accountExports.createdAt,
           ),
       }),
-    keysOf: ({ keys }) => keys,
-  });
-  await queueDeletedObjects({
-    s3KeysToDelete,
-    deleted: tx
+    {
+      s3KeysToDelete,
+      keysOf: ({ keys }) => keys,
+    },
+  );
+  await queueDeletedObjects(
+    tx
       .delete(userFiles)
       .where(
         inArray(
@@ -1453,19 +1460,24 @@ export const deleteUserFiles = async ({
           ),
         userId: userFiles.userId,
       }),
-    keysOf: (file) =>
-      file.thumbnailFileId
-        ? [
-            file.s3Key,
-            createUserFileThumbnailKey({
-              sourceKey: file.s3Key,
-              thumbnailFileId: file.thumbnailFileId,
-              organizationId: brandPersistedOrganizationId(file.organizationId),
-              uploaderUserId: brandPersistedUserId(file.userId),
-            }),
-          ]
-        : [file.s3Key],
-  });
+    {
+      s3KeysToDelete,
+      keysOf: (file) =>
+        file.thumbnailFileId
+          ? [
+              file.s3Key,
+              createUserFileThumbnailKey({
+                sourceKey: file.s3Key,
+                thumbnailFileId: file.thumbnailFileId,
+                organizationId: brandPersistedOrganizationId(
+                  file.organizationId,
+                ),
+                uploaderUserId: brandPersistedUserId(file.userId),
+              }),
+            ]
+          : [file.s3Key],
+    },
+  );
   return exportObjects.at(0)?.notBefore ?? null;
 };
 
