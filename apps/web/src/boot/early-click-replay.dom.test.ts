@@ -167,7 +167,7 @@ test("does not fire a second action when the click already worked or React repla
   expect(button.getAttribute("aria-expanded")).toBe("true");
 });
 
-test("does not replay when the user clicks elsewhere or leaves before hydration", async () => {
+test("does not replay when the user clicks elsewhere before hydration", async () => {
   installEarlyClickScript();
   const disclosure = document.createElement("button");
   disclosure.type = "button";
@@ -187,10 +187,24 @@ test("does not replay when the user clicks elsewhere or leaves before hydration"
   replayEarlyClick();
   await flushAnimationFrames();
   expect(clicks).toBe(0);
+});
 
+test("does not replay when the user leaves before hydration", async () => {
   installEarlyClickScript();
+  const disclosure = document.createElement("button");
+  disclosure.type = "button";
+  disclosure.setAttribute("aria-expanded", "false");
+  makeVisible(disclosure);
+  document.body.append(disclosure);
+
   dispatchTrustedClick(disclosure);
   globalThis.dispatchEvent(new Event("pagehide"));
+
+  let clicks = 0;
+  disclosure.addEventListener("click", () => {
+    clicks += 1;
+  });
+
   replayEarlyClick();
   await flushAnimationFrames();
   expect(clicks).toBe(0);
