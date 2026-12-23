@@ -940,7 +940,7 @@ mechanics, and similar), not gaps in coverage.
 | native_tool_ui | 26 |
 | organization_export | 2 |
 | provider_secret | 49 |
-| public_indexing | 13 |
+| public_indexing | 15 |
 | realtime_stream | 11 |
 | search_ui | 27 |
 | session_token_exchange | 26 |
