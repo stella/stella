@@ -1140,7 +1140,7 @@ describe("memory from a coding agent and from outside clients", () => {
         parsed.type !== "run.approval_request" &&
         parsed.type !== "run.finished"
       ) {
-        return panic("The run reports only its own messages");
+        panic("The run reports only its own messages");
       }
       const stored = await persistRunMessage(db, {
         binding: { ...owner, desktopId, deviceJkt: "jkt", keyId: "key" },
