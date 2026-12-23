@@ -642,6 +642,19 @@
         "file": "Adresa souboru",
         "page": "Staženo z"
       },
+      "citations": {
+        "failed": "Některé citace se teď nepodařilo ověřit.",
+        "itemStates": {
+          "ambiguous": "Není jasné, který předpis",
+          "notChecked": "Neověřeno",
+          "unresolved": "Nenalezeno v knihovně"
+        },
+        "loadMoreFailed": "Další citace se nepodařilo načíst.",
+        "loadingMore": "Načítání dalších citací…",
+        "maximumReached": "Zobrazeno prvních {count, number} citací. Tento dokument obsahuje více citací, než lze vypsat.",
+        "noneFound": "V tomto dokumentu nebyly nalezeny žádné právní citace.",
+        "notIndexed": "Citace u tohoto dokumentu zatím nebyly zkontrolovány."
+      },
       "documentProperties": {
         "empty": "Tento soubor neobsahuje žádné vlastní vlastnosti",
         "heading": "Vlastnosti souboru",

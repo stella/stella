@@ -642,6 +642,19 @@
         "file": "Dateiadresse",
         "page": "Heruntergeladen von"
       },
+      "citations": {
+        "failed": "Einige Zitate konnten derzeit nicht geprüft werden.",
+        "itemStates": {
+          "ambiguous": "Unklar, welches Gesetz",
+          "notChecked": "Nicht geprüft",
+          "unresolved": "Nicht in der Bibliothek gefunden"
+        },
+        "loadMoreFailed": "Weitere Zitate konnten nicht geladen werden.",
+        "loadingMore": "Weitere Zitate werden geladen…",
+        "maximumReached": "Die ersten {count, number} Zitate werden angezeigt. Dieses Dokument enthält mehr Zitate, als aufgeführt werden können.",
+        "noneFound": "In diesem Dokument wurden keine Rechtszitate gefunden.",
+        "notIndexed": "Die Zitate dieses Dokuments wurden noch nicht geprüft."
+      },
       "documentProperties": {
         "empty": "Diese Datei enthält keine eigenen Eigenschaften",
         "heading": "Dateieigenschaften",

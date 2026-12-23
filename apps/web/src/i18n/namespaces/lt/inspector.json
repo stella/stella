@@ -642,6 +642,19 @@
         "file": "Failo adresas",
         "page": "Atsisiųsta iš"
       },
+      "citations": {
+        "failed": "Kai kurių nuorodų šiuo metu patikrinti nepavyko.",
+        "itemStates": {
+          "ambiguous": "Neaišku, kuris teisės aktas",
+          "notChecked": "Nepatikrinta",
+          "unresolved": "Nerasta bibliotekoje"
+        },
+        "loadMoreFailed": "Nepavyko įkelti daugiau nuorodų.",
+        "loadingMore": "Įkeliamos kitos nuorodos…",
+        "maximumReached": "Rodomos pirmosios {count, number} nuorodos. Šiame dokumente yra daugiau nuorodų, nei galima parodyti.",
+        "noneFound": "Šiame dokumente teisinių nuorodų nerasta.",
+        "notIndexed": "Šio dokumento nuorodos dar nepatikrintos."
+      },
       "documentProperties": {
         "empty": "Šiame faile nėra jo paties ypatybių",
         "heading": "Failo ypatybės",

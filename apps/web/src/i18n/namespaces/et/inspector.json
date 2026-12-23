@@ -642,6 +642,19 @@
         "file": "Faili aadress",
         "page": "Alla laaditud lehelt"
       },
+      "citations": {
+        "failed": "Mõnda viidet ei saanud praegu kontrollida.",
+        "itemStates": {
+          "ambiguous": "Pole selge, milline õigusakt",
+          "notChecked": "Kontrollimata",
+          "unresolved": "Ei leitud kogust"
+        },
+        "loadMoreFailed": "Rohkem viiteid ei õnnestunud laadida.",
+        "loadingMore": "Laadin rohkem viiteid…",
+        "maximumReached": "Kuvatakse esimesed {count, number} viidet. See dokument sisaldab rohkem viiteid, kui on võimalik kuvada.",
+        "noneFound": "Sellest dokumendist ei leitud õigusviiteid.",
+        "notIndexed": "Selle dokumendi viiteid pole veel kontrollitud."
+      },
       "documentProperties": {
         "empty": "See fail ei sisalda oma atribuute",
         "heading": "Faili atribuudid",

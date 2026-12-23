@@ -642,6 +642,19 @@
         "file": "Faila adrese",
         "page": "Lejupielādēts no"
       },
+      "citations": {
+        "failed": "Dažas atsauces pašlaik neizdevās pārbaudīt.",
+        "itemStates": {
+          "ambiguous": "Nav skaidrs, kurš tiesību akts",
+          "notChecked": "Nav pārbaudīta",
+          "unresolved": "Nav atrasta bibliotēkā"
+        },
+        "loadMoreFailed": "Neizdevās ielādēt vairāk atsauču.",
+        "loadingMore": "Ielādē vairāk atsauču…",
+        "maximumReached": "Tiek rādītas pirmās {count, number} atsauces. Šajā dokumentā ir vairāk atsauču, nekā iespējams uzskaitīt.",
+        "noneFound": "Šajā dokumentā netika atrastas juridiskas atsauces.",
+        "notIndexed": "Šī dokumenta atsauces vēl nav pārbaudītas."
+      },
       "documentProperties": {
         "empty": "Šajā failā nav paša faila rekvizītu",
         "heading": "Faila rekvizīti",

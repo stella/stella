@@ -442,6 +442,38 @@ export const entityOptions = (workspaceId: string, entityId: string) =>
     },
   );
 
+type EntityDetailResponse = Awaited<
+  ReturnType<NonNullable<ReturnType<typeof entityOptions>["queryFn"]>>
+>;
+
+export type DocumentCitationOccurrence = NonNullable<
+  EntityDetailResponse["citations"]
+>[number];
+
+export type DocumentCitationsStatus = EntityDetailResponse["citationsStatus"];
+
+export const fetchEntityCitationsPage = async ({
+  workspaceId,
+  entityId,
+  cursor,
+  signal,
+}: {
+  workspaceId: string;
+  entityId: string;
+  cursor: string;
+  signal?: AbortSignal;
+}) => {
+  const response = await api
+    .entities({ workspaceId: toSafeId<"workspace">(workspaceId) })
+    .entity({ entityId: toSafeId<"entity">(entityId) })
+    .citations.get({
+      query: { cursor },
+      ...(signal === undefined ? {} : { fetch: { signal } }),
+    });
+
+  return unwrapApiResponse(response);
+};
+
 export const entitySummariesOptions = (workspaceId: string) =>
   resourceQueryOptions(
     queryOptions({

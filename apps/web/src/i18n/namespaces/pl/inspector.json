@@ -642,6 +642,19 @@
         "file": "Adres pliku",
         "page": "Pobrano z"
       },
+      "citations": {
+        "failed": "Nie udało się teraz sprawdzić części cytowań.",
+        "itemStates": {
+          "ambiguous": "Niejednoznaczny przepis",
+          "notChecked": "Niesprawdzone",
+          "unresolved": "Nie znaleziono w bibliotece"
+        },
+        "loadMoreFailed": "Nie udało się wczytać kolejnych cytowań.",
+        "loadingMore": "Wczytywanie kolejnych cytowań…",
+        "maximumReached": "Wyświetlono pierwsze {count, number} cytowań. Ten dokument zawiera więcej cytowań, niż można wyświetlić.",
+        "noneFound": "W tym dokumencie nie znaleziono cytowań prawnych.",
+        "notIndexed": "Cytowania w tym dokumencie nie zostały jeszcze sprawdzone."
+      },
       "documentProperties": {
         "empty": "Ten plik nie zawiera własnych właściwości",
         "heading": "Właściwości pliku",

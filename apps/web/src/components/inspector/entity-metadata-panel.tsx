@@ -52,7 +52,11 @@ import {
   isPlaybookVerdictProperty,
   playbookVerdictByAskId,
 } from "@/lib/workspaces/playbook-verdicts";
-import { entityOptions } from "@/lib/workspaces/queries/entities";
+import {
+  entitiesKeys,
+  entityOptions,
+  fetchEntityCitationsPage,
+} from "@/lib/workspaces/queries/entities";
 import { invalidateEveryEntity } from "@/lib/workspaces/queries/entity-refresh.logic";
 import { entityVersionsOptions } from "@/lib/workspaces/queries/entity-versions";
 import { propertiesOptions } from "@/lib/workspaces/queries/properties";
@@ -98,9 +102,13 @@ type EntityMetadataContentProps = {
   onAiFieldClick: ((args: AiFieldClickArgs) => void) | undefined;
   entity: {
     extractionFileFieldId?: string | null;
+    currentVersionId?: string | null;
     citations?:
       ComponentProps<typeof DocumentCitations>["citations"] | undefined;
+    citationsStatus?:
+      ComponentProps<typeof DocumentCitations>["citationsStatus"] | undefined;
     hasMoreCitations?: boolean | undefined;
+    nextCitationsCursor?: string | null | undefined;
     kind: EntityKind;
     entityId: EntityId;
     fields: EntityField[];
@@ -579,14 +587,19 @@ const EntityMetadataContent = ({
           ) : null}
         </div>
 
-        {entity.citations &&
-          (fileFieldId === null ||
-            entity.extractionFileFieldId === fileFieldId) && (
-            <DocumentCitations
-              citations={entity.citations}
-              hasMore={entity.hasMoreCitations === true}
-            />
-          )}
+        <DocumentCitationsPanelSection
+          entity={entity}
+          fileFieldId={fileFieldId}
+          onRetry={() => {
+            detached(
+              queryClient.invalidateQueries({
+                queryKey: entitiesKeys.detail(workspaceId, entity.entityId),
+              }),
+              "entity-metadata-panel.retry-citations",
+            );
+          }}
+          workspaceId={workspaceId}
+        />
         {fileFieldId !== null && (
           <>
             <SectionHeading>
@@ -630,6 +643,43 @@ const EntityMetadataContent = ({
         {extractionAction}
       </div>
     </div>
+  );
+};
+
+const DocumentCitationsPanelSection = ({
+  entity,
+  fileFieldId,
+  workspaceId,
+  onRetry,
+}: {
+  entity: EntityMetadataContentProps["entity"];
+  fileFieldId: string | null;
+  workspaceId: string;
+  onRetry: () => void;
+}) => {
+  if (
+    entity.kind !== "document" ||
+    (fileFieldId !== null && entity.extractionFileFieldId !== fileFieldId)
+  ) {
+    return null;
+  }
+  return (
+    <DocumentCitations
+      citations={entity.citations ?? []}
+      citationsStatus={entity.citationsStatus ?? "not_indexed"}
+      hasMore={entity.hasMoreCitations === true}
+      heading={(title) => <SectionHeading>{title}</SectionHeading>}
+      key={`${entity.entityId}:${entity.currentVersionId ?? ""}:${entity.citationsStatus ?? ""}`}
+      nextCursor={entity.nextCitationsCursor ?? null}
+      onLoadMore={async (cursor) =>
+        await fetchEntityCitationsPage({
+          workspaceId,
+          entityId: entity.entityId,
+          cursor,
+        })
+      }
+      onRetry={onRetry}
+    />
   );
 };
 

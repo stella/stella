@@ -642,6 +642,19 @@
         "file": "Adresse du fichier",
         "page": "Téléchargé depuis"
       },
+      "citations": {
+        "failed": "Certaines références n’ont pas pu être vérifiées pour le moment.",
+        "itemStates": {
+          "ambiguous": "Texte de loi incertain",
+          "notChecked": "Non vérifiée",
+          "unresolved": "Introuvable dans la bibliothèque"
+        },
+        "loadMoreFailed": "Impossible de charger davantage de références.",
+        "loadingMore": "Chargement de références supplémentaires…",
+        "maximumReached": "Affichage des {count, number} premières références. Ce document contient plus de références qu’il n’est possible d’en afficher.",
+        "noneFound": "Aucune référence juridique trouvée dans ce document.",
+        "notIndexed": "Les références de ce document n’ont pas encore été vérifiées."
+      },
       "documentProperties": {
         "empty": "Ce fichier ne contient aucune propriété propre",
         "heading": "Propriétés du fichier",
