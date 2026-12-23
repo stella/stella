@@ -488,14 +488,10 @@ type RuntimeEvidence = "verified" | "unverified" | "not_started";
 export const readRuntimeEvidence = (
   outcome: string | undefined,
 ): RuntimeEvidence => {
-  switch (outcome) {
-    case "success":
-      return "verified";
-    case "not_started":
-      return "not_started";
-    default:
-      return "unverified";
+  if (outcome === "success") {
+    return "verified";
   }
+  return outcome === "not_started" ? "not_started" : "unverified";
 };
 
 type EvaluateOptions = {

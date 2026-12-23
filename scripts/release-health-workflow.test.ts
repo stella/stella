@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import {
   chmodSync,
+  existsSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
@@ -316,6 +317,11 @@ type RuntimeAnswer = {
   result: "success" | "failure" | "cancelled";
   step: "success" | "skipped";
   count: number;
+  /**
+   * When the step asks, in seconds. A sleep moves the clock to the next entry,
+   * so a test names the moments that decide instead of playing every poll.
+   */
+  polls?: readonly number[];
   /** Seconds the job waits for its runner. */
   queuedSeconds?: number;
   /** Seconds the check itself then runs. */
@@ -329,6 +335,7 @@ const verifyRuntime = ({
   result,
   step,
   count,
+  polls = [0],
   queuedSeconds = 0,
   runningSeconds = 0,
   neverStarted = false,
@@ -341,14 +348,16 @@ const verifyRuntime = ({
       path.join(root, "scripts/gh-dispatch-workflow.sh"),
       'printf "%s" "$4" > title\n',
     );
-    writeFileSync(path.join(root, "slept"), "0");
+    const [firstPoll = 0, ...laterPolls] = polls;
+    writeFileSync(path.join(root, "clock"), `${firstPoll}\n`);
+    writeFileSync(path.join(root, "later-polls"), `${laterPolls.join(" ")}\n`);
     writeFileSync(path.join(root, "output"), "");
     writeFileSync(
       path.join(root, "retry.sh"),
       `set -eu
-slept=$(cat slept)
-if (( slept < QUEUED_SECONDS )); then phase=queued
-elif (( slept < QUEUED_SECONDS + RUNNING_SECONDS )); then phase=running
+now=$(cat clock)
+if (( now < QUEUED_SECONDS )); then phase=queued
+elif (( now < QUEUED_SECONDS + RUNNING_SECONDS )); then phase=running
 else phase=completed; fi
 if [[ "$2" == */jobs ]]; then
   jq -n --arg phase "$phase" --arg step "$STEP" --arg result "$RESULT" --arg never "$NEVER_STARTED" '
@@ -368,12 +377,20 @@ fi
 `,
     );
     // One clock for the step and its answers: only a sleep moves it.
-    writeFileSync(path.join(root, "date"), "#!/bin/sh\ncat slept\n", {
+    writeFileSync(path.join(root, "date"), "#!/bin/sh\ncat clock\n", {
       mode: 0o755,
     });
     writeFileSync(
       path.join(root, "sleep"),
-      "#!/usr/bin/env bash\necho $(( $(cat slept) + $1 )) > slept.next && mv slept.next slept\n",
+      `#!/usr/bin/env bash
+read -r next later < later-polls
+if [[ -z "$next" ]]; then
+  touch asked-again
+  exit 1
+fi
+echo "$next" > clock
+echo "$later" > later-polls
+`,
       { mode: 0o755 },
     );
     const probe = Bun.spawnSync({
@@ -397,7 +414,8 @@ fi
     return {
       verified: probe.exitCode === 0,
       output: readFileSync(path.join(root, "output"), "utf-8"),
-      slept: Number(readFileSync(path.join(root, "slept"), "utf-8")),
+      /** The step wanted to go on after its last scripted poll. */
+      unfinished: existsSync(path.join(root, "asked-again")),
     };
   } finally {
     rmSync(root, { recursive: true, force: true });
@@ -406,6 +424,8 @@ fi
 
 const NOT_STARTED = "reason=not_started\n";
 const FOREVER_SECONDS = 24 * 60 * 60;
+const QUEUE_LIMIT_SECONDS = 45 * 60;
+const RUNNING_LIMIT_SECONDS = 3 * 60;
 
 test("only the requested successful runtime step can clear the release check", () => {
   const window = job(workflow("release-health.yml").jobs, "window");
@@ -430,64 +450,88 @@ test("only the requested successful runtime step can clear the release check", (
     expect(answer.verified).toBe(
       result === "success" && step === "success" && count === 1,
     );
-    expect(answer.output).toBe("");
+    expect(answer).toMatchObject({ output: "", unfinished: false });
   }
 });
 
-test("waiting for a runner does not use up the time of the check", () => {
-  // Longer than the queue in front of the check holds a job: 30 minutes.
-  const late = {
-    count: 1,
-    queuedSeconds: 40 * 60,
-    runningSeconds: 60,
-  } as const;
-  expect(
-    verifyRuntime({ ...late, result: "success", step: "success" }),
-  ).toMatchObject({
-    verified: true,
-    output: "",
-  });
-  expect(
-    verifyRuntime({ ...late, result: "failure", step: "success" }),
-  ).toMatchObject({
+test.each([
+  ["success", true],
+  ["failure", false],
+] as const)(
+  "waiting for a runner does not use up the time of the check (%s)",
+  (result, verified) => {
+    const queuedSeconds = QUEUE_LIMIT_SECONDS - 10;
+    const started = queuedSeconds + 5;
+    expect(
+      verifyRuntime({
+        result,
+        step: "success",
+        count: 1,
+        polls: [0, queuedSeconds - 5, started, started + 60],
+        queuedSeconds,
+        runningSeconds: 60,
+      }),
+    ).toEqual({ verified, output: "", unfinished: false });
+  },
+);
+
+test.each([
+  [
+    "it waits until the limit",
+    {
+      result: "success",
+      polls: [0, QUEUE_LIMIT_SECONDS],
+      queuedSeconds: FOREVER_SECONDS,
+      count: 1,
+    },
+  ],
+  [
+    "it never shows up",
+    { result: "success", polls: [0, QUEUE_LIMIT_SECONDS], count: 0 },
+  ],
+  [
+    "it is cancelled while it waits",
+    { result: "cancelled", neverStarted: true, count: 1 },
+  ],
+] as const)("a check that never got a runner says so: %s", (_, answer) => {
+  expect(verifyRuntime({ step: "success", ...answer })).toEqual({
     verified: false,
-    output: "",
+    output: NOT_STARTED,
+    unfinished: false,
   });
 });
 
-test("a check that never got a runner says so", () => {
-  const base = { result: "success", step: "success", count: 1 } as const;
-  for (const answer of [
-    verifyRuntime({ ...base, queuedSeconds: FOREVER_SECONDS }),
-    verifyRuntime({ ...base, count: 0 }),
-    verifyRuntime({ ...base, result: "cancelled", neverStarted: true }),
-  ]) {
-    expect(answer).toMatchObject({ verified: false, output: NOT_STARTED });
-  }
+test("a waiting check is given its whole limit", () => {
+  expect(
+    verifyRuntime({
+      result: "success",
+      step: "success",
+      count: 1,
+      polls: [0, QUEUE_LIMIT_SECONDS - 1],
+      queuedSeconds: FOREVER_SECONDS,
+    }),
+  ).toEqual({ verified: false, output: "", unfinished: true });
 });
 
-test("a check that hangs is unverified within minutes of its start", () => {
-  const queuedSeconds = 10 * 60;
-  const answer = verifyRuntime({
+test("a check that hangs is unverified once its own limit is over", () => {
+  const started = 10 * 60;
+  const hanging = {
     result: "success",
     step: "success",
     count: 1,
-    queuedSeconds,
+    queuedSeconds: started,
     runningSeconds: FOREVER_SECONDS,
-  });
-  expect(answer).toMatchObject({ verified: false, output: "" });
-  expect(answer.slept).toBeGreaterThan(queuedSeconds);
-  expect(answer.slept - queuedSeconds).toBeLessThanOrEqual(5 * 60);
+  } as const;
+  const lastPoll = started + RUNNING_LIMIT_SECONDS;
+  expect(
+    verifyRuntime({ ...hanging, polls: [started, lastPoll - 1] }).unfinished,
+  ).toBe(true);
+  expect(
+    verifyRuntime({ ...hanging, polls: [started, lastPoll - 1, lastPoll] }),
+  ).toEqual({ verified: false, output: "", unfinished: false });
 });
 
 test("the longest wait and check fit the limits of the step and the job", () => {
-  const { slept } = verifyRuntime({
-    result: "success",
-    step: "success",
-    count: 1,
-    queuedSeconds: 44 * 60,
-    runningSeconds: FOREVER_SECONDS,
-  });
   const limits = v.parse(
     v.looseObject({
       "timeout-minutes": v.number(),
@@ -504,7 +548,9 @@ test("the longest wait and check fit the limits of the step and the job", () => 
     ({ name }) => name === "Verify the deployed runtime",
   );
   const stepMinutes = step?.["timeout-minutes"] ?? 0;
-  expect(stepMinutes * 60).toBeGreaterThan(slept);
+  expect(stepMinutes * 60).toBeGreaterThan(
+    QUEUE_LIMIT_SECONDS + RUNNING_LIMIT_SECONDS,
+  );
   // The token the step polls with lives for an hour.
   expect(stepMinutes).toBeLessThan(60);
   expect(limits["timeout-minutes"]).toBeGreaterThanOrEqual(
