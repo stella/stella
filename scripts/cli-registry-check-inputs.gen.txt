@@ -172,6 +172,7 @@ packages/business-registries/src/cnpj/validation.ts
 packages/business-registries/src/cpf/index.ts
 packages/business-registries/src/cpf/validation.ts
 packages/business-registries/src/default-formats.ts
+packages/business-registries/src/fi/registration-history.ts
 packages/business-registries/src/format-clauses.ts
 packages/calculations/src/index.ts
 packages/chat-limits/src/index.ts
