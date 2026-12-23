@@ -2,7 +2,10 @@ import { expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
 import { panic } from "better-result";
 
+import { UI_LOCALES } from "@stll/locales";
+
 import en from "../../src/i18n/langs/en.json" with { type: "json" };
+import { longestMessage } from "../catalog-messages";
 import {
   ONBOARDING_SCREENS,
   openOnboardingWindow,
@@ -24,6 +27,11 @@ const TOUR_SCREENS = ONBOARDING_SCREENS.filter(({ snapshot }) => {
   const mode: { type: string } = snapshot.mode;
   return mode.type === "tour";
 });
+
+/** Every language the app ships, on both systems. */
+const EVERY_LANGUAGE = UI_LOCALES.flatMap((language) =>
+  (["mac", "windows"] as const).map((platform) => ({ language, platform })),
+);
 
 /** How much larger the title is than the text under it. */
 const TITLE_STEP = 1.8;
@@ -224,6 +232,33 @@ const cardsOffTheEdge = async (page: Page) =>
         (card) =>
           `a card from ${card.start} to ${card.end}, the column from ${start} to ${end}`,
       );
+  });
+
+/** What of the picture leaves the stage or is cut short. */
+const pictureFaults = async (page: Page) =>
+  await page.evaluate(() => {
+    const stage = document.querySelector("[data-slot=setup-stage]");
+    const scene = stage?.querySelector("[data-setup-scene]");
+    if (!stage || !scene) {
+      return ["no picture"];
+    }
+    const { bottom, left, right, top } = stage.getBoundingClientRect();
+    return [...scene.querySelectorAll("*")].flatMap((part) => {
+      const place = part.getBoundingClientRect();
+      const words = part.textContent.trim();
+      if (
+        place.left < left ||
+        place.right > right ||
+        place.top < top ||
+        place.bottom > bottom
+      ) {
+        return [`off the stage: ${part.tagName} ${words}`];
+      }
+      return part.scrollWidth > part.clientWidth + 1 &&
+        getComputedStyle(part).overflowX !== "visible"
+        ? [`cut short: ${words}`]
+        : [];
+    });
   });
 
 /** Text on a see-through panel that has only the glass behind it. */
@@ -528,3 +563,47 @@ for (const [platform, details] of [
     expect(await wordingForAnotherSystem(page, platform)).toEqual([]);
   });
 }
+
+for (const { language, platform } of EVERY_LANGUAGE) {
+  test(`the Activity picture fits the stage (${language}, ${platform})`, async ({
+    page,
+  }) => {
+    await openOnboardingWindow(page, screenOf("activity"), {
+      language,
+      platform,
+      scheme: "light",
+    });
+    expect(await pictureFaults(page)).toEqual([]);
+  });
+}
+
+test("the Activity picture fits the longest words of any language together", async ({
+  page,
+}) => {
+  await openOnboardingWindow(page, screenOf("activity"), ENGLISH);
+  const words = {
+    [en.activity.welcomePreviewMatter]: longestMessage(
+      "activity.welcomePreviewMatter",
+    ),
+    [en.onboarding.activityStoryDraft]: longestMessage(
+      "onboarding.activityStoryDraft",
+    ),
+    [en.onboarding.scenes.entry]: longestMessage("onboarding.scenes.entry"),
+  };
+  const replaced = await page
+    .locator("[data-setup-scene]")
+    .evaluate((scene, longer) => {
+      const texts = document.createTreeWalker(scene, NodeFilter.SHOW_TEXT);
+      let count = 0;
+      for (let node = texts.nextNode(); node; node = texts.nextNode()) {
+        const other = longer[node.textContent ?? ""];
+        if (other !== undefined) {
+          node.textContent = other;
+          count += 1;
+        }
+      }
+      return count;
+    }, words);
+  expect(replaced).toBe(Object.keys(words).length);
+  expect(await pictureFaults(page)).toEqual([]);
+});

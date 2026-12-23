@@ -1,3 +1,4 @@
+import { panic } from "better-result";
 import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 
@@ -35,3 +36,16 @@ export const CATALOGS: ReadonlyMap<
       return [path.basename(file, ".json"), new Map(messagesOf(tree, ""))];
     }),
 );
+
+/** The longest text any language has for one message. */
+export const longestMessage = (key: string): string => {
+  let longest = "";
+  for (const [locale, messages] of CATALOGS) {
+    const text =
+      messages.get(key) ?? panic(`${locale} has no text for ${key}.`);
+    if (text.length > longest.length) {
+      longest = text;
+    }
+  }
+  return longest;
+};

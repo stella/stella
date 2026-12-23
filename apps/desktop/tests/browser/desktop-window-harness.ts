@@ -479,6 +479,8 @@ const openWindow = async (
   await expect(page.locator("#root > main:empty")).toHaveCount(0, {
     timeout: 30_000,
   });
+  // A language stored by another window of the same context would win.
+  await expect(page.locator("html")).toHaveAttribute("lang", fixture.language);
 };
 
 type OnboardingWindowOptions = WindowVariant & {

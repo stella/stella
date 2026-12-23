@@ -39,7 +39,9 @@ const Scene = ({ children, name }: { children: ReactNode; name: string }) => (
   </OnStage>
 );
 
-/** A scene of one group, held in the middle of the stage. */
+/** A scene of one group, held in the middle of the stage. The column may be
+ *  narrower than the longest line in it, so words wrap and the group stays on
+ *  the stage. */
 const Centered = ({
   children,
   className,
@@ -47,7 +49,7 @@ const Centered = ({
   children: ReactNode;
   className?: string;
 }) => (
-  <div className="absolute inset-0 grid content-center">
+  <div className="absolute inset-0 grid grid-cols-[minmax(0,1fr)] content-center">
     <div className={cn("flex flex-col gap-3", className)}>{children}</div>
   </div>
 );
@@ -587,15 +589,19 @@ const TimeEntry = ({ className }: { className: string }) => {
   const matter = useMatterName();
   return (
     <Surface className={cn("p-5", className)}>
-      <span className="flex items-center gap-2 text-sm">
-        <SampleMatterIcon name={matter} />
-        <PictureText className="flex-1 font-medium">{matter}</PictureText>
+      <span className="flex justify-between gap-4 text-sm">
         <span className="text-muted-foreground">{t("activityStoryDraft")}</span>
-        <span className="font-medium tabular-nums">
+        <span className="shrink-0 font-medium tabular-nums">
           {activityT("hours", {
             hours: format.number(SAMPLE_HOURS, { minimumFractionDigits: 1 }),
           })}
         </span>
+      </span>
+      <span className="mt-2 flex gap-2 text-sm font-medium">
+        <span className="flex h-lh items-center">
+          <SampleMatterIcon name={matter} />
+        </span>
+        <span className="min-w-0 text-pretty">{matter}</span>
       </span>
       <span className="text-muted-foreground mt-2 block text-sm leading-relaxed">
         {scenesT("entry")}
