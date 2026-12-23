@@ -52,7 +52,8 @@ const ensureBilling = async (request: APIRequestContext) => {
 
 /** Each fact the public page states, by its label. */
 const statedFacts = async (page: Page) => {
-  const labels = await page.getByRole("term").allInnerTexts();
+  // The inner text of a label follows its styling, which capitalizes it.
+  const labels = await page.getByRole("term").allTextContents();
   const values = await page.getByRole("definition").allInnerTexts();
   expect(values).toHaveLength(labels.length);
   return Object.fromEntries(
