@@ -31,6 +31,7 @@ import type {
   ContactPhone,
 } from "@/api/db/schema-validators";
 import type { SafeId } from "@/api/lib/branded-types";
+import { boundedAll } from "@/api/lib/db/bounded-all";
 import { LIMITS } from "@/api/lib/limits";
 
 import type {
@@ -252,13 +253,20 @@ const fetchParties = async ({
   // first link per role is kept — the deterministic scalar pick a party binding
   // resolves to. A global stable sort by (isPrimary desc, createdAt asc)
   // restricted to one role yields that same per-role order.
-  const links = await scopedDb((tx) =>
-    tx.query.workspaceContacts.findMany({
-      where: { workspaceId: { eq: workspaceId }, role: { in: [...roles] } },
-      orderBy: { isPrimary: "desc", createdAt: "asc" },
-      limit: LIMITS.workspaceContactsCount,
-      columns: { role: true },
-      with: { contact: { columns: CONTACT_SOURCE_COLUMNS } },
+  const links = await scopedDb(async (tx) =>
+    boundedAll({
+      invariant:
+        "LIMITS.workspaceContactsCount (handlers/workspaces/contacts/create.ts)",
+      max: LIMITS.workspaceContactsCount,
+      table: "workspace_contacts",
+      query: (limit) =>
+        tx.query.workspaceContacts.findMany({
+          where: { workspaceId: { eq: workspaceId }, role: { in: [...roles] } },
+          orderBy: { isPrimary: "desc", createdAt: "asc" },
+          limit,
+          columns: { role: true },
+          with: { contact: { columns: CONTACT_SOURCE_COLUMNS } },
+        }),
     }),
   );
 

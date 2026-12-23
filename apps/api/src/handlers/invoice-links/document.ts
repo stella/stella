@@ -35,7 +35,7 @@ import {
   invoiceSettlement,
 } from "@/api/lib/billing/invoice-payments";
 import { invoiceSettledOn } from "@/api/lib/billing/invoice-settlement-date";
-import { readBounded } from "@/api/lib/db/read-bounded";
+import { boundedAll } from "@/api/lib/db/bounded-all";
 import { LIMITS } from "@/api/lib/limits";
 import { readOrganizationTimeZone } from "@/api/lib/organization-time-zone";
 
@@ -74,37 +74,38 @@ const readLinkedAdvanceDeductions = async (
   tx: Transaction,
   tokenHash: string,
 ) => {
-  const read = await readBounded(
-    tx
-      .select({
-        id: functionColumn(invoiceAdvanceDeductions.id),
-        advanceInvoiceId: functionColumn(
-          invoiceAdvanceDeductions.advanceInvoiceId,
-        ),
-        advanceNumber: functionColumn(invoiceAdvanceDeductions.advanceNumber),
-        advanceIssueDate: functionColumn(
-          invoiceAdvanceDeductions.advanceIssueDate,
-        ),
-        vatRateBps: functionColumn(invoiceAdvanceDeductions.vatRateBps),
-        vatTreatment: functionColumn(invoiceAdvanceDeductions.vatTreatment),
-        netAmount: functionColumn(invoiceAdvanceDeductions.netAmount),
-        vatAmount: functionColumn(invoiceAdvanceDeductions.vatAmount),
-        grossAmount: functionColumn(invoiceAdvanceDeductions.grossAmount),
-      })
-      .from(
-        sql`public.invoice_link_advance_deductions(${tokenHash}) AS invoice_advance_deductions`,
-      )
-      .orderBy(
-        asc(functionColumn(invoiceAdvanceDeductions.advanceIssueDate)),
-        asc(functionColumn(invoiceAdvanceDeductions.advanceNumber)),
-        asc(functionColumn(invoiceAdvanceDeductions.id)),
-      ),
-    LIMITS.invoiceLinesPerInvoice,
-  );
-  if (read.type === "overflow") {
-    panic("Invoice document exceeds its bounded advance deduction limit");
-  }
-  return read.rows.map(parseInvoiceLinkAdvanceDeductionsRow);
+  const rows = await boundedAll({
+    invariant: "LIMITS.invoiceLinesPerInvoice, which writing an invoice keeps",
+    max: LIMITS.invoiceLinesPerInvoice,
+    table: "invoice_advance_deductions",
+    query: (limit) =>
+      tx
+        .select({
+          id: functionColumn(invoiceAdvanceDeductions.id),
+          advanceInvoiceId: functionColumn(
+            invoiceAdvanceDeductions.advanceInvoiceId,
+          ),
+          advanceNumber: functionColumn(invoiceAdvanceDeductions.advanceNumber),
+          advanceIssueDate: functionColumn(
+            invoiceAdvanceDeductions.advanceIssueDate,
+          ),
+          vatRateBps: functionColumn(invoiceAdvanceDeductions.vatRateBps),
+          vatTreatment: functionColumn(invoiceAdvanceDeductions.vatTreatment),
+          netAmount: functionColumn(invoiceAdvanceDeductions.netAmount),
+          vatAmount: functionColumn(invoiceAdvanceDeductions.vatAmount),
+          grossAmount: functionColumn(invoiceAdvanceDeductions.grossAmount),
+        })
+        .from(
+          sql`public.invoice_link_advance_deductions(${tokenHash}) AS invoice_advance_deductions`,
+        )
+        .orderBy(
+          asc(functionColumn(invoiceAdvanceDeductions.advanceIssueDate)),
+          asc(functionColumn(invoiceAdvanceDeductions.advanceNumber)),
+          asc(functionColumn(invoiceAdvanceDeductions.id)),
+        )
+        .limit(limit),
+  });
+  return rows.map(parseInvoiceLinkAdvanceDeductionsRow);
 };
 
 /** The invoice a linked credit note credits, as its document names it. */
@@ -118,6 +119,48 @@ const readLinkedOriginal = async (tx: Transaction, tokenHash: string) =>
       })
       .from(sql`public.invoice_link_original(${tokenHash}) AS invoices`)
   ).map(parseInvoiceLinkOriginalRow);
+
+const readLinkedInvoiceLines = async (tx: Transaction, tokenHash: string) => {
+  const lineRows = await boundedAll({
+    invariant: "LIMITS.invoiceLinesPerInvoice, which writing an invoice keeps",
+    max: LIMITS.invoiceLinesPerInvoice,
+    table: "invoice_lines",
+    query: (limit) =>
+      tx
+        .select({
+          id: functionColumn(invoiceLines.id),
+          workspaceId: functionColumn(invoiceLines.workspaceId),
+          position: functionColumn(invoiceLines.position),
+          recordedDescription: functionColumn(invoiceLines.recordedDescription),
+          recordedQuantity: functionColumn(invoiceLines.recordedQuantity),
+          recordedUnit: functionColumn(invoiceLines.recordedUnit),
+          recordedUnitPrice: functionColumn(invoiceLines.recordedUnitPrice),
+          recordedNetAmount: functionColumn(invoiceLines.recordedNetAmount),
+          description: functionColumn(invoiceLines.description),
+          quantity: functionColumn(invoiceLines.quantity),
+          unit: functionColumn(invoiceLines.unit),
+          unitPrice: functionColumn(invoiceLines.unitPrice),
+          vatRateBps: functionColumn(invoiceLines.vatRateBps),
+          vatTreatment: functionColumn(invoiceLines.vatTreatment),
+          exemptionReason: functionColumn(invoiceLines.exemptionReason),
+          netAmount: functionColumn(invoiceLines.netAmount),
+          vatAmount: functionColumn(invoiceLines.vatAmount),
+          grossAmount: functionColumn(invoiceLines.grossAmount),
+          source: functionColumn(invoiceLines.source),
+          billingPurpose: functionColumn(invoiceLines.billingPurpose),
+          timeEntryId: functionColumn(invoiceLines.timeEntryId),
+          expenseId: functionColumn(invoiceLines.expenseId),
+          releasedAt: functionColumn(invoiceLines.releasedAt),
+        } satisfies Record<keyof typeof INVOICE_LINE_COLUMNS, unknown>)
+        .from(sql`public.invoice_link_lines(${tokenHash}) AS invoice_lines`)
+        .orderBy(
+          asc(functionColumn(invoiceLines.position)),
+          asc(functionColumn(invoiceLines.id)),
+        )
+        .limit(limit),
+  });
+  return lineRows.map(parseInvoiceLinkLinesRow);
+};
 
 /** Each projection function rechecks the live hash and reads only its invoice's document fields. */
 export const loadLinkedInvoiceData = async (
@@ -144,97 +187,68 @@ export const loadLinkedInvoiceData = async (
       sql`public.invoice_link_seller(${caller.tokenHash}) AS seller_profiles`,
     );
   const seller = sellerRows.map(parseInvoiceLinkSellerRow).at(0);
-  const lineRead = await readBounded(
-    tx
-      .select({
-        id: functionColumn(invoiceLines.id),
-        workspaceId: functionColumn(invoiceLines.workspaceId),
-        position: functionColumn(invoiceLines.position),
-        recordedDescription: functionColumn(invoiceLines.recordedDescription),
-        recordedQuantity: functionColumn(invoiceLines.recordedQuantity),
-        recordedUnit: functionColumn(invoiceLines.recordedUnit),
-        recordedUnitPrice: functionColumn(invoiceLines.recordedUnitPrice),
-        recordedNetAmount: functionColumn(invoiceLines.recordedNetAmount),
-        description: functionColumn(invoiceLines.description),
-        quantity: functionColumn(invoiceLines.quantity),
-        unit: functionColumn(invoiceLines.unit),
-        unitPrice: functionColumn(invoiceLines.unitPrice),
-        vatRateBps: functionColumn(invoiceLines.vatRateBps),
-        vatTreatment: functionColumn(invoiceLines.vatTreatment),
-        exemptionReason: functionColumn(invoiceLines.exemptionReason),
-        netAmount: functionColumn(invoiceLines.netAmount),
-        vatAmount: functionColumn(invoiceLines.vatAmount),
-        grossAmount: functionColumn(invoiceLines.grossAmount),
-        source: functionColumn(invoiceLines.source),
-        billingPurpose: functionColumn(invoiceLines.billingPurpose),
-        timeEntryId: functionColumn(invoiceLines.timeEntryId),
-        expenseId: functionColumn(invoiceLines.expenseId),
-        releasedAt: functionColumn(invoiceLines.releasedAt),
-      } satisfies Record<keyof typeof INVOICE_LINE_COLUMNS, unknown>)
-      .from(
-        sql`public.invoice_link_lines(${caller.tokenHash}) AS invoice_lines`,
-      )
-      .orderBy(
-        asc(functionColumn(invoiceLines.position)),
-        asc(functionColumn(invoiceLines.id)),
-      ),
-    LIMITS.invoiceLinesPerInvoice,
-  );
-  const timeRead = await readBounded(
-    tx
-      .select({
-        id: functionColumn(timeEntries.id),
-        workspaceId: functionColumn(timeEntries.workspaceId),
-        dateWorked: functionColumn(timeEntries.dateWorked),
-        billedMinutes: functionColumn(timeEntries.billedMinutes),
-        rateAtEntry: functionColumn(timeEntries.rateAtEntry),
-        documentDescription: sql`time_entries.document_description`,
-        noCharge: functionColumn(timeEntries.noCharge),
-        invoiceAttachment: functionColumn(timeEntries.invoiceAttachment),
-      })
-      .from(sql`public.invoice_link_time(${caller.tokenHash}) AS time_entries`)
-      .orderBy(
-        asc(functionColumn(timeEntries.dateWorked)),
-        asc(functionColumn(timeEntries.id)),
-      ),
-    LIMITS.invoiceSourceItemsPerKind,
-  );
-  const expenseRead = await readBounded(
-    tx
-      .select({
-        id: functionColumn(expenses.id),
-        workspaceId: functionColumn(expenses.workspaceId),
-        dateIncurred: functionColumn(expenses.dateIncurred),
-        amount: functionColumn(expenses.amount),
-        currency: functionColumn(expenses.currency),
-        category: functionColumn(expenses.category),
-        description: functionColumn(expenses.description),
-        invoiceDescription: functionColumn(expenses.invoiceDescription),
-        billable: functionColumn(expenses.billable),
-        markup: functionColumn(expenses.markup),
-      })
-      .from(sql`public.invoice_link_expenses(${caller.tokenHash}) AS expenses`)
-      .orderBy(
-        asc(functionColumn(expenses.dateIncurred)),
-        asc(functionColumn(expenses.id)),
-      ),
-    LIMITS.invoiceSourceItemsPerKind,
-  );
-  if (
-    lineRead.type === "overflow" ||
-    timeRead.type === "overflow" ||
-    expenseRead.type === "overflow"
-  ) {
-    panic("Invoice document exceeds its bounded line or source limit");
-  }
-  const lines = lineRead.rows.map(parseInvoiceLinkLinesRow);
-  const time = timeRead.rows
+  const lines = await readLinkedInvoiceLines(tx, caller.tokenHash);
+  const timeRows = await boundedAll({
+    invariant:
+      "LIMITS.invoiceSourceItemsPerKind, which writing an invoice keeps",
+    max: LIMITS.invoiceSourceItemsPerKind,
+    table: "time_entries",
+    query: (limit) =>
+      tx
+        .select({
+          id: functionColumn(timeEntries.id),
+          workspaceId: functionColumn(timeEntries.workspaceId),
+          dateWorked: functionColumn(timeEntries.dateWorked),
+          billedMinutes: functionColumn(timeEntries.billedMinutes),
+          rateAtEntry: functionColumn(timeEntries.rateAtEntry),
+          documentDescription: sql`time_entries.document_description`,
+          noCharge: functionColumn(timeEntries.noCharge),
+          invoiceAttachment: functionColumn(timeEntries.invoiceAttachment),
+        })
+        .from(
+          sql`public.invoice_link_time(${caller.tokenHash}) AS time_entries`,
+        )
+        .orderBy(
+          asc(functionColumn(timeEntries.dateWorked)),
+          asc(functionColumn(timeEntries.id)),
+        )
+        .limit(limit),
+  });
+  const expenseRows = await boundedAll({
+    invariant:
+      "LIMITS.invoiceSourceItemsPerKind, which writing an invoice keeps",
+    max: LIMITS.invoiceSourceItemsPerKind,
+    table: "expenses",
+    query: (limit) =>
+      tx
+        .select({
+          id: functionColumn(expenses.id),
+          workspaceId: functionColumn(expenses.workspaceId),
+          dateIncurred: functionColumn(expenses.dateIncurred),
+          amount: functionColumn(expenses.amount),
+          currency: functionColumn(expenses.currency),
+          category: functionColumn(expenses.category),
+          description: functionColumn(expenses.description),
+          invoiceDescription: functionColumn(expenses.invoiceDescription),
+          billable: functionColumn(expenses.billable),
+          markup: functionColumn(expenses.markup),
+        })
+        .from(
+          sql`public.invoice_link_expenses(${caller.tokenHash}) AS expenses`,
+        )
+        .orderBy(
+          asc(functionColumn(expenses.dateIncurred)),
+          asc(functionColumn(expenses.id)),
+        )
+        .limit(limit),
+  });
+  const time = timeRows
     .map(parseInvoiceLinkTimeRow)
     .map(({ documentDescription, ...entry }) => ({
       ...entry,
       invoiceNarrative: documentDescription,
     }));
-  const linkedExpenses = expenseRead.rows.map(parseInvoiceLinkExpensesRow);
+  const linkedExpenses = expenseRows.map(parseInvoiceLinkExpensesRow);
   const mattersRows = await tx
     .select({
       id: functionColumn(workspaces.id),
@@ -294,6 +308,7 @@ export const loadLinkedInvoiceData = async (
     },
     exportData: {
       matter,
+      invoiceRead: "complete" as const,
       matters: matterMap,
       invoices: [
         {

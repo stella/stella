@@ -2,7 +2,7 @@ import { Result } from "better-result";
 
 import {
   canRecoverDrafts,
-  eligibleDrafts,
+  listEligibleDrafts,
 } from "@/api/handlers/entities/recovery-drafts/eligible";
 import {
   ACCOUNT_ACCESS,
@@ -35,7 +35,7 @@ const listRecoveryDrafts = createSafeHandler(
     const rows = yield* Result.await(
       safeDb(
         async (tx) =>
-          await eligibleDrafts(tx, {
+          await listEligibleDrafts(tx, {
             workspaceId,
             userId: user.id,
             organizationId: session.activeOrganizationId,

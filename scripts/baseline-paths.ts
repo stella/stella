@@ -50,6 +50,8 @@ export const BASELINE_PATHS = {
   typecheck: "scripts/typecheck-baseline.json",
   /** scripts/transfer-read-guard.ts */
   transferRead: "scripts/transfer-read-guard-baseline.json",
+  /** scripts/export-read-rule.ts, run by scripts/transfer-read-guard.ts */
+  exportReadWaivers: "scripts/export-read-waivers.json",
   /** scripts/source-fingerprint-baseline.ts */
   sourceFingerprint: "scripts/source-fingerprint-baseline.json",
   /** apps/api/src/tests/query-perf/search-score.test.ts */

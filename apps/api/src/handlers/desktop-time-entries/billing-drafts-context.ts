@@ -18,6 +18,7 @@ import {
   loadBillingGuidelines,
 } from "@/api/lib/billing/billing-guidelines";
 import type { SafeId } from "@/api/lib/branded-types";
+import { readLeading } from "@/api/lib/db/read-bounded";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { LIMITS } from "@/api/lib/limits";
 import { brandValidatedWorkspaceId } from "@/api/lib/safe-id-boundaries";
@@ -65,7 +66,6 @@ export const BILLING_DRAFT_CONTEXT_LIMITS = {
   candidateMatters: 20,
   promptCharacters: 100_000,
   timeoutMs: 60_000,
-  codeNames: DESKTOP_BILLING_DRAFT_LIMITS.codeNames,
 } as const;
 
 type LoadBillingDraftContextOptions = {
@@ -115,20 +115,24 @@ const loadBillingDraftMatters = async ({
       }),
     );
   }
-  const candidates = await tx.query.workspaces.findMany({
-    where: {
-      organizationId: { eq: organizationId },
-      status: { eq: "active" },
-    },
-    columns: {
-      id: true,
-      name: true,
-      clientId: true,
-      billingNarrativeLanguage: true,
-    },
-    orderBy: { lastActivityAt: "desc", id: "asc" },
-    limit: BILLING_DRAFT_CONTEXT_LIMITS.candidateMatters,
-  });
+  const candidates = await readLeading(
+    (limit) =>
+      tx.query.workspaces.findMany({
+        where: {
+          organizationId: { eq: organizationId },
+          status: { eq: "active" },
+        },
+        columns: {
+          id: true,
+          name: true,
+          clientId: true,
+          billingNarrativeLanguage: true,
+        },
+        orderBy: { lastActivityAt: "desc", id: "asc" },
+        limit,
+      }),
+    BILLING_DRAFT_CONTEXT_LIMITS.candidateMatters,
+  );
   const matterRows = Array.from(
     new Map([...selected, ...candidates].map((row) => [row.id, row])).values(),
   );
@@ -208,26 +212,30 @@ export const loadBillingDraftContext = async ({
                     matterIds: validatedMatterIds,
                   }),
                 );
-              const txEarlierEntries = await tx.query.timeEntries.findMany({
-                where: {
-                  organizationId: { eq: organizationId },
-                  userId: { eq: userId },
-                  workspaceId: { in: validatedMatterIds },
-                  dateWorked: { gte: windowStart, lte: windowEnd },
-                },
-                columns: {
-                  id: true,
-                  workspaceId: true,
-                  dateWorked: true,
-                  durationMinutes: true,
-                  narrative: true,
-                  taskCode: true,
-                  activityCode: true,
-                  activityGroup: true,
-                },
-                orderBy: { dateWorked: "desc", id: "desc" },
-                limit: BILLING_DRAFT_CONTEXT_LIMITS.earlierEntries,
-              });
+              const txEarlierEntries = await readLeading(
+                (limit) =>
+                  tx.query.timeEntries.findMany({
+                    where: {
+                      organizationId: { eq: organizationId },
+                      userId: { eq: userId },
+                      workspaceId: { in: validatedMatterIds },
+                      dateWorked: { gte: windowStart, lte: windowEnd },
+                    },
+                    columns: {
+                      id: true,
+                      workspaceId: true,
+                      dateWorked: true,
+                      durationMinutes: true,
+                      narrative: true,
+                      taskCode: true,
+                      activityCode: true,
+                      activityGroup: true,
+                    },
+                    orderBy: { dateWorked: "desc", id: "desc" },
+                    limit,
+                  }),
+                BILLING_DRAFT_CONTEXT_LIMITS.earlierEntries,
+              );
               const txAISettings = yield* Result.await(
                 loadOrgAISettings(tx, { organizationId, userId }),
               );
@@ -355,7 +363,9 @@ export const loadBillingDraftContext = async ({
                   label: true,
                 },
                 orderBy: { sortOrder: "asc", id: "asc" },
-                limit: BILLING_DRAFT_CONTEXT_LIMITS.codeNames,
+                // The firm and each matter hold at most this many codes.
+                limit:
+                  LIMITS.billingCodesPerOwner * (ledesMatterIds.length + 1),
               }),
             ),
           );
@@ -363,10 +373,7 @@ export const loadBillingDraftContext = async ({
       mode: "guided" as const,
       matters,
       guidelines,
-      codeNames: matterCodeNames(codeNames, ledesMatterIds).slice(
-        0,
-        BILLING_DRAFT_CONTEXT_LIMITS.codeNames,
-      ),
+      codeNames: matterCodeNames(codeNames, ledesMatterIds),
       ...shared,
     });
   });

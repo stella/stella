@@ -40,6 +40,7 @@ import { invoiceSettledOn } from "@/api/lib/billing/invoice-settlement-date";
 import { selectTimekeeperNames } from "@/api/lib/billing/timekeeper-names";
 import type { SafeId } from "@/api/lib/branded-types";
 import { outerColumnReference } from "@/api/lib/db/outer-column-reference";
+import { readBounded } from "@/api/lib/db/read-bounded";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { readOrganizationTimeZone } from "@/api/lib/organization-time-zone";
 
@@ -190,21 +191,23 @@ export const loadInvoiceExport = async (
           },
           columns: { id: true, name: true, reference: true },
         });
-  const invoices = await tx.query.invoices.findMany({
-    where: {
-      RAW: (table) => {
-        if ("workspaceId" in scope) {
-          return invoiceIds === undefined
-            ? invoiceTouchesMatter(table, scope.workspaceId)
-            : invoiceInMatter(table, scope.workspaceId);
-        }
-        const { first, last, basis } = scope.period;
-        const date =
-          basis === "issue"
-            ? sql`issued.invoice_date`
-            : sql`coalesce(issued.taxable_supply_date, issued.invoice_date)`;
-        // Include receipts for older invoices without moving the documents into this month.
-        return sql`${invoiceWithinMatterAllowlist(table, scope.workspaceIds)}
+  const read = await readBounded(
+    (limit) =>
+      tx.query.invoices.findMany({
+        where: {
+          RAW: (table) => {
+            if ("workspaceId" in scope) {
+              return invoiceIds === undefined
+                ? invoiceTouchesMatter(table, scope.workspaceId)
+                : invoiceInMatter(table, scope.workspaceId);
+            }
+            const { first, last, basis } = scope.period;
+            const date =
+              basis === "issue"
+                ? sql`issued.invoice_date`
+                : sql`coalesce(issued.taxable_supply_date, issued.invoice_date)`;
+            // Include receipts for older invoices without moving the documents into this month.
+            return sql`${invoiceWithinMatterAllowlist(table, scope.workspaceIds)}
           AND ${outerColumnReference(table.id)} IN (
             SELECT issued.id FROM public.invoices issued
             WHERE issued.organization_id = ${organizationId} AND ${date} BETWEEN ${first} AND ${last}
@@ -213,18 +216,20 @@ export const loadInvoiceExport = async (
             WHERE movement.organization_id = ${organizationId}
               AND movement.voided_at IS NULL AND movement.paid_on BETWEEN ${first} AND ${last}
           )`;
-      },
-      organizationId: { eq: organizationId },
-      status: { in: [...EXPORTABLE_STATUSES] },
-      ...(invoiceIds ? { id: { in: [...invoiceIds] } } : {}),
-    },
-    orderBy: { invoiceDate: "asc", invoiceNumber: "asc", id: "asc" },
-    // One more than the cap, so an oversized matter is refused, not cut off.
-    limit: MAX_EXPORT_INVOICES + 1,
-    columns: INVOICE_DOCUMENT_COLUMNS,
-    extras: INVOICE_CREDITED_AMOUNT_EXTRA,
-    with: EXPORT_RELATIONS,
-  });
+          },
+          organizationId: { eq: organizationId },
+          status: { in: [...EXPORTABLE_STATUSES] },
+          ...(invoiceIds ? { id: { in: [...invoiceIds] } } : {}),
+        },
+        orderBy: { invoiceDate: "asc", invoiceNumber: "asc", id: "asc" },
+        limit,
+        columns: INVOICE_DOCUMENT_COLUMNS,
+        extras: INVOICE_CREDITED_AMOUNT_EXTRA,
+        with: EXPORT_RELATIONS,
+      }),
+    MAX_EXPORT_INVOICES,
+  );
+  const invoices = read.type === "complete" ? read.rows : [];
   const matterIds = [
     ...new Set(
       invoices.flatMap((invoice) => [
@@ -293,6 +298,8 @@ export const loadInvoiceExport = async (
   const timeZone = await readOrganizationTimeZone(tx, organizationId);
   return {
     matter,
+    /** `overflow`: more invoices than one export takes, and none are here. */
+    invoiceRead: read.type,
     ledger: new Map(
       invoices.map(({ id, payments, creditedAmount }) => [
         id,
@@ -503,6 +510,16 @@ export const toExportRecords = (
       }),
     );
   }
+  if (loaded.invoiceRead === "overflow") {
+    return Result.err(
+      new HandlerError({
+        status: 409,
+        code: "invoice_export_too_many",
+        message: `The matter has more than ${MAX_EXPORT_INVOICES} issued invoices to export at once`,
+        hint: "Pass invoiceIds to export a selection of invoices at a time.",
+      }),
+    );
+  }
   if (selected && loaded.invoices.length !== new Set(selected).size) {
     return Result.err(
       new HandlerError({
@@ -510,16 +527,6 @@ export const toExportRecords = (
         code: "invoice_export_not_issued",
         message: "Only issued invoices in this matter can be exported",
         hint: "Drafts and void invoices have no export; finalize the draft first.",
-      }),
-    );
-  }
-  if (loaded.invoices.length > MAX_EXPORT_INVOICES) {
-    return Result.err(
-      new HandlerError({
-        status: 409,
-        code: "invoice_export_too_many",
-        message: `The matter has more than ${MAX_EXPORT_INVOICES} issued invoices to export at once`,
-        hint: "Pass invoiceIds to export a selection of invoices at a time.",
       }),
     );
   }

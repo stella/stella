@@ -164,8 +164,7 @@ const rebuildIndex = async (orgId: SafeId<"organization">): Promise<void> => {
   for (const ws of orgWorkspaces) {
     const wsId = toSafeId<"workspace">(ws.id);
     let lastId: SafeId<"entity"> | null = null;
-    let hasMore = true;
-    while (hasMore) {
+    while (true) {
       // Keyset pagination: O(1) per batch vs O(N) for offset
       const afterId: SafeId<"entity"> | null = lastId;
       const batch: { id: SafeId<"entity"> }[] =
@@ -189,16 +188,16 @@ const rebuildIndex = async (orgId: SafeId<"organization">): Promise<void> => {
               .limit(REINDEX_BATCH_SIZE),
         );
 
+      const last = batch.at(-1);
+      if (last === undefined) {
+        break;
+      }
       for (const entity of batch) {
         // db-await-in-loop: full rebuild: each entity's document is built from its own fields and text, and no batched builder exists; the keyset page bounds each pass
         await indexEntity(entity.id);
       }
 
-      hasMore = batch.length === REINDEX_BATCH_SIZE;
-      const last = batch.at(-1);
-      if (last) {
-        lastId = last.id;
-      }
+      lastId = last.id;
     }
   }
 };

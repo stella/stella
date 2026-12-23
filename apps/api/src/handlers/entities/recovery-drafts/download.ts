@@ -10,7 +10,7 @@ import { sha256Hex } from "@stll/sha256/bun";
 
 import {
   canRecoverDrafts,
-  eligibleDrafts,
+  readEligibleDraft,
 } from "@/api/handlers/entities/recovery-drafts/eligible";
 import { CACHE_CONTROL_HEADER, PRIVATE_CACHE_CONTROL } from "@/api/http/cache";
 import {
@@ -91,10 +91,9 @@ export const createDraftDownload = (read = readTenantStoredFile) =>
         userId: user.id,
         organizationId: session.activeOrganizationId,
       };
-      const drafts = yield* Result.await(
-        safeDb(async (tx) => await eligibleDrafts(tx, target)),
+      const draft = yield* Result.await(
+        safeDb(async (tx) => await readEligibleDraft(tx, target)),
       );
-      const draft = drafts.at(0);
       if (!draft) {
         return missingDraft();
       }
@@ -147,9 +146,10 @@ export const createDraftDownload = (read = readTenantStoredFile) =>
       // granting delivery so a concurrent withdrawal wins over a stale read.
       const granted = yield* Result.await(
         safeDb(async (tx) => {
-          const current = (await eligibleDrafts(tx, target, draft.fieldId)).at(
-            0,
-          );
+          const current = await readEligibleDraft(tx, {
+            ...target,
+            grantFieldId: draft.fieldId,
+          });
           if (
             !current ||
             current.fileId !== draft.fileId ||

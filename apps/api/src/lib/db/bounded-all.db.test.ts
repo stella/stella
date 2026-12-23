@@ -164,6 +164,6 @@ describe("boundedAll", () => {
       });
     });
 
-    expect(rows).toEqual([]);
+    expect(rows).toHaveLength(0);
   });
 });

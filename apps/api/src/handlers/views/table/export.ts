@@ -6,6 +6,7 @@ import { pushEach } from "@stll/collections";
 import { chunk as chunkItems } from "@stll/concurrency/chunk";
 
 import type { JustificationContent } from "@/api/db/schema";
+import type { Transaction } from "@/api/db/types";
 import { env } from "@/api/env";
 import { ACCOUNT_ACCESS, createSafeHandler } from "@/api/lib/api-handlers";
 import type { WorkspaceHandlerConfig } from "@/api/lib/api-handlers";
@@ -19,6 +20,7 @@ import {
 import { toSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
 import { resourceIdSchema, workspaceParams } from "@/api/lib/custom-schema";
+import { boundedAll } from "@/api/lib/db/bounded-all";
 import { queryEntities } from "@/api/lib/entities/query-entities";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { LIMITS } from "@/api/lib/limits";
@@ -132,6 +134,53 @@ const config = {
   query: v.object({ format: v.picklist(["csv", "xlsx", "docx"]) }),
 } satisfies WorkspaceHandlerConfig;
 
+const readTableProperties = async (
+  tx: Transaction,
+  workspaceId: SafeId<"workspace">,
+) =>
+  await boundedAll({
+    invariant: "LIMITS.propertiesCount (handlers/properties/create.ts)",
+    max: LIMITS.propertiesCount,
+    table: "properties",
+    query: (limit) =>
+      tx.query.properties.findMany({
+        where: { workspaceId: { eq: workspaceId } },
+        columns: {
+          id: true,
+          name: true,
+          tool: true,
+        },
+        orderBy: { createdAt: "asc" },
+        limit,
+      }),
+  });
+
+type FieldJustificationsOptions = {
+  tx: Transaction;
+  workspaceId: SafeId<"workspace">;
+  fieldIds: SafeId<"field">[];
+};
+
+const readFieldJustifications = async ({
+  tx,
+  workspaceId,
+  fieldIds,
+}: FieldJustificationsOptions) =>
+  await boundedAll({
+    invariant: "justifications_field_id_key: one justification per field",
+    max: fieldIds.length,
+    table: "justifications",
+    query: (limit) =>
+      tx.query.justifications.findMany({
+        where: {
+          workspaceId: { eq: workspaceId },
+          fieldId: { in: fieldIds },
+        },
+        columns: { fieldId: true, content: true },
+        limit,
+      }),
+  });
+
 const exportTableView = createSafeHandler(
   config,
   async function* ({
@@ -177,16 +226,7 @@ const exportTableView = createSafeHandler(
           where: { id: { eq: workspaceId } },
           columns: { name: true },
         });
-        const properties = await tx.query.properties.findMany({
-          where: { workspaceId: { eq: workspaceId } },
-          columns: {
-            id: true,
-            name: true,
-            tool: true,
-          },
-          orderBy: { createdAt: "asc" },
-          limit: LIMITS.propertiesCount,
-        });
+        const properties = await readTableProperties(tx, workspaceId);
         return {
           status: "ok" as const,
           view,
@@ -294,15 +334,14 @@ const exportTableView = createSafeHandler(
             commentFieldIds,
             JUSTIFICATION_FIELD_ID_BATCH,
           )) {
-            const batchRows = await tx.query.justifications.findMany({
-              where: {
-                workspaceId: { eq: workspaceId },
-                fieldId: { in: fieldIdBatch },
-              },
-              columns: { fieldId: true, content: true },
-              limit: JUSTIFICATION_FIELD_ID_BATCH,
-            });
-            pushEach(rows, batchRows);
+            pushEach(
+              rows,
+              await readFieldJustifications({
+                tx,
+                workspaceId,
+                fieldIds: fieldIdBatch,
+              }),
+            );
           }
           return rows;
         }),

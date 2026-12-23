@@ -18,6 +18,7 @@ import {
   withAggregateTransaction,
 } from "@/api/lib/db/aggregate-lock";
 import { lockForWrite } from "@/api/lib/db/lock-for-write";
+import { readCursorPage } from "@/api/lib/db/read-bounded";
 import { timestampCasToken } from "@/api/lib/db/timestamp-cas";
 import type { TimestampCasToken } from "@/api/lib/db/timestamp-cas";
 import { loadCurrentExtractedContentsForSearchIndex } from "@/api/lib/document-content-provenance";
@@ -25,7 +26,7 @@ import { docxReviewMarkupToSearchText } from "@/api/lib/docx-review-markup";
 import { recordText } from "@/api/lib/fields/record-text";
 import { LIMITS } from "@/api/lib/limits";
 import { handlerErrorContext } from "@/api/lib/observability/exception-context";
-import { createCursorPage, iterateCursorPages } from "@/api/lib/pagination";
+import { iterateCursorPages } from "@/api/lib/pagination";
 import { isoToRegconfig } from "@/api/lib/search/detect-language";
 import { syncWorkspaceSearchActivity } from "@/api/lib/search/index-global";
 import {
@@ -213,25 +214,34 @@ const buildSearchDocument = async (
   const version =
     entity.currentVersion ?? panic("Entity has no currentVersion");
   // Page through every version: truncation would hide old printed references.
-  const versionPages = iterateCursorPages(async (cursor) => {
-    const rows = await database.query.entityVersions.findMany({
-      where: {
-        entityId: { eq: entityId },
-        workspaceId: { eq: entity.workspaceId },
-        versionNumber: cursor === null ? EmptyFilter : { lt: Number(cursor) },
-      },
-      // Include tombstones: a deleted newer version must prevent legacy text
-      // from being attributed to a promoted older version.
-      columns: { deletedAt: true, id: true, stamp: true, versionNumber: true },
-      orderBy: { versionNumber: "desc" },
-      limit: LIMITS.versionsPageSizeDefault + 1,
-    });
-    return createCursorPage({
-      rows,
-      limit: LIMITS.versionsPageSizeDefault,
-      cursorForItem: (row) => String(row.versionNumber),
-    });
-  });
+  const versionPages = iterateCursorPages(
+    async (cursor) =>
+      await readCursorPage(
+        (limit) =>
+          database.query.entityVersions.findMany({
+            where: {
+              entityId: { eq: entityId },
+              workspaceId: { eq: entity.workspaceId },
+              versionNumber:
+                cursor === null ? EmptyFilter : { lt: Number(cursor) },
+            },
+            // Include tombstones: a deleted newer version must prevent legacy text
+            // from being attributed to a promoted older version.
+            columns: {
+              deletedAt: true,
+              id: true,
+              stamp: true,
+              versionNumber: true,
+            },
+            orderBy: { versionNumber: "desc" },
+            limit,
+          }),
+        {
+          limit: LIMITS.versionsPageSizeDefault,
+          cursorForItem: (row) => String(row.versionNumber),
+        },
+      ),
+  );
 
   const fieldTexts: string[] = [];
   let title = entity.name;
