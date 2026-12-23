@@ -1,5 +1,6 @@
 import { normalizeCountry } from "@stll/agent-input";
 import { DEFAULT_INVOICE_DUE_DAYS } from "@stll/api-contract";
+import { invoiceAddressOf } from "@stll/api-contract/invoice-address";
 import { EU_MEMBER_STATES } from "@stll/catalogue";
 import {
   invoiceCountryForVatPrefix,
@@ -371,20 +372,13 @@ const text = (value: string | undefined | null, max: number) => {
 };
 
 /**
- * The buyer as the invoice should print it, copied from the matter's client:
- * the billing address when the contact has one, else its billing-type address,
- * else its primary address. Lengths are bounded to the invoice columns.
+ * The buyer as the invoice should print it, copied from the matter's client.
+ * Lengths are bounded to the invoice columns.
  */
 export const buyerSnapshotFromContact = (
   contact: BuyerContact,
 ): InvoiceBuyerSnapshot => {
-  const { addresses } = contact;
-  const address: BillingAddress | undefined =
-    contact.billingAddress?.line1 !== undefined
-      ? contact.billingAddress
-      : (addresses?.find((entry) => entry.type === "billing") ??
-        addresses?.find((entry) => entry.isPrimary) ??
-        addresses?.at(0));
+  const address = invoiceAddressOf(contact);
   const identifiers = contactTaxIdentifiers({
     taxId: contact.taxId,
     vatId: contact.vatId,

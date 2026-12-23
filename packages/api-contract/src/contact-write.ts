@@ -44,14 +44,26 @@ export const contactBankAccountSchema = v.strictObject({
   currency: v.exactOptional(contactCurrencyCodeSchema),
 });
 
-export const contactBillingAddressSchema = v.object({
-  line1: v.exactOptional(v.pipe(v.string(), v.maxLength(512))),
-  line2: v.exactOptional(v.pipe(v.string(), v.maxLength(512))),
-  city: v.exactOptional(v.pipe(v.string(), v.maxLength(256))),
-  state: v.exactOptional(v.pipe(v.string(), v.maxLength(256))),
-  postalCode: v.exactOptional(v.pipe(v.string(), v.maxLength(32))),
-  country: v.exactOptional(v.pipe(v.string(), v.maxLength(128))),
-});
+const addressText = (
+  field: keyof typeof CONTACT_WRITE_LIMITS.addressMaxLength,
+) =>
+  v.exactOptional(
+    v.pipe(
+      v.string(),
+      v.maxLength(CONTACT_WRITE_LIMITS.addressMaxLength[field]),
+    ),
+  );
+
+const contactAddressEntries = {
+  line1: addressText("line1"),
+  line2: addressText("line2"),
+  city: addressText("city"),
+  state: addressText("state"),
+  postalCode: addressText("postalCode"),
+  country: addressText("country"),
+};
+
+export const contactBillingAddressSchema = v.object(contactAddressEntries);
 
 export const contactEmailSchema = v.object({
   type: v.picklist(CONTACT_EMAIL_TYPES),
@@ -97,12 +109,8 @@ export const contactMetadataSchema = v.object({
 
 export const contactAddressSchema = v.object({
   type: v.picklist(CONTACT_ADDRESS_TYPES),
-  line1: v.pipe(v.string(), v.maxLength(512)),
-  line2: v.exactOptional(v.pipe(v.string(), v.maxLength(512))),
-  city: v.exactOptional(v.pipe(v.string(), v.maxLength(256))),
-  state: v.exactOptional(v.pipe(v.string(), v.maxLength(256))),
-  postalCode: v.exactOptional(v.pipe(v.string(), v.maxLength(32))),
-  country: v.exactOptional(v.pipe(v.string(), v.maxLength(128))),
+  ...contactAddressEntries,
+  line1: contactAddressEntries.line1.wrapped,
   isPrimary: v.boolean(),
   label: v.exactOptional(v.pipe(v.string(), v.maxLength(128))),
 });

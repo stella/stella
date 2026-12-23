@@ -72,6 +72,7 @@ const IssueRefusalFix = ({
     // A stored draft keeps its own copy of the client's details, so the
     // contact does not change it; the message says what is missing.
     case "client_contact":
+    case "client_address":
     case "invoice_field":
       return null;
     default:

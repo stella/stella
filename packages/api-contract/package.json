@@ -59,6 +59,7 @@
     "./organization-ai-availability": "./src/organization-ai-availability.ts",
     "./currency-code": "./src/currency-code.ts",
     "./billing": "./src/billing.ts",
+    "./invoice-address": "./src/invoice-address.ts",
     "./seller-logo": "./src/seller-logo.ts",
     "./entity-delete": "./src/entity-delete.ts",
     "./workspace-status": "./src/workspace-status.ts",

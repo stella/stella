@@ -43,6 +43,7 @@ import { Table, TableBody, TableCell, TableRow } from "@stll/ui/table";
 import { TruncatedText } from "@stll/ui/truncated-text";
 import { cn } from "@stll/ui/utils";
 
+import { BillingAddressDialog } from "@/components/billing/billing-address-dialog";
 import { formatCurrencyAmount } from "@/components/billing/format-currency";
 import {
   MEDIUM_DATE,
@@ -82,6 +83,7 @@ import type {
 import {
   clientInvoicesKeys,
   invoiceByIdOptions,
+  invoicePrefillOptions,
   invoicesKeys,
 } from "@/lib/workspaces/queries/invoices";
 import type {
@@ -330,6 +332,13 @@ export const InvoiceComposer = ({
   const [dueDays, setDueDays] = useState(prefill.dueDays);
   const [language, setLanguage] = useState(prefill.language);
   const [issued, setIssued] = useState<ComposedInvoice | null>(null);
+  const [addressOpen, setAddressOpen] = useState(false);
+  const { clientId } = prefill;
+  const buyerClient =
+    clientId === null
+      ? null
+      : { id: clientId, onAddress: () => setAddressOpen(true) };
+  const refreshPrefill = useRefreshPrefill({ workspaceId, client });
 
   const selection = { entries, choices, expenses, includedExpenseIds };
   const supplyDate = lastIncludedWorkDate(selection) ?? invoiceDate;
@@ -553,6 +562,7 @@ export const InvoiceComposer = ({
       )}
       {step === "details" && (
         <DetailsStep
+          client={buyerClient}
           vat={vat}
           currency={currency}
           dueDate={dueDate}
@@ -569,7 +579,7 @@ export const InvoiceComposer = ({
       {step === "issue" && (
         <IssueStep
           blockers={prefill.issueBlockers}
-          clientId={prefill.clientId}
+          client={buyerClient}
           onDetails={() => setStep("details")}
           buyerName={prefill.buyer.buyerName}
           currency={currency}
@@ -578,8 +588,33 @@ export const InvoiceComposer = ({
           totals={totals}
         />
       )}
+      {clientId !== null && (
+        <BillingAddressDialog
+          contactId={clientId}
+          onOpenChange={setAddressOpen}
+          onSaved={refreshPrefill}
+          open={addressOpen}
+        />
+      )}
     </ComposerFrame>
   );
+};
+
+type RefreshPrefillOptions = {
+  workspaceId: string;
+  client: ClientComposer | undefined;
+};
+
+/** Reads again what the invoice starts from, after its client changed. */
+const useRefreshPrefill = ({ workspaceId, client }: RefreshPrefillOptions) => {
+  const queryClient = useQueryClient();
+  return async () =>
+    await queryClient.invalidateQueries({
+      queryKey:
+        client === undefined
+          ? invoicePrefillOptions(workspaceId).queryKey
+          : clientInvoicesKeys.prefillRoot(client.clientId),
+    });
 };
 
 type CreateInvoiceBody = Parameters<ReturnType<typeof api.invoices>["put"]>[0];
@@ -1212,6 +1247,7 @@ const ExpensesTable = ({
 };
 
 type DetailsStepProps = {
+  client: BuyerClient | null;
   prefill: InvoicePrefill;
   vat: ComposerVatDecision<InvoicePrefill["vat"]["reason"]>;
   currency: string;
@@ -1226,6 +1262,7 @@ type DetailsStepProps = {
 };
 
 const DetailsStep = ({
+  client,
   prefill,
   vat,
   currency,
@@ -1278,7 +1315,7 @@ const DetailsStep = ({
                     blockers={prefill.issueBlockers.filter(
                       (blocker) => blocker.party === "seller",
                     )}
-                    clientId={prefill.clientId}
+                    client={client}
                   />
                 </span>
               )}
@@ -1304,7 +1341,7 @@ const DetailsStep = ({
                   blockers={prefill.issueBlockers.filter(
                     (blocker) => blocker.party === "buyer",
                   )}
-                  clientId={prefill.clientId}
+                  client={client}
                 />
               </span>
             </DetailsItem>
@@ -1346,7 +1383,7 @@ const DetailsStep = ({
                   (blocker) =>
                     blocker.code === "invoice_taxable_supply_date_missing",
                 )}
-                clientId={prefill.clientId}
+                client={client}
               />
             </div>
           </div>
@@ -1434,7 +1471,7 @@ const DetailsStep = ({
                     (blocker) =>
                       blocker.code === "invoice_exemption_reason_missing",
                   )}
-                  clientId={prefill.clientId}
+                  client={client}
                 />
               </span>
             </DetailsItem>
@@ -1446,10 +1483,16 @@ const DetailsStep = ({
   );
 };
 
+/** The contact the buyer is copied from, where buyer details are fixed. */
+type BuyerClient = {
+  id: string;
+  /** Asks for the client's address over the invoice being composed. */
+  onAddress: () => void;
+};
+
 type IssueBlockerNotesProps = {
   blockers: readonly InvoiceIssueBlocker[];
-  /** The contact the buyer is copied from, where buyer details are fixed. */
-  clientId: string | null;
+  client: BuyerClient | null;
   /** Opens the step holding the invoice's own fields; absent on that step. */
   onDetails?: () => void;
 };
@@ -1461,7 +1504,7 @@ type IssueBlockerFixProps = Omit<IssueBlockerNotesProps, "blockers"> & {
 /** The link to where a blocker is fixed, when this screen can reach it. */
 const IssueBlockerFix = ({
   blocker,
-  clientId,
+  client,
   onDetails,
 }: IssueBlockerFixProps) => {
   const t = useTranslations();
@@ -1474,14 +1517,20 @@ const IssueBlockerFix = ({
         </Link>
       );
     case "client_contact":
-      return clientId === null ? null : (
+      return client === null ? null : (
         <Link
           className="underline underline-offset-4"
-          params={{ contactId: clientId }}
+          params={{ contactId: client.id }}
           to="/contacts/$contactId"
         >
           {t(fix.labelKey)}
         </Link>
+      );
+    case "client_address":
+      return client === null ? null : (
+        <Button onClick={client.onAddress} size="inline" variant="link">
+          {t(fix.labelKey)}
+        </Button>
       );
     case "invoice_field":
       return onDetails === undefined ? null : (
@@ -1501,7 +1550,7 @@ const IssueBlockerFix = ({
 /** Each blocker's message beside a link to where it is fixed. */
 const IssueBlockerNotes = ({
   blockers,
-  clientId,
+  client,
   onDetails,
 }: IssueBlockerNotesProps) => {
   const t = useTranslations();
@@ -1520,7 +1569,7 @@ const IssueBlockerNotes = ({
             <span>{t(INVOICE_ISSUE_ERROR_KEYS[blocker.code])}</span>
             <IssueBlockerFix
               blocker={blocker}
-              clientId={clientId}
+              client={client}
               {...(onDetails === undefined ? {} : { onDetails })}
             />
           </span>
@@ -1533,7 +1582,7 @@ const IssueBlockerNotes = ({
 type IssueStepProps = {
   /** Why issuing would be refused; empty when it can succeed. */
   blockers: readonly InvoiceIssueBlocker[];
-  clientId: string | null;
+  client: BuyerClient | null;
   onDetails: () => void;
   buyerName: string | null;
   currency: string;
@@ -1544,7 +1593,7 @@ type IssueStepProps = {
 
 const IssueStep = ({
   blockers,
-  clientId,
+  client,
   onDetails,
   buyerName,
   currency,
@@ -1571,7 +1620,7 @@ const IssueStep = ({
           </FrameDescription>
           <IssueBlockerNotes
             blockers={blockers}
-            clientId={clientId}
+            client={client}
             onDetails={onDetails}
           />
         </FrameHeader>

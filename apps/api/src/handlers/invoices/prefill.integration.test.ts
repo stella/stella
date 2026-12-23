@@ -10,6 +10,8 @@ import {
 } from "bun:test";
 import { eq, inArray } from "drizzle-orm";
 
+import type { ContactBillingAddress } from "@stll/api-contract/contact-write";
+import { missingInvoiceAddressFields } from "@stll/api-contract/invoice-address";
 import { createTestClock } from "@stll/test-kit";
 
 import { user as authUser } from "@/api/db/auth-schema";
@@ -26,6 +28,7 @@ import {
   vatRates,
 } from "@/api/db/schema";
 import { createSafeDb, createScopedDb } from "@/api/db/scoped";
+import updateContact from "@/api/handlers/contacts/update";
 import type { ApiRoutePath } from "@/api/http/api-route-types";
 import type { SafeHandlerLogContext } from "@/api/lib/api-handlers";
 import { createSafeId, type SafeId } from "@/api/lib/branded-types";
@@ -642,6 +645,60 @@ describe("invoice prefill issue readiness", () => {
     expect(await readInvoice(unnumbered)).toMatchObject({
       status: "finalized",
       invoiceNumber: "RD-001",
+    });
+  });
+
+  test("an address saved on the client ends the refusal, and a partial one does not", async () => {
+    await seedSeller("CZ12345678");
+    await seedVatRates();
+    const seriesId = createSafeId<"numberSeries">();
+    seriesIds.push(seriesId);
+    await db.insert(numberSeries).values({
+      id: seriesId,
+      organizationId: ids.orgA,
+      documentType: "invoice",
+      name: "Invoices",
+      pattern: "AD-{SEQ}",
+      padding: 3,
+      isDefault: true,
+    });
+    const saveAddress = async (billingAddress: ContactBillingAddress) => {
+      const saved = await updateContact.handler(
+        context(
+          updateContact.handler,
+          { billingAddress },
+          { params: { contactId: ids.contactA2 } },
+        ),
+      );
+      expect(saved).toEqual({ id: ids.contactA2 });
+    };
+    const first = await seedEntry("2026-09-10");
+    const second = await seedEntry("2026-09-11");
+
+    expect(await readBlockers()).toEqual(["invoice_buyer_address_missing"]);
+    const refused = createdId(await create({ timeEntryIds: [first] }));
+    expect(await finalize(refused)).toMatchObject({
+      code: 409,
+      response: { code: "invoice_buyer_address_missing" },
+    });
+
+    const address = { line1: "Dlouhá 14", city: "Brno" };
+    await saveAddress(address);
+    expect(missingInvoiceAddressFields(address)).toEqual(["country"]);
+    expect(await readBlockers()).toEqual(["invoice_buyer_address_missing"]);
+
+    const complete = { ...address, country: "CZ" };
+    await saveAddress(complete);
+    expect(missingInvoiceAddressFields(complete)).toEqual([]);
+    expect(await readBlockers()).toEqual([]);
+    const id = createdId(await create({ timeEntryIds: [second] }));
+    expect(await finalize(id)).toEqual({ id });
+    expect(await readInvoice(id)).toMatchObject({
+      status: "finalized",
+      invoiceNumber: "AD-001",
+      buyerAddressLine1: "Dlouhá 14",
+      buyerCity: "Brno",
+      buyerCountry: "CZ",
     });
   });
 });

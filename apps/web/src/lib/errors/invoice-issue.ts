@@ -36,8 +36,9 @@ export const isInvoiceIssueBlockerCode = (
 
 /**
  * Where a blocker is fixed: an organization settings page, the client contact
- * the buyer is copied from, a field of the invoice being composed, or the
- * stored draft itself, whose VAT is calculated again.
+ * the buyer is copied from, that client's address asked for on the spot, a
+ * field of the invoice being composed, or the stored draft itself, whose VAT is
+ * calculated again.
  */
 export type InvoiceIssueFix =
   | {
@@ -48,6 +49,7 @@ export type InvoiceIssueFix =
       labelKey: TranslationKey;
     }
   | { type: "client_contact"; labelKey: TranslationKey }
+  | { type: "client_address"; labelKey: TranslationKey }
   | { type: "invoice_field"; labelKey: TranslationKey }
   | { type: "recalculate_vat"; labelKey: TranslationKey };
 
@@ -89,7 +91,10 @@ export const INVOICE_ISSUE_FIXES: Record<
   invoice_seller_vat_id_missing: SELLER_FIX,
   invoice_seller_register_entry_missing: SELLER_FIX,
   invoice_buyer_name_missing: BUYER_FIX,
-  invoice_buyer_address_missing: BUYER_FIX,
+  invoice_buyer_address_missing: {
+    type: "client_address",
+    labelKey: "contacts.communication.addAddress",
+  },
   invoice_buyer_vat_id_missing: BUYER_FIX,
   invoice_taxable_supply_date_missing: INVOICE_FIX,
   invoice_original_missing: INVOICE_FIX,

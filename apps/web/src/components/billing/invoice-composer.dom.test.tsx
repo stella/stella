@@ -1,9 +1,15 @@
+import type { ReactNode } from "react";
+
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { panic } from "better-result";
 import { afterAll, afterEach, expect, test } from "bun:test";
+import * as v from "valibot";
 
 import { INVOICE_ISSUE_BLOCKERS } from "@stll/api-contract/billing";
 import type { InvoiceIssueBlocker } from "@stll/api-contract/billing";
+import { contactBillingAddressSchema } from "@stll/api-contract/contact-write";
+import type { ContactBillingAddress } from "@stll/api-contract/contact-write";
+import { missingInvoiceAddressFields } from "@stll/api-contract/invoice-address";
 import { cents } from "@stll/money";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
@@ -15,7 +21,7 @@ GlobalRegistrator.register({ url: "http://localhost:3000/invoices/new" });
 const { act } = await import("react");
 const { cleanup, fireEvent, render, screen, waitFor } =
   await import("@testing-library/react");
-const { QueryClient, QueryClientProvider } =
+const { QueryClient, QueryClientProvider, useQuery } =
   await import("@tanstack/react-query");
 const { createRootRoute, createRouter, createMemoryHistory, RouterProvider } =
   await import("@tanstack/react-router");
@@ -24,8 +30,10 @@ const { ToastProvider, stellaToast } = await import("@stll/ui/toast");
 const { FormattingProvider } = await import("@/i18n/formatting-context");
 const { resetUserErrorReportDedupeForTests } =
   await import("@/lib/errors/user-toast");
+const { AuthenticatedUserProvider } =
+  await import("@/lib/authenticated-user-context");
 const { toSafeId } = await import("@/lib/safe-id");
-const { invoiceByIdOptions } =
+const { invoiceByIdOptions, invoicePrefillOptions } =
   await import("@/lib/workspaces/queries/invoices");
 
 const WORKSPACE_ID = toSafeId<"workspace">(
@@ -35,6 +43,17 @@ const ENTRY_ID = toSafeId<"timeEntry">("00000000-0000-4000-8000-000000000022");
 const INVOICE_ID = toSafeId<"invoice">("00000000-0000-4000-8000-000000000023");
 const INVOICE_NUMBER = "2026-0042";
 const CLIENT_ID = toSafeId<"contact">("00000000-0000-4000-8000-000000000025");
+
+const USER = {
+  activeOrganizationId: "00000000-0000-4000-8000-000000000026",
+  email: "lawyer@example.test",
+  id: "user-lawyer",
+  image: null,
+  name: "Lawyer",
+  preferredName: null,
+  timezoneId: "UTC",
+  wordEditShortcut: null,
+};
 
 const SERIES_MISSING = {
   code: "invoice_number_series_missing",
@@ -52,6 +71,11 @@ const SELLER_VAT_ID_MISSING = {
 const BUYER_ADDRESS_MISSING = {
   code: "invoice_buyer_address_missing",
   ...INVOICE_ISSUE_BLOCKERS.invoice_buyer_address_missing,
+  rule: "cz_vat_act_s29",
+} as const satisfies InvoiceIssueBlocker;
+const BUYER_VAT_ID_MISSING = {
+  code: "invoice_buyer_vat_id_missing",
+  ...INVOICE_ISSUE_BLOCKERS.invoice_buyer_vat_id_missing,
   rule: "cz_vat_act_s29",
 } as const satisfies InvoiceIssueBlocker;
 
@@ -124,6 +148,9 @@ let voidedOnceIssued = false;
 let invoiceStatus: "draft" | "finalized" | "void" = "draft";
 let invoiceReadable = true;
 let holdDraft: Promise<void> | undefined;
+/** The client's billing address as the server stores it. */
+let clientAddress: ContactBillingAddress | null = null;
+let refuseAddress = false;
 const requests: string[] = [];
 
 /** The API answers every failure it cannot name this way: see
@@ -196,6 +223,75 @@ globalThis.fetch = Object.assign(
         dueDate: "2026-11-13",
       });
     }
+    if (path.endsWith(`/invoices/${WORKSPACE_ID}/prefill`)) {
+      return Response.json(
+        prefill(
+          missingInvoiceAddressFields(clientAddress ?? {}).length === 0
+            ? []
+            : [BUYER_ADDRESS_MISSING],
+        ),
+      );
+    }
+    if (path.endsWith(`/contacts/${CLIENT_ID}`)) {
+      if (request.method === "GET") {
+        return Response.json({
+          id: CLIENT_ID,
+          organizationId: USER.activeOrganizationId,
+          type: "organization",
+          displayName: "Northwind Shipping",
+          prefix: null,
+          firstName: null,
+          middleName: null,
+          lastName: null,
+          suffix: null,
+          organizationName: "Northwind Shipping",
+          notes: null,
+          emails: [],
+          phones: [],
+          addresses: null,
+          tags: null,
+          metadata: { version: 1, dataBoxes: [], customFields: [] },
+          color: null,
+          registrationNumber: null,
+          taxId: null,
+          vatId: null,
+          vatPayer: null,
+          invoiceLanguage: null,
+          timeBillingFormat: "categories",
+          bankAccounts: null,
+          billingAddress: clientAddress,
+          defaultHourlyRate: null,
+          currency: null,
+          paymentTermDays: null,
+          originatingAttorneyId: null,
+          responsibleAttorneyId: null,
+          originatingAttorney: null,
+          responsibleAttorney: null,
+          dateOfBirth: null,
+          nationalityCodes: [],
+          sanctionsMonitoringMode: "included",
+          externalSource: null,
+          externalId: null,
+          externalChangeKey: null,
+          importedAt: null,
+          createdBy: null,
+          createdAt: "2026-01-01T00:00:00Z",
+          updatedAt: "2026-01-01T00:00:00Z",
+          clientMatterCount: 0,
+          clientMatters: [],
+          partyCount: 0,
+          partyMatters: [],
+        });
+      }
+      if (refuseAddress) {
+        return Response.json({ message: "Refused" }, { status: 500 });
+      }
+      clientAddress = v.parse(
+        v.object({ billingAddress: contactBillingAddressSchema }),
+        await request.json(),
+      ).billingAddress;
+      return Response.json({ id: CLIENT_ID });
+    }
     return panic("Unexpected invoice composer request", {
       method: request.method,
       path,
@@ -223,6 +319,8 @@ afterEach(async () => {
   voidedOnceIssued = false;
   invoiceStatus = "draft";
   invoiceReadable = true;
+  clientAddress = null;
+  refuseAddress = false;
   requests.length = 0;
   resetUserErrorReportDedupeForTests();
 });
@@ -231,20 +329,12 @@ afterAll(async () => {
   await unregisterDomEnvironment();
 });
 
-const mountAtDetailsStep = async (issueBlockers: InvoiceIssueBlocker[]) => {
+const mountComposer = async (Page: () => ReactNode) => {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
   });
   clients.push(client);
-  const root = createRootRoute({
-    component: () => (
-      <InvoiceComposer
-        pendingApprovalCount={0}
-        prefill={prefill(issueBlockers)}
-        workspaceId={WORKSPACE_ID}
-      />
-    ),
-  });
+  const root = createRootRoute({ component: Page });
   const router = createRouter({
     routeTree: root,
     history: createMemoryHistory({ initialEntries: ["/"] }),
@@ -256,18 +346,42 @@ const mountAtDetailsStep = async (issueBlockers: InvoiceIssueBlocker[]) => {
       <IntlProvider locale="en" messages={messages} timeZone="UTC">
         <FormattingProvider locale="en" timeZone="UTC">
           <ToastProvider closeLabel="Close notification">
-            <RouterProvider router={router} />
+            <AuthenticatedUserProvider user={USER}>
+              <RouterProvider router={router} />
+            </AuthenticatedUserProvider>
           </ToastProvider>
         </FormattingProvider>
       </IntlProvider>
     </QueryClientProvider>,
   );
+};
+
+const mountAtDetailsStep = async (issueBlockers: InvoiceIssueBlocker[]) => {
+  await mountComposer(() => (
+    <InvoiceComposer
+      pendingApprovalCount={0}
+      prefill={prefill(issueBlockers)}
+      workspaceId={WORKSPACE_ID}
+    />
+  ));
   await click(messages.billing.invoiceComposer.continueToDetails);
 };
 
 const mountAtIssueStep = async (issueBlockers: InvoiceIssueBlocker[]) => {
   await mountAtDetailsStep(issueBlockers);
   await click(messages.billing.invoiceComposer.continueToIssue);
+};
+
+/** The composer over the prefill it reads, as the new-invoice page has it. */
+const StoredPrefillComposer = () => {
+  const { data } = useQuery(invoicePrefillOptions(WORKSPACE_ID));
+  return data === undefined ? null : (
+    <InvoiceComposer
+      pendingApprovalCount={0}
+      prefill={data}
+      workspaceId={WORKSPACE_ID}
+    />
+  );
 };
 
 const click = async (name: string) => {
@@ -342,7 +456,11 @@ test("without a seller the review step links to the billing profiles", async () 
 });
 
 test("a missing particular shows beside the field that fixes it, with a link to its record", async () => {
-  await mountAtDetailsStep([SELLER_VAT_ID_MISSING, BUYER_ADDRESS_MISSING]);
+  await mountAtDetailsStep([
+    SELLER_VAT_ID_MISSING,
+    BUYER_ADDRESS_MISSING,
+    BUYER_VAT_ID_MISSING,
+  ]);
 
   expect(
     screen.getByText(messages.errors.apiCodes.invoiceSellerVatIdMissing),
@@ -355,6 +473,9 @@ test("a missing particular shows beside the field that fixes it, with a link to 
   expect(
     screen.getByText(messages.errors.apiCodes.invoiceBuyerAddressMissing),
   ).toBeDefined();
+  expect(button(messages.contacts.communication.addAddress).disabled).toBe(
+    false,
+  );
   expect(
     screen
       .getByRole("link", { name: messages.contacts.editContact })
@@ -700,4 +821,59 @@ test("a retried issue stays issued when the invoice cannot be read afterwards", 
     screen.queryByRole("button", { name: messages.common.refresh }),
   ).toBeNull();
   expect(issueRequests()).toHaveLength(2);
+});
+
+test("the client's address is typed over the invoice, which can then be issued", async () => {
+  await mountComposer(StoredPrefillComposer);
+  await click(messages.billing.invoiceComposer.continueToDetails);
+  await click(messages.billing.invoiceComposer.continueToIssue);
+  await click(messages.contacts.communication.addAddress);
+
+  const { billingAddressCity, billingAddressLine1 } = messages.contacts.fields;
+  const type = (field: HTMLElement, value: string) =>
+    fireEvent.change(field, { target: { value } });
+  const street = await screen.findByRole("textbox", {
+    name: billingAddressLine1,
+  });
+  type(street, "Dlouhá 14");
+  type(screen.getByRole("textbox", { name: billingAddressCity }), "Brno");
+  type(screen.getByRole("textbox", { name: messages.common.country }), "  ");
+  requests.length = 0;
+  await click(messages.common.save);
+  expect(requests).toEqual([]);
+
+  type(screen.getByRole("textbox", { name: messages.common.country }), "CZ");
+  refuseAddress = true;
+  await click(messages.common.save);
+  await waitFor(() =>
+    expect(requests).toEqual([`POST /v1/contacts/${CLIENT_ID}`]),
+  );
+  await waitFor(() =>
+    expect(button(messages.common.save).disabled).toBe(false),
+  );
+  expect(clientAddress).toBeNull();
+  expect(
+    screen.getByRole("textbox", { name: billingAddressLine1 }),
+  ).toHaveProperty("value", "Dlouhá 14");
+
+  refuseAddress = false;
+  await click(messages.common.save);
+  // The refusal's toast is a dialog too: look for the field.
+  await waitFor(() =>
+    expect(
+      screen.queryByRole("textbox", { name: billingAddressLine1 }) === null,
+    ).toBe(true),
+  );
+  expect(clientAddress).toEqual({
+    line1: "Dlouhá 14",
+    city: "Brno",
+    country: "CZ",
+  });
+  // Still the issue step, now without a reason to wait.
+  expect(
+    screen.getByText(messages.billing.invoiceComposer.readyTitle),
+  ).toBeDefined();
+
+  await click(messages.billing.invoiceComposer.issueInvoice);
+  await waitFor(() => expect(invoiceStatus).toBe("finalized"));
 });
