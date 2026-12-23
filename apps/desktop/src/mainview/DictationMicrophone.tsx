@@ -1,5 +1,5 @@
 import { useRef, useState } from "react";
-import type { ReactNode } from "react";
+import type { ReactElement, ReactNode } from "react";
 
 import { invoke } from "@tauri-apps/api/core";
 import { Result } from "better-result";
@@ -48,8 +48,8 @@ import type {
 const REDUCED_MOTION_INTERVAL_MS = 500;
 
 /**
- * The microphone choice as a Settings row: the select beside its name, the
- * test under it. `focused` moves focus to the select once, for a link that
+ * The microphone choice as a Settings row: the select and its test beside
+ * the name, what the test hears under them while it runs. `focused` moves focus to the select once, for a link that
  * opens Settings on this choice.
  */
 export const DictationMicrophoneRow = ({
@@ -65,14 +65,24 @@ export const DictationMicrophoneRow = ({
     <DictationMicrophoneChoice
       focused={focused}
       labelledBy={ids.label}
-      layout={({ select, test }) => (
+      layout={({ message, meter, select, test }) => (
         <SettingsRow
           description={t("hint")}
-          footer={test}
+          footer={
+            meter === null && message === null ? undefined : (
+              <div className="flex min-w-0 flex-wrap items-center gap-3">
+                {meter}
+                {message}
+              </div>
+            )
+          }
           id="dictation-microphone"
           title={t("title")}
         >
-          {select}
+          <div className="flex items-center gap-2">
+            {select}
+            {test}
+          </div>
         </SettingsRow>
       )}
       onFocused={onFocused}
@@ -81,9 +91,17 @@ export const DictationMicrophoneRow = ({
   );
 };
 
-/** What the choice is drawn from: the select, and the test with its level
- *  and what it heard. */
-type MicrophoneChoiceParts = { select: ReactNode; test: ReactNode };
+/** What the choice is drawn from. */
+type MicrophoneChoiceParts = {
+  /** What the test found; `null` before it found anything. */
+  message: ReactNode;
+  /** The live level; `null` unless a test runs. */
+  meter: ReactNode;
+  outcome: ReturnType<typeof testMessage>;
+  select: ReactNode;
+  /** Starts the test, and stops it. */
+  test: ReactNode;
+};
 
 /**
  * The microphone dictation records from, and a test of it: a live level
@@ -91,18 +109,24 @@ type MicrophoneChoiceParts = { select: ReactNode; test: ReactNode };
  * out their own way; both read and store the same choice.
  */
 export const DictationMicrophoneChoice = ({
+  fallback = null,
   focused = false,
   labelledBy,
   layout,
   onFocused,
   telemetryWindow,
+  variant = "field",
 }: {
+  /** Shown until the microphones are read. */
+  fallback?: ReactElement | null;
   focused?: boolean;
   /** The id of the text that names the select. */
   labelledBy: string;
   layout: (parts: MicrophoneChoiceParts) => ReactNode;
   onFocused?: () => void;
   telemetryWindow: DesktopTelemetryWindow;
+  /** How the select is drawn: a field, or a row's second line. */
+  variant?: "field" | "text";
 }) => {
   const t = useTranslations("dictation.microphone");
   const reportFailure = () => {
@@ -112,9 +136,10 @@ export const DictationMicrophoneChoice = ({
     runCommand(name, telemetryWindow, args);
   const trigger = useRef<HTMLButtonElement>(null);
   const [snapshot, setSnapshot] = useState<MicrophonesSnapshot | null>(null);
-  const [testing, setTesting] = useState(false);
+  /** The microphone under test; a new object starts a new test. */
+  const [test, setTest] = useState<{ id: string | null } | null>(null);
   const [level, setLevel] = useState<MicrophoneLevel | null>(null);
-  const reducedMotion = usePrefersReducedMotion();
+  const reducedMotion = useLatest(usePrefersReducedMotion());
   const lastShown = useRef(0);
 
   // The list follows devices plugged in or out while the window was away.
@@ -152,12 +177,31 @@ export const DictationMicrophoneChoice = ({
     }
   }, [focused, onFocused, snapshot]);
 
-  // Levels arrive only while a test runs; it stops when the window loses
-  // focus or this row goes away.
+  // A test runs from here to the clean-up: it starts once its end can be
+  // heard, and stops when the window loses focus or this row goes away.
   useExternalSyncEffect(() => {
-    if (!testing) {
+    if (test === null) {
       return undefined;
     }
+    let disposed = false;
+    let started: Promise<boolean> | null = null;
+    const start = async () => {
+      const running = await runCommand(
+        "dictation_test_microphone_start",
+        telemetryWindow,
+        test,
+      );
+      if (!running && !disposed) {
+        setTest(null);
+      }
+      return running;
+    };
+    const stop = async () => {
+      // Stopping before the start has landed would leave it running.
+      if (await started) {
+        await runCommand("dictation_test_microphone_stop", telemetryWindow);
+      }
+    };
     const onError = (rejection: unknown) => {
       reportChoiceFailure(telemetryWindow, rejection);
     };
@@ -170,7 +214,7 @@ export const DictationMicrophoneChoice = ({
         const now = performance.now();
         const settled = payload.status !== "listening" || payload.finished;
         if (
-          reducedMotion &&
+          reducedMotion.current &&
           !settled &&
           now - lastShown.current < REDUCED_MOTION_INTERVAL_MS
         ) {
@@ -184,24 +228,33 @@ export const DictationMicrophoneChoice = ({
     const stopEnded = subscribeDesktopEvent({
       event: MICROPHONE_TEST_ENDED_EVENT,
       handler: () => {
-        setTesting(false);
+        setTest(null);
       },
-      onError,
+      onError: (rejection) => {
+        onError(rejection);
+        if (!disposed) {
+          setTest(null);
+        }
+      },
+      onSubscribed: () => {
+        started = start();
+      },
     });
     const onBlur = () => {
-      setTesting(false);
+      setTest(null);
     };
     window.addEventListener("blur", onBlur);
     return () => {
+      disposed = true;
       stopLevels();
       stopEnded();
       window.removeEventListener("blur", onBlur);
-      void runCommand("dictation_test_microphone_stop", telemetryWindow);
+      void stop();
     };
-  }, [reducedMotion, telemetryWindow, testing]);
+  }, [reducedMotion, telemetryWindow, test]);
 
   if (snapshot === null) {
-    return null;
+    return fallback;
   }
   const value = selectedMicrophone(snapshot);
   const defaultLabel =
@@ -224,7 +277,7 @@ export const DictationMicrophoneChoice = ({
   };
 
   const choose = async (next: string) => {
-    setTesting(false);
+    setTest(null);
     const result = await Result.tryPromise(async () =>
       invoke<unknown>("dictation_set_microphone", {
         id: microphoneChoice(next),
@@ -237,12 +290,10 @@ export const DictationMicrophoneChoice = ({
     setSnapshot(result.value);
   };
 
-  const startTest = async () => {
+  const testing = test !== null;
+  const startTest = () => {
     setLevel(null);
-    const started = await command("dictation_test_microphone_start", {
-      id: microphoneChoice(value),
-    });
-    setTesting(started);
+    setTest({ id: microphoneChoice(value) });
   };
 
   const message = testMessage(level);
@@ -253,8 +304,45 @@ export const DictationMicrophoneChoice = ({
   return (
     <>
       {layout({
+        message:
+          message === null ? null : (
+            <p
+              aria-live="polite"
+              className={
+                message === "hearing"
+                  ? "text-success-foreground text-xs"
+                  : "text-destructive-foreground text-xs"
+              }
+            >
+              {message === "hearing" ? t("hearing") : t("noSound", { device })}
+              {level?.status === "zeros" ? (
+                <>
+                  {" "}
+                  <Button
+                    onClick={() => {
+                      void command("permissions_open_settings", {
+                        permission: "microphone",
+                      });
+                    }}
+                    size="inline"
+                    variant="link"
+                  >
+                    {t("checkAccess")}
+                  </Button>
+                </>
+              ) : null}
+            </p>
+          ),
+        meter: testing ? <LevelMeter level={level} label={t("level")} /> : null,
+        outcome: message,
         select: (
           <Select
+            // Looking for another microphone ends the test of this one.
+            onOpenChange={(open) => {
+              if (open) {
+                setTest(null);
+              }
+            }}
             onValueChange={(next) => {
               if (typeof next === "string") {
                 void choose(next);
@@ -264,8 +352,9 @@ export const DictationMicrophoneChoice = ({
           >
             <SelectTrigger
               aria-labelledby={labelledBy}
-              className="w-56"
+              className={variant === "field" ? "w-56" : undefined}
               ref={trigger}
+              variant={variant}
             >
               <SelectValue>{label}</SelectValue>
             </SelectTrigger>
@@ -285,58 +374,21 @@ export const DictationMicrophoneChoice = ({
             </SelectPopup>
           </Select>
         ),
+        // The row names the microphone; the button says only what it does.
         test: (
-          <div
-            className="flex min-w-0 flex-col gap-2"
-            data-slot="microphone-test"
-            data-status={level?.status ?? "idle"}
+          <Button
+            aria-label={testing ? undefined : t("test")}
+            onClick={() => {
+              if (testing) {
+                setTest(null);
+              } else {
+                startTest();
+              }
+            }}
+            variant="outline"
           >
-            <div className="flex flex-wrap items-center gap-3">
-              <Button
-                onClick={() => {
-                  if (testing) {
-                    setTesting(false);
-                  } else {
-                    void startTest();
-                  }
-                }}
-                variant="outline"
-              >
-                {testing ? t("stopTest") : t("test")}
-              </Button>
-              {testing ? <LevelMeter level={level} label={t("level")} /> : null}
-            </div>
-            {message === null ? null : (
-              <p
-                aria-live="polite"
-                className={
-                  message === "hearing"
-                    ? "text-success-foreground text-sm"
-                    : "text-destructive-foreground text-sm"
-                }
-              >
-                {message === "hearing"
-                  ? t("hearing")
-                  : t("noSound", { device })}
-                {level?.status === "zeros" ? (
-                  <>
-                    {" "}
-                    <Button
-                      onClick={() => {
-                        void command("permissions_open_settings", {
-                          permission: "microphone",
-                        });
-                      }}
-                      size="inline"
-                      variant="link"
-                    >
-                      {t("checkAccess")}
-                    </Button>
-                  </>
-                ) : null}
-              </p>
-            )}
-          </div>
+            {testing ? t("stopTest") : t("testShort")}
+          </Button>
         ),
       })}
     </>
@@ -360,6 +412,7 @@ const LevelMeter = ({
       aria-valuemin={METER_FLOOR_DB}
       aria-valuenow={Math.round(Math.max(METER_FLOOR_DB, levelDb))}
       data-slot="microphone-meter"
+      data-status={level?.status ?? "idle"}
       role="meter"
     >
       <DotScope loudnessRef={loudnessRef} phase={DOT_SCOPE_PHASES.listening} />

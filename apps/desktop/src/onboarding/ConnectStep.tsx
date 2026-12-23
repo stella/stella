@@ -16,6 +16,7 @@ import {
   reportDesktopError,
 } from "../telemetry/desktop-telemetry";
 import { ConnectScene } from "./SetupScenes";
+import type { ConnectionState } from "./SetupScenes";
 import type { StepProps } from "./step-props";
 import { StepFooter } from "./StepFooter";
 
@@ -47,6 +48,7 @@ export const ConnectStep = ({ onBack, onContinue, snapshot }: StepProps) => {
 
   const signIn = async () => {
     setFailed(false);
+    setWaiting(false);
     const result = await Result.tryPromise(async () =>
       invoke("open_stella_account"),
     );
@@ -62,9 +64,14 @@ export const ConnectStep = ({ onBack, onContinue, snapshot }: StepProps) => {
     setWaiting(true);
   };
 
+  let connection: ConnectionState = waiting ? "waiting" : "apart";
+  if (snapshot.linked) {
+    connection = "joined";
+  }
+
   return (
     <>
-      <ConnectScene linked={snapshot.linked} />
+      <ConnectScene connection={connection} />
       <h1 className="text-3xl font-light tracking-tight">
         {t("connectTitle")}
       </h1>

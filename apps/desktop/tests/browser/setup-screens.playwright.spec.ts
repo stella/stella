@@ -8,6 +8,7 @@ import {
   openOnboardingWindow,
 } from "./desktop-window-harness";
 import { DICTATION_READY } from "./fixtures/desktop-window-snapshots";
+import { emitTauriEvent } from "./tauri-ipc";
 
 // What `conventions-ux` asks of every setup screen, measured on the rendered
 // window: a title read at a glance, one line that says why, a picture of the
@@ -25,6 +26,8 @@ const MAX_TITLE_LINES = 2;
 const MAX_REASON_LINES = 2;
 /** The least of the stage a picture covers; less reads as empty. */
 const MIN_PICTURE_SHARE = 0.2;
+/** The film says its words one by one before it cleans them. */
+const FILM_TIMEOUT_MS = 10_000;
 
 const measure = async (page: Page) =>
   await page.evaluate(() => {
@@ -72,6 +75,105 @@ const measure = async (page: Page) =>
     };
   });
 
+/** Parts of a card that were put in it but not composed with it: a button
+ *  with nothing beside it on its line, and a value cut off by its own field.
+ *  A card is a rounded, bordered box that holds text and a control. */
+const looseParts = async (page: Page) =>
+  await page.evaluate(() => {
+    const isBox = (element: Element) => {
+      const style = getComputedStyle(element);
+      return (
+        Number.parseFloat(style.borderTopWidth) > 0 &&
+        Number.parseFloat(style.borderTopLeftRadius) > 0
+      );
+    };
+    const cardOf = (control: Element) => {
+      let element = control.parentElement;
+      while (element && !isBox(element)) {
+        element = element.parentElement;
+      }
+      return element;
+    };
+    const loose: string[] = [];
+    for (const control of document.querySelectorAll(
+      "main button, main [role=combobox]",
+    )) {
+      const card = cardOf(control);
+      if (!card) {
+        continue;
+      }
+      const name = control.textContent.trim();
+      const { bottom, top } = control.getBoundingClientRect();
+      const middle = (top + bottom) / 2;
+      const texts = document.createTreeWalker(card, NodeFilter.SHOW_TEXT);
+      let accompanied = false;
+      for (let node = texts.nextNode(); node; node = texts.nextNode()) {
+        if (control.contains(node) || !node.textContent?.trim()) {
+          continue;
+        }
+        const range = document.createRange();
+        range.selectNodeContents(node);
+        accompanied ||= [...range.getClientRects()].some(
+          (line) => line.top < bottom && line.bottom > top,
+        );
+      }
+      if (!accompanied && middle > 0) {
+        loose.push(`alone on its line: ${name}`);
+      }
+      const cut = [control, ...control.querySelectorAll("*")].some(
+        (part) =>
+          part.scrollWidth > part.clientWidth + 1 &&
+          getComputedStyle(part).textOverflow === "ellipsis",
+      );
+      if (cut) {
+        loose.push(`cut off: ${name}`);
+      }
+    }
+    return loose;
+  });
+
+/** Text on a see-through panel that has only the glass behind it. */
+const seeThroughText = async (page: Page) =>
+  await page.evaluate(() => {
+    const stage = document.querySelector("[data-slot=setup-stage]");
+    if (!stage) {
+      return ["no stage"];
+    }
+    const probe = document.createElement("canvas").getContext("2d", {
+      willReadFrequently: true,
+    });
+    const opacityOf = (element: Element) => {
+      if (!probe) {
+        return 0;
+      }
+      probe.clearRect(0, 0, 1, 1);
+      probe.fillStyle = getComputedStyle(element).backgroundColor;
+      probe.fillRect(0, 0, 1, 1);
+      return (probe.getImageData(0, 0, 1, 1).data[3] ?? 0) / 255;
+    };
+    const found: string[] = [];
+    const texts = document.createTreeWalker(stage, NodeFilter.SHOW_TEXT);
+    for (let node = texts.nextNode(); node; node = texts.nextNode()) {
+      const text = node.textContent?.trim();
+      if (!text) {
+        continue;
+      }
+      let seeThrough = false;
+      let solid = false;
+      let element = node.parentElement;
+      while (element && element !== stage && !solid) {
+        const opacity = opacityOf(element);
+        solid = opacity >= 0.95;
+        seeThrough ||= opacity > 0 && !solid;
+        element = element.parentElement;
+      }
+      if (seeThrough && !solid) {
+        found.push(text);
+      }
+    }
+    return found;
+  });
+
 for (const language of ["en", "de"] as const) {
   test(`setup screens lead with a short title, its reason and a picture, and keep one main action in place (${language})`, async ({
     page,
@@ -86,6 +188,8 @@ for (const language of ["en", "de"] as const) {
         });
         await expect(page.locator("[data-step-action=primary]")).toHaveCount(1);
         await expect(page.locator("[data-setup-scene]")).toHaveCount(1);
+        expect.soft(await looseParts(page), name).toEqual([]);
+        expect.soft(await seeThroughText(page), name).toEqual([]);
         const screen = await measure(page);
         expect.soft(screen, name).not.toBeNull();
         if (screen === null) {
@@ -168,14 +272,72 @@ test("the picture follows a choice at once", async ({ page }) => {
   await page
     .getByRole("button", { exact: true, name: en.onboarding.continue })
     .click();
-  const spoken = page.locator("[data-slot=setup-stage] [data-setup-focus]", {
-    hasText: en.onboarding.scenes.heard,
-  });
-  await expect(spoken).toHaveAttribute("data-setup-focus", "gone");
+  const dictated = page.locator("[data-slot=setup-stage] [data-dictated-text]");
+  await expect(dictated).toHaveAttribute("data-dictated-text", "clean");
   await page
     .getByRole("switch", {
       name: en.dictation.cleanup.title,
     })
     .click();
-  await expect(spoken).toHaveAttribute("data-setup-focus", "shown");
+  await expect(dictated).toHaveAttribute("data-dictated-text", "heard");
+});
+
+test("the microphone's row stays one row while it is chosen and tried", async ({
+  page,
+}) => {
+  await openOnboardingWindow(page, screenOf("dictation"), ENGLISH);
+  const row = page.locator("[data-permission=microphone]");
+  const height = async () => (await row.boundingBox())?.height ?? 0;
+  const asked = await height();
+  await row.getByRole("button", { name: en.settings.permissionAllow }).click();
+  await expect(row.getByRole("combobox")).toBeVisible();
+  expect(await looseParts(page)).toEqual([]);
+  await row.getByRole("button", { name: en.dictation.microphone.test }).click();
+  await emitTauriEvent(page, "dictation-microphone-level", {
+    device: "AirPods Pro 3",
+    finished: false,
+    levelDb: -20,
+    peakDb: -14,
+    status: "hearing",
+  });
+  await expect(row.getByText(en.dictation.microphone.hearing)).toBeVisible();
+  expect(await looseParts(page)).toEqual([]);
+  expect(Math.abs((await height()) - asked)).toBeLessThanOrEqual(2);
+});
+
+test("the sample dictation is said word by word, then loses its fillers", async ({
+  page,
+}) => {
+  await openOnboardingWindow(page, screenOf("dictation"), ENGLISH);
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  const dictated = page.locator("[data-dictated-text]");
+  const words = dictated.locator("[data-spoken-word]");
+  await expect(dictated).toHaveAttribute("data-dictated-text", "heard");
+  await expect(words.first()).toHaveText(
+    en.onboarding.scenes.heard.split(" ").at(0) ?? "",
+  );
+  await expect(dictated).toHaveAttribute("data-dictated-text", "clean", {
+    timeout: FILM_TIMEOUT_MS,
+  });
+  await expect
+    .poll(async () =>
+      (
+        await dictated.locator("[data-spoken-word=kept]").allTextContents()
+      ).join(" "),
+    )
+    .toBe(en.onboarding.scenes.typed);
+});
+
+test("this computer and stella are drawn apart until they are connected", async ({
+  page,
+}) => {
+  const line = page.locator("[data-setup-connection]");
+  const connect = screenOf("connect");
+  await openOnboardingWindow(page, connect, ENGLISH);
+  await expect(line).toHaveAttribute("data-setup-connection", "apart");
+  await page.getByRole("button", { name: en.onboarding.connectSignIn }).click();
+  await expect(line).toHaveAttribute("data-setup-connection", "waiting");
+
+  await openOnboardingWindow(page, { ...connect, linked: true }, ENGLISH);
+  await expect(line).toHaveAttribute("data-setup-connection", "joined");
 });

@@ -1,4 +1,4 @@
-import type { ReactElement, ReactNode } from "react";
+import type { ReactElement } from "react";
 
 import { useLocale, useNow } from "use-intl";
 
@@ -174,20 +174,21 @@ const EDGE_LAYOUTS = {
   },
 } as const satisfies Record<TrayLocation["edge"], EdgeLayout>;
 
+/** The bar and its menu are the whole picture, so they are drawn as large as
+ *  the narrowest stage holds. */
+const CLOSER = { zoom: 1.4 } as const;
+
 /**
- * The stage as the user's screen: the system bar at the edge the OS reports,
- * with its clock running, and the app's menu open under its icon, listing
- * what the native menu lists.
+ * The corner of the user's screen where the app lives, seen closer: the
+ * system bar at the edge the OS reports, with its clock running, and the
+ * app's menu open under its icon, listing what the native menu lists.
  */
 export const TrayLocationPreview = ({
-  children,
   highlighted,
   icons,
   location,
   menu,
 }: {
-  /** What is open on the screen, behind the menu. */
-  children: ReactNode;
   /** The feature the text beside points at. */
   highlighted: TrayMenuEntry["feature"];
   icons: MenuBarIcons;
@@ -198,8 +199,12 @@ export const TrayLocationPreview = ({
   // Right-to-left systems keep the icons at the other end of the bar.
   const direction = location.along < 0.5 && !vertical ? "rtl" : "ltr";
   return (
-    <div aria-hidden="true" className="absolute inset-0" dir="ltr">
-      {children}
+    <div
+      aria-hidden="true"
+      className="absolute inset-0"
+      dir="ltr"
+      style={CLOSER}
+    >
       <div
         className={cn(
           "bg-background absolute z-10 flex items-center justify-end gap-2.5",
@@ -224,7 +229,7 @@ export const TrayLocationPreview = ({
   );
 };
 
-/** The app's menu, drawn at the size the system draws its menus. */
+/** The app's menu, in the proportions the system draws its menus. */
 const TrayMenu = ({
   className,
   highlighted,

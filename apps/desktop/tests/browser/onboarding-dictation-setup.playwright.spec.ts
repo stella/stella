@@ -30,6 +30,7 @@ test.afterEach(async ({ page }) => {
 
 const STEP: OnboardingSnapshot = {
   activityAvailable: true,
+  clipboardAvailable: true,
   activityPermissions: ["accessibility"],
   dictationAvailable: true,
   dictationPermissions: ["microphone", "accessibility"],
@@ -195,12 +196,9 @@ test("once allowed, the microphone can be chosen and tested, and says whether it
     platform: "mac",
     scheme: "light",
   });
-  const card = page.locator("[data-microphone-choice]");
-  await expect(card).toHaveCount(0);
-  await page
-    .locator("[data-permission=microphone]")
-    .getByRole("button", { name: en.settings.permissionAllow })
-    .click();
+  const card = page.locator("[data-permission=microphone]");
+  await expect(card.getByRole("combobox")).toHaveCount(0);
+  await card.getByRole("button", { name: en.settings.permissionAllow }).click();
   await expect(card.getByRole("combobox")).toHaveText(
     "System default (AirPods Pro 3)",
   );
@@ -229,6 +227,12 @@ test("once allowed, the microphone can be chosen and tested, and says whether it
     card.getByRole("meter", { name: en.dictation.microphone.level }),
   ).toBeVisible();
   await expectFits(page);
+
+  // The name comes back with the test's end, to choose another one.
+  await card
+    .getByRole("button", { name: en.dictation.microphone.stopTest })
+    .click();
+  await expect(card.getByRole("combobox")).toBeVisible();
 });
 
 test("the transcription choice writes the destination Settings reads", async ({

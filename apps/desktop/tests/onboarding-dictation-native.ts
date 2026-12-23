@@ -48,6 +48,7 @@ export const DICTATION_OFF = {
 
 export const DICTATION_STEP = {
   activityAvailable: false,
+  clipboardAvailable: true,
   activityPermissions: [],
   dictationAvailable: true,
   dictationPermissions: ["microphone", "accessibility"],
@@ -124,6 +125,8 @@ export type NativeSide = {
   dictation: DictationSnapshot | { access: "unavailable" };
   /** While set, reading the dictation snapshot fails. */
   dictationUnreadable: boolean;
+  /** Settles when the native side has started a microphone test. */
+  microphoneTestStarted: Promise<null>;
   onboarding: OnboardingSnapshot;
   permissions: PermissionsSnapshot;
   calls: { args: unknown; command: string }[];
@@ -135,6 +138,7 @@ export const nativeSide = (
   calls: [],
   dictation: DICTATION_OFF,
   dictationUnreadable: false,
+  microphoneTestStarted: Promise.resolve(null),
   onboarding: DICTATION_STEP,
   permissions: PERMISSION_ROWS,
   ...overrides,
@@ -183,7 +187,7 @@ const changed = (
 
 export const installNativeSide = (native: NativeSide) => {
   mockIPC(
-    (command, args) => {
+    async (command, args) => {
       native.calls.push({ args, command });
       const dictation = native.dictation;
       switch (command) {
@@ -203,6 +207,7 @@ export const installNativeSide = (native: NativeSide) => {
         case "dictation_set_microphone":
           return MICROPHONES;
         case "dictation_test_microphone_start":
+          return native.microphoneTestStarted;
         case "dictation_test_microphone_stop":
           return null;
         default: {

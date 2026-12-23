@@ -1,9 +1,9 @@
 import type { ReactNode } from "react";
 
-import { useFormatter, useTranslations } from "use-intl";
+import { useFormatter, useLocale, useTranslations } from "use-intl";
 
 import { DocumentMark } from "@stll/ui/document-mark";
-import { CheckIcon, CloudIcon, LaptopIcon, LinkIcon } from "@stll/ui/icons";
+import { CheckIcon, CloudIcon, LaptopIcon } from "@stll/ui/icons";
 import { MatterIcon } from "@stll/ui/matter-icon";
 import { SidebarPreviewFrame } from "@stll/ui/sidebar-preview-frame";
 import { TruncatedText } from "@stll/ui/truncated-text";
@@ -15,6 +15,8 @@ import chromeIcon from "../shared/brand/google-chrome.svg";
 import outlookIcon from "../shared/brand/microsoft-outlook.svg";
 import wordIcon from "../shared/brand/microsoft-word.svg";
 import { StellaAppIcon } from "../shared/StellaAppIcon";
+import { alignSpokenWords, useDictationFilm } from "./dictation-film";
+import type { DictationFilmStage } from "./dictation-film";
 import type { OnboardingSnapshot, TrayMenuEntry } from "./onboarding-types";
 import { SAMPLE_SPEECH } from "./sample-speech";
 import { OnStage } from "./SetupStage";
@@ -103,15 +105,84 @@ const AppIcon = ({ className, src }: { className?: string; src: string }) => (
   />
 );
 
-/** The bubble a dictation shows, hearing a sample phrase. */
-const SampleDictation = ({ className }: { className?: string }) => {
+/** The bubble a dictation shows, hearing a sample phrase. It leaves, as the
+ *  real one does, once the text is typed. */
+const SampleDictation = ({
+  className,
+  stage = "listening",
+}: {
+  className?: string;
+  stage?: DictationFilmStage;
+}) => {
   const t = useTranslations("dictation.preview");
   return (
     <DictationBubble
-      className={cn("w-56 shadow-xl", className)}
+      className={cn(
+        "w-56 shadow-xl transition-opacity duration-300 motion-safe:data-[film=typed]:opacity-0",
+        className,
+      )}
+      film={stage}
       loudnessRef={SAMPLE_SPEECH}
-      stage={{ label: t("listening"), phase: DOT_SCOPE_PHASES.listening }}
+      stage={
+        stage === "finishing"
+          ? { label: t("finishing"), phase: DOT_SCOPE_PHASES.finishing }
+          : { label: t("listening"), phase: DOT_SCOPE_PHASES.listening }
+      }
     />
+  );
+};
+
+/** The sample phrase and the moment its film is at. */
+const useSamplePhrase = () => {
+  const t = useTranslations("onboarding.scenes");
+  const heard = t("heard");
+  const words = alignSpokenWords(heard, t("typed"));
+  return { film: useDictationFilm(words.length), heard, words };
+};
+
+type SamplePhrase = ReturnType<typeof useSamplePhrase>;
+
+const dictatedState = (cleanup: boolean, stage: DictationFilmStage) => {
+  if (!cleanup || stage === "listening") {
+    return "heard";
+  }
+  return stage === "finishing" ? "dropping" : "clean";
+};
+
+/** The phrase as it is said, word by word. With the cleanup, the words it
+ *  drops are crossed out and close up, and the sentence is left. */
+const DictatedText = ({
+  cleanup,
+  phrase: { film, heard, words },
+}: {
+  cleanup: boolean;
+  phrase: SamplePhrase;
+}) => {
+  const state = dictatedState(cleanup, film.stage);
+  return (
+    <span className="grid" data-dictated-text={state}>
+      {/* Holds the height of all that is said, so nothing moves around it. */}
+      <span className="invisible col-start-1 row-start-1">{heard}</span>
+      <span className="col-start-1 row-start-1">
+        {words.slice(0, film.spoken).map((word) => (
+          <span
+            data-spoken-word={word.typed === null ? "dropped" : "kept"}
+            key={word.id}
+            style={
+              word.typed === null
+                ? { maxWidth: `${String(word.heard.length + 2)}ch` }
+                : undefined
+            }
+          >
+            {state === "clean" ? (word.typed ?? word.heard) : word.heard}
+          </span>
+        ))}
+        <span
+          className="inline-block h-6 w-0.5 translate-y-1 bg-(--option-blue)"
+          data-setup-caret=""
+        />
+      </span>
+    </span>
   );
 };
 
@@ -119,7 +190,14 @@ const useMatterName = () => useTranslations("activity")("welcomePreviewMatter");
 
 /** Larger than the stage on purpose: it runs off the edge, as an open
  *  document does. */
-const DocumentSheet = ({ className }: { className: string }) => {
+const DocumentSheet = ({
+  className,
+  clause = "shown",
+}: {
+  className: string;
+  /** Whether the copied clause is in the document, or yet to be pasted. */
+  clause?: Focus;
+}) => {
   const t = useTranslations("onboarding.scenes");
   const matter = useMatterName();
   return (
@@ -133,8 +211,19 @@ const DocumentSheet = ({ className }: { className: string }) => {
       <span className="flex flex-col gap-5 py-8 ps-9 pe-34 text-base leading-relaxed">
         <span className="text-2xl font-light tracking-tight">{matter}</span>
         <span>{t("clauseTerm")}</span>
-        <span className="-mx-3 rounded-lg bg-(--option-blue)/12 px-3 py-2">
-          {t("clip")}
+        <span
+          className={cn(
+            "relative -mx-3 rounded-lg px-3 py-2 transition-colors duration-300 motion-reduce:transition-none",
+            clause === "shown" && "bg-(--option-blue)/12",
+          )}
+        >
+          {clause === "shown" ? null : (
+            <span
+              className="absolute start-3 top-3 h-5 w-0.5 bg-(--option-blue)"
+              data-setup-caret=""
+            />
+          )}
+          <Focusable focus={clause}>{t("clip")}</Focusable>
         </span>
         <span>{t("clauseRepairs")}</span>
       </span>
@@ -164,21 +253,56 @@ export const WelcomeScene = () => (
   </Scene>
 );
 
-/** The web app's own sidebar: the matters come into focus once this
- *  computer is connected to them. */
-export const ConnectScene = ({ linked }: { linked: boolean }) => {
+/** How far this computer is from the account: not connected, waiting for the
+ *  sign-in in the browser, or connected. */
+export type ConnectionState = "apart" | "joined" | "waiting";
+
+/** The line between this computer and stella: two loose ends that meet, with
+ *  a check where they do. */
+const ConnectionLine = ({ connection }: { connection: ConnectionState }) => (
+  <span
+    className="relative flex h-20 w-8 flex-col items-center justify-between"
+    data-setup-connection={connection}
+  >
+    <span data-setup-connection-end="" />
+    <span data-setup-connection-end="" />
+    <span className="absolute inset-0 grid place-items-center">
+      <span
+        className="col-start-1 row-start-1"
+        data-setup-connection-pulse=""
+      />
+      <span
+        className="bg-background col-start-1 row-start-1 grid size-8 place-items-center rounded-full shadow-md"
+        data-setup-connection-check=""
+      >
+        <span className="bg-success/16 text-success-foreground grid size-8 place-items-center rounded-full">
+          <CheckIcon className="size-4" />
+        </span>
+      </span>
+    </span>
+  </span>
+);
+
+/** This computer and the web app's own sidebar: the line between them closes
+ *  and the matters come into focus once the two are connected. */
+export const ConnectScene = ({
+  connection,
+}: {
+  connection: ConnectionState;
+}) => {
   const t = useTranslations("onboarding.scenes");
+  const destinationT = useTranslations("dictation.destination");
   const lease = useMatterName();
-  const focus = linked ? "shown" : "hidden";
-  const matters = [
-    lease,
-    t("matterShares"),
-    t("matterEmployment"),
-    t("matterTrademark"),
-  ];
+  const focus = connection === "joined" ? "shown" : "hidden";
+  const matters = [lease, t("matterShares"), t("matterEmployment")];
   return (
     <Scene name="connect">
-      <div className="absolute inset-0 grid place-items-center">
+      <div className="absolute inset-0 flex flex-col items-center justify-center">
+        <Surface className="flex items-center gap-3 px-5 py-3.5">
+          <LaptopIcon className="text-muted-foreground size-5 shrink-0" />
+          <span className="text-sm font-medium">{destinationT("local")}</span>
+        </Surface>
+        <ConnectionLine connection={connection} />
         <SidebarPreviewFrame
           active="matters"
           labels={{
@@ -269,63 +393,77 @@ export const PermissionsScene = ({ allowed }: { allowed: boolean }) => {
   );
 };
 
-/** Where a clip sits while the clips are one pile: pulled up under the first
- *  and a little smaller, with the pile in the middle of the picture. */
-const foldedClip = (index: number, count: number) => {
-  const rise = ((count - 1) / 2 - index) * 3.25;
-  return `translateY(${String(rise)}rem) scale(${String(1 - index * 0.04)})`;
-};
+const MINUTES_AGO = -4;
+const HOURS_AGO = -2;
 
-/** The clips, fanned out while the shortcut's keys are down. */
+/** One copied thing, laid out as the Clips window lays it out: what was
+ *  copied, then the app it came from and when. */
+const Clip = ({
+  children,
+  chosen,
+  icon,
+  when,
+}: {
+  children: ReactNode;
+  chosen: boolean;
+  icon: string;
+  when: string;
+}) => (
+  <div
+    className={cn(
+      "bg-background flex w-44 shrink-0 flex-col overflow-hidden rounded-2xl shadow-xl ring-2 transition-[translate,box-shadow] duration-300 ease-out motion-reduce:transition-none",
+      chosen ? "-translate-y-3 ring-(--option-blue)" : "ring-border/64",
+    )}
+  >
+    <span className="flex-1 p-4 text-sm leading-5 text-pretty">{children}</span>
+    <span className="bg-muted text-muted-foreground flex h-11 items-center justify-between gap-2 border-t px-4 text-xs">
+      <AppIcon className="size-5" src={icon} />
+      {when}
+    </span>
+  </div>
+);
+
+/** What was copied earlier, over the document being written. Holding the
+ *  shortcut picks an older clip, and it lands in the document. */
 export const ClipboardScene = ({ pressed }: { pressed: boolean }) => {
   const t = useTranslations("onboarding.scenes");
-  const matter = useMatterName();
-  const clips = [
-    { content: t("clip"), id: "clause", icon: null },
-    {
-      content: <bdi>eur-lex.europa.eu</bdi>,
-      id: "link",
-      icon: <LinkIcon className="text-muted-foreground size-5 shrink-0" />,
-    },
-    {
-      content: <bdi>{matter}.pdf</bdi>,
-      id: "file",
-      icon: <DocumentMark className="size-6 shrink-0" kind="pdf" />,
-    },
-    { content: t("typed"), id: "sentence", icon: null },
-  ];
+  const locale = useLocale();
+  const ago = new Intl.RelativeTimeFormat(locale, {
+    numeric: "auto",
+    style: "short",
+  });
   return (
     <Scene name="clipboard">
-      <Centered className="mx-12">
-        {clips.map(({ content, icon, id }, index) => (
-          <div
-            className="relative transition-transform duration-300 ease-out motion-reduce:transition-none"
-            key={id}
-            style={{
-              transform: pressed ? undefined : foldedClip(index, clips.length),
-              zIndex: clips.length - index,
-            }}
-          >
-            <Surface
-              className={cn(
-                "flex min-h-16 items-center gap-3 px-5 py-4 text-sm leading-relaxed ring-2 transition-shadow duration-300",
-                index === 0 && pressed
-                  ? "ring-(--option-blue)"
-                  : "ring-transparent",
-              )}
-            >
-              {icon}
-              <PictureText className="flex-1">{content}</PictureText>
-            </Surface>
-          </div>
-        ))}
-      </Centered>
+      <DocumentSheet
+        className="absolute start-14 -end-24 top-14 -bottom-10"
+        clause={pressed ? "shown" : "gone"}
+      />
+      <div className="absolute start-8 bottom-12 flex h-52 gap-3">
+        <Clip
+          chosen={false}
+          icon={outlookIcon}
+          when={ago.format(MINUTES_AGO, "minute")}
+        >
+          {t("typed")}
+        </Clip>
+        <Clip
+          chosen={pressed}
+          icon={wordIcon}
+          when={ago.format(HOURS_AGO, "hour")}
+        >
+          {t("clip")}
+        </Clip>
+        <Clip chosen={false} icon={chromeIcon} when={ago.format(-1, "day")}>
+          <bdi>eur-lex.europa.eu</bdi>
+        </Clip>
+      </div>
     </Scene>
   );
 };
 
+/** A dictation from its first word to the finished sentence. */
 export const SpeakScene = () => {
-  const t = useTranslations("onboarding.scenes");
+  const phrase = useSamplePhrase();
   const matter = useMatterName();
   return (
     <Scene name="speak">
@@ -336,21 +474,20 @@ export const SpeakScene = () => {
             <span className="text-sm font-medium">{matter}</span>
           </span>
           <span className="mt-6 block text-2xl leading-snug font-light tracking-tight">
-            {t("typed")}
-            <span
-              className="ms-1 inline-block h-6 w-0.5 translate-y-1 bg-(--option-blue)"
-              data-setup-caret=""
-            />
+            <DictatedText cleanup phrase={phrase} />
           </span>
         </Surface>
-        <SampleDictation className="-mt-7 self-center" />
+        <SampleDictation
+          className="-mt-7 self-center"
+          stage={phrase.film.stage}
+        />
       </Centered>
     </Scene>
   );
 };
 
-/** What was said and what is typed: cleaning up turns one into the other,
- *  and the chip says where the speech goes. */
+/** The same dictation with and without the cleanup, and where the speech
+ *  goes. */
 export const CleanupScene = ({
   cleanup,
   destination,
@@ -358,7 +495,7 @@ export const CleanupScene = ({
   cleanup: boolean;
   destination: "cloud" | "local";
 }) => {
-  const t = useTranslations("onboarding.scenes");
+  const phrase = useSamplePhrase();
   const transcriptionT = useTranslations(
     "onboarding.dictationSetup.transcription",
   );
@@ -369,9 +506,8 @@ export const CleanupScene = ({
   return (
     <Scene name="cleanup">
       <Centered className="mx-12 gap-5">
-        <span className="flex items-center gap-3">
-          <SampleDictation />
-          <span className="grid text-sm">
+        <span className="flex min-h-10 items-center justify-between gap-3">
+          <span className="grid text-sm font-medium">
             {places.map(({ icon: Icon, id, label }) => (
               <Focusable
                 className="col-start-1 row-start-1 flex items-center gap-2"
@@ -383,20 +519,10 @@ export const CleanupScene = ({
               </Focusable>
             ))}
           </span>
+          <SampleDictation stage={phrase.film.stage} />
         </span>
-        <Surface className="grid p-7 text-2xl leading-snug font-light tracking-tight">
-          <Focusable
-            className="col-start-1 row-start-1"
-            focus={cleanup ? "shown" : "gone"}
-          >
-            {t("typed")}
-          </Focusable>
-          <Focusable
-            className="col-start-1 row-start-1"
-            focus={cleanup ? "gone" : "shown"}
-          >
-            {t("heard")}
-          </Focusable>
+        <Surface className="p-7 text-2xl leading-snug font-light tracking-tight">
+          <DictatedText cleanup={cleanup} phrase={phrase} />
         </Surface>
       </Centered>
     </Scene>
@@ -513,8 +639,8 @@ export const WindowTitlesScene = ({ titles }: { titles: boolean }) => {
   );
 };
 
-/** The app's own menu, open where the OS reports its icon, over the
- *  document being worked on. */
+/** The app's own menu, open where the OS reports its icon, and nothing else:
+ *  the screen says where the app lives. */
 export const DoneScene = ({
   highlighted,
   icons,
@@ -535,8 +661,6 @@ export const DoneScene = ({
         icons={icons}
         location={trayLocation}
         menu={menu}
-      >
-        <DocumentSheet className="absolute start-14 -end-24 top-32 -bottom-10" />
-      </TrayLocationPreview>
+      />
     </Scene>
   );

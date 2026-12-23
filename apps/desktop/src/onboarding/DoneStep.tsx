@@ -62,18 +62,19 @@ export const DoneStep = ({
   const layout = useKeyboardLayout();
   const [shortcut] = useClipboardShortcut(reportOnboardingFailure);
   const dictation = useDictation().snapshot;
-  const [pointed, setPointed] = useState<ReadyFeature["id"]>("clipboard");
+  const [pointed, setPointed] = useState<ReadyFeature["id"] | null>(null);
   const keyboard = { layout, locale, platform: DESKTOP_PLATFORM };
-  const features: ReadyFeature[] = [
-    {
+  const features: ReadyFeature[] = [];
+  if (snapshot.clipboardAvailable) {
+    features.push({
       caps: shortcut ? (
         <Keycaps caps={shortcutKeycaps({ keys: shortcut.keys, ...keyboard })} />
       ) : null,
       icon: <FeatureIcon feature="clipboard" />,
       id: "clipboard",
       title: t("howClipboard"),
-    },
-  ];
+    });
+  }
   if (snapshot.dictationAvailable && dictation?.enabled === true) {
     features.push({
       caps: (
@@ -102,7 +103,7 @@ export const DoneStep = ({
   return (
     <>
       <DoneScene
-        highlighted={pointed}
+        highlighted={pointed ?? features.at(0)?.id ?? null}
         icons={snapshot.menuBarIcons}
         menu={snapshot.trayMenu}
         trayLocation={snapshot.trayLocation}

@@ -262,7 +262,7 @@ test("stella AI is suggested where the account can use it, and nothing is saved 
   ).toBeLessThan(sentCommands(native).indexOf("onboarding_advance"));
 });
 
-test("a suggestion that cannot be saved keeps the screen and says so", async () => {
+test("a suggestion that cannot be saved keeps the screen, says so and can be skipped", async () => {
   const native = nativeSide({ dictation: DICTATION_WITH_CLOUD });
   const view = await renderSetup(native);
   await continueTo(view, setup.transcription.title);
@@ -276,6 +276,36 @@ test("a suggestion that cannot be saved keeps the screen and says so", async () 
 
   await view.findByText(onboarding.dictationFailed);
   expect(sentCommands(native)).not.toContain("onboarding_advance");
+
+  fireEvent.click(view.getByRole("button", { name: onboarding.skip }));
+  await waitFor(() => {
+    expect(native.calls).toContainEqual(advanced("continue"));
+  });
+});
+
+test("leaving while the microphone test is starting still stops it", async () => {
+  const started = Promise.withResolvers<null>();
+  const native = nativeSide({
+    dictation: DICTATION_ON,
+    microphoneTestStarted: started.promise,
+    permissions: MICROPHONE_ALLOWED,
+  });
+  const view = await renderSetup(native);
+  fireEvent.click(
+    await view.findByRole("button", { name: dictation.microphone.test }),
+  );
+  await waitFor(() => {
+    expect(sentCommands(native)).toContain("dictation_test_microphone_start");
+  });
+
+  view.unmount();
+  await nextMacrotask();
+  expect(sentCommands(native)).not.toContain("dictation_test_microphone_stop");
+
+  started.resolve(null);
+  await waitFor(() => {
+    expect(sentCommands(native).at(-1)).toBe("dictation_test_microphone_stop");
+  });
 });
 
 test("a destination the user picked is shown, not the suggestion, and not saved again", async () => {

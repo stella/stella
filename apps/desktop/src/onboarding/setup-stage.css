@@ -22,6 +22,12 @@
   [data-setup-caret] {
     animation: setup-caret 1100ms steps(1) infinite;
   }
+  [data-spoken-word] {
+    animation: setup-word 180ms ease-out both;
+  }
+  [data-setup-connection="waiting"] [data-setup-connection-pulse] {
+    animation: setup-connection-travel 1500ms ease-in-out infinite alternate;
+  }
 }
 
 /* Text a choice hides or shows: it stays in place and goes out of focus. */
@@ -38,8 +44,78 @@
   filter: blur(8px);
   opacity: 0;
 }
+
+/* The sample phrase, a word at a time. The words the cleanup drops are
+ * crossed out, then close up; every box is one line high, so `top` keeps
+ * the words on one baseline although a dropped one clips. */
+[data-spoken-word] {
+  display: inline-block;
+  padding-inline-end: 0.26em;
+  vertical-align: top;
+}
+[data-spoken-word="dropped"] {
+  overflow: hidden;
+  text-decoration: line-through transparent;
+  transition:
+    color 240ms ease-out,
+    max-width 420ms cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 240ms ease-out,
+    padding 420ms cubic-bezier(0.22, 1, 0.36, 1),
+    text-decoration-color 240ms ease-out;
+  white-space: nowrap;
+}
+[data-dictated-text="dropping"] [data-spoken-word="dropped"] {
+  color: var(--muted-foreground);
+  text-decoration-color: currentcolor;
+}
+[data-dictated-text="clean"] [data-spoken-word="dropped"] {
+  /* Over the width the word is given while it is said. */
+  max-width: 0 !important;
+  opacity: 0;
+  padding-inline-end: 0;
+}
+
+/* This computer and the account: two ends that meet once connected. */
+[data-setup-connection-end] {
+  background: color-mix(in oklch, var(--foreground) 28%, transparent);
+  border-radius: 999px;
+  height: 1.25rem;
+  transition:
+    background-color 360ms ease-out,
+    height 360ms cubic-bezier(0.22, 1, 0.36, 1);
+  width: 2px;
+}
+[data-setup-connection="joined"] [data-setup-connection-end] {
+  background: var(--option-blue);
+  height: 50%;
+}
+[data-setup-connection-check] {
+  opacity: 0;
+  scale: 0.6;
+  transition:
+    opacity 240ms ease-out 200ms,
+    scale 360ms cubic-bezier(0.22, 1, 0.36, 1) 200ms;
+}
+[data-setup-connection="joined"] [data-setup-connection-check] {
+  opacity: 1;
+  scale: 1;
+}
+[data-setup-connection-pulse] {
+  background: var(--option-blue);
+  border-radius: 999px;
+  height: 0.5rem;
+  opacity: 0;
+  width: 0.5rem;
+}
+[data-setup-connection="waiting"] [data-setup-connection-pulse] {
+  opacity: 1;
+}
+
 @media (prefers-reduced-motion: reduce) {
-  [data-setup-focus] {
+  [data-setup-focus],
+  [data-setup-connection-check],
+  [data-setup-connection-end],
+  [data-spoken-word="dropped"] {
     transition: none;
   }
 }
@@ -60,5 +136,20 @@
 @keyframes setup-caret {
   50% {
     opacity: 0;
+  }
+}
+
+@keyframes setup-word {
+  from {
+    opacity: 0;
+  }
+}
+
+@keyframes setup-connection-travel {
+  from {
+    translate: 0 -1rem;
+  }
+  to {
+    translate: 0 1rem;
   }
 }

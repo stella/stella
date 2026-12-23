@@ -8,6 +8,8 @@ import { DotScope } from "./DotScope";
 type DictationBubbleProps = {
   children?: ReactNode;
   className?: string;
+  /** The moment of a scripted dictation, for the picture that plays it. */
+  film?: string;
   /** Names the bubble for a screen reader. */
   label?: string;
   /** The latest loudness in dBFS. */
@@ -21,6 +23,7 @@ type DictationBubbleProps = {
 export const DictationBubble = ({
   children,
   className,
+  film,
   label,
   loudnessRef,
   stage,
@@ -31,6 +34,7 @@ export const DictationBubble = ({
       "bg-background/95 text-foreground rounded-xl border px-3 py-2 shadow-lg backdrop-blur",
       className,
     )}
+    data-film={film}
   >
     {stage === null ? null : (
       <div className="flex items-center justify-between gap-2">

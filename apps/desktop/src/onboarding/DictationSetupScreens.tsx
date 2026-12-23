@@ -1,4 +1,5 @@
-import { useId, useState } from "react";
+import { useId } from "react";
+import type { ReactElement } from "react";
 
 import { panic } from "better-result";
 import { useLocale, useTranslations } from "use-intl";
@@ -14,10 +15,10 @@ import {
 import type { CloudModelOffer } from "../mainview/DictationDestination";
 import { DictationInputFix } from "../mainview/DictationInputFix";
 import { DictationMicrophoneChoice } from "../mainview/DictationMicrophone";
+import { PermissionRowFrame } from "../mainview/PermissionRow";
 import { PermissionsSection } from "../mainview/PermissionsSection";
 import { formatHoldKey } from "../shared/hold-key";
-import { allowsPermission } from "../shared/permissions";
-import type { Permission } from "../shared/permissions";
+import type { Permission, PermissionRow } from "../shared/permissions";
 import {
   DESKTOP_PLATFORM,
   useKeyboardLayout,
@@ -114,8 +115,6 @@ const MicrophoneScreen = ({
   const dictationT = useTranslations("dictation");
   const shortcut = useShortcut(snapshot);
   const failure = namedDictationFailure(snapshot.failure);
-  // Which microphone to use can be tried only once one may be used.
-  const [hears, setHears] = useState(false);
   return (
     <>
       <SpeakScene />
@@ -130,12 +129,16 @@ const MicrophoneScreen = ({
               accessibility: t("dictationAccessibility"),
               microphone: t("dictationMicrophone"),
             }}
-            onRows={(rows) => setHears(allowsPermission(rows, "microphone"))}
+            // Once it may be used, its row says which one it is and tries it.
+            granted={{
+              microphone: (row, usual) => (
+                <MicrophoneRow row={row} usual={usual} />
+              ),
+            }}
             only={permissions}
             window={DESKTOP_TELEMETRY_WINDOWS.onboarding}
           />
         </div>
-        {hears && <MicrophoneCard />}
         {snapshot.shortcutTaken ? (
           <p className="text-destructive-foreground text-sm">
             {dictationT("shortcutTaken", { shortcut })}
@@ -156,31 +159,39 @@ const MicrophoneScreen = ({
   );
 };
 
-/** Which microphone dictation listens to, and a test that shows its level
- *  and says whether stella hears you. The same choice as Settings. */
-const MicrophoneCard = () => {
-  const t = useTranslations("dictation.microphone");
+/** The microphone dictation listens to, once it may be used: its name opens
+ *  the list, and a test shows its level and whether stella hears you. The
+ *  same choice as Settings. */
+const MicrophoneRow = ({
+  row,
+  usual,
+}: {
+  row: PermissionRow;
+  /** The permission's own row, until the microphones are read. */
+  usual: ReactElement;
+}) => {
   const id = useId();
   return (
     <DictationMicrophoneChoice
+      fallback={usual}
       labelledBy={id}
-      layout={({ select, test }) => (
-        <div
-          className="bg-card flex flex-col gap-3 rounded-xl border px-4 py-3"
-          data-microphone-choice=""
-        >
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div className="min-w-0 flex-1">
-              <p className="text-sm font-medium" id={id}>
-                {t("title")}
-              </p>
+      layout={({ message, meter, outcome, select, test }) => (
+        <PermissionRowFrame actions={test} labelId={id} media="icon" row={row}>
+          {/* The level takes the name's line while the test runs, so the row
+              keeps its height. */}
+          {meter === null ? (
+            select
+          ) : (
+            <div className="flex items-center gap-2">
+              {meter}
+              {outcome === "hearing" ? message : null}
             </div>
-            {select}
-          </div>
-          {test}
-        </div>
+          )}
+          {outcome === "noSound" ? message : null}
+        </PermissionRowFrame>
       )}
       telemetryWindow={DESKTOP_TELEMETRY_WINDOWS.onboarding}
+      variant="text"
     />
   );
 };

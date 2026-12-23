@@ -89,6 +89,7 @@ export const TRAY_MENU: OnboardingSnapshot["trayMenu"] = [
 
 const tour = (step: OnboardingSnapshot["step"]): OnboardingSnapshot => ({
   activityAvailable: true,
+  clipboardAvailable: true,
   activityPermissions: ["accessibility"],
   dictationAvailable: true,
   dictationPermissions: ["microphone", "accessibility"],

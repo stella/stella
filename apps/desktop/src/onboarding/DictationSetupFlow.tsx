@@ -152,7 +152,13 @@ export const DictationSetupFlow = ({
     if (!snapshot.enabled) {
       return { label: skipLabel, onAct: onLeaveForward };
     }
-    return last ? null : { label: t("skipRest"), onAct: onLeaveForward };
+    if (!last) {
+      return { label: t("skipRest"), onAct: onLeaveForward };
+    }
+    // A choice that cannot be saved must not hold the setup up.
+    return !snapshot.destinationChosen && controls.failed
+      ? { label: skipLabel, onAct: onLeaveForward }
+      : null;
   })();
 
   return (

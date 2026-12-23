@@ -89,27 +89,9 @@ export const PermissionRow = ({
     (row.status === "granted" || row.status === "notDetermined");
 
   return (
-    <div
-      className="flex min-h-14 flex-wrap items-center gap-x-3 gap-y-2 px-4 py-2.5"
-      data-permission={row.permission}
-    >
-      {media === "icon" ? (
-        <PermissionMedia icon={row.icon} permission={row.permission} />
-      ) : null}
-      <ListItemContent className="min-w-40 basis-40">
-        <ListItemTitle id={labelId} variant="statement">
-          {t(copy.label)}
-        </ListItemTitle>
-        <ListItemDescription
-          id={descriptionId}
-          lines={PURPOSE_LINES}
-          variant="paragraph"
-        >
-          {description ?? t(copy.description)}
-        </ListItemDescription>
-      </ListItemContent>
-      <ListItemActions className="ms-auto">
-        {usesSwitch ? (
+    <PermissionRowFrame
+      actions={
+        usesSwitch ? (
           <Switch
             aria-describedby={descriptionId}
             aria-labelledby={labelId}
@@ -135,8 +117,58 @@ export const PermissionRow = ({
             onRequest,
             row,
           })
-        )}
-      </ListItemActions>
+        )
+      }
+      labelId={labelId}
+      media={media}
+      row={row}
+    >
+      <ListItemDescription
+        id={descriptionId}
+        lines={PURPOSE_LINES}
+        variant="paragraph"
+      >
+        {description ?? t(copy.description)}
+      </ListItemDescription>
+    </PermissionRowFrame>
+  );
+};
+
+type PermissionRowFrameProps = {
+  /** What stands at the row's end. */
+  actions: ReactNode;
+  /** The lines under the permission's name. */
+  children: ReactNode;
+  labelId: string;
+  media: PermissionRowMedia;
+  row: Row;
+};
+
+/** A permission's row: its icon and name, the lines under the name, and what
+ *  stands at its end. */
+export const PermissionRowFrame = ({
+  actions,
+  children,
+  labelId,
+  media,
+  row,
+}: PermissionRowFrameProps) => {
+  const t = useTranslations("settings");
+  return (
+    <div
+      className="flex min-h-14 flex-wrap items-center gap-x-3 gap-y-2 px-4 py-2.5"
+      data-permission={row.permission}
+    >
+      {media === "icon" ? (
+        <PermissionMedia icon={row.icon} permission={row.permission} />
+      ) : null}
+      <ListItemContent className="min-w-40 basis-40">
+        <ListItemTitle id={labelId} variant="statement">
+          {t(PERMISSION_COPY[row.permission].label)}
+        </ListItemTitle>
+        {children}
+      </ListItemContent>
+      <ListItemActions className="ms-auto">{actions}</ListItemActions>
     </div>
   );
 };
