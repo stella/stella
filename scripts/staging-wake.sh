@@ -5,8 +5,9 @@
 # Staging starts through the infra repository's staging-power.yml with
 # action=on and a 2 h lease: the lease powers staging off again when it ends,
 # and a later "on" only extends it. "off" is never sent: it releases every
-# lease, including other people's. The run is found by its run-name, waited
-# on until it succeeds, and then /ready is probed until staging serves.
+# lease, including other people's. The run is found by its run-name and its
+# power job is waited on until it succeeds: that job holds the lease, and the
+# jobs after it only report. Then /ready is probed until staging serves.
 #
 # Writes deploy=true or deploy=false to GITHUB_OUTPUT. On a failed or
 # timed-out start or readiness it records the staging/verified error on the
@@ -23,8 +24,9 @@
 # Bounds (each loop has one; tests shorten them):
 #   STAGING_WAKE_LOOKUP_ATTEMPTS          reads until the run appears (30)
 #   STAGING_WAKE_LOOKUP_INTERVAL_SECONDS  pause between those reads (2)
-#   STAGING_WAKE_START_MINUTES            wait for the start run (15)
-#   STAGING_WAKE_START_POLL_SECONDS       pause between run reads (15)
+#   STAGING_WAKE_START_MINUTES            wait for the power job, its time in
+#                                         the runner queue included (45)
+#   STAGING_WAKE_START_POLL_SECONDS       pause between job reads (15)
 #   STAGING_WAKE_READY_MINUTES            wait for /ready (45)
 #   STAGING_WAKE_READY_POLL_SECONDS       pause between probes (30)
 set -euo pipefail
@@ -33,10 +35,12 @@ readonly power_workflow="staging-power.yml"
 readonly lease_hours="${STAGING_LEASE_HOURS:-2}"
 # Must match the run-name of staging-power.yml for action=on.
 readonly run_title="Staging power on (${lease_hours}h)"
+# Must match the name of the job in staging-power.yml that takes the lease.
+readonly power_job="Staging power on"
 
 lookup_attempts="${STAGING_WAKE_LOOKUP_ATTEMPTS:-30}"
 lookup_interval="${STAGING_WAKE_LOOKUP_INTERVAL_SECONDS:-2}"
-start_minutes="${STAGING_WAKE_START_MINUTES:-15}"
+start_minutes="${STAGING_WAKE_START_MINUTES:-45}"
 start_poll="${STAGING_WAKE_START_POLL_SECONDS:-15}"
 ready_minutes="${STAGING_WAKE_READY_MINUTES:-45}"
 ready_poll="${STAGING_WAKE_READY_POLL_SECONDS:-30}"
@@ -149,12 +153,13 @@ echo "Waiting for ${power_run_url} (up to ${start_minutes} minutes)..."
 start_deadline=$((SECONDS + start_minutes * 60))
 conclusion=""
 while true; do
-  if ! run_state="$(infra_api "/repos/${INFRA_REPO}/actions/runs/${run_id}" --jq '[.status, (.conclusion // "")] | @tsv')"; then
+  if ! job_state="$(infra_api "/repos/${INFRA_REPO}/actions/runs/${run_id}/jobs" \
+    --jq ".jobs[] | select(.name == \"${power_job}\") | [.status, (.conclusion // \"\")] | @tsv")"; then
     refuse "staging start failed" "Reading the staging start run failed: ${power_run_url}"
   fi
-  status="$(cut -f1 <<<"$run_state")"
+  status="$(cut -f1 <<<"$job_state")"
   if [[ "$status" == "completed" ]]; then
-    conclusion="$(cut -f2 <<<"$run_state")"
+    conclusion="$(cut -f2 <<<"$job_state")"
     break
   fi
   if ((SECONDS >= start_deadline)); then
