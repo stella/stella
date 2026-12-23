@@ -37,8 +37,11 @@ export const CATALOGS: ReadonlyMap<
     }),
 );
 
+export const catalogOf = (locale: string): ReadonlyMap<string, string> =>
+  CATALOGS.get(locale) ?? panic(`${locale} has no catalogue.`);
+
 export const messageIn = (locale: string, key: string): string =>
-  CATALOGS.get(locale)?.get(key) ?? panic(`${locale} has no text for ${key}.`);
+  catalogOf(locale).get(key) ?? panic(`${locale} has no text for ${key}.`);
 
 /** The longest text any language has for one message. */
 export const longestMessage = (key: string): string => {

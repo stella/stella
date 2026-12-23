@@ -1,6 +1,8 @@
 import { describe, expect, test } from "bun:test";
 
-import { CATALOGS } from "./catalog-messages";
+import { UI_LOCALES } from "@stll/locales";
+
+import { catalogOf } from "./catalog-messages";
 import { linesForAnotherSystem, systemsNamed } from "./system-wording";
 
 /**
@@ -17,8 +19,9 @@ const writtenFor = (key: string, messages: ReadonlyMap<string, string>) => {
 };
 
 describe("a string that names one system is shown only there", () => {
-  for (const [locale, messages] of CATALOGS) {
+  for (const locale of UI_LOCALES) {
     test(locale, () => {
+      const messages = catalogOf(locale);
       const misplaced = [...messages].filter(([key, text]) => {
         const named = systemsNamed(text);
         // Both at once is a sentence about the systems themselves.

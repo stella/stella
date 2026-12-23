@@ -53,11 +53,36 @@ import {
  * the viewport is the window's native size.
  */
 
+/** The text a reader sees, one line per block: hidden text is left out, and
+ *  words in two blocks never read as one sentence. */
+const shownText = async (page: Page) =>
+  await page.evaluate(() => {
+    const blocks = new Map<Element, string>();
+    const walker = document.createTreeWalker(
+      document.body,
+      NodeFilter.SHOW_TEXT,
+    );
+    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+      let block = node.parentElement;
+      if (!block?.checkVisibility({ visibilityProperty: true })) {
+        continue;
+      }
+      while (
+        block.parentElement &&
+        getComputedStyle(block).display === "inline"
+      ) {
+        block = block.parentElement;
+      }
+      blocks.set(block, `${blocks.get(block) ?? ""}${node.textContent ?? ""}`);
+    }
+    return [...blocks.values()].join("\n");
+  });
+
 /** The lines on screen written for the users of another system. */
 export const wordingForAnotherSystem = async (
   page: Page,
   platform: DesktopTestPlatform,
-) => linesForAnotherSystem(await page.locator("body").innerText(), platform);
+) => linesForAnotherSystem(await shownText(page), platform);
 
 /** The platform decides copy, title-bar insets and modifier order. */
 export const DESKTOP_USER_AGENTS = {
