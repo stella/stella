@@ -17,6 +17,7 @@ import deCore from "../../src/i18n/namespaces/de/core.json" with { type: "json" 
 import enAuth from "../../src/i18n/namespaces/en/auth.json" with { type: "json" };
 import enCore from "../../src/i18n/namespaces/en/core.json" with { type: "json" };
 import { apiGet, E2E_API_ORIGIN } from "../helpers/api";
+import { readEnrolledFeatures } from "../helpers/feature-enrolments";
 import { openSetupScreen, signInAsNewAccount } from "../helpers/new-account";
 import { apiJson, respond } from "../helpers/route-mock";
 import { expect, test } from "../helpers/test";
@@ -258,6 +259,10 @@ for (const { caseLaw, device, locale, skip, words } of RUNS) {
       );
       expect(settings.practiceJurisdictions).toContainEqual(
         expect.objectContaining({ countryCode: "CZ" }),
+      );
+      // Only who chose their own subscription has it turned on.
+      expect(await readEnrolledFeatures(page.request)).toEqual(
+        device.runsDesktopApp ? ["local-agents"] : [],
       );
 
       const openStella = device.runsDesktopApp

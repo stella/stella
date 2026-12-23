@@ -5803,6 +5803,7 @@
   "onboarding.aiPdfUnavailable": "Can't read PDFs. You can add another in Settings.",
   "onboarding.aiSubscription": "Your subscription",
   "onboarding.aiSubscriptionBody": "Claude, ChatGPT or Google, in the desktop app.",
+  "onboarding.aiSubscriptionFailed": "Couldn't turn on your subscription. You can do it in Settings: {page}, {feature}.",
   "onboarding.aiSubtitle": "stella answers from your documents through your own account.",
   "onboarding.aiTitle": "Use the AI you already pay for",
   "onboarding.appsSubtitle": "Open documents in the apps you know. Each save comes back to stella.",

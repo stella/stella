@@ -10,6 +10,7 @@ import { getRouteApi, useNavigate } from "@tanstack/react-router";
 import { panic, Result } from "better-result";
 import { useTranslations } from "use-intl";
 
+import type { SelfServeFeatureId } from "@stll/api-contract/feature-enrolments";
 import { stellaToast } from "@stll/ui/toast";
 
 import {
@@ -67,6 +68,7 @@ import { queryView } from "@/lib/query-view.logic";
 import { afterOnboardingNavigation } from "@/lib/redirect";
 import { useQueryViewError } from "@/lib/use-query-view";
 import { resourceMutation } from "@/lib/workspace-realtime";
+import { featureEnrolmentMutation } from "@/queries/feature-enrolments";
 import {
   ONBOARDING_TRANSITION_TYPE,
   OnboardingLayout,
@@ -87,6 +89,9 @@ type WizardData = {
   aiAnswer: AIChoice | null;
   aiProvider: ProviderCredentialDraft;
 };
+
+/** What a person's own subscription answers through. */
+const SUBSCRIPTION_FEATURE_ID = "local-agents" satisfies SelfServeFeatureId;
 
 /** Read before the deployment has said which registers it cannot reach: the
  *  one that needs its own configuration. */
@@ -321,6 +326,37 @@ export const OnboardingWizard = () => {
               queryClient,
               orgData.organizationId,
             );
+          }
+        }
+
+        // Their own subscription answers through the agents on their
+        // computer, which each person turns on for themselves alone.
+        if (finalData.aiAnswer === "subscription") {
+          const turnOn = featureEnrolmentMutation(queryClient);
+          const turnedOn = await Result.tryPromise({
+            try: async () =>
+              await turnOn({
+                enrolled: true,
+                featureId: SUBSCRIPTION_FEATURE_ID,
+              }),
+            catch: (error) => error,
+          });
+
+          if (Result.isError(turnedOn)) {
+            analytics.captureError(turnedOn.error, {
+              fingerprintKey: "OnboardingWizard:subscription",
+              scope: {
+                type: "handler",
+                handlerId: "OnboardingWizard:subscription",
+              },
+            });
+            stellaToast.add({
+              title: t("onboarding.aiSubscriptionFailed", {
+                feature: t("settings.account.betaLocalAgents"),
+                page: t("settings.account.beta"),
+              }),
+              type: "warning",
+            });
           }
         }
 

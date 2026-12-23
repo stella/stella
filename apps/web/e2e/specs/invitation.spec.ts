@@ -9,6 +9,7 @@ import {
 
 import enAuth from "../../src/i18n/namespaces/en/auth.json" with { type: "json" };
 import { E2E_API_ORIGIN } from "../helpers/api";
+import { readEnrolledFeatures } from "../helpers/feature-enrolments";
 import { openSetupScreen, signInAsNewAccount } from "../helpers/new-account";
 import { expect, test } from "../helpers/test";
 
@@ -53,6 +54,10 @@ test("a colleague joins the team that invited them", async ({
     await expect.poll(async () => await findSetupFaults(layout)).toEqual([]);
     await expect.poll(async () => await findCoveredWords(layout)).toEqual([]);
   };
+
+  // The API refuses the wrong account and a used invitation, as it should.
+  browserErrors.expectCaptured(/status of 403.*organization\/get-invitation/u);
+  browserErrors.expectCaptured(/status of 400.*organization\/get-invitation/u);
 
   // The invitation is for the colleague, not for whoever opens the link.
   await signInAsNewAccount(page, {
@@ -101,6 +106,8 @@ test("a colleague joins the team that invited them", async ({
     role: "member",
     user: { email: colleague },
   });
+  // What the owner turned on for themselves stays theirs alone.
+  expect(await readEnrolledFeatures(page.request)).toEqual([]);
 
   // Used once, the same link says so instead of failing.
   await openSetupScreen(page, path);
@@ -133,6 +140,17 @@ const inviteFromNewTeam = async (
   );
   expect(created.ok(), await created.text()).toBe(true);
   const { organizationId } = v.parse(createdSchema, await created.json());
+  const activated = await page.request.post(
+    `${E2E_API_ORIGIN}/api/auth/organization/set-active`,
+    { data: { organizationId }, headers },
+  );
+  expect(activated.ok(), await activated.text()).toBe(true);
+  const turnedOn = await page.request.put(
+    `${E2E_API_ORIGIN}/v1/organization-settings/feature-enrolments/local-agents`,
+    { headers },
+  );
+  expect(turnedOn.ok(), await turnedOn.text()).toBe(true);
+  expect(await readEnrolledFeatures(page.request)).toEqual(["local-agents"]);
   const invited = await page.request.post(
     `${E2E_API_ORIGIN}/api/auth/organization/invite-member`,
     { data: { email: colleague, organizationId, role: "member" }, headers },

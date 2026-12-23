@@ -44,16 +44,22 @@ afterAll(async () => {
   await unregisterDomEnvironment();
 });
 
+const ENROLMENT_PATH = "/v1/organization-settings/feature-enrolments/";
+
 type OpenWizardOptions = {
+  /** How the API answers the switch for one's own subscription. */
+  enrolment?: "refused" | "saved";
   /** What the provider says about a key. */
   validateKey?: () => Promise<{ error: string | null; valid: boolean }>;
 };
 
 /** Opens the wizard for someone without an organization yet. */
 const openWizard = async ({
+  enrolment = "saved",
   validateKey = async () => await Promise.resolve({ error: null, valid: true }),
 }: OpenWizardOptions = {}) => {
   const writes: { path: string; body: unknown }[] = [];
+  const enrolments: { method: string; path: string }[] = [];
   let created = false;
   globalThis.fetch = Object.assign(
     async (input: string | URL | Request, init?: RequestInit) => {
@@ -61,6 +67,12 @@ const openWizard = async ({
       const url = new URL(request.url);
       if (request.method === "POST" || request.method === "PATCH") {
         writes.push({ path: url.pathname, body: await request.json() });
+      }
+      if (url.pathname.startsWith(ENROLMENT_PATH)) {
+        enrolments.push({ method: request.method, path: url.pathname });
+        return enrolment === "saved"
+          ? Response.json({ enrolled: true, featureId: "local-agents" })
+          : Response.json({ message: "Not found" }, { status: 404 });
       }
       if (url.pathname.endsWith("/validate-provider")) {
         return Response.json(await validateKey());
@@ -154,7 +166,7 @@ const openWizard = async ({
       </IntlProvider>
     </QueryClientProvider>,
   );
-  return { appRouter, ui, writes };
+  return { appRouter, enrolments, ui, writes };
 };
 
 type WizardUi = Awaited<ReturnType<typeof openWizard>>["ui"];
@@ -215,7 +227,7 @@ const finish = async (ui: WizardUi) => {
 
 test("the AI step has one way on: Skip until there is something to save, then Continue", async () => {
   const { common, onboarding, organization } = messages;
-  const { ui, writes } = await openWizard({
+  const { enrolments, ui, writes } = await openWizard({
     validateKey: async () =>
       await Promise.resolve({ error: "Unknown key", valid: false }),
   });
@@ -241,6 +253,7 @@ test("the AI step has one way on: Skip until there is something to save, then Co
 
   goOn(ui, common.skip);
   await finish(ui);
+  expect(enrolments).toEqual([]);
   expect(writes.filter(({ path }) => path.endsWith("/ai-config"))).toEqual([]);
 });
 
@@ -255,8 +268,22 @@ test("the countries step skips once no country is left", async () => {
   await ui.findByRole("heading", { name: messages.onboarding.aiTitle });
 });
 
-test("a subscription left for a key saves the key", async () => {
-  const { ui, writes } = await openWizard();
+test("their own subscription is turned on once, for the person who chose it, as setup ends", async () => {
+  const { enrolments, ui, writes } = await openWizard();
+  await goToAI(ui);
+  chooseAI(ui, messages.onboarding.aiSubscription);
+  goOn(ui, messages.onboarding.continue);
+  await ui.findByRole("heading", { name: messages.onboarding.inviteTitle });
+  expect(enrolments).toEqual([]);
+  await finish(ui);
+  expect(enrolments).toEqual([
+    { method: "PUT", path: `${ENROLMENT_PATH}local-agents` },
+  ]);
+  expect(writes.filter(({ path }) => path.endsWith("/ai-config"))).toEqual([]);
+});
+
+test("a subscription left for a key turns nothing on and saves the key", async () => {
+  const { enrolments, ui, writes } = await openWizard();
   await goToAI(ui);
   chooseAI(ui, messages.onboarding.aiSubscription);
   goOn(ui, messages.onboarding.continue);
@@ -267,10 +294,29 @@ test("a subscription left for a key saves the key", async () => {
   typeKey(ui, "team-key");
   goOn(ui, messages.onboarding.continue);
   await finish(ui);
+  expect(enrolments).toEqual([]);
   expect(
     writes.find(({ path }) => path.endsWith("/organization-settings/ai-config"))
       ?.body,
   ).toMatchObject({ providers: [{ apiKey: "team-key", provider: "google" }] });
+});
+
+test("a switch that fails does not hold setup up and says where to find it", async () => {
+  const notice = spyOn(stellaToast, "add").mockImplementation(() => "notice");
+  const { enrolments, ui } = await openWizard({ enrolment: "refused" });
+  await goToAI(ui);
+  chooseAI(ui, messages.onboarding.aiSubscription);
+  goOn(ui, messages.onboarding.continue);
+  await finish(ui);
+  expect(enrolments).toHaveLength(1);
+  const { beta, betaLocalAgents } = messages.settings.account;
+  expect(notice.mock.calls.flat()).toContainEqual(
+    expect.objectContaining({
+      title: messages.onboarding.aiSubscriptionFailed
+        .replace("{page}", () => beta)
+        .replace("{feature}", () => betaLocalAgents),
+    }),
+  );
 });
 
 test("a check that ends after the person took their subscription does not answer for them", async () => {
