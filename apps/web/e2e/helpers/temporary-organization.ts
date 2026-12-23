@@ -7,7 +7,7 @@ import { CAPABILITY_REQUEST_HEADER } from "@stll/api-contract/capability-request
 import { organizationCreateOutputSchema } from "@stll/api-contract/organization-create";
 
 import { E2E_API_ORIGIN } from "./api";
-import { deleteTestOrganization } from "./organization";
+import { deleteTestOrganization, readOrganizations } from "./organization";
 import { signInWithEmailOtp } from "./sign-in";
 import { expect } from "./test";
 
@@ -155,8 +155,12 @@ export const createTemporaryOrganization = async ({
       },
       cleanup: async () => {
         try {
-          // First, since its only owner cannot be deleted while it exists.
-          await deleteTestOrganization(api, created);
+          // First, since its only owner cannot be deleted while it exists. A
+          // test may have deleted it as its own step.
+          const remaining = await readOrganizations(api);
+          if (remaining.some(({ id }) => id === created)) {
+            await deleteTestOrganization(api, created);
+          }
           await deleteUsers();
         } catch (error) {
           // Said apart from the test: a refused cleanup, such as a rate limit,

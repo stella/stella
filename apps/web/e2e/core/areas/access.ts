@@ -12,9 +12,12 @@ const tags = {
   memberRemoved: "@core-member-removed",
   signUp: "@core-sign-up",
   twoFactor: "@core-two-factor",
+  dataExportDelete: "@core-data-export-delete",
 } as const;
 
 const listedDevices = v.array(v.object({ id: v.string() }));
+
+const listedOrganizations = v.array(v.object({ id: v.string() }));
 
 const listedMatters = v.object({
   workspaces: v.array(v.object({ id: v.string() })),
@@ -62,6 +65,13 @@ export const accessArea = {
       "end-device",
       "devices",
     ],
+    [tags.dataExportDelete]: [
+      "export-own-data",
+      "export-activity-log",
+      "delete-organization",
+      "organizations",
+      "navigation",
+    ],
     // A refused deletion is no evidence; only the two that went through count.
     [tags.legalHold]: [
       "delete-file",
@@ -96,6 +106,19 @@ export const accessArea = {
         target: "workspaceId",
         id: responseId("id" satisfies keyof ApiOk<"v1/workspaces", "put">),
       },
+    },
+    "export-own-data": {
+      pattern: /^POST \/v1\/me\/data-exports$/u,
+      domain: "account-exports",
+    },
+    "export-activity-log": {
+      pattern: /^POST \/v1\/organizations\/audit-export$/u,
+      domain: "organizations",
+    },
+    "delete-organization": {
+      pattern: /^POST \/api\/auth\/organization\/delete$/u,
+      domain: "organizations",
+      body: v.object({ organizationId: identifier }),
     },
     "enable-two-factor": {
       pattern: /^POST \/api\/auth\/two-factor\/enable$/u,
@@ -142,6 +165,19 @@ export const accessArea = {
   },
   reads: {
     acceptance: { pattern: /^GET \/v1\/me\/professional-use$/u },
+    // Counts only when the deleted organization is no longer listed.
+    organizations: {
+      pattern: /^GET \/api\/auth\/organization\/list$/u,
+      accepts: ({ value, targets }) => {
+        const list = v.safeParse(listedOrganizations, value);
+        const deleted = targets.get("organizationId");
+        return (
+          list.success &&
+          deleted !== undefined &&
+          !list.output.some(({ id }) => id === deleted)
+        );
+      },
+    },
     // Counts only when the device that was signed out is no longer listed.
     devices: {
       pattern: /^GET \/api\/auth\/list-sessions$/u,
