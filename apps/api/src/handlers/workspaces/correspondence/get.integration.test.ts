@@ -242,7 +242,7 @@ describe("data-box correspondence reads", () => {
         organizationId: ids.orgA,
         workspaceId: ids.wsA2,
         channel: "data_box",
-        dataBox: envelope,
+        dataBox: { ...envelope, expectedAttachmentCount: 2 },
         direction: null,
         source: "upload",
         sourceEntityId,
@@ -285,10 +285,15 @@ describe("data-box correspondence reads", () => {
         }),
       );
       expect(detail).toMatchObject({
+        attachments: [],
         record: {
           id: correspondenceId,
           channel: "data_box",
-          dataBox: { ...envelope, directionBasis: "unknown" },
+          dataBox: {
+            ...envelope,
+            expectedAttachmentCount: 2,
+            directionBasis: "unknown",
+          },
           direction: "in",
           source: "upload",
           sourceEntityId,
@@ -348,7 +353,11 @@ describe("data-box correspondence reads", () => {
           {
             id: correspondenceId,
             channel: "data_box",
-            dataBox: { ...envelope, directionBasis: "unknown" },
+            dataBox: {
+              ...envelope,
+              expectedAttachmentCount: 2,
+              directionBasis: "unknown",
+            },
           },
         ],
       });

@@ -3,6 +3,7 @@
     "addressNotConfigured": "Richten Sie den Posteingang ein, bevor Sie eine Adresse erstellen.",
     "addressTitle": "E-Mail-Adresse der Akte",
     "assertedOriginal": "Ursprüngliche Kopfzeilen (laut Weiterleitung)",
+    "attachmentCountMismatch": "Anhänge in der Originalnachricht: {expected, number}. Hier abgelegt: {linked, number}. Prüfen Sie die Originalnachricht.",
     "authResults": {
       "fail": "Fehlgeschlagen",
       "pass": "Bestanden",
