@@ -516,6 +516,25 @@ describe("positioned lines", () => {
         rightEdge: RIGHT_EDGE,
       }),
     ).toBe(true);
+    // A one-line point that fills the measure still ends at the next label.
+    expect(
+      opensBlockParagraph({
+        previous: at("a) podle § 2 písm. b),"),
+        line: at("c) pro elektronickou aukci,", 72, 300),
+        indented: false,
+        rightEdge: RIGHT_EDGE,
+      }),
+    ).toBe(true);
+    // A list goes on in its own kind of label: a number after a cited letter
+    // opens a point.
+    expect(
+      opensBlockParagraph({
+        previous: at("podle § 2 písm. b),"),
+        line: at("2) další bod", 72, 300),
+        indented: false,
+        rightEdge: RIGHT_EDGE,
+      }),
+    ).toBe(true);
     expect(
       opensBlockParagraph({
         previous: at("je-li to vzhledem k jejich povaze vhodné, a"),
