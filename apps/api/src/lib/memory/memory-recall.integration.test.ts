@@ -33,6 +33,7 @@ import {
   chatThreadShares,
   chatTurns,
   desktopRunnerCommands,
+  desktopRunnerEvents,
   desktopRunnerRuns,
   desktopRunners,
   legalHolds,
@@ -52,6 +53,9 @@ import type { SafeId } from "@/api/lib/branded-types";
 import { BUSINESS_REGISTRY_DISPATCH } from "@/api/lib/business-registries/dispatch";
 import { createChatRefRegistry } from "@/api/lib/chat/ref-registry";
 import { createChatToolDefectMemo } from "@/api/lib/chat/tool-defect-memo";
+import { createDesktopRunnerControl } from "@/api/lib/desktop-runner/control";
+import { createLocalDoorbell } from "@/api/lib/desktop-runner/doorbell";
+import type { DesktopRunnerDb } from "@/api/lib/desktop-runner/store";
 import {
   createFeatureAccessSnapshot,
   decideFeatureAccess,
@@ -77,6 +81,11 @@ import {
   seedChatRun,
   seedComputer,
 } from "@/api/tests/helpers/chat-run-fixture";
+import {
+  askingComputer,
+  localSource,
+  readTurn,
+} from "@/api/tests/helpers/fake-local-computer";
 import {
   createTestHandlerContext,
   NO_AUDIT,
@@ -1081,6 +1090,69 @@ describe("memory from a coding agent and from outside clients", () => {
       sourceMessageId: turn?.messageId,
       userId: ids.userA1,
     });
+  });
+
+  /**
+   * The member's computer asks about `NOTE`, the turn shows the card, and the
+   * member answers it: each part as production runs it, but the agent.
+   */
+  const answerCard = async (
+    { run_id: runId }: RunClaims,
+    decision: "approve" | "deny",
+  ) => {
+    const control = createDesktopRunnerControl({
+      // SAFETY: the test database exposes the same Drizzle query and
+      // transaction APIs as the owner connection the runner runs on.
+      db: asTestRaw<DesktopRunnerDb>(testDb),
+      doorbell: createLocalDoorbell(),
+    });
+    const requestId = Bun.randomUUIDv7();
+    const { askedAt: seq, computer } = await askingComputer(
+      { name: `mcp__stella__${REMEMBER_TOOL_NAME}`, input: NOTE },
+      { requestId },
+    );
+    computer.context.control = {
+      ...computer.context.control,
+      recordAskedCall: async (asked) =>
+        await control.recordAskedCall({ ...asked, runId }),
+    };
+    await readTurn(localSource(computer)(new AbortController().signal));
+    await testDb.insert(desktopRunnerEvents).values({
+      runId,
+      seq,
+      type: "run.approval_request",
+      requestId,
+      message: { type: "run.approval_request", runId, seq, requestId },
+    });
+    const owner = { organizationId: ids.orgA, userId: ids.userA1 };
+    const answered = await control.answerApproval({
+      owner,
+      runId,
+      requestId,
+      decision,
+    });
+    expect(answered.unwrap().type).toBe("queued");
+  };
+
+  test("the member's answer on the card decides whether the run saves", async () => {
+    const approved = await runClaims({ matterId: ids.wsA1 });
+    await answerCard(approved, "approve");
+    expect(await save(approved)).toBe("saved");
+    expect(await save(approved)).toContain("has not approved");
+    expect((await saved()).map(({ content }) => content)).toEqual([
+      NOTE.content,
+    ]);
+  });
+
+  test("a denied card, or an app that shows none, saves nothing", async () => {
+    const denied = await runClaims({ matterId: ids.wsA1 });
+    await answerCard(denied, "deny");
+    expect(await save(denied)).toContain("has not approved");
+
+    const unasked = await save(await runClaims({ matterId: ids.wsA1 }));
+    expect(unasked).toContain("has not approved");
+    expect(unasked).toContain("update stella on this computer");
+    expect(await saved()).toEqual([]);
   });
 
   test("a memory's audit entry says who let the run save it", async () => {
