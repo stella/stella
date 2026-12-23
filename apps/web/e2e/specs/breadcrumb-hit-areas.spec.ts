@@ -14,7 +14,8 @@ import { createTestWorkspace, deleteTestWorkspace } from "../helpers/workspace";
 const DOCX_PATH = path.resolve(import.meta.dirname, "../fixtures/simple.docx");
 const LONG_NAME =
   "Supply agreement for the northern warehouse and its two extensions";
-const WIDTHS = [1440, 1024, 800, 390] as const;
+const PHONE_WIDTH = 390;
+const WIDTHS = [1440, 1024, 800, PHONE_WIDTH] as const;
 
 const createdSkillSchema = v.object({ id: v.string() });
 const skillCopySchema = v.object({ copyVersion: v.string() });
@@ -54,13 +55,29 @@ const overlappingControls = (crumb: Element) => {
   );
 };
 
-const expectSeparateHitAreas = async (page: Page, switcher: string) => {
+/** A tap beside the sheet closes it: it leaves the page peeking past it. */
+const closePhoneSheet = async (page: Page) => {
+  const sheet = page.getByRole("dialog");
+  await expect(sheet).toBeVisible();
+  await page.mouse.click(10, 400);
+  await expect(sheet).toBeHidden();
+};
+
+const expectSeparateHitAreas = async (
+  page: Page,
+  switcher: string,
+  /** On a phone a document's pane is a sheet over the page and its header. */
+  phonePane: "closed" | "sheet" = "closed",
+) => {
   const trail = page.getByRole("navigation", { name: "Breadcrumb" });
   await expect(
     trail.getByRole("button", { exact: true, name: switcher }),
   ).toBeVisible({ timeout: PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS });
   for (const width of WIDTHS) {
     await page.setViewportSize({ height: 800, width });
+    if (width === PHONE_WIDTH && phonePane === "sheet") {
+      await closePhoneSheet(page);
+    }
     const crumbs = await trail
       .locator('[data-slot="breadcrumb-item"]:visible')
       .all();
@@ -106,7 +123,7 @@ test("a matter's name and its switcher have separate hit areas", async ({
     await page.goto(`${matter}/document?entity=${entityId}&field=${fieldId}`, {
       waitUntil: "commit",
     });
-    await expectSeparateHitAreas(page, "Switch document");
+    await expectSeparateHitAreas(page, "Switch document", "sheet");
   } finally {
     await deleteTestWorkspace(request, workspace.id);
   }
