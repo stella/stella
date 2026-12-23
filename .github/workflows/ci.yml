@@ -256,6 +256,7 @@ jobs:
       database_migrations_required: ${{ steps.migration-scope.outputs.database_migrations_required }}
       migration_rehearsal_required: ${{ steps.changed-files.outputs.migration_rehearsal_required }}
       mobile_build_required: ${{ steps.changed-files.outputs.mobile_build_required }}
+      android_configure_required: ${{ steps.changed-files.outputs.android_configure_required }}
       model_catalog_drift_required: ${{ steps.changed-files.outputs.model_catalog_drift_required }}
       package_checks_required: ${{ steps.changed-files.outputs.package_checks_required }}
       docs_checks_required: ${{ steps.changed-files.outputs.docs_checks_required }}
@@ -5242,6 +5243,11 @@ jobs:
 
       - name: Bundle Android, iOS, and web
         run: bun --filter @stll/mobile build
+
+      - name: Configure the Android project
+        if: needs.ci-plan.outputs.android_configure_required == 'true'
+        timeout-minutes: 8
+        run: bash apps/mobile/scripts/configure-android.sh
 
       - *merge_group_cancel
 

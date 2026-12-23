@@ -18,6 +18,10 @@ android {
   }
 }
 
+dependencies {
+  implementation "androidx.core:core-ktx:1.17.0"
+}
+
 // The IME can be visible without a running JS host. Let Android resolve the
 // same localized timer labels even when the app is signed out or stopped.
 abstract class KeyboardTimerResources extends DefaultTask {
