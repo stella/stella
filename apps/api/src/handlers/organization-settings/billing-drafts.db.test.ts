@@ -3,11 +3,7 @@ import { eq } from "drizzle-orm";
 
 import { createTestState } from "@stll/test-state";
 
-import {
-  agentSkillResources,
-  agentSkills,
-  featureEnrolments,
-} from "@/api/db/schema";
+import { agentSkillResources, agentSkills } from "@/api/db/schema";
 import { env } from "@/api/env";
 import updateSkillResource from "@/api/handlers/skills/resources/update";
 import { createSafeId } from "@/api/lib/branded-types";
@@ -17,6 +13,7 @@ import {
   skillBase,
   skillHandlerContext,
 } from "@/api/tests/helpers/agent-skill-db";
+import { enrolTimeBilling } from "@/api/tests/helpers/time-billing-enrolment";
 import {
   getRlsFixture,
   releaseRlsFixture,
@@ -46,14 +43,9 @@ test("a guideline saved twice builds on its own unpublished change", async () =>
     organizationId: ids.orgA,
     userId: ids.userAdmin,
   };
-  await testDb
-    .insert(featureEnrolments)
-    .values({
-      organizationId: ids.orgA,
-      userId: ids.userAdmin,
-      featureId: "time-billing",
-    })
-    .onConflictDoNothing();
+  await enrolTimeBilling(testDb, [
+    { organizationId: ids.orgA, userId: ids.userAdmin },
+  ]);
   const skillId = await insertTestSkill(testDb, {
     organizationId: ids.orgA,
     userId: ids.userAdmin,
