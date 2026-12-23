@@ -10,6 +10,7 @@ import {
 import { guardParser } from "@stll/case-law-parsers/parser-reader-guard";
 import { load } from "@stll/html";
 import type { Block, Inline } from "@stll/legal-ast/document-ast";
+import { IMAGE_PLACEHOLDER } from "@stll/legal-ast/inline";
 
 import { PARSER_FIXTURES_DIR } from "./parser-fixtures-dir";
 
@@ -85,6 +86,36 @@ describe("RIS element vocabulary", () => {
       ["vor mitten nach"],
     );
     expect(parsed.unknownElements).toEqual(["neu"]);
+  });
+});
+
+describe("RIS embedded files", () => {
+  const picture = (name: string) =>
+    `<absatz typ="erltext" ct="text"><binary nr="1" shapetype="is" datatype="png"><src>/Dokumente/Bvwg/X/${name}</src></binary></absatz>`;
+
+  test("a picture leaves a marker where it stands, never its address", () => {
+    const before =
+      "Die Karte zeigt die Aufteilung des Landes unter den Gruppierungen";
+    const parsed = parseXml(
+      wrapped(
+        `<absatz typ="erltext" ct="text">${before}</absatz>${picture("a.png")}<absatz typ="erltext" ct="text">und den Stand danach.</absatz>`,
+      ),
+    ).unwrap();
+    expect(parsed.documentAst.blocks.map(({ plainText }) => plainText)).toEqual(
+      [before, IMAGE_PLACEHOLDER.text, "und den Stand danach."],
+    );
+    expect(parsed.fulltext).not.toContain("/Dokumente/");
+    expect(parsed.embeddedFiles).toEqual([{ src: "/Dokumente/Bvwg/X/a.png" }]);
+    expect(parsed.unknownElements).toEqual([]);
+    expect(parsed.textFidelity).toBeUndefined();
+  });
+
+  test("a picture without an address still leaves its marker", () => {
+    const parsed = parseXml(
+      wrapped('<absatz ct="text">vor <binary /> nach</absatz>'),
+    ).unwrap();
+    expect(parsed.fulltext).toBe(`vor ${IMAGE_PLACEHOLDER.text} nach`);
+    expect(parsed.embeddedFiles).toEqual([{ src: undefined }]);
   });
 });
 

@@ -20,7 +20,7 @@ import { sanitizeUrl } from "@stll/case-law-parsers/sanitize-url";
 import { type AnyNode, type Element, isTag, isText } from "@stll/html/nodes";
 import type { Inline } from "@stll/legal-ast/document-ast";
 import { hasInlineChildren } from "@stll/legal-ast/document-ast";
-import { flattenInlineText } from "@stll/legal-ast/inline";
+import { flattenInlineText, IMAGE_PLACEHOLDER } from "@stll/legal-ast/inline";
 
 type RisElementSpec =
   /** Wraps block elements; read child by child. */
@@ -43,6 +43,12 @@ type RisElementSpec =
   /** An empty element the schema prints as a character. */
   | { type: "character"; text: string }
   | { type: "line-break" }
+  /**
+   * A picture or another embedded file. Its content is the address of the
+   * file, which the decision does not print; the text keeps a marker where
+   * the file stands.
+   */
+  | { type: "embedded-file" }
   /** An empty marker (a section change, a docket-sheet placeholder). */
   | { type: "empty" };
 
@@ -75,6 +81,8 @@ export const RIS_ELEMENTS = {
   gt: { type: "character", text: ">" },
   tab: { type: "character", text: " " },
   br: { type: "line-break" },
+  binary: { type: "embedded-file" },
+  src: { type: "embedded-file" },
   aw: { type: "empty" },
   wechsel: { type: "empty" },
 } as const;
@@ -101,8 +109,13 @@ export type RisItem =
     }
   | { type: "break" };
 
+/** An embedded file by the address the document prints for it, if any. */
+export type RisEmbeddedFile = { src: string | undefined };
+
 export type RisReading = {
   items: RisItem[];
+  /** One entry for each marker in the text, in document order. */
+  embeddedFiles: RisEmbeddedFile[];
   /** Element names outside {@link RIS_ELEMENTS}, in first-seen order. */
   unknownElements: string[];
 };
@@ -112,7 +125,14 @@ const attr = (element: Element, name: string): string | undefined => {
   return value === undefined || value === "" ? undefined : value;
 };
 
-type Reader = { unknown: Set<string> };
+type Reader = { unknown: Set<string>; embeddedFiles: RisEmbeddedFile[] };
+
+const textContent = (node: AnyNode): string => {
+  if (isText(node)) {
+    return node.data;
+  }
+  return isTag(node) ? node.children.map(textContent).join("") : "";
+};
 
 const wrap = (
   mark: Extract<RisElementSpec, { type: "mark" }>["mark"],
@@ -143,6 +163,11 @@ const readInlineNodes = (nodes: readonly AnyNode[], reader: Reader): Inline[] =>
       }
       case "line-break": {
         return [{ type: "line-break" }];
+      }
+      case "embedded-file": {
+        const src = textContent(node).trim();
+        reader.embeddedFiles.push({ src: src === "" ? undefined : src });
+        return [IMAGE_PLACEHOLDER];
       }
       case "label": {
         return [
@@ -361,6 +386,7 @@ const readRisBlocks = (
       case "transparent":
       case "character":
       case "line-break":
+      case "embedded-file":
       case undefined: {
         run.push(node);
         break;
@@ -376,10 +402,14 @@ const readRisBlocks = (
 
 /** Read the children of a `nutzdaten` element as printed units. */
 export const readRisContent = (content: Element): RisReading => {
-  const reader: Reader = { unknown: new Set() };
+  const reader: Reader = { unknown: new Set(), embeddedFiles: [] };
   const items: RisItem[] = [];
   readRisBlocks(content.children, reader, items);
-  return { items, unknownElements: [...reader.unknown] };
+  return {
+    items,
+    embeddedFiles: reader.embeddedFiles,
+    unknownElements: [...reader.unknown],
+  };
 };
 
 const SPACE = /[\s\u00a0]/gu;
@@ -399,6 +429,9 @@ const sourceNonSpace = (node: AnyNode): string => {
   }
   if (spec?.type === "character") {
     return nonSpaceChars(spec.text);
+  }
+  if (spec?.type === "embedded-file") {
+    return IMAGE_PLACEHOLDER.text;
   }
   let printed = "";
   for (const child of node.children) {

@@ -53,6 +53,8 @@ const PRINTED_AS = new Map<string, string>(
     gt: ">",
     lt: "<",
     amp: "&",
+    // A picture prints as a marker, never as the address of its file.
+    binary: "\u{FFFC}",
   }),
 );
 

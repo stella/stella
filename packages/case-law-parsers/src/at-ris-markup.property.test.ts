@@ -14,6 +14,7 @@ import {
 import { guardParser } from "@stll/case-law-parsers/parser-reader-guard";
 import { load } from "@stll/html";
 import type { Inline } from "@stll/legal-ast/document-ast";
+import { IMAGE_PLACEHOLDER } from "@stll/legal-ast/inline";
 import {
   assertProperty,
   propertyConfig,
@@ -78,8 +79,20 @@ const markFragment = fc
     inline: mark.inline,
   }));
 
+const pictureFragment = word.map((name): Fragment => ({
+  xml: `<binary nr="1"><src>/Dokumente/Bvwg/X/${name}.png</src></binary>`,
+  printed: IMAGE_PLACEHOLDER.text,
+  inline: undefined,
+}));
+
 const fragments = fc.array(
-  fc.oneof(wordFragment, entityFragment, characterFragment, markFragment),
+  fc.oneof(
+    wordFragment,
+    entityFragment,
+    characterFragment,
+    markFragment,
+    pictureFragment,
+  ),
   { minLength: 1, maxLength: 12 },
 );
 
@@ -115,6 +128,10 @@ describe("RIS fragments", () => {
         const [block] = parsed.documentAst.blocks;
         expect(parsed.documentAst.blocks).toHaveLength(1);
         expect(parsed.unknownElements).toEqual([]);
+        expect(parsed.textFidelity).toBeUndefined();
+        expect(parsed.embeddedFiles).toHaveLength(
+          parts.filter(({ xml: part }) => part.startsWith("<binary")).length,
+        );
         expect(nonSpace(block?.plainText ?? "")).toBe(
           nonSpace(parts.map(({ printed }) => printed).join("")),
         );

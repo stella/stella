@@ -13,6 +13,7 @@ import { AT_VERG_SOURCE } from "@stll/case-law-adapters/at-verg";
 import { AT_VFGH_SOURCE } from "@stll/case-law-adapters/at-vfgh";
 import { AT_VWGH_SOURCE } from "@stll/case-law-adapters/at-vwgh";
 import { readGatedResponseText } from "@stll/case-law-adapters/publisher-read";
+import { IMAGE_PLACEHOLDER } from "@stll/legal-ast/inline";
 
 import { requireReconciliation } from "@/api/tests/helpers/case-law-adapter-test-utils";
 
@@ -113,6 +114,7 @@ const listingResponse = ({
   court,
   courtField,
   decisionDate,
+  embedded = [],
   id,
 }: {
   application: string;
@@ -120,6 +122,7 @@ const listingResponse = ({
   court: string;
   courtField: "EntscheidendeBehoerde" | "Gericht";
   decisionDate: string;
+  embedded?: readonly string[];
   id: string;
 }): Response =>
   Response.json({
@@ -145,20 +148,29 @@ const listingResponse = ({
               },
             },
             Dokumentliste: {
-              ContentReference: {
-                Urls: {
-                  ContentUrl: [
-                    {
-                      DataType: "Xml",
-                      Url: documentUrl(application, id, "xml"),
-                    },
-                    {
-                      DataType: "Html",
-                      Url: documentUrl(application, id, "html"),
-                    },
-                  ],
+              ContentReference: [
+                {
+                  ContentType: "MainDocument",
+                  Name: "Hauptdokument",
+                  Urls: {
+                    ContentUrl: [
+                      {
+                        DataType: "Xml",
+                        Url: documentUrl(application, id, "xml"),
+                      },
+                      {
+                        DataType: "Html",
+                        Url: documentUrl(application, id, "html"),
+                      },
+                    ],
+                  },
                 },
-              },
+                ...embedded.map((url) => ({
+                  ContentType: "EmbeddedAttachment",
+                  Name: url.split("/").at(-1),
+                  Urls: { ContentUrl: { DataType: "Png", Url: url } },
+                })),
+              ],
             },
           },
         },
@@ -243,6 +255,78 @@ describe("Austrian official RIS court sources", () => {
       ).toEqual([documentUrl(source.application, id, "xml")]);
     }
   });
+
+  it.each(SOURCES)(
+    "marks and names the pictures a decision of $source.application lacks",
+    async ({ source, id, caseNumber, court, courtField, decisionDate }) => {
+      const fileUrl = (name: string) =>
+        `https://ogd.ris.bka.gv.at/Dokumente/${source.application}/${id}/${name}`;
+      const printed = (name: string) =>
+        `<absatz ct="text"><binary><src>${new URL(fileUrl(name)).pathname}</src></binary></absatz>`;
+      const decisionWith = async (
+        embedded: readonly string[],
+        pictures: string,
+      ) => {
+        const adapter = createAtRisSourceAdapter(source, {
+          now: () => new Date("2026-02-01T00:00:00Z"),
+          readText: async (url, init) =>
+            await readGatedResponseText({
+              request: async () => {
+                const { pathname, searchParams } = new URL(url);
+                if (pathname.startsWith("/Dokumente/")) {
+                  return new Response(
+                    `<risdok><nutzdaten><abschnitt><absatz ct="text">Die Karte zeigt den Stand:</absatz>${pictures}<absatz ct="text">Danach folgt der Text.</absatz></abschnitt></nutzdaten></risdok>`,
+                  );
+                }
+                return searchParams.get("Dokumenttyp.SucheInRechtssaetzen") ===
+                  "true"
+                  ? emptyHeadnoteListing(source.application)
+                  : listingResponse({
+                      application: source.application,
+                      caseNumber,
+                      court,
+                      courtField,
+                      decisionDate,
+                      embedded: embedded.map(fileUrl),
+                      id,
+                    });
+              },
+              signal: init.signal ?? undefined,
+              refusalScope: init.refusalScope ?? "document",
+            }),
+          sleep: async () => {},
+        });
+        return (await adapter.fetchPage(null, {})).unwrap().decisions.at(0);
+      };
+
+      const both = await decisionWith(
+        ["a.png", "only-listed.png"],
+        `${printed("a.png")}${printed("only-printed.png")}`,
+      );
+      expect(both?.fulltext).toBe(
+        [
+          "Die Karte zeigt den Stand:",
+          IMAGE_PLACEHOLDER.text,
+          IMAGE_PLACEHOLDER.text,
+          "Danach folgt der Text.",
+        ].join("\n\n"),
+      );
+      expect(both?.metadata["embeddedFiles"]).toEqual({
+        type: "absent",
+        reason: "not_collected",
+        markers: 2,
+        files: [
+          { url: fileUrl("a.png"), listed: true, placed: true },
+          { url: fileUrl("only-printed.png"), listed: false, placed: true },
+          { url: fileUrl("only-listed.png"), listed: true, placed: false },
+        ],
+      });
+
+      const none = await decisionWith([], "");
+      expect(none?.metadata).not.toHaveProperty("embeddedFiles");
+      expect(none?.fulltext).not.toContain(IMAGE_PLACEHOLDER.text);
+    },
+  );
 
   it("reaches each stated decision month from the archive tip in both directions", () => {
     const now = new Date("2026-02-01T00:00:00Z");
