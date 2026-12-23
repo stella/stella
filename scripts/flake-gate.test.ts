@@ -30,6 +30,7 @@ import {
   MAX_CHANGED_TEST_FILES,
   planRepeats,
   renderReport,
+  REPEATED_IN_PROCESS_SEED,
   REPEATS,
   type Report,
   reportExitCode,
@@ -277,6 +278,9 @@ test("the real API manifest selects unit, embedded and Postgres files through th
       patterns: [`./${relative}`],
       bunArguments: ["--rerun-each=1", "--randomize", "--seed=37"],
     });
+    expect(trialCommand(target, REPEATED_IN_PROCESS_SEED)).toContain(
+      "--rerun-each=2",
+    );
     const discovered = [relative, "src/unchanged.test.ts"];
     if (isPostgres) {
       expect(
@@ -360,6 +364,9 @@ test("the web entry retains file scoping and its DOM isolation with seeded trial
       "scripts/run-tests.ts",
       "./src/selected.dom.test.tsx",
     ]);
+    expect(trialCommand(target, REPEATED_IN_PROCESS_SEED)).toContain(
+      "--rerun-each=1",
+    );
     const plan = planTestRuns({
       argv: trialCommand(target, 43).slice(2),
       pathKind: () => "file",
