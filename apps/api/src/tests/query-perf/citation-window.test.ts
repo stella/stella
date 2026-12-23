@@ -17,7 +17,10 @@ import {
   listOutgoingDecisionCitations,
 } from "@/api/lib/case-law/decision-citations";
 import { readDecisionReviewsWithin } from "@/api/lib/case-law/decision-reviews";
-import { readDecisionWork } from "@/api/lib/case-law/decision-work";
+import {
+  ownTextScope,
+  readDecisionWork,
+} from "@/api/lib/case-law/decision-work";
 import { CASE_LAW_SURFACE_COUNTRIES } from "@/api/lib/case-law/public-subject";
 import type { GatedTestDb } from "@/api/tests/gated-test-database";
 import { caseLawSourceRow } from "@/api/tests/helpers/case-law-source-row";
@@ -77,17 +80,19 @@ const CITING_WORK_COUNT = 120;
 const CITING_VERSIONS_PER_WORK = 8;
 const INCOMING_CITATIONS_PER_VERSION = 2;
 const BACKGROUND_OUTGOING_PER_CITING_VERSION = 25;
+const ONE_VERSION_INCOMING_CITATIONS = 50;
 
 const INSERT_BATCH_SIZE = 1000;
 
 /**
  * Shared-buffer ceilings per citation-page request (`readDecisionWork` plus
- * the citation-page statement) on the 24-version fixture: measured 1,479
- * outgoing and 1,253 incoming blocks after batching work lookups and capping
- * the outgoing window (vs ~56,000 outgoing and ~5,260 incoming before).
+ * the citation-page statement) on the 24-version fixture (measured 1,388
+ * outgoing and 1,255 incoming blocks), and on a single-version decision with
+ * 50 incoming citations (measured 153 blocks).
  */
-const OUTGOING_SHARED_BLOCK_BUDGET = 1850;
+const OUTGOING_SHARED_BLOCK_BUDGET = 1750;
 const INCOMING_SHARED_BLOCK_BUDGET = 1600;
+const ONE_VERSION_INCOMING_SHARED_BLOCK_BUDGET = 200;
 
 const SOURCE_ID = toSafeId<"caseLawSource">(
   "01990000-00f1-7000-8000-000000000001",
@@ -121,6 +126,7 @@ const insertInBatches = async <T>(
 
 type SeededCitationWindow = {
   subjectId: SafeId<"caseLawDecision">;
+  singleVersionSubjectId: SafeId<"caseLawDecision">;
   subjectDecision: {
     caseNumber: string;
     caseNumberType: typeof DECISION_IDENTIFIER_TYPES.CASE_NUMBER;
@@ -229,6 +235,39 @@ const seedCitationWindowFixture = async (
       });
     }
     citingWorkVersions.push(versions);
+  }
+
+  const singleVersionSubjectId = decisionId(4, 1);
+  decisions.push({
+    id: singleVersionSubjectId,
+    sourceId: SOURCE_ID,
+    caseNumber: "1 Cdo 1/2024",
+    caseNumberType: DECISION_IDENTIFIER_TYPES.CASE_NUMBER,
+    country: "CZE",
+    court: "Supreme Court",
+    decisionDate: "2024-02-01",
+    language: "cs",
+    languageGroupKey: null,
+    slug: "cw-single-version-subject",
+    metadata: {},
+  });
+  const singleVersionCiterIds: SafeId<"caseLawDecision">[] = [];
+  for (let index = 0; index < ONE_VERSION_INCOMING_CITATIONS; index += 1) {
+    const id = decisionId(4, index + 2);
+    singleVersionCiterIds.push(id);
+    decisions.push({
+      id,
+      sourceId: SOURCE_ID,
+      caseNumber: `2 Cdo ${String(index + 1)}/2025`,
+      caseNumberType: DECISION_IDENTIFIER_TYPES.CASE_NUMBER,
+      country: "CZE",
+      court: "Supreme Court",
+      decisionDate: "2025-02-01",
+      language: "cs",
+      languageGroupKey: null,
+      slug: `cw-single-version-citer-${String(index)}`,
+      metadata: {},
+    });
   }
 
   await insertInBatches(decisions, async (batch) => {
@@ -360,6 +399,17 @@ const seedCitationWindowFixture = async (
     }
   }
 
+  for (const [index, citerId] of singleVersionCiterIds.entries()) {
+    citations.push({
+      id: citationId(4, index + 1),
+      citingDecisionId: citerId,
+      citedDecisionId: singleVersionSubjectId,
+      citationText: "1 Cdo 1/2024",
+      kind: CITATION_KIND.PRECEDENT,
+      sectionIndex: 0,
+    });
+  }
+
   await insertInBatches(citations, async (batch) => {
     await db.insert(caseLawCitations).values([...batch]);
   });
@@ -370,6 +420,7 @@ const seedCitationWindowFixture = async (
 
   return {
     subjectId,
+    singleVersionSubjectId,
     subjectDecision: {
       caseNumber: "C-999/24",
       caseNumberType: DECISION_IDENTIFIER_TYPES.CASE_NUMBER,
@@ -444,6 +495,22 @@ describe.skipIf(!enabled)("decision citation window on PostgreSQL", () => {
               }),
           });
 
+          const singleVersionIncoming = await measureRequestWork({
+            label: "decision-citations.single-version.incoming",
+            database: db,
+            processDatabase,
+            run: async (caseLawDb) =>
+              await caseLawDb(
+                async (tx) =>
+                  await listIncomingDecisionCitations({
+                    tx,
+                    cursor: undefined,
+                    work: ownTextScope(seeded.singleVersionSubjectId),
+                    countries: CASE_LAW_SURFACE_COUNTRIES.pages,
+                  }),
+              ),
+          });
+
           const caseFile = await measureRequestWork({
             label: "decision-case-file.standalone",
             database: db,
@@ -511,19 +578,40 @@ describe.skipIf(!enabled)("decision citation window on PostgreSQL", () => {
             })),
           });
 
-          if (!("items" in outgoing.value) || !("items" in incoming.value)) {
+          log({
+            direction: "single-version-incoming",
+            sharedBlocks: singleVersionIncoming.sharedBlocks,
+            statements: singleVersionIncoming.statements.map((statement) => ({
+              sharedBlocks: statement.sharedBlocks,
+              executionTimeMs: statement.executionTimeMs,
+              indexDescents: statement.indexDescents,
+            })),
+          });
+
+          if (
+            !("items" in outgoing.value) ||
+            !("items" in incoming.value) ||
+            !("items" in singleVersionIncoming.value)
+          ) {
             return panic("Expected citation pages");
           }
           expect(outgoing.value.items).toHaveLength(50);
           expect(outgoing.value.nextCursor).not.toBeNull();
           expect(incoming.value.items).toHaveLength(50);
           expect(incoming.value.nextCursor).not.toBeNull();
+          expect(singleVersionIncoming.value.items).toHaveLength(
+            ONE_VERSION_INCOMING_CITATIONS,
+          );
+          expect(singleVersionIncoming.value.nextCursor).toBeNull();
 
           expect(outgoing.sharedBlocks).toBeLessThanOrEqual(
             OUTGOING_SHARED_BLOCK_BUDGET,
           );
           expect(incoming.sharedBlocks).toBeLessThanOrEqual(
             INCOMING_SHARED_BLOCK_BUDGET,
+          );
+          expect(singleVersionIncoming.sharedBlocks).toBeLessThanOrEqual(
+            ONE_VERSION_INCOMING_SHARED_BLOCK_BUDGET,
           );
         },
       });
