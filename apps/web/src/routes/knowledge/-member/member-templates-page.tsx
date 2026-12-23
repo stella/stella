@@ -129,6 +129,9 @@ export function MemberTemplatesPage({
     return (
       <>
         <TemplateDetail
+          // Each template has a Studio of its own: the editor keeps the
+          // document it opened.
+          key={openTemplateId}
           organizationId={activeOrganizationId}
           onBack={() => {
             // Leaving the Studio discards unsaved document/manifest edits.
