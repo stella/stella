@@ -34,6 +34,10 @@ const authServerMetadataSchema = v.object({
   token_endpoint: v.pipe(v.string(), v.url()),
 });
 
+const protectedResourceMetadataSchema = v.object({
+  resource: v.pipe(v.string(), v.url()),
+});
+
 const startLoopbackCallbackServer = async () => {
   const captured = new Map<string, { code: string; state: string }>();
   const waiters = new Map<
@@ -114,6 +118,17 @@ test(
       authServerMetadataSchema,
       await metadataResponse.json(),
     );
+    const resourceMetadataResponse = await cliRequest.get(
+      `${E2E_API_ORIGIN}/.well-known/oauth-protected-resource`,
+    );
+    expect(
+      resourceMetadataResponse.ok(),
+      await resourceMetadataResponse.text(),
+    ).toBe(true);
+    const { resource: mcpResource } = v.parse(
+      protectedResourceMetadataSchema,
+      await resourceMetadataResponse.json(),
+    );
 
     const authorizeClient = async ({
       clientName,
@@ -152,6 +167,7 @@ test(
       authorizeUrl.searchParams.set("code_challenge", challenge);
       authorizeUrl.searchParams.set("code_challenge_method", "S256");
       authorizeUrl.searchParams.set("redirect_uri", callback.redirectUri);
+      authorizeUrl.searchParams.set("resource", mcpResource);
       authorizeUrl.searchParams.set("response_type", "code");
       authorizeUrl.searchParams.set("scope", scopes);
       authorizeUrl.searchParams.set("state", state);
@@ -171,6 +187,7 @@ test(
           grant_type: "authorization_code",
           code,
           redirect_uri: callback.redirectUri,
+          resource: mcpResource,
           client_id: clientId,
           code_verifier: verifier,
         },

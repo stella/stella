@@ -23,7 +23,7 @@ const MATTER_LINK_NOTE = "Key Supreme Court holding on notice period start.";
 const searchDecisionSchema = v.object({
   hits: v.array(
     v.object({
-      id: v.string(),
+      decisionId: v.string(),
       caseNumber: v.string(),
       slug: v.nullable(v.string()),
     }),
@@ -68,7 +68,7 @@ test(
           ({ caseNumber }) => caseNumber === TARGET_CASE_NUMBER,
         );
         if (match) {
-          decisionId = match.id;
+          decisionId = match.decisionId;
           return match.caseNumber;
         }
         return parsed.output.hits.map(({ caseNumber }) => caseNumber);
@@ -80,7 +80,9 @@ test(
       `/law/cases?country=cze&q=${encodeURIComponent(SEARCH_TERM)}`,
       { waitUntil: "commit" },
     );
-    const targetRow = page.getByText(TARGET_CASE_NUMBER, { exact: true });
+    const targetRow = page
+      .getByRole("main")
+      .getByText(TARGET_CASE_NUMBER, { exact: true });
     await expect(targetRow).toBeVisible(ready);
     await targetRow.click(ready);
     const inspector = page.locator('[data-slot="inspector-dock-pane"]');

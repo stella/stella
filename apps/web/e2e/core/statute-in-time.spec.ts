@@ -144,8 +144,9 @@ test(
         `/law/statutes/by-slug/${ACT_SLUG}?country=CZE&asOf=2021-06-15`,
       );
       expect(stored.versionValidFrom).toBe(HISTORICAL_VERSION);
-      expect(stored.fulltext).toContain(SECTION_2_HISTORICAL);
-      expect(stored.fulltext).not.toContain(SECTION_2_CURRENT);
+      const storedText = stored.fulltext ?? JSON.stringify(stored.documentAst);
+      expect(storedText).toContain(SECTION_2_HISTORICAL);
+      expect(storedText).not.toContain(SECTION_2_CURRENT);
     } finally {
       detachErrors();
       await signedOutContext.close();

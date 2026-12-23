@@ -12,7 +12,7 @@ import { CORE_WORKFLOW } from "./workflows";
 type DecisionBySlug = ApiOk<"v1/case/decisions/by-slug/:slug", "get">;
 
 const TARGET_CASE_NUMBER = "DEMO 21 Cdo 901/2025";
-const OTHER_COURT_CASE_NUMBER = "DEMO 15 Co 902/2026";
+const OTHER_COURT_CASE_NUMBER = "DEMO 31 ÚS 903/2026";
 const TARGET_COURT = "Nejvyšší soud";
 const SEARCH_TERM = "výpovědní doba";
 const REASONING_SNIPPET =
@@ -71,7 +71,7 @@ test(
     await expect(targetRow).toBeVisible(ready);
     await expect(otherCourtRow).toBeVisible(ready);
 
-    // Narrow to the Supreme Court and verify the regional court decision drops out.
+    // Narrow to the Supreme Court and verify the other court's decision drops out.
     await page.getByRole("button", { name: /^Filters/u }).click(ready);
     await page
       .getByRole("radio", { name: new RegExp(`^${TARGET_COURT}\\b`, "u") })
@@ -179,7 +179,8 @@ test(
         court: TARGET_COURT,
         country: "CZE",
       });
-      expect(stored.fulltext).toContain(REASONING_SNIPPET);
+      const storedText = stored.fulltext ?? JSON.stringify(stored.documentAst);
+      expect(storedText).toContain(REASONING_SNIPPET);
     } finally {
       detachErrors();
       await signedOutContext.close();

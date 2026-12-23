@@ -100,14 +100,16 @@ test(
 
       // Connect the user's Microsoft account through the local Microsoft OAuth server.
       await page.goto("/settings/account/connections", { waitUntil: "commit" });
-      await page
-        .getByRole("button", { name: /^Connect/u })
-        .first()
+      const sharepointRow = page
+        .getByRole("listitem")
+        .filter({ hasText: "SharePoint and OneDrive" });
+      await sharepointRow
+        .getByRole("button", { name: "Connect", exact: true })
         .click(ready);
-      await expect(page).toHaveURL(
-        /\/sharepoint\/oauth-callback\?status=connected/u,
-        ready,
-      );
+      await expect(page).toHaveURL(/\/settings\/account\/connections/u, ready);
+      await expect(
+        sharepointRow.getByText("Connected", { exact: true }),
+      ).toBeVisible(ready);
 
       // Import the SharePoint file into the matter as a synced link.
       await page.goto(`/workspaces/${matter.id}`, { waitUntil: "commit" });
