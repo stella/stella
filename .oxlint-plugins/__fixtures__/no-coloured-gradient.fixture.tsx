@@ -18,6 +18,8 @@ export const _b = {
 
 // --- Allowed: a surface fading into itself ---
 export const _c = () => (
+  // expect-clean: no-coloured-gradient/no-coloured-gradient
   <div className="from-background bg-linear-to-t to-transparent" />
 );
+// expect-clean: no-coloured-gradient/no-coloured-gradient
 export const _d = "[mask-image:linear-gradient(to_bottom,black,transparent)]";

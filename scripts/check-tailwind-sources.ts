@@ -18,7 +18,7 @@
 // file by file belongs to a page drawn from exactly those files, not to the
 // app, so the app's dependencies are not its own.
 
-import { existsSync, readFileSync, realpathSync } from "node:fs";
+import { existsSync, readFileSync, realpathSync, statSync } from "node:fs";
 import path from "node:path";
 import * as v from "valibot";
 
@@ -55,9 +55,6 @@ const readPackageJson = (file: string): PackageJson =>
   v.parse(packageJsonSchema, JSON.parse(readFileSync(file, "utf-8")));
 
 const GLOB_CHARACTERS = ["*", "{", "["];
-
-const isGlob = (value: string): boolean =>
-  GLOB_CHARACTERS.some((character) => value.includes(character));
 
 /** The quoted argument of a `<directive> "<argument>"` line, if it is one. */
 const directiveArgument = (
@@ -114,7 +111,9 @@ export const readSourceRoots = (entryFile: string, css: string): string[] =>
     .filter((source): source is string => source !== undefined)
     .map((source) => {
       const segments = source.split("/");
-      const firstGlob = segments.findIndex(isGlob);
+      const firstGlob = segments.findIndex((part) =>
+        GLOB_CHARACTERS.some((character) => part.includes(character)),
+      );
       const staticPart =
         firstGlob === -1 ? segments : segments.slice(0, firstGlob);
       return realpathOrSelf(
@@ -122,21 +121,30 @@ export const readSourceRoots = (entryFile: string, css: string): string[] =>
       );
     });
 
+const isFile = (file: string): boolean =>
+  statSync(file, { throwIfNoEntry: false })?.isFile() ?? false;
+
 /** Whether the stylesheet lists the very files its page is drawn from. */
-const namesEveryFile = (css: string): boolean => {
-  const lines = css.split("\n");
-  const detectionOff = lines.some(
-    (line) =>
-      directiveArgument(line, "@import") === "tailwindcss" &&
-      line.includes("source(none)"),
-  );
-  const sources = lines.flatMap(
-    (line) => directiveArgument(line, "@source") ?? [],
+const namesEveryFile = (entryFile: string, css: string): boolean => {
+  const statements = css
+    .replaceAll(/\/\*[\s\S]*?\*\//gu, "")
+    .split(";")
+    .map((statement) => statement.trim());
+  const sources = statements.filter((statement) =>
+    statement.startsWith("@source"),
   );
   return (
-    detectionOff &&
+    statements.some((statement) =>
+      /^@import\s+["']tailwindcss["']\s+source\(none\)$/u.test(statement),
+    ) &&
     sources.length > 0 &&
-    sources.every((source) => path.extname(source) !== "" && !isGlob(source))
+    sources.every((source) => {
+      const file = /^@source\s+["']([^"']+)["']$/u.exec(source)?.[1];
+      return (
+        file !== undefined &&
+        isFile(path.resolve(path.dirname(entryFile), file))
+      );
+    })
   );
 };
 
@@ -172,7 +180,7 @@ export const findUnscannedClassPackages = (
   root: string,
 ): TailwindSourceFinding[] => {
   const css = readFileSync(entryFile, "utf-8");
-  if (namesEveryFile(css)) {
+  if (namesEveryFile(entryFile, css)) {
     return [];
   }
   let appDir = path.dirname(entryFile);

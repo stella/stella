@@ -22,8 +22,10 @@ export const _b = () => (
 );
 
 // --- Allowed: the shared dots, alone or as what a meter shows ---
+// expect-clean: no-hand-drawn-voice/no-hand-drawn-voice
 export const _c = () => <DotScope />;
 export const _d = () => (
+  // expect-clean: no-hand-drawn-voice/no-hand-drawn-voice
   <div aria-label="Level" aria-valuenow={0} role="meter">
     <DotScope />
   </div>

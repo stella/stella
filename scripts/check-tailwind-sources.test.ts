@@ -1,5 +1,11 @@
 import { afterEach, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import {
+  mkdirSync,
+  mkdtempSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
@@ -24,7 +30,9 @@ const makeRepo = (
   css: string,
   detection = "",
 ): { root: string; entry: string } => {
-  const root = mkdtempSync(path.join(tmpdir(), "tailwind-sources-"));
+  const root = realpathSync(
+    mkdtempSync(path.join(tmpdir(), "tailwind-sources-")),
+  );
   roots.push(root);
   writeJson(path.join(root, "apps/web/package.json"), {
     dependencies: { "date-lib": "1", "markdown-ui": "1", tailwindcss: "4" },
@@ -37,6 +45,9 @@ const makeRepo = (
   writeJson(path.join(root, "node_modules/nested-ui/package.json"), {
     peerDependencies: { tailwindcss: "4" },
   });
+  const button = path.join(root, "node_modules/markdown-ui/dist/button.js");
+  mkdirSync(path.dirname(button), { recursive: true });
+  writeFileSync(button, "");
   const entry = path.join(root, "apps/web/src/app.css");
   mkdirSync(path.dirname(entry), { recursive: true });
   writeFileSync(entry, `@import "tailwindcss"${detection};\n${css}`);
@@ -77,12 +88,23 @@ test("an @source elsewhere or an excluding @source does not count", () => {
   ).toEqual(["markdown-ui"]);
 });
 
-test("a sheet that names every file it is drawn from answers for those alone", () => {
-  const file = `@source "../../../node_modules/markdown-ui/dist/button.js";`;
-  const folder = `@source "../../../node_modules/markdown-ui/dist/**/*.js";`;
+const BUTTON = "../../../node_modules/markdown-ui/dist/button.js";
 
-  expect(unscanned(file, " source(none)")).toEqual([]);
-  expect(unscanned(file)).toEqual(["nested-ui"]);
-  expect(unscanned("", " source(none)")).toEqual(["markdown-ui", "nested-ui"]);
-  expect(unscanned(folder, " source(none)")).toEqual(["nested-ui"]);
+test("a sheet that names every file it is drawn from answers for those alone", () => {
+  expect(unscanned(`@source "${BUTTON}";`, " source(none)")).toEqual([]);
+});
+
+test.each([
+  ["detection left on", "", `@source "${BUTTON}";`],
+  ["no file named", " source(none)", ""],
+  ["a folder", " source(none)", `@source "../../../node_modules/markdown-ui";`],
+  ["a missing file", " source(none)", `@source "${BUTTON}.map";`],
+  [
+    "a glob beside a file",
+    " source(none)",
+    `@source "${BUTTON}"; @source "../../../node_modules/markdown-ui/**/*.js";`,
+  ],
+  ["a commented-out detection", "; /* source(none) */", `@source "${BUTTON}";`],
+])("%s still answers for the whole app", (_case, detection, css) => {
+  expect(unscanned(css, detection)).toContain("nested-ui");
 });
