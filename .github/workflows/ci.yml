@@ -6692,7 +6692,7 @@ jobs:
             runner: windows-latest
             target: x86_64-pc-windows-msvc
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 35
+    timeout-minutes: 37
     permissions:
       contents: read
       actions: write
@@ -6878,7 +6878,7 @@ jobs:
             runner: windows-latest
             target: x86_64-pc-windows-msvc
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 35
+    timeout-minutes: 37
     permissions:
       contents: read
       actions: write
