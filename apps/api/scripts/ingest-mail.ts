@@ -8,6 +8,7 @@ import {
 } from "@/api/lib/email/inbound/authentication";
 import { parseInboundDevInput } from "@/api/lib/email/inbound/dev-input";
 import { INBOUND_MAIL_LIMITS } from "@/api/lib/email/inbound/limits";
+import { defaultSseBroadcastPublisher } from "@/api/lib/sse-broadcast";
 import { isLocalDevOpen } from "@/api/runtime-mode";
 
 const USAGE = `Development inbound ingest (NODE_ENV=development STELLA_LOCAL_DEV=1):
@@ -86,5 +87,7 @@ if (result.isErr()) {
     "Inbound ingest did not complete. Retain the source and retry. Use --help for arguments.\n",
   );
 }
+// Open views hear about the message from another process, so let that leave.
+await defaultSseBroadcastPublisher.settled();
 // Open database and queue connections would keep the process alive.
 process.exit(result.isErr() ? 1 : 0);

@@ -3,6 +3,7 @@ import { mkdir, readFile, writeFile } from "node:fs/promises";
 
 import { Temporal } from "@stll/time";
 
+import { runApiScript } from "../helpers/api-script";
 import {
   readFiledMail,
   readFiledMessage,
@@ -20,9 +21,12 @@ import { createTestWorkspace } from "../helpers/workspace";
 import { CORE_WORKFLOW } from "./workflows";
 
 const ready = { timeout: PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS };
-// Text is read every two minutes; the email is filed right after its text.
-const filed = { timeout: 180_000 };
-const TEST_TIMEOUT_MS = 360_000;
+// Text is read every two minutes. The journey makes that reading due at once;
+// the running API takes it within a minute and then files the email.
+const READ_TEXT_JOB = "documentProcessing.dispatchNativeExtraction.twoMinute";
+const JOB_SCRIPT_TIMEOUT_MS = 30_000;
+const filed = { timeout: 150_000 };
+const TEST_TIMEOUT_MS = 240_000;
 
 const UPLOADER = "Dana Field";
 const SENDER = "landlord@example.test";
@@ -37,8 +41,8 @@ const DAY_MS = 86_400_000;
 test(
   "an email dropped on the Files view is filed with its sender, uploader and attachment",
   { tag: CORE_WORKFLOW.emailFiling },
-  async ({ ownOrganization, page, request }, testInfo) => {
-    // timeout: the text of an upload is read on a two-minute schedule.
+  async ({ browserErrors, ownOrganization, page, request }, testInfo) => {
+    // timeout: the API looks at its schedule of text readings once a minute.
     test.setTimeout(TEST_TIMEOUT_MS);
     await nameSignedInUser(ownOrganization.api, UPLOADER);
     const { user } = await readOrganizationSession(request);
@@ -100,6 +104,9 @@ test(
     await page.reload({ waitUntil: "commit" });
     await openSavedView(page, "Correspondence", ready);
     const message = page.getByRole("link", { name: SUBJECT });
+    await runApiScript("bring-job-forward.ts", [READ_TEXT_JOB], {
+      timeoutMs: JOB_SCRIPT_TIMEOUT_MS,
+    });
     await expect(message).toBeVisible(filed);
     await expect(message).toContainText("Uploaded email file");
     await expect(message).toContainText(SENDER);
@@ -132,9 +139,20 @@ test(
     await page.reload({ waitUntil: "commit" });
     await expect(page.getByText(`Uploaded by ${UPLOADER}`)).toBeVisible(ready);
     await expect(page.getByText(BODY)).toBeVisible(ready);
+    // The email opens in a frame that may run no script, and the browser says
+    // so for each script Playwright adds to a new frame. The email itself must
+    // hold none.
+    browserErrors.expectCaptured(
+      /Blocked script execution in 'about:srcdoc'.*'allow-scripts' permission is not set/u,
+    );
     await page
       .getByRole("button", { name: "Open email file", exact: true })
       .click(ready);
+    const opened = page.frameLocator(
+      'iframe[title="Email body"][sandbox="allow-same-origin"]',
+    );
+    await expect(opened.getByText(BODY)).toBeVisible(ready);
+    await expect(opened.locator("script")).toHaveCount(0);
     await page.getByRole("button", { name: ATTACHMENT }).click(ready);
     await expect(page.getByText(ATTACHMENT_TEXT)).toBeVisible(ready);
   },

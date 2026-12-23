@@ -104,11 +104,22 @@ test(
           remoteIp: MAIL_SERVER_IP,
           dnsServer: dns.server,
         });
+      // Everything that arrives shows in the open view, without a reload.
+      const message = page.getByRole("link", { name: SUBJECT });
+      const refused = page.getByRole("row").filter({ hasText: stranger });
+      await page
+        .getByRole("button", { name: "Rejected deliveries", exact: true })
+        .click(ready);
       const [first] = await deliver(member, `Fwd: ${SUBJECT}`);
       const correspondenceId =
         first?.status === "filed"
           ? first.correspondenceId
           : panic(`The email was not filed: ${JSON.stringify(first)}`);
+      await expect(message).toHaveCount(1, ready);
+      await expect(message).toContainText(
+        `Forwarded by ${member} · authenticated`,
+      );
+      await expect(message).toContainText(CLIENT);
       // A mail provider may hand over the same message twice.
       expect(await deliver(member, `Fwd: ${SUBJECT}`)).toEqual([
         { status: "duplicate", correspondenceId },
@@ -116,20 +127,11 @@ test(
       expect(await deliver(stranger, STRANGER_SUBJECT)).toEqual([
         { status: "dropped", reason: "unauthorized_sender" },
       ]);
-
-      await page.reload({ waitUntil: "commit" });
-      const message = page.getByRole("link", { name: SUBJECT });
-      await expect(message).toHaveCount(1, ready);
-      await expect(message).toContainText(
-        `Forwarded by ${member} · authenticated`,
-      );
-      await expect(message).toContainText(CLIENT);
-      await page
-        .getByRole("button", { name: "Rejected deliveries", exact: true })
-        .click(ready);
-      const refused = page.getByRole("row").filter({ hasText: stranger });
       await expect(refused).toHaveCount(1, ready);
       await expect(refused).toContainText("Sender not authorized");
+
+      await page.reload({ waitUntil: "commit" });
+      await expect(message).toHaveCount(1, ready);
 
       await message.click(ready);
       const filers = page
