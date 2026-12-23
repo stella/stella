@@ -102,6 +102,7 @@ export const readExpiredFileComparisonUploads = async ({
 > => {
   const expired = await safeDb(
     async (tx) =>
+      // due-rows: the scheduler task goes through these pages in laps
       await readCursorPage(
         tx
           .select({

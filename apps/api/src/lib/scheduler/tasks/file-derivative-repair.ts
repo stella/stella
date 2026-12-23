@@ -239,6 +239,7 @@ const selectRepairPage = async (
   cursor: SafeId<"field"> | null,
   db: Pick<SchedulerDb, "select" | "update">,
 ) =>
+  // due-rows: the job stores the cursor the next page starts at
   await db
     .select({
       content: fields.content,

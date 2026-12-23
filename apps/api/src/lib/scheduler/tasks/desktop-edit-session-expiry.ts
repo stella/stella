@@ -89,6 +89,7 @@ export const expireDesktopEditSessions = async (
       continue;
     }
 
+    // due-rows: each page of the run starts behind the last one
     // Mirror authorizeDesktopEditSession's liveness check: a session past
     // tokenExpiresAt has no connected desktop stream refreshing it.
     // db-await-in-loop: keyset page per iteration; the page is the batch
