@@ -8,6 +8,7 @@ import * as v from "valibot";
 
 import {
   roundToBillingIncrement,
+  TIME_ENTRY_BILLABLE_DEFAULT,
   TIME_ENTRY_NARRATIVE_MAX_LENGTH,
 } from "@stll/api-contract/billing";
 import { BILLING_MATTER_READ_PERMISSION } from "@stll/permissions";
@@ -156,7 +157,7 @@ export const TimerForm = ({ timer, initialMatter, onDone }: TimerFormProps) => {
   const canReadBilling = usePermissions(BILLING_MATTER_READ_PERMISSION);
   const id = useId();
   const [matter, setMatter] = useState(initialMatter);
-  const [billable, setBillable] = useState(true);
+  const [billable, setBillable] = useState(TIME_ENTRY_BILLABLE_DEFAULT);
   const mutation = useTimerMutation();
   const [prepared, setPrepared] = useState<{
     matterId: string;

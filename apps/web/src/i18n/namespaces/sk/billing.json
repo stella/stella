@@ -417,17 +417,21 @@
       "title": "Číselné rady"
     },
     "quickEntry": {
+      "editWindowLimit": "Čas možno zaznamenať najviac {days, plural, one {# deň} few {# dni} many {# dňa} other {# dní}} spätne, najskôr k dátumu {date}. So starším dátumom sa obráťte na správcu.",
       "entrySaved": "Časový záznam uložený",
       "expenseSaved": "Výdavok uložený",
       "expenseTitle": "Pridať výdavok",
       "futureDate": "Vyberte dnešný alebo skorší dátum.",
       "invalidDate": "Vyberte platný dátum práce.",
+      "lockedThroughLimit": "Čas je uzamknutý do {date} vrátane. Vyberte neskorší dátum.",
       "minimumUnit": "Čas sa zaokrúhľuje nahor na minimálnu účtovaciu jednotku.",
       "narrativeRequired": "Pred uložením času pridajte popis.",
-      "outsideEditWindow": "Tento dátum je mimo lehoty na úpravy.",
+      "outsideEditWindow": "Tento dátum je mimo lehoty na úpravy. O zmenu požiadajte správcu.",
       "periodLocked": "Tento mesiac je uzamknutý.",
       "positiveDurationRequired": "Zadajte trvanie väčšie ako nula.",
       "rateReadFailed": "Pred uložením skúste znova načítať fakturačnú sadzbu.",
+      "recordedInLockedPeriod": "Tento mesiac je uzamknutý. Požiadajte správcu o jeho odomknutie.",
+      "recordedOutsideWindow": "Záznam je starší ako {days, plural, one {# deň} few {# dni} many {# dňa} other {# dní}}, preto ho nemôžete upraviť ani presunúť na iný deň. Požiadajte o to správcu.",
       "saveAndAddExpense": "Uložiť a pridať výdavok",
       "saveAndNew": "Uložiť a pridať ďalší",
       "viewDay": "Zobraziť deň"
@@ -567,9 +571,6 @@
       "privacyNote": "Vidíte ich len vy. Nič sa nezaznamená, kým návrh neprijmete.",
       "title": "Návrhy z vašej aktivity",
       "unnamedRecord": "Záznam v spise"
-    },
-    "time": {
-      "selectEligibleWorkDate": "Vyberte dátum, pre ktorý možno pridať nové časové záznamy."
     },
     "timeEntry": {
       "checkRate": "Skontrolujte hodinovú sadzbu a menu."

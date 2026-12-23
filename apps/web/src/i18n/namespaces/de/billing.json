@@ -417,17 +417,21 @@
       "title": "Nummernkreise"
     },
     "quickEntry": {
+      "editWindowLimit": "Zeit kann höchstens {days, plural, one {# Tag} other {# Tage}} rückwirkend erfasst werden, frühestens für den {date}. Wenden Sie sich für ältere Daten an einen Administrator.",
       "entrySaved": "Zeiteintrag gespeichert",
       "expenseSaved": "Ausgabe gespeichert",
       "expenseTitle": "Ausgabe hinzufügen",
       "futureDate": "Wählen Sie heute oder ein früheres Datum.",
       "invalidDate": "Wählen Sie ein gültiges Arbeitsdatum.",
+      "lockedThroughLimit": "Zeiten sind bis einschließlich {date} gesperrt. Wählen Sie ein späteres Datum.",
       "minimumUnit": "Zeit wird auf die kleinste Abrechnungseinheit aufgerundet.",
       "narrativeRequired": "Fügen Sie eine Beschreibung hinzu, bevor Sie die Zeit speichern.",
-      "outsideEditWindow": "Dieses Datum liegt außerhalb der Bearbeitungsfrist.",
+      "outsideEditWindow": "Dieses Datum liegt außerhalb der Bearbeitungsfrist. Bitten Sie einen Administrator um die Änderung.",
       "periodLocked": "Dieser Monat ist gesperrt.",
       "positiveDurationRequired": "Geben Sie eine Dauer größer als null ein.",
       "rateReadFailed": "Laden Sie den Abrechnungssatz erneut, bevor Sie speichern.",
+      "recordedInLockedPeriod": "Dieser Monat ist gesperrt. Bitten Sie einen Administrator, ihn zu entsperren.",
+      "recordedOutsideWindow": "Dieser Eintrag ist älter als {days, plural, one {# Tag} other {# Tage}}. Sie können ihn daher weder ändern noch auf einen anderen Tag verschieben. Bitten Sie einen Administrator darum.",
       "saveAndAddExpense": "Speichern und Ausgabe hinzufügen",
       "saveAndNew": "Speichern und weiteren Eintrag hinzufügen",
       "viewDay": "Tag anzeigen"
@@ -567,9 +571,6 @@
       "privacyNote": "Nur Sie sehen diese Vorschläge. Es wird nichts erfasst, bevor Sie einen Vorschlag annehmen.",
       "title": "Vorschläge aus Ihrer Aktivität",
       "unnamedRecord": "Akteneintrag"
-    },
-    "time": {
-      "selectEligibleWorkDate": "Wählen Sie ein Arbeitsdatum, für das neue Zeiteinträge möglich sind."
     },
     "timeEntry": {
       "checkRate": "Prüfen Sie den Stundensatz und die Währung."

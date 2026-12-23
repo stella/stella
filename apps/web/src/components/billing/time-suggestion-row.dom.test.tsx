@@ -48,6 +48,7 @@ const renderRow = (rowSuggestion: TimeEntrySuggestion = suggestion) => {
       <FormattingProvider locale="en-GB" timeZone="UTC">
         <ul>
           <TimeSuggestionRow
+            acceptRefusal={null}
             busy={false}
             onAccept={() => {
               calls.push("accept");

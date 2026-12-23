@@ -417,17 +417,21 @@
       "title": "Series de numeración"
     },
     "quickEntry": {
+      "editWindowLimit": "Puedes registrar tiempo de hasta {days, plural, one {# día} many {# días} other {# días}} atrás, desde el {date}. Para fechas anteriores, consulta a un administrador.",
       "entrySaved": "Registro de tiempo guardado",
       "expenseSaved": "Gasto guardado",
       "expenseTitle": "Añadir gasto",
       "futureDate": "Elige hoy o una fecha anterior.",
       "invalidDate": "Elige una fecha de trabajo válida.",
+      "lockedThroughLimit": "El tiempo está bloqueado hasta el {date} inclusive. Elige una fecha posterior.",
       "minimumUnit": "El tiempo se redondea hacia arriba a la unidad mínima de facturación.",
       "narrativeRequired": "Añade una descripción antes de guardar el tiempo.",
-      "outsideEditWindow": "Esta fecha queda fuera del plazo de edición.",
+      "outsideEditWindow": "Esta fecha queda fuera del plazo de edición. Pide a un administrador que haga el cambio.",
       "periodLocked": "Este mes está bloqueado.",
       "positiveDurationRequired": "Introduzca una duración mayor que cero.",
       "rateReadFailed": "Vuelva a intentar cargar la tarifa antes de guardar.",
+      "recordedInLockedPeriod": "Este mes está bloqueado. Pide a un administrador que lo desbloquee.",
+      "recordedOutsideWindow": "Este registro tiene más de {days, plural, one {# día} many {# días} other {# días}}, por lo que no puedes modificarlo ni moverlo a otro día. Pide a un administrador que lo haga.",
       "saveAndAddExpense": "Guardar y añadir gasto",
       "saveAndNew": "Guardar y añadir otra entrada",
       "viewDay": "Ver día"
@@ -567,9 +571,6 @@
       "privacyNote": "Solo tú puedes ver estas sugerencias. No se registra nada hasta que la aceptas.",
       "title": "Sugerencias a partir de tu actividad",
       "unnamedRecord": "Registro del asunto"
-    },
-    "time": {
-      "selectEligibleWorkDate": "Elija una fecha de trabajo que admita nuevos registros de tiempo."
     },
     "timeEntry": {
       "checkRate": "Compruebe la tarifa por hora y la moneda."

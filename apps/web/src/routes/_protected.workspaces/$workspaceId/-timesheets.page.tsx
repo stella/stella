@@ -9,10 +9,7 @@ import { DirectionalIcon } from "@stll/ui/directional-icon";
 import { ChevronLeftIcon, ChevronRightIcon } from "@stll/ui/icons";
 import { Tabs, TabsList, TabsTab } from "@stll/ui/tabs";
 
-import {
-  getTimeEntryDateBounds,
-  isTimeEntryDateAllowed,
-} from "@/components/billing/time-entry-date.logic";
+import { useTimeEntryDates } from "@/components/billing/use-time-entry-dates";
 import { toISODate } from "@/components/workspaces/entity-utils";
 import { usePermissions } from "@/hooks/use-permissions";
 import { useFormatter } from "@/i18n/formatting-context";
@@ -79,8 +76,10 @@ export function TimesheetsPage() {
       .toPlainDate(),
   );
   const dateValue = toISODate(date);
-  const dateBounds = getTimeEntryDateBounds();
-  const canLogTime = isTimeEntryDateAllowed(dateValue, dateBounds);
+  const logTimeRefusal = useTimeEntryDates({
+    timezoneId: Temporal.Now.timeZoneId(),
+    recordedDay: null,
+  }).refusalOf(dateValue);
 
   const moveDay = (days: number) => {
     setDate((current) => current.add({ days }));
@@ -217,9 +216,9 @@ export function TimesheetsPage() {
       >
         {view === "personal" ? (
           <PersonalTimesheetDay
-            canCreateTimeEntry={canLogTime}
             date={dateValue}
             key={dateValue}
+            logTimeRefusal={logTimeRefusal}
             workspaceId={workspaceId}
           />
         ) : (

@@ -15168,7 +15168,7 @@
         },
         "billable": {
           "type": "boolean",
-          "description": "Whether the entry is billable to the client"
+          "description": "Billable to the client; new entries: true"
         },
         "no_charge": {
           "type": "boolean",
