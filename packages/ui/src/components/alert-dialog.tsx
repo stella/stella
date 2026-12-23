@@ -14,6 +14,7 @@ import {
 } from "../lib/overlay-motion-dialog";
 import { SAFE_AREA_OVERLAY_GUTTER_CLASS_NAME } from "../lib/safe-area";
 import { cn } from "../lib/utils";
+import { DialogFailureMessage, DialogFailureScope } from "./dialog-failure";
 import { renderTooltipTrigger } from "./tooltip-trigger-helper";
 
 const AlertDialogCreateHandle = AlertDialogPrimitive.createHandle;
@@ -75,6 +76,7 @@ const AlertDialogViewport = ({
 const AlertDialogPopup = ({
   className,
   bottomStickOnMobile = true,
+  children,
   layer = "default",
   ...props
 }: AlertDialogPrimitive.Popup.Props & {
@@ -102,7 +104,9 @@ const AlertDialogPopup = ({
         )}
         data-slot="alert-dialog-popup"
         {...props}
-      />
+      >
+        <DialogFailureScope>{children}</DialogFailureScope>
+      </AlertDialogPrimitive.Popup>
     </AlertDialogViewport>
   </AlertDialogPortal>
 );
@@ -128,16 +132,19 @@ const AlertDialogFooter = ({
 }: React.ComponentProps<"div"> & {
   variant?: "default" | "bare";
 }) => (
-  <div
-    className={cn(
-      "flex flex-col-reverse gap-2 px-6 sm:flex-row sm:justify-end sm:rounded-b-[calc(var(--radius-2xl)-1px)]",
-      variant === "default" && "bg-muted/72 border-t py-4",
-      variant === "bare" && "pb-6",
-      className,
-    )}
-    data-slot="alert-dialog-footer"
-    {...props}
-  />
+  <>
+    <DialogFailureMessage place="above-footer" />
+    <div
+      className={cn(
+        "flex flex-col-reverse gap-2 px-6 sm:flex-row sm:justify-end sm:rounded-b-[calc(var(--radius-2xl)-1px)]",
+        variant === "default" && "bg-muted/72 border-t py-4",
+        variant === "bare" && "pb-6",
+        className,
+      )}
+      data-slot="alert-dialog-footer"
+      {...props}
+    />
+  </>
 );
 
 const AlertDialogPanel = ({

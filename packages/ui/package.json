@@ -101,6 +101,7 @@
     "./destructive-confirm-dialog": "./src/components/destructive-confirm-dialog.tsx",
     "./dialog": "./src/components/dialog.tsx",
     "./dialog-context": "./src/components/dialog-context.tsx",
+    "./dialog-failure": "./src/components/dialog-failure.tsx",
     "./directional-icon": "./src/components/directional-icon.tsx",
     "./field": "./src/components/field.tsx",
     "./form": "./src/components/form.tsx",

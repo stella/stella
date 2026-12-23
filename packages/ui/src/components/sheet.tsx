@@ -17,6 +17,7 @@ import {
 } from "../lib/safe-area";
 import { cn } from "../lib/utils";
 import { Button } from "./button";
+import { DialogFailureMessage, DialogFailureScope } from "./dialog-failure";
 import { ScrollArea } from "./scroll-area";
 import { renderTooltipTrigger } from "./tooltip-trigger-helper";
 
@@ -144,7 +145,7 @@ const SheetPopup = ({
         data-slot="sheet-popup"
         {...props}
       >
-        {children}
+        <DialogFailureScope>{children}</DialogFailureScope>
         {showCloseButton && (
           <SheetPrimitive.Close
             aria-label={closeLabel}
@@ -182,17 +183,20 @@ const SheetFooter = ({
 }: React.ComponentProps<"div"> & {
   variant?: "default" | "bare";
 }) => (
-  <div
-    className={cn(
-      "flex flex-col-reverse gap-2 px-6 sm:flex-row sm:justify-end",
-      variant === "default" && "bg-muted/72 border-t py-4",
-      variant === "bare" &&
-        "pt-4 pb-6 in-[[data-slot=sheet-popup]:has([data-slot=sheet-panel])]:pt-3",
-      className,
-    )}
-    data-slot="sheet-footer"
-    {...props}
-  />
+  <>
+    <DialogFailureMessage place="above-footer" />
+    <div
+      className={cn(
+        "flex flex-col-reverse gap-2 px-6 sm:flex-row sm:justify-end",
+        variant === "default" && "bg-muted/72 border-t py-4",
+        variant === "bare" &&
+          "pt-4 pb-6 in-[[data-slot=sheet-popup]:has([data-slot=sheet-panel])]:pt-3",
+        className,
+      )}
+      data-slot="sheet-footer"
+      {...props}
+    />
+  </>
 );
 
 const SheetTitle = ({ className, ...props }: SheetPrimitive.Title.Props) => (

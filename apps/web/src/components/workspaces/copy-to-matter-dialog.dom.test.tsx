@@ -187,14 +187,20 @@ test("the mounted move dialog localizes deferred refusals for complete and parti
             ),
           );
         });
-        await waitFor(() =>
-          expect(add).toHaveBeenCalledWith(
-            expect.objectContaining({
-              description,
-              type: partial ? "warning" : "error",
-            }),
-          ),
-        );
+        if (partial) {
+          await waitFor(() =>
+            expect(add).toHaveBeenCalledWith(
+              expect.objectContaining({ description, type: "warning" }),
+            ),
+          );
+        } else {
+          await waitFor(() =>
+            expect(
+              view.queryByRole("alert")?.textContent?.includes(description),
+            ).toBe(true),
+          );
+          expect(add).not.toHaveBeenCalled();
+        }
         expect(requestCount).toBe(partial ? 2 : 1);
         expect(closed).toEqual(partial ? [false] : []);
         view.unmount();
