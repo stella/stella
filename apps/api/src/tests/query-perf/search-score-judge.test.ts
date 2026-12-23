@@ -5,14 +5,16 @@ import { DECISION_INSTANCE } from "@stll/api-contract/decision-instance";
 
 import {
   isFailingRow,
-  judgeSearchScore,
   rankBiasedOverlap,
-  SEARCH_SCORE_VERDICT,
+  SCORE_VERDICT,
+  scorePageMoves,
+  scoreTable,
+} from "./score-judge";
+import {
+  judgeSearchScore,
   searchScoreBaselineSchema,
   type SearchScoreMeasurement,
-  searchScorePageMoves,
   searchScorePageMovesTable,
-  searchScoreTable,
 } from "./search-score-judge";
 
 const measurement = (
@@ -69,7 +71,7 @@ describe("the scorecard verdict", () => {
 
   test("work that rose by one page fails: there is no tolerance", () => {
     const rows = judged(measurement({ work: { pgSharedBlocks: 101 } }));
-    expect(verdictOf(rows, "pgSharedBlocks")).toBe(SEARCH_SCORE_VERDICT.rose);
+    expect(verdictOf(rows, "pgSharedBlocks")).toBe(SCORE_VERDICT.rose);
     expect(rows.filter(isFailingRow)).toHaveLength(1);
   });
 
@@ -88,19 +90,13 @@ describe("the scorecard verdict", () => {
 
   test("a win larger than five percent fails until the baseline is lowered", () => {
     const small = judged(measurement({ work: { pgSharedBlocks: 96 } }));
-    expect(verdictOf(small, "pgSharedBlocks")).toBe(
-      SEARCH_SCORE_VERDICT.improved,
-    );
+    expect(verdictOf(small, "pgSharedBlocks")).toBe(SCORE_VERDICT.improved);
     expect(small.filter(isFailingRow)).toEqual([]);
 
     const large = judged(measurement({ work: { pgSharedBlocks: 90 } }));
-    expect(verdictOf(large, "pgSharedBlocks")).toBe(
-      SEARCH_SCORE_VERDICT.lockIn,
-    );
+    expect(verdictOf(large, "pgSharedBlocks")).toBe(SCORE_VERDICT.lockIn);
     const answered = judged(measurement({ quality: { missedAnswers: 0 } }));
-    expect(verdictOf(answered, "missedAnswers")).toBe(
-      SEARCH_SCORE_VERDICT.lockIn,
-    );
+    expect(verdictOf(answered, "missedAnswers")).toBe(SCORE_VERDICT.lockIn);
   });
 
   test.each([
@@ -115,9 +111,7 @@ describe("the scorecard verdict", () => {
     expect(rows.filter(isFailingRow).map(({ stage }) => stage)).toEqual([
       "results",
     ]);
-    expect(verdictOf(rows, "results")).toBe(
-      SEARCH_SCORE_VERDICT.resultsChanged,
-    );
+    expect(verdictOf(rows, "results")).toBe(SCORE_VERDICT.resultsChanged);
   });
 
   test("a shape without a baseline and a baseline without a shape both fail", () => {
@@ -128,20 +122,20 @@ describe("the scorecard verdict", () => {
     expect(
       rows.filter(isFailingRow).map(({ shape, verdict }) => [shape, verdict]),
     ).toEqual([
-      ["term/none/1/first", SEARCH_SCORE_VERDICT.noBaseline],
-      ["term/none/1/deep", SEARCH_SCORE_VERDICT.staleBaseline],
+      ["term/none/1/first", SCORE_VERDICT.noBaseline],
+      ["term/none/1/deep", SCORE_VERDICT.staleBaseline],
     ]);
   });
 
   test("the table lists every changed row and counts the rest", () => {
-    const table = searchScoreTable(
+    const table = scoreTable(
       judged(measurement({ work: { pgStatements: 11 } })),
     );
     expect(table).toContain(
       "| shape | stage | base | branch | delta | verdict |",
     );
     expect(table).toContain(
-      `| term/none/1/first | pgStatements | 10 | 11 | +1 | ${SEARCH_SCORE_VERDICT.rose} |`,
+      `| term/none/1/first | pgStatements | 10 | 11 | +1 | ${SCORE_VERDICT.rose} |`,
     );
     expect(table).toContain("16 of 17 rows unchanged.");
   });
@@ -165,15 +159,13 @@ describe("rank-biased overlap", () => {
 
 describe("a changed page's review", () => {
   test("lists each decision whose rank differs, including ones that left or entered", () => {
-    expect(
-      searchScorePageMoves(["a", "b", "c", "d"], ["b", "a", "c", "e"]),
-    ).toEqual([
+    expect(scorePageMoves(["a", "b", "c", "d"], ["b", "a", "c", "e"])).toEqual([
       { id: "b", base: 2, branch: 1 },
       { id: "a", base: 1, branch: 2 },
       { id: "e", base: null, branch: 4 },
       { id: "d", base: 4, branch: null },
     ]);
-    expect(searchScorePageMoves(["a", "b"], ["a", "b"])).toEqual([]);
+    expect(scorePageMoves(["a", "b"], ["a", "b"])).toEqual([]);
   });
 
   test("names each moved decision's court and instance, and prints the page to pin", () => {
