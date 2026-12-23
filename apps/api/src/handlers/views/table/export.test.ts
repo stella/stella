@@ -25,7 +25,6 @@ import {
   buildExportTable,
   buildXlsxExport,
   sanitizeSpreadsheetText,
-  sanitizeWorksheetName,
   SPREADSHEET_EXPORT_LIMITS,
 } from "@/api/lib/views/table-export";
 import { auditRecorderDouble } from "@/api/tests/helpers/audit-recorder-double";
@@ -53,14 +52,6 @@ const exportLink = {
 const exportOptions = (
   justificationByFieldId = new Map<string, JustificationContent>(),
 ) => ({ link: exportLink, justificationByFieldId });
-
-const flagStyleIds = {
-  "needs-review": 3,
-  important: 4,
-  "follow-up": 5,
-  contradiction: 6,
-  verified: 7,
-} as const;
 
 const flagFillColors = {
   "needs-review": "FFFEF3E2",
@@ -556,14 +547,6 @@ describe("table export", () => {
     expect(sanitized.endsWith("\n[truncated]")).toBe(true);
   });
 
-  test("worksheet names obey Excel's name limit and forbidden characters", () => {
-    const name = sanitizeWorksheetName("[]:*?/\\");
-    expect(name).toBe("Table");
-    expect(
-      sanitizeWorksheetName("Matter export with a very long legal matter name"),
-    ).toHaveLength(SPREADSHEET_EXPORT_LIMITS.worksheetNameChars);
-  });
-
   test("xlsx worksheet name comes from the matter name", async () => {
     const bytes = await buildXlsxExport({
       columns: [
@@ -786,10 +769,15 @@ describe("table export", () => {
           const sheet = await zip.entry("xl/worksheets/sheet1.xml")?.text();
           const styles = await zip.entry("xl/styles.xml")?.text();
 
-          expect(sheet).toContain(
-            `<c r="A2" s="${flagStyleIds[flagId]}" t="inlineStr">`,
-          );
-          expect(styles).toContain(`fgColor rgb="${flagFillColors[flagId]}"`);
+          const styleId = /<c r="A2" s="(\d+)"/u.exec(sheet ?? "")?.[1];
+          const cellFormats = /<cellXfs.*<\/cellXfs>/su.exec(styles ?? "")?.[0];
+          const fillId = [
+            ...(cellFormats ?? "").matchAll(/<xf [^>]*fillId="(\d+)"/gu),
+          ][Number(styleId)]?.[1];
+          const fill = [...(styles ?? "").matchAll(/<fill>.*?<\/fill>/gu)][
+            Number(fillId)
+          ]?.[0];
+          expect(fill).toContain(`fgColor rgb="${flagFillColors[flagId]}"`);
         }),
         { numRuns: cellFlagIds.length },
       );

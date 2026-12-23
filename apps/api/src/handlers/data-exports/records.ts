@@ -11,6 +11,8 @@
 import { panic } from "better-result";
 import type { InferSelectModel, Table } from "drizzle-orm";
 
+import { escapeCSV } from "@stll/spreadsheet/csv";
+
 import type {
   clauseCategories,
   clauses,
@@ -33,7 +35,6 @@ import type {
   workspaceContacts,
   workspaces,
 } from "@/api/db/schema";
-import { escapeCSV } from "@/api/lib/csv";
 
 type Disposition = "export" | "omit";
 

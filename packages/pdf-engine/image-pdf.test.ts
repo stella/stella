@@ -1,15 +1,23 @@
-import { describe, expect, test } from "bun:test";
+import { panic } from "better-result";
+import { beforeAll, describe, expect, test } from "bun:test";
 import { deflateSync } from "node:zlib";
 
-import { openDarklineDocument } from "@/api/lib/files/darkline-document";
-import { readImageHeader } from "@/api/lib/files/image-header";
-import {
-  type ImagePage,
-  imagePagesToPdf,
-  imageToPdf,
-} from "@/api/lib/files/image-pdf";
-import { splitJpeg, splitPng } from "@/api/tests/helpers/image-fixtures";
-import { inspectPdfPages } from "@/api/tests/helpers/pdf-pages";
+import { rejectionOf } from "@stll/property-testing/rejection";
+
+import { initSync, PdfDocument } from "./generated/darkline.js";
+import enginePath from "./generated/darkline_bg.wasm" with { type: "file" };
+import { splitJpeg, splitPng, withJpegSize } from "./image-fixture.ts";
+import { readImageHeader } from "./image-header.ts";
+import { type ImagePage, imagePagesToPdf, imageToPdf } from "./image-pdf.ts";
+
+beforeAll(async () => {
+  initSync({ module: await Bun.file(enginePath).arrayBuffer() });
+});
+
+const pageCount = (pdf: Uint8Array) => {
+  using document = new PdfDocument(pdf);
+  return document.pageCount;
+};
 
 type Rendered = {
   pageWidth: number;
@@ -18,30 +26,22 @@ type Rendered = {
 };
 
 /** Render the only page and sample colours at fractional positions (top-left origin). */
-const renderOnlyPage = async (pdfBytes: Uint8Array): Promise<Rendered> => {
-  const document = (await openDarklineDocument(pdfBytes)).unwrap();
+const renderOnlyPage = (pdfBytes: Uint8Array): Rendered => {
+  using document = new PdfDocument(pdfBytes);
   expect(document.pageCount).toBe(1);
-  const { pointWidth, pointHeight } = document.pageSize(0).unwrap();
-  const render = document
-    .renderPage({
-      index: 0,
-      width: Math.floor(pointWidth),
-      height: Math.floor(pointHeight),
-    })
-    .unwrap();
-  document.close();
+  const pageWidth = document.width(0);
+  const pageHeight = document.height(0);
+  const width = Math.floor(pageWidth);
+  const height = Math.floor(pageHeight);
+  const rgba = document.render(0, width, height);
   return {
-    pageWidth: pointWidth,
-    pageHeight: pointHeight,
+    pageWidth,
+    pageHeight,
     colorAt: (fx, fy) => {
-      const x = Math.floor(render.width * fx);
-      const y = Math.floor(render.height * fy);
-      const index = (y * render.width + x) * 4;
-      return [
-        render.rgba[index] ?? 0,
-        render.rgba[index + 1] ?? 0,
-        render.rgba[index + 2] ?? 0,
-      ];
+      const x = Math.floor(width * fx);
+      const y = Math.floor(height * fy);
+      const index = (y * width + x) * 4;
+      return [rgba[index] ?? 0, rgba[index + 1] ?? 0, rgba[index + 2] ?? 0];
     },
   };
 };
@@ -68,7 +68,7 @@ describe("image to PDF without a browser", () => {
         mimeType: "image/png",
       });
 
-      const rendered = await renderOnlyPage(pdf);
+      const rendered = renderOnlyPage(pdf);
       expect(rendered.pageWidth).toBeCloseTo(48, 3);
       expect(rendered.pageHeight).toBeCloseTo(24, 3);
       expect(isRed(rendered.colorAt(0.25, 0.5))).toBe(true);
@@ -91,10 +91,8 @@ describe("image to PDF without a browser", () => {
     });
 
     expect(Buffer.from(pdf).includes(jpeg)).toBe(true);
-    const loaded = await inspectPdfPages(pdf);
-    expect(loaded).toHaveLength(1);
     expect(new TextDecoder("latin1").decode(pdf)).toContain("/DCTDecode");
-    const rendered = await renderOnlyPage(pdf);
+    const rendered = renderOnlyPage(pdf);
     expect(rendered.pageWidth).toBeCloseTo(48, 3);
     expect(rendered.pageHeight).toBeCloseTo(24, 3);
     expect(isRed(rendered.colorAt(0.25, 0.5))).toBe(true);
@@ -124,7 +122,7 @@ describe("image to PDF without a browser", () => {
         return;
       }
 
-      const rendered = await renderOnlyPage(
+      const rendered = renderOnlyPage(
         await imageToPdf({ bytes: jpeg, header, mimeType: "image/jpeg" }),
       );
 
@@ -175,13 +173,13 @@ describe("image pages under a byte budget", () => {
       height: 16,
       rgba,
     } as const;
-    const result = await imagePagesToPdf([page]);
+    const result = await imagePagesToPdf([page], { maxBytes: 1024 * 1024 });
     expect(result.type).toBe("pdf");
     if (result.type === "pdf") {
       const pdf = new TextDecoder("latin1").decode(result.bytes);
       expect(pdf).toContain("/DeviceGray");
       expect(pdf).toContain("/SMask");
-      const rendered = await renderOnlyPage(result.bytes);
+      const rendered = renderOnlyPage(result.bytes);
       expect(rendered.colorAt(0.25, 0.5)).toEqual([0, 0, 0]);
       expect(rendered.colorAt(0.75, 0.5)).toEqual([255, 255, 255]);
     }
@@ -197,7 +195,51 @@ describe("image pages under a byte budget", () => {
     expect(pdf.type).toBe("pdf");
     expect(pulled.count).toBe(10);
     if (pdf.type === "pdf") {
-      expect((await inspectPdfPages(pdf.bytes)).length).toBe(10);
+      expect(pageCount(pdf.bytes)).toBe(10);
     }
+  });
+});
+
+describe("image pages over the pixel limit", () => {
+  const declaresTooMany = { width: 8001, height: 5000 };
+
+  test("the largest page the limit admits is written", async () => {
+    const jpeg = withJpegSize(await splitJpeg(64, 32, 1), {
+      width: 8000,
+      height: 5000,
+    });
+    const header = readImageHeader(jpeg, "image/jpeg");
+    expect(header).toMatchObject({ width: 8000, height: 5000 });
+    const pdf = await imageToPdf({
+      bytes: jpeg,
+      header: header ?? panic("The fixture has a header"),
+      mimeType: "image/jpeg",
+    });
+    expect(pageCount(pdf)).toBe(1);
+  });
+
+  test.each(["jpeg", "rgba"] as const)("refuses a %s page", async (kind) => {
+    const pages = {
+      jpeg: {
+        kind: "encoded",
+        mimeType: "image/jpeg",
+        bytes: withJpegSize(await splitJpeg(64, 32, 1), declaresTooMany),
+        orientation: 1,
+      },
+      // Refused on its declared size, before its pixels are read.
+      rgba: {
+        kind: "rgba",
+        ...declaresTooMany,
+        rgba: new Uint8Array(),
+        orientation: 1,
+      },
+    } as const satisfies Record<typeof kind, ImagePage>;
+    expect(
+      String(
+        await rejectionOf(
+          imagePagesToPdf([pages[kind]], { maxBytes: 1024 * 1024 }),
+        ),
+      ),
+    ).toContain("exceeds the pixel limit");
   });
 });

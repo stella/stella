@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 
-import { CSV_PARSE_STATUS, escapeCSV, parseCSV } from "@/api/lib/csv";
+import { CSV_PARSE_STATUS, escapeCSV, parseCSV } from "./csv.ts";
 
 // Invariants over a large, fuzzed input space live in csv.property.test.ts
 // (fast-check). These example tests pin the exact emitted strings for the

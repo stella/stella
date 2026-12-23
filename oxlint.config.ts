@@ -180,7 +180,7 @@ const colourExemptions = [
       // Seeded sample emails and documents.
       "apps/api/scripts/seed-content/**",
       // The XLSX comment shape's fill is Excel's own comment default.
-      "apps/api/src/lib/views/table-export.ts",
+      "packages/spreadsheet/src/xlsx.ts",
       // An awareness placeholder the collaboration server replaces; never drawn.
       "apps/web/src/components/docx/use-folio-collaboration-room.ts",
       // A third-party page's computed colours, compared to find hidden text.

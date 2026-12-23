@@ -1,8 +1,9 @@
 import { describe, expect, test } from "bun:test";
 import { deflateSync } from "node:zlib";
 
-import { readPngPixels } from "@/api/lib/files/png-pixels";
-import { declaredPng, splitPng } from "@/api/tests/helpers/image-fixtures";
+import { declaredPng, splitPng } from "./image-fixture.ts";
+import { IMAGE_PIXELS_MAX } from "./image-header.ts";
+import { readPngPixels } from "./png-pixels.ts";
 
 const chunk = (type: string, data: Uint8Array) => {
   const typeBytes = new TextEncoder().encode(type);
@@ -206,5 +207,23 @@ describe("reading the pixels of an 8-bit PNG", () => {
     ["bytes that are not a PNG", () => new TextEncoder().encode("not a png")],
   ])("refuses %s", (_name, build) => {
     expect(readPngPixels(build())).toBeNull();
+  });
+
+  test("refuses a complete PNG over the pixel limit", () => {
+    const width = 8001;
+    const height = 5000;
+    expect(width * height).toBeGreaterThan(IMAGE_PIXELS_MAX);
+    const ihdr = new Uint8Array(13);
+    const view = new DataView(ihdr.buffer);
+    view.setUint32(0, width);
+    view.setUint32(4, height);
+    ihdr[8] = 8;
+    const png = Buffer.concat([
+      Uint8Array.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+      chunk("IHDR", ihdr),
+      chunk("IDAT", deflateSync(new Uint8Array(height * (width + 1)))),
+      chunk("IEND", new Uint8Array()),
+    ]);
+    expect(readPngPixels(png)).toBeNull();
   });
 });

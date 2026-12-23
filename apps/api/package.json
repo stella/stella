@@ -206,6 +206,7 @@
     "@stll/scripts": "workspace:*",
     "@stll/sha256": "workspace:*",
     "@stll/skills": "workspace:*",
+    "@stll/spreadsheet": "workspace:*",
     "@stll/stable-stringify": "workspace:*",
     "@stll/start-runtime": "workspace:^",
     "@stll/template-conditions": "workspace:*",

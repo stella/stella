@@ -5,6 +5,7 @@ import {
   SELLER_LOGO_REFUSAL_CODE,
 } from "@stll/api-contract/seller-logo";
 import type { SellerLogoFormat } from "@stll/api-contract/seller-logo";
+import { readImageHeader } from "@stll/pdf-engine/image-header";
 
 import { envBase } from "@/api/env-base";
 import type { SafeId } from "@/api/lib/branded-types";
@@ -12,7 +13,6 @@ import { createSafeId } from "@/api/lib/branded-types";
 import { isDeploymentFeatureEnabled } from "@/api/lib/deployment-feature";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { deleteOrganizationFilesWithSignal } from "@/api/lib/files/delete-organization-file";
-import { readImageHeader } from "@/api/lib/files/image-header";
 import { writeOrganizationFile } from "@/api/lib/files/organization-file-usage";
 import type { CheckedFileWrite } from "@/api/lib/files/organization-file-usage";
 import { failureSink } from "@/api/lib/observability/failure";

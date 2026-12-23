@@ -3,12 +3,9 @@ import fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 
-import type { HeaderReadableImageMimeType } from "@/api/lib/files/image-header";
-import { readImageHeader, readImageTag } from "@/api/lib/files/image-header";
-import {
-  heicFixture,
-  withHeifRotation,
-} from "@/api/tests/helpers/image-fixtures";
+import { heicFixture, withHeifRotation } from "./image-fixture.ts";
+import type { HeaderReadableImageMimeType } from "./image-header.ts";
+import { readImageHeader, readImageTag } from "./image-header.ts";
 
 test("image tags require four exact bytes at a nonnegative integer offset", () => {
   assertProperty(

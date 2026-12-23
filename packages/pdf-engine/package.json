@@ -10,15 +10,30 @@
     "./test-fixture": "./test-fixture.ts",
     "./editor": "./editor/generated/editor.js",
     "./editor.wasm": "./editor/generated/editor_bg.wasm",
-    "./darkline.wasm": "./generated/darkline_bg.wasm"
+    "./darkline.wasm": "./generated/darkline_bg.wasm",
+    "./image-fixture": "./image-fixture.ts",
+    "./image-header": "./image-header.ts",
+    "./image-pdf": "./image-pdf.ts",
+    "./page-editor": "./page-editor.ts",
+    "./png-pixels": "./png-pixels.ts"
   },
   "devDependencies": {
-    "better-result": "catalog:"
+    "@stll/heic-decoder": "workspace:*",
+    "@stll/property-testing": "workspace:*",
+    "@stll/typescript-config": "workspace:*",
+    "bun-types": "catalog:",
+    "fast-check": "catalog:"
   },
   "scripts": {
     "build:editor": "bash editor/build.sh",
     "build:wasm": "bash build.sh",
     "lint": "cd ../.. && bun scripts/lint.ts packages/pdf-engine",
-    "typecheck": "bun check -i --no-pretty --all --project=tsconfig.json"
+    "typecheck": "bun check -i --no-pretty --all --project=tsconfig.json",
+    "test": "bun test",
+    "test:property": "bun test --preload @stll/property-testing/preload $(grep -lE 'fc\\.assert|assertProperty' *.test.ts)"
+  },
+  "dependencies": {
+    "@stll/concurrency": "workspace:*",
+    "better-result": "catalog:"
   }
 }

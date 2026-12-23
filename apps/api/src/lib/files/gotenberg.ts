@@ -14,6 +14,13 @@ import {
   type FailureReason,
 } from "@stll/errors";
 import { fetchWithTimeout } from "@stll/fetch";
+import type { ImageHeader } from "@stll/pdf-engine/image-header";
+import type { EmbeddableImageMimeType } from "@stll/pdf-engine/image-pdf";
+import {
+  canEmbedInProcess,
+  imageToPdf,
+  isEmbeddableImageMimeType,
+} from "@stll/pdf-engine/image-pdf";
 import { readCappedBytes } from "@stll/skills/streaming";
 
 import { envConverter } from "@/api/env-converter";
@@ -37,13 +44,6 @@ import {
   type HeifMimeType,
   isHeifMimeType,
 } from "@/api/lib/files/heif";
-import type { ImageHeader } from "@/api/lib/files/image-header";
-import type { EmbeddableImageMimeType } from "@/api/lib/files/image-pdf";
-import {
-  canEmbedInProcess,
-  imageToPdf,
-  isEmbeddableImageMimeType,
-} from "@/api/lib/files/image-pdf";
 import {
   type WebArchiveError,
   webArchiveToHtml,

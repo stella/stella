@@ -3,7 +3,7 @@ import fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 
-import { CSV_PARSE_STATUS, escapeCSV, parseCSV } from "@/api/lib/csv";
+import { CSV_PARSE_STATUS, escapeCSV, parseCSV } from "./csv.ts";
 
 /**
  * Minimal RFC 4180 single-field reader: given the text of one CSV cell as

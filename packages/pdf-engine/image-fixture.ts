@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { deflateSync } from "node:zlib";
 
-import type { ImageOrientation } from "@/api/lib/files/image-header";
+import type { ImageOrientation } from "./image-header.ts";
 
 const RED = [255, 0, 0] as const;
 const BLUE = [0, 0, 255] as const;
@@ -198,6 +198,25 @@ export const withJpegComponents = (
   return copy;
 };
 
+/** `jpeg` with its frame header declaring another size over the same scan. */
+export const withJpegSize = (
+  jpeg: Uint8Array,
+  { height, width }: { height: number; width: number },
+): Uint8Array => {
+  const copy = jpeg.slice();
+  const view = new DataView(copy.buffer);
+  for (let offset = 2; offset + 9 < copy.length;) {
+    const marker = copy[offset + 1] ?? 0;
+    if (marker >= 0xc0 && marker <= 0xc2) {
+      view.setUint16(offset + 5, height);
+      view.setUint16(offset + 7, width);
+      return copy;
+    }
+    offset += 2 + view.getUint16(offset + 2);
+  }
+  return panic("The JPEG fixture has no frame header");
+};
+
 /** {@link splitPng} as a JPEG carrying an EXIF `orientation`. */
 export const splitJpeg = async (
   width: number,
@@ -288,7 +307,10 @@ const gifImageData = (indices: readonly number[]): Uint8Array => {
   const blocks: number[] = [2];
   for (let offset = 0; offset < packed.length; offset += 255) {
     const block = packed.slice(offset, offset + 255);
-    blocks.push(block.length, ...block);
+    blocks.push(block.length);
+    for (const byte of block) {
+      blocks.push(byte);
+    }
   }
   blocks.push(0);
   return Uint8Array.from(blocks);

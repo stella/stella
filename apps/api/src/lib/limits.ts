@@ -597,11 +597,6 @@ export const LIMITS = {
    *  organization. Reaching it rejects the deletion rather than dropping the
    *  remainder: an unrecorded page is an object nothing can name again. */
   organizationStorageTeardownPagesMax: 1000,
-  /** Source pixels (width × height) the thumbnail pipeline will decode. The
-   *  encoded file size does not bound the work: a small file can declare a
-   *  surface of any size, so the budget is checked against the header
-   *  dimensions before the surface is allocated. */
-  imageDerivativeSourcePixelsMax: 40_000_000,
   /** Canvas pixels of a tiled HEIF photo (a grid, as phones write) whose
    *  preview is decoded tile by tile straight into the page image, so its
    *  memory is one tile plus `pdfRenderImagePixelsMax`, whatever the canvas.

@@ -1,13 +1,14 @@
 import { panic } from "better-result";
 import { deflateSync } from "node:zlib";
 
-import { createPdfSources } from "@/api/lib/files/darkline-page-editor";
 import {
+  IMAGE_PIXELS_MAX,
   type ImageHeader,
   type ImageOrientation,
   readImageHeader,
-} from "@/api/lib/files/image-header";
-import { type PngPixels, readPngPixels } from "@/api/lib/files/png-pixels";
+} from "./image-header.ts";
+import { createPdfSources } from "./page-editor.ts";
+import { type PngPixels, readPngPixels } from "./png-pixels.ts";
 
 /** Image formats embedded into a PDF directly, without a converter. */
 const EMBEDDABLE_IMAGE_MIME_TYPES = {
@@ -186,8 +187,16 @@ const compressPixels = ({ height, rgba, width }: PngPixels) => {
   };
 };
 
+const requirePixelBudget = (width: number, height: number) => {
+  if (width * height > IMAGE_PIXELS_MAX) {
+    panic("An image page exceeds the pixel limit");
+  }
+};
+
+/** Every page passes the pixel budget here, whoever built it. */
 const encodePage = (page: ImagePage) => {
   if (page.kind === "rgba") {
+    requirePixelBudget(page.width, page.height);
     return compressPixels(page);
   }
   if (page.mimeType === "image/png") {
@@ -200,6 +209,7 @@ const encodePage = (page: ImagePage) => {
   if (header?.encoding?.format !== "jpeg" || !canEmbedInProcess(header)) {
     return panic("Unsupported JPEG encoding");
   }
+  requirePixelBudget(header.width, header.height);
   return {
     width: header.width,
     height: header.height,
@@ -215,7 +225,7 @@ type ImagePagesOptions = {
    * Image bytes the PDF may hold. Pages are added until one takes it past
    * this; the result is then `too-large` and no further page is decoded.
    */
-  maxBytes?: number;
+  maxBytes: number;
   /** Single-page notice for a truncated scan. */
   notice?: Uint8Array;
 };
@@ -231,7 +241,7 @@ export type ImagePagesPdf =
  */
 export const imagePagesToPdf = async (
   pages: Iterable<ImagePage>,
-  { notice, maxBytes = Number.POSITIVE_INFINITY }: ImagePagesOptions = {},
+  { notice, maxBytes }: ImagePagesOptions,
 ): Promise<ImagePagesPdf> => {
   using sources = await createPdfSources();
   const end = notice === undefined ? undefined : sources.source(notice);
@@ -290,9 +300,10 @@ export const imageToPdf = async ({
   header: ImageHeader;
   mimeType: EmbeddableImageMimeType;
 }): Promise<Uint8Array> => {
-  const pdf = await imagePagesToPdf([
-    { kind: "encoded", mimeType, bytes, orientation: header.orientation },
-  ]);
+  const pdf = await imagePagesToPdf(
+    [{ kind: "encoded", mimeType, bytes, orientation: header.orientation }],
+    { maxBytes: Number.POSITIVE_INFINITY },
+  );
   // Without a byte budget every image fits.
   return pdf.type === "pdf"
     ? pdf.bytes

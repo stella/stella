@@ -143,6 +143,7 @@
         "@stll/scripts": "workspace:*",
         "@stll/sha256": "workspace:*",
         "@stll/skills": "workspace:*",
+        "@stll/spreadsheet": "workspace:*",
         "@stll/stable-stringify": "workspace:*",
         "@stll/start-runtime": "workspace:^",
         "@stll/template-conditions": "workspace:*",
@@ -1712,8 +1713,16 @@
     "packages/pdf-engine": {
       "name": "@stll/pdf-engine",
       "version": "0.0.0",
-      "devDependencies": {
+      "dependencies": {
+        "@stll/concurrency": "workspace:*",
         "better-result": "catalog:",
+      },
+      "devDependencies": {
+        "@stll/heic-decoder": "workspace:*",
+        "@stll/property-testing": "workspace:*",
+        "@stll/typescript-config": "workspace:*",
+        "bun-types": "catalog:",
+        "fast-check": "catalog:",
       },
     },
     "packages/permissions": {
@@ -1938,6 +1947,23 @@
       "devDependencies": {
         "@stll/typescript-config": "workspace:*",
         "bun-types": "catalog:",
+      },
+    },
+    "packages/spreadsheet": {
+      "name": "@stll/spreadsheet",
+      "version": "0.0.0",
+      "dependencies": {
+        "@stll/docx-core": "catalog:",
+        "@stll/time": "0.5.2",
+        "better-result": "catalog:",
+      },
+      "devDependencies": {
+        "@silurus/ooxml": "catalog:",
+        "@stll/property-testing": "workspace:*",
+        "@stll/typescript-config": "workspace:*",
+        "bun-types": "catalog:",
+        "fast-check": "catalog:",
+        "ssf": "catalog:",
       },
     },
     "packages/ssr-kit": {
@@ -3907,6 +3933,8 @@
     "@stll/skill-runner": ["@stll/skill-runner@workspace:apps/skill-runner"],
 
     "@stll/skills": ["@stll/skills@workspace:packages/skills"],
+
+    "@stll/spreadsheet": ["@stll/spreadsheet@workspace:packages/spreadsheet"],
 
     "@stll/ssr-kit": ["@stll/ssr-kit@workspace:packages/ssr-kit"],
 
