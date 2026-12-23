@@ -1,15 +1,27 @@
 import { describe, expect, test } from "bun:test";
+import fc from "fast-check";
 
+import { assertProperty } from "@stll/property-testing";
 import { normalizeUnicode } from "@stll/text-normalize";
 
-import { extractDocumentCitations } from "./extract";
+import { replaceNulBytesWithSpace } from "@/api/lib/search/index-entity";
+
+import {
+  extractDocumentCitations,
+  MAX_DOCUMENT_CITATION_CHARS,
+} from "./extract";
+
+const FIXED_CITED_ON = () => "2026-06-01";
 
 describe("matter document citation occurrences", () => {
   test("retains repeated mentions and offsets in the original decomposed text", () => {
     const docket = normalizeUnicode("sen. zn. 29 NSČR 112/2013", "NFD");
     const prefix = "📄 Dossier — ";
     const text = `${prefix}${docket}; ${docket}`;
-    const rows = extractDocumentCitations({ text });
+    const { occurrences: rows } = extractDocumentCitations({
+      text,
+      citedOn: FIXED_CITED_ON,
+    });
     expect(rows.map(({ start }) => start)).toEqual([
       prefix.length,
       text.lastIndexOf(docket),
@@ -24,11 +36,28 @@ describe("matter document citation occurrences", () => {
     }
   });
 
+  test("preserves UTF-16 offsets for NFD CJEU citation ranges", () => {
+    const raw = normalizeUnicode(
+      "ve věcech C-156/21 až C-157/21, EU:C:2022:97",
+      "NFD",
+    );
+    expect(raw).not.toBe(normalizeUnicode(raw, "NFC"));
+    const { occurrences } = extractDocumentCitations({
+      text: raw,
+      citedOn: FIXED_CITED_ON,
+    });
+    expect(occurrences.length).toBeGreaterThan(0);
+    for (const row of occurrences) {
+      expect(raw.slice(row.start, row.end)).toBe(row.rawText);
+    }
+  });
+
   test("a docket's ECLI is local to each mention", () => {
     const text = "C‑156/21, EU:C:2022:97 and C‑156/21, EU:C:2022:98";
-    const rows = extractDocumentCitations({ text }).filter(
-      (row) => row.rawText === "C‑156/21",
-    );
+    const rows = extractDocumentCitations({
+      text,
+      citedOn: FIXED_CITED_ON,
+    }).occurrences.filter((row) => row.rawText === "C‑156/21");
     expect(rows).toMatchObject([
       {
         kind: "decision",
@@ -43,16 +72,24 @@ describe("matter document citation occurrences", () => {
     ]);
   });
 
-  test("uses a practice jurisdiction to disambiguate and never takes the first grammar by accident", () => {
+  test("uses a practice jurisdiction to disambiguate bare dockets and leaves empty/multi ambiguous", () => {
     const text = "sp. zn. 21 Cdo 1234/2020";
-    expect(extractDocumentCitations({ text })).toMatchObject([
-      { jurisdiction: null },
-    ]);
     expect(
-      extractDocumentCitations({ text, jurisdictions: ["SVK", "CZE"] }),
+      extractDocumentCitations({ text, citedOn: FIXED_CITED_ON }).occurrences,
     ).toMatchObject([{ jurisdiction: null }]);
     expect(
-      extractDocumentCitations({ text, jurisdictions: ["CZ"] }),
+      extractDocumentCitations({
+        text,
+        jurisdictions: ["SVK", "CZE"],
+        citedOn: FIXED_CITED_ON,
+      }).occurrences,
+    ).toMatchObject([{ jurisdiction: null }]);
+    expect(
+      extractDocumentCitations({
+        text,
+        jurisdictions: ["CZ"],
+        citedOn: FIXED_CITED_ON,
+      }).occurrences,
     ).toMatchObject([
       {
         jurisdiction: "CZE",
@@ -62,9 +99,126 @@ describe("matter document citation occurrences", () => {
     ]);
   });
 
+  test("scopes abbreviated statutes to practice jurisdictions: CZ, SK, both, none, and EU", () => {
+    const text =
+      "Podle § 10 OZ a § 52 ZP a čl. 6 odst. 1 nařízení (EU) 2016/679.";
+
+    // CZ only: Czech Civil Code 89/2012 and Czech Labour Code 262/2006, never Slovak.
+    const cz = extractDocumentCitations({
+      text,
+      jurisdictions: ["CZ"],
+      citedOn: FIXED_CITED_ON,
+    }).occurrences;
+    expect(cz.filter((row) => row.jurisdiction === "SVK")).toEqual([]);
+    expect(cz).toMatchObject([
+      {
+        kind: "provision",
+        jurisdiction: "CZE",
+        rawText: "§ 10",
+        eli: "https://www.e-sbirka.cz/eli/cz/sb/2012/89",
+        anchor: "par_10",
+      },
+      {
+        kind: "provision",
+        jurisdiction: "CZE",
+        rawText: "§ 52",
+        eli: "https://www.e-sbirka.cz/eli/cz/sb/2006/262",
+        anchor: "par_52",
+      },
+      {
+        kind: "provision",
+        jurisdiction: "EU",
+      },
+    ]);
+
+    // SK only: Slovak Civil Code 40/1964 and Slovak Labour Code 311/2001, never Czech.
+    const sk = extractDocumentCitations({
+      text,
+      jurisdictions: ["SK"],
+      citedOn: FIXED_CITED_ON,
+    }).occurrences;
+    expect(sk.filter((row) => row.jurisdiction === "CZE")).toEqual([]);
+    expect(sk).toMatchObject([
+      {
+        kind: "provision",
+        jurisdiction: "SVK",
+        rawText: "§ 10",
+        eli: "https://www.slov-lex.sk/eli/sk/zz/1964/40",
+        anchor: "paragraf-10",
+      },
+      {
+        kind: "provision",
+        jurisdiction: "SVK",
+        rawText: "§ 52",
+        eli: "https://www.slov-lex.sk/eli/sk/zz/2001/311",
+        anchor: "paragraf-52",
+      },
+      {
+        kind: "provision",
+        jurisdiction: "EU",
+      },
+    ]);
+
+    // Both CZ and SK: shared abbreviations are ambiguous (one occurrence per span, no link); EU still resolves.
+    const both = extractDocumentCitations({
+      text,
+      jurisdictions: ["CZ", "SK"],
+      citedOn: FIXED_CITED_ON,
+    }).occurrences;
+    expect(both).toMatchObject([
+      {
+        kind: "provision",
+        jurisdiction: null,
+        rawText: "§ 10",
+        eli: null,
+        anchor: null,
+      },
+      {
+        kind: "provision",
+        jurisdiction: null,
+        rawText: "§ 52",
+        eli: null,
+        anchor: null,
+      },
+      {
+        kind: "provision",
+        jurisdiction: "EU",
+      },
+    ]);
+
+    // No practice jurisdictions: national abbreviations are ambiguous; EU still resolves.
+    const none = extractDocumentCitations({
+      text,
+      jurisdictions: [],
+      citedOn: FIXED_CITED_ON,
+    }).occurrences;
+    expect(none).toMatchObject([
+      {
+        kind: "provision",
+        jurisdiction: null,
+        rawText: "§ 10",
+        eli: null,
+        anchor: null,
+      },
+      {
+        kind: "provision",
+        jurisdiction: null,
+        rawText: "§ 52",
+        eli: null,
+        anchor: null,
+      },
+      {
+        kind: "provision",
+        jurisdiction: "EU",
+      },
+    ]);
+  });
+
   test("a full US reporter reference retains its pin, without guessing an antecedent for Id.", () => {
     const text = "See 347 U.S. 483, 490 (1954). Id. at 491.";
-    expect(extractDocumentCitations({ text })).toMatchObject([
+    expect(
+      extractDocumentCitations({ text, citedOn: FIXED_CITED_ON }).occurrences,
+    ).toMatchObject([
       {
         kind: "decision",
         jurisdiction: "USA",
@@ -74,9 +228,13 @@ describe("matter document citation occurrences", () => {
     ]);
   });
 
-  test("coordinates provisions sharing a gazette number and keeps each target's own printed span", () => {
+  test("coordinates provisions sharing a gazette number and scopes abbreviated codes", () => {
     const text = "§ 3 a 5 zákona č. 1/2000 Sb. a § 17 odst. 1 s. ř. s.";
-    const rows = extractDocumentCitations({ text });
+    const { occurrences: rows } = extractDocumentCitations({
+      text,
+      jurisdictions: ["CZ"],
+      citedOn: FIXED_CITED_ON,
+    });
     expect(rows).toMatchObject([
       {
         kind: "provision",
@@ -87,12 +245,14 @@ describe("matter document citation occurrences", () => {
       },
       {
         kind: "provision",
+        jurisdiction: "CZE",
         rawText: "5",
         anchor: "par_5",
         eli: "https://www.e-sbirka.cz/eli/cz/sb/2000/1",
       },
       {
         kind: "provision",
+        jurisdiction: "CZE",
         rawText: "§ 17 odst. 1",
         anchor: "par_17-odst_1",
         reference: { section: 17, subsection: "1" },
@@ -103,33 +263,182 @@ describe("matter document citation occurrences", () => {
     }
   });
 
-  test("merges grammar results in printed order, then applies the limit", () => {
-    const text = "Article 6(1)(a) GDPR; ECLI:EU:C:2020:123; 42 U.S.C. § 1983.";
-    const rows = extractDocumentCitations({ text, jurisdictions: ["USA"] });
-    expect(rows).toMatchObject([
-      {
-        kind: "provision",
-        jurisdiction: "EU",
-        anchor: "art_6-par_1-pt_a",
-        eli: "http://data.europa.eu/eli/reg/2016/679/oj",
-      },
-      { kind: "decision", jurisdiction: "EU", key: "euc2020123" },
-      { kind: "provision", jurisdiction: "USA", eli: "/us/usc/t42/s1983" },
-    ]);
-    expect(extractDocumentCitations({ text, limit: 2 })).toEqual(
-      rows.slice(0, 2),
-    );
-    expect(extractDocumentCitations({ text, limit: 0 })).toEqual([]);
+  test("scans past a window boundary without duplicating or truncating a spanning citation", () => {
+    const citation = "§ 12 zákona č. 89/2012 Sb.";
+    const prefix = "a".repeat(16_380);
+    const text = `${prefix}${citation} end`;
+    const { occurrences: rows } = extractDocumentCitations({
+      text,
+      citedOn: FIXED_CITED_ON,
+    });
+    expect(rows).toHaveLength(1);
+    const hit = rows.at(0);
+    expect(hit).toMatchObject({ start: prefix.length, rawText: "§ 12" });
+    expect(hit && text.slice(hit.start, hit.end)).toBe("§ 12");
   });
 
-  test("window edges neither drop nor duplicate a citation", () => {
-    const first = "ECLI:EU:C:2020:123";
-    const second = "Article 6(1)(a) GDPR";
-    const text = `${" ".repeat(16_379)}${first}; ${" ".repeat(16_365)}${second}`;
-    const rows = extractDocumentCitations({ text });
-    expect(rows.map(({ rawText }) => rawText)).toEqual([first, second]);
-    for (const row of rows) {
-      expect(text.slice(row.start, row.end)).toBe(row.rawText);
+  test("infers GBR for neutral citations like [2024] UKSC 1 regardless of practice jurisdictions", () => {
+    const text = "See [2024] UKSC 1 for the principle.";
+    for (const jurisdictions of [[], ["CZ"], ["GB"]] as const) {
+      expect(
+        extractDocumentCitations({
+          text,
+          jurisdictions,
+          citedOn: FIXED_CITED_ON,
+        }).occurrences,
+      ).toMatchObject([
+        {
+          kind: "decision",
+          jurisdiction: "GBR",
+          rawText: "[2024] UKSC 1",
+          identifier: { type: "neutral-citation", value: "[2024] UKSC 1" },
+        },
+      ]);
     }
+  });
+
+  test("discovers standalone Austrian dockets such as 1 Ob 12/20a when AUT is configured", () => {
+    const text = "Vgl. OGH 1 Ob 12/20a zur Haftung.";
+    expect(
+      extractDocumentCitations({
+        text,
+        jurisdictions: ["AT"],
+        citedOn: FIXED_CITED_ON,
+      }).occurrences,
+    ).toMatchObject([
+      {
+        kind: "decision",
+        jurisdiction: "AUT",
+        rawText: "1 Ob 12/20a",
+        identifier: { type: "case-number", value: "1 Ob 12/20a" },
+      },
+    ]);
+    expect(
+      extractDocumentCitations({
+        text,
+        jurisdictions: ["CZ"],
+        citedOn: FIXED_CITED_ON,
+      }).occurrences,
+    ).toEqual([]);
+  });
+
+  test("result does not depend on window size, including provision lists crossing a border", () => {
+    const snippetArb = fc.constantFrom(
+      "§ 1, § 2, § 3 a 5 zákona č. 89/2012 Sb.",
+      "Podle § 10 OZ a § 52 ZP.",
+      "sp. zn. 21 Cdo 1234/2020",
+      "See [2024] UKSC 1.",
+      "čl. 6 odst. 1 nařízení (EU) 2016/679",
+      "běžný text dokumentu ",
+    );
+    assertProperty(
+      "document citation extraction is invariant to window size",
+      fc.property(
+        fc.array(snippetArb, { minLength: 2, maxLength: 6 }),
+        fc.integer({ min: 64, max: 512 }),
+        fc.constantFrom<readonly string[]>([], ["CZ"], ["SK"], ["CZ", "SK"]),
+        (parts, windowSize, jurisdictions) => {
+          const text = parts.join(" ");
+          const whole = extractDocumentCitations({
+            text,
+            jurisdictions,
+            citedOn: FIXED_CITED_ON,
+            windowSize: text.length + 1,
+          });
+          const chunked = extractDocumentCitations({
+            text,
+            jurisdictions,
+            citedOn: FIXED_CITED_ON,
+            windowSize,
+          });
+          expect(chunked).toEqual(whole);
+        },
+      ),
+      { numRuns: 50 },
+    );
+  });
+
+  test("sets truncated when citations exceed limit", () => {
+    const text = Array.from({ length: 12 }, () => "§ 10 OZ").join("; ");
+    const result = extractDocumentCitations({
+      text,
+      jurisdictions: ["CZ"],
+      limit: 5,
+      citedOn: FIXED_CITED_ON,
+    });
+    expect(result.occurrences).toHaveLength(5);
+    expect(result.truncated).toBe(true);
+  });
+
+  test("preserves exact stored-text offsets across NUL bytes, NFD, surrogate pairs, and window boundaries", () => {
+    const snippetArb = fc.constantFrom(
+      "Podle § 10 OZ",
+      "§ 52 ZP",
+      "§ 3 a 5 zákona č. 89/2012 Sb.",
+      "sp. zn. 21 Cdo 1234/2020",
+      "ve věcech C-156/21 až C-157/21, EU:C:2022:97",
+      "čl. 6 odst. 1 nařízení (EU) 2016/679",
+      "See 347 U.S. 483, 490 (1954).",
+      "📄 Příloha \u0000 ",
+      "běžný text ",
+    );
+    const jurisdictionsArb = fc.constantFrom<readonly string[]>(
+      [],
+      ["CZ"],
+      ["SK"],
+      ["CZ", "SK"],
+    );
+
+    assertProperty(
+      "document citations offsets match stored text across Unicode, NUL bytes, and window borders",
+      fc.property(
+        fc.array(snippetArb, { minLength: 1, maxLength: 8 }),
+        fc.boolean(),
+        fc.integer({ min: 0, max: 16_420 }),
+        jurisdictionsArb,
+        (parts, useNfd, padLen, jurisdictions) => {
+          const pad =
+            padLen > 16_360 ? "x".repeat(padLen) : "x".repeat(padLen % 40);
+          const rawStored = `${pad}${parts.join(" ; ")}`;
+          const stored = useNfd
+            ? normalizeUnicode(rawStored, "NFD")
+            : rawStored;
+          const citationText = replaceNulBytesWithSpace(stored);
+          const { occurrences } = extractDocumentCitations({
+            text: citationText,
+            jurisdictions,
+            citedOn: FIXED_CITED_ON,
+          });
+          const seenSpans = new Map<string, string | null>();
+          for (const row of occurrences) {
+            expect(row.start).toBeGreaterThanOrEqual(0);
+            expect(row.end).toBeGreaterThan(row.start);
+            expect(row.end).toBeLessThanOrEqual(stored.length);
+            expect(row.rawText.length).toBeLessThanOrEqual(
+              MAX_DOCUMENT_CITATION_CHARS,
+            );
+            expect(row.rawText).not.toContain("\u0000");
+            expect(citationText.slice(row.start, row.end)).toBe(row.rawText);
+            // When no NUL byte sits inside the matched citation itself, stored text matches identically.
+            if (!stored.slice(row.start, row.end).includes("\u0000")) {
+              expect(stored.slice(row.start, row.end)).toBe(row.rawText);
+            }
+            // Two jurisdictions never both own one span.
+            const spanKey = `${row.kind}:${String(row.start)}:${String(row.end)}`;
+            const prev = seenSpans.get(spanKey);
+            if (
+              prev !== undefined &&
+              prev !== null &&
+              row.jurisdiction !== null
+            ) {
+              expect(row.jurisdiction).toBe(prev);
+            } else {
+              seenSpans.set(spanKey, row.jurisdiction);
+            }
+          }
+        },
+      ),
+      { numRuns: 60 },
+    );
   });
 });

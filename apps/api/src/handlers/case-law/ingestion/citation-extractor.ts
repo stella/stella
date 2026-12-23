@@ -2694,33 +2694,42 @@ const citationsOf = (
 export const locateDecisionCitations = (
   text: string,
 ): PrintedDecisionCitation[] => {
-  const section = { index: 0, text };
+  const section = citationSection({ index: 0, text });
   const occurrences: PrintedDecisionCitation[] = [];
-  citationsOf([section], undefined, { occurrences });
+  citationsOf([{ index: 0, text }], undefined, { occurrences });
   // A pin applies to this printing only. The same docket elsewhere in the
   // document can name a different opinion. Do not invent spans inside ranges.
   const atStart = new Map(
     occurrences.map((occurrence) => [occurrence.start, occurrence]),
   );
-  for (const { members, ecli } of readCjeuCitationGroups(text, undefined)
-    .groups) {
+  for (const { members, ecli } of readCjeuCitationGroups(
+    section.text,
+    undefined,
+  ).groups) {
     for (const { role, caseNumber, span } of members) {
       if (role !== "printed") {
         continue;
       }
-      let occurrence = atStart.get(span.start);
+      const { printedCitation, start } = printedSpan(
+        section,
+        span.start,
+        span.end,
+        span.text,
+      );
+      const end = start + printedCitation.length;
+      let occurrence = atStart.get(start);
       if (occurrence === undefined) {
         occurrence = {
-          start: span.start,
-          end: span.end,
+          start,
+          end,
           citation: {
             ...cjeuMemberCitation({ section, caseNumber, span }),
-            citationText: span.text,
+            citationText: printedCitation,
             sectionIndex: null,
           },
         };
         occurrences.push(occurrence);
-        atStart.set(span.start, occurrence);
+        atStart.set(start, occurrence);
       }
       if (ecli !== null) {
         occurrence.citation.identifierType = DECISION_IDENTIFIER_TYPES.ECLI;

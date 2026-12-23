@@ -20,7 +20,7 @@ type Source = {
   workspaceId: SafeId<"workspace">;
   sourceVersionId: SafeId<"entityVersion">;
   citationText: string;
-  ocr: boolean;
+  paged: boolean;
 };
 
 /** Resolve outside the entity lock. Publication shares the search projection's
@@ -30,7 +30,7 @@ export const prepareDocumentCitations = async (
   source: Source,
   token: TimestampCasToken,
 ) => {
-  const occurrences = extractDocumentCitations({
+  const { occurrences } = extractDocumentCitations({
     text: source.citationText,
     jurisdictions,
   });
@@ -39,7 +39,7 @@ export const prepareDocumentCitations = async (
   })[] = [];
   let page = 1;
   let boundary = source.citationText.indexOf(OCR_PAGE_SEPARATOR);
-  const hasPages = source.ocr || boundary !== -1;
+  const hasPages = source.paged || boundary !== -1;
   for (
     let offset = 0;
     offset < occurrences.length;

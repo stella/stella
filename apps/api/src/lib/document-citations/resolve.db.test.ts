@@ -40,12 +40,12 @@ const mentions = () =>
   extractDocumentCitations({
     text: `sp. zn. ${docket}`,
     jurisdictions: ["CZE"],
-  });
+  }).occurrences;
 const provision = () =>
   extractDocumentCitations({
     text: "§ 1 zákona č. 89/2012 Sb.",
     jurisdictions: ["CZE"],
-  }).filter((item) => item.kind === "provision");
+  }).occurrences.filter((item) => item.kind === "provision");
 
 beforeAll(async () => {
   client = await createTestPglite();

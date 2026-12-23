@@ -131,6 +131,9 @@ const decisionTargets = async (
   for (const decision of decisions) {
     const probe = decisionProbe(decision);
     if (probe === null) {
+      if (decision.jurisdiction === null) {
+        targets.set(decision, AMBIGUOUS);
+      }
       continue;
     }
     const key = JSON.stringify(probe);
@@ -244,9 +247,30 @@ const provisionTargets = async (
   db: LegislationReadDb,
   asOf: string | undefined,
 ) => {
-  const targets = new Map<Provision, ProvisionTarget>();
+  const targets = new Map<Provision, ProvisionTarget | NoTarget>();
+  const resolvable: (Provision & {
+    jurisdiction: NonNullable<Provision["jurisdiction"]>;
+    eli: string;
+    anchor: string;
+  })[] = [];
+  for (const item of provisions) {
+    if (
+      item.jurisdiction === null ||
+      item.eli === null ||
+      item.anchor === null
+    ) {
+      targets.set(item, AMBIGUOUS);
+      continue;
+    }
+    resolvable.push({
+      ...item,
+      jurisdiction: item.jurisdiction,
+      eli: item.eli,
+      anchor: item.anchor,
+    });
+  }
   const acts = [
-    ...Map.groupBy(provisions, (item) =>
+    ...Map.groupBy(resolvable, (item) =>
       JSON.stringify([item.jurisdiction, item.eli]),
     ).values(),
   ];

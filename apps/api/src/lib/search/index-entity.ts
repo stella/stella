@@ -23,7 +23,10 @@ import { timestampCasToken } from "@/api/lib/db/timestamp-cas";
 import type { TimestampCasToken } from "@/api/lib/db/timestamp-cas";
 import { prepareDocumentCitations } from "@/api/lib/document-citations/project";
 import { CITATION_BATCH_SIZE } from "@/api/lib/document-citations/resolve";
-import { loadCurrentExtractedContentsForSearchIndex } from "@/api/lib/document-content-provenance";
+import {
+  loadCurrentExtractedContentsForSearchIndex,
+  resolveCurrentExtractionFileField,
+} from "@/api/lib/document-content-provenance";
 import { docxReviewMarkupToSearchText } from "@/api/lib/docx-review-markup";
 import { recordText } from "@/api/lib/fields/record-text";
 import { LIMITS } from "@/api/lib/limits";
@@ -314,7 +317,7 @@ const buildSearchDocument = async (
       language = isoToRegconfig(currentExtractedContent.language);
       const plaintext = currentExtractedContent.text;
       if (plaintext) {
-        citationText = stripNulBytes(plaintext);
+        citationText = replaceNulBytesWithSpace(plaintext);
         fieldTexts.push(docxReviewMarkupToSearchText(plaintext));
       }
     }
@@ -328,6 +331,16 @@ const buildSearchDocument = async (
     );
     throw error;
   }
+
+  const extractionField = resolveCurrentExtractionFileField({
+    currentVersionId: version.id,
+    extracted: extractedContentRow,
+    fields: sortedFields,
+  });
+  const isNativePdf =
+    extractionField?.content?.type === "file" &&
+    (extractionField.content.mimeType === "application/pdf" ||
+      extractionField.content.fileName.toLowerCase().endsWith(".pdf"));
 
   return {
     entityId: entity.id,
@@ -346,7 +359,7 @@ const buildSearchDocument = async (
     title,
     searchableText: fieldTexts.join(" "),
     citationText,
-    ocr: Boolean(extractedContentRow?.ocrRunId),
+    paged: Boolean(extractedContentRow?.ocrRunId) || isNativePdf,
     language,
     sourceVersionId: version.id,
     semanticUpdatedAtToken: tokenRow.semanticUpdatedAtToken,
@@ -364,6 +377,13 @@ const buildSearchDocument = async (
 // from binary-ish sources, so the projection write is the one place every
 // producer funnels through — strip here, not at each producer.
 const stripNulBytes = (text: string): string => text.replaceAll("\u0000", "");
+
+/**
+ * Preserve UTF-16 character offsets against stored `extracted_content.text`
+ * while keeping NUL bytes out of extracted `raw_text` stored in Postgres.
+ */
+export const replaceNulBytesWithSpace = (text: string): string =>
+  text.replaceAll("\u0000", " ");
 
 type EntityProjectionPublication =
   | { type: "direct" }

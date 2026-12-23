@@ -11,17 +11,22 @@ import {
   DECISION_DOCKET_GRAMMARS,
   decisionDocketGrammarForJurisdiction,
 } from "@stll/api-contract/decision-docket-grammar";
+import { legalToday } from "@stll/api-contract/public-country-legal-day";
 import {
   scanRun,
   US_CITATION_WORK_LIMIT,
 } from "@stll/case-law-parsers/us-citation-scanner";
+import { pushEach } from "@stll/collections";
 import {
   DECISION_IDENTIFIER_TYPES,
   type DecisionIdentifier,
   isDecisionIdentifier,
 } from "@stll/legal-ast/decision-identifier";
 import type { ProvisionReference } from "@stll/legal-ast/provision-reference";
-import { PROVISION_CITATION_GRAMMARS } from "@stll/legal-atlas/provision-citation-grammars";
+import {
+  locateDatedAbbreviatedProvisions,
+  PROVISION_CITATION_GRAMMARS,
+} from "@stll/legal-atlas/provision-citation-grammars";
 
 import { citationReferenceIdentity } from "@/api/handlers/case-law/citations/decision-references";
 import {
@@ -30,9 +35,16 @@ import {
   normalizeDecisionIdentifierIn,
 } from "@/api/handlers/case-law/ingestion/citation-extractor";
 
+/** Maximum number of citation occurrences stored for one document. */
+export const MAX_DOCUMENT_CITATIONS = 500;
+/** Maximum UTF-16 length of a single extracted citation's raw text. */
+export const MAX_DOCUMENT_CITATION_CHARS = 500;
+/** Maximum UTF-16 characters scanned per document to bound worker work. */
+export const MAX_DOCUMENT_CITATION_SCAN_CHARS = 2_000_000;
+
 type Span = { start: number; end: number; rawText: string };
 
-type DecisionOccurrence = Span & {
+export type DecisionOccurrence = Span & {
   kind: "decision";
   jurisdiction: CaseLawJurisdiction | null;
   identifier: DecisionIdentifier;
@@ -40,21 +52,38 @@ type DecisionOccurrence = Span & {
   key: string;
 };
 
-type ProvisionOccurrence = Span & {
+export type ProvisionOccurrence = Span & {
   kind: "provision";
-  jurisdiction: CaseLawJurisdiction;
+  jurisdiction: CaseLawJurisdiction | null;
   reference: ProvisionReference;
-  eli: string;
-  anchor: string;
+  eli: string | null;
+  anchor: string | null;
 };
 
 export type DocumentCitationOccurrence =
   DecisionOccurrence | ProvisionOccurrence;
 
+export type ExtractDocumentCitationsResult = {
+  occurrences: DocumentCitationOccurrence[];
+  truncated: boolean;
+};
+
+type AdmittedAbbreviatedJurisdiction = "CZE" | "SVK";
+const ADMITTED_ABBREVIATED_JURISDICTIONS: readonly AdmittedAbbreviatedJurisdiction[] =
+  ["CZE", "SVK"];
+const SELF_IDENTIFYING_ABBREVIATED_PROVISION_JURISDICTIONS: readonly CaseLawJurisdiction[] =
+  ["EU", "USA"];
+const SELF_IDENTIFYING_DOCKET_JURISDICTIONS: readonly CaseLawJurisdiction[] = [
+  "EU",
+  "COE",
+];
+
 type ExtractOptions = {
   text: string;
   jurisdictions?: readonly string[];
   limit?: number;
+  citedOn?: (jurisdiction: AdmittedAbbreviatedJurisdiction) => string;
+  windowSize?: number;
 };
 
 const jurisdictionOf = (
@@ -74,31 +103,139 @@ const jurisdictionOf = (
       ) ?? null
     );
   }
+  if (identifierType === DECISION_IDENTIFIER_TYPES.COMMISSION_CASE_NUMBER) {
+    return "EU";
+  }
+  if (identifierType === DECISION_IDENTIFIER_TYPES.NEUTRAL_CITATION) {
+    const matches = Object.values(DECISION_DOCKET_GRAMMARS).filter((grammar) =>
+      grammar.parseUnscoped(identifierValue),
+    );
+    return matches.length === 1 ? (matches[0]?.jurisdiction ?? null) : null;
+  }
   if (citedCourtCountry !== null && isCaseLawJurisdiction(citedCourtCountry)) {
     return citedCourtCountry;
   }
   if (identifierType === DECISION_IDENTIFIER_TYPES.CASE_NUMBER) {
+    const supranational = SELF_IDENTIFYING_DOCKET_JURISDICTIONS.filter((code) =>
+      decisionDocketGrammarForJurisdiction(code)?.parseUnscoped(
+        identifierValue,
+      ),
+    );
+    if (supranational.length === 1) {
+      return supranational[0] ?? null;
+    }
     const matches = preferred.filter((code) =>
       decisionDocketGrammarForJurisdiction(code)?.parse(identifierValue),
     );
-    if (matches.length > 0) {
-      return matches.length === 1 ? (matches[0] ?? null) : null;
-    }
-    const unscoped = Object.values(DECISION_DOCKET_GRAMMARS).filter((grammar) =>
-      grammar.parseUnscoped(identifierValue),
-    );
-    return unscoped.length === 1 ? (unscoped[0]?.jurisdiction ?? null) : null;
+    return matches.length === 1 ? (matches[0] ?? null) : null;
   }
-  return preferred.length === 1 ? (preferred[0] ?? null) : null;
+  return null;
+};
+
+/**
+ * Standalone docket patterns for configured practice jurisdictions whose
+ * unadorned docket forms are accepted by `DECISION_DOCKET_GRAMMARS` but not
+ * emitted by the corpus case-law extractor (e.g. Austrian `1 Ob 12/20a`).
+ * Scanned only when that jurisdiction is configured for the matter.
+ */
+const STANDALONE_DOCKET_CANDIDATES: Partial<
+  Record<CaseLawJurisdiction, readonly RegExp[]>
+> = {
+  AUT: [
+    /(?<![\p{L}\p{N}])\d{1,3} ?[a-z]{1,4} ?\d{1,5}\/\d{2}[a-z](?![\p{L}\p{N}])/giu,
+    /(?<![\p{L}\p{N}])r[aow] ?\d{4}\/\d{2}\/\d{4}(?![\p{L}\p{N}])/giu,
+  ],
+};
+
+const standaloneDocketsIn = (
+  text: string,
+  preferred: readonly CaseLawJurisdiction[],
+  existing: readonly DecisionOccurrence[],
+): DecisionOccurrence[] => {
+  const extra: DecisionOccurrence[] = [];
+  for (const jurisdiction of preferred) {
+    const patterns = STANDALONE_DOCKET_CANDIDATES[jurisdiction];
+    const grammar = decisionDocketGrammarForJurisdiction(jurisdiction);
+    if (patterns === undefined || grammar === undefined) {
+      continue;
+    }
+    for (const pattern of patterns) {
+      pattern.lastIndex = 0;
+      for (
+        let match = pattern.exec(text);
+        match !== null;
+        match = pattern.exec(text)
+      ) {
+        const start = match.index;
+        const rawText = match[0];
+        const end = start + rawText.length;
+        if (end - start > MAX_DOCUMENT_CITATION_CHARS) {
+          continue;
+        }
+        const overlapsExisting = existing.some(
+          (item) => start >= item.start && end <= item.end,
+        );
+        if (overlapsExisting) {
+          continue;
+        }
+        const parsed = grammar.parse(rawText);
+        if (parsed === null) {
+          continue;
+        }
+        const identifier = {
+          type: DECISION_IDENTIFIER_TYPES.CASE_NUMBER,
+          value: parsed.formatted,
+        } as const;
+        if (!isDecisionIdentifier(identifier)) {
+          continue;
+        }
+        // Only emit if no other configured jurisdiction also claims this docket.
+        const claiming = preferred.filter((code) =>
+          decisionDocketGrammarForJurisdiction(code)?.parse(rawText),
+        );
+        const owner = claiming.length === 1 ? (claiming[0] ?? null) : null;
+        const citation: ExtractedCitation = {
+          citationText: rawText,
+          sectionIndex: null,
+          identifierType: identifier.type,
+          identifierValue: identifier.value,
+          citedCourtCountry: null,
+          citedCourtHint: null,
+          citedDecisionDate: null,
+          citedDecisionTypeHint: null,
+          citedSheetNumber: null,
+        };
+        const { normalizedValue: key } = citationReferenceIdentity({
+          ...citation,
+          citingJurisdiction: owner ?? undefined,
+        });
+        extra.push({
+          kind: "decision",
+          start,
+          end,
+          rawText,
+          jurisdiction: owner,
+          identifier,
+          citation,
+          key,
+        });
+      }
+    }
+  }
+  return extra;
 };
 
 const decisionsIn = (
   text: string,
   preferred: readonly CaseLawJurisdiction[],
+  usBudget: { limit: number; spent: number },
 ): DecisionOccurrence[] => {
   const results = new Map<string, DecisionOccurrence>();
   const located = locateDecisionCitations(text);
   for (const { start, end, citation } of located) {
+    if (end - start > MAX_DOCUMENT_CITATION_CHARS) {
+      continue;
+    }
     const identifier = {
       type: citation.identifierType,
       value: citation.identifierValue,
@@ -129,10 +266,14 @@ const decisionsIn = (
     }
   }
   const decisions = [...results.values()];
+  pushEach(decisions, standaloneDocketsIn(text, preferred, decisions));
+  if (usBudget.spent >= usBudget.limit) {
+    return decisions;
+  }
   // A short reference such as "Id." needs a trusted opinion scope. Only
   // standalone reporter references identify an authority in unstructured text.
   const run = scanRun([{ type: "text", text }], {
-    budget: { limit: US_CITATION_WORK_LIMIT, spent: 0 },
+    budget: usBudget,
     identityKey: (identifier) =>
       normalizeDecisionIdentifierIn("USA", identifier),
   });
@@ -154,6 +295,9 @@ const decisionsIn = (
       end,
       base: { identifier, key },
     } = event.token;
+    if (end - start > MAX_DOCUMENT_CITATION_CHARS) {
+      continue;
+    }
     const rawText = text.slice(start, end);
     decisions.push({
       kind: "decision",
@@ -179,26 +323,64 @@ const decisionsIn = (
   return decisions;
 };
 
+type CandidateProvision = ProvisionOccurrence & {
+  selfIdentifying: boolean;
+  jurisdiction: CaseLawJurisdiction;
+  eli: string;
+  anchor: string;
+};
+
 const provisionsIn = (
   text: string,
   preferred: readonly CaseLawJurisdiction[],
+  citedOn: (jurisdiction: AdmittedAbbreviatedJurisdiction) => string,
 ): ProvisionOccurrence[] => {
-  const matches: ProvisionOccurrence[] = [];
-  const seen = new Set<string>();
-  const add = (entry: ProvisionOccurrence) => {
-    const identity = JSON.stringify([
-      entry.start,
-      entry.end,
-      entry.eli,
-      entry.anchor,
-    ]);
-    if (!seen.has(identity)) {
-      matches.push(entry);
-      seen.add(identity);
+  const bySpan = new Map<string, CandidateProvision[]>();
+  const add = (entry: CandidateProvision) => {
+    if (entry.end - entry.start > MAX_DOCUMENT_CITATION_CHARS) {
+      return;
+    }
+    const spanKey = `${String(entry.start)}:${String(entry.end)}`;
+    const list = bySpan.get(spanKey);
+    if (list === undefined) {
+      bySpan.set(spanKey, [entry]);
+      return;
+    }
+    const duplicate = list.some(
+      (existing) =>
+        existing.jurisdiction === entry.jurisdiction &&
+        existing.eli === entry.eli &&
+        existing.anchor === entry.anchor,
+    );
+    if (!duplicate) {
+      list.push(entry);
     }
   };
-  const jurisdictions = new Set([...preferred, ...CASE_LAW_JURISDICTIONS]);
-  for (const jurisdiction of jurisdictions) {
+
+  // 1. Self-identifying provisions: gazette-numbered statutes (all supported
+  //    grammars) and supranational / self-identifying grammars (EU, USA).
+  for (const jurisdiction of CASE_LAW_JURISDICTIONS) {
+    const grammar = PROVISION_CITATION_GRAMMARS[jurisdiction];
+    if (grammar.status !== "supported") {
+      continue;
+    }
+    for (const { act, provisions } of grammar.locateNumberedProvisions(text)) {
+      for (const { start, end, reference, anchor } of provisions) {
+        add({
+          kind: "provision",
+          start,
+          end,
+          rawText: text.slice(start, end),
+          reference,
+          anchor,
+          jurisdiction,
+          eli: act.eli,
+          selfIdentifying: true,
+        });
+      }
+    }
+  }
+  for (const jurisdiction of SELF_IDENTIFYING_ABBREVIATED_PROVISION_JURISDICTIONS) {
     const grammar = PROVISION_CITATION_GRAMMARS[jurisdiction];
     if (grammar.status !== "supported") {
       continue;
@@ -219,21 +401,73 @@ const provisionsIn = (
         anchor,
         jurisdiction,
         eli: abbreviation.eli,
+        selfIdentifying: true,
       });
     }
-    for (const { act, provisions } of grammar.locateNumberedProvisions(text)) {
-      for (const { start, end, reference, anchor } of provisions) {
-        add({
+  }
+
+  // 2. Practice-jurisdiction-scoped abbreviated provisions: read only by the
+  //    matter's practice jurisdictions. When there are none, detect matches so
+  //    they are reported as ambiguous with no link.
+  const preferredNational = ADMITTED_ABBREVIATED_JURISDICTIONS.filter((code) =>
+    preferred.includes(code),
+  );
+  const nationalToScan =
+    preferredNational.length > 0
+      ? preferredNational
+      : ADMITTED_ABBREVIATED_JURISDICTIONS;
+  for (const jurisdiction of nationalToScan) {
+    for (const {
+      start,
+      end,
+      reference,
+      anchor,
+      abbreviation,
+    } of locateDatedAbbreviatedProvisions(
+      jurisdiction,
+      text,
+      citedOn(jurisdiction),
+    )) {
+      add({
+        kind: "provision",
+        start,
+        end,
+        rawText: text.slice(start, end),
+        reference,
+        anchor,
+        jurisdiction,
+        eli: abbreviation.eli,
+        selfIdentifying: false,
+      });
+    }
+  }
+
+  // Enforce span exclusivity: two jurisdictions can never both own one span.
+  const matches: ProvisionOccurrence[] = [];
+  for (const candidates of bySpan.values()) {
+    const selfIdentifying = candidates.filter((c) => c.selfIdentifying);
+    const chosen = selfIdentifying.length > 0 ? selfIdentifying : candidates;
+    const distinctJurisdictions = new Set(chosen.map((c) => c.jurisdiction));
+    const isScopedAmbiguous =
+      selfIdentifying.length === 0 && preferredNational.length === 0;
+    if (isScopedAmbiguous || distinctJurisdictions.size > 1) {
+      const first = chosen.at(0);
+      if (first !== undefined) {
+        matches.push({
           kind: "provision",
-          start,
-          end,
-          rawText: text.slice(start, end),
-          reference,
-          anchor,
-          jurisdiction,
-          eli: act.eli,
+          start: first.start,
+          end: first.end,
+          rawText: first.rawText,
+          reference: first.reference,
+          jurisdiction: null,
+          eli: null,
+          anchor: null,
         });
       }
+      continue;
+    }
+    for (const { selfIdentifying: _flag, ...occurrence } of chosen) {
+      matches.push(occurrence);
     }
   }
   return matches;
@@ -244,11 +478,18 @@ const provisionsIn = (
 const WINDOW_SIZE = 16_384;
 const CONTEXT = 1024;
 
+const occurrenceIdentity = (row: DocumentCitationOccurrence): string =>
+  row.kind === "decision"
+    ? JSON.stringify(["d", row.start, row.end, row.identifier.type, row.key])
+    : JSON.stringify(["p", row.start, row.end, row.eli, row.anchor]);
+
 export const extractDocumentCitations = ({
   text,
   jurisdictions = [],
-  limit = Number.POSITIVE_INFINITY,
-}: ExtractOptions): DocumentCitationOccurrence[] => {
+  limit = MAX_DOCUMENT_CITATIONS,
+  citedOn = (jurisdiction) => legalToday(jurisdiction),
+  windowSize = WINDOW_SIZE,
+}: ExtractOptions): ExtractDocumentCitationsResult => {
   // Practice settings use ISO alpha-2 regions, the corpus uses its own codes.
   const preferred = CASE_LAW_JURISDICTIONS.filter((code) => {
     const region = CASE_LAW_REGION_BY_JURISDICTION[code];
@@ -257,30 +498,47 @@ export const extractDocumentCitations = ({
       (region !== null && jurisdictions.includes(region))
     );
   });
+  const scanLimit = Math.min(text.length, MAX_DOCUMENT_CITATION_SCAN_CHARS);
+  let truncated = text.length > MAX_DOCUMENT_CITATION_SCAN_CHARS;
+  const usBudget = { limit: US_CITATION_WORK_LIMIT, spent: 0 };
+  const emitted = new Set<string>();
   const occurrences: DocumentCitationOccurrence[] = [];
-  for (
-    let cursor = 0;
-    cursor < text.length && occurrences.length < limit;
-    cursor += WINDOW_SIZE
-  ) {
+  for (let cursor = 0; cursor < scanLimit; cursor += windowSize) {
     const from = Math.max(0, cursor - CONTEXT);
-    const piece = text.slice(from, cursor + WINDOW_SIZE + CONTEXT);
+    const piece = text.slice(
+      from,
+      Math.min(scanLimit, cursor + windowSize + CONTEXT),
+    );
     const rows = [
-      ...decisionsIn(piece, preferred),
-      ...provisionsIn(piece, preferred),
+      ...decisionsIn(piece, preferred, usBudget),
+      ...provisionsIn(piece, preferred, citedOn),
     ].toSorted(
       (left, right) => left.start - right.start || right.end - left.end,
     );
     for (const row of rows) {
       const start = from + row.start;
-      if (start < cursor || start >= cursor + WINDOW_SIZE) {
+      const end = from + row.end;
+      if (start >= cursor + windowSize) {
         continue;
       }
-      occurrences.push({ ...row, start, end: from + row.end });
-      if (occurrences.length >= limit) {
-        break;
+      const shifted: DocumentCitationOccurrence = { ...row, start, end };
+      const identity = occurrenceIdentity(shifted);
+      if (emitted.has(identity)) {
+        continue;
       }
+      emitted.add(identity);
+      if (occurrences.length >= limit) {
+        truncated = true;
+        occurrences.sort(
+          (left, right) => left.start - right.start || right.end - left.end,
+        );
+        return { occurrences, truncated };
+      }
+      occurrences.push(shifted);
     }
   }
-  return occurrences;
+  occurrences.sort(
+    (left, right) => left.start - right.start || right.end - left.end,
+  );
+  return { occurrences, truncated };
 };
