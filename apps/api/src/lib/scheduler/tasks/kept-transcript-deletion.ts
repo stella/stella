@@ -8,10 +8,7 @@ import {
   withSkipLockedBatch,
 } from "@/api/lib/db/aggregate-lock";
 import { readBounded } from "@/api/lib/db/read-bounded";
-import {
-  elevenLabsKeepsTranscripts,
-  readElevenLabsDeployment,
-} from "@/api/lib/dictation/elevenlabs-deployment";
+import { readElevenLabsDeployment } from "@/api/lib/dictation/elevenlabs-deployment";
 import type { ElevenLabsDeployment } from "@/api/lib/dictation/elevenlabs-deployment";
 import { deleteKeptTranscriptAt } from "@/api/lib/dictation/kept-transcript-delete";
 import type {
@@ -221,16 +218,19 @@ const reportOverdue = async ({ db, logger }: SchedulerTaskContext) => {
  * up to an hour and never give up. A transcript that keeps failing, or that
  * is still kept an hour after it was recorded, is reported at error level
  * on every run until it is gone.
+ *
+ * What is queued decides, not whether new dictation still leaves transcripts:
+ * a deployment that changed to zero retention works off its queue with the
+ * same key, and one without a key still reports what it can no longer delete.
  */
 export const runKeptTranscriptDeletions = async (
   context: SchedulerTaskContext,
   dependencies: KeptTranscriptDeletionDependencies = productionDependencies(),
 ): Promise<void> => {
   const { deployment } = dependencies;
-  if (!elevenLabsKeepsTranscripts(deployment)) {
-    return;
+  if (deployment !== null) {
+    await deleteDueBatch(context, deployment, dependencies);
   }
-  await deleteDueBatch(context, deployment, dependencies);
   await reportOverdue(context);
 };
 
