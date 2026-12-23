@@ -270,6 +270,81 @@ test("the transcription choice writes the destination Settings reads", async ({
   ]);
 });
 
+const LABELLED_MODEL = {
+  displayName: "Scribe",
+  id: "elevenlabs-direct/scribe",
+  provider: "ElevenLabs",
+};
+
+test("a model outside the region is not suggested, and says so once chosen", async ({
+  page,
+}) => {
+  await openOnboardingWindow(page, STEP, {
+    cloudModels: {
+      defaultModelId: null,
+      models: [{ ...LABELLED_MODEL, outsideRegion: true, retainsData: false }],
+      unavailable: null,
+    },
+    dictation: DICTATION,
+    language: "en",
+    platform: "mac",
+    scheme: "light",
+  });
+  await continueTo(page, setup.transcription.title);
+  await expect(page.getByRole("radio", { checked: true })).toHaveValue("local");
+
+  await page
+    .getByRole("radio", { name: setup.transcription.cloudTitle })
+    .check();
+
+  await expect(
+    page.getByText(en.dictation.destination.outsideRegion, { exact: true }),
+  ).toBeVisible();
+  await expect(
+    page.getByText(LABELLED_MODEL.provider, { exact: true }),
+  ).toBeVisible();
+  await expectFits(page);
+});
+
+test("a model whose provider keeps the audio is used only once it is picked", async ({
+  page,
+}) => {
+  await openOnboardingWindow(page, STEP, {
+    cloudModels: {
+      defaultModelId: LABELLED_MODEL.id,
+      models: [{ ...LABELLED_MODEL, outsideRegion: false, retainsData: true }],
+      unavailable: null,
+    },
+    dictation: DICTATION,
+    language: "en",
+    platform: "mac",
+    scheme: "light",
+  });
+  await continueTo(page, setup.transcription.title);
+  await expect(page.getByRole("radio", { checked: true })).toHaveValue("local");
+
+  await page
+    .getByRole("radio", { name: setup.transcription.cloudTitle })
+    .check();
+
+  const primary = page.locator("[data-step-action=primary]");
+  await expect(primary).toBeDisabled();
+  await page
+    .getByRole("combobox", { name: en.dictation.destination.model })
+    .click();
+  await page.getByRole("option", { name: LABELLED_MODEL.displayName }).click();
+  await expect(primary).toBeEnabled();
+  await expect(
+    page.getByText(
+      en.dictation.destination.retainsDataTitle.replace(
+        "{provider}",
+        () => LABELLED_MODEL.provider,
+      ),
+    ),
+  ).toBeVisible();
+  await expectFits(page);
+});
+
 test("without stella AI for the account the transcription screen offers this computer alone", async ({
   page,
 }) => {

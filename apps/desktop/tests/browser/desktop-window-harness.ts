@@ -424,6 +424,8 @@ export const openOnboardingWindow = async (
   page: Page,
   snapshot: OnboardingSnapshot,
   options: WindowVariant & {
+    /** What stella AI offers; a model without labels first by default. */
+    cloudModels?: unknown;
     /** The dictation snapshot; dictation on and ready by default. */
     dictation?: Record<string, unknown>;
     requestOutcome?: PermissionStatus;
@@ -438,7 +440,7 @@ export const openOnboardingWindow = async (
       activity: null,
       appState: APP_STATE,
       cleanupModels: CLEANUP_MODELS,
-      cloudModels: CLOUD_MODELS,
+      cloudModels: options.cloudModels ?? CLOUD_MODELS,
       dictation: options.dictation ?? DICTATION_READY,
       language: options.language,
       microphones: MICROPHONES,

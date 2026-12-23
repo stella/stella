@@ -4,7 +4,11 @@ import type { ReactNode } from "react";
 import { panic } from "better-result";
 import { useTranslations } from "use-intl";
 
-import { useCloudModels } from "../mainview/DictationDestination";
+import {
+  shownCloudModel,
+  suggestsCloud,
+  useCloudModels,
+} from "../mainview/DictationDestination";
 import type { Permission } from "../shared/permissions";
 import { DESKTOP_PLATFORM } from "../shared/use-clipboard-shortcut";
 import {
@@ -66,6 +70,7 @@ export const DictationSetupFlow = ({
   skipLabel,
 }: DictationSetupFlowProps) => {
   const t = useTranslations("onboarding");
+  const destinationT = useTranslations("dictation.destination");
   const [requested, setRequested] = useState<DictationSetupScreen>(
     DICTATION_SETUP_SCREENS[0],
   );
@@ -99,7 +104,17 @@ export const DictationSetupFlow = ({
     screens,
   });
   const position = screens.indexOf(screen);
-  const destination = shownDestination(snapshot, cloud.reason === null);
+  const { cloudModel, cloudModelUnreadable } = snapshot;
+  const destination = shownDestination(
+    snapshot,
+    suggestsCloud(cloud.offered, cloudModel, cloudModelUnreadable),
+  );
+  // stella AI without a model would transcribe nothing.
+  const needsModel =
+    screen === "transcription" &&
+    destination === "cloud" &&
+    cloud.offered !== null &&
+    shownCloudModel(cloud.offered, cloudModel, cloudModelUnreadable) === null;
   const last = position === screens.length - 1;
 
   const go = (direction: "back" | "continue") => {
@@ -146,6 +161,13 @@ export const DictationSetupFlow = ({
       }
     }
     go("continue");
+  };
+
+  const waitingFor = () => {
+    if (busy) {
+      return t("enablingDictation");
+    }
+    return needsModel ? destinationT("chooseModel") : undefined;
   };
 
   const secondary = (() => {
@@ -202,7 +224,7 @@ export const DictationSetupFlow = ({
           onAct: () => {
             void onContinue();
           },
-          waitingFor: busy ? t("enablingDictation") : undefined,
+          waitingFor: waitingFor(),
         },
         screens: {
           label,

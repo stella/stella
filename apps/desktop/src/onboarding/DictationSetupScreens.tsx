@@ -8,6 +8,9 @@ import { Button } from "@stll/ui/button";
 
 import { usesComputer } from "../mainview/DictationCleanupPlace";
 import {
+  ChosenModelNote,
+  CloudModelSelect,
+  needsDisclosure,
   RetentionWarning,
   shownCloudModel,
   unavailableMessage,
@@ -256,7 +259,9 @@ const TranscriptionScreen = ({
   );
 };
 
-/** stella AI, on its own best model; Settings has the list of models. */
+/** stella AI, on its own best model; Settings has the list of models. A
+ *  model that has to be picked, or that sends speech out of the region or to
+ *  a provider that keeps it, is named here. */
 const CloudChoice = ({
   cloud,
   controls,
@@ -268,14 +273,27 @@ const CloudChoice = ({
   const destinationT = useTranslations("dictation.destination");
   const chosen = destination === "cloud";
   const locked = snapshot.cloudAccess === "managed";
-  const model =
-    cloud.offered === null
-      ? undefined
-      : shownCloudModel(
-          cloud.offered,
-          snapshot.cloudModel,
-          snapshot.cloudModelUnreadable,
-        );
+  const details = () => {
+    if (!chosen || cloud.offered === null) {
+      return undefined;
+    }
+    const model = shownCloudModel(
+      cloud.offered,
+      snapshot.cloudModel,
+      snapshot.cloudModelUnreadable,
+    );
+    if (model !== null && !needsDisclosure(model)) {
+      return undefined;
+    }
+    return (
+      <CloudModel
+        chosen={model}
+        controls={controls}
+        models={cloud.offered.models}
+        storedModel={snapshot.cloudModel}
+      />
+    );
+  };
   const unavailable =
     cloud.reason === null
       ? undefined
@@ -284,11 +302,7 @@ const CloudChoice = ({
     <ChoiceCard
       checked={chosen}
       description={t("cloudBody")}
-      details={
-        chosen && model?.retainsData === true ? (
-          <RetentionWarning provider={model.provider ?? model.displayName} />
-        ) : undefined
-      }
+      details={details()}
       // A choice already made stays chosen, so it can be read.
       disabled={locked || (cloud.reason !== null && !chosen)}
       locked={locked}
@@ -299,6 +313,48 @@ const CloudChoice = ({
       title={t("cloudTitle")}
       value={"cloud" satisfies DictationDestinationChoice}
     />
+  );
+};
+
+type CloudModelProps = {
+  /** Null while one has to be picked. */
+  chosen: ReturnType<typeof shownCloudModel>;
+  controls: DictationControls;
+  models: NonNullable<CloudModelOffer["offered"]>["models"];
+  storedModel: string | null;
+};
+
+const CloudModel = ({
+  chosen,
+  controls,
+  models,
+  storedModel,
+}: CloudModelProps) => {
+  const destinationT = useTranslations("dictation.destination");
+  const labelId = useId();
+  return (
+    <div className="flex flex-col gap-2">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="min-w-0">
+          <p className="text-sm font-medium" id={labelId}>
+            {destinationT("model")}
+          </p>
+          <ChosenModelNote chosen={chosen} cloudModel={storedModel} />
+        </div>
+        <CloudModelSelect
+          chosen={chosen}
+          cloudModel={storedModel}
+          labelledBy={labelId}
+          models={models}
+          onModelChange={(modelId) => {
+            void controls.setCloudModel(modelId);
+          }}
+        />
+      </div>
+      {chosen?.retainsData === true ? (
+        <RetentionWarning provider={chosen.provider ?? chosen.displayName} />
+      ) : null}
+    </div>
   );
 };
 

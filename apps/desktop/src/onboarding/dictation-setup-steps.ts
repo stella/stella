@@ -26,7 +26,7 @@ export type DictationSetupState = {
 
 /**
  * The destination the transcription screen shows as chosen: the user's own,
- * or stella AI until they pick one where the account can use it. Nothing is
+ * or stella AI until they pick one where it can be suggested. Nothing is
  * sent anywhere before the screen's Continue saves the suggestion.
  */
 export const shownDestination = (
@@ -34,10 +34,12 @@ export const shownDestination = (
     DictationSetupState,
     "cloudAccess" | "destination" | "destinationChosen"
   >,
-  /** stella AI has a model to transcribe with, as far as is known. */
-  cloudServed: boolean,
+  /** stella AI has a model that needs nothing said about it first. */
+  cloudSuggested: boolean,
 ): DictationDestinationChoice =>
-  !state.destinationChosen && state.cloudAccess === "available" && cloudServed
+  !state.destinationChosen &&
+  state.cloudAccess === "available" &&
+  cloudSuggested
     ? "cloud"
     : state.destination;
 
