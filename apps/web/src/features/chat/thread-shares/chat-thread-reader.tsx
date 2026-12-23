@@ -214,6 +214,11 @@ export const LeaveChatThreadDialog = ({
 }: LeaveChatThreadDialogProps) => {
   const t = useTranslations();
   const leave = useLeaveChatThread();
+  const threadKey = getChatThreadKey(threadRef);
+  const draft = useChatDraftStore(
+    (state) => state.draftsByThreadKey[threadKey] ?? null,
+  );
+  const draftText = draft === null ? "" : chatDraftDocPlainText(draft.doc);
   const confirm = () => {
     leave.mutate(threadRef, {
       onSuccess: () => {
@@ -242,6 +247,18 @@ export const LeaveChatThreadDialog = ({
             {t("chat.share.leaveDescription")}
           </AlertDialogDescription>
         </AlertDialogHeader>
+        {draftText.length > 0 && (
+          <div className="bg-muted/50 mx-6 rounded-lg border p-3 text-start">
+            <ScrollArea axis="vertical" className="max-h-32">
+              <pre className="text-foreground font-sans text-sm wrap-break-word whitespace-pre-wrap select-text">
+                {draftText}
+              </pre>
+            </ScrollArea>
+            <div className="mt-2 flex justify-end">
+              <CopyControl size="xs" text={draftText} variant="outline" />
+            </div>
+          </div>
+        )}
         <AlertDialogFooter>
           <AlertDialogClose
             disabled={leave.isPending}

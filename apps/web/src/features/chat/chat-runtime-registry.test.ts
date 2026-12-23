@@ -27,8 +27,15 @@ import { installMemberWaitStream } from "@/__fixtures__/member-wait-stream";
 import { openMemberWaitKeys } from "@/components/chat/chat-ui-tools";
 import type { PersistedChatMessage } from "@/components/chat/chat-ui-tools";
 import { recordBrowserTurnLevel } from "@/features/chat/browser-control/browser-approval-state";
+import {
+  setChatConsult,
+  takeChatConsult,
+} from "@/features/chat/chat-consult-store";
 import { chatKeys } from "@/features/chat/chat-query-contract";
-import type { ChatThreadOptionsContext } from "@/features/chat/chat-query-contract";
+import type {
+  CHAT_KEY_SCOPE,
+  ChatThreadOptionsContext,
+} from "@/features/chat/chat-query-contract";
 import {
   createChatRuntime,
   queuedChatSendOf,
@@ -39,6 +46,7 @@ import {
   acquireChatRuntime,
   currentChatRuntime,
   endSharedChatThreadOnDevice,
+  evictChatThreadServerQueries,
   showLocalChatMessages,
   showOlderChatMessages,
   showReadChatMessages,
@@ -69,7 +77,7 @@ import {
 } from "@/features/chat/queries";
 import type { ChatThreadFetched } from "@/features/chat/queries";
 import { useChatDraftStore } from "@/lib/chat-draft-store";
-import { getChatThreadKey } from "@/lib/chat-thread-ref";
+import { getChatThreadKey, toChatThreadId } from "@/lib/chat-thread-ref";
 import { toSafeId } from "@/lib/safe-id";
 
 const previousFetch = globalThis.fetch;
@@ -981,6 +989,212 @@ describe("endSharedChatThreadOnDevice", () => {
       expect(queryClient.getQueryData(workspaceScopeKey)).toBeUndefined();
     } finally {
       unsub();
+      queryClient.clear();
+    }
+  });
+
+  test("evicts every thread-scoped key classified in CHAT_KEY_SCOPE and leaves other threads intact", () => {
+    type ThreadChatKeyName = {
+      [
+        K in keyof typeof CHAT_KEY_SCOPE
+      ]: (typeof CHAT_KEY_SCOPE)[K] extends "thread" ? K : never;
+    }[keyof typeof CHAT_KEY_SCOPE];
+
+    const queryClient = new QueryClient();
+    const userId = "user-evict-test";
+    const otherThreadRef = {
+      scope: "global" as const,
+      threadId: toChatThreadId("other-thread-id"),
+    };
+    const buildThreadKeys = (ref: typeof threadRef) =>
+      ({
+        threadPrefix: chatKeys.threadPrefix(activeOrganizationId, ref),
+        thread: chatKeys.thread(activeOrganizationId, {
+          ...ref,
+          allowMissingThread: true,
+          contextKind: "active-file",
+        }),
+        draftMeta: chatKeys.draftMeta(activeOrganizationId, ref),
+        messageRewrite: chatKeys.messageRewrite(
+          activeOrganizationId,
+          ref,
+          "m-1",
+          "rw-1",
+        ),
+        shares: chatKeys.shares(activeOrganizationId, ref),
+        recap: chatKeys.recap(activeOrganizationId, ref, "m-1"),
+        suggestedPrompts: chatKeys.suggestedPrompts(
+          activeOrganizationId,
+          ref,
+          "m-1",
+        ),
+        threadTitle: chatKeys.threadTitle(activeOrganizationId, {
+          threadId: ref.threadId,
+        }),
+        toolGrants: chatKeys.toolGrants(
+          activeOrganizationId,
+          userId,
+          ref.threadId,
+        ),
+        limitReminder: chatKeys.limitReminder(
+          activeOrganizationId,
+          userId,
+          getChatThreadKey(ref),
+        ),
+        localFilesUndo: chatKeys.localFilesUndo(
+          activeOrganizationId,
+          userId,
+          ref.threadId,
+          "m-1",
+        ),
+        backgroundTasks: chatKeys.backgroundTasks(
+          activeOrganizationId,
+          userId,
+          ref.threadId,
+        ),
+        queue: chatKeys.queue(activeOrganizationId, userId, ref.threadId),
+        localRunStepOutputs: chatKeys.localRunStepOutputs({
+          activeOrganizationId,
+          userId,
+          threadId: ref.threadId,
+        }),
+        localRunStepOutput: chatKeys.localRunStepOutput({
+          activeOrganizationId,
+          userId,
+          threadId: ref.threadId,
+          callId: "call-1",
+        }),
+        answerSnapshot: chatKeys.answerSnapshot({
+          activeOrganizationId,
+          userId,
+          threadId: ref.threadId,
+          messageId: "m-1",
+          revision: 1,
+        }),
+        answerHistory: chatKeys.answerHistory({
+          activeOrganizationId,
+          userId,
+          threadId: ref.threadId,
+          messageId: "m-1",
+          revision: 1,
+        }),
+      }) as const satisfies Record<ThreadChatKeyName, readonly unknown[]>;
+
+    const targetKeys = buildThreadKeys(threadRef);
+    const otherKeys = buildThreadKeys(otherThreadRef);
+
+    for (const key of Object.values(targetKeys)) {
+      queryClient.setQueryData(key, { cached: true });
+    }
+    for (const key of Object.values(otherKeys)) {
+      queryClient.setQueryData(key, { cached: true });
+    }
+
+    try {
+      evictChatThreadServerQueries({
+        activeOrganizationId,
+        keepObservedEndedMainQuery: false,
+        queryClient,
+        threadId: threadRef.threadId,
+      });
+
+      for (const [name, key] of Object.entries(targetKeys)) {
+        expect(
+          queryClient.getQueryData(key),
+          `missing eviction for ${name}`,
+        ).toBeUndefined();
+      }
+      for (const [name, key] of Object.entries(otherKeys)) {
+        expect(
+          queryClient.getQueryData(key),
+          `unexpectedly evicted ${name}`,
+        ).toEqual({
+          cached: true,
+        });
+      }
+    } finally {
+      queryClient.clear();
+    }
+  });
+
+  test("cleans runtime, consult state, and draft across scopes for the same threadId", () => {
+    const queryClient = new QueryClient();
+    const workspaceRef = {
+      scope: "workspace" as const,
+      workspaceId: "ws-cross-scope",
+      threadId: threadRef.threadId,
+    };
+    const workspaceDraftKey = getChatThreadKey(workspaceRef);
+    const workspaceRuntime = acquireChatRuntime({
+      activeOrganizationId,
+      context,
+      data: buildThreadData(),
+      key: workspaceRef,
+      queryClient,
+    });
+    setChatConsult(workspaceRef, { workers: [] });
+    useChatDraftStore.getState().setDraft(workspaceDraftKey, {
+      attachments: [
+        {
+          type: "file",
+          id: "att-ws",
+          file: new File(["x"], "memo.docx"),
+          filename: "memo.docx",
+          mimeType:
+            "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        },
+      ],
+      doc: {
+        type: "doc",
+        content: [
+          {
+            type: "paragraph",
+            content: [
+              { type: "text", text: "Workspace note " },
+              {
+                type: "mention",
+                attrs: {
+                  id: "ent-ws-secret",
+                  label: "Secret Brief.docx",
+                  kind: "entity",
+                },
+              },
+            ],
+          },
+        ],
+      },
+      updatedAt: 99,
+    });
+
+    try {
+      // End via the global ref for the same threadId.
+      endSharedChatThreadOnDevice({
+        activeOrganizationId,
+        keepMainQuery: false,
+        queryClient,
+        threadRef,
+      });
+
+      const rebuilt = acquireChatRuntime({
+        activeOrganizationId,
+        context,
+        data: buildThreadData(),
+        key: workspaceRef,
+        queryClient,
+      });
+      expect(rebuilt).not.toBe(workspaceRuntime);
+      expect(takeChatConsult(workspaceRef)).toBeNull();
+      const preserved = useChatDraftStore
+        .getState()
+        .getDraft(workspaceDraftKey);
+      expect(preserved?.attachments).toEqual([]);
+      const serialized = JSON.stringify(preserved?.doc);
+      expect(serialized).not.toContain("ent-ws-secret");
+      expect(serialized).not.toContain("Secret Brief.docx");
+      expect(serialized).toContain("Workspace note");
+    } finally {
+      setChatConsult(workspaceRef, null);
+      useChatDraftStore.getState().clearDraft(workspaceDraftKey);
       queryClient.clear();
     }
   });

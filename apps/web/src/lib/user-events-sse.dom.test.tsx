@@ -265,6 +265,39 @@ test("a chat-threads change refreshes active shared chats, skips already-ended o
     contextKind: "plain",
   });
   const closedThreadKey = getChatThreadKey(closedSharedRef);
+  const closedSiblingKeys = [
+    chatKeys.messageRewrite(ORGANIZATION, closedSharedRef, "m-2", "rw-1"),
+    chatKeys.recap(ORGANIZATION, closedSharedRef, "m-2"),
+    chatKeys.suggestedPrompts(ORGANIZATION, closedSharedRef, "m-2"),
+    chatKeys.shares(ORGANIZATION, closedSharedRef),
+    chatKeys.draftMeta(ORGANIZATION, closedSharedRef),
+    chatKeys.answerSnapshot({
+      activeOrganizationId: ORGANIZATION,
+      userId: USER,
+      threadId: closedSharedId,
+      messageId: "m-2",
+      revision: 1,
+    }),
+    chatKeys.answerHistory({
+      activeOrganizationId: ORGANIZATION,
+      userId: USER,
+      threadId: closedSharedId,
+      messageId: "m-2",
+      revision: 1,
+    }),
+    chatKeys.threadTitle(ORGANIZATION, { threadId: closedSharedId }),
+    chatKeys.limitReminder(ORGANIZATION, USER, closedThreadKey),
+    chatKeys.queue(ORGANIZATION, USER, closedSharedId),
+    chatKeys.backgroundTasks(ORGANIZATION, USER, closedSharedId),
+    chatKeys.toolGrants(ORGANIZATION, USER, closedSharedId),
+    chatKeys.localFilesUndo(ORGANIZATION, USER, closedSharedId, "m-2"),
+    chatKeys.localRunStepOutput({
+      activeOrganizationId: ORGANIZATION,
+      userId: USER,
+      threadId: closedSharedId,
+      callId: "call-1",
+    }),
+  ];
   const ownedKey = chatKeys.thread(ORGANIZATION, {
     scope: "global",
     threadId: ownedId,
@@ -287,6 +320,9 @@ test("a chat-threads change refreshes active shared chats, skips already-ended o
     threadExists: true,
     messages: [{ id: "m-2" }],
   });
+  for (const siblingKey of closedSiblingKeys) {
+    view.queryClient.setQueryData(siblingKey, { cached: true });
+  }
   setChatConsult(closedSharedRef, { workers: [] });
   const attachment = {
     type: "file" as const,
@@ -345,10 +381,14 @@ test("a chat-threads change refreshes active shared chats, skips already-ended o
     expect(openQueryFn).toHaveBeenCalledTimes(1);
     expect(endedQueryFn).toHaveBeenCalledTimes(0);
     expect(view.isStale(ownedKey)).toBe(false);
-    // Cached messages are dropped so reopening re-reads the server, while
-    // drafts, attachments, and consult state stay intact because a generic
-    // chat-threads event does not confirm sharing ended.
+    // All server-fetched cache entries for the inactive shared thread are
+    // dropped so reopening re-reads the server, while drafts, attachments, and
+    // consult state stay intact because a generic chat-threads event does not
+    // confirm sharing ended.
     expect(view.queryClient.getQueryData(closedSharedKey)).toBeUndefined();
+    for (const siblingKey of closedSiblingKeys) {
+      expect(view.queryClient.getQueryData(siblingKey)).toBeUndefined();
+    }
     expect(takeChatConsult(closedSharedRef)).toEqual({ workers: [] });
     const preservedDraft = useChatDraftStore
       .getState()

@@ -1,4 +1,7 @@
 import type { JSONContent } from "@tiptap/core";
+import * as v from "valibot";
+
+import { normalizeOptionalArray } from "@/lib/arrays";
 
 /** `text` as a composer paragraph's content: its line breaks stay breaks. */
 export const chatDraftTextContent = (text: string): JSONContent[] =>
@@ -8,6 +11,14 @@ export const chatDraftTextContent = (text: string): JSONContent[] =>
       ...(index === 0 ? [] : [{ type: "hardBreak" }]),
       ...(line === "" ? [] : [{ type: "text", text: line }]),
     ]);
+
+const pastedTextNodeAttrsSchema = v.object({
+  text: v.string(),
+});
+
+const pastedTextAttachmentsDocAttrsSchema = v.object({
+  pastedTextAttachments: v.array(v.object({ text: v.string() })),
+});
 
 const inlineTextOfDraftNode = (node: JSONContent): string => {
   if (node.type === "text") {
@@ -20,29 +31,22 @@ const inlineTextOfDraftNode = (node: JSONContent): string => {
     return "";
   }
   if (node.type === "pastedText") {
-    return typeof node.attrs?.text === "string" ? node.attrs.text : "";
+    const parsed = v.safeParse(pastedTextNodeAttrsSchema, node.attrs);
+    return parsed.success ? parsed.output.text : "";
   }
-  return (node.content ?? []).map(inlineTextOfDraftNode).join("");
+  return normalizeOptionalArray(node.content)
+    .map(inlineTextOfDraftNode)
+    .join("");
 };
 
 const pastedTextAttachmentsOfDoc = (doc: JSONContent): string[] => {
-  const raw: unknown = doc.attrs?.pastedTextAttachments;
-  if (!Array.isArray(raw)) {
+  const parsed = v.safeParse(pastedTextAttachmentsDocAttrsSchema, doc.attrs);
+  if (!parsed.success) {
     return [];
   }
-  const texts: string[] = [];
-  for (const item of raw) {
-    if (
-      typeof item === "object" &&
-      item !== null &&
-      "text" in item &&
-      typeof item.text === "string" &&
-      item.text.trim().length > 0
-    ) {
-      texts.push(item.text);
-    }
-  }
-  return texts;
+  return parsed.output.pastedTextAttachments
+    .map(({ text }) => text)
+    .filter((text) => text.trim().length > 0);
 };
 
 /**
@@ -50,7 +54,7 @@ const pastedTextAttachmentsOfDoc = (doc: JSONContent): string[] => {
  * omitting mention chips so revoked-share references are not carried over.
  */
 export const chatDraftDocPlainText = (doc: JSONContent): string => {
-  const blocks = doc.content ?? [];
+  const blocks = normalizeOptionalArray(doc.content);
   const body =
     blocks.length === 0
       ? inlineTextOfDraftNode(doc).trim()
