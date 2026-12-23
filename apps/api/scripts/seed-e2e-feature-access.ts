@@ -9,11 +9,16 @@ import {
 } from "@stll/scripts/src/e2e-feature-access-fixture";
 
 import type { FeatureAccessGrants } from "@/api/lib/feature-access/grants-schema";
-import { LEGAL_LISTS_FEATURE_ID } from "@/api/lib/feature-access/registry";
+import {
+  type FeatureId,
+  LEGAL_LISTS_FEATURE_ID,
+} from "@/api/lib/feature-access/registry";
 import { requireLocalDevOpen } from "@/api/runtime-mode";
 
 // Refuse before importing the database-owning seed module.
 requireLocalDevOpen("Feature access seeding");
+
+const INVOICE_LINKS_FEATURE_ID = "invoice-links" satisfies FeatureId;
 
 const { ensureMembershipExists, ensureOrganizationExists, ensureUserExists } =
   await import("./seed-test-user");
@@ -29,26 +34,41 @@ const userId = await ensureUserExists({
 await ensureOrganizationExists(organizationId);
 await ensureMembershipExists({ organizationId, userId, role: "owner" });
 
-const seedScaleOwner = async (size: RouteSmokeScaleSize) => {
-  const scaleOrganizationId = Bun.randomUUIDv7();
-  const scaleEmail = routeSmokeScaleEmail(size, scaleOrganizationId);
-  const scaleUserId = await ensureUserExists({
+type SeedOwnerOptions = {
+  name: string;
+  emailFor: (organizationId: string) => string;
+};
+
+/** A new organization with one owner. */
+const seedOwner = async ({ name, emailFor }: SeedOwnerOptions) => {
+  const ownOrganizationId = Bun.randomUUIDv7();
+  const ownerEmail = emailFor(ownOrganizationId);
+  const ownerId = await ensureUserExists({
     id: Bun.randomUUIDv7(),
-    name: `Route smoke ${size}`,
-    email: scaleEmail,
+    name,
+    email: ownerEmail,
   });
-  await ensureOrganizationExists(scaleOrganizationId);
+  await ensureOrganizationExists(ownOrganizationId);
   await ensureMembershipExists({
-    organizationId: scaleOrganizationId,
-    userId: scaleUserId,
+    organizationId: ownOrganizationId,
+    userId: ownerId,
     role: "owner",
   });
-  return { organizationId: scaleOrganizationId, email: scaleEmail };
+  return { organizationId: ownOrganizationId, email: ownerEmail };
 };
+const seedScaleOwner = async (size: RouteSmokeScaleSize) =>
+  await seedOwner({
+    name: `Route smoke ${size}`,
+    emailFor: (id) => routeSmokeScaleEmail(size, id),
+  });
 const routeSmokeScale = {
   small: await seedScaleOwner("small"),
   large: await seedScaleOwner("large"),
 };
+const invoiceLinks = await seedOwner({
+  name: "Invoice link browser test",
+  emailFor: (id) => `invoice-links-${id}@stella.dev`,
+});
 
 const grants = {
   [LEGAL_LISTS_FEATURE_ID]: [
@@ -57,6 +77,9 @@ const grants = {
       type: "organization" as const,
       organizationId: id,
     })),
+  ],
+  [INVOICE_LINKS_FEATURE_ID]: [
+    { type: "organization", organizationId: invoiceLinks.organizationId },
   ],
 } as const satisfies FeatureAccessGrants;
 const directory = path.resolve(import.meta.dirname, "../../../.playwright");
@@ -69,6 +92,7 @@ await writeFile(
       email,
       grants,
       routeSmokeScale,
+      invoiceLinks,
     }),
   ),
   { mode: 0o600 },
