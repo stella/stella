@@ -30,7 +30,7 @@ import {
  */
 import { AssumeRoleCommand, STSClient } from "@aws-sdk/client-sts";
 import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
-import { Result, TaggedError } from "better-result";
+import { isPanic, Result, TaggedError } from "better-result";
 import { TransformStream } from "node:stream/web";
 
 import {
@@ -103,6 +103,14 @@ export class S3ObjectRefusedError extends TaggedError("S3ObjectRefusedError")<{
   cause: unknown;
 }> {}
 
+/** The object is larger than its reader accepts; no body was handed over. */
+export class S3ObjectTooLargeError extends TaggedError(
+  "S3ObjectTooLargeError",
+)<{
+  message: string;
+  maxBytes: number;
+}> {}
+
 /** What a failed read of a stored object is graded as. */
 export const storageFailureReason = (cause: unknown) => {
   if (S3ObjectMissingError.is(cause)) {
@@ -111,16 +119,12 @@ export const storageFailureReason = (cause: unknown) => {
   if (S3ObjectRefusedError.is(cause)) {
     return "storage_access_denied";
   }
+  // Waiting clears neither: the reader's cap or the key's scope is wrong.
+  if (S3ObjectTooLargeError.is(cause) || isPanic(cause)) {
+    return "tagged_failure";
+  }
   return "upstream_unavailable";
 };
-
-/** The object is larger than its reader accepts; no body was handed over. */
-export class S3ObjectTooLargeError extends TaggedError(
-  "S3ObjectTooLargeError",
-)<{
-  message: string;
-  maxBytes: number;
-}> {}
 
 /**
  * Headers the API mandates the client must send when PUTting the

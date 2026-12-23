@@ -172,7 +172,8 @@ const rowLooks = async (page: Page) =>
     ];
   });
 
-/** Cards that stop short of the main action's edge, or run past it. */
+/** Cards that stop short of the main action's edge, or run past it. What
+ *  is much narrower hugs its content, such as a row of keys. */
 const cardsOffTheEdge = async (page: Page) =>
   await page.evaluate(() => {
     const action = document.querySelector("[data-step-action=primary]");
@@ -180,19 +181,30 @@ const cardsOffTheEdge = async (page: Page) =>
     if (!action || !title) {
       return ["no title or main action"];
     }
-    const start = title.getBoundingClientRect().left;
-    const end = action.getBoundingClientRect().right;
-    return [...document.querySelectorAll("main *")].flatMap((element) => {
-      const { left, right, width } = element.getBoundingClientRect();
+    const rtl = getComputedStyle(document.documentElement).direction === "rtl";
+    const edges = (element: Element) => {
+      const { left, right } = element.getBoundingClientRect();
+      return rtl ? { end: left, start: right } : { end: right, start: left };
+    };
+    const { start } = edges(title);
+    const { end } = edges(action);
+    const isCard = (element: Element) => {
       const { borderLeftWidth, borderRightWidth } = getComputedStyle(element);
-      const isCard =
-        width > (end - start) / 2 &&
+      return (
+        element.getBoundingClientRect().width > Math.abs(end - start) * 0.8 &&
         Number.parseFloat(borderLeftWidth) > 0 &&
-        Number.parseFloat(borderRightWidth) > 0;
-      return isCard && Math.abs(left - start) < 2 && Math.abs(right - end) >= 1
-        ? [`a card ends at ${right}, the main action at ${end}`]
-        : [];
-    });
+        Number.parseFloat(borderRightWidth) > 0 &&
+        Math.abs(edges(element).start - start) < 1
+      );
+    };
+    return [...document.querySelectorAll("main *")]
+      .filter(
+        (element) => isCard(element) && Math.abs(edges(element).end - end) >= 1,
+      )
+      .map(
+        (element) =>
+          `a card ends at ${edges(element).end}, the main action at ${end}`,
+      );
   });
 
 /** Text on a see-through panel that has only the glass behind it. */

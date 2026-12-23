@@ -213,7 +213,7 @@ const DocumentSheet = ({
         <span>{t("clauseTerm")}</span>
         <span
           className={cn(
-            "relative -mx-3 rounded-lg px-3 py-2 before:absolute before:inset-0 before:rounded-lg before:bg-(--option-blue)/12 before:opacity-0 before:transition-opacity before:duration-300 motion-reduce:before:transition-none",
+            "relative isolate -mx-3 rounded-lg px-3 py-2 before:absolute before:inset-0 before:-z-10 before:rounded-lg before:bg-(--option-blue)/12 before:opacity-0 before:transition-opacity before:duration-300 motion-reduce:before:transition-none",
             clause === "shown" && "before:opacity-100",
           )}
         >
