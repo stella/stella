@@ -700,7 +700,7 @@ export const executeCommitLibraryImport = async ({
       new HandlerError({
         status: 409,
         code: LIBRARY_EDITION_CHANGED_CODE,
-        message: `${assembled.error.message} Add yours again.`,
+        message: `${assembled.error.message} Try again.`,
         cause: assembled.error,
       }),
     );

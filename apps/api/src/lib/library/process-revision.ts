@@ -1,5 +1,5 @@
 import { Result } from "better-result";
-import { and, eq } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 
 import {
   EPUB_MIME_TYPE,
@@ -405,6 +405,65 @@ export const markRevisionParseFailed = async ({
       sink: LIBRARY_PARSE_FAILED_STATUS_SINK,
     });
   }
+};
+
+/** Marks a stored revision as being read and counts the attempt of its job. */
+export const startLibraryRevisionParse = async ({
+  safeDb,
+  organizationId,
+  revisionId,
+}: {
+  safeDb: SafeDb;
+  organizationId: SafeId<"organization">;
+  revisionId: SafeId<"libraryRevision">;
+}) => {
+  const started = await safeDb(async (tx) => {
+    await transitionLifecycle({
+      tx,
+      spec: LIBRARY_REVISION_PARSE_LIFECYCLE,
+      id: revisionId,
+      moves: {
+        parseStatus: {
+          from: ["queued", "incomplete", "failed"],
+          to: "processing",
+        },
+      },
+      guard: eq(libraryRevisions.organizationId, organizationId),
+      set: { updatedAt: new Date() },
+      recordTransitionAuditEvent: NOOP_LIBRARY_TRANSITION_AUDIT,
+    });
+    const jobId = await findLibraryParseJobId({
+      tx,
+      organizationId,
+      revisionId,
+    });
+    if (jobId !== null) {
+      await transitionLifecycle({
+        tx,
+        spec: LIBRARY_INGESTION_JOB_LIFECYCLE,
+        id: jobId,
+        moves: {
+          status: { from: ["queued", "failed"], to: "processing" },
+        },
+        guard: eq(libraryIngestionJobs.organizationId, organizationId),
+        set: {
+          attemptCount: sql`${libraryIngestionJobs.attemptCount} + 1`,
+          updatedAt: new Date(),
+        },
+        recordTransitionAuditEvent: NOOP_LIBRARY_TRANSITION_AUDIT,
+      });
+    }
+  });
+  if (Result.isError(started)) {
+    await markRevisionParseFailed({
+      safeDb,
+      organizationId,
+      revisionId,
+      errorCode: "revision_start_failed",
+      errorMessage: started.error.message,
+    });
+  }
+  return started;
 };
 
 /**

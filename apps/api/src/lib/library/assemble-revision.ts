@@ -31,6 +31,7 @@ import {
   markRevisionParseFailed,
   type ProcessedLibraryRevision,
   publishParsedLibraryRevision,
+  startLibraryRevisionParse,
 } from "@/api/lib/library/process-revision";
 
 import { bindBookSections } from "./bind-book-sections";
@@ -183,6 +184,15 @@ export const assembleMultiPartLibraryRevision = async ({
     IngestBookError | LibraryRevisionSupersededError | SafeDbError
   >
 > => {
+  const started = await startLibraryRevisionParse({
+    safeDb,
+    organizationId,
+    revisionId,
+  });
+  if (Result.isError(started)) {
+    return started;
+  }
+
   const orderedParts = parts.toSorted((a, b) => a.ordinal - b.ordinal);
   const parseCache = new Map<
     string,

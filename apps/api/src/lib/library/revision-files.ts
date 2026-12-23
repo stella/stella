@@ -56,7 +56,7 @@ type NewSourceFile = Omit<
   "createdAt" | "id" | "organizationId"
 >;
 
-export type AddedRevisionPart = RevisionPart & { source: NewSourceFile };
+type AddedRevisionPart = RevisionPart & { source: NewSourceFile };
 
 type RecordLibraryRevisionOptions = AuditedEditionScope & {
   revisionId: SafeId<"libraryRevision">;

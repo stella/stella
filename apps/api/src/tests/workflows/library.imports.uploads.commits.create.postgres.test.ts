@@ -208,6 +208,7 @@ testPostgresWriteWorkflow(
                 AUDIT_ACTION.UPDATE,
                 AUDIT_ACTION.UPDATE,
                 AUDIT_ACTION.UPDATE,
+                AUDIT_ACTION.UPDATE,
               ].map((action) => ({
                 action,
                 resourceType: AUDIT_RESOURCE_TYPE.LIBRARY_EDITION,
