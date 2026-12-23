@@ -11,7 +11,7 @@ import {
 import { serveRoutesForTest } from "@/api/tests/helpers/serve-routes";
 import { unique } from "@/api/tests/helpers/sso-identity-provider";
 
-const CSV = "Name,Note\nJana Nováková,first\n";
+const CSV = "Name,Note\nRadmila Chvojínská,first\n";
 const MAPPING = {
   version: CONTACT_IMPORT_SCHEMA_VERSION,
   defaultType: "person",
@@ -75,14 +75,14 @@ test("checking a contact import before it is saved only reads", async () => {
   ).toMatchObject({
     errorCount: 0,
     validCount: 1,
-    rows: [{ contact: { displayName: "Jana Nováková" } }],
+    rows: [{ contact: { displayName: "Radmila Chvojínská" } }],
   });
   expect(
     await post(
       "validate",
       JSON.stringify({
         taxIdScheme: "none",
-        rows: [{ type: "person", displayName: "Jana Nováková" }],
+        rows: [{ type: "person", displayName: "Radmila Chvojínská" }],
         rowNumbers: [2],
       }),
     ),
