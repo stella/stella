@@ -20,6 +20,12 @@ type FileTreeRootDropProps = {
   onMove: (ids: string[], folderId: null) => void;
 };
 
+/**
+ * The place to drop a row that should leave its folder. It is the last child of
+ * the scrolling tree and always takes its height there, so a starting drag
+ * moves no row, and the last row can scroll clear of it. While a row is dragged
+ * it shows at the bottom edge of the part of the tree in view.
+ */
 export const FileTreeRootDrop = ({
   dragType,
   onMove,
@@ -64,16 +70,26 @@ export const FileTreeRootDrop = ({
   return (
     <div
       className={cn(
-        "text-muted-foreground mt-1 flex items-center gap-2 rounded-sm border border-dashed px-3 py-1.5 text-xs",
-        isDragActive ? "visible" : "hidden",
-        isRootDropTarget
-          ? "border-primary bg-primary/10 text-foreground"
-          : "border-muted-foreground/30",
+        "bg-background sticky bottom-0 z-10 mt-auto pt-1",
+        isDragActive ? "visible" : "invisible",
       )}
+      data-slot="file-tree-root-drop"
       ref={rootBarRef}
     >
-      <EntityKindIcon className="size-3.5" kind="folder" />
-      {t("workspaces.filesystem.moveToRoot")}
+      <div
+        className={cn(
+          "text-muted-foreground rounded-sm border border-dashed px-3 py-1.5 text-xs",
+          isRootDropTarget
+            ? "border-primary bg-primary/10 text-foreground"
+            : "border-muted-foreground/30",
+        )}
+      >
+        {/* A tree wider than its view keeps the words in sight. */}
+        <span className="sticky start-3 inline-flex items-center gap-2">
+          <EntityKindIcon className="size-3.5" kind="folder" />
+          {t("workspaces.filesystem.moveToRoot")}
+        </span>
+      </div>
     </div>
   );
 };
