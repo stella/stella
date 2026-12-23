@@ -1,4 +1,4 @@
-import { Result } from "better-result";
+import { panic, Result } from "better-result";
 import { afterAll, expect, spyOn, test } from "bun:test";
 import { eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
@@ -550,3 +550,75 @@ test("a document whose text outgrows the tsvector ceiling is still indexed", asy
   expect(projection?.retryAfter).toBeNull();
   expect(projection?.searchableText.length).toBeLessThan(fulltext.length);
 }, 30_000);
+
+test("the corpus engine neither reads nor writes the projection", async () => {
+  const before = await db.select().from(legislationSearchDocuments);
+  const dependencies = {
+    provider: "corpus-index",
+    readText: async () => panic("The corpus text was read"),
+    resolveConfig: async () => panic("The search configuration was read"),
+  } satisfies Parameters<typeof indexLegislationDocument>[2];
+  const refusingDb: typeof scopedDb = async () =>
+    panic("The database was opened");
+
+  expect(
+    Result.isOk(
+      await indexLegislationDocument(fulltextId, refusingDb, dependencies),
+    ),
+  ).toBe(true);
+  expect(
+    await backfillLegislationSearchIndex(
+      refusingDb,
+      16,
+      dependencies,
+      async () => panic("The projection connection was opened"),
+    ),
+  ).toEqual({ found: 0, indexed: 0 });
+  expect(await db.select().from(legislationSearchDocuments)).toEqual(before);
+});
+
+test("the pg-fts provider fills an empty projection completely", async () => {
+  await db.delete(legislationSearchDocuments).where(sql`true`);
+  // Some fixtures carry an update time ahead of the clock, which keeps their
+  // rows stale however often they are written.
+  await db
+    .update(legislationDocuments)
+    .set({ updatedAt: new Date("2026-01-01T00:00:00.000Z") })
+    .where(eq(legislationDocuments.sourceId, sourceId));
+  const documents = await db
+    .select({ id: legislationDocuments.id })
+    .from(legislationDocuments);
+  const batchSize = 2;
+  const dependencies = {
+    provider: "pg-fts",
+    readText: async () => "refilled corpus sentinel",
+    resolveConfig: async () => ({ regconfig: "simple", useUnaccent: false }),
+  } satisfies Parameters<typeof backfillLegislationSearchIndex>[2];
+
+  // One pass more than there are documents: the last has to find nothing.
+  const passes: number[] = [];
+  while (passes.at(-1) !== 0 && passes.length <= documents.length) {
+    const { found } = await backfillLegislationSearchIndex(
+      scopedDb,
+      batchSize,
+      dependencies,
+      withTestProjectionDb,
+    );
+    passes.push(found);
+  }
+
+  expect(passes.at(-1)).toBe(0);
+  const rows = await db
+    .select({
+      id: legislationSearchDocuments.documentId,
+      projected: sql<boolean>`${legislationSearchDocuments.tsv} IS NOT NULL`,
+      retryAfter: legislationSearchDocuments.retryAfter,
+    })
+    .from(legislationSearchDocuments);
+  expect(rows.map(({ id }) => id).toSorted()).toEqual(
+    documents.map(({ id }) => id).toSorted(),
+  );
+  expect(
+    rows.every(({ projected, retryAfter }) => projected && retryAfter === null),
+  ).toBe(true);
+});

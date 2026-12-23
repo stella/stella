@@ -1381,9 +1381,9 @@ export const runSelectedCaseLawSources = async (
   // Legislation pg-fts projection loop (mirrors searchIndexLoop). The
   // corpus daemon maintains both families' search projections.
   const legislationSearchIndexLoop = (async () => {
-    // Ungated, unlike its case-law sibling: legislation stays dual-write by
-    // scope decision, so its rows always carry the text this projection
-    // needs and it must always keep building.
+    // The backfill decides whether the provider reads this projection: under
+    // one that does not it finds nothing, and the poll settles at its idle
+    // interval.
     let pollMs = SEARCH_INDEX_INTERVAL_MS;
     while (true) {
       if (isDraining()) {
