@@ -19,6 +19,19 @@ import {
   serializeProviderDrafts,
 } from "@/components/ai-config-role-models.logic";
 import type { ProviderCredentialDraft } from "@/components/ai-config-role-models.logic";
+import { picturedCountries } from "@/components/setup/country-sources.logic";
+import { DownloadStep } from "@/components/setup/download-step";
+import {
+  AppScene,
+  CountriesScene,
+  InviteScene,
+  ProviderScene,
+  SubscriptionScene,
+  TeamScene,
+} from "@/components/setup/onboarding-scenes";
+import type { OnboardingApp } from "@/components/setup/onboarding-scenes";
+import { onboardingStepIndex } from "@/components/setup/onboarding-steps.logic";
+import type { OnboardingStep } from "@/components/setup/onboarding-steps.logic";
 import {
   GUIDE_DRAWER_OPEN_SOURCES,
   useGuideDrawerStore,
@@ -54,26 +67,13 @@ import { queryView } from "@/lib/query-view.logic";
 import { afterOnboardingNavigation } from "@/lib/redirect";
 import { useQueryViewError } from "@/lib/use-query-view";
 import { resourceMutation } from "@/lib/workspace-realtime";
-import { picturedCountries } from "@/routes/onboarding/-components/country-sources.logic";
 import {
   ONBOARDING_TRANSITION_TYPE,
   OnboardingLayout,
 } from "@/routes/onboarding/-components/onboarding-layout";
-import {
-  AppScene,
-  CountriesScene,
-  InviteScene,
-  ProviderScene,
-  SubscriptionScene,
-  TeamScene,
-} from "@/routes/onboarding/-components/onboarding-scenes";
-import type { OnboardingApp } from "@/routes/onboarding/-components/onboarding-scenes";
-import { onboardingStepIndex } from "@/routes/onboarding/-components/onboarding-steps.logic";
-import type { OnboardingStep } from "@/routes/onboarding/-components/onboarding-steps.logic";
 import { AIStep } from "@/routes/onboarding/-components/steps/ai-step";
 import { fingerprintProviderDraft } from "@/routes/onboarding/-components/steps/ai-step.logic";
 import type { AIChoice } from "@/routes/onboarding/-components/steps/ai-step.logic";
-import { DownloadStep } from "@/routes/onboarding/-components/steps/download-step";
 import { InviteStep } from "@/routes/onboarding/-components/steps/invite-step";
 import { JurisdictionStep } from "@/routes/onboarding/-components/steps/jurisdiction-step";
 import { OrganizationStep } from "@/routes/onboarding/-components/steps/organization-step";

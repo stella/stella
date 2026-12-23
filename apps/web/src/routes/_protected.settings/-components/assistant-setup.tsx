@@ -8,13 +8,13 @@ import { sanitizeHref } from "@stll/decision-reader/sanitize-href";
 import { TruncatedText } from "@stll/ui/truncated-text";
 
 import { AIProviderIcon } from "@/components/ai-provider-icons";
+import { CopyControl } from "@/components/copy-control";
+import { externalApiOrigin } from "@/lib/api-origins";
 import {
   ASSISTANT_ADDRESS_ROW_CLASS,
   ASSISTANT_GUIDE_TILE_CLASS,
   AssistantSetupCard,
-} from "@/components/assistant-setup.pending";
-import { CopyControl } from "@/components/copy-control";
-import { externalApiOrigin } from "@/lib/api-origins";
+} from "@/routes/_protected.settings/-components/assistant-setup.pending";
 
 /** The one source of setup steps for connecting an assistant or agent: the
  *  copied agent instructions point here, and so do the manual guide links. */

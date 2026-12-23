@@ -28,7 +28,7 @@ type OnboardingLayoutShellProps = {
   header: ReactNode;
   /** The product at work on what the step asks. */
   picture: ReactNode;
-  /** Holds what scrolls: itself on a phone, its last child on a wide window. */
+  /** What scrolls: the text, and on a phone the picture with it. */
   scrolledRef?: Ref<HTMLDivElement>;
 };
 
@@ -49,25 +49,26 @@ export const OnboardingLayoutShell = ({
   scrolledRef,
 }: OnboardingLayoutShellProps) => (
   <div
-    className="flex h-dvh flex-col overflow-hidden md:grid md:grid-cols-2 md:grid-rows-[auto_minmax(0,1fr)]"
+    className="relative flex h-dvh flex-col overflow-hidden"
     data-slot="onboarding-layout"
   >
-    <div className="shrink-0 px-6 pt-[max(--spacing(4),var(--safe-area-top))] pb-3 md:px-12 md:pt-[10svh] md:pb-10 lg:px-20">
+    <div className="shrink-0 px-6 pt-[max(--spacing(4),var(--safe-area-top))] pb-3 md:w-1/2 md:px-12 md:pt-[10svh] md:pb-10 lg:px-20">
       <div className={COLUMN_CLASS_NAME}>{header}</div>
     </div>
     {/* A field that gets the focus comes to stand clear of the actions, with
-        its label. */}
+        its label. Without a position of its own, so that on a wide window the
+        picture is placed on the page and stays while the text scrolls. */}
     <div
-      className="flex min-h-0 flex-1 scroll-pt-12 scroll-pb-24 flex-col overflow-y-auto md:contents"
+      className="flex min-h-0 flex-1 scroll-pt-12 scroll-pb-24 flex-col overflow-y-auto md:w-1/2"
       ref={scrolledRef}
     >
       <SetupStage
         {...glass}
-        className="h-[32svh] shrink-0 md:col-start-2 md:row-span-2 md:row-start-1 md:h-auto"
+        className="h-[32svh] shrink-0 md:absolute md:inset-y-0 md:end-0 md:h-auto md:w-1/2"
       >
         {picture}
       </SetupStage>
-      <div className="flex shrink-0 grow scroll-pt-12 scroll-pb-24 flex-col px-6 pt-4 [--setup-foot:max(--spacing(6),var(--safe-area-bottom))] md:min-h-0 md:overflow-y-auto md:px-12 md:pt-0 md:[--setup-foot:--spacing(10)] lg:px-20">
+      <div className="flex shrink-0 grow flex-col px-6 pt-4 [--setup-foot:max(--spacing(6),var(--safe-area-bottom))] md:min-h-0 md:shrink md:basis-0 md:px-12 md:pt-0 md:[--setup-foot:--spacing(10)] lg:px-20">
         <div className={cn(COLUMN_CLASS_NAME, "flex min-h-0 flex-1 flex-col")}>
           {children}
         </div>

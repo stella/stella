@@ -1,18 +1,18 @@
 import type { ReactNode } from "react";
 
-import { framePendingView } from "@/routes/-pending-view.logic";
-
 import {
   ONBOARDING_PICTURE_CLASS_NAME,
   OnboardingLayoutShell,
   SetupMain,
-} from "./-components/onboarding-layout.pending";
-import { OnboardingProgressFace } from "./-components/onboarding-progress.pending";
+} from "@/components/setup/onboarding-layout.pending";
 import {
   onboardingGlass,
   onboardingStepIndex,
-} from "./-components/onboarding-steps.logic";
-import { OnboardingSidebarFrame } from "./-components/sidebar-preview.pending";
+} from "@/components/setup/onboarding-steps.logic";
+import { OnboardingSidebarFrame } from "@/components/setup/sidebar-preview.pending";
+import { framePendingView } from "@/routes/-pending-view.logic";
+
+import { OnboardingProgressFace } from "./-components/onboarding-progress.pending";
 import { OrganizationStepPending } from "./-components/steps/organization-step.pending";
 
 export const OnboardingPageShell = ({ children }: { children: ReactNode }) => (

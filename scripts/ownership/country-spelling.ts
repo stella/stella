@@ -47,7 +47,7 @@ export default {
           "Offers the organization's alpha-2 practice jurisdictions beside the public countries' alpha-3 codes in one picker; both sides are canonical codes and no spelling is read.",
       },
       {
-        path: "apps/web/src/routes/onboarding/-components/country-sources.logic.ts",
+        path: "apps/web/src/components/setup/country-sources.logic.ts",
         reason:
           "Pairs the public countries' alpha-3 codes with the alpha-2 practice jurisdictions a person picked; both sides are canonical codes and no spelling is read.",
       },

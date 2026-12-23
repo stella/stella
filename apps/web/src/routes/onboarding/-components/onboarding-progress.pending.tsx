@@ -3,9 +3,8 @@ import type { ReactNode } from "react";
 import { StepProgress } from "@stll/ui/step-progress";
 
 import { PendingText } from "@/components/pending-text";
+import { ONBOARDING_PROGRESS_LABELS } from "@/components/setup/onboarding-steps.logic";
 import { ThemeLanguagePickerPending } from "@/components/theme-language-picker.pending";
-
-import { ONBOARDING_PROGRESS_LABELS } from "./onboarding-steps.logic";
 
 type StepLabel = (typeof ONBOARDING_PROGRESS_LABELS)[number];
 

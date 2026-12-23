@@ -3,11 +3,13 @@ import type { FragmentInstance, ReactNode } from "react";
 
 import { useLayoutSyncEffect } from "@stll/ui/effects";
 
+import { OnboardingLayoutShell } from "@/components/setup/onboarding-layout.pending";
+import {
+  onboardingGlass,
+  onboardingStepIndex,
+} from "@/components/setup/onboarding-steps.logic";
+import type { OnboardingStep } from "@/components/setup/onboarding-steps.logic";
 import { OnboardingProgress } from "@/routes/onboarding/-components/onboarding-progress";
-
-import { OnboardingLayoutShell } from "./onboarding-layout.pending";
-import { onboardingGlass, onboardingStepIndex } from "./onboarding-steps.logic";
-import type { OnboardingStep } from "./onboarding-steps.logic";
 
 import "./onboarding-layout.css";
 
@@ -43,7 +45,6 @@ export const OnboardingLayout = ({
   // A step starts at its top, wherever the last one was left.
   useLayoutSyncEffect(() => {
     scrolled.current?.scrollTo({ top: 0 });
-    scrolled.current?.lastElementChild?.scrollTo({ top: 0 });
   }, [step]);
 
   return (

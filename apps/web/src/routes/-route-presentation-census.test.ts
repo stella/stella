@@ -55,6 +55,9 @@ const ROUTE_PRESENTATION_EXEMPTIONS: Readonly<Record<string, RouteExemption>> =
       reason:
         "The auth shell owns presentation during the invitation callback.",
     },
+    "/auth/joined": {
+      reason: "The auth shell owns presentation at the end of joining.",
+    },
     "/auth/error": {
       reason: "The auth shell owns presentation for provider errors.",
     },

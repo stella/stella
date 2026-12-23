@@ -15,6 +15,7 @@ import { SetupHeading } from "@stll/ui/setup-frame";
 import { SetupFooter } from "@stll/ui/setup-screen";
 
 import { CopyControl } from "@/components/copy-control";
+import type { OnboardingApp } from "@/components/setup/onboarding-scenes";
 import { useBrowserExtensionStoreUrl } from "@/features/chat/browser-control/use-browser-extension-store-url";
 import { desktopCardState } from "@/features/desktop/desktop-connection-card.logic";
 import { desktopPresenceOptions } from "@/features/desktop/desktop-presence";
@@ -28,7 +29,6 @@ import { DESKTOP_INSTALLERS } from "@/lib/desktop-downloads";
 import { detached } from "@/lib/detached";
 import { notifyUserError } from "@/lib/errors/user-toast";
 import { queryView } from "@/lib/query-view.logic";
-import type { OnboardingApp } from "@/routes/onboarding/-components/onboarding-scenes";
 
 type DownloadStepProps = {
   /** Shown under the title, such as what the firm has already set up. */
