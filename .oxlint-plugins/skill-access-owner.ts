@@ -16,7 +16,7 @@
 // an existing skill, and an endpoint's `permissions` config, which admits the
 // role before the handler asks about the skill.
 
-import type { Plugin } from "@oxlint/plugins";
+import type { Plugin, Ranged } from "@oxlint/plugins";
 
 import {
   everyNode,
@@ -107,7 +107,7 @@ export default {
         schema: [],
       },
       createOnce(context) {
-        const report = (node: AstNode) => {
+        const report = (node: Ranged) => {
           context.report({ node, messageId: "skillAccessOwner" });
         };
         return {
