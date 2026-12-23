@@ -2536,6 +2536,9 @@ impl IssuedCredential<'_> {
       return Err(error);
     }
     notify(self.app);
+    // Approved in the browser, which still covers the app: setup goes on
+    // where the person started it.
+    crate::onboarding::raise_if_open(self.app);
     Ok(())
   }
 }

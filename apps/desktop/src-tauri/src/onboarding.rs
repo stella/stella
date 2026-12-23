@@ -566,15 +566,39 @@ pub fn feature_enabled(app: &AppHandle, feature: DesktopFeature) {
   }
 }
 
-pub fn show(app: &AppHandle) {
+/// What bringing setup forward found.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Raised {
+  Setup,
+  /// Setup is not open, and nothing opened.
+  NotOpen,
+}
+
+/// Brings an open setup window in front of whatever the person used
+/// meanwhile, such as the browser they signed in with.
+pub fn raise_if_open(app: &AppHandle) -> Raised {
+  let Some(window) = app.get_webview_window(ONBOARDING_WINDOW_LABEL) else {
+    return Raised::NotOpen;
+  };
   #[cfg(target_os = "macos")]
   crate::logging::best_effort(app.show(), "show onboarding application");
-  if let Some(window) = app.get_webview_window(ONBOARDING_WINDOW_LABEL) {
-    if window.show().and_then(|()| window.set_focus()).is_err() {
-      tracing::warn!("onboarding window could not be focused");
-    }
+  if window
+    .unminimize()
+    .and_then(|()| window.show())
+    .and_then(|()| window.set_focus())
+    .is_err()
+  {
+    tracing::warn!("onboarding window could not be focused");
+  }
+  Raised::Setup
+}
+
+pub fn show(app: &AppHandle) {
+  if raise_if_open(app) == Raised::Setup {
     return;
   }
+  #[cfg(target_os = "macos")]
+  crate::logging::best_effort(app.show(), "show onboarding application");
   let builder = crate::app_window::builder(
     app,
     ONBOARDING_WINDOW_LABEL,
