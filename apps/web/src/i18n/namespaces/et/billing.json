@@ -159,6 +159,7 @@
       "issueFailed": "Mustand salvestati, kuid arvet ei õnnestunud väljastada.",
       "issueInvoice": "Väljasta arve",
       "issuedTitle": "Arve {number} väljastatud",
+      "issuedWithoutNumberTitle": "Arve väljastatud",
       "lines": "Arve read",
       "loggedHours": "{hours} h kirjendatud",
       "noCharge": "Tasuta",
@@ -366,6 +367,8 @@
         "sentPartial": "Arve saadetud, kuid neile aadressidele ei õnnestunud seda toimetada: {addresses}",
         "title": "Saada arve {number}"
       },
+      "statusOutOfDate": "Muudatus tehti, kuid see leht ei ole ajakohane",
+      "statusUnconfirmed": "Arve olekut ei õnnestunud kinnitada",
       "statuses": {
         "draft": "Mustand",
         "finalized": "Lõpetatud",
@@ -417,17 +420,21 @@
       "title": "Numbriseeriad"
     },
     "quickEntry": {
+      "editWindowLimit": "Aega saab märkida kuni {days, plural, one {# päev} other {# päeva}} tagasi, varaseim kuupäev on {date}. Varasema kuupäeva korral pöörduge administraatori poole.",
       "entrySaved": "Aja kanne salvestatud",
       "expenseSaved": "Kulu salvestatud",
       "expenseTitle": "Lisa kulu",
       "futureDate": "Valige tänane või varasem kuupäev.",
       "invalidDate": "Valige kehtiv töö kuupäev.",
+      "lockedThroughLimit": "Aeg on lukustatud kuni {date} (kaasa arvatud). Valige hilisem kuupäev.",
       "minimumUnit": "Aeg ümardatakse üles väikseima arveldusühikuni.",
       "narrativeRequired": "Enne aja salvestamist lisage kirjeldus.",
-      "outsideEditWindow": "See kuupäev jääb muutmise tähtajast välja.",
+      "outsideEditWindow": "See kuupäev jääb muutmise tähtajast välja. Paluge muudatus teha administraatoril.",
       "periodLocked": "See kuu on lukustatud.",
       "positiveDurationRequired": "Sisestage nullist pikem kestus.",
       "rateReadFailed": "Proovige enne salvestamist arveldusmäär uuesti laadida.",
+      "recordedInLockedPeriod": "See kuu on lukustatud. Paluge administraatoril see avada.",
+      "recordedOutsideWindow": "See kanne on vanem kui {days, plural, one {# päev} other {# päeva}}, seega ei saa te seda muuta ega teisele päevale tõsta. Paluge seda teha administraatoril.",
       "saveAndAddExpense": "Salvesta ja lisa kulu",
       "saveAndNew": "Salvesta ja lisa järgmine",
       "viewDay": "Vaata päeva"
@@ -567,9 +574,6 @@
       "privacyNote": "Neid näete ainult teie. Midagi ei kirjendata enne, kui te ettepaneku vastu võtate.",
       "title": "Ettepanekud teie tegevuse põhjal",
       "unnamedRecord": "Toimiku kirje"
-    },
-    "time": {
-      "selectEligibleWorkDate": "Valige töökuupäev, millele saab lisada uusi ajakandeid."
     },
     "timeEntry": {
       "checkRate": "Kontrollige tunnitasu ja valuutat."

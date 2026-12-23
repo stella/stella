@@ -159,6 +159,7 @@
       "issueFailed": "Koncept byl uložen, ale fakturu se nepodařilo vystavit.",
       "issueInvoice": "Vystavit fakturu",
       "issuedTitle": "Faktura {number} vystavena",
+      "issuedWithoutNumberTitle": "Faktura vystavena",
       "lines": "Řádky faktury",
       "loggedHours": "zapsáno {hours} h",
       "noCharge": "Bez úhrady",
@@ -366,6 +367,8 @@
         "sentPartial": "Faktura odeslána, ale na tyto adresy ji nebylo možné doručit: {addresses}",
         "title": "Odeslat fakturu {number}"
       },
+      "statusOutOfDate": "Změna proběhla, ale tato stránka není aktuální",
+      "statusUnconfirmed": "Stav faktury se nepodařilo ověřit",
       "statuses": {
         "draft": "Koncept",
         "finalized": "Finalizovaná",
@@ -417,17 +420,21 @@
       "title": "Číselné řady"
     },
     "quickEntry": {
+      "editWindowLimit": "Čas lze zaznamenat nejvýše {days, plural, one {# den} few {# dny} many {# dne} other {# dní}} zpětně, nejdříve k datu {date}. Se starším datem se obraťte na správce.",
       "entrySaved": "Časový záznam uložen",
       "expenseSaved": "Výdaj uložen",
       "expenseTitle": "Přidat výdaj",
       "futureDate": "Vyberte dnešní nebo dřívější datum.",
       "invalidDate": "Vyberte platné datum práce.",
+      "lockedThroughLimit": "Čas je uzamčený do {date} včetně. Vyberte pozdější datum.",
       "minimumUnit": "Čas se zaokrouhluje nahoru na minimální účtovací jednotku.",
       "narrativeRequired": "Před uložením času přidejte popis.",
-      "outsideEditWindow": "Toto datum je mimo lhůtu pro úpravy.",
+      "outsideEditWindow": "Toto datum je mimo lhůtu pro úpravy. O změnu požádejte správce.",
       "periodLocked": "Tento měsíc je uzamčený.",
       "positiveDurationRequired": "Zadejte délku větší než nula.",
       "rateReadFailed": "Před uložením zkuste fakturační sazbu načíst znovu.",
+      "recordedInLockedPeriod": "Tento měsíc je uzamčený. Požádejte správce o jeho odemčení.",
+      "recordedOutsideWindow": "Záznam je starší než {days, plural, one {# den} few {# dny} many {# dne} other {# dní}}, proto ho nemůžete upravit ani přesunout na jiný den. Požádejte o to správce.",
       "saveAndAddExpense": "Uložit a přidat výdaj",
       "saveAndNew": "Uložit a přidat další",
       "viewDay": "Zobrazit den"
@@ -567,9 +574,6 @@
       "privacyNote": "Vidíte je jen vy. Nic se nezaznamená, dokud návrh nepřijmete.",
       "title": "Návrhy z vaší aktivity",
       "unnamedRecord": "Záznam ve spisu"
-    },
-    "time": {
-      "selectEligibleWorkDate": "Vyberte datum, pro které lze přidat nové časové záznamy."
     },
     "timeEntry": {
       "checkRate": "Zkontrolujte hodinovou sazbu a měnu."

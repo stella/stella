@@ -615,6 +615,7 @@
       "invoiceSellerTaxIdMissing": "Pardavėjo profilyje nenurodytas galiojantis mokesčių mokėtojo numeris (NIP).",
       "invoiceSellerVatIdMissing": "Pardavėjo profilyje nenurodytas PVM mokėtojo kodas.",
       "invoiceTaxableSupplyDateMissing": "Sąskaitoje nenurodyta paslaugų suteikimo data.",
+      "invoiceTransitionUnavailable": "Dabartinė sąskaitos būsena neleidžia atlikti šio veiksmo.",
       "legalHoldActive": "Ištrynimas užblokuotas, nes šie įrašai turi būti išsaugoti.",
       "legalSourceEntityLimitReached": "Šioje byloje pasiektas elementų limitas, todėl dokumento sukurti nepavyko.",
       "legalSourceFilePropertyMissing": "Šioje byloje trūksta failo ypatybės, todėl dokumento sukurti nepavyko.",

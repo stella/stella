@@ -20,6 +20,10 @@ const { FormattingProvider } = await import("@/i18n/formatting-context");
 const { default: messages } = await import("@/i18n/langs/en.json");
 const { ManualTimeEntryForm } = await import("./manual-time-entry-form");
 const { localISODate } = await import("@/lib/local-iso-date");
+const { organizationSettingsOptions } =
+  await import("@/lib/organization/settings-queries");
+const { citationCheckSettings } =
+  await import("@/__fixtures__/citation-check-settings");
 
 afterEach(cleanup);
 afterAll(async () => {
@@ -42,6 +46,13 @@ for (const label of [messages.common.save, saveAndNew, saveAndAddExpense]) {
   test(`time entry keeps the dialog and submitted narrative through ${label} settlement`, async () => {
     const client = new QueryClient();
     client.setQueryData(roleOptions.queryKey, "owner");
+    client.setQueryData(
+      organizationSettingsOptions({
+        organizationId: user.activeOrganizationId,
+        userId: user.id,
+      }).queryKey,
+      citationCheckSettings("hidden"),
+    );
     const request = Promise.withResolvers<undefined>();
     const calls: string[] = [];
     const changes: boolean[] = [];
@@ -65,6 +76,8 @@ for (const label of [messages.common.save, saveAndNew, saveAndAddExpense]) {
           <DialogPopup showCloseButton={false}>
             <DialogTitle>{messages.billing.addEntry}</DialogTitle>
             <ManualTimeEntryForm
+              recordedDay={null}
+              timezoneId="UTC"
               defaultValues={{
                 dateWorked: localISODate(),
                 durationMinutes: 30,

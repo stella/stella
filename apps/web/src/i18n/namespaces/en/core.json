@@ -615,6 +615,7 @@
       "invoiceSellerTaxIdMissing": "The seller profile has no valid tax ID (NIP).",
       "invoiceSellerVatIdMissing": "The seller profile has no VAT ID.",
       "invoiceTaxableSupplyDateMissing": "The invoice has no taxable supply date.",
+      "invoiceTransitionUnavailable": "The invoice's current status doesn't allow this action.",
       "legalHoldActive": "Deletion is blocked because these records must be preserved.",
       "legalSourceEntityLimitReached": "This matter has reached its item limit, so the document could not be created.",
       "legalSourceFilePropertyMissing": "This matter is missing a file property, so the document could not be created.",

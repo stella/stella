@@ -329,6 +329,7 @@
     "./template-fill-headers": "./src/template-fill-headers.ts",
     "./template-recipe": "./src/template-recipe.ts",
     "./invoice-report": "./src/invoice-report.ts",
+    "./time-entry-date": "./src/time-entry-date.ts",
     "./time-entry-report": "./src/time-entry-report.ts",
     "./time-entry-types": "./src/time-entry-types.ts",
     "./us-court-abbreviations": "./src/us-court-abbreviations.ts",

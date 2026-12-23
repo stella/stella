@@ -46,6 +46,8 @@ type TimeSuggestionRowProps = TimeSuggestionRowActions & {
   suggestion: TimeEntrySuggestion;
   /** Disabled while this suggestion's own decision is in flight. */
   busy: boolean;
+  /** Why the day takes no time; null when it does. Dismissing stays open. */
+  acceptRefusal: string | null;
   /** Shown above the narrative where suggestions from several matters mix. */
   matterName?: string;
 };
@@ -58,6 +60,7 @@ type TimeSuggestionRowProps = TimeSuggestionRowActions & {
 export const TimeSuggestionRow = ({
   suggestion,
   busy,
+  acceptRefusal,
   matterName,
   onAccept,
   onEdit,
@@ -88,8 +91,8 @@ export const TimeSuggestionRow = ({
         aria-keyshortcuts="Enter E Delete Backspace"
         aria-label={timeEntryActionLabel(tCommon("accept"), narrative)}
         className="flex min-w-0 flex-1"
-        disabled={busy}
-        disabledReason={tCommon("saving")}
+        disabled={busy || acceptRefusal !== null}
+        disabledReason={acceptRefusal ?? tCommon("saving")}
         onClick={() => onAccept(suggestion, narrative)}
         onKeyDown={(event) => {
           // A held key never dismisses more than one suggestion.
@@ -103,7 +106,9 @@ export const TimeSuggestionRow = ({
             !(event.altKey || event.ctrlKey || event.metaKey);
           if (character === "e" || character === "E") {
             event.preventDefault();
-            onEdit(suggestion, narrative);
+            if (acceptRefusal === null) {
+              onEdit(suggestion, narrative);
+            }
           } else if (plainDelete) {
             event.preventDefault();
             onDismiss(suggestion);
@@ -154,8 +159,8 @@ export const TimeSuggestionRow = ({
       <Button
         aria-label={timeEntryActionLabel(tCommon("edit"), narrative)}
         className="size-11"
-        disabled={busy}
-        disabledReason={tCommon("saving")}
+        disabled={busy || acceptRefusal !== null}
+        disabledReason={acceptRefusal ?? tCommon("saving")}
         onClick={() => onEdit(suggestion, narrative)}
         size="icon"
         variant="ghost"

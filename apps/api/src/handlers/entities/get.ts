@@ -62,7 +62,12 @@ export const readEntityByIdHandler = async function* ({
             },
           },
           currentVersion: {
-            columns: { createdAt: true, id: true, stamp: true },
+            columns: {
+              createdAt: true,
+              id: true,
+              stamp: true,
+              emailFilingRefusal: true,
+            },
             with: {
               // Fields of one entity version: at most one row per property
               // (fields_property_id_entity_version_id_key), so this is
@@ -146,7 +151,18 @@ export const readEntityByIdHandler = async function* ({
     fields: entity.currentVersion.fields,
   });
 
+  const refusal = entity.currentVersion.emailFilingRefusal;
+  const refusedField =
+    refusal &&
+    entity.currentVersion.fields.find(
+      ({ content }) =>
+        content.type === "file" && content.id === refusal.sourceFileId,
+    );
   return Result.ok({
+    emailFilingRefusal:
+      refusal && refusedField
+        ? { fieldId: refusedField.id, reason: refusal.reason }
+        : null,
     entityId,
     kind: entity.kind,
     name: entity.name,
@@ -200,6 +216,7 @@ const readEntityById = createSafeHandler(
       currentVersionReference: entity.currentVersionReference,
       extractionFileFieldId: entity.extractionFileFieldId,
       fields: entity.fields,
+      emailFilingRefusal: entity.emailFilingRefusal,
     });
   },
 );

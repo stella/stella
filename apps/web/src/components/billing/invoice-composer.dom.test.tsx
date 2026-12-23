@@ -25,12 +25,15 @@ const { FormattingProvider } = await import("@/i18n/formatting-context");
 const { resetUserErrorReportDedupeForTests } =
   await import("@/lib/errors/user-toast");
 const { toSafeId } = await import("@/lib/safe-id");
+const { invoiceByIdOptions } =
+  await import("@/lib/workspaces/queries/invoices");
 
 const WORKSPACE_ID = toSafeId<"workspace">(
   "00000000-0000-4000-8000-000000000021",
 );
 const ENTRY_ID = toSafeId<"timeEntry">("00000000-0000-4000-8000-000000000022");
 const INVOICE_ID = toSafeId<"invoice">("00000000-0000-4000-8000-000000000023");
+const INVOICE_NUMBER = "2026-0042";
 const CLIENT_ID = toSafeId<"contact">("00000000-0000-4000-8000-000000000025");
 
 const SERIES_MISSING = {
@@ -110,10 +113,31 @@ const prefill = (issueBlockers: InvoiceIssueBlocker[]) =>
     expenses: [],
   }) satisfies InvoicePrefill;
 
-/** What the issue request answers; the draft save always succeeds. */
-let transitionAnswer: Response = Response.json({ id: INVOICE_ID });
+/** A fixed answer to the issue request; without one the server issues it. */
+let transitionAnswer: Response | null = null;
+/** When the issue request loses its reply. */
+let lostReply: "before_commit" | "after_commit" | null = null;
+/** What the person gets in place of the lost reply. */
+let lostAs: "connection" | "crash" = "connection";
+/** Someone else voids the invoice as soon as it is issued. */
+let voidedOnceIssued = false;
+let invoiceStatus: "draft" | "finalized" | "void" = "draft";
+let invoiceReadable = true;
 let holdDraft: Promise<void> | undefined;
 const requests: string[] = [];
+
+/** The API answers every failure it cannot name this way: see
+ *  API_ERROR_CODE.internalServerError in apps/api/src/lib/api-handlers.ts. */
+const loseReply = (): Response => {
+  if (lostAs === "connection") {
+    throw new TypeError("Connection lost while issuing the invoice");
+  }
+  return Response.json(
+    { code: "internal_server_error", message: "Internal server error" },
+    { status: 500 },
+  );
+};
+
 const originalFetch = globalThis.fetch;
 globalThis.fetch = Object.assign(
   async (input: string | URL | Request, init?: RequestInit) => {
@@ -131,7 +155,46 @@ globalThis.fetch = Object.assign(
       request.method === "POST" &&
       path.endsWith(`/invoices/${WORKSPACE_ID}/${INVOICE_ID}/transition`)
     ) {
-      return transitionAnswer;
+      if (transitionAnswer !== null) {
+        return transitionAnswer;
+      }
+      const lost = lostReply;
+      lostReply = null;
+      if (lost === "before_commit") {
+        return loseReply();
+      }
+      // The API answers a repeated finalize this way: see "rejects a repeated
+      // finalize" in apps/api/src/handlers/invoices/transition.integration.test.ts.
+      if (invoiceStatus !== "draft") {
+        return Response.json(
+          {
+            code: "invoice_transition_unavailable",
+            message: "Cannot finalize invoice from its current status",
+          },
+          { status: 409 },
+        );
+      }
+      invoiceStatus = voidedOnceIssued ? "void" : "finalized";
+      if (lost === "after_commit") {
+        return loseReply();
+      }
+      return Response.json({ id: INVOICE_ID });
+    }
+    if (
+      request.method === "GET" &&
+      path.endsWith(`/invoices/${WORKSPACE_ID}/${INVOICE_ID}`)
+    ) {
+      if (!invoiceReadable) {
+        throw new TypeError("Connection lost while reading the invoice");
+      }
+      return Response.json({
+        id: INVOICE_ID,
+        status: invoiceStatus,
+        invoiceNumber: invoiceStatus === "draft" ? null : INVOICE_NUMBER,
+        totalAmount: 20_000,
+        currency: "EUR",
+        dueDate: "2026-11-13",
+      });
     }
     return panic("Unexpected invoice composer request", {
       method: request.method,
@@ -154,6 +217,12 @@ afterEach(async () => {
   }
   clients.length = 0;
   holdDraft = undefined;
+  transitionAnswer = null;
+  lostReply = null;
+  lostAs = "connection";
+  voidedOnceIssued = false;
+  invoiceStatus = "draft";
+  invoiceReadable = true;
   requests.length = 0;
   resetUserErrorReportDedupeForTests();
 });
@@ -339,7 +408,7 @@ test("a refused issue shows the reason its code names, and that the draft was ke
 
 test("a refusal without a code keeps the generic message", async () => {
   transitionAnswer = Response.json(
-    { message: "Cannot finalize invoice from its current status" },
+    { message: "The invoice changed while it was being finalized" },
     { status: 409 },
   );
   await mountAtIssueStep([]);
@@ -352,6 +421,11 @@ test("a refusal without a code keeps the generic message", async () => {
     ]),
   );
   expect(toastText("description")).toEqual([]);
+  // It changed nothing, so there is nothing to read back.
+  expect(requests).toEqual([
+    `PUT /v1/invoices/${WORKSPACE_ID}`,
+    `POST /v1/invoices/${WORKSPACE_ID}/${INVOICE_ID}/transition`,
+  ]);
 });
 
 test("saving the draft locks every route back to editable invoice steps", async () => {
@@ -382,4 +456,248 @@ test("saving the draft locks every route back to editable invoice steps", async 
     gate.resolve(undefined);
     await waitFor(() => expect(clients.at(0)?.isMutating()).toBe(0));
   }
+});
+
+const TRANSITION_REQUEST = `POST /v1/invoices/${WORKSPACE_ID}/${INVOICE_ID}/transition`;
+const issueRequests = () =>
+  requests.filter((request) => request === TRANSITION_REQUEST);
+const ISSUED_TITLE = messages.billing.invoiceComposer.issuedTitle.replace(
+  "{number}",
+  () => INVOICE_NUMBER,
+);
+
+test.each([{ kind: "connection" }, { kind: "crash" }] as const)(
+  "an issue whose reply was lost ($kind) after the server issued it ends as issued",
+  async ({ kind }) => {
+    lostReply = "after_commit";
+    lostAs = kind;
+    await mountAtIssueStep([]);
+
+    await click(messages.billing.invoiceComposer.issueInvoice);
+
+    expect(
+      await screen.findByRole("heading", { name: ISSUED_TITLE }),
+    ).toBeDefined();
+    expect(toastText("title")).toEqual([]);
+    expect(issueRequests()).toHaveLength(1);
+  },
+);
+
+test.each([{ kind: "connection" }, { kind: "crash" }] as const)(
+  "an issue lost ($kind) before the server issued it stays a draft that can be issued again",
+  async ({ kind }) => {
+    lostReply = "before_commit";
+    lostAs = kind;
+    await mountAtIssueStep([]);
+
+    await click(messages.billing.invoiceComposer.issueInvoice);
+
+    expect(
+      await screen.findByRole("heading", {
+        name: messages.billing.invoiceComposer.draftSavedTitle,
+      }),
+    ).toBeDefined();
+    await waitFor(() => expect(toastText("title")).toHaveLength(1));
+    // Beside the reason when there is one to show, in its place otherwise.
+    expect([...toastText("title"), ...toastText("description")]).toContain(
+      messages.billing.invoiceComposer.issueFailed,
+    );
+
+    await click(messages.billing.invoiceComposer.issueInvoice);
+
+    expect(
+      await screen.findByRole("heading", { name: ISSUED_TITLE }),
+    ).toBeDefined();
+    expect(issueRequests()).toHaveLength(2);
+    expect(
+      requests.filter((request) => request.startsWith("PUT ")),
+    ).toHaveLength(1);
+  },
+);
+
+test("an issue nobody can confirm says so until the invoice can be read", async () => {
+  lostReply = "after_commit";
+  invoiceReadable = false;
+  await mountAtIssueStep([]);
+
+  await click(messages.billing.invoiceComposer.issueInvoice);
+
+  expect(
+    await screen.findByRole("heading", {
+      name: messages.billing.invoices.statusUnconfirmed,
+    }),
+  ).toBeDefined();
+  expect(toastText("title")).toEqual([]);
+  // Issuing again is not offered while the first attempt is unknown.
+  expect(
+    screen.queryByRole("button", {
+      name: messages.billing.invoiceComposer.issueInvoice,
+    }),
+  ).toBeNull();
+
+  invoiceReadable = true;
+  await waitFor(() =>
+    expect(
+      button(messages.common.refresh).getAttribute("aria-busy"),
+    ).toBeNull(),
+  );
+  await click(messages.common.refresh);
+
+  expect(
+    await screen.findByRole("heading", { name: ISSUED_TITLE }),
+  ).toBeDefined();
+  expect(issueRequests()).toHaveLength(1);
+});
+
+test("an issued invoice that cannot be read is never called a draft", async () => {
+  invoiceReadable = false;
+  await mountAtIssueStep([]);
+
+  await click(messages.billing.invoiceComposer.issueInvoice);
+
+  expect(
+    await screen.findByRole("heading", {
+      name: messages.billing.invoiceComposer.issuedWithoutNumberTitle,
+    }),
+  ).toBeDefined();
+  expect(toastText("title")).toEqual([]);
+
+  invoiceReadable = true;
+  await click(messages.common.refresh);
+
+  expect(
+    await screen.findByRole("heading", { name: ISSUED_TITLE }),
+  ).toBeDefined();
+  expect(issueRequests()).toHaveLength(1);
+});
+
+test("an issue found not to have happened after all says so and can be retried", async () => {
+  lostReply = "before_commit";
+  invoiceReadable = false;
+  await mountAtIssueStep([]);
+  await click(messages.billing.invoiceComposer.issueInvoice);
+  await screen.findByRole("heading", {
+    name: messages.billing.invoices.statusUnconfirmed,
+  });
+  await waitFor(() =>
+    expect(
+      button(messages.common.refresh).getAttribute("aria-busy"),
+    ).toBeNull(),
+  );
+  expect(toastText("description")).toEqual([]);
+
+  invoiceReadable = true;
+  await click(messages.common.refresh);
+
+  expect(
+    await screen.findByRole("heading", {
+      name: messages.billing.invoiceComposer.draftSavedTitle,
+    }),
+  ).toBeDefined();
+  await waitFor(() =>
+    expect(toastText("description")).toEqual([
+      messages.billing.invoiceComposer.issueFailed,
+    ]),
+  );
+  expect(button(messages.billing.invoiceComposer.issueInvoice)).toBeDefined();
+  expect(issueRequests()).toHaveLength(1);
+});
+
+test.each([null, "after_commit"] as const)(
+  "an invoice voided before it is read back is shown as voided (lost reply: %s)",
+  async (lost) => {
+    lostReply = lost;
+    voidedOnceIssued = true;
+    await mountAtIssueStep([]);
+
+    await click(messages.billing.invoiceComposer.issueInvoice);
+
+    expect(
+      await screen.findByRole("heading", {
+        name: `${INVOICE_NUMBER} · ${messages.billing.invoices.statuses.void}`,
+      }),
+    ).toBeDefined();
+    expect(screen.queryByRole("heading", { name: ISSUED_TITLE })).toBeNull();
+  },
+);
+
+const cacheDraft = async () => {
+  const client = clients.at(0) ?? panic("The composer mounts with a client");
+  const cached = await client.query(
+    invoiceByIdOptions(WORKSPACE_ID, INVOICE_ID),
+  );
+  expect(cached.status).toBe("draft");
+};
+
+test("a draft cached before the issue does not hide that it was issued", async () => {
+  await mountAtIssueStep([]);
+  await cacheDraft();
+
+  await click(messages.billing.invoiceComposer.issueInvoice);
+
+  expect(
+    await screen.findByRole("heading", { name: ISSUED_TITLE }),
+  ).toBeDefined();
+});
+
+test.each([
+  {
+    lost: null,
+    title: messages.billing.invoiceComposer.issuedWithoutNumberTitle,
+  },
+  {
+    lost: "after_commit",
+    title: messages.billing.invoices.statusUnconfirmed,
+  },
+] as const)(
+  "a draft cached before the issue is not shown when the invoice cannot be read (lost reply: $lost)",
+  async ({ lost, title }) => {
+    await mountAtIssueStep([]);
+    await cacheDraft();
+    lostReply = lost;
+    invoiceReadable = false;
+
+    await click(messages.billing.invoiceComposer.issueInvoice);
+
+    expect(await screen.findByRole("heading", { name: title })).toBeDefined();
+    expect(
+      screen.queryByRole("button", {
+        name: messages.billing.invoiceComposer.issueInvoice,
+      }),
+    ).toBeNull();
+  },
+);
+
+test("a retried issue stays issued when the invoice cannot be read afterwards", async () => {
+  lostReply = "before_commit";
+  await mountAtIssueStep([]);
+  await click(messages.billing.invoiceComposer.issueInvoice);
+  await screen.findByRole("heading", {
+    name: messages.billing.invoiceComposer.draftSavedTitle,
+  });
+
+  invoiceReadable = false;
+  await click(messages.billing.invoiceComposer.issueInvoice);
+
+  expect(
+    await screen.findByRole("heading", {
+      name: messages.billing.invoiceComposer.issuedWithoutNumberTitle,
+    }),
+  ).toBeDefined();
+  expect(
+    screen.queryByRole("button", {
+      name: messages.billing.invoiceComposer.issueInvoice,
+    }),
+  ).toBeNull();
+
+  invoiceReadable = true;
+  await click(messages.common.refresh);
+
+  expect(
+    await screen.findByRole("heading", { name: ISSUED_TITLE }),
+  ).toBeDefined();
+  expect(
+    screen.queryByRole("button", { name: messages.common.refresh }),
+  ).toBeNull();
+  expect(issueRequests()).toHaveLength(2);
 });

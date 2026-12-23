@@ -139,7 +139,11 @@ export const mcpToolOfTitle = (
   names: AcpMcpNames,
 ): { server: string; tool: string } | null => {
   const bare = bareTitle(title);
-  const servers = [names.stella, ...names.others];
+  // The longest name first: `mcp_stella_browser_open` spells a tool of
+  // `stella_browser`, not one of `stella`.
+  const servers = [names.stella, ...names.others].toSorted(
+    (one, other) => other.length - one.length,
+  );
   const suffixed = /^(?<tool>[\w.-]+) \((?<server>[\w.-]+) MCP Server\)$/u.exec(
     bare,
   );
@@ -282,7 +286,8 @@ const fileChanges = (call: AcpToolCallState): ChatLocalRunFileChange[] => {
 /**
  * The call chat shows for `call`. A call to an MCP server the turn
  * registered is named as a cloud turn names it; the agent's own actions by
- * their ACP kind; anything else is a native tool under its title.
+ * their ACP kind; anything else is a native tool under its title, a title
+ * that is only a stella tool's name included: nothing says which server has it.
  */
 export const harnessToolCall = (
   call: AcpToolCallState,

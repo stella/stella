@@ -159,6 +159,7 @@
       "issueFailed": "Le brouillon a été enregistré, mais la facture n’a pas pu être émise.",
       "issueInvoice": "Émettre la facture",
       "issuedTitle": "Facture {number} émise",
+      "issuedWithoutNumberTitle": "Facture émise",
       "lines": "Lignes de facture",
       "loggedHours": "{hours} h saisies",
       "noCharge": "Non facturé",
@@ -366,6 +367,8 @@
         "sentPartial": "Facture envoyée, mais ces adresses n'ont pas pu être atteintes : {addresses}",
         "title": "Envoyer la facture {number}"
       },
+      "statusOutOfDate": "La modification a été effectuée, mais cette page n’est pas à jour",
+      "statusUnconfirmed": "Impossible de confirmer le statut de la facture",
       "statuses": {
         "draft": "Brouillon",
         "finalized": "Finalisée",
@@ -417,17 +420,21 @@
       "title": "Séries de numérotation"
     },
     "quickEntry": {
+      "editWindowLimit": "Le temps peut être saisi jusqu’à {days, plural, one {# jour} many {# jours} other {# jours}} en arrière, à partir du {date}. Pour une date antérieure, adressez-vous à un administrateur.",
       "entrySaved": "Entrée de temps enregistrée",
       "expenseSaved": "Dépense enregistrée",
       "expenseTitle": "Ajouter une dépense",
       "futureDate": "Choisissez aujourd’hui ou une date antérieure.",
       "invalidDate": "Choisissez une date de travail valide.",
+      "lockedThroughLimit": "Le temps est verrouillé jusqu’au {date} inclus. Choisissez une date ultérieure.",
       "minimumUnit": "Le temps est arrondi au supérieur selon l’unité minimale de facturation.",
       "narrativeRequired": "Ajoutez une description avant d’enregistrer le temps.",
-      "outsideEditWindow": "Cette date est hors du délai de modification.",
+      "outsideEditWindow": "Cette date est hors du délai de modification. Demandez à un administrateur de faire la modification.",
       "periodLocked": "Ce mois est verrouillé.",
       "positiveDurationRequired": "Saisissez une durée supérieure à zéro.",
       "rateReadFailed": "Réessayez de charger le tarif avant d’enregistrer.",
+      "recordedInLockedPeriod": "Ce mois est verrouillé. Demandez à un administrateur de le déverrouiller.",
+      "recordedOutsideWindow": "Cette saisie date de plus de {days, plural, one {# jour} many {# jours} other {# jours}} : vous ne pouvez ni la modifier ni la déplacer à un autre jour. Demandez à un administrateur de le faire.",
       "saveAndAddExpense": "Enregistrer et ajouter une dépense",
       "saveAndNew": "Enregistrer et ajouter une entrée",
       "viewDay": "Voir la journée"
@@ -567,9 +574,6 @@
       "privacyNote": "Vous seul voyez ces suggestions. Rien n’est enregistré tant que vous n’avez pas accepté.",
       "title": "Suggestions issues de votre activité",
       "unnamedRecord": "Élément du dossier"
-    },
-    "time": {
-      "selectEligibleWorkDate": "Choisissez une date de travail qui permet d’ajouter des saisies de temps."
     },
     "timeEntry": {
       "checkRate": "Vérifiez le tarif horaire et la devise."

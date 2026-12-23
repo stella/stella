@@ -1483,7 +1483,7 @@
   {
     "access": "destructive",
     "command": ["capability", "expenses", "delete"],
-    "description": "Delete an expense: a draft expense is permanently deleted, and any other unbilled expense is written off instead (kept for the audit trail, excluded from billing). A billed expense is refused until its invoice is reverted; the return value says which of the two happened.",
+    "description": "Delete an expense: a draft expense is permanently deleted, by whoever recorded it or with expense approval access, and any other unbilled expense is written off instead (kept for the audit trail, excluded from billing), which needs expense approval access. A billed expense is refused until its invoice is reverted; the return value says which of the two happened.",
     "name": "capability:expenses.delete",
     "title": "expenses.delete"
   },
@@ -1497,7 +1497,7 @@
   {
     "access": "write",
     "command": ["capability", "expenses", "update"],
-    "description": "Change a draft or approved expense in a matter: its date, amount, currency, category, description, invoice description, billable flag, markup, work item, or status (draft or approved). A billed or written-off expense is refused; use expenses.delete to write off an unbilled one.",
+    "description": "Change a draft or approved expense in a matter: its date, amount, currency, category, description, invoice description, billable flag, markup, work item, or status (draft or approved). Approving an expense or returning it to draft needs expense approval access or being the matter lead; changing any other detail of an approved expense needs expense approval access. A billed or written-off expense is refused; use expenses.delete to write off an unbilled one.",
     "name": "capability:expenses.update",
     "title": "expenses.update"
   },

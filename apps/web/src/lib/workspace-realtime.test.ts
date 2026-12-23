@@ -471,7 +471,10 @@ describe("matter refresh after a reconnect", () => {
         },
       ],
     );
-    for (const missed of missedEvents) {
+    for (const missed of [
+      ...missedEvents,
+      { type: REALTIME_EVENT_TYPE.CORRESPONDENCE_CHANGED },
+    ]) {
       const event = parseEvent(missed);
       expect([missed, event]).not.toEqual([missed, null]);
       if (!event) {

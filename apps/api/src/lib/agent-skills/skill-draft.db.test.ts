@@ -705,101 +705,116 @@ const step = fc.oneof(
   },
 );
 
-test("any run of edits, publications and discards keeps both folders exact", async () => {
-  await assertProperty(
-    "any run of edits, publications and discards keeps both folders exact",
-    fc.asyncProperty(fc.array(step, { maxLength: 10 }), async (steps) => {
-      const skillId = await seed();
-      let live = new Map<string, string>();
-      let draft = new Map<string, string>();
-      for (const action of steps) {
-        const expectedCopyVersion = await base(skillId);
-        switch (action.type) {
-          case "write": {
-            if (draft.has(action.path)) {
+/**
+ * Every step is several requests against a real database, so each property
+ * divides its runs by length: together the parts cover every length once, and
+ * each has a test's time to itself.
+ */
+const UP_TO_TEN_STEPS = [
+  { minLength: 0, maxLength: 2 },
+  { minLength: 3, maxLength: 5 },
+  { minLength: 6, maxLength: 8 },
+  { minLength: 9, maxLength: 10 },
+] as const;
+
+test.each(UP_TO_TEN_STEPS)(
+  "any run of $minLength to $maxLength edits, publications and discards keeps both folders exact",
+  async (lengths) => {
+    await assertProperty(
+      "any run of $minLength to $maxLength edits, publications and discards keeps both folders exact",
+      fc.asyncProperty(fc.array(step, lengths), async (steps) => {
+        const skillId = await seed();
+        let live = new Map<string, string>();
+        let draft = new Map<string, string>();
+        for (const action of steps) {
+          const expectedCopyVersion = await base(skillId);
+          switch (action.type) {
+            case "write": {
+              if (draft.has(action.path)) {
+                expectOk(
+                  await call(updateSkillResource.handler, {
+                    body: {
+                      content: action.text,
+                      expectedCopyVersion,
+                      path: action.path,
+                    },
+                    params: { skillId },
+                  }),
+                );
+              } else {
+                expectOk(await addFile(skillId, action.path, action.text));
+              }
+              draft.set(action.path, action.text);
+              break;
+            }
+            case "delete": {
+              if (!draft.delete(action.path)) {
+                break;
+              }
               expectOk(
-                await call(updateSkillResource.handler, {
+                await call(deleteSkillResource.handler, {
+                  body: { expectedCopyVersion, path: action.path },
+                  params: { skillId },
+                }),
+              );
+              break;
+            }
+            case "move": {
+              const text = draft.get(action.from);
+              if (text === undefined || draft.has(action.to)) {
+                break;
+              }
+              expectOk(
+                await call(renameSkillResource.handler, {
                   body: {
-                    content: action.text,
                     expectedCopyVersion,
-                    path: action.path,
+                    newPath: action.to,
+                    oldPath: action.from,
                   },
                   params: { skillId },
                 }),
               );
-            } else {
-              expectOk(await addFile(skillId, action.path, action.text));
-            }
-            draft.set(action.path, action.text);
-            break;
-          }
-          case "delete": {
-            if (!draft.delete(action.path)) {
+              draft.delete(action.from);
+              draft.set(action.to, text);
               break;
             }
-            expectOk(
-              await call(deleteSkillResource.handler, {
-                body: { expectedCopyVersion, path: action.path },
-                params: { skillId },
-              }),
-            );
-            break;
-          }
-          case "move": {
-            const text = draft.get(action.from);
-            if (text === undefined || draft.has(action.to)) {
+            case "publish": {
+              const pending = (await view(skillId, "draft")).draft !== null;
+              const result = await publish(skillId);
+              if (pending) {
+                expectOk(result);
+                live = new Map(draft);
+              } else {
+                expect(handlerFailure(result)?.refusal).toBe(
+                  SKILL_NOTHING_TO_PUBLISH_CODE,
+                );
+              }
               break;
             }
-            expectOk(
-              await call(renameSkillResource.handler, {
-                body: {
-                  expectedCopyVersion,
-                  newPath: action.to,
-                  oldPath: action.from,
-                },
-                params: { skillId },
-              }),
-            );
-            draft.delete(action.from);
-            draft.set(action.to, text);
-            break;
-          }
-          case "publish": {
-            const pending = (await view(skillId, "draft")).draft !== null;
-            const result = await publish(skillId);
-            if (pending) {
-              expectOk(result);
-              live = new Map(draft);
-            } else {
-              expect(handlerFailure(result)?.refusal).toBe(
-                SKILL_NOTHING_TO_PUBLISH_CODE,
+            case "discard":
+              expectOk(
+                await call(discardSkillDraft.handler, {
+                  body: { expectedCopyVersion },
+                  params: { skillId },
+                }),
               );
-            }
-            break;
+              draft = new Map(live);
+              break;
+            default:
+              action satisfies never;
           }
-          case "discard":
-            expectOk(
-              await call(discardSkillDraft.handler, {
-                body: { expectedCopyVersion },
-                params: { skillId },
-              }),
-            );
-            draft = new Map(live);
-            break;
-          default:
-            action satisfies never;
+          expect(textsOf(await view(skillId, "published"))).toEqual(
+            Object.fromEntries(live),
+          );
+          expect(textsOf(await view(skillId, "draft"))).toEqual(
+            Object.fromEntries(draft),
+          );
         }
-        expect(textsOf(await view(skillId, "published"))).toEqual(
-          Object.fromEntries(live),
-        );
-        expect(textsOf(await view(skillId, "draft"))).toEqual(
-          Object.fromEntries(draft),
-        );
-      }
-    }),
-    { numRuns: 8 },
-  );
-});
+      }),
+      { numRuns: 2 },
+    );
+  },
+);
 
 const editStep = fc.record({
   kind: fc.constantFrom("write" as const, "delete" as const, "move" as const),
@@ -820,117 +835,120 @@ const publishedWrite = fc.record({
   to: pathOf,
 });
 
-test("no write to the published files removes what the draft holds", async () => {
-  await assertProperty(
-    "no write to the published files removes what the draft holds",
-    fc.asyncProperty(
-      fc.array(textOf, { minLength: 1, maxLength: PATHS.length }),
-      fc.array(fc.oneof(editStep, publishedWrite), { maxLength: 10 }),
-      async (texts, steps) => {
-        const skillId = await seed();
-        const insertPublished = async (path: string, content: string) => {
-          await testDb.insert(agentSkillResources).values({
-            content,
-            id: toSafeId<"agentSkillResource">(Bun.randomUUIDv7()),
-            organizationId: ids.orgA,
-            path,
-            sizeBytes: content.length,
-            skillId,
-          });
-        };
-        for (const [index, text] of texts.entries()) {
-          await insertPublished(PATHS[index] ?? panic("No such path"), text);
-        }
-        for (const { kind, path, text, to } of steps) {
-          const published = textsOf(await view(skillId, "published"));
-          const before = await view(skillId, "draft");
-          const draft = textsOf(before);
-          const expectedCopyVersion = before.copyVersion;
-          const row = and(
-            eq(agentSkillResources.skillId, skillId),
-            eq(agentSkillResources.path, path),
-          );
-          switch (kind) {
-            case "write":
-              expectOk(
-                path in draft
-                  ? await call(updateSkillResource.handler, {
-                      body: { content: text, expectedCopyVersion, path },
+test.each(UP_TO_TEN_STEPS)(
+  "none of $minLength to $maxLength writes to the published files removes what the draft holds",
+  async (lengths) => {
+    await assertProperty(
+      "none of $minLength to $maxLength writes to the published files removes what the draft holds",
+      fc.asyncProperty(
+        fc.array(textOf, { minLength: 1, maxLength: PATHS.length }),
+        fc.array(fc.oneof(editStep, publishedWrite), lengths),
+        async (texts, steps) => {
+          const skillId = await seed();
+          const insertPublished = async (path: string, content: string) => {
+            await testDb.insert(agentSkillResources).values({
+              content,
+              id: toSafeId<"agentSkillResource">(Bun.randomUUIDv7()),
+              organizationId: ids.orgA,
+              path,
+              sizeBytes: content.length,
+              skillId,
+            });
+          };
+          for (const [index, text] of texts.entries()) {
+            await insertPublished(PATHS[index] ?? panic("No such path"), text);
+          }
+          for (const { kind, path, text, to } of steps) {
+            const published = textsOf(await view(skillId, "published"));
+            const before = await view(skillId, "draft");
+            const draft = textsOf(before);
+            const expectedCopyVersion = before.copyVersion;
+            const row = and(
+              eq(agentSkillResources.skillId, skillId),
+              eq(agentSkillResources.path, path),
+            );
+            switch (kind) {
+              case "write":
+                expectOk(
+                  path in draft
+                    ? await call(updateSkillResource.handler, {
+                        body: { content: text, expectedCopyVersion, path },
+                        params: { skillId },
+                      })
+                    : await addFile(skillId, path, text),
+                );
+                continue;
+              case "delete":
+                if (path in draft) {
+                  expectOk(
+                    await call(deleteSkillResource.handler, {
+                      body: { expectedCopyVersion, path },
                       params: { skillId },
-                    })
-                  : await addFile(skillId, path, text),
-              );
-              continue;
-            case "delete":
-              if (path in draft) {
-                expectOk(
-                  await call(deleteSkillResource.handler, {
-                    body: { expectedCopyVersion, path },
-                    params: { skillId },
-                  }),
-                );
-              }
-              continue;
-            case "move":
-              if (path in draft && !(to in draft)) {
-                expectOk(
-                  await call(renameSkillResource.handler, {
-                    body: { expectedCopyVersion, newPath: to, oldPath: path },
-                    params: { skillId },
-                  }),
-                );
-              }
-              continue;
-            case "published-insert":
-              if (!(path in published)) {
-                await insertPublished(path, text);
-              }
-              break;
-            case "published-delete":
-              await testDb.delete(agentSkillResources).where(row);
-              break;
-            case "published-rename":
-              if (!(to in published)) {
+                    }),
+                  );
+                }
+                continue;
+              case "move":
+                if (path in draft && !(to in draft)) {
+                  expectOk(
+                    await call(renameSkillResource.handler, {
+                      body: { expectedCopyVersion, newPath: to, oldPath: path },
+                      params: { skillId },
+                    }),
+                  );
+                }
+                continue;
+              case "published-insert":
+                if (!(path in published)) {
+                  await insertPublished(path, text);
+                }
+                break;
+              case "published-delete":
+                await testDb.delete(agentSkillResources).where(row);
+                break;
+              case "published-rename":
+                if (!(to in published)) {
+                  await testDb
+                    .update(agentSkillResources)
+                    .set({ path: to })
+                    .where(row);
+                }
+                break;
+              case "published-text":
                 await testDb
                   .update(agentSkillResources)
-                  .set({ path: to })
+                  .set({ content: text, sizeBytes: text.length })
                   .where(row);
-              }
-              break;
-            case "published-text":
-              await testDb
-                .update(agentSkillResources)
-                .set({ content: text, sizeBytes: text.length })
-                .where(row);
-              break;
-            default:
-              kind satisfies never;
-          }
-          const after = textsOf(await view(skillId, "draft"));
-          for (const file of before.draft?.files ?? []) {
-            if (file.change === "deleted") {
-              continue;
+                break;
+              default:
+                kind satisfies never;
             }
-            // A file the draft only moved keeps following the published text.
-            const follows =
-              kind === "published-text" &&
-              !file.textChanged &&
-              file.publishedPath === path;
-            expect(after[file.path]).toBe(follows ? text : draft[file.path]);
+            const after = textsOf(await view(skillId, "draft"));
+            for (const file of before.draft?.files ?? []) {
+              if (file.change === "deleted") {
+                continue;
+              }
+              // A file the draft only moved keeps following the published text.
+              const follows =
+                kind === "published-text" &&
+                !file.textChanged &&
+                file.publishedPath === path;
+              expect(after[file.path]).toBe(follows ? text : draft[file.path]);
+            }
           }
-        }
-        const pending = await view(skillId, "draft");
-        if ((pending.draft?.files ?? []).length > 0) {
-          expectOk(await publish(skillId, "keep_draft"));
-          expect(textsOf(await view(skillId, "published"))).toEqual(
-            textsOf(pending),
-          );
-        }
-      },
-    ),
-    { numRuns: 12 },
-  );
-});
+          const pending = await view(skillId, "draft");
+          if ((pending.draft?.files ?? []).length > 0) {
+            expectOk(await publish(skillId, "keep_draft"));
+            expect(textsOf(await view(skillId, "published"))).toEqual(
+              textsOf(pending),
+            );
+          }
+        },
+      ),
+      { numRuns: 3 },
+    );
+  },
+);
 
 const PEOPLE = 2;
 const person = fc.nat({ max: PEOPLE - 1 });
@@ -969,13 +987,22 @@ const twoPersonStep = fc.oneof(
   },
 );
 
-test("nobody saves over text they have not read, and a fresh read can always save", async () => {
-  await assertProperty(
-    "nobody saves over text they have not read, and a fresh read can always save",
-    fc.asyncProperty(
-      fc.constantFrom("published" as const, "unpublished" as const),
-      fc.array(twoPersonStep, { maxLength: 14 }),
-      async (publication, steps) => {
+const UP_TO_FOURTEEN_STEPS = [
+  { minLength: 0, maxLength: 4 },
+  { minLength: 5, maxLength: 9 },
+  { minLength: 10, maxLength: 14 },
+] as const;
+
+test.each(
+  (["published", "unpublished"] as const).flatMap((publication) =>
+    UP_TO_FOURTEEN_STEPS.map((lengths) => ({ ...lengths, publication })),
+  ),
+)(
+  "in $minLength to $maxLength steps on a skill that starts $publication, nobody saves over text they have not read, and a fresh read can always save",
+  async ({ publication, ...lengths }) => {
+    await assertProperty(
+      "in $minLength to $maxLength steps on a skill that starts $publication, nobody saves over text they have not read, and a fresh read can always save",
+      fc.asyncProperty(fc.array(twoPersonStep, lengths), async (steps) => {
         const skillId = await seed(undefined, publication);
         /** What the two of them work on: the text, and one file. */
         const working = async () => {
@@ -1133,11 +1160,11 @@ test("nobody saves over text they have not read, and a fresh read can always sav
             params,
           }),
         );
-      },
-    ),
-    { numRuns: 12 },
-  );
-});
+      }),
+      { numRuns: 2 },
+    );
+  },
+);
 
 test("an original the draft still names outlives its published file", async () => {
   const skillId = await seed();

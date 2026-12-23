@@ -1,4 +1,17 @@
+import { TIME_ENTRY_BILLABLE_DEFAULT } from "@stll/api-contract/billing";
+
 import type { ManualTimeEntryValues } from "@/components/billing/manual-time-entry-form";
+
+/** What the form holds before anything is entered for a new entry. */
+export const emptyTimeEntryValues = (
+  dateWorked: string,
+): ManualTimeEntryValues => ({
+  dateWorked,
+  durationMinutes: 0,
+  narrative: "",
+  narrativeLanguage: null,
+  billable: TIME_ENTRY_BILLABLE_DEFAULT,
+});
 
 /**
  * The values the person changed since the form opened. An edit sends only

@@ -45,6 +45,15 @@ describe("roleAllows", () => {
     }
   });
 
+  test.each(ORGANIZATION_ROLE_NAMES)(
+    "lets %s approve expenses exactly when it approves time",
+    (role) => {
+      const approver = role === "owner" || role === "admin";
+      expect(roleAllows(role, { timeEntry: ["approve"] })).toBe(approver);
+      expect(roleAllows(role, { expense: ["approve"] })).toBe(approver);
+    },
+  );
+
   test("grants nothing to a role it does not know", () => {
     expect(roleAllows("", { workspace: ["read"] })).toBe(false);
     expect(roleAllows("constructor", { workspace: ["read"] })).toBe(false);

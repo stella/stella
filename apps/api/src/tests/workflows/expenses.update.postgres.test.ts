@@ -1,4 +1,8 @@
+import { deepStrictEqual } from "node:assert";
+
+import { BILLING_STATUS } from "@/api/db/schema";
 import updateExpense from "@/api/handlers/expenses/update";
+import { unwrapStatus } from "@/api/http/status";
 import { AUDIT_ACTION } from "@/api/lib/audit-log";
 import { cents } from "@/api/lib/money";
 import { withExpenseWorkflow } from "@/api/tests/helpers/expense-workflow";
@@ -7,11 +11,20 @@ import { testPostgresWriteWorkflow } from "@/api/tests/helpers/write-workflow";
 
 testPostgresWriteWorkflow(
   updateExpense,
-  "an expense that would round to zero accepts an explicit amount in yen on retry",
+  "an expense takes an explicit amount in yen on retry, and only an approver or the matter lead approves it, returns it or changes it once approved",
   async (verify, databaseUrl) => {
     await withExpenseWorkflow(
       databaseUrl,
-      async ({ context, read, expenseId, neighborId, userId, draft }) => {
+      async ({
+        context,
+        read,
+        expenseId,
+        neighborId,
+        userId,
+        memberId,
+        draft,
+        makeMemberLead,
+      }) => {
         const input = (change: { amount?: number }) =>
           createTestHandlerContext<Parameters<typeof updateExpense.handler>[0]>(
             {
@@ -46,6 +59,124 @@ testPostgresWriteWorkflow(
             ],
           },
         });
+
+        type Change = {
+          amount?: number;
+          billable?: boolean;
+          currency?: string;
+          description?: string;
+          markup?: number;
+          status?: "approved" | "draft";
+        };
+        const update = async (
+          role: "intern" | "member" | "owner",
+          change: Change,
+        ) =>
+          unwrapStatus(
+            await updateExpense.handler(
+              createTestHandlerContext<
+                Parameters<typeof updateExpense.handler>[0]
+              >({
+                ...context("PATCH", role),
+                body: { id: expenseId, ...change },
+              }),
+            ),
+          );
+        const stored = async () => {
+          const { expenses, events } = await read();
+          return {
+            expense: expenses[expenseId],
+            neighbor: expenses[neighborId],
+            actors: events.map((event) => event.userId).toSorted(),
+          };
+        };
+        const refuses = async (role: "intern" | "member", change: Change) => {
+          const before = await stored();
+          const label = `${role} ${JSON.stringify(change)}`;
+          deepStrictEqual(
+            await update(role, change),
+            {
+              code: 403,
+              value: {
+                code: "permission_denied",
+                message:
+                  "This change needs approval rights. Ask someone who can approve time and expenses.",
+                hint: "Ask someone who can approve time and expenses to make this change.",
+              },
+            },
+            label,
+          );
+          deepStrictEqual(await stored(), before, label);
+        };
+        const accepts = async (
+          role: "intern" | "member" | "owner",
+          change: Change,
+          { audited }: { audited: string | null },
+        ) => {
+          const before = await stored();
+          const label = `${role} ${JSON.stringify(change)}`;
+          deepStrictEqual(
+            await update(role, change),
+            { code: undefined, value: { id: expenseId } },
+            label,
+          );
+          deepStrictEqual(
+            await stored(),
+            {
+              expense: { ...before.expense, ...change },
+              neighbor: draft,
+              actors: [
+                ...before.actors,
+                ...(audited === null ? [] : [audited]),
+              ].toSorted(),
+            },
+            label,
+          );
+        };
+        const approved = { status: BILLING_STATUS.APPROVED };
+        const returned = { status: BILLING_STATUS.DRAFT };
+        const approvedEdits: Change[] = [
+          { amount: 2500 },
+          { currency: "USD", amount: 25 },
+          { markup: 50 },
+          { billable: false },
+          { description: "Another fee" },
+          { amount: 2500, ...approved },
+          { amount: 2500, ...returned },
+        ];
+
+        // Recording and editing a draft stays open to every role that could.
+        await accepts("member", { markup: 10 }, { audited: memberId });
+        for (const role of ["intern", "member"] as const) {
+          await refuses(role, approved);
+          await refuses(role, { amount: 2500, ...approved });
+        }
+
+        await accepts("owner", approved, { audited: userId });
+        await accepts("owner", approved, { audited: null });
+        for (const role of ["intern", "member"] as const) {
+          await refuses(role, approved);
+          await refuses(role, returned);
+          for (const change of approvedEdits) {
+            await refuses(role, change);
+          }
+        }
+
+        // An approver's own change keeps the approval, as it does for time.
+        await accepts("owner", { amount: 30 }, { audited: userId });
+        await accepts("owner", returned, { audited: userId });
+        await accepts("owner", returned, { audited: null });
+        await accepts("member", { amount: 35 }, { audited: memberId });
+
+        // The lead reviews the matter's expenses, but edits only its drafts.
+        await makeMemberLead();
+        await refuses("intern", approved);
+        await accepts("member", approved, { audited: memberId });
+        await accepts("member", approved, { audited: null });
+        await refuses("member", { amount: 2500 });
+        await refuses("member", { amount: 2500, ...approved });
+        await refuses("member", { amount: 2500, ...returned });
+        await accepts("member", returned, { audited: memberId });
       },
     );
   },

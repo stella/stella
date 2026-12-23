@@ -8,6 +8,8 @@ import type { SafeDb } from "@/api/db/safe-db";
 import {
   BUFFER_OBJECT_CLEANUP_INTENT_STATUS,
   bufferObjectCleanupIntents,
+  entities,
+  entityVersions,
   pendingUploads,
 } from "@/api/db/schema";
 import { createSafeDb } from "@/api/db/scoped";
@@ -190,6 +192,16 @@ test.each([
         throw result.error;
       }
       expect(result.value.finalizedResult.type).toBe(purpose);
+      // Background correspondence filing reads the current version's author.
+      const current = await testDb
+        .select({ author: entityVersions.createdBy })
+        .from(entities)
+        .innerJoin(
+          entityVersions,
+          eq(entityVersions.id, entities.currentVersionId),
+        )
+        .where(eq(entities.id, result.value.finalizedResult.entityId));
+      expect(current).toEqual([{ author: ids.userA1 }]);
       expect(finalKey).toBeDefined();
       if (!finalKey) {
         throw new TypeError("Promotion must allocate a final key");

@@ -37,6 +37,8 @@ const { useRenameEntity, useMoveEntity } =
   await import("@/lib/workspaces/mutations/entities");
 const { invalidateDeletedEntityQueries } =
   await import("@/lib/workspaces/mutations/entities.logic");
+const { correspondenceKeys, CORRESPONDENCE_PAGE_SIZE } =
+  await import("@/lib/workspaces/queries/correspondence");
 const entityQueries = await import("@/lib/workspaces/queries/entities");
 const { entitiesKeys } =
   await import("@/lib/workspaces/queries/entities.logic");
@@ -90,6 +92,9 @@ const VIEW_QUERY_KEYS = {
 // One case per realtime event kind: the mapped type fails to compile when a
 // kind is added without a case, including kinds that do no query work.
 const EVENT_CASES = {
+  [REALTIME_EVENT_TYPE.CORRESPONDENCE_CHANGED]: {
+    type: REALTIME_EVENT_TYPE.CORRESPONDENCE_CHANGED,
+  },
   [REALTIME_EVENT_TYPE.RESOURCE_UPDATED]: {
     type: REALTIME_EVENT_TYPE.RESOURCE_UPDATED,
     resource,
@@ -259,6 +264,11 @@ const measureBurst = async ({ event, rowCount, mode }: MeasureBurstOptions) => {
     hashKey(entitiesKeys.detail(WORKSPACE_ID, ENTITY_ID)),
     entitiesKeys.detail(WORKSPACE_ID, ENTITY_ID),
   );
+  const inbox = correspondenceKeys.infinite(
+    WORKSPACE_ID,
+    CORRESPONDENCE_PAGE_SIZE,
+  );
+  keys.set(hashKey(inbox), inbox);
   const subscriptions = [...keys.values()].map((key) =>
     observe(client, key, rowCount),
   );
