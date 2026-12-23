@@ -1,21 +1,20 @@
 import { expect, test } from "bun:test";
 import * as v from "valibot";
 
+import type { Verdict } from "@stll/db-load-gate/health";
 import { rejectionOf } from "@stll/property-testing/rejection";
 
 import { createSafeId, type SafeId } from "@/api/lib/branded-types";
 
 import { backfillDocumentCitations } from "./backfill-document-citations";
 
-const proceedVerdict = async () => ({
-  action: "proceed" as const,
-  reasons: [],
+const proceedVerdict = async (): Promise<Verdict> => ({
+  kind: "normal",
   signals: [],
 });
 
-const pauseVerdict = async () => ({
-  action: "pause" as const,
-  reasons: ["autovacuum active on document_citations"],
+const stopVerdict = async (): Promise<Verdict> => ({
+  kind: "stop",
   signals: [],
 });
 
@@ -69,7 +68,7 @@ test("holds writes without advancing cursor when the database load gate pauses",
     refresh: async (entityId) => {
       processed.push(entityId);
     },
-    readLoadVerdict: pauseVerdict,
+    readLoadVerdict: stopVerdict,
   });
   expect(result).toEqual({
     dryRun: false,

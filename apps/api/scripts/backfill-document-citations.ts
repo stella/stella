@@ -16,6 +16,7 @@ import { createDatabaseLoadVerdictReader } from "@/api/db/backfill-runtime";
 import { rootDb } from "@/api/db/root";
 import { entities, extractedContent } from "@/api/db/schema";
 import { type SafeId, toSafeId } from "@/api/lib/branded-types";
+import { withAggregateTransaction } from "@/api/lib/db/aggregate-lock";
 import { createCursorPage } from "@/api/lib/pagination";
 import { upsertSearchDocument } from "@/api/lib/search/index-entity";
 
@@ -43,7 +44,7 @@ const readPage = async (after: SafeId<"entity"> | undefined) =>
     .limit(PAGE_SIZE + 1);
 
 const defaultLoadVerdict = createDatabaseLoadVerdictReader({
-  db: rootDb,
+  db: { transaction: (work) => withAggregateTransaction(rootDb, work) },
   tableName: "document_citations",
 });
 
@@ -81,7 +82,7 @@ export const backfillDocumentCitations = async (
   });
   if (values.write) {
     const verdict = await readLoadVerdict();
-    if (verdict.action === "pause") {
+    if (verdict.kind === "stop" || verdict.kind === "unknown") {
       return {
         dryRun: false,
         held: true,
