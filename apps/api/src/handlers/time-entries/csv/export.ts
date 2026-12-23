@@ -133,7 +133,7 @@ const exportCsv = createSafeHandler(
           text,
           fileName: "time-entries.csv",
           contentType: CSV_MIME_TYPE,
-          rights: deliveryRights(config),
+          rights: deliveryRights(config, "time-entries.csv.export"),
           workspaceId,
         }),
       buildFile: async () =>

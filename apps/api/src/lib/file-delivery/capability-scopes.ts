@@ -15,6 +15,8 @@ export const DELIVERY_CAPABILITY_SCOPES = {
   "templates.fills.download": ["stella:templates"],
   "templates.get": ["stella:templates"],
   "templates.versions.get": ["stella:templates"],
+  "time-entries.csv.export": ["stella:read"],
+  "time-entries.ledes.export": ["stella:read"],
 } as const satisfies Record<
   string,
   readonly [McpDefaultResourceScope, ...McpDefaultResourceScope[]]

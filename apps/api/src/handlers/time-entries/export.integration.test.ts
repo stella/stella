@@ -373,6 +373,7 @@ test("a caller that takes the text as a file receives all of it, recorded once t
     rights: {
       permissions: exportCsv.config.permissions,
       featureId: "time-billing",
+      scopes: ["stella:read"],
     },
   });
   expect(recordedWhenCarried).toEqual([1]);

@@ -277,7 +277,7 @@ const exportLedes = createSafeHandler(
           text,
           fileName: "time-entries.ledes.txt",
           contentType: PLAIN_TEXT_MIME_TYPE,
-          rights: deliveryRights(config),
+          rights: deliveryRights(config, "time-entries.ledes.export"),
           workspaceId,
         }),
       buildFile: async () =>

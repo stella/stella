@@ -10,18 +10,23 @@ import {
   type StoreFileDeliveryOptions,
   type TemporaryDeliveryFailure,
 } from "@/api/lib/file-delivery/store";
+import type { TextFile } from "@/api/lib/file-delivery/text-file";
 import {
   TOOL_RESULT_TEXT_MAX_BYTES,
   toolResultTextFile,
 } from "@/api/mcp/capability-text-file";
-import { NO_DB } from "@/api/tests/helpers/handler-context";
+import { createScopedDbMock } from "@/api/tests/scoped-db-mock";
 
-const FILE = {
+const FILE: Omit<TextFile, "text"> = {
   fileName: "time-entries.csv",
   contentType: "text/csv",
-  rights: { permissions: { timeEntry: ["approve"] }, featureId: null },
+  rights: {
+    permissions: { timeEntry: ["approve"] },
+    featureId: null,
+    scopes: ["stella:read"],
+  },
   workspaceId: toSafeId<"workspace">("ws_1"),
-} as const;
+};
 
 const carrier = (failure?: TemporaryDeliveryFailure) => {
   const stored: StoreFileDeliveryOptions[] = [];
@@ -50,7 +55,7 @@ const carrier = (failure?: TemporaryDeliveryFailure) => {
         },
       },
     },
-    scopedDb: NO_DB,
+    scopedDb: createScopedDbMock({}).scopedDb,
     signal: AbortSignal.any([]),
   });
   return { carry, stored };
