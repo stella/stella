@@ -1,6 +1,6 @@
 import { ScrollView, View } from "react-native";
 
-import { clausesOf } from "../lib/clauses";
+import { keyedClausesOf } from "../lib/clauses";
 import { Button } from "./button.native";
 import type { SetupCoverContract } from "./setup-cover.shared";
 import { Text } from "./text.native";
@@ -85,8 +85,8 @@ const Title = ({ children }: { children: string }) => (
     accessible
     className="flex-row flex-wrap gap-x-2"
   >
-    {clausesOf(children).map((clause) => (
-      <Text className="max-w-full" key={clause} variant="display">
+    {keyedClausesOf(children).map(({ clause, key }) => (
+      <Text className="max-w-full" key={key} variant="display">
         {clause}
       </Text>
     ))}

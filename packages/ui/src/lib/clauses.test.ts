@@ -3,7 +3,7 @@ import fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 
-import { clausesOf } from "./clauses";
+import { clausesOf, keyedClausesOf } from "./clauses";
 
 describe("clausesOf", () => {
   test("splits after a clause mark, in Latin and Arabic script", () => {
@@ -17,6 +17,16 @@ describe("clausesOf", () => {
       "try it",
     ]);
     expect(clausesOf("قضاياك، أينما كنت")).toEqual(["قضاياك،", "أينما كنت"]);
+  });
+
+  test("names clauses that read the same apart", () => {
+    const keyed = keyedClausesOf("again, again, again");
+    expect(keyed.map(({ clause }) => clause)).toEqual([
+      "again,",
+      "again,",
+      "again",
+    ]);
+    expect(new Set(keyed.map(({ key }) => key)).size).toBe(keyed.length);
   });
 
   test("leaves a title without a clause, a number and a time whole", () => {

@@ -5,7 +5,7 @@
 import { Fragment } from "react";
 import type { ComponentProps, ReactNode } from "react";
 
-import { clausesOf } from "../lib/clauses";
+import { keyedClausesOf } from "../lib/clauses";
 import { cn } from "../lib/utils";
 import { FlutedGlass } from "./fluted-glass";
 
@@ -71,9 +71,9 @@ export const SetupHeading = ({
 /** Each clause is one piece of the line: it moves to the next line whole, and
  *  only one wider than the line wraps, inside itself. */
 const Clauses = ({ text }: { text: string }) =>
-  clausesOf(text).map((clause, index) => (
-    <Fragment key={clause}>
-      {index === 0 ? null : " "}
+  keyedClausesOf(text).map(({ clause, key }) => (
+    <Fragment key={key}>
+      {key === 0 ? null : " "}
       <span className="inline-block">{clause}</span>
     </Fragment>
   ));

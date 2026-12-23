@@ -10,3 +10,14 @@ const CLAUSE_END = /(?<=[,:;\u060C\u061B]) +/u;
  */
 export const clausesOf = (text: string): string[] =>
   text.trim().split(CLAUSE_END);
+
+/** The clauses for a list on the screen, each named by where it starts: two
+ *  in one title may read the same. */
+export const keyedClausesOf = (text: string) => {
+  let start = 0;
+  return clausesOf(text).map((clause) => {
+    const key = start;
+    start += clause.length + 1;
+    return { clause, key };
+  });
+};
