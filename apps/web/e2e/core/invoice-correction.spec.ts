@@ -8,6 +8,7 @@ import {
   createBilledMatter,
   createSeller,
   createSentInvoice,
+  expectAmount,
   HOURLY_RATE,
   setUpBilling,
 } from "../helpers/billing";
@@ -136,7 +137,7 @@ test(
 
     // Left half-way: both drafts and the corrected rate are still there.
     await page.reload({ waitUntil: "commit" });
-    await expect(rate).toHaveValue("3,000.00", ready);
+    await expectAmount(rate, CORRECTED_RATE, ready);
     await expect(page.getByText("5,445.00").first()).toBeVisible(ready);
     const draft = await read(replacementId);
     expect(draft).toMatchObject({

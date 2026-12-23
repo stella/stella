@@ -10,6 +10,7 @@ import {
   BILLING_CURRENCY,
   BILLING_TIME_ZONE,
   createApprovedTime,
+  expectAmount,
   HOURLY_RATE,
   setUpBilling,
 } from "../helpers/billing";
@@ -150,7 +151,7 @@ test(
       await expect(
         colleague.locator('[data-slot="toast-title"]').first(),
       ).toBeVisible(ready);
-      await expect(rateField(colleague)).toHaveValue("4,500.00");
+      await expectAmount(rateField(colleague), 450_000);
 
       const lines = (
         await apiGet<RateLines>(request, `/rate-cards/${card.id}/entries`)

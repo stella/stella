@@ -6,6 +6,7 @@ import {
   createBilledMatter,
   createSeller,
   createSentInvoice,
+  expectAmount,
   setUpBilling,
 } from "../helpers/billing";
 import { test } from "../helpers/own-organization-test";
@@ -104,7 +105,7 @@ test(
     ).toBeVisible(ready);
     // The payment is on the page behind the form, which keeps what was typed.
     await expect(balance("2,000.00", "4,534.00")).toBeVisible(ready);
-    await expect(amount).toHaveValue("2,000.00");
+    await expectAmount(amount, PART);
     await save.click(ready);
     await expect(form).toBeHidden(ready);
     expect(sentKeys).toHaveLength(2);
