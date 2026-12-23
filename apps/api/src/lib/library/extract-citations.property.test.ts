@@ -897,6 +897,57 @@ const SOURCES = [
 ];
 const UNDATED = "(Sbírka vzorů, s. 40)";
 
+describe("a name with the number of its act", () => {
+  test("library link by a numbered name goes to that number", async () => {
+    await assertProperty(
+      "library link by a numbered name goes to that number",
+      fc.asyncProperty(
+        fc
+          .constantFrom(
+            {
+              locale: CZECH,
+              older: "eli/cz/sb/1964/40",
+              number: "č. 40/1964 Sb.",
+              changed: ["novelizovaného", "změněného", "doplněného"],
+              adjectives: CZECH.adjectives,
+              names: ["občanského zákoníku", "zákoníku", "zákona", "OZ"],
+            },
+            {
+              locale: { eli: "eli/sk/zz/2001/311", jurisdiction: "SVK" },
+              older: "eli/sk/zz/1965/65",
+              number: "č. 65/1965 Zb.",
+              changed: ["novelizovaného", "zmeneného", "doplneného"],
+              adjectives: SLOVAK.adjectives,
+              names: ["Zákonníka práce", "zákonníka", "zákona"],
+            },
+          )
+          .chain((act) =>
+            fc.record({
+              act: fc.constant(act),
+              changed: fc.constantFrom("", ...act.changed),
+              name: fc.constantFrom(...act.names),
+              adjectives: fc.array(fc.constantFrom(...act.adjectives), {
+                maxLength: 3,
+              }),
+            }),
+          ),
+        fc.constantFrom("§ 52", "§ 51 a § 52", "§ 51 a 52"),
+        async ({ act, changed, name, adjectives }, references) => {
+          // An abbreviation takes no adjectives.
+          const words = name === "OZ" ? [name] : [changed, ...adjectives, name];
+          const found = await extract({
+            locale: act.locale,
+            text: `Podle ${references} ${words.filter(Boolean).join(" ")} ${act.number} platí.`,
+          });
+          const targets = found.map(({ targetEli }) => targetEli);
+          expect(targets).not.toContain(act.locale.eli);
+          expect(targets).toContain(act.older);
+        },
+      ),
+    );
+  });
+});
+
 /** What becomes of the one reference to the book's act in a passage. */
 const outcomeOf = async ({
   law: { eli, jurisdiction },
@@ -1018,6 +1069,84 @@ describe("a name an older act bore before the book's", () => {
       following: ["(Nejvyšší soud 99 Xy 12/2003)"],
     });
     expect(found?.targetEli).toBe(CZECH.eli);
+  });
+
+  test("library list by a shared name is read as its one reference is", async () => {
+    await assertProperty(
+      "library list by a shared name is read as its one reference is",
+      fc.asyncProperty(
+        fc.constantFrom(...SHARED_NAMES).chain((law) =>
+          fc.record({
+            law: fc.constant(law),
+            name: fc.constantFrom(...law.names),
+            open: fc.constantFrom("Podle", law.now),
+            wording: fc.constantFrom("", ` ${law.until} 1. 1. 1999`),
+          }),
+        ),
+        fc.array(
+          fc.record({
+            joint: fc.constantFrom(", ", " a "),
+            sign: fc.constantFrom("", "§ "),
+            section: fc.integer({ min: 53, max: 90 }),
+          }),
+          { minLength: 1, maxLength: 3 },
+        ),
+        async ({ law, name, open, wording }, more) => {
+          const targetsOf = async (list: string) =>
+            (
+              await extract({
+                locale: law,
+                text: `${open} ${list} ${name}${wording} platí.`,
+                following: [`(Nejvyšší soud 99 Xy 12/${String(law.older)})`],
+              })
+            ).map(({ targetEli }) => targetEli);
+          const [alone] = await targetsOf("§ 52");
+          const list = more
+            .map(
+              ({ joint, sign, section }) => `${joint}${sign}${String(section)}`,
+            )
+            .join("");
+          expect(await targetsOf(`§ 52${list}`)).toEqual(
+            Array.from({ length: more.length + 1 }, () => alone ?? null),
+          );
+        },
+      ),
+    );
+  });
+
+  test("another member's own time is not the list's", async () => {
+    const found = await extract({
+      locale: CZECH,
+      text: "Nyní § 52, dříve § 53 OZ platí.",
+      following: ["(Nejvyšší soud 99 Xy 12/2003)"],
+    });
+    expect(found.map(({ targetEli }) => targetEli)).toEqual([CZECH.eli, null]);
+  });
+
+  test("library source is as old in every spelling of its docket", async () => {
+    await assertProperty(
+      "library source is as old in every spelling of its docket",
+      fc.asyncProperty(
+        fc.constantFrom(...SHARED_NAMES),
+        fc.integer({ min: 1, max: 9 }),
+        fc.constantFrom("Cdo", "Tdo", "Obdo"),
+        fc.integer({ min: 1, max: 900 }),
+        fc.integer({ min: 1993, max: 2025 }),
+        fc.constantFrom("", "NS SR ", "sp. zn. "),
+        async (law, senate, register, number, year, court) => {
+          const outcomeBy = async (docket: string) =>
+            await outcomeOf({
+              law,
+              text: `Podle § 52 ${law.names[0]} platí, že mlha stoupá.`,
+              following: [`(${court}${docket})`],
+            });
+          const tail = `${String(number)}/${String(year)}`;
+          expect(await outcomeBy(`${String(senate)}${register}/${tail}`)).toBe(
+            await outcomeBy(`${String(senate)} ${register} ${tail}`),
+          );
+        },
+      ),
+    );
   });
 
   test("library link by a shared name stays with a later source", async () => {

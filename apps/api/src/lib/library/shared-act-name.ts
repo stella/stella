@@ -9,6 +9,8 @@
  * left open rather than linked to an act it may not mean.
  */
 import { parseIntegerToken } from "@stll/agent-input/numeric-token";
+import { parseDecisionDocket } from "@stll/api-contract/decision-docket-grammar";
+import { trimDecisionReferenceEdges } from "@stll/api-contract/decision-docket-reference";
 import { minOf } from "@stll/collections";
 import { SHARED_NAME_TRANSITION_YEARS } from "@stll/legal-atlas/provision-citation-profile";
 import type { AdmittedProfile } from "@stll/legal-atlas/provision-citation-profiles";
@@ -63,6 +65,25 @@ const yearsOf = (
   });
 };
 
+/** Words a docket is printed in at most: `6 Cdo 12/2015`. */
+const DOCKET_MAX_WORDS = 4;
+
+/** The years of the dockets a text names, in every form a court prints. */
+const docketYearsOf = (text: string): number[] => {
+  const words = text.split(/[\s,;]+/u);
+  return words.flatMap((_, from) =>
+    Array.from({ length: DOCKET_MAX_WORDS }, (_unused, more) =>
+      words.slice(from, from + more + 1).join(" "),
+    ).flatMap((printed) => {
+      const year = printed.includes("/")
+        ? parseDecisionDocket(trimDecisionReferenceEdges(printed, "."))
+            ?.filingYear
+        : undefined;
+      return year?.type === "known" ? [year.year] : [];
+    }),
+  );
+};
+
 const yearOfDay = (day: string): number =>
   parseIntegerToken(day.slice(0, 4)).unwrapOr(0);
 
@@ -83,7 +104,10 @@ const readNumberedSource = ({
   if (text.includes("§")) {
     return null;
   }
-  const numbered = yearsOf(text, NUMBER_OF_YEAR, yearOfDay(citedOn));
+  const numbered = [
+    ...yearsOf(text, NUMBER_OF_YEAR, yearOfDay(citedOn)),
+    ...docketYearsOf(text),
+  ];
   return numbered.length === 0 ? null : { year: minOf(numbered) };
 };
 

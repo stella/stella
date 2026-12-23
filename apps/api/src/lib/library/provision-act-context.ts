@@ -57,7 +57,14 @@ export type ReadProvisionReference = {
   actNumberStart: number | null;
   /** Whether an act named before it may govern it (`OZ § 12`). */
   followsAct: boolean;
+  /**
+   * The list it shares its act with, itself alone where it stands in none:
+   * what is said before the first or after the last is said of every one.
+   */
+  list: { start: number; end: number };
 };
+
+type UnlistedReference = Omit<ReadProvisionReference, "list">;
 
 type ReadProvisionActContextsOptions = {
   text: string;
@@ -85,6 +92,8 @@ const WORD_END = String.raw`(?![\p{L}\p{N}])`;
 const NAME_END = String.raw`(?!\p{L})`;
 const WORD_START = String.raw`(?<![\p{L}\p{N}])`;
 const GAZETTE_NUMBER = String.raw`(?<number>\d{1,5})\s?\/\s?(?<year>\d{4})`;
+/** What may introduce an act's number: `č.`, `čís.`. */
+const NUMBER_SIGN = String.raw`(?:\p{L}{1,3}\.\s*)?`;
 /** `AbC`, `ABC`, `AbcDe`: a word no sentence capitalises this way. */
 const CAPITAL_ABBREVIATION = String.raw`\p{Lu}[\p{L}\p{N}]*\p{Lu}[\p{L}\p{N}]*${WORD_END}`;
 /** `a. b. c.`, `abc. def.`, `z. o v. m.`: abbreviated words in a row. */
@@ -155,6 +164,8 @@ type ActNameReader = {
   /** Any later head: past it another act may be meant. */
   laterHead: RegExp;
   gazette: RegExp;
+  /** The number printed against a name: `občanského zákoníku č. …`. */
+  numberOfName: RegExp;
   unknownAbbreviation: RegExp;
   /** `§ 12 cizího ABC`: an abbreviation an adjective sets apart. */
   qualifiedAbbreviation: RegExp;
@@ -258,6 +269,7 @@ const compile = (profile: AdmittedProfile): ActNameReader => {
   const gazette = String.raw`${GAZETTE_NUMBER}\s*${collections}`;
   const lead = String.raw`\s*,?\s*(?:${WORD}\s+){0,2}?`;
   const adjective = adjectiveSource(profile, spellings);
+  const changedHead = String.raw`${adjective}\s+${heads}${WORD_END}`;
   // `OSŘ v § 12`, `OSŘ (§ 12`, `OSŘ, § 12`.
   const joined = String.raw`[\s,(]*(?:\p{L}{1,2}\s+)?$`;
   return {
@@ -289,6 +301,10 @@ const compile = (profile: AdmittedProfile): ActNameReader => {
     actNoun: new RegExp(String.raw`\s*(?:${heads}${WORD_END}\s*)?`, "iuy"),
     laterHead: new RegExp(`,|${WORD_START}${heads}${WORD_END}`, "iu"),
     gazette: new RegExp(gazette, "iu"),
+    numberOfName: new RegExp(
+      String.raw`^\s*\(?\s*(?:${heads}\s*)?${NUMBER_SIGN}${gazette}`,
+      "iu",
+    ),
     unknownAbbreviation: new RegExp(
       String.raw`^\s*(?<name>${CAPITAL_ABBREVIATION}|${DOTTED_ABBREVIATION}|\p{L}{1,6}\.\s?\p{L}{1,2}(?=[),;]))${NOT_DOCKET}(?<rest>[^]*)`,
       "u",
@@ -301,9 +317,12 @@ const compile = (profile: AdmittedProfile): ActNameReader => {
       String.raw`^\s*,?\s*${anyOf(profile.versionGrammar.amendmentPrefixes.map(spellingSource))}`,
       "iu",
     ),
-    // `novelizovaného zákona č. …` is the changed act itself.
+    // `novelizovaného zákona č. …` is the changed act itself. With more of
+    // its name between (`novelizovaného občanského zákoníku č. …`) it is so
+    // where no other act's head precedes the number, or the end of a text cut
+    // before it.
     amendingWord: new RegExp(
-      String.raw`${WORD_START}(?!${adjective}\s+${heads}${WORD_END})${anyOf(profile.versionGrammar.amendmentStems.map(regExpEscape))}[\p{L}\p{M}]*`,
+      String.raw`${WORD_START}(?!${changedHead}|(?:${adjective}\s+)+${changedHead}(?:\s+(?!${heads}${WORD_END})\p{L}+)*?\s*(?:$|${WORD_START}${NUMBER_SIGN}\d))${anyOf(profile.versionGrammar.amendmentStems.map(regExpEscape))}[\p{L}\p{M}]*`,
       "iu",
     ),
     beforeKnownExact: new RegExp(
@@ -425,6 +444,15 @@ const isCapitalCaption = (printed: string, besideCapitals: boolean): boolean =>
   !printed.includes(".") &&
   (printed.length > CAPTION_ABBREVIATION_MAX || besideCapitals);
 
+/** The number tells which of the acts that bore a name is meant. */
+const numberedNameContext = ({
+  numbered,
+  ...options
+}: NameOptions & { numbered: RegExpExecArray | null }): ProvisionActContext =>
+  numbered === null
+    ? knownContext(options)
+    : gazetteContext(numbered, options.scope);
+
 type AfterOptions = ActNameOptions & {
   reader: ActNameReader;
   /** The text after the reference and whatever continues it. */
@@ -524,7 +552,11 @@ const contextAfter = ({
     name !== undefined &&
     known[0].length - name.length <= headStart
   ) {
-    return knownContext({ ...options, name });
+    return numberedNameContext({
+      ...options,
+      name,
+      numbered: reader.numberOfName.exec(clause.slice(known[0].length)),
+    });
   }
   const gazette = reader.gazette.exec(clause);
   if (head !== null) {
@@ -657,15 +689,23 @@ type ReadContinuationOptions = {
   until: number;
 };
 
-/** The end of what continues a reference, and whether it ended open. */
+/**
+ * The end of what continues a reference, whether it ended open, and whether a
+ * word that is no connector stands in it (`§ 12, dříve 13`).
+ */
 const readContinuation = ({
   reader: { continuation, joiningWord },
   text,
   from,
   until,
-}: ReadContinuationOptions): { end: number; separated: boolean } => {
+}: ReadContinuationOptions): {
+  end: number;
+  separated: boolean;
+  hasOtherWord: boolean;
+} => {
   let end = from;
   let separated = false;
+  let hasOtherWord = false;
   while (end < until) {
     continuation.lastIndex = end;
     const match = continuation.exec(text);
@@ -680,12 +720,13 @@ const readContinuation = ({
         break;
       }
       end += joined[0].length;
+      hasOtherWord = true;
       continue;
     }
     separated = match.groups?.["joint"] !== undefined;
     end += match[0].length;
   }
-  return { end, separated };
+  return { end, separated, hasOtherWord };
 };
 
 /** A number that goes on as an ordinal, a date, a fraction or a docket. */
@@ -772,7 +813,7 @@ const readListItems = ({
   unit,
   limit,
   context,
-}: ListItemsOptions): ReadProvisionReference[] => {
+}: ListItemsOptions): UnlistedReference[] => {
   const { section, subsection, letter, point } = match.groups ?? {};
   let path: ReferenceLevels = {
     section: section ?? "",
@@ -801,7 +842,7 @@ const readListItems = ({
       : found;
   };
 
-  const items: ReadProvisionReference[] = [];
+  const items: UnlistedReference[] = [];
   let cursor = match.index + match[0].length;
   while (true) {
     const deeper = readAt(deeperLevel, cursor);
@@ -859,6 +900,8 @@ export const readProvisionActContexts = ({
   const contexts: ProvisionActContext[] = matches.map(() => UNNAMED);
 
   const actNumberStarts: (number | null)[] = matches.map(() => null);
+  /** Whether nothing but connectors joins a reference to the next one. */
+  const isListedWithNext: boolean[] = matches.map(() => false);
 
   // Right to left: an act named after a list governs the references in it.
   for (let index = matches.length - 1; index >= 0; index -= 1) {
@@ -868,7 +911,7 @@ export const readProvisionActContexts = ({
     }
     const next = matches[index + 1];
     const from = match.index + match[0].length;
-    const { end, separated } = readContinuation({
+    const { end, separated, hasOtherWord } = readContinuation({
       reader,
       text,
       from,
@@ -876,6 +919,7 @@ export const readProvisionActContexts = ({
     });
     if (next !== undefined && end >= next.index) {
       contexts[index] = contexts[index + 1] ?? UNNAMED;
+      isListedWithNext[index] = !hasOtherWord;
       continue;
     }
     if (!separated) {
@@ -909,7 +953,7 @@ export const readProvisionActContexts = ({
   let previous: ProvisionActContext = UNNAMED;
   let previousIsNamed = false;
   let previousHasOwnName = false;
-  return matches.flatMap((match, index) => {
+  const references = matches.map((match, index): UnlistedReference[] => {
     const between = text.slice(
       Math.max(previousEnd, match.index - NAME_WINDOW),
       match.index,
@@ -988,6 +1032,19 @@ export const readProvisionActContexts = ({
       },
       ...items,
     ];
+  });
+
+  let list: ReadProvisionReference["list"] | null = null;
+  return references.flatMap((listed, index) => {
+    const own = {
+      start: listed.at(0)?.start ?? 0,
+      end: listed.at(-1)?.end ?? 0,
+    };
+    // One object for the whole list: its end moves on with each reference.
+    const shared = isListedWithNext[index - 1] === true ? (list ?? own) : own;
+    shared.end = own.end;
+    list = shared;
+    return listed.map((reference) => ({ ...reference, list: shared }));
   });
 };
 

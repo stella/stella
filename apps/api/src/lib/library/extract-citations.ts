@@ -617,7 +617,7 @@ type OwnTargetOptions = {
 
 /** The provision of the book's act a reference means, if it means one. */
 const ownTargetOf = ({
-  reference: { text, unit, context, start, end },
+  reference: { text, unit, context, list },
   piece,
   following,
   act: { jurisdiction, suffix, corpusEli, work },
@@ -634,11 +634,11 @@ const ownTargetOf = ({
     context.nameSharedSince !== null &&
     piece.evidence !== "heading"
   ) {
-    const after = piece.text.slice(end);
+    const after = piece.text.slice(list.end);
     if (
       isSharedNameOpen({
         since: context.nameSharedSince,
-        before: piece.text.slice(0, start),
+        before: piece.text.slice(0, list.start),
         after,
         source: closingSourceOf({ after, following, profile, citedOn }),
         profile,
