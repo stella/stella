@@ -70,6 +70,18 @@ test("a term with a label outside the detected kinds is matched in all its forms
   ).not.toMatch(/Severní|mol/u);
 });
 
+test("an inflected match carries the stored label of its own term", async () => {
+  expect(
+    await documentMaskMatches("Bez Severního mola a bez Modré zahrady.", [
+      term("Severní molo", "miscellaneous"),
+      term("Modrá zahrada", "client"),
+    ]),
+  ).toEqual([
+    { surface: "Severního mola", label: "miscellaneous" },
+    { surface: "Modré zahrady", label: "client" },
+  ]);
+});
+
 describe("forms of a listed name", () => {
   const LISTED = [
     term("Jan Novotný", "person"),

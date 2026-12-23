@@ -5,7 +5,7 @@ import { panic } from "better-result";
 import { runChatAnonPipeline } from "@stll/anonymize-chat";
 import type { ChatAnonRuntime } from "@stll/anonymize-chat";
 import {
-  findListedTermPassages,
+  createListedTermFinder,
   listedTermSurfaces,
 } from "@stll/anonymize-chat/listed-terms";
 import { loadNameDictionaries } from "@stll/anonymize-data";
@@ -43,6 +43,13 @@ const getDictionaries = (): Promise<
   dictionariesPromise ??= loadNameDictionaries();
   return dictionariesPromise;
 };
+
+const findListedPassages = createListedTermFinder({
+  getBinding: anonymizeRuntime.getBinding,
+  createNativePipelineFromConfig:
+    anonymizeRuntime.createNativePipelineFromConfig,
+  createPipelineContext: anonymizeRuntime.createPipelineContext,
+});
 
 const defaultLocale = globalThis.navigator.language;
 
@@ -86,11 +93,7 @@ const handle = async (
         excludedCanonicals,
         context,
       });
-      const passages = await findListedTermPassages({
-        runtime,
-        terms: listedTerms,
-        text,
-      });
+      const passages = await findListedPassages({ terms: listedTerms, text });
       return {
         ...detected,
         listed: listedTermSurfaces(text, passages).map(

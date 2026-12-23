@@ -137,10 +137,10 @@ export const useDocxAnonymizationHighlights = ({
       : buildExcludedCanonicalsSet(policy.allowlist.entries);
   useExternalSyncEffect(() => {
     excludedCanonicalsRef.current = [...excludedCanonicalsSet];
-    listedTermsRef.current = listedFileTerms(
-      workspaceTermEntries ?? [],
-      excludedCanonicalsSet,
-    );
+    listedTermsRef.current =
+      workspaceTermEntries === undefined
+        ? []
+        : listedFileTerms(workspaceTermEntries, excludedCanonicalsSet);
     // Kick the detection right away so worker-found terms that
     // the user just added to the allowlist disappear, and a term just
     // listed is found in all its forms.

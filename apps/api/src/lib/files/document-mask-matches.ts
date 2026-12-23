@@ -4,25 +4,19 @@ import {
   loadNativeAnonymizeBinding,
 } from "@stll/anonymize";
 import {
-  findListedTermPassages,
+  createListedTermFinder,
   listedTermSurfaces,
 } from "@stll/anonymize-chat/listed-terms";
 import type { ListedTerm } from "@stll/anonymize-chat/listed-terms";
+
+const findPassages = createListedTermFinder({
+  getBinding: loadNativeAnonymizeBinding,
+  createNativePipelineFromConfig,
+  createPipelineContext,
+});
 
 /** Only matched document text crosses the boundary, never the catalog spelling or its other aliases. */
 export const documentMaskMatches = async (
   text: string,
   terms: readonly ListedTerm[],
-) =>
-  listedTermSurfaces(
-    text,
-    await findListedTermPassages({
-      runtime: {
-        getBinding: loadNativeAnonymizeBinding,
-        createNativePipelineFromConfig,
-        createPipelineContext,
-      },
-      terms,
-      text,
-    }),
-  );
+) => listedTermSurfaces(text, await findPassages({ terms, text }));

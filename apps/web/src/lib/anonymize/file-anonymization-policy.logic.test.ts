@@ -48,15 +48,15 @@ test("detection searches enabled terms without their excepted spellings", () => 
     enabled,
     canonical,
     label: "organization",
-    variants: [`${canonical} Ltd`],
+    variants: [`${canonical} Pier`],
   });
   expect(
     listedFileTerms(
-      [term("Example", true), term("Harbour", true), term("Hidden", false)],
-      ["EXAMPLE", "harbour ltd"],
+      [term("Meridian", true), term("Harbour", true), term("Hidden", false)],
+      ["MERIDIAN", "harbour pier"],
     ),
   ).toEqual([
-    { canonical: "Example Ltd", label: "organization", variants: [] },
+    { canonical: "Meridian Pier", label: "organization", variants: [] },
     { canonical: "Harbour", label: "organization", variants: [] },
   ]);
 });

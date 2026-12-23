@@ -133,10 +133,10 @@ describe("anonymization detection cache key", () => {
   test("changes when the listed terms change", () => {
     const keys = [
       [],
-      [{ canonical: "Acme", label: "organization", variants: [] }],
+      [{ canonical: "Nordkai", label: "organization", variants: [] }],
     ].map((listedTerms) =>
       buildAnonymizationDetectionKey({
-        text: "Acme Corp",
+        text: "Unchanged text",
         excludedCanonicals: [],
         listedTerms,
       }),
