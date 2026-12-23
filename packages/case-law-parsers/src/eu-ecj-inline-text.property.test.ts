@@ -72,13 +72,17 @@ const fixtureNames = [
   ...new Bun.Glob("*.html.gz").scanSync({ cwd: FIXTURES.pathname }),
 ].toSorted();
 
-test("every published layout keeps each block's plain text equal to its joined inlines", async () => {
+test("every published layout is covered", () => {
   expect(fixtureNames.length).toBeGreaterThan(10);
-  for (const name of fixtureNames) {
+});
+
+test.each(fixtureNames)(
+  "published layout %s keeps each block's plain text equal to its joined inlines",
+  async (name) => {
     const parsed = parse(await readFixture(name), name.split(".")[0] ?? name);
     expectJoinedInlines(parsed.documentAst.blocks);
-  }
-});
+  },
+);
 
 type Token =
   | { type: "word"; text: string }
