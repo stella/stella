@@ -51,10 +51,12 @@ import { pushEach } from "@stll/collections";
 //   runs it too, so reads of comparison commits stay local. A sparse
 //   checkout is blobless as well; its reads are not covered yet.
 //
-// - pull: a `docker run` command in a workflow, composite action, or invoked
-//   repository script passes `--pull=never` (or `--pull never`) so container
-//   startup never pulls an image implicitly from a registry without retries or
-//   mirror fallback. Pull the image first with scripts/ci-service-images.ts.
+// - pull: a `docker run`, `docker create`, or `docker compose up|run|create`
+//   command in a workflow, composite action, invoked repository script, or
+//   invoked package.json script passes `--pull=never` (or `--pull never`)
+//   before the image or service name so container startup never pulls an image
+//   implicitly from a registry without retries or mirror fallback. Pull the
+//   image first with scripts/ci-service-images.ts.
 //
 // Actions such as actions/cache, actions/setup-*, oven-sh/setup-bun and
 // ./.github/actions/docker-login are cache-first or retry internally and are
@@ -152,28 +154,512 @@ const CARGO_OFFLINE_FLAG = /(?:^|\s)--(?:frozen|offline)(?=[\s=]|$)/u;
 const CARGO_OFFLINE_ASSIGNMENT = /\bCARGO_NET_OFFLINE=["']?true["']?(?=\s)/u;
 const CARGO_NO_DEPS = /(?:^|\s)--no-deps(?=\s|$)/u;
 
-const DOCKER_RUN = /\bdocker\s+(?:container\s+)?run(?=\s|$)/u;
-const DOCKER_PULL_NEVER = /(?:^|\s)--pull(?:=|\s+)never(?=\s|$)/u;
-
-/**
- * Whether a command segment runs a container without `--pull=never`, which
- * lets Docker pull from a registry implicitly without retries or mirror
- * fallback.
- */
-const implicitDockerPull = (segment: string): boolean => {
-  const match = DOCKER_RUN.exec(segment);
-  if (match === null) {
-    return false;
-  }
-  return !DOCKER_PULL_NEVER.test(segment.slice(match.index));
+type ImplicitDockerPull = {
+  kind: string;
+  source: string;
 };
 
-/** Sources in one shell body that run `docker run` without `--pull=never`. */
-const scanImplicitDockerPulls = (source: string, label: string): string[] =>
-  logicalLines(source).flatMap((line) =>
-    segments(line).flatMap((segment) =>
-      !PROSE.test(segment) && implicitDockerPull(segment) ? [label] : [],
-    ),
+type HeredocOpener = {
+  delimiter: string;
+  stripTabs: boolean;
+};
+
+/**
+ * First heredoc opener (`<<DELIM`, `<<-DELIM`, `<<'DELIM'`, `<<"DELIM"`)
+ * outside quotes and comments, ignoring `<<<` here-strings.
+ */
+const heredocOpener = (line: string): HeredocOpener | undefined => {
+  let quote: "'" | '"' | null = null;
+  for (let index = 0; index < line.length; index += 1) {
+    const ch = line.charAt(index);
+    if (ch === "\\" && quote !== "'") {
+      index += 1;
+      continue;
+    }
+    if (quote !== null) {
+      if (ch === quote) {
+        quote = null;
+      }
+      continue;
+    }
+    if (ch === "'" || ch === '"') {
+      quote = ch;
+      continue;
+    }
+    if (ch === "#" && (index === 0 || /\s/u.test(line.charAt(index - 1)))) {
+      return undefined;
+    }
+    if (ch !== "<" || line.charAt(index + 1) !== "<") {
+      continue;
+    }
+    if (line.charAt(index + 2) === "<") {
+      index += 2;
+      continue;
+    }
+    let cursor = index + 2;
+    const stripTabs = line.charAt(cursor) === "-";
+    if (stripTabs) {
+      cursor += 1;
+    }
+    while (
+      cursor < line.length &&
+      (line.charAt(cursor) === " " || line.charAt(cursor) === "\t")
+    ) {
+      cursor += 1;
+    }
+    let delimiter = "";
+    let delimQuote: "'" | '"' | null = null;
+    while (cursor < line.length) {
+      const next = line.charAt(cursor);
+      if (delimQuote !== null) {
+        if (next === delimQuote) {
+          delimQuote = null;
+        } else {
+          delimiter += next;
+        }
+      } else if (next === "'" || next === '"') {
+        delimQuote = next;
+      } else if (next === "\\") {
+        cursor += 1;
+        delimiter += line.charAt(cursor);
+      } else if (/[\s;&|<>()]/u.test(next)) {
+        break;
+      } else {
+        delimiter += next;
+      }
+      cursor += 1;
+    }
+    if (delimiter !== "") {
+      return { delimiter, stripTabs };
+    }
+  }
+  return undefined;
+};
+
+/** Replace heredoc body lines with empty lines so data is never parsed as commands. */
+const stripHeredocs = (source: string): string => {
+  let active: HeredocOpener | undefined;
+  return source
+    .split("\n")
+    .map((line) => {
+      if (active !== undefined) {
+        const candidate = active.stripTabs ? line.replace(/^\t+/u, "") : line;
+        if (candidate === active.delimiter) {
+          active = undefined;
+        }
+        return "";
+      }
+      active = heredocOpener(line);
+      return line;
+    })
+    .join("\n");
+};
+
+const isRedirectionFd = (word: string): boolean =>
+  word.length > 0 && [...word].every((ch) => ch >= "0" && ch <= "9");
+
+/**
+ * Tokenize one shell command segment into quote-removed words, dropping
+ * redirection operators and their targets.
+ */
+const shellWords = (segment: string): string[] => {
+  const words: string[] = [];
+  let current = "";
+  let inWord = false;
+  let quote: "'" | '"' | null = null;
+  let skipNextWord = false;
+  const flush = () => {
+    if (!inWord) {
+      return;
+    }
+    if (skipNextWord) {
+      skipNextWord = false;
+    } else {
+      words.push(current);
+    }
+    current = "";
+    inWord = false;
+  };
+  for (let index = 0; index < segment.length; index += 1) {
+    const ch = segment.charAt(index);
+    if (quote === "'") {
+      if (ch === "'") {
+        quote = null;
+      } else {
+        current += ch;
+      }
+      continue;
+    }
+    if (quote === '"') {
+      if (ch === '"') {
+        quote = null;
+      } else if (
+        ch === "\\" &&
+        index + 1 < segment.length &&
+        '\\"$`'.includes(segment.charAt(index + 1))
+      ) {
+        index += 1;
+        current += segment.charAt(index);
+      } else {
+        current += ch;
+      }
+      continue;
+    }
+    if (ch === "\\" && index + 1 < segment.length) {
+      index += 1;
+      current += segment.charAt(index);
+      inWord = true;
+      continue;
+    }
+    if (ch === "'" || ch === '"') {
+      quote = ch;
+      inWord = true;
+      continue;
+    }
+    if (/\s/u.test(ch)) {
+      flush();
+      continue;
+    }
+    if (ch === ">" || ch === "<") {
+      if (inWord && !isRedirectionFd(current)) {
+        flush();
+      } else {
+        current = "";
+        inWord = false;
+      }
+      let next = index + 1;
+      if (segment.charAt(next) === ch) {
+        next += 1;
+      }
+      if (segment.charAt(next) === "&") {
+        next += 1;
+        while (next < segment.length && !/\s/u.test(segment.charAt(next))) {
+          next += 1;
+        }
+        index = next - 1;
+      } else {
+        index = next - 1;
+        skipNextWord = true;
+      }
+      continue;
+    }
+    current += ch;
+    inWord = true;
+  }
+  flush();
+  return words;
+};
+
+const isEnvAssignment = (word: string): boolean => {
+  const eq = word.indexOf("=");
+  if (eq <= 0) {
+    return false;
+  }
+  const name = word.slice(0, eq);
+  return /^[A-Za-z_]\w*$/u.test(name);
+};
+
+const LEADING_COMMAND_PREFIXES = new Set([
+  "if",
+  "while",
+  "until",
+  "time",
+  "!",
+  "{",
+  "(",
+  "exec",
+  "command",
+  "nohup",
+  "sudo",
+]);
+const ENV_VALUE_FLAGS = new Set([
+  "-u",
+  "-C",
+  "-S",
+  "--unset",
+  "--chdir",
+  "--split-string",
+]);
+const TIMEOUT_VALUE_FLAGS = new Set(["-k", "-s", "--kill-after", "--signal"]);
+const isShellInterpreter = (word: string): boolean =>
+  word === "bash" ||
+  word === "sh" ||
+  word === "$BASH" ||
+  (word.startsWith("$") && word.slice(1) === "{BASH}");
+
+const isRetryHelperWord = (word: string): boolean =>
+  word.endsWith("retry.sh") ||
+  (word.startsWith("$") && word.toUpperCase().includes("RETRY"));
+
+/** Advance past shell keywords, env assignments, timeout, and retry.sh wrappers. */
+const commandPosition = (words: readonly string[]): number => {
+  let index = 0;
+  while (index < words.length) {
+    const word = words[index] ?? "";
+    if (LEADING_COMMAND_PREFIXES.has(word) || isEnvAssignment(word)) {
+      index += 1;
+      continue;
+    }
+    if (word === "env") {
+      index += 1;
+      while (index < words.length) {
+        const next = words[index] ?? "";
+        if (ENV_VALUE_FLAGS.has(next)) {
+          index += 2;
+        } else if (next.startsWith("-") || isEnvAssignment(next)) {
+          index += 1;
+        } else {
+          break;
+        }
+      }
+      continue;
+    }
+    if (word === "timeout") {
+      index += 1;
+      while (index < words.length) {
+        const next = words[index] ?? "";
+        if (TIMEOUT_VALUE_FLAGS.has(next)) {
+          index += 2;
+        } else if (next.startsWith("-")) {
+          index += 1;
+        } else {
+          break;
+        }
+      }
+      // Skip the duration argument.
+      index += 1;
+      continue;
+    }
+    if (isShellInterpreter(word) && isRetryHelperWord(words[index + 1] ?? "")) {
+      index += 2;
+      continue;
+    }
+    if (isRetryHelperWord(word)) {
+      index += 1;
+      continue;
+    }
+    break;
+  }
+  return index;
+};
+
+const DOCKER_GLOBAL_VALUE_FLAGS = new Set([
+  "-H",
+  "--host",
+  "-c",
+  "--context",
+  "-l",
+  "--log-level",
+  "--config",
+  "--tlscacert",
+  "--tlscert",
+  "--tlskey",
+]);
+const COMPOSE_GLOBAL_VALUE_FLAGS = new Set([
+  "-f",
+  "--file",
+  "-p",
+  "--project-name",
+  "--profile",
+  "--project-directory",
+  "--env-file",
+  "--ansi",
+  "--progress",
+  "--parallel",
+]);
+const DOCKER_CONTAINER_BOOLEAN_FLAGS = new Set([
+  "--detach",
+  "--rm",
+  "--init",
+  "--interactive",
+  "--tty",
+  "--read-only",
+  "--privileged",
+  "--publish-all",
+  "--sig-proxy",
+  "--no-healthcheck",
+  "--oom-kill-disable",
+  "--disable-content-trust",
+]);
+const DOCKER_CONTAINER_SHORT_VALUE_FLAGS = new Set([
+  "a",
+  "c",
+  "e",
+  "h",
+  "l",
+  "m",
+  "p",
+  "u",
+  "v",
+  "w",
+]);
+const COMPOSE_SUBCOMMAND_BOOLEAN_FLAGS = new Set([
+  "--detach",
+  "--wait",
+  "--build",
+  "--no-build",
+  "--no-deps",
+  "--force-recreate",
+  "--no-recreate",
+  "--always-recreate-deps",
+  "--remove-orphans",
+  "--abort-on-container-exit",
+  "--abort-on-container-failure",
+  "--quiet-pull",
+  "--no-color",
+  "--no-log-prefix",
+  "--timestamps",
+  "--no-start",
+  "--watch",
+  "--renew-anon-volumes",
+  "--yes",
+  "--menu",
+  "--attach-dependencies",
+  "--rm",
+  "--interactive",
+  "--no-TTY",
+  "--service-ports",
+  "--use-aliases",
+  "--publish-all",
+]);
+const COMPOSE_SUBCOMMAND_SHORT_VALUE_FLAGS = new Set([
+  "e",
+  "l",
+  "p",
+  "t",
+  "u",
+  "v",
+  "w",
+]);
+
+type DockerPullTarget = {
+  kind: string;
+  optionsStart: number;
+  booleanFlags: ReadonlySet<string>;
+  shortValueFlags: ReadonlySet<string>;
+};
+
+const isArrayExpansion = (word: string): boolean =>
+  word.startsWith("${") && (word.endsWith("[@]}") || word.endsWith("[*]"));
+
+const skipFlagTokens = (
+  words: readonly string[],
+  start: number,
+  valueFlags: ReadonlySet<string>,
+): number => {
+  let index = start;
+  while (index < words.length) {
+    const word = words[index] ?? "";
+    if (isArrayExpansion(word)) {
+      index += 1;
+      continue;
+    }
+    if (!word.startsWith("-") || word === "-") {
+      break;
+    }
+    if (word === "--") {
+      return index + 1;
+    }
+    index += valueFlags.has(word) ? 2 : 1;
+  }
+  return index;
+};
+
+const parseComposePullTarget = (
+  words: readonly string[],
+  start: number,
+): DockerPullTarget | undefined => {
+  const subIndex = skipFlagTokens(words, start, COMPOSE_GLOBAL_VALUE_FLAGS);
+  const subcommand = words[subIndex];
+  if (subcommand !== "up" && subcommand !== "run" && subcommand !== "create") {
+    return undefined;
+  }
+  return {
+    kind: `docker compose ${subcommand}`,
+    optionsStart: subIndex + 1,
+    booleanFlags: COMPOSE_SUBCOMMAND_BOOLEAN_FLAGS,
+    shortValueFlags: COMPOSE_SUBCOMMAND_SHORT_VALUE_FLAGS,
+  };
+};
+
+const parseDockerPullTarget = (
+  words: readonly string[],
+): DockerPullTarget | undefined => {
+  const start = commandPosition(words);
+  const command = words[start];
+  if (command === "docker-compose") {
+    return parseComposePullTarget(words, start + 1);
+  }
+  if (command !== "docker") {
+    return undefined;
+  }
+  let subIndex = skipFlagTokens(words, start + 1, DOCKER_GLOBAL_VALUE_FLAGS);
+  let subcommand = words[subIndex];
+  if (subcommand === "compose") {
+    return parseComposePullTarget(words, subIndex + 1);
+  }
+  if (subcommand === "container") {
+    subIndex += 1;
+    subcommand = words[subIndex];
+  }
+  if (subcommand !== "run" && subcommand !== "create") {
+    return undefined;
+  }
+  return {
+    kind: `docker ${subcommand}`,
+    optionsStart: subIndex + 1,
+    booleanFlags: DOCKER_CONTAINER_BOOLEAN_FLAGS,
+    shortValueFlags: DOCKER_CONTAINER_SHORT_VALUE_FLAGS,
+  };
+};
+
+/**
+ * Inspect only the options before the image/service name (or `--`).
+ * The last `--pull` flag wins; anything other than `never` may pull.
+ */
+const implicitDockerPullKind = (segment: string): string | undefined => {
+  const words = shellWords(segment);
+  const target = parseDockerPullTarget(words);
+  if (target === undefined) {
+    return undefined;
+  }
+  let pullPolicy: string | undefined;
+  let index = target.optionsStart;
+  while (index < words.length) {
+    const word = words[index] ?? "";
+    if (word === "--" || !word.startsWith("-") || word === "-") {
+      break;
+    }
+    if (word === "--pull") {
+      pullPolicy = words[index + 1];
+      index += 2;
+      continue;
+    }
+    if (word.startsWith("--pull=")) {
+      pullPolicy = word.slice("--pull=".length);
+      index += 1;
+      continue;
+    }
+    if (word.startsWith("--")) {
+      index += word.includes("=") || target.booleanFlags.has(word) ? 1 : 2;
+      continue;
+    }
+    const shortFlag = word.charAt(1);
+    index += word.length === 2 && target.shortValueFlags.has(shortFlag) ? 2 : 1;
+  }
+  return pullPolicy === "never" ? undefined : target.kind;
+};
+
+/** Container-starting commands in one shell body that lack `--pull=never`. */
+const scanImplicitDockerPulls = (
+  source: string,
+  label: string,
+): ImplicitDockerPull[] =>
+  logicalLines(stripHeredocs(source)).flatMap((line) =>
+    segments(line).flatMap((segment) => {
+      const kind = implicitDockerPullKind(segment);
+      return kind === undefined ? [] : [{ kind, source: label }];
+    }),
   );
 
 /** Whether a cargo command that reads the dependency graph may download. */
@@ -811,14 +1297,45 @@ export const runFetches = (
   return fetches;
 };
 
-/** Sources in a run step or its invoked scripts with `docker run` lacking `--pull=never`. */
+/** Container-starting commands in package.json scripts invoked via `bun run`. */
+const packageScriptImplicitDockerPulls = (
+  repo: Repository,
+  run: string,
+  { cwd = "." }: RunContext,
+): ImplicitDockerPull[] => {
+  const file = path.posix.join(cwd, "package.json");
+  const text = repo.read(file);
+  if (text === null) {
+    return [];
+  }
+  const parsed: unknown = JSON.parse(text);
+  const scripts =
+    record(parsed) && record(parsed["scripts"]) ? parsed["scripts"] : {};
+  return logicalLines(stripHeredocs(run)).flatMap((line) =>
+    segments(line).flatMap((segment) => {
+      const name = PACKAGE_SCRIPT_RUN.exec(segment)?.groups?.["name"];
+      if (name === undefined) {
+        return [];
+      }
+      const command = scripts[name];
+      return typeof command === "string"
+        ? scanImplicitDockerPulls(command, `${file}#${name}`)
+        : [];
+    }),
+  );
+};
+
+/** Container starts in a run step, package.json script, or invoked .sh lacking `--pull=never`. */
 const runImplicitDockerPulls = (
   repo: Repository,
   run: string,
   context: RunContext,
-): string[] => {
+): ImplicitDockerPull[] => {
   const { actionDir, label, cwd = "." } = context;
-  const sources = scanImplicitDockerPulls(run, label);
+  const pulls = [
+    ...scanImplicitDockerPulls(run, label),
+    ...packageScriptImplicitDockerPulls(repo, run, context),
+  ];
   const visited = new Set<string>();
   const follow = (source: string, dir: string | null, depth: number) => {
     if (depth > MAX_SCRIPT_DEPTH) {
@@ -833,12 +1350,12 @@ const runImplicitDockerPulls = (
       if (script === null) {
         continue;
       }
-      pushEach(sources, scanImplicitDockerPulls(script, reference.file));
+      pushEach(pulls, scanImplicitDockerPulls(script, reference.file));
       follow(script, path.posix.dirname(reference.file), depth + 1);
     }
   };
   follow(run, actionDir, 1);
-  return sources;
+  return pulls;
 };
 
 type ScriptSearch = {
@@ -1631,10 +2148,13 @@ const implicitDockerPullViolation = ({
   }
   const prefix =
     job === "runs" ? `${file}: ${step}` : `${file}: ${job}: ${step}`;
+  const described = [
+    ...new Set(implicitPulls.map(({ kind, source }) => `${kind} (${source})`)),
+  ].join(", ");
   return {
     id: violationId(file, job, step, "pull"),
     rule: "pull",
-    message: `${prefix}: docker run (${[...new Set(implicitPulls)].join(", ")}) must pass --pull=never; pull the image first with scripts/ci-service-images.ts`,
+    message: `${prefix}: ${described} must pass --pull=never; pull the image first with scripts/ci-service-images.ts`,
   };
 };
 
