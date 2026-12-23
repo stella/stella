@@ -4932,9 +4932,14 @@ const prepareChatContext = async ({
     const messagesWithHydratedRefs = hydrateAssistantMessageRefs({
       messages: messagesWithActiveFileFallback,
       refRegistry,
+      workspaceId,
     });
     const mentionedEntities = yield* Result.await(
-      resolveMentionedEntities({ messages: messageWindow, safeDb }),
+      resolveMentionedEntities({
+        messages: messageWindow,
+        safeDb,
+        workspaceId,
+      }),
     );
     const messagesWithMentionContext = attachMentionedEntityContext({
       mentionedEntities,
@@ -5314,11 +5319,13 @@ const readActiveFileFallbackForModel = async ({
 type HydrateAssistantMessageRefsProps = {
   messages: ChatMessage[];
   refRegistry: ReturnType<typeof createChatRefRegistry>;
+  workspaceId?: SafeId<"workspace"> | undefined;
 };
 
 const hydrateAssistantMessageRefs = ({
   messages,
   refRegistry,
+  workspaceId,
 }: HydrateAssistantMessageRefsProps): ChatMessage[] => {
   // A persisted tool call carries its declared refs resolved to real ids.
   // Re-mint its input and output paths before the generic field-policy walk,
@@ -5405,6 +5412,7 @@ const hydrateAssistantMessageRefs = ({
               refRegistry,
               text: part.content,
             }),
+            workspaceId,
           ),
         }
       : part;
