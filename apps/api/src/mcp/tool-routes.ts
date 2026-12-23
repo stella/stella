@@ -77,6 +77,7 @@ const ROUTE_ENTITIES = [
   "matter",
   "matter contact",
   "matter member",
+  "memory",
   "organization",
   "organization setting",
   "playbook",
@@ -778,6 +779,13 @@ export const TOOL_ROUTES = {
       intent: { verb: "search", entity: "case law", selector: "query" },
       request: "Find decisions on liability for defective construction work.",
       loser: "search_guidance",
+    },
+  ],
+  search_memory: [
+    {
+      intent: { verb: "search", entity: "memory", selector: "query" },
+      request: "What do you remember about how I like memos formatted?",
+      loser: "search_across_matters",
     },
   ],
   search_guidance: [

@@ -16,6 +16,7 @@ import type { listSkillMetadata } from "@stll/skills";
 
 import { rlsDb } from "@/api/db/root";
 import type { Transaction } from "@/api/db/root";
+import { safeDbFromScoped } from "@/api/db/safe-db";
 import type { SafeDb, SafeDbError, ScopedDb } from "@/api/db/safe-db-types";
 import {
   createExplicitSafeDb,
@@ -113,6 +114,7 @@ import type {
 } from "@/api/lib/chat/browser-site-notes/store";
 import { aiClientRefuses } from "@/api/lib/db/ai-client-access";
 import { twoFactorRefuses } from "@/api/lib/db/two-factor-access";
+import { getDesktopRunnerControl } from "@/api/lib/desktop-runner/runtime";
 import type { loadLatestApprovedVersion } from "@/api/lib/document-review/approved-playbook-versions";
 import type { enqueueDocumentReviewRun } from "@/api/lib/document-review/run-queue";
 import type { createPlaybookTableRuns } from "@/api/lib/document-review/table-run-create";
@@ -168,6 +170,8 @@ import type { anonymizeTextFields } from "@/api/mcp/anonymization";
 import type { McpCredentialType, McpSession } from "@/api/mcp/auth";
 import type { LoadCapabilityEndpoint } from "@/api/mcp/capability-endpoint-types";
 import type { consumeInvokeCapabilityRateLimit } from "@/api/mcp/capability-rate-limit";
+import { createRunChatScopeReader } from "@/api/mcp/chat-facts";
+import type { McpChatTurn, ReadRunChatScope } from "@/api/mcp/chat-facts";
 import { McpOrganizationAccessError } from "@/api/mcp/errors";
 import type { McpFeatureAccessBindings } from "@/api/mcp/feature-access";
 import type { ReformatIntoTemplateDependencies } from "@/api/mcp/reformat-into-template-tool";
@@ -388,6 +392,14 @@ export type McpRequestContext = {
    */
   grantedScopes: readonly string[];
   credential?: McpSession["credential"];
+  /**
+   * The cloud chat turn a call runs in, set by the chat projection; `null`
+   * where that projection was not given one. Absent on the MCP transport.
+   * Handlers read it through `resolveMcpChatFacts`.
+   */
+  chatTurn?: McpChatTurn | null | undefined;
+  /** Reads the chat of the run an agent-run credential names. */
+  readRunChatScope?: ReadRunChatScope | undefined;
   /**
    * Registry slugs this org may actually call (credential/deployment available
    * AND enabled for the org). The `lookup_business_registry` list projection narrows its
@@ -1019,7 +1031,18 @@ export const resolveMcpSessionContext = async (
     featureAccessSnapshot,
     ...credentialPermissionContext(session),
     ...(session.credential?.type === "agent_run"
-      ? { toolConfirmation: TOOL_CONFIRMATION.unavailable }
+      ? {
+          readRunChatScope: createRunChatScopeReader({
+            reader: { organizationId, userId },
+            readOpenRunChatThread: async (options) =>
+              await getDesktopRunnerControl().control.readOpenRunChatThread(
+                options,
+              ),
+            runId: session.credential.runId,
+            safeDb: safeDbFromScoped(bootstrapScopedDb),
+          }),
+          toolConfirmation: TOOL_CONFIRMATION.unavailable,
+        }
       : {}),
     loadEnabledRegistrySlugs,
     loadWebSearchProvider,

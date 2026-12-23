@@ -69,6 +69,14 @@ import * as projectionModule from "@/api/lib/chat/projection-schema";
 import type { ChatRefRegistry } from "@/api/lib/chat/ref-registry";
 import { createChatRefRegistry } from "@/api/lib/chat/ref-registry";
 import { encryptContent } from "@/api/lib/content-encryption";
+import {
+  createFeatureAccessSnapshot,
+  decideFeatureAccess,
+} from "@/api/lib/feature-access/policy";
+import {
+  AI_MEMORY_FEATURE_ID,
+  FEATURE_REGISTRY,
+} from "@/api/lib/feature-access/registry";
 import { describeFileDelivery } from "@/api/lib/file-delivery/delivery";
 import { FILE_DELIVERY_TEXT_MAX_BYTES } from "@/api/lib/file-delivery/text";
 import { scanFile } from "@/api/lib/file-scan/scan";
@@ -303,6 +311,11 @@ const buildContext = (tx: ScriptedReads): AuthorizedMcpRequestContext => {
   const scopedDb: ScopedDb = async (run) => await run(transaction);
   return authorizedMcpContextForTest(
     buildMcpContextFromChat({
+      chatTurn: {
+        type: "chat",
+        contextMode: "private",
+        matterIds: [toSafeId<"workspace">(WS)],
+      },
       memberRole: sessionMemberRole("owner"),
       organizationId: ORGANIZATION_ID,
       safeDb: toSafeDbMock(scopedDb),
@@ -2983,6 +2996,60 @@ const CONTRACT_CORPUS = {
       }),
       expectRefPaths: [],
       expectPayloadContains: ["Check the limitation date", "p-4"],
+    },
+  ],
+  search_memory: [
+    {
+      mode: "a matter's memory",
+      setup: () => testState.setConfig("FEATURE_AI_MEMORY", true),
+      buildArgs: () => ({ query: "bundle" }),
+      testDependencies: {
+        featureAccessSnapshot: createFeatureAccessSnapshot({
+          organizationId: ORGANIZATION_ID,
+          userId: "user_1",
+          decisions: new Map([
+            [
+              AI_MEMORY_FEATURE_ID,
+              decideFeatureAccess({
+                registry: FEATURE_REGISTRY,
+                featureId: AI_MEMORY_FEATURE_ID,
+                organizationId: ORGANIZATION_ID,
+                userId: "user_1",
+                membership: true,
+                deploymentEnabled: true,
+                user: { email: "member@example.test", emailVerified: true },
+                grants: {},
+              }),
+            ],
+          ]),
+        }),
+      },
+      tx: () => ({
+        select: selectQueue([
+          [
+            {
+              email: "member@example.test",
+              emailVerified: true,
+              enrolledFeatureIds: [],
+            },
+          ],
+          [{ enabled: true }],
+          [
+            {
+              id: uid(70),
+              scope: "workspace",
+              kind: "fact",
+              status: "active",
+              pinned: false,
+              workspaceId: WS,
+              content: "The hearing bundle uses tabs.",
+              updatedAt: new Date("2026-01-01"),
+            },
+          ],
+        ]),
+      }),
+      expectRefPaths: ["results[].matterRef"],
+      expectPayloadContains: ["The hearing bundle uses tabs."],
     },
   ],
 } as const satisfies Record<ProjectableReadToolName, readonly ContractCall[]>;

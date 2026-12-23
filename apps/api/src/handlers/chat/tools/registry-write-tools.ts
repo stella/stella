@@ -1,47 +1,15 @@
-import {
-  type SchemaInput,
-  type ServerTool,
-  toolDefinition,
-} from "@tanstack/ai";
-import { panic, Result } from "better-result";
+import type { SchemaInput, ServerTool } from "@tanstack/ai";
+import { panic } from "better-result";
 
-import {
-  type ResolveCurrentChatExecutionContext,
-  resolveCurrentChatRegistryContext,
-} from "@/api/handlers/chat/tools/registry-adapter/current-execution-context";
-import {
-  buildMcpContextFromChat,
-  type ChatRegistryContextDeps,
-} from "@/api/handlers/chat/tools/registry-adapter/mcp-chat-context";
 import type { RegistryWriteToolName } from "@/api/handlers/chat/tools/registry-adapter/ref-field-map";
 import { WRITE_TOOL_REF_FIELD_MAP } from "@/api/handlers/chat/tools/registry-adapter/ref-field-map";
 import { runRegistryWriteTool } from "@/api/handlers/chat/tools/registry-adapter/run-registry-write-tool";
-import { toToolInputSchema } from "@/api/handlers/chat/tools/registry-adapter/tool-input-schema";
-import type { ChatToolMap } from "@/api/lib/chat/chat-tool-types";
-import { resolveCredentialMemberExecutionContext } from "@/api/lib/chat/credential-member-execution-context";
-import type { ChatRefRegistry } from "@/api/lib/chat/ref-registry";
-import type { ChatToolDefectMemo } from "@/api/lib/chat/tool-defect-memo";
-import { knownDefectRefusalMessage } from "@/api/lib/chat/tool-defect-memo";
-import { ChatToolError } from "@/api/lib/errors/tagged-errors";
+import {
+  buildRegistryDirectTools,
+  type RegistryDirectToolsProps,
+} from "@/api/handlers/chat/tools/registry-direct-tools";
 import type { WithToolSchemaInputs } from "@/api/lib/tanstack-ai-schema";
-import { isRecord } from "@/api/lib/type-guards";
-import {
-  isMcpDescriptorFeatureEnabled,
-  projectMcpFeatureInput,
-} from "@/api/mcp/feature-access";
-import {
-  hiddenMcpDescriptors,
-  scopeStaticMcpDescriptorProse,
-} from "@/api/mcp/feature-access-prose";
-import {
-  DEFAULT_MCP_TOOL_DEFINITIONS,
-  getChatRegistryToolDefinition,
-  MODEL_VISIBLE_MCP_TOOL_DEFINITIONS,
-} from "@/api/mcp/static-tool-definitions";
-import {
-  hasMcpToolAuthority,
-  isAccountAuthorizedForMcpTool,
-} from "@/api/mcp/write-tool-authority";
+import { MODEL_VISIBLE_MCP_TOOL_DEFINITIONS } from "@/api/mcp/static-tool-definitions";
 
 /**
  * Chat's write surface, projected from the `access: "write"` slice of the MCP
@@ -97,104 +65,28 @@ const projectedWriteToolNames = (): readonly RegistryWriteToolName[] => {
   return names;
 };
 
-type BuildChatWriteToolsProps = ChatRegistryContextDeps & {
+type BuildChatWriteToolsProps = RegistryDirectToolsProps & {
   pinServerValidatedWorkspaceId: NonNullable<
-    ChatRegistryContextDeps["pinServerValidatedWorkspaceId"]
+    RegistryDirectToolsProps["pinServerValidatedWorkspaceId"]
   >;
-  refRegistry: ChatRefRegistry;
-  toolDefectMemo: ChatToolDefectMemo;
-  /**
-   * The caller's complete authority as it stands when a tool runs. Defaults
-   * to fresh membership, matter, feature, and database-scope resolution.
-   */
-  resolveCurrentExecutionContext?: ResolveCurrentChatExecutionContext;
 };
 
 export const buildChatWriteTools = (
   props: BuildChatWriteToolsProps,
-): Partial<ChatRegistryWriteToolMap> => {
-  const {
-    refRegistry,
-    resolveCurrentExecutionContext = resolveCredentialMemberExecutionContext,
-    toolDefectMemo,
-    ...contextDeps
-  } = props;
-  const context = buildMcpContextFromChat(contextDeps);
-  const hidden = hiddenMcpDescriptors(context, DEFAULT_MCP_TOOL_DEFINITIONS);
-
-  const toolEntries = new Map<string, ChatToolMap[string]>();
-  for (const toolName of projectedWriteToolNames()) {
-    const entry = WRITE_TOOL_REF_FIELD_MAP[toolName];
-    const definition = projectMcpFeatureInput(
-      context,
-      getChatRegistryToolDefinition(toolName) ??
-        panic(
-          `Chat write tool ${toolName} is missing from the static registry`,
-        ),
-    );
-    // The same declared gates MCP discovery applies: a member who cannot run
-    // any of the tool's operations, or an account its declared account
-    // access refuses, is not offered it.
-    if (
-      !hasMcpToolAuthority(context, definition) ||
-      !isAccountAuthorizedForMcpTool(context.userEmail, definition) ||
-      !isMcpDescriptorFeatureEnabled({
-        context,
-        kind: "tools",
-        id: definition.name,
-        featureId: definition.featureId,
-      })
-    ) {
-      continue;
-    }
-    if (!entry.chatProjectable) {
-      return panic(`Chat write tool ${toolName} is not projectable`);
-    }
-    const inputSchema = toToolInputSchema(definition.inputSchema, entry);
-    const description =
-      "chatDescription" in entry
-        ? entry.chatDescription
-        : definition.description;
-
-    toolEntries.set(
-      toolName,
-      toolDefinition({
-        name: toolName,
-        // Registry text or its shipped chat wording.
-        description: scopeStaticMcpDescriptorProse(description, hidden),
-        inputSchema,
-      }).server(async (args: unknown) => {
-        const toolArgs = isRecord(args) ? args : {};
-        // Same mechanical retry policy as the code-mode read runner: a call
-        // that already failed with a server defect this turn is refused before
-        // dispatch instead of re-executed.
-        if (toolDefectMemo.isKnownDefect(toolName, toolArgs)) {
-          throw new ChatToolError({
-            kind: "server-defect",
-            message: knownDefectRefusalMessage(toolName),
-          });
-        }
-        const executionDeps = await resolveCurrentChatRegistryContext({
-          contextDeps,
-          resolveCurrentExecutionContext,
-        });
-        const result = Result.isError(executionDeps)
-          ? executionDeps
-          : await runRegistryWriteTool({
-              args: toolArgs,
-              context: buildMcpContextFromChat(executionDeps.value),
-              refRegistry,
-              toolName,
-            });
-        if (Result.isError(result)) {
-          if (result.error.kind === "server-defect") {
-            toolDefectMemo.recordDefect(toolName, toolArgs);
-          }
-          throw result.error;
-        }
-        return result.value;
-      }),
-    );
-  }
-  return Object.fromEntries(toolEntries);
-};
+): Partial<ChatRegistryWriteToolMap> =>
+  buildRegistryDirectTools({
+    ...props,
+    tools: projectedWriteToolNames().map((toolName) => {
+      const entry = WRITE_TOOL_REF_FIELD_MAP[toolName];
+      if (!entry.chatProjectable) {
+        return panic(`Chat write tool ${toolName} is not projectable`);
+      }
+      return {
+        toolName,
+        inputProjection: entry,
+        description:
+          "chatDescription" in entry ? entry.chatDescription : undefined,
+        run: async (call) => await runRegistryWriteTool({ ...call, toolName }),
+      };
+    }),
+  });

@@ -57,10 +57,10 @@ import {
 } from "@/api/mcp/gateway/list-tools";
 import {
   EXTERNAL_MCP_SCOPE,
+  type McpToolSession,
   modeAllowsGatewayTools,
   modeAllowsSkillTools,
   SKILL_TOOL_SCOPE,
-  type SkillToolSession,
 } from "@/api/mcp/gateway/mode-policy";
 import { hasGrantedScope } from "@/api/mcp/gateway/static-tool-visibility";
 import {
@@ -73,7 +73,7 @@ import { matterRequiredResult } from "@/api/mcp/matter-requirement";
 import { observeMcpToolCall } from "@/api/mcp/observe-tool-call";
 import type { BoundaryTool } from "@/api/mcp/opaque-cursor-markers";
 import {
-  getStaticMcpToolDefinition,
+  getServedMcpToolDefinition,
   getStaticMcpToolHandler,
   type RegisteredMcpToolInput,
   type RegisteredMcpToolName,
@@ -284,10 +284,10 @@ export const getMcpToolDefinition = async (
 export const getMcpToolRequiredScopesHint = (
   toolName: string,
   mode: McpMode = "default",
-  /** The caller's credential; without it, only the advanced surface serves skills. */
-  session: SkillToolSession = {},
+  /** The caller's credential; without it, the tools every client is served. */
+  session: McpToolSession = {},
 ): readonly ToolScope[] | undefined => {
-  const staticTool = getStaticMcpToolDefinition(toolName, mode);
+  const staticTool = getServedMcpToolDefinition(toolName, { mode, session });
   if (staticTool) {
     if (staticTool.additionalScopes === undefined) {
       return [staticTool.scope];
@@ -340,7 +340,10 @@ const isStaticToolCallable = ({
   mode: McpMode;
   toolName: string;
 }): boolean => {
-  const definition = getStaticMcpToolDefinition(toolName, mode);
+  const definition = getServedMcpToolDefinition(toolName, {
+    mode,
+    session: context,
+  });
   if (
     !definition ||
     !isMcpToolFeatureEnabled(definition.feature) ||
@@ -380,7 +383,10 @@ const featureUnavailableToolResult = ({
   args,
 }: McpToolSurface & { toolName: string; args: Record<string, unknown> }):
   CallToolResult | undefined => {
-  const definition = getStaticMcpToolDefinition(toolName, mode);
+  const definition = getServedMcpToolDefinition(toolName, {
+    mode,
+    session: context,
+  });
   if (
     isMcpDescriptorFeatureEnabled({
       context,
@@ -691,7 +697,10 @@ const dispatchCurrentMcpToolCall = async ({
   singleRead?: McpDeprecatedSingleRead;
 }): Promise<CallToolResult> => {
   const serializeForSurface = createSurfaceSerializer({ context, mode });
-  const staticTool = getStaticMcpToolDefinition(toolName, mode);
+  const staticTool = getServedMcpToolDefinition(toolName, {
+    mode,
+    session: context,
+  });
   if (staticTool) {
     // Role and credential refusals are independent of the caller's enrolment.
     const toolRefusal = mcpToolAuthorityRefusal({

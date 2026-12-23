@@ -38,7 +38,6 @@ import {
 } from "@/api/handlers/chat/tools/past-chat-tools";
 import type { PastChatScope } from "@/api/handlers/chat/tools/past-chat-tools";
 import { REMEMBER_TOOL_NAME } from "@/api/handlers/chat/tools/remember-tool";
-import { SEARCH_MEMORY_TOOL_NAME } from "@/api/handlers/chat/tools/search-memory-tool";
 import { SPAWN_SUBAGENTS_TOOL_NAME } from "@/api/handlers/chat/tools/subagent-tool-shared";
 import {
   FETCH_URL_TOOL_NAME,
@@ -61,6 +60,7 @@ import {
   AI_MEMORY_FEATURE_ID,
   FEATURE_REGISTRY,
   GENERATED_VIEWS_FEATURE_ID,
+  SEARCH_MEMORY_TOOL_NAME,
 } from "@/api/lib/feature-access/registry";
 import {
   authorizedMemberRole,
@@ -634,6 +634,108 @@ test("pending feature-bound write approvals use current caller access for valida
       expect(result.error.cause.message).toBe(`Unknown chat tool: ${toolName}`);
     }
   }
+});
+
+test("stored memory searches, finished or not, replay with memory off, and no turn is offered or runs one", async () => {
+  const run =
+    buildRunScenarios().find(
+      ({ thirdPartyBoundary }) => thirdPartyBoundary.type === "raw",
+    ) ?? expect.unreachable("No chat scenario");
+  const memoryOff = {
+    ...run,
+    memoryEnabled: false,
+    featureAccessSnapshot: createFeatureAccessSnapshot({
+      organizationId,
+      userId,
+      decisions: new Map([
+        [
+          AI_MEMORY_FEATURE_ID,
+          decideFeatureAccess({
+            registry: FEATURE_REGISTRY,
+            grants: {},
+            featureId: AI_MEMORY_FEATURE_ID,
+            organizationId,
+            userId,
+            user: { email: "member@example.test", emailVerified: true },
+            membership: true,
+            deploymentEnabled: false,
+          }),
+        ],
+      ]),
+    }),
+  };
+  expect(registeredToolNames(getChatTools(memoryOff))).not.toContain(
+    SEARCH_MEMORY_TOOL_NAME,
+  );
+  const validationTools = validationToolsFor({
+    ...memoryOff,
+    resolveCurrentExecutionContext: async () =>
+      await Promise.resolve(
+        Result.ok({
+          accessibleWorkspaces: [{ id: workspaceId, status: "active" }],
+          billingAccess: false,
+          featureAccessSnapshot: memoryOff.featureAccessSnapshot,
+          pinServerValidatedWorkspaceId: () => true,
+          role: "member",
+          safeDb: unusedSafeDb,
+          scopedDb: unusedScopedDb,
+          userEmail: "member@example.test",
+        }),
+      ),
+  });
+  expect(registeredToolNames(validationTools)).toContain(
+    SEARCH_MEMORY_TOOL_NAME,
+  );
+
+  const input = { query: "memo" };
+  const search = {
+    type: "tool-call",
+    name: SEARCH_MEMORY_TOOL_NAME,
+    metadata: { [CHAT_TOOL_EXECUTOR_METADATA_KEY]: "server" },
+    input,
+    arguments: JSON.stringify(input),
+  } as const;
+  const finished = {
+    ...search,
+    id: "finished-search",
+    state: "complete",
+    output: { query: "memo", results: [], nextCursor: null },
+  } satisfies ChatPart;
+  const unfinished = {
+    ...search,
+    id: "unfinished-search",
+    state: "input-complete",
+  } satisfies ChatPart;
+  const parts: ChatPart[] = [finished, unfinished];
+  // `cloud` ownership with no persisted copy checks every call against the
+  // tool set, which is the strictest reading a stored turn meets.
+  const replayed = await validateMessage({
+    toolCallOwnership: "cloud",
+    message: {
+      id: toSafeId<"chatMessage">("aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"),
+      role: "assistant",
+      parts,
+    },
+    persistedMessage: null,
+    resume: undefined,
+    safeDb: unusedSafeDb,
+    refRegistry: createChatRefRegistry(),
+    threadId,
+    tools: validationTools,
+    userId,
+  });
+  expect(replayed.unwrap().message.parts).toEqual(parts);
+
+  // Registration only: a call still meets the caller's access as it stands.
+  expect(
+    await rejectionOf(
+      Promise.resolve(
+        validationTools[SEARCH_MEMORY_TOOL_NAME]?.execute?.(input, {
+          toolCallId: "off",
+        }),
+      ),
+    ),
+  ).toMatchObject({ _tag: "ChatToolError", kind: "unavailable" });
 });
 
 test("revoked calendar reads leave persisted calls valid without advertising or executing them", async () => {

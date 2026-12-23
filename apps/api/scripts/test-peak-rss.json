@@ -9776,14 +9776,6 @@
         "job": "measure-2"
       }
     },
-    "src/handlers/chat/tools/search-memory-tool.test.ts": {
-      "peakMb": 225,
-      "baselineMb": 225,
-      "source": {
-        "runId": "50570429548",
-        "job": "measure-3"
-      }
-    },
     "src/handlers/chat/tools/secret-tools.postgres.test.ts": {
       "peakMb": 356,
       "baselineMb": 238,

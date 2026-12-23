@@ -404,6 +404,7 @@ const RETIRED_REGISTRY_WRITE_SUMMARY_TOOL_NAMES = {
   "run-stella-query": false,
   save_template: true,
   "search-across-matters": false,
+  "search-memory": false,
   read_contact: false,
   read_content_across_matters: false,
 } as const satisfies Record<RetiredChatToolName, boolean>;

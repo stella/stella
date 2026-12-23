@@ -2,15 +2,15 @@ import {
   isExternalMcpToolName,
   isSkillToolName,
 } from "@/api/lib/mcp-upstream/namespace";
-import type { McpMode } from "@/api/mcp/constants";
-import { getStaticMcpToolDefinition } from "@/api/mcp/static-tool-definitions";
+import type { McpToolAudience } from "@/api/mcp/gateway/mode-policy";
+import { getServedMcpToolDefinition } from "@/api/mcp/static-tool-definitions";
 
 /** Keeps tenant-defined names out of telemetry while preserving static names. */
 export const classifyMcpMetricToolName = (
   toolName: string,
-  mode: McpMode,
+  audience: McpToolAudience,
 ): string => {
-  const definition = getStaticMcpToolDefinition(toolName, mode);
+  const definition = getServedMcpToolDefinition(toolName, audience);
   if (definition !== undefined) {
     return definition.name;
   }
