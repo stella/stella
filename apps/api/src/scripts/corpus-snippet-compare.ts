@@ -15,6 +15,7 @@ import {
   readCorpusPassages,
 } from "@/api/lib/legal-search/corpus-passage-reader";
 import { tokenizeCorpusFreeText } from "@/api/lib/legal-search/corpus-query";
+import { sessionTombstoneReader } from "@/api/lib/legal-search/corpus-tombstones";
 import { getLegalSearchProvider } from "@/api/lib/legal-search/provider";
 import type { LegalSearchHit } from "@/api/lib/legal-search/types";
 import {
@@ -95,7 +96,10 @@ await runScriptWithErrorOutput(async () => {
   }
 
   const provider = getLegalSearchProvider();
-  const { rootDb } = await openCaseLawReadOnlySession();
+  const { rootDb, ingestionDb } = await openCaseLawReadOnlySession({
+    reads: "interactive",
+  });
+  const readTombstones = sessionTombstoneReader(ingestionDb);
 
   /**
    * One hit's fragment, timed, and its comparison with the returned snippet. A
@@ -189,7 +193,11 @@ await runScriptWithErrorOutput(async () => {
       anchorId: hit.anchorId,
     }));
     const readStartedAt = performance.now();
-    const passages = await readCorpusPassages({ requests, pointers });
+    const passages = await readCorpusPassages({
+      requests,
+      pointers,
+      readTombstones,
+    });
     const passageReadMs = performance.now() - readStartedAt;
 
     const tokens = tokenizeCorpusFreeText(query.text);

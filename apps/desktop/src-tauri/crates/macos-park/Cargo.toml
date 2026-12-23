@@ -35,7 +35,12 @@ libc = "0.2"
 objc2 = "0.6"
 objc2-app-kit = { version = "0.3", default-features = false, features = [
   "NSApplication",
+  "NSBitmapImageRep",
   "NSEvent",
+  "NSFontDescriptor",
+  "NSGraphicsContext",
+  "NSImage",
+  "NSImageRep",
   "NSPanel",
   "NSResponder",
   "NSRunningApplication",
@@ -44,6 +49,8 @@ objc2-app-kit = { version = "0.3", default-features = false, features = [
   "NSWorkspace",
   "block2",
   "libc",
+  "objc2-core-graphics",
+  "objc2-uniform-type-identifiers",
 ] }
 objc2-avf-audio = { version = "0.3", default-features = false, features = [
   "AVAudioBuffer",
@@ -53,10 +60,13 @@ objc2-avf-audio = { version = "0.3", default-features = false, features = [
   "std",
 ] }
 objc2-core-foundation = { version = "0.3", default-features = false, features = ["CFArray", "CFBase", "CFDate", "CFDictionary", "CFError", "CFMachPort", "CFNumber", "CFPreferences", "CFRunLoop", "CFStream", "CFString", "CFURL", "std"] }
-objc2-core-graphics = { version = "0.3", default-features = false, features = ["CGDirectDisplay", "CGDisplayConfiguration", "CGEvent", "CGEventSource", "CGEventTypes", "CGRemoteOperation", "CGSession", "libc", "objc2", "std"] }
+objc2-core-graphics = { version = "0.3", default-features = false, features = ["CGDirectDisplay", "CGDisplayConfiguration", "CGEvent", "CGEventSource", "CGEventTypes", "CGImage", "CGRemoteOperation", "CGSession", "libc", "objc2", "std"] }
 objc2-foundation = { version = "0.3", default-features = false, features = [
   "NSBundle",
+  "NSData",
+  "NSDictionary",
   "NSError",
+  "NSGeometry",
   "NSNotification",
   "NSOperation",
   "NSString",
@@ -64,6 +74,7 @@ objc2-foundation = { version = "0.3", default-features = false, features = [
   "block2",
 ] }
 objc2-service-management = { version = "0.3", default-features = false, features = ["SMAppService", "objc2", "objc2-foundation", "std"] }
+objc2-uniform-type-identifiers = { version = "0.3", default-features = false, features = ["UTType"] }
 objc2-user-notifications = { version = "0.3", default-features = false, features = ["UNNotificationSettings", "UNUserNotificationCenter", "block2"] }
 
 [target.'cfg(target_os = "windows")'.dependencies]

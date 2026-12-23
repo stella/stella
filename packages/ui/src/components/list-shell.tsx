@@ -26,15 +26,20 @@ const ListGroup = ({
 );
 
 /**
- * The action wraps under the heading once it no longer fits beside it (a
- * phone), and wraps its own controls within the row's width there.
+ * The action sits on the title's line; beside a title with a description it
+ * sits at the foot of the two. It wraps under the heading once it no longer
+ * fits beside it (a phone), and wraps its own controls within the row's
+ * width there.
  */
 const ListGroupHeader = ({
   className,
   ...props
 }: React.ComponentProps<"header">) => (
   <header
-    className={cn("flex flex-wrap items-end gap-x-4 gap-y-2 px-1", className)}
+    className={cn(
+      "flex flex-wrap items-center gap-x-4 gap-y-2 px-1 has-data-[slot=list-group-description]:items-end",
+      className,
+    )}
     data-slot="list-group-header"
     {...props}
   />

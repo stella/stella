@@ -1404,6 +1404,15 @@
   * {
     @apply border-border outline-ring/50;
   }
+  /* A cut line with its own direction (`dir="auto"`, a left-to-right URL), so
+   * an English name reads in order in a right-to-left interface, still starts
+   * at its row's leading edge, as the lines around it do. Chromium knows the
+   * value by its prefixed name only; each browser keeps the last it reads. */
+  :where(.truncate, [class*="line-clamp-"])[dir] {
+    text-align: match-parent;
+    /* stylelint-disable-next-line declaration-property-value-no-unknown -- Chromium's only name for the value */
+    text-align: -webkit-match-parent;
+  }
   /* Device safe areas (notch, home indicator, rounded corners), non-zero
    * because the viewport meta carries `viewport-fit=cover`. The inline pair
    * follows the writing direction, so `ps-(--safe-area-inline-start)` pads

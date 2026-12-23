@@ -101,16 +101,11 @@ const readBackgroundStoredRaw = async (
   owner: CaseLawPayloadOwner,
   key: string,
   tickSignal?: AbortSignal,
-) => {
-  const signal = AbortSignal.any([
-    AbortSignal.timeout(BACKGROUND_REPLAY_LIMITS.storedRawReadTimeoutMs),
-    ...(tickSignal === undefined ? [] : [tickSignal]),
-  ]);
-  return await readAdmittedCaseLawStoredRaw(owner, key, undefined, signal, {
+) =>
+  await readAdmittedCaseLawStoredRaw(owner, key, undefined, tickSignal, {
     mode: "replay-strict",
-    signal,
+    timeoutMs: BACKGROUND_REPLAY_LIMITS.storedRawReadTimeoutMs,
   });
-};
 
 const readReservedReplayInput = async (
   rootDb: CaseLawRootHandle,

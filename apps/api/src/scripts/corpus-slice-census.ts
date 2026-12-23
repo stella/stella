@@ -44,7 +44,9 @@ await runScriptWithErrorOutput(async () => {
   if (Result.isError(manifest)) {
     throw manifest.error;
   }
-  const { ingestionDb } = await openCaseLawReadOnlySession();
+  const { ingestionDb } = await openCaseLawReadOnlySession({
+    reads: "whole-table",
+  });
   const census = await corpusSliceCensus(manifest.value.corpus, ingestionDb);
   const output = corpusSliceCensusOutput(census);
   console.log(output.json);

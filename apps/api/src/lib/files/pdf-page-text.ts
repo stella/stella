@@ -3,6 +3,7 @@ import { sha256Hex } from "@stll/sha256/bun";
 
 import { openDarklineDocument } from "@/api/lib/files/darkline-document";
 import { readFontEncodingCopy } from "@/api/lib/files/darkline-page-editor";
+import { readBookLines } from "@/api/lib/files/pdf-break-marks";
 import {
   readVerificationPages,
   readWorkerMarkPages,
@@ -96,8 +97,7 @@ const readPdfRecoveryPages = async (
   try {
     return Array.from(pageNumbers, (pageNumber) => ({
       pageNumber,
-      text: pdf
-        .lines(pageNumber - 1)
+      text: readBookLines(pdf, pageNumber - 1)
         .unwrap("Darkline must read lines from the recovery page.")
         .map((line) => line.text)
         .join("\n"),

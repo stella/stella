@@ -19,7 +19,9 @@ import { panic, Result } from "better-result";
  * - `openCaseLawReadOnlySession()` hands out handles whose every transaction
  *   is `READ ONLY`. A helper that writes through one fails with SQLSTATE
  *   25006 at the first statement, so a script that claims to only read
- *   cannot quietly become a writer that skipped the lane.
+ *   cannot quietly become a writer that skipped the lane. The script names
+ *   how it reads (`read-brake.ts`): that decides how its transactions wait
+ *   for the load verdict and when a statement is cut off.
  *
  * Both return the same shape, so a script with a plan mode and an apply mode
  * picks its door after parsing arguments and runs one body against either.
@@ -68,6 +70,16 @@ import { positiveDedicatedTimeoutMilliseconds } from "@/api/db/dedicated-connect
 import type { createLongRunningSession } from "@/api/db/long-running-connection";
 import type { rootDb as rootDatabase, Transaction } from "@/api/db/root";
 import { terminateReserved } from "@/api/db/sql-close";
+import { failRunAtExit } from "@/api/lib/case-law/fail-run-at-exit";
+import {
+  type BrakedReadKind,
+  CASE_LAW_READ_KINDS,
+  CASE_LAW_TURN_STATEMENT_TIMEOUT_MS,
+  type CaseLawReadBrake,
+  type CaseLawReadKind,
+  type CaseLawReadRefusal,
+  createCaseLawReadBrake,
+} from "@/api/lib/case-law/read-brake";
 import {
   type AdvisoryLockLine,
   type AdvisoryLockPollOutcome,
@@ -1138,20 +1150,50 @@ export async function enterCaseLawMaintenanceLane<T>(
 }
 
 type ReadOnlySessionOptions = {
+  /** How the script reads; see `CASE_LAW_READ_KINDS`. */
+  reads: CaseLawReadKind;
   /** Handle override for tests. */
   handles?: CaseLawScriptHandles;
-  /** Optional bounded admission and server-side per-transaction read budgets. */
+  /** Brake override for tests. */
+  brake?: CaseLawReadBrake;
+  /**
+   * Optional bounded admission and server-side per-transaction read budgets.
+   * Its statement timeout can only tighten the one of `reads`.
+   */
   boundedRead?: BoundedReadOptions;
 };
 
+type ReadAdmission = {
+  brake: CaseLawReadBrake;
+  /** Null when the handles set it themselves. */
+  statementTimeoutMs: number | null;
+};
+
+/** The work under the timeout, or under the connection's own when that is tighter. */
+const withinTimeout =
+  <T>(fn: (tx: Transaction) => Promise<T>, statementTimeoutMs: number | null) =>
+  async (tx: Transaction): Promise<T> => {
+    if (statementTimeoutMs === null) {
+      return await fn(tx);
+    }
+    const { withTightenedSharedStatementTimeout } =
+      await import("@/api/db/shared-pool-timeouts");
+    return await withTightenedSharedStatementTimeout(
+      tx,
+      statementTimeoutMs,
+      async () => await fn(tx),
+    );
+  };
+
 /**
- * Wrap both handles so every transaction is `READ ONLY`. `execute` outside a
- * transaction runs inside one, so there is no path around the setting.
+ * Wrap both handles so every transaction is `READ ONLY`, and opens through the
+ * one brake of `admission` when there is one. `execute` outside a transaction
+ * runs inside one, so there is no path around either.
  */
-export const readOnlyHandles = ({
-  rootDb,
-  ingestionDb,
-}: CaseLawScriptHandles): CaseLawScriptHandles => {
+export const readOnlyHandles = (
+  { rootDb, ingestionDb }: CaseLawScriptHandles,
+  admission: ReadAdmission | null = null,
+): CaseLawScriptHandles => {
   const readOnlyTransaction = async <T>(
     fn: (tx: Transaction) => Promise<T>,
   ): Promise<T> =>
@@ -1159,32 +1201,210 @@ export const readOnlyHandles = ({
       await tx.execute(sql`SET TRANSACTION READ ONLY`);
       return await fn(tx);
     });
+  const readOnlyIngestion: CaseLawScriptHandles["ingestionDb"] = async (fn) =>
+    await ingestionDb(async (tx) => {
+      await tx.execute(sql`SET TRANSACTION READ ONLY`);
+      return await fn(tx);
+    });
+  const transaction = async <T>(
+    fn: (tx: Transaction) => Promise<T>,
+  ): Promise<T> =>
+    admission === null
+      ? await readOnlyTransaction(fn)
+      : await admission.brake(
+          async () =>
+            await readOnlyTransaction(
+              withinTimeout(fn, admission.statementTimeoutMs),
+            ),
+        );
   return {
     rootDb: {
-      transaction: readOnlyTransaction,
+      transaction,
       execute: async <TRow extends Record<string, unknown>>(
         query: SQLWrapper | string,
       ) =>
-        await readOnlyTransaction(
+        await transaction(
           async (tx) => await tx.execute<TRow>(query, "objects"),
         ),
     },
     ingestionDb: async (fn) =>
-      await ingestionDb(async (tx) => {
-        await tx.execute(sql`SET TRANSACTION READ ONLY`);
-        return await fn(tx);
-      }),
+      admission === null
+        ? await readOnlyIngestion(fn)
+        : await admission.brake(
+            async () =>
+              await readOnlyIngestion(
+                withinTimeout(fn, admission.statementTimeoutMs),
+              ),
+          ),
   };
 };
 
 /**
  * Handles for a read-only pass, without a whole-run maintenance lease.
+ * One process, one run: a read the brake refused fails the process as it
+ * exits, whatever the script made of it. A process that lives on reads
+ * through `withCaseLawReadTurn` instead.
+ * Its transactions run one at a time, each once the load verdict admits it.
  * Each transaction holds the shared schema lane. Bounded reads install server
  * guards before admission; laneWaitMs bounds the schema-lane retry budget.
  * Never run an operator plan during a deploy: migrations drain these reads.
  */
 export const openCaseLawReadOnlySession = async ({
+  reads,
   handles,
+  brake,
   boundedRead,
-}: ReadOnlySessionOptions = {}): Promise<CaseLawScriptHandles> =>
-  readOnlyHandles(handles ?? (await loadWriteHandles(boundedRead)));
+}: ReadOnlySessionOptions): Promise<CaseLawScriptHandles> => {
+  const kind = CASE_LAW_READ_KINDS[reads];
+  if (reads === "self-governed" || kind === null) {
+    return readOnlyHandles(handles ?? (await loadWriteHandles(boundedRead)));
+  }
+  const statementTimeoutMs = Math.min(
+    kind.statementTimeoutMs,
+    boundedRead?.statementTimeoutMs ?? kind.statementTimeoutMs,
+  );
+  const opened =
+    handles ??
+    (await loadWriteHandles(
+      boundedRead === undefined
+        ? undefined
+        : { ...boundedRead, statementTimeoutMs },
+    ));
+  return readOnlyHandles(opened, {
+    // The guards of a bounded read already carry it. They set the limit the
+    // script states, so unlike a kind's it is not compared with the one of the
+    // connection's role.
+    statementTimeoutMs:
+      handles === undefined && boundedRead !== undefined
+        ? null
+        : statementTimeoutMs,
+    brake:
+      brake ??
+      (await openReadBrake({
+        reads,
+        handles: readOnlyHandles(opened),
+        signal: boundedRead?.signal,
+        // Handed in, they are a test's: its runner is not the run that failed.
+        onEnded: handles === undefined ? failRunAtExit : () => undefined,
+      })),
+  });
+};
+
+type ReadBrakeOptions = {
+  reads: BrakedReadKind;
+  /** The session's own handles, before the brake: the verdict is read through them. */
+  handles: CaseLawScriptHandles;
+  signal: AbortSignal | undefined;
+  /** Told once, with the failure every later read of the session gets. */
+  onEnded: (refusal: CaseLawReadRefusal) => void;
+};
+
+/**
+ * The brake of a session on this process's database. Loaded lazily: the env
+ * and the verdict reader are read by a session, not by an import.
+ */
+const openReadBrake = async ({
+  reads,
+  handles: { ingestionDb },
+  signal,
+  onEnded,
+}: ReadBrakeOptions): Promise<CaseLawReadBrake> => {
+  const [
+    { BACKFILL_TABLE_CONTENTION, createDatabaseLoadVerdictReader },
+    { loadGateHealthConfig },
+    { readBrakeSignalSource, unmeteredEbsSignalReader },
+    { logger },
+  ] = await Promise.all([
+    import("@/api/db/backfill-runtime"),
+    import("@/api/env-online-index"),
+    import("@/api/lib/case-law/read-brake-signals"),
+    import("@/api/lib/observability/logger"),
+  ]);
+  const clock = () => Temporal.Now.instant().epochMilliseconds;
+  const config = loadGateHealthConfig();
+  const source = await readBrakeSignalSource(ingestionDb);
+  if (source.type === "local") {
+    // Nothing holds or paces it; the one-at-a-time rule stands, so a script
+    // that breaks it fails here too.
+    return createCaseLawReadBrake({
+      reads,
+      config: { ...config, minSleepMs: 0, maxSleepMs: 0 },
+      clock,
+      readVerdict: async () =>
+        await Promise.resolve({ kind: "normal", signals: [] }),
+      sleep: async () => await Promise.resolve(),
+      onHold: () => undefined,
+      onEnded,
+    });
+  }
+  return createCaseLawReadBrake({
+    reads,
+    config,
+    clock,
+    readVerdict: createDatabaseLoadVerdictReader({
+      db: { transaction: async (work) => await ingestionDb(work) },
+      tableName: "case_law_decisions",
+      tableContention: BACKFILL_TABLE_CONTENTION.SHARED_READ,
+      config,
+      clock,
+      warn: logger.warn,
+      ...(source.type === "unmetered"
+        ? { readEbsSignal: unmeteredEbsSignalReader({ clock, config }) }
+        : {}),
+    }),
+    sleep: async (milliseconds) =>
+      await sleep(milliseconds, undefined, { signal }),
+    onHold: (hold) => {
+      logger.info("case_law.read_brake.held", hold);
+    },
+    onEnded,
+  });
+};
+
+type ReadTurnOptions = {
+  /** Ends a wait for the database load when the process has to stop. */
+  signal?: AbortSignal;
+  /** Handle override for tests. */
+  handles?: CaseLawScriptHandles;
+  /** Brake override for tests. */
+  openBrake?: (
+    onEnded: (refusal: CaseLawReadRefusal) => void,
+  ) => CaseLawReadBrake;
+};
+
+/**
+ * One turn of reading in a process that lives on: a census of a worker's loop.
+ * Its reads together wait at most `CASE_LAW_TURN_MAX_HELD_MS`. A turn that was
+ * refused a read answers with that refusal, also when `work` swallowed it, and
+ * leaves the process alone; `CaseLawReadHeldError` says the turn was only held,
+ * and the next one may try again. Any other failure of `work` rejects.
+ */
+export const withCaseLawReadTurn = async <T>(
+  { signal, handles, openBrake }: ReadTurnOptions,
+  work: (session: CaseLawScriptHandles) => Promise<T>,
+): Promise<Result<T, CaseLawReadRefusal>> => {
+  const opened = handles ?? (await loadWriteHandles());
+  const turn: { refusal: CaseLawReadRefusal | null } = { refusal: null };
+  const onEnded = (refusal: CaseLawReadRefusal): void => {
+    turn.refusal = refusal;
+  };
+  const brake =
+    openBrake?.(onEnded) ??
+    (await openReadBrake({
+      reads: "turn",
+      handles: readOnlyHandles(opened),
+      signal,
+      onEnded,
+    }));
+  const working = work(
+    readOnlyHandles(opened, {
+      brake,
+      statementTimeoutMs: CASE_LAW_TURN_STATEMENT_TIMEOUT_MS,
+    }),
+  );
+  await Promise.allSettled([working]);
+  if (turn.refusal !== null) {
+    return Result.err(turn.refusal);
+  }
+  return Result.ok(await working);
+};

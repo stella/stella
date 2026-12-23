@@ -15,9 +15,9 @@ import {
   rejectionReason,
   reportDesktopError,
 } from "../telemetry/desktop-telemetry";
+import { DictationBubble } from "./DictationBubble";
 import { DOT_SCOPE_PHASES, SILENT_DBFS } from "./dot-scope.logic";
 import type { DotScopePhase } from "./dot-scope.logic";
-import { DotScope } from "./DotScope";
 
 /** Mirrors `CHANGED_EVENT` in `dictation_preview.rs`; payload-free. */
 const PREVIEW_CHANGED_EVENT = "dictation-preview-changed";
@@ -245,22 +245,19 @@ const DictationPreviewApp = () => {
           announced too. */}
       <div aria-live="polite" className="w-full">
         {visible ? (
-          <section
-            aria-label={t("label")}
-            className="bg-background/95 text-foreground w-full rounded-xl border px-3 py-2 shadow-lg backdrop-blur"
+          <DictationBubble
+            className="w-full"
+            label={t("label")}
+            loudnessRef={loudnessRef}
+            stage={
+              stage === "hidden"
+                ? null
+                : {
+                    label: tStage(STAGE_LABELS[stage]),
+                    phase: dotScopePhaseFor(stage),
+                  }
+            }
           >
-            {stage === "hidden" ? null : (
-              <div className="flex items-center justify-between gap-2">
-                <p className="text-muted-foreground text-xs font-medium">
-                  {tStage(STAGE_LABELS[stage])}
-                </p>
-                <DotScope
-                  className="shrink-0"
-                  loudnessRef={loudnessRef}
-                  phase={dotScopePhaseFor(stage)}
-                />
-              </div>
-            )}
             {asksToCancel ? (
               <p className="text-destructive mt-0.5 text-xs font-medium">
                 {t("cancelAgain")}
@@ -283,7 +280,7 @@ const DictationPreviewApp = () => {
             >
               <p>{snapshot.text}</p>
             </div>
-          </section>
+          </DictationBubble>
         ) : null}
       </div>
     </main>

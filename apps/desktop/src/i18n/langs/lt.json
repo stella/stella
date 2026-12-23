@@ -122,10 +122,11 @@
       "billed": "Apmokama {duration}",
       "entered": "Įvesta {duration}",
       "label": "Diena, palyginta su darbo laiko apskaita",
+      "left": "dar neįvesta",
       "missing": "Įrašymo spragos {duration}",
+      "nothingLeft": "Viskas įvesta",
       "recorded": "Įrašyta {duration}",
-      "unassigned": "Dar neįvesta {duration}",
-      "unassignedWithSkipped": "Dar neįvesta {duration} (praleista {skipped})",
+      "skipped": "Praleista {duration}",
       "unknown": "nežinoma"
     },
     "dayNavigation": "Diena",
@@ -157,7 +158,6 @@
       },
       "aiDraftProvider": "jūsų kontoros naudojamam DI teikėjui arba stella DI teikėjui",
       "control": "Niekas neįrašoma, kol nepaspausite Pradėti įrašyti. Bet kada galite pristabdyti, išskirti programas ar ištrinti bet kurią dieną.",
-      "detailsStay": "Langų pavadinimai, dokumentų vardai ir svetainių domenai lieka šiame kompiuteryje, nebent jie yra jūsų sukurtame laiko įraše arba paprašysite stella DI juodraščio",
       "never": {
         "audio": "Mikrofono garsas",
         "keystrokes": "Klavišų paspaudimai ar įvestas tekstas",
@@ -330,7 +330,6 @@
       "emptyPastDay": "Šią dieną veikla nebuvo įrašyta.",
       "entryBilled": "{worked} · apmokestinama {billed}",
       "entryNotBilled": "{worked} · neapmokestinama",
-      "job": "Paverskite įrašytą darbą laiko įrašais.",
       "makeEntry": "Sukurti laiko įrašą",
       "mattersUnavailable": "Bylos nepasiekiamos",
       "noMatches": "Paieškos neatitinka joks darbas.",
@@ -763,7 +762,7 @@
     "organizationName": "Organizacija",
     "pdfSignAppearance": "Parašas",
     "pdfSignCertificate": "Pasirašymo sertifikatas",
-    "pdfSignDocument": "Dokumentas",
+    "pdfSignDetails": "Išsamiau",
     "pdfSignDownloadDriver": "Atsisiųsti tvarkyklę",
     "pdfSignDriverMissing": "Skaitytuve esančiai kortelei reikia „{vendor}“ tvarkyklės, kuri neįdiegta. Norėdami pasirašyti šia kortele, ją įdiekite.",
     "pdfSignDriverNeedsUpdate": "Įdiegta „{vendor}“ tvarkyklė neveikia šio „Mac“ procesoriuje. Norėdami pasirašyti šia kortele, įdiekite naujausią jos versiją.",
@@ -813,7 +812,6 @@
     "pdfSignExpires": "Galioja iki",
     "pdfSignInvisible": "Nematomas",
     "pdfSignIssuer": "Išdavė",
-    "pdfSignMatter": "Byla",
     "pdfSignNoIdentities": "Raktinėje nėra nė vieno pasirašymo sertifikato. Prijunkite lustinę kortelę ar žetoną arba įtraukite savo sertifikatą į raktinę.",
     "pdfSignNoIdentitiesCertificateStore": "Sertifikatų saugykloje nėra nė vieno pasirašymo sertifikato. Prijunkite lustinę kortelę ar žetoną arba įtraukite savo sertifikatą į saugyklą.",
     "pdfSignOnToken": "Saugoma: {tokenLabel}",
@@ -861,7 +859,8 @@
     "cleanup": {
       "description": "Ištaiso atpažinimo klaidas ir padiktuotą formatavimą, pavyzdžiui, „nauja eilutė“ arba „paryškinti“, ir pritaiko tekstą programai, pavyzdžiui, el. paštui.",
       "descriptionCloud": "stella DI taip pat ištaiso atpažinimo klaidas ir padiktuotą formatavimą, pavyzdžiui, „nauja eilutė“ arba „paryškinti“, ir pritaiko tekstą programai, pavyzdžiui, el. paštui.",
-      "title": "Taisyti su DI"
+      "title": "Taisyti su DI",
+      "toldAppKind": "Jam nurodoma programos rūšis, pavyzdžiui, el. paštas, pokalbiai ar dokumentas, ne programos pavadinimas."
     },
     "cleanupInstructions": {
       "description": "Kaip norite, kad būtų parašytas jūsų tekstas, pavyzdžiui, rašybos variantas ar vengtini žodžiai. Taisymas jų laikosi ten, kur leidžia jo taisyklės, ir niekada nekeičia to, ką pasakėte.",
@@ -1011,7 +1010,7 @@
     },
     "failureKeptInHistory": "Tekstas yra iškarpinės istorijoje.",
     "fix": {
-      "description": "Bet kurioje programoje pažymėkite žodžius, kuriuos diktavimas parašė klaidingai, ir paspauskite {shortcut}, kad įrašytumėte teisingą rašybą. stella perskaito pažymėtą tekstą tik paspaudus spartųjį klavišą.",
+      "description": "Bet kurioje programoje pažymėkite klaidingus žodžius ir paspauskite {shortcut}, kad juos pataisytumėte.",
       "taken": "Kita programa naudoja {shortcut}. stella piktogramos meniu Diktavimas siūlo tą patį.",
       "title": "Spartusis klavišas diktavimui taisyti"
     },
@@ -1041,10 +1040,10 @@
       "transcription": "Perrašymas"
     },
     "holdKey": {
-      "description": "Laikykite tik jį, kad diktuotumėte. Trumpas paspaudimas ar jį naudojantis spartusis klavišas nieko nedaro.",
+      "description": "Kiti šį klavišą naudojantys spartieji klavišai veikia kaip anksčiau.",
       "openKeyboardSettings": "Atidaryti klaviatūros nustatymus",
       "right": "Dešinysis {key}",
-      "systemResponds": "Į {shortcut} reaguoja ir „macOS“, pavyzdžiui, atidaro jaustukų parinkiklį. Klaviatūros nustatymuose (Keyboard) šiam klavišui pasirinkite „Do Nothing“.",
+      "systemResponds": "{shortcut} naudoja ir macOS, pavyzdžiui, jaustukams. Klaviatūros nustatymuose pasirinkite „Do Nothing“.",
       "title": "Laikomas klavišas",
       "unavailable": "stella šiame kompiuteryje negali stebėti {shortcut}. Pasirinkite kitą klavišą.",
       "waiting": "stella aptiks {shortcut}, kai gaus pritaikymo neįgaliesiems prieigą."
@@ -1060,8 +1059,8 @@
         "hold": "Išjungta",
         "holdOrLock": "Paspaudus du kartus"
       },
-      "description": "Greitai du kartus paspauskite {shortcut} ir diktuokite nelaikydami klavišo. Norėdami baigti, dar kartą paspauskite {shortcut}; norėdami atšaukti, paspauskite Esc.",
-      "descriptionSpace": "Greitai du kartus paspauskite {shortcut} arba jį laikydami paspauskite tarpo klavišą ir diktuokite nelaikydami klavišo. Norėdami baigti, dar kartą paspauskite {shortcut}; norėdami atšaukti, paspauskite Esc.",
+      "description": "Du kartus paspauskite {shortcut} ir kalbėkite. Norėdami baigti, paspauskite jį dar kartą; norėdami atšaukti, Esc.",
+      "descriptionSpace": "Du kartus paspauskite {shortcut} arba jį laikydami paspauskite tarpo klavišą, tada kalbėkite. Norėdami baigti, paspauskite jį dar kartą; norėdami atšaukti, Esc.",
       "title": "Nelaikant klavišo"
     },
     "language": {
@@ -1101,6 +1100,7 @@
       "systemDefault": "Numatytasis sistemos",
       "systemDefaultNamed": "Numatytasis sistemos ({name})",
       "test": "Išbandyti mikrofoną",
+      "testShort": "Išbandyti",
       "title": "Mikrofonas"
     },
     "modelAttribution": "Speech model: Parakeet Ultra by Moondream, based on NVIDIA Parakeet TDT 0.6B v3, converted to GGUF by handy-computer. CC BY 4.0.",
@@ -1172,14 +1172,14 @@
     "removeFailed": "Kalbos modelio pašalinti nepavyko. Bandykite dar kartą.",
     "removeModel": "Pašalinti",
     "retype": {
-      "description": "Paspauskite {shortcut}, kad paskutinis diktavimas būtų įvestas dar kartą žymeklio vietoje. Jis laikomas tik atmintyje, kol yra iškarpinės istorijoje.",
+      "description": "{shortcut} įveda jį dar kartą žymeklio vietoje.",
       "taken": "Kita programa naudoja {shortcut}. stella piktogramos meniu Diktavimas siūlo tą patį.",
       "title": "Paskutinio diktavimo spartusis klavišas"
     },
     "settingsUnread": "Nepavyko įkelti jūsų nustatymų.",
     "shortcutTaken": "{shortcut} naudoja kita programa.",
     "sounds": {
-      "description": "Groti trumpą tylų garsą, kai įrašymas prasideda ir kai baigiasi.",
+      "description": "Trumpas tylus garsas įrašymo pradžioje ir pabaigoje.",
       "title": "Garsai"
     },
     "speechBackend": {
@@ -1191,13 +1191,13 @@
     },
     "speechModel": "Kalbos modelis",
     "stopPhrases": {
-      "description": "Diktuodami nelaikydami klavišo, norėdami baigti pasakykite vieną iš šių frazių ir padarykite pauzę. Frazė neįrašoma.",
+      "description": "Norėdami baigti, pasakykite vieną iš šių frazių. Frazė neįrašoma.",
       "phrases": "Diktavimą baigiančios frazės",
       "title": "Baigti balsu"
     },
     "title": "Diktavimas",
     "transcribeRecording": {
-      "description": "Iki 4 valandų trukmės diktofono failą, balso pastabą ar susitikimo įrašą paverčia tekstu.",
+      "description": "Balso pastabą ar iki 4 valandų trukmės susitikimą paverčia tekstu.",
       "failed": "Nepavyko atidaryti lango. Bandykite dar kartą.",
       "open": "Atidaryti",
       "title": "Įrašo transkribavimas"
@@ -1336,136 +1336,94 @@
     "takenOverTitle": "Redagavimas perkeltas į kitą įrenginį"
   },
   "onboarding": {
-    "activityBody": "Pamatykite, kur dingo darbo diena, ir paverskite ją laiko įrašų juodraščiais. Jūs sprendžiate, kas įrašoma ir kas siunčiama.",
+    "activityBody": "Paverskite darbo dieną laiko įrašų juodraščiais.",
+    "activityDisclosureTitle": "Kas įrašoma ir siunčiama",
+    "activityEssentials": "Įrašo, kurią programą naudojate, ir šifruotai saugo šiame kompiuteryje. Jokių ekrano kopijų ar klavišų paspaudimų.",
     "activitySetup": {
-      "aiDrafts": {
-        "allow": "Rengti aprašus su stella DI",
-        "body": "stella DI gali parengti kiekvieno laiko įrašo aprašo juodraštį. Leiskite tai dabar arba kai pirmą kartą peržiūrėsite dieną.",
-        "withdraw": "Sutikimą galite bet kada atšaukti nustatymuose."
-      },
-      "calls": {
-        "body": "Skaičiuokite skambučiams skirtą laiką.",
-        "title": "Skambučiai"
-      },
       "details": {
-        "body": "Pasirinkite, ką įrašo Veikla. Langų ir dokumentų pavadinimai padeda atskirti bylas, kai peržiūrite dieną.",
-        "browsers": "Naršyklės kortelių pavadinimus įrašo tik jums leidus. Veikla paklausia apie kiekvieną naršyklę, kai pamato ją pirmą kartą.",
+        "accessibility": "Langų pavadinimams nuskaityti",
+        "body": "Su jais lengviau atskirti bylas. Jie lieka šiame kompiuteryje, kol nepanaudojate jų laiko įraše ar DI juodraštyje.",
+        "browsers": "Veikla apie kiekvieną naršyklę paklausia atskirai.",
+        "choiceNotes": {
+          "appNamesOnly": "Pavyzdžiui, Microsoft Word",
+          "withDetails": "Pavyzdžiui, Nuomos pratęsimas.docx; „Mac“ kompiuteryje ir dokumento aplankas"
+        },
         "choices": {
-          "appNamesOnly": "Įrašyti tik programų pavadinimus",
-          "withDetails": "Taip pat įrašyti langų ir dokumentų pavadinimus"
+          "appNamesOnly": "Tik programų pavadinimai",
+          "withDetails": "Programų ir langų pavadinimai"
         },
         "choose": "Norėdami tęsti, pasirinkite vieną parinktį.",
-        "title": "Langų pavadinimai ir dokumentai"
+        "title": "Įrašyti ir langų pavadinimus?"
       },
       "screens": {
-        "aiDrafts": "DI juodraščiai",
-        "calls": "Skambučiai",
         "details": "Išsami informacija",
         "recording": "Apžvalga"
       },
       "starting": "Pradedama įrašyti…"
     },
     "activityStoryDraft": "Juodraštis",
-    "activityStoryRecordTitle": "Įrašyta",
-    "activityStoryReviewCaption": "Peržiūrite dieną ir pasirenkate bylą",
-    "activityStoryReviewTitle": "Jūs peržiūrite",
-    "activityStorySendCaption": "Jūs renkatės, kas palieka šį kompiuterį",
-    "activityStorySendTitle": "Jūs siunčiate",
-    "activityTitle": "Kaip veikia Veikla",
     "back": "Atgal",
-    "connectBody": "Prisijungimas atsidarys naršyklėje. stella desktop šiame kompiuteryje laiko tik įrenginio raktą.",
+    "connectBody": "Prisijungimas atsidarys naršyklėje.",
     "connectConnected": "Prijungta",
     "connectFailed": "stella desktop nepavyko atidaryti naršyklės. Bandykite dar kartą.",
     "connectNotConnected": "Neprijungta",
     "connectSignIn": "Prisijungti",
     "connectTitle": "Prijunkite savo stella paskyrą",
     "connectWaiting": "Užbaikite prisijungimą naršyklėje. Šis langas atsinaujins pats.",
+    "connectWhy": "Matykite čia savo bylas ir išsaugokite dokumentus tiesiai į jas.",
     "continue": "Tęsti",
-    "dictationAccessibility": "Taip stella įrašo, ką pasakėte, į programą, kurią naudojate.",
+    "dictationAccessibility": "Kad įrašytų, ką sakote",
     "dictationDownloadContinues": "Galite tęsti. Atsisiuntimas vyks fone.",
     "dictationFailed": "stella desktop nepavyko įjungti diktavimo. Bandykite dar kartą.",
-    "dictationMicrophone": "Taip stella jus girdi, kol laikote spartųjį klavišą.",
+    "dictationMicrophone": "Kad jus girdėtų",
     "dictationSetup": {
-      "app": {
-        "body": "Taisymas su DI gali rašyti programai, kurioje diktuojate: el. laiškas skamba kaip el. laiškas, o pokalbio žinutė – kaip pokalbio žinutė.",
-        "instruction": "Norėdami pakeisti, kaip parašomas vienas diktavimas, jo pabaigoje pasakykite „{phrase}“, o tada – kaip, pavyzdžiui, „oficialiau“.",
-        "notStored": "stella nieko iš to nesaugo.",
-        "off": "Be taisymo tekstas įvedamas toks, koks buvo perrašytas, ir niekas nesiunčiama taisymui su DI.",
-        "sentAppKind": "Jam nurodoma programos rūšis, pavyzdžiui, el. paštas, pokalbiai ar dokumentas, ne programos pavadinimas.",
-        "title": "Programai pritaikytas tekstas"
-      },
-      "context": {
-        "body": "Neprivaloma ir išjungta, kol neįjungsite. Nuskaitoma tik pradedant diktuoti ir siunčiama tik taisymui su DI. stella nieko iš to nesaugo.",
-        "title": "Daugiau konteksto taisymui"
-      },
-      "learning": {
-        "body": "Kai padiktuotą žodį du kartus pataisote vienodai, stella nuo tada gali jį rašyti taip, kaip jūs. Ši funkcija lieka išjungta, kol jos čia neįjungsite, ir ją bet kada galite išjungti nustatymuose.",
-        "title": "Mokymasis iš to, kaip taisote"
+      "cleanup": {
+        "cloud": "Ištaiso klaidas ir formatavimą. Jūsų tekstas siunčiamas jūsų organizacijos DI paslaugų teikėjui.",
+        "computer": "Ištaiso klaidas ir formatavimą naudodama jūsų Claude paskyrą arba, kai Claude nepasiekiamas, jūsų organizacijos DI paslaugų teikėją."
       },
       "microphone": {
-        "body": "Laikykite {shortcut} ir kalbėkite, o tekstas atsiras ten, kur rašote. Pirmiausia leiskite naudoti mikrofoną, kad stella jus girdėtų.",
-        "bodyMac": "Laikykite {shortcut} ir kalbėkite, o tekstas atsiras ten, kur rašote. Pirmiausia leiskite naudoti mikrofoną, kad stella jus girdėtų, ir Pritaikymą neįgaliesiems, kad ji galėtų įvesti tekstą.",
-        "choose": "Mikrofonas diktavimui",
-        "handsFree": "Ilgam diktavimui greitai du kartus paspauskite {shortcut} ir kalbėkite nelaikydami klavišo. Norėdami baigti, paspauskite jį dar kartą.",
-        "stopPhrase": "Arba pasakykite „{phrase}“ ir padarykite pauzę.",
-        "title": "Leiskite stella jus girdėti"
+        "body": "Laikykite {shortcut}, kalbėkite ir atleiskite. Tekstas atsiranda ten, kur rašote.",
+        "title": "Kalbėkite, užuot rašę"
       },
       "screens": {
-        "app": "Taisymas",
-        "context": "Kontekstas",
-        "learning": "Pakeitimai",
         "microphone": "Mikrofonas",
-        "transcription": "Perrašymas",
-        "words": "Žodžiai"
+        "transcription": "Perrašymas"
       },
       "transcription": {
         "body": "Vėliau tai galėsite pakeisti nustatymuose.",
         "bodyLocal": "Kalbos modelis veikia čia, todėl diktavimas veikia ir be interneto.",
-        "cloudBody": "Nieko nereikia atsisiųsti. Jūsų garsas siunčiamas į stella, o per stella DI paslaugų teikėją – pasirinkto modelio teikėjui. stella jo nesaugo.",
+        "cloudBody": "Aukštesnė kokybė. Garsas siunčiamas DI paslaugų teikėjui; stella jo nesaugo.",
         "cloudTitle": "stella AI",
-        "localBody": "Veikia be interneto. Jūsų garsas niekada nepalieka šio kompiuterio.",
+        "localBody": "Veikia be interneto. Garsas niekada nepalieka šio kompiuterio.",
         "localModel": "Reikia kalbos modelio ({size} MB), atsisiunčiamo vieną kartą.",
         "localTitle": "Šiame kompiuteryje",
-        "title": "Kur perrašyti jūsų kalbą?",
+        "title": "Kur jūsų kalba paverčiama tekstu?",
         "titleLocal": "Jūsų kalba perrašoma šiame kompiuteryje"
-      },
-      "words": {
-        "body": "Pridėkite vardų ir terminų, kuriuos stella turėtų rašyti taip, kaip jūs, pavyzdžiui, savo kontoros, klientų pavadinimus ar kitos kalbos terminus. Sąrašas iš pradžių tuščias.",
-        "examples": {
-          "client": "Kliento vardas",
-          "firm": "Jūsų kontoros pavadinimas",
-          "term": "Jūsų vartojamas terminas"
-        },
-        "examplesLabel": "Idėjos:",
-        "title": "Išmokykite stella savo žodžių"
       }
     },
     "done": "Atlikta",
     "doneBodyMac": "stella desktop rasite meniu juostoje.",
     "doneBodyOther": "stella desktop rasite pranešimų srityje.",
-    "doneBodyWindows": "stella desktop rasite pranešimų srityje. „Windows“ gali paslėpti naujas piktogramas po ^; nuvilkite stella desktop į užduočių juostą, kad ji liktų matoma.",
+    "doneBodyWindows": "stella desktop rasite pranešimų srityje. Jei piktograma paslėpta po ^, nuvilkite ją į užduočių juostą.",
     "doneTitle": "Viskas paruošta",
     "enablingDictation": "Įjungiamas diktavimas…",
     "errorLoad": "stella desktop nepavyko įkelti sąrankos.",
     "fixBody": "stella desktop jo reikia tam, ką nustatėte. Vėl jį įjunkite arba pasirinkite Ne dabar, kad daugiau neklaustume.",
     "fixTitle": "Leidimas buvo išjungtas",
-    "getStarted": "Pradėti",
     "guideAllowed": "stella desktop leidžiama",
     "guideWaiting": "Įjunkite stella desktop sąraše aukščiau, kad leistumėte pritaikymą neįgaliesiems.",
     "howActivity": "Veikla",
-    "howActivityBody": "Pažiūrėkite, kur dingo jūsų diena, ir paverskite ją laiko įrašų juodraščiais. Išjungta, kol jos nepaleisite.",
+    "howActivityBody": "Paverskite savo dieną laiko įrašų juodraščiais.",
     "howBody": "Niekas neįrašoma ir neįkeliama, kol nepanaudojate funkcijos.",
     "howClipboard": "Iškarpinė",
-    "howClipboardBody": "Kopijuokite kaip įprasta, tada paspauskite {shortcut} ir pasirinkite iš to, ką nukopijavote.",
+    "howClipboardBody": "Paspauskite {shortcut} ir įklijuokite bet ką, ką nukopijavote anksčiau.",
     "howDictation": "Diktavimas",
-    "howDictationBody": "Laikykite sparčiąjį klavišą ir kalbėkite – tekstas atsiras naudojamoje programoje. Įjungti galėsite viename iš tolesnių žingsnių.",
+    "howDictationBody": "Laikykite spartųjį klavišą ir kalbėkite, užuot rašę.",
     "howDocuments": "Atidaryti dokumentų programoje",
-    "howDocumentsBody": "Prie dokumento stella pasirinkite Atidaryti. Išsaugojus pakeitimas grįžta į stella kaip nauja versija.",
+    "howDocumentsBody": "Kiekvienas išsaugojimas tampa nauja versija programoje stella.",
     "howDocumentsNamed": "Atidaryti programoje {app}",
     "howSigning": "PDF pasirašymas",
-    "howSigningBodyMac": "Prie PDF stella pasirinkite „Pasirašyti su stella desktop“. Sertifikatas lieka jūsų raktinėje arba lustinėje kortelėje, o pasirašytas PDF grįžta į stella kaip nauja versija.",
-    "howSigningBodyPc": "Prie PDF stella pasirinkite „Pasirašyti su stella desktop“. Sertifikatas lieka jūsų sertifikatų saugykloje arba lustinėje kortelėje, o pasirašytas PDF grįžta į stella kaip nauja versija.",
-    "howTitle": "Kaip veikia stella desktop",
+    "howSigningBody": "Pasirašykite savo sertifikatu.",
     "introduceActivityBody": "Veikla dabar pasiekiama jūsų paskyroje: pamatykite, kur dingo darbo diena, ir paverskite ją laiko įrašų juodraščiais.",
     "introduceActivityTitle": "Nauja: veiklos laiko juosta",
     "introduceDictationTitle": "Nauja: diktavimas",
@@ -1482,26 +1440,48 @@
     "notNow": "Ne dabar",
     "openActivity": "Atidaryti veiklą",
     "openSettings": "Atidaryti nustatymus",
-    "permissionsBody": "Kiekvienas leidimas yra jūsų pasirinkimas. Vėliau galėsite juos pakeisti nustatymuose.",
-    "permissionsTitleMac": "Nustatykite šį „Mac“",
-    "permissionsTitlePc": "Nustatykite šį kompiuterį",
     "progress": "{current} veiksmas iš {total}",
+    "ready": {
+      "activity": "Peržiūrėkite dieną ir jos įrašų juodraščius.",
+      "clipboard": "Naudokite nukopijuotą turinį dar kartą.",
+      "dictation": "Laikykite, kalbėkite ir atleiskite.",
+      "notifications": "Kai dokumentas parengtas",
+      "openAtLogin": "Kad spartieji klavišai visada veiktų"
+    },
+    "scenes": {
+      "clauseRepairs": "Nuomininkas apie bet kokią žalą nedelsdamas praneša nuomotojui.",
+      "clauseTerm": "Nuomos terminas, penkeri metai nuo perdavimo dienos.",
+      "clip": "Nuomotojas grąžina užstatą per 30 dienų.",
+      "draftReady": "Laiko įrašą galima peržiūrėti",
+      "entry": "Peržiūrėtas nuomos sutarties projektas ir pasiūlyti užstato sąlygos pakeitimai.",
+      "heard": "ėė tai prašau atsiųsti man tą tą pasirašytą nuomos sutartį iki iki penktadienio",
+      "matterEmployment": "Darbo ginčas",
+      "matterShares": "Akcijų pirkimas",
+      "matterTrademark": "Prekių ženklo registracija",
+      "sidebar": {
+        "chat": "Pokalbis",
+        "library": "Biblioteka",
+        "matters": "Bylos",
+        "organization": "Jūsų organizacija",
+        "search": "Ieškoti"
+      },
+      "typed": "Prašau atsiųsti man pasirašytą nuomos sutartį iki penktadienio.",
+      "versionSaved": "4 versija išsaugota"
+    },
+    "setByOrganization": "Nustatė jūsų organizacija",
     "skip": "Praleisti",
     "skipRest": "Praleisti likusius",
-    "staysLocalMac": "Lieka šiame „Mac“",
-    "staysLocalPc": "Lieka šiame kompiuteryje",
     "tryAgain": "Bandyti dar kartą",
-    "tryBody": "Nukopijuokite bet kokį tekstą, tada paspauskite {shortcut}, kad atidarytumėte iškarpinės istoriją.",
+    "tryBody": "Nukopijuokite tekstą ir paspauskite {shortcut}. Ten galėsite vėl įklijuoti ir tai, ką kopijavote anksčiau.",
     "tryChange": "Keisti spartųjį klavišą",
     "tryExtraModifier": "Tai {pressed}. Naudokite {shortcut}.",
     "tryKeepGoing": "Tęskite…",
     "tryMissingModifiers": "Pirmiausia laikykite {modifiers}, tada paspauskite {key}.",
-    "tryTitle": "Išbandykite iškarpinės istoriją",
+    "tryTitle": "Viskas, ką kopijavote, po ranka",
     "tryUnfocused": "Pirmiausia spustelėkite čia. stella desktop mato klavišus tik tada, kai šis langas yra priekyje.",
     "tryWaiting": "Laukiama sparčiojo klavišo",
     "tryWrongKey": "Tai {pressed}. Laikykite {modifiers} ir paspauskite {key}.",
-    "welcomeBodyMac": "Redaguokite dokumentus savo programose ir laikykite nukopijuotą turinį po ranka. Viskas prasideda meniu juostoje.",
-    "welcomeBodyOther": "Redaguokite dokumentus savo programose ir laikykite nukopijuotą turinį po ranka. Viskas prasideda pranešimų srityje.",
+    "welcomeBody": "Jūsų darbas programoje stella, iš bet kurios kompiuterio programos.",
     "welcomeTitle": "Sveiki atvykę į stella desktop"
   },
   "settings": {
@@ -1525,6 +1505,8 @@
     "copyDiagnostics": "Kopijuoti diagnostiką",
     "desktopBenefit": "Office failai ir vietinė iškarpinės istorija",
     "developmentBuild": "Kūrimo versija",
+    "diagnostics": "Kažkas neveikia?",
+    "diagnosticsDescription": "Įklijuokite diagnostikos duomenis į žinutę pagalbos tarnybai.",
     "disconnect": "Atsieti",
     "disconnectConfirmation": "Šiame kompiuteryje šiai paskyrai saugomos transkripcijos ir išmokti diktavimo pataisymai ištrinami. Iš žiniatinklio programos stella niekas neištrinama.",
     "disconnectTitle": "Atsieti šį kompiuterį?",
@@ -1670,9 +1652,19 @@
     "waiting": "Laukiama klavišų…",
     "windowsKeyReserved": "Sparčiuosius klavišus su „Windows“ klavišu „Windows“ pasilieka sau. Naudokite Ctrl arba Alt."
   },
+  "signingCertificates": {
+    "expired": "Nebegalioja",
+    "issuedBy": "Išdavė {issuer}, galioja iki {date}",
+    "lookAgain": "Ieškoti dar kartą",
+    "looking": "Ieškoma sertifikatų…",
+    "title": "Jūsų sertifikatai",
+    "unreadable": "Nepavyko nuskaityti jūsų sertifikatų. Ieškokite dar kartą.",
+    "validUntil": "Galioja iki {date}"
+  },
   "signingDriver": {
     "choose": "Pasirinkti tvarkyklės failą",
-    "description": "Jei stella desktop pati neranda jūsų lustinės kortelės ar žetono tvarkyklės, pasirinkite tvarkyklės failą (PKCS #11), gautą iš kortelės teikėjo. Jis naudojamas tik PDF pasirašymui.",
+    "chosenTitle": "Kortelės tvarkyklė",
+    "description": "Pasirinkite tvarkyklės failą, gautą iš kortelės teikėjo.",
     "notice": {
       "action_failed": "Nepavyko. Bandykite dar kartą.",
       "missing": "Šio failo nebėra. Dar kartą pasirinkite tvarkyklės failą.",
@@ -1680,7 +1672,7 @@
       "not_a_library": "Šis failas nėra kortelės tvarkyklė. Pasirinkite PKCS #11 failą, gautą iš kortelės teikėjo."
     },
     "remove": "Pašalinti",
-    "title": "Lustinės kortelės tvarkyklė"
+    "title": "Jūsų kortelės ar žetono nėra sąraše?"
   },
   "transcribe": {
     "cleaned": {
@@ -1726,8 +1718,9 @@
     },
     "drop": {
       "choose": "Pasirinkti failą",
-      "description": "Diktofono failai, balso pastabos, balso žinutės, susitikimų įrašai arba vaizdo įrašo garsas.",
+      "description": "Diktavimas, balso pastaba, susitikimas ar vaizdo įrašas. Gausite švarų tekstą, kurį galėsite nukopijuoti ar išsaugoti.",
       "formats": "WAV, MP3, M4A, AAC, FLAC, Ogg, Opus, AIFF, WMA, AMR ir MP4 arba MOV vaizdo įrašai. Iki 4 valandų.",
+      "formatsLabel": "Kokie failai tinka?",
       "formatsMac": "WAV, MP3, M4A, AAC, FLAC, Ogg, Opus, AIFF, AMR ir MP4 arba MOV vaizdo įrašai. Iki 4 valandų.",
       "record": "Įrašyti",
       "release": "Atleiskite, kad transkribuotumėte",

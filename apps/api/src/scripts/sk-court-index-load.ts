@@ -185,12 +185,10 @@ await runScriptWithErrorOutput(async () => {
   const run = requireCompleteSkCourtIndexRun(await loadSkCourtIndexRun(store));
   const { ingestionDb } = apply
     ? await enterCaseLawMaintenanceLane()
-    : await openCaseLawReadOnlySession();
+    : await openCaseLawReadOnlySession({ reads: "paged" });
   const plan = planSkCourtIndexLoad(
     run,
-    await ingestionDb(
-      async (tx) => await readSkCourtIndexHeldDecisions(tx, run.entries),
-    ),
+    await readSkCourtIndexHeldDecisions(ingestionDb, run.entries),
   );
   const ledger = readSkCourtIndexLoadLedger(
     run,

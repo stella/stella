@@ -835,6 +835,12 @@ const fixtureRuleOverrides = [
   fixtureRuleOverride("no-hand-rolled-setup-choice.fixture.tsx", [
     "no-hand-rolled-setup-choice/no-hand-rolled-setup-choice",
   ]),
+  fixtureRuleOverride("no-hand-drawn-voice.fixture.tsx", [
+    "no-hand-drawn-voice/no-hand-drawn-voice",
+  ]),
+  fixtureRuleOverride("no-coloured-gradient.fixture.tsx", [
+    "no-coloured-gradient/no-coloured-gradient",
+  ]),
   fixtureRuleOverride("dialog-footer-owns-actions.fixture.tsx", [
     "dialog-footer-owns-actions/dialog-footer-owns-actions",
   ]),
@@ -2621,6 +2627,8 @@ const config = {
     "./.oxlint-plugins/no-raw-reader-scroll.ts",
     "./.oxlint-plugins/no-sm-breakpoint-in-desktop.ts",
     "./.oxlint-plugins/no-hand-rolled-setup-choice.ts",
+    "./.oxlint-plugins/no-hand-drawn-voice.ts",
+    "./.oxlint-plugins/no-coloured-gradient.ts",
     "./.oxlint-plugins/dialog-footer-owns-actions.ts",
     "./.oxlint-plugins/field-parts-inside-field.ts",
     "./.oxlint-plugins/no-dom-node-poll-assertion.ts",
@@ -3898,6 +3906,12 @@ const config = {
                 reason:
                   "Teaching animation: a one-shot cross-fade from the template to its filled result, slow enough to follow.",
                 utilities: ["duration-500"],
+              },
+              {
+                path: "packages/ui/src/components/fluted-glass.tsx",
+                reason:
+                  "Decorative backdrop: the glass glides to the next arrangement behind a preview; nothing waits on it.",
+                utilities: ["duration-1000"],
               },
               {
                 path: "apps/web/src/routes/onboarding/-components/sidebar-preview.tsx",
@@ -5341,6 +5355,37 @@ const config = {
       ],
       rules: {
         "no-hand-rolled-setup-choice/no-hand-rolled-setup-choice": "error",
+      },
+    },
+    {
+      // Every window that shows a voice draws the same dots; only their
+      // owner draws them.
+      files: ["apps/desktop/src/**/*.tsx"],
+      excludeFiles: [
+        "apps/desktop/src/dictation/DotScope.tsx",
+        "**/*.test.tsx",
+      ],
+      rules: {
+        "no-hand-drawn-voice/no-hand-drawn-voice": "error",
+      },
+    },
+    {
+      // `FlutedGlass` is the one coloured backdrop on every surface. Colour
+      // pickers draw the spectrum they pick from.
+      files: [
+        "apps/desktop/src/**/*.{ts,tsx}",
+        "apps/web/src/**/*.{ts,tsx}",
+        "packages/ui/src/**/*.{ts,tsx}",
+        "packages/workspace-ui/src/**/*.{ts,tsx}",
+      ],
+      excludeFiles: [
+        "packages/ui/src/components/fluted-glass.tsx",
+        "packages/ui/src/components/color-picker.tsx",
+        "packages/ui/src/components/hex-color-picker.tsx",
+        "**/*.test.{ts,tsx}",
+      ],
+      rules: {
+        "no-coloured-gradient/no-coloured-gradient": "error",
       },
     },
     {

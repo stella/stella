@@ -26,7 +26,7 @@ test.each(["case-law-source-backfill.ts", "replay-case-law-source.ts"])(
   async (script) => {
     const source = await Bun.file(new URL(script, import.meta.url)).text();
     expect(source).toMatch(
-      /\breadStoredRaw:\s*createStoredRawCliReader\(readAdmittedCaseLawPayload\)/u,
+      /\breadStoredRaw:\s*createStoredRawCliReader\(readAdmittedCaseLawPayload[,)]/u,
     );
   },
 );

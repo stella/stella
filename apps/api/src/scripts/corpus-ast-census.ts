@@ -17,7 +17,7 @@ import {
 import { openCaseLawReadOnlySession } from "@/api/lib/case-law/maintenance-lane";
 
 await runScriptWithErrorOutput(async () => {
-  const { ingestionDb } = await openCaseLawReadOnlySession();
+  const { ingestionDb } = await openCaseLawReadOnlySession({ reads: "paged" });
   const counts = await corpusAstCensus({
     readBatch: async (after) =>
       await readCorpusAstCensusBatch(ingestionDb, after),

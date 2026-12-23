@@ -461,6 +461,13 @@ export const RESULT_BOUNDARY_GLOBS = [
   // Drizzle rolls back transaction callbacks through rejection; returning a
   // Result would commit their writes instead of preserving the original refusal.
   "apps/api/src/lib/db/transaction-abort.ts",
+  // Wraps a script handle's `transaction`, whose callers consume a refused read
+  // only through rejection, as they do a failed one; a value would let a script
+  // carry on past it.
+  "apps/api/src/lib/case-law/read-brake.ts",
+  // A deadline around payload reads that reject, as `withTimeout` does: its
+  // refusal has to end the run a reader's caller would otherwise carry on.
+  "apps/api/src/lib/legal-search/payload-deadline.ts",
   "apps/api/src/lib/workflow-queue.ts",
   // Queue worker entry point: BullMQ consumes the job's rejection, and the
   // run turns every failure into the export row's state.

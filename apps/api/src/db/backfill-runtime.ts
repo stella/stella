@@ -909,6 +909,8 @@ type DatabaseLoadVerdictReaderOptions = {
   clock?: () => number;
   readEbsSignal?: () => Promise<Signal>;
   warn: IndicatorWarningReporter;
+  /** How the work contends on `tableName`; `write` when omitted. */
+  tableContention?: BackfillTableContention;
 };
 
 /** The database owns the aggregate indicator boundary; unavailable reads hold. */
@@ -919,6 +921,7 @@ export const createDatabaseLoadVerdictReader = ({
   clock = () => Temporal.Now.instant().epochMilliseconds,
   readEbsSignal,
   warn,
+  tableContention = BACKFILL_TABLE_CONTENTION.WRITE,
 }: DatabaseLoadVerdictReaderOptions) => {
   const sharedReadEbsSignal =
     readEbsSignal ?? createCachedEbsSignalReader({ clock, config });
@@ -967,6 +970,7 @@ export const createDatabaseLoadVerdictReader = ({
       const read = createVerdictReader({
         query: async () => await snapshotRead,
         tableName,
+        tableContention,
         clock,
         config,
         sharedReadEbsSignal,
@@ -989,6 +993,7 @@ export const createDatabaseLoadVerdictReader = ({
         query: indicators.query,
         warn,
         tableName,
+        tableContention,
         clock,
         verdict,
       });

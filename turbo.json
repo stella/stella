@@ -1125,6 +1125,7 @@
         "$TURBO_ROOT$/scripts/source-line-number.ts",
         "$TURBO_ROOT$/packages/**",
         "$TURBO_ROOT$/apps/mobile/src/ui-theme.gen.ts",
+        "$TURBO_ROOT$/apps/web/public/branding/**",
         "$TURBO_ROOT$/apps/web/public/prepaint-init.js",
         "$TURBO_ROOT$/scripts/guard-rollouts.ts",
         "$TURBO_ROOT$/scripts/guard-rollout-policy.ts",

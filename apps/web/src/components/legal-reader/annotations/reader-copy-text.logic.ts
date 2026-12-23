@@ -80,9 +80,10 @@ const primarySourceOf = ({
       return {
         type: "statute",
         country: target.country,
+        documentType: target.documentType,
         eli: target.eli,
         provision: locator,
-        title: target.title,
+        title: target.officialTitle,
         versionValidFrom: target.versionValidFrom,
       };
     default:

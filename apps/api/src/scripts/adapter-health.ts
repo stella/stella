@@ -55,7 +55,7 @@ if (import.meta.main) {
 
 // This tool only reads; the read-only session makes that a property of every
 // transaction rather than a promise, and takes no maintenance lane.
-const { rootDb } = await openCaseLawReadOnlySession();
+const { rootDb } = await openCaseLawReadOnlySession({ reads: "whole-table" });
 // ── Types ───────────────────────────────────────────────
 
 type FieldCoverage = {
