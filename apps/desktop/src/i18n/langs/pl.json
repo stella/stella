@@ -245,6 +245,8 @@
     "matterLearningSaveFailed": "Nie udało się zapisać Twoich reguł spraw.",
     "matterNamesFailed": "Nie udało się wczytać nazw spraw.",
     "matterRuleDelete": "Usuń regułę",
+    "matterRuleDeleteConsequence": "{rule}. Nowa aktywność nie będzie już przypisywana według tej reguły. Tej operacji nie można cofnąć.",
+    "matterRuleDeleteTitle": "Usunąć tę regułę?",
     "matterRuleFiles": "Przypisuje do sprawy {matter}",
     "matterRuleInvalidSite": "Wpisz domenę witryny o długości do 253 znaków.",
     "matterRulePreviewConflict": "Konflikty tekstów o tej samej długości",

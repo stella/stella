@@ -245,6 +245,8 @@
     "matterLearningSaveFailed": "Vaše pravidla pro spisy se nepodařilo uložit.",
     "matterNamesFailed": "Názvy spisů se nepodařilo načíst.",
     "matterRuleDelete": "Smazat pravidlo",
+    "matterRuleDeleteConsequence": "{rule}. Nová aktivita se už podle tohoto pravidla nebude zařazovat. Tuto akci nelze vrátit zpět.",
+    "matterRuleDeleteTitle": "Smazat toto pravidlo?",
     "matterRuleFiles": "Zařazuje do spisu {matter}",
     "matterRuleInvalidSite": "Zadejte doménu webu o délce nejvýše 253 znaků.",
     "matterRulePreviewConflict": "Konflikty podmínek stejné délky",

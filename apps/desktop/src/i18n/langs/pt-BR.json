@@ -245,6 +245,8 @@
     "matterLearningSaveFailed": "Não foi possível salvar suas regras de casos.",
     "matterNamesFailed": "Não foi possível carregar os nomes dos casos.",
     "matterRuleDelete": "Excluir regra",
+    "matterRuleDeleteConsequence": "{rule}. As novas atividades não serão mais classificadas por esta regra. Esta ação não pode ser desfeita.",
+    "matterRuleDeleteTitle": "Excluir esta regra?",
     "matterRuleFiles": "Lança no caso {matter}",
     "matterRuleInvalidSite": "Insira um domínio de site com até 253 caracteres.",
     "matterRulePreviewConflict": "Conflitos entre textos de mesmo comprimento",

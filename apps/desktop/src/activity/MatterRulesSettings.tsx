@@ -7,6 +7,7 @@ import * as v from "valibot";
 import { normalizeBrowserHost } from "@stll/api-contract/desktop-billing-drafts";
 import type { DesktopMatterResolution } from "@stll/api-contract/desktop-time-entries";
 import { Button } from "@stll/ui/button";
+import { DestructiveConfirm } from "@stll/ui/destructive-confirm-dialog";
 import { DetailsGrid, DetailsItem } from "@stll/ui/details-grid";
 import { useExternalSyncEffect } from "@stll/ui/effects";
 import { Form } from "@stll/ui/form";
@@ -158,10 +159,24 @@ const RuleRow = ({
             <Button type="submit" variant="outline">
               {tClipboard("save")}
             </Button>
-            <Button onClick={onDelete} type="button" variant="ghost">
-              <Trash2Icon aria-hidden="true" />
-              {t("matterRuleDelete")}
-            </Button>
+            <DestructiveConfirm
+              cancelLabel={t("cancel")}
+              confirmLabel={t("matterRuleDelete")}
+              description={t("matterRuleDeleteConsequence", {
+                rule: ruleLabel(rule),
+              })}
+              failureMessage={t("matterLearningSaveFailed")}
+              onConfirm={async () => {
+                onDelete();
+              }}
+              title={t("matterRuleDeleteTitle")}
+              trigger={
+                <Button type="button" variant="ghost">
+                  <Trash2Icon aria-hidden="true" />
+                  {t("matterRuleDelete")}
+                </Button>
+              }
+            />
           </div>
         </Form>
         {invalidSite ? (

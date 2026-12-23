@@ -245,6 +245,8 @@
     "matterLearningSaveFailed": "Non è stato possibile salvare le tue regole per le pratiche.",
     "matterNamesFailed": "Non è stato possibile caricare i nomi delle pratiche.",
     "matterRuleDelete": "Elimina regola",
+    "matterRuleDeleteConsequence": "{rule}. Le nuove attività non verranno più classificate in base a questa regola. Questa azione non può essere annullata.",
+    "matterRuleDeleteTitle": "Eliminare questa regola?",
     "matterRuleFiles": "Assegna a {matter}",
     "matterRuleInvalidSite": "Inserisci il dominio di un sito di al massimo 253 caratteri.",
     "matterRulePreviewConflict": "Conflitti tra regole di pari lunghezza",

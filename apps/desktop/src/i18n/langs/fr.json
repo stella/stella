@@ -245,6 +245,8 @@
     "matterLearningSaveFailed": "Impossible d’enregistrer vos règles de dossiers.",
     "matterNamesFailed": "Impossible de charger les noms des dossiers.",
     "matterRuleDelete": "Supprimer la règle",
+    "matterRuleDeleteConsequence": "{rule}. Cette règle ne classera plus les nouvelles activités. Cette action est irréversible.",
+    "matterRuleDeleteTitle": "Supprimer cette règle ?",
     "matterRuleFiles": "Classe dans le dossier {matter}",
     "matterRuleInvalidSite": "Saisissez un domaine de site de 253 caractères maximum.",
     "matterRulePreviewConflict": "Conflits entre textes de même longueur",

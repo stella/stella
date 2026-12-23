@@ -2,7 +2,7 @@ import { useRef, useState } from "react";
 import type { ReactElement, ReactNode, RefObject } from "react";
 
 import { invoke } from "@tauri-apps/api/core";
-import { panic } from "better-result";
+import { panic, Result } from "better-result";
 import { useTranslations } from "use-intl";
 
 import {
@@ -21,6 +21,7 @@ import {
 } from "@stll/business-registries/default-formats";
 import { Temporal } from "@stll/time";
 import { Button } from "@stll/ui/button";
+import type { DestructiveConfirmOutcome } from "@stll/ui/destructive-confirm-dialog";
 import {
   useExternalSyncEffect,
   useLatestCallback,
@@ -515,21 +516,23 @@ export const RegistrySearch = ({
       setConnectionFailure("connect");
     });
   };
-  const disconnect = () => {
-    onDisconnectingChange("idle");
+  const disconnect = async (): Promise<DestructiveConfirmOutcome> => {
     connectionGeneration.current += 1;
     generation.current += 1;
     setSearchState({ status: "idle" });
-    void invoke<unknown>("account_disconnect")
-      .then((files) => {
-        connectionGeneration.current += 1;
-        setConnection({ status: "disconnected" });
-        showFilesLeft(files);
-        setRegistryId("");
-        setError(null);
-        return;
-      })
-      .catch(() => setError(t("registryErrorDisconnect")));
+    const files = await Result.tryPromise(async () =>
+      invoke<unknown>("account_disconnect"),
+    );
+    if (files.isErr()) {
+      setError(t("registryErrorDisconnect"));
+      return "failed";
+    }
+    connectionGeneration.current += 1;
+    setConnection({ status: "disconnected" });
+    onDisconnectingChange(disconnectStepAfter(files.value));
+    setRegistryId("");
+    setError(null);
+    return "keep-open";
   };
   // The highlighted result: the last one focused, else the first, so ArrowUp
   // from the search field always has a target.

@@ -16,6 +16,7 @@ import {
   ComboboxList,
   ComboboxPopup,
 } from "@stll/ui/combobox";
+import type { DestructiveConfirmOutcome } from "@stll/ui/destructive-confirm-dialog";
 import { useExternalSyncEffect, useMountEffect } from "@stll/ui/effects";
 import { BanIcon } from "@stll/ui/icons";
 import { ListItemStatus } from "@stll/ui/list";
@@ -1170,22 +1171,23 @@ const App = () => {
 
   const language = isSupportedLanguage(locale) ? locale : "en";
 
-  const disconnectAccount = () => {
-    setDisconnecting("idle");
+  const disconnectAccount = async (): Promise<DestructiveConfirmOutcome> => {
     if (accountState.status !== "connected") {
-      return;
+      setDisconnecting("idle");
+      return "keep-open";
     }
     const { server } = accountState;
-    void invoke<unknown>("account_disconnect")
-      .then((files) => {
-        setAccountState({ status: "disconnected", server });
-        setDisconnecting(disconnectStepAfter(files));
-        setError(null);
-        return;
-      })
-      .catch(() => {
-        setError(t("errorDisconnectAccount"));
-      });
+    const files = await Result.tryPromise(async () =>
+      invoke<unknown>("account_disconnect"),
+    );
+    if (files.isErr()) {
+      setError(t("errorDisconnectAccount"));
+      return "failed";
+    }
+    setAccountState({ status: "disconnected", server });
+    setDisconnecting(disconnectStepAfter(files.value));
+    setError(null);
+    return "keep-open";
   };
 
   const handleAccountAction = () => {

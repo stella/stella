@@ -228,6 +228,8 @@
   "activity.matterLearningSaveFailed": "Your matter rules could not be saved.",
   "activity.matterNamesFailed": "Matter names could not be loaded.",
   "activity.matterRuleDelete": "Delete rule",
+  "activity.matterRuleDeleteConsequence": "{rule}. New activity will no longer be filed by this rule. This cannot be undone.",
+  "activity.matterRuleDeleteTitle": "Delete this rule?",
   "activity.matterRuleFiles": "Files under {matter}",
   "activity.matterRuleInvalidSite": "Enter a site domain with up to 253 characters.",
   "activity.matterRulePreviewConflict": "Equal-length conflicts",

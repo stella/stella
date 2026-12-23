@@ -245,6 +245,8 @@
     "matterLearningSaveFailed": "Vaše pravidlá pre spisy sa nepodarilo uložiť.",
     "matterNamesFailed": "Názvy spisov sa nepodarilo načítať.",
     "matterRuleDelete": "Odstrániť pravidlo",
+    "matterRuleDeleteConsequence": "{rule}. Nová aktivita sa už podľa tohto pravidla nebude zaraďovať. Túto akciu nie je možné vrátiť.",
+    "matterRuleDeleteTitle": "Odstrániť toto pravidlo?",
     "matterRuleFiles": "Zaraďuje do spisu {matter}",
     "matterRuleInvalidSite": "Zadajte doménu webu s najviac 253 znakmi.",
     "matterRulePreviewConflict": "Konflikty podmienok rovnakej dĺžky",

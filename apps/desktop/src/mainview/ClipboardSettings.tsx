@@ -13,6 +13,7 @@ import { useTranslations } from "use-intl";
 
 import { Button } from "@stll/ui/button";
 import { ContextMenuActionItems } from "@stll/ui/context-menu";
+import { DestructiveConfirm } from "@stll/ui/destructive-confirm-dialog";
 import {
   Dialog,
   DialogClose,
@@ -89,7 +90,6 @@ import {
   useClipboardGroupDialogFrame,
 } from "../clipboard/ClipboardGroupDialog";
 import { nextClipboardGroupColor } from "../clipboard/ClipboardGroupFields";
-import { ConfirmDialog } from "../shared/ConfirmDialog";
 import { useSettingChanges } from "../shared/use-setting-changes";
 import {
   DESKTOP_TELEMETRY_ERROR_CODES,
@@ -436,13 +436,20 @@ const ClipboardHistorySection = ({
   return (
     <SettingsSection title={t("history")}>
       {shorterRetention === null ? null : (
-        <ConfirmDialog
+        <DestructiveConfirm
+          cancelLabel={tClipboard("cancel")}
           confirmLabel={tClipboard("deleteOlderClips")}
           description={tClipboard("shorterRetentionConfirmation")}
-          onClose={() => setShorterRetention(null)}
-          onConfirm={() => {
-            setShorterRetention(null);
+          failureMessage={t("errorSave")}
+          // The section shows a refused save, beside the value it returns to.
+          onConfirm={async () => {
             onRetention(shorterRetention);
+          }}
+          open
+          onOpenChange={(open) => {
+            if (!open) {
+              setShorterRetention(null);
+            }
           }}
           title={tClipboard("deleteOlderClips")}
         />

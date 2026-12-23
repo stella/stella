@@ -6,6 +6,8 @@ import { panic } from "better-result";
 import { useFormatter, useLocale, useTranslations } from "use-intl";
 
 import { Button } from "@stll/ui/button";
+import { DestructiveConfirm } from "@stll/ui/destructive-confirm-dialog";
+import type { DestructiveConfirmOutcome } from "@stll/ui/destructive-confirm-dialog";
 import { useExternalSyncEffect } from "@stll/ui/effects";
 import { ShieldAlertIcon } from "@stll/ui/icons";
 import {
@@ -41,7 +43,6 @@ import { ToggleGroup, ToggleGroupItem } from "@stll/ui/toggle-group";
 import { Tooltip, TooltipFactTrigger, TooltipPopup } from "@stll/ui/tooltip";
 
 import type { DesktopMessages } from "../i18n/index";
-import { ConfirmDialog } from "../shared/ConfirmDialog";
 import { subscribeDesktopEvent } from "../shared/desktop-events";
 import { useSettingChanges } from "../shared/use-setting-changes";
 import {
@@ -958,6 +959,28 @@ const ActivityDialogView = ({
 }: ActivityDialogViewProps) => {
   const t = useTranslations("activity");
   const format = useFormatter();
+  const run = async (
+    command: ActivitySettingsCommand,
+    args: Record<string, unknown>,
+  ) =>
+    await new Promise<DestructiveConfirmOutcome | undefined>((resolve) => {
+      onCommand(
+        command,
+        args,
+        () => resolve(undefined),
+        () => resolve("failed"),
+      );
+    });
+  const shared = {
+    cancelLabel: t("cancel"),
+    failureMessage: t("errorUpdate"),
+    onOpenChange: (open: boolean) => {
+      if (!open) {
+        onClose();
+      }
+    },
+    open: true,
+  };
   if (deletionStatus === "incompatible") {
     return null;
   }
@@ -966,31 +989,33 @@ const ActivityDialogView = ({
       return null;
     case "deleteDay":
       return (
-        <ConfirmDialog
+        <DestructiveConfirm
+          {...shared}
+          confirmLabel={t("deleteDay")}
+          key={dialog.type}
           description={t("deleteDayConfirmation", {
             date: format.dateTime(calendarDate(dialog.date), {
               dateStyle: "long",
             }),
           })}
-          onClose={onClose}
-          onConfirm={() =>
-            onCommand("activity_delete_day", { date: dialog.date }, onClose)
+          onConfirm={async () =>
+            await run("activity_delete_day", { date: dialog.date })
           }
           title={t("deleteDay")}
         />
       );
     case "excludeApp":
       return (
-        <ConfirmDialog
+        <DestructiveConfirm
+          {...shared}
+          key={dialog.type}
           confirmLabel={t("deleteHistory")}
           description={t("excludeAppConfirmation", { name: dialog.app.name })}
-          onClose={onClose}
-          onConfirm={() =>
-            onCommand(
-              "activity_exclude_app",
-              { ...dialog.app, history: "delete" },
-              onClose,
-            )
+          onConfirm={async () =>
+            await run("activity_exclude_app", {
+              ...dialog.app,
+              history: "delete",
+            })
           }
           alternative={
             <Button
@@ -1019,73 +1044,71 @@ const ActivityDialogView = ({
       );
     case "deleteOtherAccountHistory":
       return (
-        <ConfirmDialog
+        <DestructiveConfirm
+          {...shared}
+          confirmLabel={t("deleteOtherAccountHistory")}
+          key={dialog.type}
           description={t("deleteOtherAccountHistoryConfirmation", {
             days: dialog.days,
           })}
-          onClose={onClose}
-          onConfirm={() =>
-            onCommand(
-              "activity_delete_other_account_history",
-              { recovery: "preserve" },
-              onClose,
-            )
+          onConfirm={async () =>
+            await run("activity_delete_other_account_history", {
+              recovery: "preserve",
+            })
           }
           title={t("deleteOtherAccountHistory")}
         />
       );
     case "eraseMissingKeyAll":
       return (
-        <ConfirmDialog
+        <DestructiveConfirm
+          {...shared}
+          confirmLabel={t("deleteAll")}
+          key={dialog.type}
           description={t("missingKeyEraseConfirmation")}
-          onClose={onClose}
-          onConfirm={() =>
-            onCommand(
-              "activity_delete_all",
-              { recovery: "discardMissingKey" },
-              onClose,
-            )
+          onConfirm={async () =>
+            await run("activity_delete_all", { recovery: "discardMissingKey" })
           }
           title={t("deleteAll")}
         />
       );
     case "eraseUnreadableAll":
       return (
-        <ConfirmDialog
+        <DestructiveConfirm
+          {...shared}
+          confirmLabel={t("unreadableEraseAction")}
+          key={dialog.type}
           description={t("unreadableEraseConfirmation")}
-          onClose={onClose}
-          onConfirm={() =>
-            onCommand(
-              "activity_delete_all",
-              { recovery: "discardUnreadable" },
-              onClose,
-            )
+          onConfirm={async () =>
+            await run("activity_delete_all", { recovery: "discardUnreadable" })
           }
           title={t("unreadableEraseAction")}
         />
       );
     case "eraseUnrecoverableOtherAccounts":
       return (
-        <ConfirmDialog
+        <DestructiveConfirm
+          {...shared}
+          confirmLabel={t("deleteOtherAccountHistory")}
+          key={dialog.type}
           description={t("unrecoverableOtherHistoryConfirmation")}
-          onClose={onClose}
-          onConfirm={() =>
-            onCommand(
-              "activity_delete_other_account_history",
-              { recovery: "discardUnrecoverable" },
-              onClose,
-            )
+          onConfirm={async () =>
+            await run("activity_delete_other_account_history", {
+              recovery: "discardUnrecoverable",
+            })
           }
           title={t("deleteOtherAccountHistory")}
         />
       );
     case "deleteAll":
       return (
-        <ConfirmDialog
+        <DestructiveConfirm
+          {...shared}
+          confirmLabel={t("deleteAll")}
+          key={dialog.type}
           description={t("deleteAllConfirmation")}
-          onClose={onClose}
-          onConfirm={() =>
-            onCommand("activity_delete_all", { recovery: "preserve" }, onClose)
+          onConfirm={async () =>
+            await run("activity_delete_all", { recovery: "preserve" })
           }
           title={t("deleteAll")}
         />

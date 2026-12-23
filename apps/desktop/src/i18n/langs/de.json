@@ -245,6 +245,8 @@
     "matterLearningSaveFailed": "Ihre Aktenregeln konnten nicht gespeichert werden.",
     "matterNamesFailed": "Aktennamen konnten nicht geladen werden.",
     "matterRuleDelete": "Regel löschen",
+    "matterRuleDeleteConsequence": "{rule}. Neue Aktivitäten werden nicht mehr nach dieser Regel zugeordnet. Diese Aktion kann nicht rückgängig gemacht werden.",
+    "matterRuleDeleteTitle": "Diese Regel löschen?",
     "matterRuleFiles": "Ordnet der Akte {matter} zu",
     "matterRuleInvalidSite": "Geben Sie eine Website-Domain mit höchstens 253 Zeichen ein.",
     "matterRulePreviewConflict": "Konflikte bei gleich langem Suchtext",

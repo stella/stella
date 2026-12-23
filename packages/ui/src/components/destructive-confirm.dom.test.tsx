@@ -86,6 +86,13 @@ describe("DestructiveConfirm", () => {
     expect(onConfirm).toHaveBeenCalledTimes(2);
   });
 
+  test("shows a failure the action reports without throwing", async () => {
+    await openDialog(async () => "failed");
+    fireEvent.click(button("Delete rate table"));
+    await page().findByRole("alert");
+    expect(isOpen()).toBe(true);
+  });
+
   test("stays open without its own message when the caller shows why", async () => {
     await openDialog(async () => "keep-open");
     await act(async () => {

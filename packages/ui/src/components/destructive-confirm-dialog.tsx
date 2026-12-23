@@ -2,6 +2,7 @@
 
 import * as React from "react";
 
+import { useIsMounted } from "../effects/effects";
 import {
   AlertDialog,
   AlertDialogClose,
@@ -20,10 +21,11 @@ import {
 } from "./destructive-action-confirmation";
 
 /**
- * What a settled confirm asks of the dialog: `keep-open` when the action was
- * refused and the dialog shows why, so the caller need not throw to keep it.
+ * What a settled confirm asks of the dialog, so the caller need not throw:
+ * `keep-open` when the caller shows what comes next, `failed` when
+ * `DestructiveConfirm` should show its failure message.
  */
-type DestructiveConfirmOutcome = "keep-open";
+type DestructiveConfirmOutcome = "keep-open" | "failed";
 
 type DestructiveConfirmDialogProps = {
   cancelLabel: React.ReactNode;
@@ -67,7 +69,7 @@ const DestructiveConfirmDialog = ({
 
     try {
       const outcome: unknown = await onConfirm();
-      if (outcome !== ("keep-open" satisfies DestructiveConfirmOutcome)) {
+      if (outcome !== "keep-open" && outcome !== "failed") {
         handleOpenChange(false);
       }
     } catch {
@@ -128,8 +130,9 @@ type DestructiveConfirmProps = {
   /** Another way on, between Cancel and the action. */
   alternative?: React.ReactNode;
   /**
-   * Settles with the write: a rejection keeps the dialog open and shows
-   * `failureMessage`; `"keep-open"` keeps it open when the caller shows why.
+   * Settles with the write. A rejection or `"failed"` keeps the dialog open
+   * and shows `failureMessage`; `"keep-open"` leaves what comes next to the
+   * caller.
    */
   onConfirm: () => Promise<unknown>;
   /** Names the item. */
@@ -170,6 +173,7 @@ const DestructiveConfirm = ({
   );
   // Two presses can land before the pending state renders.
   const running = React.useRef(false);
+  const isMounted = useIsMounted();
 
   const changeOpen = (nextOpen: boolean) => {
     // The outcome of a running delete is always shown.
@@ -187,21 +191,27 @@ const DestructiveConfirm = ({
     }
     running.current = true;
     setPhase("pending");
-    let outcome: unknown;
+    let outcome: unknown = "failed";
     try {
       outcome = await onConfirm();
     } catch {
       // The caller reports the error; here it only must not look like success.
-      running.current = false;
-      setPhase("failed");
-      return;
     }
     running.current = false;
-    if (outcome === ("keep-open" satisfies DestructiveConfirmOutcome)) {
-      setPhase("idle");
+    // Deleting the item can take this dialog with it.
+    if (!isMounted()) {
       return;
     }
-    changeOpen(false);
+    switch (outcome) {
+      case "failed":
+        setPhase("failed");
+        return;
+      case "keep-open":
+        setPhase("idle");
+        return;
+      default:
+        changeOpen(false);
+    }
   };
 
   return (
@@ -230,7 +240,11 @@ const DestructiveConfirm = ({
           >
             {cancelLabel}
           </AlertDialogClose>
-          {alternative}
+          {alternative === undefined ? null : (
+            <fieldset className="contents" disabled={phase === "pending"}>
+              {alternative}
+            </fieldset>
+          )}
           <Button
             loading={phase === "pending"}
             onClick={() => {

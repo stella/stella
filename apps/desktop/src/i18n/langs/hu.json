@@ -245,6 +245,8 @@
     "matterLearningSaveFailed": "Az ügyszabályokat nem sikerült menteni.",
     "matterNamesFailed": "Az ügyek nevét nem sikerült betölteni.",
     "matterRuleDelete": "Szabály törlése",
+    "matterRuleDeleteConsequence": "{rule}. Az új tevékenységek besorolása többé nem e szabály szerint történik. Ez a művelet nem vonható vissza.",
+    "matterRuleDeleteTitle": "Törli ezt a szabályt?",
     "matterRuleFiles": "Ügy: {matter}",
     "matterRuleInvalidSite": "Adjon meg egy legfeljebb 253 karakterből álló domainnevet.",
     "matterRulePreviewConflict": "Azonos hosszúságú keresőszövegek ütközése",

@@ -245,6 +245,8 @@
     "matterLearningSaveFailed": "Neizdevās saglabāt jūsu lietu noteikumus.",
     "matterNamesFailed": "Neizdevās ielādēt lietu nosaukumus.",
     "matterRuleDelete": "Dzēst noteikumu",
+    "matterRuleDeleteConsequence": "{rule}. Jaunas darbības pēc šī noteikuma vairs netiks piesaistītas. Šo darbību nevar atsaukt.",
+    "matterRuleDeleteTitle": "Vai dzēst šo noteikumu?",
     "matterRuleFiles": "Piesaista lietai {matter}",
     "matterRuleInvalidSite": "Ievadiet vietnes domēnu ar ne vairāk kā 253 rakstzīmēm.",
     "matterRulePreviewConflict": "Vienāda garuma meklēšanas tekstu konflikti",
