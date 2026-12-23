@@ -694,6 +694,7 @@
     "resizePane": "Zmeniť veľkosť panela",
     "review": {
       "acceptChange": "Prijať zmenu",
+      "acceptedInDraft": "Prijaté v rozpracovanej verzii, zatiaľ nedokončené",
       "acceptFinding": "Prijať zistenie",
       "addNote": "Pridať komentár pre protistranu",
       "addNotePlaceholder": "Čo má vidieť protistrana",

@@ -32,7 +32,13 @@ export const REVIEW_UNSPECIFIED_AREA = "Unspecified";
 export type ReviewSeverityKey = FolioAIEditSeverity | "unspecified";
 
 export type ReviewSuggestionStatus =
-  "pending" | "applying" | "accepted" | "rejected" | "skipped";
+  | "pending"
+  | "applying"
+  | "accepted"
+  /** Accepted in another person's draft, which only they can finish or undo. */
+  | "accepted-by-other"
+  | "rejected"
+  | "skipped";
 
 /**
  * Redline preview captured at queue time so the review card
@@ -214,6 +220,34 @@ export type ReviewSuggestion = {
   draftApply?: DraftApply | undefined;
   /** Accepted because this person's unfinished draft already holds the text. */
   resumedFromDraft?: true | undefined;
+};
+
+/** Accepted in a draft, the reader's own or another person's, that no version
+ *  holds yet. */
+export const isAcceptedInDraft = ({
+  status,
+  draftApply,
+  resumedFromDraft,
+}: ReviewSuggestion): boolean =>
+  status === "accepted-by-other" ||
+  (status === "accepted" &&
+    (draftApply !== undefined || resumedFromDraft === true));
+
+/**
+ * What a newer read says about a row this list already shows. Local decisions
+ * stand; only another person's draft moves here. Null when that draft was
+ * published: the row is decided and its text is in the document.
+ */
+const withOtherDraft = (
+  row: ReviewSuggestion,
+  read: ReviewSuggestion | undefined,
+): ReviewSuggestion | null => {
+  if (row.status === "accepted-by-other") {
+    return read ?? null;
+  }
+  return row.status === "pending" && read?.status === "accepted-by-other"
+    ? read
+    : row;
 };
 
 type ReviewState = {
@@ -440,25 +474,21 @@ export const useReviewStore = create<ReviewState & ReviewActions>()((set) => ({
   },
 
   hydrateSuggestions: (entityId, items) => {
-    if (items.length === 0) {
-      return;
-    }
     set((state) => {
-      const existing = state.sessions[entityId];
-      if (!existing) {
-        return {
-          sessions: { ...state.sessions, [entityId]: items },
-        };
-      }
-      const existingIds = new Set(existing.map((s) => s.id));
+      const read = new Map(items.map((item) => [item.id, item]));
+      const known = withReplacedRows(state, entityId, (row) =>
+        withOtherDraft(row, read.get(row.id)),
+      );
+      const existing = known.sessions[entityId];
+      const existingIds = new Set(existing?.map((s) => s.id));
       const fresh = items.filter((item) => !existingIds.has(item.id));
       if (fresh.length === 0) {
-        return state;
+        return known;
       }
       return {
         sessions: {
-          ...state.sessions,
-          [entityId]: [...existing, ...fresh],
+          ...known.sessions,
+          [entityId]: existing === undefined ? fresh : [...existing, ...fresh],
         },
       };
     });

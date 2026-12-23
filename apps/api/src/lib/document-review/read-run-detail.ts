@@ -49,6 +49,8 @@ type ReadRunDetailArgs = {
   /** Whose playbook library the pinned definition is compared against. */
   organizationId: SafeId<"organization">;
   runId: SafeId<"documentReviewRun">;
+  /** Whose own unfinished draft counts as a decision. */
+  userId: SafeId<"user">;
   workerDocumentId?: SafeId<"entity">;
 };
 
@@ -64,6 +66,7 @@ export const readDocumentReviewRunDetail = async function* ({
   workspaceId,
   organizationId,
   runId,
+  userId,
   workerDocumentId,
 }: ReadRunDetailArgs) {
   const runs = yield* Result.await(
@@ -125,7 +128,7 @@ export const readDocumentReviewRunDetail = async function* ({
           positionTitle: documentReviewFindings.positionTitle,
           outcome: documentReviewFindings.outcome,
           payload: documentReviewFindings.payload,
-          decision: readDecision(new Date()).as("read_decision"),
+          decision: readDecision(userId, new Date()).as("read_decision"),
           flags: documentReviewFindings.flags,
           decidedBy: documentReviewFindings.decidedBy,
           decidedAt: documentReviewFindings.decidedAt,

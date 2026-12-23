@@ -694,6 +694,7 @@
     "resizePane": "Redimensionner le volet",
     "review": {
       "acceptChange": "Accepter la modification",
+      "acceptedInDraft": "Accepté dans un brouillon, pas encore finalisé",
       "acceptFinding": "Accepter le constat",
       "addNote": "Ajouter un commentaire pour la contrepartie",
       "addNotePlaceholder": "Ce que la contrepartie doit voir",

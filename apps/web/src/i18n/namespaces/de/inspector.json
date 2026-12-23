@@ -694,6 +694,7 @@
     "resizePane": "Bereich in der Größe ändern",
     "review": {
       "acceptChange": "Änderung annehmen",
+      "acceptedInDraft": "In einem Entwurf angenommen, noch nicht abgeschlossen",
       "acceptFinding": "Ergebnis annehmen",
       "addNote": "Kommentar für die Gegenpartei hinzufügen",
       "addNotePlaceholder": "Was die Gegenpartei sehen soll",

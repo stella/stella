@@ -827,6 +827,11 @@ describe.skipIf(!enabled)("suggestions accepted in an edit session", () => {
       status: "pending",
       draftHolder: null,
     });
+    // From here on a colleague's own decision would be refused.
+    expect(await holderSeenBy(fixture.colleagueId, kept)).toEqual({
+      status: "pending",
+      draftHolder: "other",
+    });
 
     const one = await saveWith(opened, first, applied(kept, undone));
     expect(one.suggestions).toEqual({ type: "recorded", refusedIds: [] });
@@ -1407,12 +1412,12 @@ describe.skipIf(!enabled)("suggestions accepted in an edit session", () => {
         },
       },
     });
-    const readReview = async () => {
+    const readReview = async (as?: SafeId<"user">) => {
       const listed = await listDocumentReviewRuns.handler(
         createTestHandlerContext<
           Parameters<typeof listDocumentReviewRuns.handler>[0]
         >({
-          ...context(),
+          ...context(as),
           query: {
             entityId: document.entityId,
             fileFieldId: document.fieldId,
@@ -1447,6 +1452,8 @@ describe.skipIf(!enabled)("suggestions accepted in an edit session", () => {
     expect(await readReview()).toEqual(open);
     const saved = await saveWith(opened, first, applied(mine));
     expect(await readReview()).toEqual(accepted);
+    // Someone else reads it as undecided until a version holds the text.
+    expect(await readReview(fixture.colleagueId)).toEqual(open);
     expect(await findingAudits()).toHaveLength(0);
     const finding = async () =>
       (

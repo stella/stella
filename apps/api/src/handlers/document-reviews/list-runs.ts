@@ -132,7 +132,7 @@ const config = {
 
 const listDocumentReviewRuns = createSafeHandler(
   config,
-  async function* ({ query, safeDb, session, workspaceId }) {
+  async function* ({ query, safeDb, session, user, workspaceId }) {
     const limit = normalizeTenantPageLimit(
       query.limit ?? RUNS_PAGE_SIZE_DEFAULT,
     );
@@ -212,7 +212,7 @@ const listDocumentReviewRuns = createSafeHandler(
         // Aggregate findings only for the bounded page of runs. An aggregate
         // without GROUP BY returns one row even when the run has no findings
         // (with zero counts).
-        const decisions = decisionCountColumns(new Date());
+        const decisions = decisionCountColumns(user.id, new Date());
         const counts = tx
           .select({
             decisionsOpen: decisions.open.as("decisions_open"),
@@ -264,6 +264,7 @@ const listDocumentReviewRuns = createSafeHandler(
             workspaceId,
             organizationId: session.activeOrganizationId,
             runId: latestRunId,
+            userId: user.id,
           });
 
     // The cursor projection is a pagination mechanism, not part of the run, so

@@ -88,6 +88,7 @@ const canRevertReviewSuggestion = (suggestion: ReviewSuggestion): boolean => {
     case "rejected":
     case "skipped":
       return true;
+    case "accepted-by-other":
     case "applying":
     case "pending":
       return false;
@@ -112,6 +113,8 @@ export const getReviewBarAction = (change: ReviewChange): ReviewBarAction => {
       return "revert";
     case "accepted":
       return canRevertReviewChange(change) ? "revert" : "resolved";
+    case "accepted-by-other":
+      return "resolved";
     default:
       status satisfies never;
       return panic(`Unhandled status: ${String(status)}`);
@@ -376,6 +379,7 @@ const sharesApplyTransaction = (
         previous.undoHandle !== null &&
         previous.undoHandle.id === next.undoHandle?.id
       );
+    case "accepted-by-other":
     case "pending":
     case "applying":
     case "rejected":

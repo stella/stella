@@ -14,12 +14,16 @@ import type { RefObject } from "react";
 import { useState } from "react";
 
 import { useQuery } from "@tanstack/react-query";
+import { panic } from "better-result";
 
 import type { DocxEditorRef } from "@stll/folio-react";
 import { useExternalSyncEffect } from "@stll/ui/effects";
 
 import { useReviewStore } from "@/components/ai-suggestions/review-store";
-import type { ReviewSuggestion } from "@/components/ai-suggestions/review-store";
+import type {
+  ReviewSuggestion,
+  ReviewSuggestionStatus,
+} from "@/components/ai-suggestions/review-store";
 import {
   buildPreview,
   folioOperationBlockId,
@@ -38,7 +42,32 @@ import { docxSuggestionsOptions } from "@/lib/workspaces/queries/docx-suggestion
 type UseSyncDocxSuggestionsInput = {
   workspaceId: string;
   entityId: string;
-  editorRef: RefObject<DocxEditorRef | null>;
+  editorRef: RefObject<Pick<DocxEditorRef, "createAIEditSnapshot"> | null>;
+};
+
+type ListedSuggestion = Awaited<
+  ReturnType<NonNullable<ReturnType<typeof docxSuggestionsOptions>["queryFn"]>>
+>["items"][number];
+
+/** A pending row already accepted in an unfinished draft is not open. */
+const readRowStatus = ({
+  status,
+  draftHolder,
+}: Pick<
+  ListedSuggestion,
+  "status" | "draftHolder"
+>): ReviewSuggestionStatus => {
+  switch (draftHolder) {
+    case "self":
+      return "accepted";
+    case "other":
+      return "accepted-by-other";
+    case null:
+      return status;
+    default:
+      draftHolder satisfies never;
+      return panic(`Unhandled draft holder: ${String(draftHolder)}`);
+  }
 };
 
 // Editor-readiness poll cadence and bound: the list query can resolve before
@@ -52,11 +81,12 @@ export const useSyncDocxSuggestions = ({
   entityId,
   editorRef,
 }: UseSyncDocxSuggestionsInput) => {
-  const view = queryView(
-    useQuery(docxSuggestionsOptions({ workspaceId, entityId })),
-    { isEmpty: ({ items }) => items.length === 0 },
-  );
-  const data = view.type === "items" ? view.items : undefined;
+  const query = useQuery(docxSuggestionsOptions({ workspaceId, entityId }));
+  const view = queryView(query, {
+    isEmpty: ({ items }) => items.length === 0,
+  });
+  // An empty list is an answer too: the last open suggestion was decided.
+  const { data } = query;
 
   // Bumped once the editor snapshot becomes available, to re-run hydration
   // against a ready editor (see the poll effect below).
@@ -136,8 +166,7 @@ export const useSyncDocxSuggestions = ({
         proposalBatchId: row.createdAt.toISOString(),
         severity: row.severity,
         area: row.area,
-        // Already in this person's unfinished draft: accepted, not open.
-        status: row.draftHolder === "self" ? "accepted" : row.status,
+        status: readRowStatus(row),
         ...(row.draftHolder === "self" && {
           resumedFromDraft: true as const,
         }),

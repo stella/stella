@@ -694,6 +694,7 @@
     "resizePane": "Panel átméretezése",
     "review": {
       "acceptChange": "Módosítás elfogadása",
+      "acceptedInDraft": "Piszkozatban elfogadva, még nincs befejezve",
       "acceptFinding": "Megállapítás elfogadása",
       "addNote": "Megjegyzés hozzáadása az ellenfélnek",
       "addNotePlaceholder": "Amit az ellenfélnek látnia kell",

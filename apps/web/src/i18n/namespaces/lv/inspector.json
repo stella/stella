@@ -694,6 +694,7 @@
     "resizePane": "Mainīt paneļa izmēru",
     "review": {
       "acceptChange": "Pieņemt izmaiņas",
+      "acceptedInDraft": "Pieņemts melnrakstā, vēl nav pabeigts",
       "acceptFinding": "Pieņemt secinājumu",
       "addNote": "Pievienot komentāru pretpusei",
       "addNotePlaceholder": "Ko pretpusei vajadzētu redzēt",
