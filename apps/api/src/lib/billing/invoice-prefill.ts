@@ -1,4 +1,4 @@
-import { panic } from "better-result";
+import { panic, Result } from "better-result";
 import { and, desc, eq, inArray, isNull } from "drizzle-orm";
 
 import {
@@ -11,6 +11,7 @@ import type { VatRatePeriod } from "@stll/invoicing";
 
 import {
   contacts,
+  type invoices,
   organizationSettings,
   sellerProfiles,
   vatRates,
@@ -18,8 +19,10 @@ import {
 } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
 import { ISSUE_SELLER_COLUMNS } from "@/api/lib/billing/invoice-issue-readiness";
+import type { LineVat } from "@/api/lib/billing/invoice-lines";
 import type { SafeId } from "@/api/lib/branded-types";
 import { readBounded } from "@/api/lib/db/read-bounded";
+import { HandlerError } from "@/api/lib/errors/tagged-errors";
 
 import { invoiceLanguageForCountry } from "./invoice-language";
 import {
@@ -28,6 +31,7 @@ import {
   EMPTY_BUYER_SNAPSHOT,
   invoiceDueDays,
 } from "./invoice-prefill.logic";
+import type { InvoiceVatDecision } from "./invoice-prefill.logic";
 
 type ResolveInvoicePrefillOptions = {
   organizationId: SafeId<"organization">;
@@ -58,6 +62,40 @@ const SELLER_COLUMNS = {
   defaultCurrency: sellerProfiles.defaultCurrency,
 } as const;
 
+/** The organization's rates that apply to the seller's country, as periods. */
+const readSellerVatRatePeriods = async (
+  tx: Transaction,
+  organizationId: SafeId<"organization">,
+  seller: { country: string | null; vatId: string | null } | null,
+): Promise<VatRatePeriod[]> => {
+  const periodRead = await readBounded(
+    tx
+      .select({
+        code: vatRates.code,
+        validFrom: vatRates.validFrom,
+        validTo: vatRates.validTo,
+        rateBps: vatRates.rateBps,
+      })
+      .from(vatRates)
+      .where(
+        and(
+          eq(vatRates.organizationId, organizationId),
+          isNull(vatRates.archivedAt),
+        ),
+      )
+      .orderBy(desc(vatRates.validFrom)),
+    VAT_RATE_PERIOD_LIMIT,
+  );
+  return vatRatePeriodsForCountry(
+    periodRead.type === "complete"
+      ? periodRead.rows
+      : panic(
+          `An organization keeps more than ${VAT_RATE_PERIOD_LIMIT} VAT rate periods`,
+        ),
+    invoiceCountryOf(seller ?? { country: null, vatId: null }),
+  ).map(({ validFrom, validTo, rateBps }) => ({ validFrom, validTo, rateBps }));
+};
+
 /**
  * What a new invoice in a matter starts from: the issuing seller profile, the
  * buyer copied from the matter's client, the VAT its lines get and the payment
@@ -65,21 +103,6 @@ const SELLER_COLUMNS = {
  * requested seller profile that is missing or archived resolves to `null`
  * with `sellerSource: "not_found"`; callers refuse it.
  */
-/** The organization's rates that apply to the seller's country, as periods. */
-const sellerVatRatePeriods = (
-  periods: readonly {
-    code: string;
-    validFrom: string;
-    validTo: string | null;
-    rateBps: number;
-  }[],
-  seller: { country: string | null; vatId: string | null } | null,
-): VatRatePeriod[] =>
-  vatRatePeriodsForCountry(
-    periods,
-    invoiceCountryOf(seller ?? { country: null, vatId: null }),
-  ).map(({ validFrom, validTo, rateBps }) => ({ validFrom, validTo, rateBps }));
-
 export const readInvoicePrefillContext = async (
   tx: Transaction,
   {
@@ -140,30 +163,9 @@ export const readInvoicePrefillContext = async (
     .limit(1);
   // Every period is returned so a client can re-resolve the rate when the
   // supply date moves with the selected work.
-  const periodRead = await readBounded(
-    tx
-      .select({
-        code: vatRates.code,
-        validFrom: vatRates.validFrom,
-        validTo: vatRates.validTo,
-        rateBps: vatRates.rateBps,
-      })
-      .from(vatRates)
-      .where(
-        and(
-          eq(vatRates.organizationId, organizationId),
-          isNull(vatRates.archivedAt),
-        ),
-      )
-      .orderBy(desc(vatRates.validFrom)),
-    VAT_RATE_PERIOD_LIMIT,
-  );
-  const vatRatePeriods = sellerVatRatePeriods(
-    periodRead.type === "complete"
-      ? periodRead.rows
-      : panic(
-          `An organization keeps more than ${VAT_RATE_PERIOD_LIMIT} VAT rate periods`,
-        ),
+  const vatRatePeriods = await readSellerVatRatePeriods(
+    tx,
+    organizationId,
     seller ?? null,
   );
 
@@ -245,3 +247,84 @@ export const resolveInvoicePrefill = async (
     }),
     { workspaceId, supplyDate },
   );
+
+/**
+ * The VAT a line billing new work carries, from the decision for its invoice.
+ * Refuses when a VAT payer's organization has no rate for the supply date.
+ */
+export const invoiceLineVat = ({
+  reason,
+  vatRateBps,
+  vatTreatment,
+}: InvoiceVatDecision): Result<LineVat, HandlerError> =>
+  reason === "no_vat_rate"
+    ? Result.err(
+        new HandlerError({
+          status: 409,
+          code: "vat_rate_missing",
+          message: "No VAT rate is in force on the invoice's supply date",
+          hint: "Add a VAT rate covering the supply date (vat-rates.create), then try again.",
+        }),
+      )
+    : Result.ok({ vatTreatment, vatRateBps, exemptionReason: null });
+
+type ResolveDraftLineVatOptions = {
+  organizationId: SafeId<"organization">;
+  draft: Pick<
+    typeof invoices.$inferSelect,
+    | "sellerProfileId"
+    | "buyerCountry"
+    | "buyerVatId"
+    | "invoiceDate"
+    | "taxableSupplyDate"
+  >;
+};
+
+/**
+ * The VAT for work added to an existing draft, decided as creation decides it
+ * but from what the draft states: its seller, its buyer and its supply date
+ * (the invoice date when it has none). The rates of its other lines do not
+ * matter, as each may have been set by hand. An archived seller still counts,
+ * because the draft can still be issued under it.
+ */
+export const resolveDraftLineVat = async (
+  tx: Transaction,
+  { organizationId, draft }: ResolveDraftLineVatOptions,
+): Promise<Result<LineVat, HandlerError>> => {
+  if (draft.sellerProfileId === null) {
+    return Result.err(
+      new HandlerError({
+        status: 409,
+        code: "invoice_seller_profile_missing",
+        message: "The invoice has no seller profile to decide the VAT from",
+        hint: "Set sellerProfileId with invoices.update, then add the entries again; or add each one with invoices.lines.create and state its VAT.",
+      }),
+    );
+  }
+  const [seller] = await tx
+    .select(SELLER_COLUMNS)
+    .from(sellerProfiles)
+    .where(
+      and(
+        eq(sellerProfiles.id, draft.sellerProfileId),
+        eq(sellerProfiles.organizationId, organizationId),
+      ),
+    )
+    .limit(1);
+  if (!seller) {
+    return panic("The seller profile a draft references does not exist");
+  }
+  return invoiceLineVat(
+    decideInvoiceVat({
+      seller,
+      buyerVatId: draft.buyerVatId,
+      // The buyer copied onto an invoice does not say whether it pays VAT.
+      buyerVatPayer: null,
+      buyerCountry: draft.buyerCountry,
+      standardRateBps: standardVatRateOn(
+        await readSellerVatRatePeriods(tx, organizationId, seller),
+        draft.taxableSupplyDate ?? draft.invoiceDate,
+      ),
+    }),
+  );
+};

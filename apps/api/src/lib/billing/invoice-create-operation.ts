@@ -28,7 +28,6 @@ import {
   validateInvoiceDocument,
 } from "@/api/lib/billing/invoice-document-type";
 import {
-  ATTACHED_ENTRY_LINE_VAT,
   attachedEntryLineDrafts,
   type AttachedEntryLineDraftsOptions,
   creditLineDraft,
@@ -38,7 +37,10 @@ import {
   manualLineDraft,
   recalculateInvoiceTotals,
 } from "@/api/lib/billing/invoice-lines";
-import { resolveInvoicePrefill } from "@/api/lib/billing/invoice-prefill";
+import {
+  invoiceLineVat,
+  resolveInvoicePrefill,
+} from "@/api/lib/billing/invoice-prefill";
 import {
   buyerSnapshotOf,
   type InvoiceBuyerSnapshot,
@@ -386,7 +388,7 @@ const createInvoiceLineDrafts = (
   attachedExpenses: AttachedEntryLineDraftsOptions["expenseRows"],
   flatFee: CentsAmount | null,
   vat: LineVat,
-) => {
+): Result<InvoiceLineDraft[], HandlerError> => {
   if (flatFee === null) {
     return Result.ok(
       attachedEntryLineDrafts({
@@ -866,6 +868,12 @@ const checkCreation = async (
   }));
 };
 
+/** What a new draft's lines come from; only new work needs a VAT decision. */
+type DraftBilling =
+  | { type: "work"; vat: LineVat; flatFee: CentsAmount | null }
+  /** A credit note's lines for the original's lines, by matter. */
+  | { type: "credit"; groups: readonly CreditLineGroup[] };
+
 type BillCreatedDraftOptions = {
   actorUserId: SafeId<"user">;
   auditAction?: typeof AUDIT_ACTION.CREATE | typeof AUDIT_ACTION.UPDATE;
@@ -873,12 +881,9 @@ type BillCreatedDraftOptions = {
   body: CreateInvoiceInput;
   workspaceId: SafeId<"workspace">;
   organizationId: SafeId<"organization">;
-  flatFee: CentsAmount | null;
-  vat: LineVat;
+  billing: DraftBilling;
   documentType: InvoiceDocumentType;
   originalInvoiceId: SafeId<"invoice"> | null;
-  /** A credit note's lines for the original's lines, by matter. */
-  creditLines?: readonly CreditLineGroup[];
   now: Date;
   recordAuditEvent: AuditRecorder;
 };
@@ -896,11 +901,9 @@ export const billCreatedDraft = async (
     body,
     workspaceId,
     organizationId,
-    flatFee,
-    vat,
+    billing,
     documentType,
     originalInvoiceId,
-    creditLines = [],
     now,
     recordAuditEvent,
   }: BillCreatedDraftOptions,
@@ -922,9 +925,9 @@ export const billCreatedDraft = async (
     timeEntryIds: body.timeEntryIds,
     currency: body.currency,
     invoiceAttachment:
-      flatFee === null
-        ? INVOICE_ATTACHMENT.CHARGED
-        : INVOICE_ATTACHMENT.COVERED,
+      billing.type === "work" && billing.flatFee !== null
+        ? INVOICE_ATTACHMENT.COVERED
+        : INVOICE_ATTACHMENT.CHARGED,
     now,
     recordAuditEvent,
   });
@@ -986,35 +989,28 @@ export const billCreatedDraft = async (
   ]);
 
   const scope = { invoiceId: created.id, workspaceId };
-  const drafted = createInvoiceLineDrafts(
-    updated,
-    attachedExpenses,
-    flatFee,
-    vat,
-  );
+  const drafted =
+    billing.type === "credit"
+      ? Result.ok(billing.groups)
+      : createInvoiceLineDrafts(
+          updated,
+          attachedExpenses,
+          billing.flatFee,
+          billing.vat,
+        ).map((drafts) => [{ workspaceId, drafts }]);
   if (drafted.isErr()) {
     return Result.err(drafted.error);
   }
-  const lines = drafted.value;
-  const inserted = await insertInvoiceLines(
-    tx,
-    { ...scope, organizationId },
-    lines,
-    { recordAuditEvent },
-  );
-  if (inserted.isErr()) {
-    return Result.err(inserted.error);
-  }
-  for (const group of creditLines) {
-    // db-await-in-loop: one insert per matter of the original, bounded by its line limit; the caller holds the matter locks
-    const credited = await insertInvoiceLines(
+  for (const group of drafted.value) {
+    // db-await-in-loop: one insert for new work, or one per matter of a credited original, bounded by its line limit; the caller holds the matter locks
+    const inserted = await insertInvoiceLines(
       tx,
       { invoiceId: created.id, workspaceId: group.workspaceId, organizationId },
       group.drafts,
       { recordAuditEvent },
     );
-    if (credited.isErr()) {
-      return Result.err(credited.error);
+    if (inserted.isErr()) {
+      return Result.err(inserted.error);
     }
   }
   const totals = await recalculateInvoiceTotals(
@@ -1130,15 +1126,16 @@ export const createDraftInvoice = async (
     return Result.err(defaults.error);
   }
   const { prefill, taxableSupplyDate, dueDate, language } = defaults.value;
-  if (prefill?.vat.reason === "no_vat_rate") {
-    return Result.err(
-      new HandlerError({
-        status: 409,
-        code: "vat_rate_missing",
-        message: "No VAT rate is in force on the invoice's supply date",
-        hint: "Add a VAT rate covering the supply date in billing settings, then create the invoice again.",
-      }),
-    );
+  const billing: Result<DraftBilling, HandlerError> =
+    prefill === null
+      ? Result.ok({ type: "credit", groups: creditLines })
+      : invoiceLineVat(prefill.vat).map((vat) => ({
+          type: "work",
+          vat,
+          flatFee,
+        }));
+  if (billing.isErr()) {
+    return Result.err(billing.error);
   }
   const adjusted = await applyEntryAdjustments(tx, {
     actorUserId,
@@ -1193,18 +1190,9 @@ export const createDraftInvoice = async (
     body,
     workspaceId,
     organizationId,
-    flatFee,
-    vat:
-      prefill === null
-        ? ATTACHED_ENTRY_LINE_VAT
-        : {
-            vatTreatment: prefill.vat.vatTreatment,
-            vatRateBps: prefill.vat.vatRateBps,
-            exemptionReason: null,
-          },
+    billing: billing.value,
     documentType,
     originalInvoiceId,
-    creditLines,
     now,
     recordAuditEvent,
   });

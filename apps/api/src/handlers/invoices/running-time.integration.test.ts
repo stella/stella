@@ -35,6 +35,7 @@ import { createSafeId, type SafeId } from "@/api/lib/branded-types";
 import { LIMITS } from "@/api/lib/limits";
 import { cents } from "@/api/lib/money";
 import { sessionMemberRole } from "@/api/lib/permission-authorization";
+import { seedIssuingSeller } from "@/api/tests/helpers/issuing-seller";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import { enrolledTimeBillingSnapshot } from "@/api/tests/helpers/time-billing-enrolment";
 import {
@@ -58,10 +59,12 @@ import transitionInvoice from "./transition";
 setDefaultTimeout(120_000);
 const ids = createTestIds();
 let db: TestDatabase;
+let sellerProfileId: SafeId<"sellerProfile">;
 const auditEvents: AuditEvent[] = [];
 beforeAll(async () => {
   db = await getTestDb();
   await setupRlsTestData(db, ids);
+  sellerProfileId = await seedIssuingSeller(db, ids.orgA);
 
   await db
     .update(authUser)
@@ -175,6 +178,7 @@ const seedInvoice = async (
     invoiceNumber: `INV-${id}`,
     invoiceDate: "2026-09-30",
     currency: "USD",
+    sellerProfileId,
     status,
   });
   return id;

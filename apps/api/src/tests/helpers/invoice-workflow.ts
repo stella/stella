@@ -11,7 +11,6 @@ import {
   invoices,
   timeEntries,
 } from "@/api/db/schema";
-import { ATTACHED_ENTRY_LINE_VAT } from "@/api/lib/billing/invoice-lines";
 import { createSafeId } from "@/api/lib/branded-types";
 import { cents } from "@/api/lib/money";
 import {
@@ -109,7 +108,8 @@ const seedDraft = async ({
       lines.map((line, position) => ({
         ...scope,
         ...line,
-        ...ATTACHED_ENTRY_LINE_VAT,
+        vatRateBps: 0,
+        vatTreatment: "domestic_vat" as const,
         position,
         updatedAt: seededAt,
         description: line.timeEntryId ? "Review lease" : "Filing",

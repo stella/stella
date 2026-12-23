@@ -4963,6 +4963,8 @@ export const lockInvoiceInStatus = async (
       status: invoices.status,
       documentType: invoices.documentType,
       billingMode: invoices.billingMode,
+      buyerCountry: invoices.buyerCountry,
+      buyerVatId: invoices.buyerVatId,
       flatFeeAmount: invoices.flatFeeAmount,
       originalInvoiceId: invoices.originalInvoiceId,
       finalizedAt: invoices.finalizedAt,
