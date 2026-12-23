@@ -216,7 +216,11 @@ import { useFormatter } from "@/i18n/formatting-context";
 import { AuthenticatedUserProvider } from "@/lib/authenticated-user-context";
 import type { AuthenticatedUser } from "@/lib/authenticated-user-context";
 import { detached } from "@/lib/detached";
-import { notifyUserError, notifyUserProblem } from "@/lib/errors/user-toast";
+import {
+  describeUserError,
+  notifyUserError,
+  notifyUserProblem,
+} from "@/lib/errors/user-toast";
 import { ControlSizesPlayground } from "@/routes/dev/-components/control-sizes-playground";
 import { createPlaygroundChatApproval } from "@/routes/dev/-components/playground-chat-approval";
 
@@ -1552,7 +1556,7 @@ function DestructiveConfirmPlayground() {
       outcome: "done",
       title: t("common.deleteCommentTitle"),
     },
-    { ...rateTable, id: "fails", outcome: "failed" },
+    { ...rateTable, id: "fails", outcome: "fails" },
   ] as const;
   return (
     <div className="flex flex-wrap items-center gap-2">
@@ -1560,11 +1564,15 @@ function DestructiveConfirmPlayground() {
         <DestructiveConfirm
           {...content}
           cancelLabel={t("common.cancel")}
-          failureMessage={t("errors.actionFailed")}
+          describeFailure={(error) =>
+            describeUserError(error, t("errors.actionFailed"))
+          }
           key={id}
           onConfirm={async () => {
             await sleep(900);
-            return outcome;
+            return outcome === "fails"
+              ? { type: "failed", message: t("errors.actionFailed") }
+              : outcome;
           }}
           trigger={
             <Button data-testid={`confirm-${id}`} variant="destructive-outline">
@@ -1624,7 +1632,9 @@ function DestructiveConfirmDialogPlayground() {
         confirmation={MATTER_CONFIRMATION}
         confirmLabel={t("common.delete")}
         description={t("workspaces.deleteWorkspaceConfirmDescription")}
-        failureMessage={t("errors.actionFailed")}
+        describeFailure={(error) =>
+          describeUserError(error, t("errors.actionFailed"))
+        }
         inputLabel={t("common.typeNameToConfirm")}
         onConfirm={handleMatterConfirm}
         onOpenChange={setMatterOpen}
@@ -1636,7 +1646,9 @@ function DestructiveConfirmDialogPlayground() {
         confirmation={CONTACT_CONFIRMATION}
         confirmLabel={t("common.delete")}
         description={t("contacts.deleteContactConfirmDescription")}
-        failureMessage={t("errors.actionFailed")}
+        describeFailure={(error) =>
+          describeUserError(error, t("errors.actionFailed"))
+        }
         inputLabel={t("common.typeNameToConfirm")}
         loading={contactLoading}
         onConfirm={handleContactConfirm}

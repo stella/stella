@@ -16,6 +16,7 @@ import { DATA_BOX_DIRECTION_LABEL_KEYS } from "@/features/correspondence/data-bo
 import { usePermissions } from "@/hooks/use-permissions";
 import { useFormatter } from "@/i18n/formatting-context";
 import { detached } from "@/lib/detached";
+import { describeUserError } from "@/lib/errors/user-toast";
 import {
   CORRESPONDENCE_PAGE_SIZE,
   CORRESPONDENCE_STATE_LABEL_KEYS,
@@ -166,7 +167,7 @@ const AddressCard = ({ workspaceId }: { workspaceId: string }) => {
         {canUpdate && !address && (
           <Button
             {...changeAddress}
-            onClick={() => rotate.mutate({ workspaceId })}
+            onClick={() => rotate.mutate({ workspaceId, errorOwner: "toast" })}
           >
             <RefreshCwIcon className="size-4" />
             {t("correspondence.createAddress")}
@@ -177,9 +178,11 @@ const AddressCard = ({ workspaceId }: { workspaceId: string }) => {
             cancelLabel={t("common.cancel")}
             confirmLabel={t("correspondence.rotateAddress")}
             description={t("correspondence.rotateConsequence")}
-            failureMessage={t("errors.actionFailed")}
+            describeFailure={(error) =>
+              describeUserError(error, t("errors.actionFailed"))
+            }
             onConfirm={async () => {
-              await rotate.mutateAsync({ workspaceId });
+              await rotate.mutateAsync({ workspaceId, errorOwner: "dialog" });
               return "done";
             }}
             title={t("correspondence.rotateTitle", { address })}
@@ -196,7 +199,9 @@ const AddressCard = ({ workspaceId }: { workspaceId: string }) => {
             cancelLabel={t("common.cancel")}
             confirmLabel={t("correspondence.revokeAddress")}
             description={t("correspondence.revokeConsequence")}
-            failureMessage={t("errors.actionFailed")}
+            describeFailure={(error) =>
+              describeUserError(error, t("errors.actionFailed"))
+            }
             onConfirm={async () => {
               await revoke.mutateAsync({ workspaceId });
               return "done";

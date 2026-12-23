@@ -1754,7 +1754,6 @@
       "deleteDescription": "{name} und der bereinigte Text werden von diesem Computer gelöscht. Kopien, die Sie anderswo gespeichert haben, bleiben erhalten.",
       "deleteFailed": "Das Transkript konnte nicht gelöscht werden. Versuchen Sie es erneut.",
       "deleteTitle": "Dieses Transkript löschen?",
-      "deleting": "Wird gelöscht…",
       "discardChanges": "Änderungen verwerfen",
       "empty": "Wählen Sie eine Aufnahme für Ihr erstes Transkript.",
       "gone": "Dieses Transkript wird nicht mehr aufbewahrt. Kopieren Sie den Text, um Ihre Änderungen zu behalten.",

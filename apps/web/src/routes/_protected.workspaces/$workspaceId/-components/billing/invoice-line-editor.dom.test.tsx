@@ -455,12 +455,11 @@ describe("editing a draft invoice line", () => {
       await click(messages.common.remove);
       await click(messages.billing.invoices.removeLine);
 
-      await waitFor(() => {
-        expect(toasts).toHaveBeenCalled();
-      });
-      expect(
-        within(screen.getByRole("alertdialog")).getByRole("alert").textContent,
-      ).toBe(messages.errors.actionFailed);
+      const dialog = within(await screen.findByRole("alertdialog"));
+      expect((await dialog.findByRole("alert")).textContent).toBe(
+        messages.errors.actionFailed,
+      );
+      expect(toasts).not.toHaveBeenCalled();
       for (const key of [
         INVOICE_KEY,
         TIME_KEY,

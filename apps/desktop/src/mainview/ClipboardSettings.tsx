@@ -241,11 +241,16 @@ const ClipboardSettingsShown = ({
               ),
           );
         }}
-        onShorterRetention={async (retention) =>
-          await act("retention", async () =>
+        onShorterRetention={async (retention) => {
+          const saved = await act("retention", async () =>
             save(async () => clipboardSettingsCommands.setRetention(retention)),
-          )
-        }
+          );
+          if (!saved) {
+            // The open confirmation says it.
+            clearFailure();
+          }
+          return saved;
+        }}
         onScreenCapture={(capture) => {
           change(
             "screenCapture",
@@ -450,9 +455,11 @@ const ClipboardHistorySection = ({
           cancelLabel={tClipboard("cancel")}
           confirmLabel={tClipboard("deleteOlderClips")}
           description={tClipboard("shorterRetentionConfirmation")}
-          failureMessage={t("errorSave")}
+          describeFailure={() => t("errorSave")}
           onConfirm={async () =>
-            (await onShorterRetention(shorterRetention)) ? "done" : "failed"
+            (await onShorterRetention(shorterRetention))
+              ? "done"
+              : { type: "failed", message: t("errorSave") }
           }
           open
           onOpenChange={(open) => {

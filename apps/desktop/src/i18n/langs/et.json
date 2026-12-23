@@ -1754,7 +1754,6 @@
       "deleteDescription": "{name} ja selle puhastatud tekst kustutatakse sellest arvutist. Mujale salvestatud koopiad jäävad alles.",
       "deleteFailed": "Transkriptsiooni ei õnnestunud kustutada. Proovige uuesti.",
       "deleteTitle": "Kas kustutada see transkriptsioon?",
-      "deleting": "Kustutamine…",
       "discardChanges": "Loobu muudatustest",
       "empty": "Valige salvestis, et teha oma esimene transkriptsioon.",
       "gone": "Seda transkriptsiooni enam ei hoita. Muudatuste säilitamiseks kopeerige tekst.",

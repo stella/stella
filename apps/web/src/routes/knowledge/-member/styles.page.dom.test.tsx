@@ -131,18 +131,22 @@ const openDelete = async () => {
     );
 };
 
+const refusal = async () => {
+  const dialog = within(await screen.findByRole("alertdialog"));
+  return (await dialog.findByRole("alert")).textContent;
+};
+
 test("deleting a style set again after a lost answer closes the dialog", async () => {
   const { writes, toast } = await mountPage();
   const confirm = await openDelete();
   confirm();
-  await waitFor(() => expect(toast).toHaveBeenCalledTimes(1));
-  expect(screen.queryByRole("alertdialog")).not.toBeNull();
+  await refusal();
   confirm();
   await waitFor(() =>
     expect(screen.queryByRole("alertdialog") === null).toBe(true),
   );
   expect(writes).toHaveLength(2);
-  expect(toast).toHaveBeenCalledTimes(1);
+  expect(toast).not.toHaveBeenCalled();
   expect(screen.queryByText(STYLE.name)).toBeNull();
 });
 
@@ -150,9 +154,9 @@ test("a delete refused for lost access stays open and says so", async () => {
   const { toast, loseAccess } = await mountPage();
   const confirm = await openDelete();
   confirm();
-  await waitFor(() => expect(toast).toHaveBeenCalledTimes(1));
+  const lost = await refusal();
   loseAccess();
   confirm();
-  await waitFor(() => expect(toast).toHaveBeenCalledTimes(2));
-  expect(screen.queryByRole("alertdialog")).not.toBeNull();
+  await waitFor(async () => expect(await refusal()).not.toBe(lost));
+  expect(toast).not.toHaveBeenCalled();
 });

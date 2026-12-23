@@ -50,7 +50,7 @@ import { contactsKeys } from "@/lib/contacts/queries";
 import { detached } from "@/lib/detached";
 import { toAPIError, unwrapApiResponse } from "@/lib/errors/api";
 import { userErrorFromThrown } from "@/lib/errors/user-safe";
-import { notifyUserError } from "@/lib/errors/user-toast";
+import { describeUserError, notifyUserError } from "@/lib/errors/user-toast";
 import { useIdempotentSubmit } from "@/lib/idempotency/use-idempotent-submit";
 import { queryView } from "@/lib/query-view.logic";
 import { toSafeId } from "@/lib/safe-id";
@@ -604,9 +604,6 @@ const PartyRow = ({ party, workspaceId }: PartyRowProps) => {
             "parties-section.invalidate",
           );
         },
-        onError: (error) => {
-          notifyUserError(error, t("errors.actionFailed"));
-        },
       },
     );
     return "done";
@@ -636,7 +633,9 @@ const PartyRow = ({ party, workspaceId }: PartyRowProps) => {
         cancelLabel={t("common.cancel")}
         confirmLabel={t("workspaces.parties.removeParty")}
         description={t("workspaces.parties.removePartyConsequence")}
-        failureMessage={t("errors.actionFailed")}
+        describeFailure={(error) =>
+          describeUserError(error, t("errors.actionFailed"))
+        }
         onConfirm={handleRemove}
         title={t("workspaces.parties.removePartyTitle", {
           name: contact.displayName,

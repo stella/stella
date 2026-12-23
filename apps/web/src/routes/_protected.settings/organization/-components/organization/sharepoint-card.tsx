@@ -45,7 +45,7 @@ import { invokeAppOnlyWrite } from "@/lib/capabilities/capability-request";
 import { unwrapApiResponse } from "@/lib/errors/api";
 import { readQueryResult } from "@/lib/errors/query-result";
 import { userErrorFromThrown } from "@/lib/errors/user-safe";
-import { notifyUserError } from "@/lib/errors/user-toast";
+import { describeUserError, notifyUserError } from "@/lib/errors/user-toast";
 import { resourceMutation } from "@/lib/workspace-realtime";
 import { SharepointSectionPending } from "@/routes/_protected.settings/-organization.connections.pending";
 import { SETTINGS_SAVE_ORDER } from "@/routes/_protected.settings/organization/-hooks/settings-save-order.logic";
@@ -194,7 +194,12 @@ const SharepointEnablement = ({
       return stored;
     },
     saveOrder: SETTINGS_SAVE_ORDER.sharepoint,
-    errorToast: { title: t("errors.actionFailed") },
+    onError: (error, next) => {
+      // Turning it off asks first, and the dialog shows its failure.
+      if (next) {
+        notifyUserError(error, t("errors.actionFailed"));
+      }
+    },
     onSuccess: (_data, next) => {
       stellaToast.add({
         title: t(
@@ -257,7 +262,9 @@ const SharepointEnablement = ({
         confirmLabel={t("common.turnOff")}
         confirmation={DISABLE_CONFIRMATION}
         description={t("sharepoint.admin.disableDescription")}
-        failureMessage={t("errors.actionFailed")}
+        describeFailure={(error) =>
+          describeUserError(error, t("errors.actionFailed"))
+        }
         inputLabel={t("sharepoint.admin.disableInputLabel", {
           confirmation: DISABLE_CONFIRMATION,
         })}

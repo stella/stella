@@ -228,7 +228,7 @@ const withDirectory = async (
         toast.mock.calls.filter(
           ([notification]) => notification.type === "error",
         ),
-      ).toHaveLength(1);
+      ).toEqual([]);
     }
     expect(client.getQueryState(options.queryKey)?.fetchStatus).toBe(
       "fetching",
@@ -352,6 +352,7 @@ test.each([{ reply: "refused" }, { reply: "lost" }] as const)(
           expect(requests).toEqual([target]);
           expect(screen.getByRole("alertdialog").contains(confirm)).toBe(true);
           expect(memberRow.isConnected).toBe(true);
+          expect(await retry.findByRole("alert")).toBeTruthy();
           await act(async () => {
             fireEvent.click(confirm);
           });
@@ -413,6 +414,7 @@ test.each([{ reply: "lost" }, { reply: "interrupted" }] as const)(
             messages.organization.roles.member,
           );
           expect(confirm.isConnected).toBe(true);
+          expect(await dialog.findByRole("alert")).toBeTruthy();
           await act(async () => {
             fireEvent.click(confirm);
           });

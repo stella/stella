@@ -1754,7 +1754,6 @@
       "deleteDescription": "A(z) {name} és a javított szövege törlődik erről a számítógépről. A máshová mentett másolatok megmaradnak.",
       "deleteFailed": "Az átiratot nem sikerült törölni. Próbálja újra.",
       "deleteTitle": "Törli ezt az átiratot?",
-      "deleting": "Törlés…",
       "discardChanges": "Módosítások elvetése",
       "empty": "Válasszon egy felvételt az első átirat elkészítéséhez.",
       "gone": "Ezt az átiratot már nem őrizzük. Másolja ki a szöveget, hogy megmaradjanak a módosításai.",

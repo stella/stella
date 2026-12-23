@@ -24,6 +24,7 @@ import { useTimeBillingPreviewEnabled } from "@/hooks/use-time-billing-preview";
 import { useFormatter, useFormattingLocale } from "@/i18n/formatting-context";
 import { roleOptions } from "@/lib/auth-queries";
 import { detached } from "@/lib/detached";
+import { describeUserError } from "@/lib/errors/user-toast";
 import { organizationAiClientAccessOptions } from "@/lib/organization/ai-client-access";
 import { useManageOrganizationGroups } from "@/lib/organization/groups";
 import {
@@ -387,7 +388,9 @@ const MemberActions = ({
           confirmation={email}
           confirmLabel={t("common.removeMember")}
           description={name}
-          failureMessage={t("errors.actionFailed")}
+          describeFailure={(error) =>
+            describeUserError(error, t("errors.actionFailed"))
+          }
           inputLabel={t("organization.members.typeEmailToConfirm", { email })}
           loading={mutation.isPending}
           onConfirm={handleConfirm}

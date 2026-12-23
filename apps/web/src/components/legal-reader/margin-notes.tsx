@@ -19,7 +19,6 @@ import {
 } from "@stll/decision-reader/reader-landing";
 import type { CitedProvisionTarget } from "@stll/decision-reader/reader-types";
 import { Button } from "@stll/ui/button";
-import type { DestructiveConfirmOutcome } from "@stll/ui/destructive-confirm-dialog";
 import { useExternalSyncEffect } from "@stll/ui/effects";
 import { useObservedPixels } from "@stll/ui/effects-dom";
 import {
@@ -48,7 +47,7 @@ import {
 import { ReaderAnswerCard } from "@/features/case-law/components/case-viewer/reader-answer-card";
 import type { ReaderAnswerCardProps } from "@/features/case-law/components/case-viewer/reader-answer-card";
 import { useRelativeTime } from "@/i18n/formatting-context";
-import { detached } from "@/lib/detached";
+import { detachedUserAction } from "@/lib/errors/user-toast";
 
 import type { NotePlacement } from "./margin-notes.logic";
 import {
@@ -90,7 +89,7 @@ export type AnalysisMarginItem = AnalysisMarginItemBase &
  */
 export type CommentDeletion =
   | { type: "undoable"; run: () => void }
-  | { type: "permanent"; run: () => Promise<DestructiveConfirmOutcome> };
+  | { type: "permanent"; run: () => Promise<unknown> };
 
 export type CommentMarginItem = {
   kind: "comment";
@@ -776,7 +775,11 @@ const CommentDeleteButton = ({ deletion }: { deletion: CommentDeletion }) => {
     case "permanent":
       return (
         <DeleteCommentConfirm
-          onConfirm={deletion.run}
+          failureFallback={t("legalReader.annotations.deleteFailed")}
+          onConfirm={async () => {
+            await deletion.run();
+            return "done";
+          }}
           trigger={
             <Button
               aria-label={t("common.delete")}
@@ -834,7 +837,10 @@ const CommentNote = ({
               item.deletion.run();
               return;
             }
-            detached(item.deletion.run(), "legal-reader.comment-delete");
+            detachedUserAction(item.deletion.run(), {
+              context: "legal-reader.comment-delete",
+              failureMessage: t("legalReader.annotations.deleteFailed"),
+            });
           },
         }}
         item={{

@@ -611,6 +611,8 @@
       "browserSiteDeleteNotes": "Supprimer les notes",
       "browserSiteDeleteNotesFor": "Supprimer les notes pour {site}",
       "browserSiteDeleteNotesTitle": "Supprimer les notes pour {site} ?",
+      "browserSiteNoteDelete": "Supprimer la note",
+      "browserSiteNoteDeleteTitle": "Supprimer la note sur {step} ?",
       "browserSiteNoteKinds": {
         "fixed": "Corrigé",
         "works": "Fonctionne"

@@ -27,6 +27,7 @@ import type { SelectionToolbarAnchor } from "@/components/selection-toolbar.logi
 import Tooltip from "@/components/tooltip";
 import { UserIdentity } from "@/components/user-avatar";
 import { detached } from "@/lib/detached";
+import { detachedUserAction } from "@/lib/errors/user-toast";
 
 /**
  * One mark’s boxes are contiguous siblings. Include every line so the
@@ -240,10 +241,10 @@ export const DocumentMarkBar = ({
                       setDeleting(true);
                       return;
                     }
-                    detached(
-                      marks.remove(mark.id),
-                      "document-annotations.remove",
-                    );
+                    detachedUserAction(marks.remove(mark.id), {
+                      context: "document-annotations.remove",
+                      failureMessage: t("legalReader.annotations.deleteFailed"),
+                    });
                     onClose();
                   }}
                   size="icon-xs"
@@ -254,6 +255,7 @@ export const DocumentMarkBar = ({
               <Trash2Icon className="size-3.5" />
             </Tooltip>
             <DeleteCommentConfirm
+              failureFallback={t("legalReader.annotations.deleteFailed")}
               onConfirm={async () => {
                 await marks.remove(mark.id);
                 onClose();

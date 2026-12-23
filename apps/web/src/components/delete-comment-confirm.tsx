@@ -5,7 +5,11 @@ import { useTranslations } from "use-intl";
 import { DestructiveConfirm } from "@stll/ui/destructive-confirm-dialog";
 import type { DestructiveConfirmOutcome } from "@stll/ui/destructive-confirm-dialog";
 
+import { describeUserError } from "@/lib/errors/user-toast";
+
 type DeleteCommentConfirmProps = {
+  /** Said when the error names no reason of its own. */
+  failureFallback: string;
   onConfirm: () => Promise<DestructiveConfirmOutcome>;
 } & (
   | { trigger: ReactElement; open?: undefined; onOpenChange?: undefined }
@@ -17,7 +21,10 @@ type DeleteCommentConfirmProps = {
 );
 
 /** Asks before a comment's words are deleted where no undo brings them back. */
-export const DeleteCommentConfirm = (props: DeleteCommentConfirmProps) => {
+export const DeleteCommentConfirm = ({
+  failureFallback,
+  ...props
+}: DeleteCommentConfirmProps) => {
   const t = useTranslations();
   return (
     <DestructiveConfirm
@@ -25,7 +32,7 @@ export const DeleteCommentConfirm = (props: DeleteCommentConfirmProps) => {
       cancelLabel={t("common.cancel")}
       confirmLabel={t("common.deleteComment")}
       description={t("common.cannotBeUndone")}
-      failureMessage={t("errors.actionFailed")}
+      describeFailure={(error) => describeUserError(error, failureFallback)}
       title={t("common.deleteCommentTitle")}
     />
   );

@@ -611,6 +611,8 @@
       "browserSiteDeleteNotes": "حذف الملاحظات",
       "browserSiteDeleteNotesFor": "حذف ملاحظات {site}",
       "browserSiteDeleteNotesTitle": "حذف الملاحظات الخاصة بـ {site}؟",
+      "browserSiteNoteDelete": "حذف الملاحظة",
+      "browserSiteNoteDeleteTitle": "حذف الملاحظة عن {step}؟",
       "browserSiteNoteKinds": {
         "fixed": "تم الإصلاح",
         "works": "تعمل"

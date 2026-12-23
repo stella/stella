@@ -14,7 +14,7 @@ import { usePermissions } from "@/hooks/use-permissions";
 import { useDeleteContact } from "@/lib/contacts/mutations";
 import { contactsKeys } from "@/lib/contacts/queries";
 import { detached } from "@/lib/detached";
-import { notifyUserError, notifyUserProblem } from "@/lib/errors/user-toast";
+import { describeUserError, notifyUserProblem } from "@/lib/errors/user-toast";
 
 type ContactRowActionsProps = {
   contact: { id: string; displayName: string; clientMatterCount: number };
@@ -47,9 +47,6 @@ export const ContactRowActions = ({ contact }: ContactRowActionsProps) => {
             title: t("success.contactDeleted"),
             type: "success",
           });
-        },
-        onError: (error) => {
-          notifyUserError(error, t("errors.actionFailed"));
         },
       },
     );
@@ -92,7 +89,9 @@ export const ContactRowActions = ({ contact }: ContactRowActionsProps) => {
         confirmLabel={t("common.delete")}
         confirmation={contact.displayName}
         description={t("contacts.deleteContactConfirmDescription")}
-        failureMessage={t("errors.actionFailed")}
+        describeFailure={(error) =>
+          describeUserError(error, t("errors.actionFailed"))
+        }
         inputLabel={t("common.typeNameToConfirm")}
         loading={deleteContact.isPending}
         onConfirm={handleDelete}

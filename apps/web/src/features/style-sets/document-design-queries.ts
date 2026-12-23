@@ -222,7 +222,7 @@ export const useDocumentDesignWrites = () => {
       await queryClient.invalidateQueries({ queryKey });
     },
   });
-  const save = async (change: Change) => {
+  const save = async (change: Exclude<Change, { type: "remove" }>) => {
     const result = await Result.tryPromise(
       async () => await mutation.mutateAsync(change),
     );
@@ -231,12 +231,7 @@ export const useDocumentDesignWrites = () => {
     }
     const error = result.error.cause;
     if (APIError.is(error) && error.status === 409) {
-      notifyUserProblem(
-        "expected",
-        change.type === "remove"
-          ? t("styleSets.compose.inUse")
-          : t("styleSets.compose.duplicate"),
-      );
+      notifyUserProblem("expected", t("styleSets.compose.duplicate"));
     } else {
       notifyUserError(error, t("errors.actionFailed"));
     }
@@ -251,6 +246,8 @@ export const useDocumentDesignWrites = () => {
     ) => await save({ type: "save", name, options, isDefault }),
     uploadLetterhead: async (name: string, file: File) =>
       await save({ type: "upload", name, file }),
-    remove: async (item: Removal) => await save({ type: "remove", item }),
+    /** Rejects on a failure, which the confirmation shows. */
+    remove: async (item: Removal) =>
+      await mutation.mutateAsync({ type: "remove", item }),
   };
 };

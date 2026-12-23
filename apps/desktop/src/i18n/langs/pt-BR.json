@@ -1754,7 +1754,6 @@
       "deleteDescription": "{name} e seu texto revisado são excluídos deste computador. As cópias que você salvou em outro lugar permanecem.",
       "deleteFailed": "Não foi possível excluir a transcrição. Tente novamente.",
       "deleteTitle": "Excluir esta transcrição?",
-      "deleting": "Excluindo…",
       "discardChanges": "Descartar alterações",
       "empty": "Escolha uma gravação para fazer sua primeira transcrição.",
       "gone": "Esta transcrição não está mais guardada. Copie o texto para manter suas alterações.",

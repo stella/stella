@@ -28,6 +28,7 @@ import { UserIdentity } from "@/components/user-avatar";
 import { useSingleFlight } from "@/hooks/use-single-flight";
 import { detached } from "@/lib/detached";
 import { APIError } from "@/lib/errors/api";
+import { describeUserError } from "@/lib/errors/user-toast";
 import type { useManageOrganizationGroups } from "@/lib/organization/groups";
 import type { OrganizationGroup } from "@/lib/organization/queries";
 
@@ -366,7 +367,9 @@ export const KnowhowGroups = ({
                       cancelLabel={t("common.cancel")}
                       confirmLabel={t("common.delete")}
                       confirmation={name}
-                      failureMessage={t("errors.actionFailed")}
+                      describeFailure={(error) =>
+                        describeUserError(error, t("errors.actionFailed"))
+                      }
                       inputLabel={t("common.typeNameToConfirm")}
                       loading={management.isPending}
                       onConfirm={async () => {

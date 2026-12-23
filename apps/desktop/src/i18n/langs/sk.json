@@ -1754,7 +1754,6 @@
       "deleteDescription": "{name} aj jeho upravený text sa z tohto počítača odstránia. Kópie uložené inde zostanú.",
       "deleteFailed": "Prepis sa nepodarilo odstrániť. Skúste to znova.",
       "deleteTitle": "Odstrániť tento prepis?",
-      "deleting": "Odstraňuje sa…",
       "discardChanges": "Zahodiť zmeny",
       "empty": "Vyberte nahrávku a vytvorte prvý prepis.",
       "gone": "Tento prepis už nie je uložený. Skopírujte text, aby ste o zmeny neprišli.",

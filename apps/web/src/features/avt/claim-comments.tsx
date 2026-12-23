@@ -54,10 +54,7 @@ export const ClaimComments = ({
     mine: comment.mine,
     deletion: {
       type: "permanent",
-      run: async () => {
-        await remove(comment.id);
-        return "done";
-      },
+      run: async () => await remove(comment.id),
     },
     onEdit: async (edit) =>
       saveCommentEdit({

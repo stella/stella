@@ -12,7 +12,7 @@ import { stellaToast } from "@stll/ui/toast";
 import { api } from "@/lib/api";
 import { invokeCapability } from "@/lib/capabilities/capability-request";
 import { detached } from "@/lib/detached";
-import { toAPIError } from "@/lib/errors/api";
+import { toAPIError, unwrapApiResponse } from "@/lib/errors/api";
 import { notifyUserError } from "@/lib/errors/user-toast";
 import { useIdempotentSubmit } from "@/lib/idempotency/use-idempotent-submit";
 import { knowledgeKeys } from "@/lib/knowledge/queries";
@@ -168,10 +168,7 @@ export const useSkillHistoryActions = (options: SkillHistoryActionsOptions) => {
     const response = await skill
       .comments({ commentId: toSafeId<"agentSkillComment">(commentId) })
       .delete();
-    if (response.error) {
-      report(response.error);
-      return "failed";
-    }
+    unwrapApiResponse(response);
     invalidateComments();
     return "done";
   };
@@ -230,10 +227,7 @@ export const useSkillHistoryActions = (options: SkillHistoryActionsOptions) => {
     const response = await skill
       .proposals({ proposalId: toSafeId<"agentSkillProposal">(proposalId) })
       .delete();
-    if (response.error) {
-      report(response.error);
-      return "failed";
-    }
+    unwrapApiResponse(response);
     invalidateProposals();
     return "done";
   };

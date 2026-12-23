@@ -68,7 +68,11 @@ import {
   isUnconfirmedWriteError,
   unwrapApiResponse,
 } from "@/lib/errors/api";
-import { fieldIssueOrToast, notifyUserError } from "@/lib/errors/user-toast";
+import {
+  describeUserError,
+  fieldIssueOrToast,
+  notifyUserError,
+} from "@/lib/errors/user-toast";
 import { useIdempotentMutation } from "@/lib/idempotency/use-idempotent-mutation";
 import type { IdempotentRequest } from "@/lib/idempotency/use-idempotent-submit";
 import { useObservedMutationState } from "@/lib/idempotency/use-observed-mutation-state";
@@ -401,7 +405,7 @@ const MatterRateManagementDialog = ({
         setDefaultTable: (id) => updateTable.mutate(id, { onError }),
         chosenDefaultId,
         deleteTable: async (id) =>
-          await deleteTable.mutateAsync({ id, workspaceId }, { onError }),
+          await deleteTable.mutateAsync({ id, workspaceId }),
         createEntry: async (values) =>
           await createEntry.mutateAsync({ ...values, workspaceId }),
         deleteEntry: async (values) =>
@@ -561,11 +565,9 @@ const RateCardManagementDialog = ({
         createTable: async (values) => await createTable.mutateAsync(values),
         setDefaultTable: (id) => updateTable.mutate(id, { onError }),
         chosenDefaultId,
-        deleteTable: async (id) =>
-          await deleteTable.mutateAsync(id, { onError }),
+        deleteTable: async (id) => await deleteTable.mutateAsync(id),
         createEntry: async (values) => await createEntry.mutateAsync(values),
-        deleteEntry: async (values) =>
-          await deleteEntry.mutateAsync(values, { onError }),
+        deleteEntry: async (values) => await deleteEntry.mutateAsync(values),
       }}
     />
   );
@@ -770,7 +772,9 @@ const RateTablesView = ({
                   description={t("billing.rates.deleteRateTableConsequence", {
                     count: table.entryCount,
                   })}
-                  failureMessage={t("errors.actionFailed")}
+                  describeFailure={(error) =>
+                    describeUserError(error, t("common.somethingWentWrong"))
+                  }
                   onConfirm={async () => {
                     await writes.deleteTable(table.id);
                     return "done";
@@ -1546,7 +1550,9 @@ const DeleteRateAction = ({
         date: format.dateTime(plainDateEpoch(entry.effectiveFrom), MEDIUM_DATE),
         rate: `${formatCurrencyAmount(entry.hourlyRate, currency)}${t("billing.rates.perHour")}`,
       })}
-      failureMessage={t("errors.actionFailed")}
+      describeFailure={(error) =>
+        describeUserError(error, t("common.somethingWentWrong"))
+      }
       onConfirm={async () => {
         await onDelete({ rateTableId, id: entry.id });
         return "done";

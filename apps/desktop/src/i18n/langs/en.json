@@ -1754,7 +1754,6 @@
       "deleteDescription": "{name} and its cleaned-up text are deleted from this computer. Copies you saved elsewhere stay.",
       "deleteFailed": "The transcript could not be deleted. Try again.",
       "deleteTitle": "Delete this transcript?",
-      "deleting": "Deleting…",
       "discardChanges": "Discard changes",
       "empty": "Choose a recording to make your first transcript.",
       "gone": "This transcript is no longer kept. Copy the text to keep your changes.",

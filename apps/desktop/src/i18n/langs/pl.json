@@ -1754,7 +1754,6 @@
       "deleteDescription": "{name} i jej tekst po korekcie zostaną usunięte z tego komputera. Kopie zapisane gdzie indziej pozostaną.",
       "deleteFailed": "Nie udało się usunąć transkrypcji. Spróbuj ponownie.",
       "deleteTitle": "Usunąć tę transkrypcję?",
-      "deleting": "Usuwanie…",
       "discardChanges": "Odrzuć zmiany",
       "empty": "Wybierz nagranie, aby utworzyć pierwszą transkrypcję.",
       "gone": "Ta transkrypcja nie jest już przechowywana. Skopiuj tekst, aby zachować zmiany.",

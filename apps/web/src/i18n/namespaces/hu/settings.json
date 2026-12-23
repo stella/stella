@@ -611,6 +611,8 @@
       "browserSiteDeleteNotes": "Jegyzetek törlése",
       "browserSiteDeleteNotesFor": "{site} jegyzeteinek törlése",
       "browserSiteDeleteNotesTitle": "Törli a(z) {site} webhely jegyzeteit?",
+      "browserSiteNoteDelete": "Jegyzet törlése",
+      "browserSiteNoteDeleteTitle": "Törli a(z) {step} lépés jegyzetét?",
       "browserSiteNoteKinds": {
         "fixed": "Javítva",
         "works": "Működik"

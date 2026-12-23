@@ -1,6 +1,7 @@
 import { createContext, use } from "react";
 import type { ComponentProps, ReactNode } from "react";
 
+import { panic } from "better-result";
 import { useTranslations } from "use-intl";
 
 import { Button } from "@stll/ui/button";
@@ -10,10 +11,10 @@ import {
 } from "@stll/ui/destructive-confirm-dialog";
 
 import { detached } from "@/lib/detached";
+import { describeUserError } from "@/lib/errors/user-toast";
 import type {
   InvoiceTransition,
   InvoiceTransitionAction,
-  InvoiceTransitionResult,
 } from "@/lib/workspaces/mutations/invoices";
 
 /** Why the invoice's status cannot be acted on now, whatever the action. */
@@ -64,20 +65,6 @@ export const InvoiceActionButton = ({
   );
 };
 
-/**
- * What the question does once the change settled. A refusal was already
- * reported with its reason, so the dialog adds nothing; the page itself says
- * when the status is unknown or out of date.
- */
-const CONFIRM_OUTCOMES = {
-  applied: "done",
-  applied_unread: "done",
-  unconfirmed: "done",
-  not_applied: "keep-open",
-  refused: "keep-open",
-  not_started: "failed",
-} as const satisfies Record<InvoiceTransitionResult, DestructiveConfirmOutcome>;
-
 type InvoiceTransitionButtonProps = {
   transition: InvoiceTransition;
   action: InvoiceTransitionAction;
@@ -103,7 +90,29 @@ export const InvoiceTransitionButton = ({
   const t = useTranslations();
   const block = useTransitionBlock(state);
   const disabledReason = block ?? blockedReason;
-  const confirm = async () => CONFIRM_OUTCOMES[await run(action)];
+  // The page itself says when the status is unknown or out of date.
+  const confirm = async (): Promise<DestructiveConfirmOutcome> => {
+    const result = await run(action, { errorOwner: "dialog" });
+    switch (result.type) {
+      case "applied":
+      case "applied_unread":
+      case "unconfirmed":
+        return "done";
+      case "not_applied":
+      case "refused": {
+        const message = describeUserError(
+          result.error,
+          t("common.somethingWentWrong"),
+        );
+        return message === null ? "keep-open" : { type: "failed", message };
+      }
+      case "not_started":
+        return { type: "failed", message: t("errors.actionFailed") };
+      default:
+        result satisfies never;
+        return panic("Unhandled invoice transition result");
+    }
+  };
   const button = (
     <Button
       disabled={disabledReason !== undefined}
@@ -112,7 +121,13 @@ export const InvoiceTransitionButton = ({
       size={size}
       variant={variant}
       {...(confirmation === undefined
-        ? { onClick: () => detached(run(action), "invoices.change-status") }
+        ? {
+            onClick: () =>
+              detached(
+                run(action, { errorOwner: "toast" }),
+                "invoices.change-status",
+              ),
+          }
         : {})}
     >
       {children}
@@ -124,7 +139,9 @@ export const InvoiceTransitionButton = ({
     <DestructiveConfirm
       {...confirmation}
       cancelLabel={t("common.cancel")}
-      failureMessage={t("errors.actionFailed")}
+      describeFailure={(error) =>
+        describeUserError(error, t("errors.actionFailed"))
+      }
       onConfirm={confirm}
       trigger={button}
     />

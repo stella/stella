@@ -731,7 +731,10 @@ test.each(confirmedDeletes)(
 
     await openConfirmation(trigger, itemName);
     await answerConfirmation(trigger);
-    await screen.findByText(messages.errors.actionFailed);
+    const question = within(await screen.findByRole("alertdialog"));
+    expect((await question.findByRole("alert")).textContent).toBe(
+      messages.common.somethingWentWrong,
+    );
     expect(deletes).toEqual([expect.objectContaining(sent)]);
 
     refuse = false;

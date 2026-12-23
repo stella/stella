@@ -76,7 +76,7 @@ export const UploadDocumentDialog = ({
   const [optionDraft, setOptionDraft] = useState("");
   const createWorkspace = useCreateWorkspace();
   const draftOnce = useSingleFlight();
-  const deleteWorkspace = useDeleteWorkspace();
+  const deleteWorkspace = useDeleteWorkspace({ errorOwner: "toast" });
   // Bumped when the dialog moves on, so a draft still being created is
   // deleted on arrival instead of selected.
   const draftRequest = useRef(0);

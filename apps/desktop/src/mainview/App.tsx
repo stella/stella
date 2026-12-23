@@ -1181,8 +1181,7 @@ const App = () => {
       invoke<unknown>("account_disconnect"),
     );
     if (files.isErr()) {
-      setError(t("errorDisconnectAccount"));
-      return "failed";
+      return { type: "failed", message: t("errorDisconnectAccount") };
     }
     setAccountState({ status: "disconnected", server });
     setDisconnecting(disconnectStepAfter(files.value));

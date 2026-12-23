@@ -611,6 +611,8 @@
       "browserSiteDeleteNotes": "Notizen löschen",
       "browserSiteDeleteNotesFor": "Notizen zu {site} löschen",
       "browserSiteDeleteNotesTitle": "Notizen zu {site} löschen?",
+      "browserSiteNoteDelete": "Notiz löschen",
+      "browserSiteNoteDeleteTitle": "Notiz zu {step} löschen?",
       "browserSiteNoteKinds": {
         "fixed": "Behoben",
         "works": "Funktioniert"

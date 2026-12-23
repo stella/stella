@@ -29,6 +29,7 @@ import type {
 } from "@/components/pdf/annotations/use-document-marks";
 import { useFormatter } from "@/i18n/formatting-context";
 import { detached } from "@/lib/detached";
+import { detachedUserAction } from "@/lib/errors/user-toast";
 
 const MARK_TIME_FORMAT = {
   day: "numeric",
@@ -96,10 +97,7 @@ const commentItem = (
   mine: mark.mine,
   deletion: {
     type: "permanent",
-    run: async () => {
-      await marks.remove(mark.id);
-      return "done";
-    },
+    run: async () => await marks.remove(mark.id),
   },
   onEdit: async (edit) =>
     saveCommentEdit({
@@ -323,7 +321,10 @@ const DetachedMark = ({
             setDeleting(true);
             return;
           }
-          detached(marks.remove(mark.id), "document-annotations.remove");
+          detachedUserAction(marks.remove(mark.id), {
+            context: "document-annotations.remove",
+            failureMessage: t("legalReader.annotations.deleteFailed"),
+          });
         }}
         staleLabel={t(detachedLabelKey(reason), {
           page: String(mark.pageNumber),
@@ -332,6 +333,7 @@ const DetachedMark = ({
         timestamp={createdAt}
       />
       <DeleteCommentConfirm
+        failureFallback={t("legalReader.annotations.deleteFailed")}
         onConfirm={async () => {
           await marks.remove(mark.id);
           return "done";

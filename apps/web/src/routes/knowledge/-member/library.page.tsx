@@ -147,7 +147,7 @@ import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
 import { invokeCapability } from "@/lib/capabilities/capability-request";
 import { detached } from "@/lib/detached";
 import { unwrapApiResponse } from "@/lib/errors/api";
-import { notifyUserError } from "@/lib/errors/user-toast";
+import { describeUserError, notifyUserError } from "@/lib/errors/user-toast";
 import {
   LIBRARY_KINDS,
   type LibraryKind,
@@ -160,6 +160,7 @@ import {
   libraryStyleSetsOptions,
   libraryTemplatesOptions,
 } from "@/lib/knowledge/library-queries";
+import { isPageEscape } from "@/lib/page-escape";
 import { queryView } from "@/lib/query-view.logic";
 import { toSafeId } from "@/lib/safe-id";
 import { useQueryViewError } from "@/lib/use-query-view";
@@ -879,7 +880,7 @@ const LibraryCatalogueList = ({
       }
       return;
     }
-    if (event.key === "Escape" && selectedWorkId !== null) {
+    if (isPageEscape(event) && selectedWorkId !== null) {
       event.preventDefault();
       onClearSelection();
     }
@@ -1473,9 +1474,6 @@ const useLibraryCatalogMutations = ({
       onDeletedWork();
       await invalidate();
     },
-    onError: (error) => {
-      notifyUserError(error, t("common.unexpectedError"));
-    },
   });
 
   const setWorkCollectionsMutation = useResourceMutation({
@@ -1955,7 +1953,9 @@ const MemberLibraryPage = () => {
         confirmLabel={t("common.delete")}
         confirmation={deleteTarget?.title ?? ""}
         description={t("internalLibrary.deleteConfirmDescription")}
-        failureMessage={t("errors.actionFailed")}
+        describeFailure={(error) =>
+          describeUserError(error, t("common.unexpectedError"))
+        }
         inputLabel={t("clauses.titleLabel")}
         onConfirm={async () => {
           if (deleteTarget) {

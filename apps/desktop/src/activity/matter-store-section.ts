@@ -158,8 +158,12 @@ export function useStoredSection<T>(binding: StoreBinding<T>) {
   const pending = useRef<Promise<unknown>>(Promise.resolve());
   /** Applies `change` to the latest value. When another window saved first
    * it reads again and applies the same change once more; a second conflict
-   * drops the change and says so. Resolves to whether it was saved. */
-  const update = async (change: (value: T) => T): Promise<boolean> => {
+   * drops the change and says so. Resolves to whether it was saved. A failure
+   * sets `saveFailed`, unless the dialog that asked shows it. */
+  const update = async (
+    change: (value: T) => T,
+    errorOwner: "page" | "dialog" = "page",
+  ): Promise<boolean> => {
     const applied = pending.current
       .then(async () => {
         const first = await save(latest.current, change);
@@ -171,10 +175,11 @@ export function useStoredSection<T>(binding: StoreBinding<T>) {
           report(binding.window, DESKTOP_TELEMETRY_OPERATIONS.activityUpdate);
         }
         setSaveFailed(
-          outcome === SAVE_OUTCOMES.conflict ||
-            outcome === SAVE_OUTCOMES.failed ||
-            (first === SAVE_OUTCOMES.conflict &&
-              outcome === SAVE_OUTCOMES.notLoaded),
+          errorOwner === "page" &&
+            (outcome === SAVE_OUTCOMES.conflict ||
+              outcome === SAVE_OUTCOMES.failed ||
+              (first === SAVE_OUTCOMES.conflict &&
+                outcome === SAVE_OUTCOMES.notLoaded)),
         );
         return outcome === SAVE_OUTCOMES.saved;
       })
@@ -184,7 +189,7 @@ export function useStoredSection<T>(binding: StoreBinding<T>) {
           DESKTOP_TELEMETRY_OPERATIONS.activityUpdate,
           error,
         );
-        setSaveFailed(true);
+        setSaveFailed(errorOwner === "page");
         return false;
       });
     pending.current = applied;

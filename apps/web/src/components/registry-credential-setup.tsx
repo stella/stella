@@ -21,7 +21,7 @@ import { api } from "@/lib/api";
 import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
 import { detached } from "@/lib/detached";
 import { isUnconfirmedWriteError, unwrapApiResponse } from "@/lib/errors/api";
-import { notifyUserError } from "@/lib/errors/user-toast";
+import { describeUserError, notifyUserError } from "@/lib/errors/user-toast";
 import { resourceMutation } from "@/lib/workspace-realtime";
 
 type RegistryCredentialSetupProps = {
@@ -81,10 +81,13 @@ export const RegistryCredentialSetup = ({
       ]),
       "registry-credential.refresh-lookups",
     );
-  const reportFailure = (error: Error) => {
+  const refreshWhenUnconfirmed = (error: Error) => {
     if (isUnconfirmedWriteError(error)) {
       refreshLookups();
     }
+  };
+  const reportFailure = (error: Error) => {
+    refreshWhenUnconfirmed(error);
     notifyUserError(error, t("common.somethingWentWrong"));
   };
   const saveCredential = resourceMutation({
@@ -142,7 +145,7 @@ export const RegistryCredentialSetup = ({
       setCredential("");
       refreshLookups();
     },
-    onError: reportFailure,
+    onError: refreshWhenUnconfirmed,
   });
 
   if (!canConfigure) {
@@ -222,7 +225,9 @@ export const RegistryCredentialSetup = ({
             cancelLabel={t("common.cancel")}
             confirmLabel={t("search.registryCredentialRemove")}
             description={t("search.registryCredentialRemoveConsequence")}
-            failureMessage={t("errors.actionFailed")}
+            describeFailure={(error) =>
+              describeUserError(error, t("common.somethingWentWrong"))
+            }
             onConfirm={async () => {
               await remove.mutateAsync();
               return "done";

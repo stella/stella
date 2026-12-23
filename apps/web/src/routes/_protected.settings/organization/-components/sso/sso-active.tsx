@@ -69,7 +69,7 @@ import { SSO_PROTOCOL_NAMES } from "@/features/sso/sso-providers";
 import { SSO_SETUP_PICKER } from "@/features/sso/sso-setup-kinds";
 import { useFormatter } from "@/i18n/formatting-context";
 import type { TranslationKey } from "@/i18n/types";
-import { notifyUserError } from "@/lib/errors/user-toast";
+import { describeUserError, notifyUserError } from "@/lib/errors/user-toast";
 import { resourceMutation } from "@/lib/workspace-realtime";
 
 import { SsoDomains } from "./sso-domains";
@@ -186,9 +186,6 @@ const SsoConnections = ({
         type: "success",
       });
     },
-    onError: (error) => {
-      notifyUserError(error, t("errors.actionFailed"));
-    },
   });
 
   const confirmDeleteProvider =
@@ -285,14 +282,16 @@ const SsoConnections = ({
         confirmation={pendingDeleteLabel}
         confirmLabel={t("common.delete")}
         description={pendingDeleteLabel}
-        failureMessage={t("errors.actionFailed")}
+        describeFailure={(error) =>
+          describeUserError(error, t("errors.actionFailed"))
+        }
         inputLabel={t("admin.deleteTypeToConfirm", {
           name: pendingDeleteLabel,
         })}
         loading={deleteProviderMutation.isPending}
         onConfirm={confirmDeleteProvider}
         onOpenChange={(open) => {
-          if (!open && !deleteProviderMutation.isPending) {
+          if (!open) {
             setPendingDelete(null);
           }
         }}
@@ -772,9 +771,6 @@ const SsoScim = ({
       });
       await onChanged();
     },
-    onError: (error) => {
-      notifyUserError(error, t("errors.actionFailed"));
-    },
   });
 
   return (
@@ -864,7 +860,9 @@ const SsoScim = ({
                 description={t(
                   "settings.organization.sso.active.scimRevokeTokenConsequence",
                 )}
-                failureMessage={t("errors.actionFailed")}
+                describeFailure={(error) =>
+                  describeUserError(error, t("errors.actionFailed"))
+                }
                 onConfirm={async () => {
                   await revokeTokenMutation.mutateAsync(token.id);
                   return "done";

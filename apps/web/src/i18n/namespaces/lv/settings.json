@@ -611,6 +611,8 @@
       "browserSiteDeleteNotes": "Dzēst piezīmes",
       "browserSiteDeleteNotesFor": "Dzēst vietnes {site} piezīmes",
       "browserSiteDeleteNotesTitle": "Vai dzēst vietnes {site} piezīmes?",
+      "browserSiteNoteDelete": "Dzēst piezīmi",
+      "browserSiteNoteDeleteTitle": "Vai dzēst piezīmi par soli {step}?",
       "browserSiteNoteKinds": {
         "fixed": "Izlabots",
         "works": "Darbojas"

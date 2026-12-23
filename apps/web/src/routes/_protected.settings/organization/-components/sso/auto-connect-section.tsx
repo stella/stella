@@ -40,7 +40,7 @@ import {
   trustOrgAutoConnectIssuer,
 } from "@/features/auto-connect/auto-connect-api";
 import { useTextSubmission } from "@/hooks/use-text-submission";
-import { notifyUserError } from "@/lib/errors/user-toast";
+import { describeUserError, notifyUserError } from "@/lib/errors/user-toast";
 import { queryView } from "@/lib/query-view.logic";
 import { formatFullTimestamp } from "@/lib/relative-time";
 import { resourceMutation } from "@/lib/workspace-realtime";
@@ -152,9 +152,6 @@ const TrustedIssuers = ({
         type: "success",
       });
     },
-    onError: (error) => {
-      notifyUserError(error, t("errors.actionFailed"));
-    },
   });
 
   const confirmRemove = async (): Promise<DestructiveConfirmOutcome> => {
@@ -211,12 +208,14 @@ const TrustedIssuers = ({
         confirmation={pendingIssuer}
         confirmLabel={t("common.remove")}
         description={t("settings.organization.autoConnect.removeDescription")}
-        failureMessage={t("errors.actionFailed")}
+        describeFailure={(error) =>
+          describeUserError(error, t("errors.actionFailed"))
+        }
         inputLabel={t("admin.deleteTypeToConfirm", { name: pendingIssuer })}
         loading={removeMutation.isPending}
         onConfirm={confirmRemove}
         onOpenChange={(open) => {
-          if (!open && !removeMutation.isPending) {
+          if (!open) {
             setPendingRemove(null);
           }
         }}

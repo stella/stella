@@ -28,13 +28,16 @@ const REPOSITORY_ROOT = path.resolve(WEB_ROOT, "../../..");
 const DESTRUCTIVE_NAME = /^(?:delete|remove|discard|revoke|erase|void)/iu;
 const DESTRUCTIVE_HOOK = /^use(?:Delete|Remove|Discard|Revoke|Erase|Void)/u;
 const MUTATE = new Set(["mutate", "mutateAsync"]);
-const CLICK_HANDLERS = new Set(["onClick", "onSelect"]);
+/** Sends a native command by name: `invoke("dictation_learned_delete")`. */
+const SEND_COMMAND = /^(?:invoke|onCommand|runCommand)$/u;
+const DESTRUCTIVE_COMMAND =
+  /(?:^|_)(?:delete|remove|discard|revoke|erase)(?:_|$)/u;
+const CLICK_HANDLERS = new Set(["onClick", "onPress", "onSelect"]);
 /**
  * What these hold runs only after the person was asked. A dialog's body is not
  * among them: a list inside a dialog has rows of its own to delete.
  */
-const CONFIRM_ELEMENT =
-  /^(?:AlertDialog\w*|DestructiveConfirm\w*|DialogFooter)$/u;
+const CONFIRM_ELEMENT = /^(?:AlertDialog\w*|DestructiveConfirm\w*)$/u;
 /** Buttons that answer a question instead of naming what they do. */
 const GENERIC_ANSWER = /^(?:ok|okay|yes|confirm|continue|proceed|submit)$/iu;
 
@@ -160,6 +163,10 @@ const propLocal = (component: FunctionNode, prop: string) => {
  * Click handlers that send a delete, directly, through functions of the same
  * file or through a prop of a component in it, with no confirmation between
  * the click and the write.
+ *
+ * It does not see a keyboard shortcut, a handler that comes from another file,
+ * a native command whose name is not written at the call, or a delete called
+ * something else. Those are the reviewer's to find.
  */
 const oneClickDeletes = (source: ParsedSource): Site[] => {
   const { calls, functions, mutations } = declarationsOf(source);
@@ -171,8 +178,20 @@ const oneClickDeletes = (source: ParsedSource): Site[] => {
       [...functions].some(([name, fn]) => fn === node && isComponentName(name)),
     );
 
-  /** The mutation whose `mutate` this expression reads. */
+  /** The native delete this expression sends, or the mutation it reads. */
   const writeOf = (node: Node): string | undefined => {
+    if (
+      node.type === "CallExpression" &&
+      node.callee.type === "Identifier" &&
+      SEND_COMMAND.test(node.callee.name)
+    ) {
+      const command = node.arguments.at(0);
+      return command?.type === "Literal" &&
+        typeof command.value === "string" &&
+        DESTRUCTIVE_COMMAND.test(command.value)
+        ? command.value
+        : undefined;
+    }
     if (
       node.type !== "MemberExpression" ||
       node.computed ||
@@ -327,7 +346,32 @@ const IMMEDIATE = new Map([
     "apps/web/src/routes/_protected.settings/organization/-components/organization/dictation-vocabulary-card.tsx#remove",
     "One word, typed again in the same field.",
   ],
+  [
+    "apps/desktop/src/mainview/LocalLinkedFoldersSection.tsx#local_linked_folders_remove",
+    "Unlinks a folder, which stays on disk; the same button adds it again.",
+  ],
+  [
+    "apps/desktop/src/mainview/LocalSkillFoldersSection.tsx#local_skill_folders_remove",
+    "Unlinks a folder, which stays on disk; the same button adds it again.",
+  ],
+  [
+    "apps/desktop/src/mainview/SigningDriverSection.tsx#signing_driver_remove",
+    "Forgets the path of a file, which stays on disk and is chosen again.",
+  ],
 ]);
+
+/** Deletes sent from a dialog that asks with more than a yes: each with what. */
+const ASKED_IN_PLACE = new Map([
+  [
+    "apps/web/src/features/billing/invoice-removal-action.tsx#remove",
+    "The dialog names the invoice and asks for a reason.",
+  ],
+  [
+    "apps/desktop/src/clipboard/ClipboardPinDialog.tsx#clipboard_remove_pins",
+    "The dialog names the account and organization the groups leave.",
+  ],
+]);
+const REASONED = new Map([...IMMEDIATE, ...ASKED_IN_PLACE]);
 
 const componentSources = () =>
   [...sourceFileIndex(WEB_ROOT), ...sourceFileIndex(DESKTOP_ROOT)]
@@ -357,12 +401,11 @@ test(
     expect(
       found.filter(
         ({ file, key, line }) =>
-          !IMMEDIATE.has(key) &&
-          guardEnforcesLine({ guard: GUARD, file, line }),
+          !REASONED.has(key) && guardEnforcesLine({ guard: GUARD, file, line }),
       ),
     ).toEqual([]);
     const seen = new Set(found.map(({ key }) => key));
-    expect([...IMMEDIATE.keys()].filter((key) => !seen.has(key))).toEqual([]);
+    expect([...REASONED.keys()].filter((key) => !seen.has(key))).toEqual([]);
   },
   SOURCE_TREE_SCAN_TIMEOUT_MS,
 );
@@ -388,6 +431,29 @@ test("finds a delete behind a click, through functions of the same file", () => 
     "remove",
     "remove",
     "erase",
+  ]);
+});
+
+test("finds a delete behind a row action, a native command or a plain dialog", () => {
+  const source = parse(`
+    const Row = () => {
+      const remove = useMutation(options);
+      return <>
+        <ItemRow actions={[{ kind: "button", onPress: () => remove.mutate(id) }]} />
+        <Button onClick={() => void send(async () => invoke("words_delete"))} />
+        <Button onClick={() => onCommand("words_delete_all", {}, onClose)} />
+        <Button onClick={() => invoke("deleted_words_read")} />
+        <Dialog><DialogFooter>
+          <Button onClick={() => remove.mutate(id)} />
+        </DialogFooter></Dialog>
+      </>;
+    };
+  `);
+  expect(oneClickDeletes(source).map(({ write }) => write)).toEqual([
+    "remove",
+    "words_delete",
+    "words_delete_all",
+    "remove",
   ]);
 });
 
@@ -426,7 +492,6 @@ test("accepts a delete that a confirmation runs", () => {
       return <>
         <DestructiveConfirm onConfirm={handle} trigger={<Button />} />
         <AlertDialogFooter><Button onClick={handle} /></AlertDialogFooter>
-        <DialogFooter><Button onClick={handle} /></DialogFooter>
         <Button onClick={() => ask({ onConfirm: () => remove.mutate(id) })} />
         <Asking onRemove={handle} />
       </>;

@@ -18,6 +18,7 @@ import { Prose } from "@stll/ui/prose";
 
 import { QueryViewFeedback } from "@/components/query-view-feedback";
 import { useFormatter } from "@/i18n/formatting-context";
+import { describeUserError } from "@/lib/errors/user-toast";
 import {
   type OpenSkillBlindTest,
   type SkillBlindTest,
@@ -82,12 +83,7 @@ const LoadedTest = ({ actions, onDeleted, test }: LoadedTestProps) => {
   const matterName = test.workspaceName ?? t("common.matter");
   const { labelKey, tone } = STATUS_VIEW[test.status];
   const remove = async (): Promise<DestructiveConfirmOutcome> => {
-    const removed = await Result.tryPromise(
-      async () => await actions.remove.mutateAsync(),
-    );
-    if (Result.isError(removed)) {
-      return "failed";
-    }
+    await actions.remove.mutateAsync();
     onDeleted();
     return "done";
   };
@@ -123,7 +119,9 @@ const LoadedTest = ({ actions, onDeleted, test }: LoadedTestProps) => {
         confirmation={matterName}
         confirmLabel={t("common.delete")}
         description={tTests("deleteDescription")}
-        failureMessage={t("errors.actionFailed")}
+        describeFailure={(error) =>
+          describeUserError(error, t("errors.actionFailed"))
+        }
         inputLabel={tTests("deleteConfirmation")}
         loading={actions.remove.isPending}
         onConfirm={remove}

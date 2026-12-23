@@ -38,6 +38,7 @@ import { InlineDecisionCitation } from "@/components/references/inline-decision-
 import { inlineDecisionCitationText } from "@/components/references/inline-decision-citation.logic";
 import { decisionOptions } from "@/features/case-law/queries/decisions";
 import { useFormatter } from "@/i18n/formatting-context";
+import { describeUserError } from "@/lib/errors/user-toast";
 
 import { AnnotationVisibilityToggle } from "./analysis/annotation-visibility-toggle";
 import type { ReaderAnswerCitationTarget } from "./reader-answer-citation.logic";
@@ -360,7 +361,9 @@ const ReaderAnswerActions = ({
         cancelLabel={t("common.cancel")}
         confirmLabel={t("readerAnswers.delete")}
         description={t("readerAnswers.deleteConsequence")}
-        failureMessage={t("errors.actionFailed")}
+        describeFailure={(error) =>
+          describeUserError(error, t("errors.actionFailed"))
+        }
         onConfirm={onDelete}
         onOpenChange={setDeleting}
         open={deleting}

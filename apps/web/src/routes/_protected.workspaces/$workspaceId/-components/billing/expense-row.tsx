@@ -10,6 +10,7 @@ import { cn } from "@stll/ui/utils";
 
 import { formatCurrencyAmount } from "@/components/billing/format-currency";
 import { usePermissions } from "@/hooks/use-permissions";
+import { describeUserError } from "@/lib/errors/user-toast";
 
 import { ExpenseRowFrame } from "./expense-row.pending";
 
@@ -99,7 +100,9 @@ export const ExpenseRow = ({
               description={t("billing.expenses.deleteConsequence", {
                 amount: formatCurrencyAmount(expense.amount, expense.currency),
               })}
-              failureMessage={t("errors.actionFailed")}
+              describeFailure={(error) =>
+                describeUserError(error, t("errors.actionFailed"))
+              }
               onConfirm={async () => {
                 await onDelete(expense.id);
                 return "done";

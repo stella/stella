@@ -1754,7 +1754,6 @@
       "deleteDescription": "{name} e il relativo testo ripulito vengono eliminati da questo computer. Le copie salvate altrove restano.",
       "deleteFailed": "Non è stato possibile eliminare la trascrizione. Riprova.",
       "deleteTitle": "Eliminare questa trascrizione?",
-      "deleting": "Eliminazione…",
       "discardChanges": "Scarta le modifiche",
       "empty": "Scegli una registrazione per creare la tua prima trascrizione.",
       "gone": "Questa trascrizione non è più conservata. Copia il testo per mantenere le modifiche.",

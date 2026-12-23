@@ -89,6 +89,7 @@ test.each([
     });
     const failure = await within(dialog).findByRole("alert");
     expect(failure.textContent).toBe(clipboardSettings.errorSave);
+    expect(view.getAllByRole("alert", { hidden: true })).toEqual([failure]);
     expect(sent).toEqual([{ retention: "week" }]);
     expect(period.textContent).toContain(clipboard.retentionMonth);
 

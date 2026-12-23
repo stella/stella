@@ -818,8 +818,8 @@ test.each(LOSSES)(
       await page.settled();
 
       const question = within(await page.view.findByRole("alertdialog"));
-      expect(page.toast).toHaveBeenCalledTimes(1);
-      expect(question.queryByRole("alert")).toBeNull();
+      expect(await question.findByRole("alert")).toBeDefined();
+      expect(page.toast).not.toHaveBeenCalled();
       expect(page.server.status).toBe(VOID.from);
 
       await act(async () => {
@@ -835,7 +835,7 @@ test.each(LOSSES)(
         }),
       ).toBeDefined();
       expect(page.server.actions).toEqual(["void", "void"]);
-      expect(page.toast).toHaveBeenCalledTimes(1);
+      expect(page.toast).not.toHaveBeenCalled();
     } finally {
       page.close();
     }

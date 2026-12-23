@@ -795,7 +795,9 @@ test.each(["follow-up", "regenerate", "share", "delete"])(
           await hook.result.current.setVisibility("answer-1", "shared");
           break;
         case "delete":
-          expect(await hook.result.current.remove("answer-1")).toBe("failed");
+          expect(await hook.result.current.remove("answer-1")).toMatchObject({
+            type: "failed",
+          });
           break;
       }
       await client.invalidateQueries({ queryKey: ["reader-answers"] });
@@ -805,7 +807,8 @@ test.each(["follow-up", "regenerate", "share", "delete"])(
     );
     expect(
       readerAnswerFailureKind(hook.result.current.errors.get("answer-1")),
-    ).toBe("model");
+      // The dialog that asked says why a delete failed.
+    ).toBe(action === "delete" ? undefined : "model");
   },
 );
 

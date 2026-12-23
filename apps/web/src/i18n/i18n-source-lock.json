@@ -6457,6 +6457,8 @@
   "settings.connections.browserSiteDeleteNotes": "Delete notes",
   "settings.connections.browserSiteDeleteNotesFor": "Delete the notes for {site}",
   "settings.connections.browserSiteDeleteNotesTitle": "Delete the notes for {site}?",
+  "settings.connections.browserSiteNoteDelete": "Delete note",
+  "settings.connections.browserSiteNoteDeleteTitle": "Delete the note on {step}?",
   "settings.connections.browserSiteNoteKinds.fixed": "Fixed",
   "settings.connections.browserSiteNoteKinds.works": "Works",
   "settings.connections.browserSiteNotesCount": "Notes: {count}",

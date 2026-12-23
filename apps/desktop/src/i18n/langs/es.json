@@ -1754,7 +1754,6 @@
       "deleteDescription": "{name} y su texto depurado se eliminan de este ordenador. Las copias que guardó en otro lugar se conservan.",
       "deleteFailed": "No se pudo eliminar la transcripción. Inténtelo de nuevo.",
       "deleteTitle": "¿Eliminar esta transcripción?",
-      "deleting": "Eliminando…",
       "discardChanges": "Descartar cambios",
       "empty": "Elija una grabación para hacer su primera transcripción.",
       "gone": "Esta transcripción ya no se conserva. Copia el texto para no perder tus cambios.",

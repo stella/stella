@@ -66,7 +66,11 @@ import { BrowserFeatureUnsupportedError } from "@/lib/browser-support/gated-feat
 import { detached } from "@/lib/detached";
 import { toAPIError, unwrapApiResponse } from "@/lib/errors/api";
 import { userErrorFromThrown } from "@/lib/errors/user-safe";
-import { notifyUserError, notifyUserProblem } from "@/lib/errors/user-toast";
+import {
+  describeUserError,
+  notifyUserError,
+  notifyUserProblem,
+} from "@/lib/errors/user-toast";
 import { useIdempotentMutation } from "@/lib/idempotency/use-idempotent-mutation";
 import {
   AnonymizedExportNoTextError,
@@ -1174,7 +1178,9 @@ export const AnonymizationFacet = ({
                   cancelLabel={t("common.cancel")}
                   confirmLabel={t("inspector.anonymization.deleteAction")}
                   description={t("inspector.anonymization.deleteConsequence")}
-                  failureMessage={t("errors.actionFailed")}
+                  describeFailure={(error) =>
+                    describeUserError(error, t("errors.actionFailed"))
+                  }
                   onConfirm={async () => {
                     await deleteMutation.mutateAsync({
                       workspaceId,

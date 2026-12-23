@@ -28,10 +28,15 @@ import {
 import { Tabs, TabsList, TabsPanel, TabsTab } from "@stll/ui/tabs";
 
 import { usePermissions } from "@/hooks/use-permissions";
+import { reportActionFailure } from "@/lib/analytics/action-failure";
 import { useAnalytics } from "@/lib/analytics/provider";
 import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
 import { detached } from "@/lib/detached";
-import { notifyUserError, notifyUserProblem } from "@/lib/errors/user-toast";
+import {
+  describeUserError,
+  notifyUserError,
+  notifyUserProblem,
+} from "@/lib/errors/user-toast";
 import { bulkMutateMemories } from "@/lib/memory-api";
 import type { BulkMemoryAction } from "@/lib/memory-api";
 import { resourceMutation } from "@/lib/workspace-realtime";
@@ -446,19 +451,20 @@ const MemoryListBody = ({
 
   const bulkMutation = useMutation({
     mutationFn: runBulkMutation,
-    onSuccess: (failedIds) => {
+    onSuccess: (failedIds, action) => {
       setSelectedIds(failedIds);
-      setConfirmDeleteOpen(false);
-      if (failedIds.length > 0) {
+      if (failedIds.length > 0 && action !== "delete") {
         notifyUserProblem("memory", tErrors("actionFailed"));
       }
     },
-    onError: (error) => {
+    onError: (error, action) => {
       analytics.captureError(error, {
         fingerprintKey: "MemoryListBody:bulk",
         scope: { type: "handler", handlerId: "MemoryListBody:bulk" },
       });
-      notifyUserError(error, tErrors("actionFailed"));
+      if (action !== "delete") {
+        notifyUserError(error, tErrors("actionFailed"));
+      }
     },
     onSettled: async () => {
       await invalidateMemories(queryClient, activeOrganizationId);
@@ -565,14 +571,20 @@ const MemoryListBody = ({
         confirmLabel={commonT("delete")}
         confirmation={commonT("delete")}
         description={t("deleteDescription")}
-        failureMessage={tErrors("actionFailed")}
+        describeFailure={(error) =>
+          describeUserError(error, tErrors("actionFailed"))
+        }
         inputLabel={t("deleteConfirmation", {
           confirmation: commonT("delete"),
         })}
         loading={bulkMutation.isPending}
         onConfirm={async () => {
           const failedIds = await bulkMutation.mutateAsync("delete");
-          return failedIds.length === 0 ? "done" : "keep-open";
+          if (failedIds.length === 0) {
+            return "done";
+          }
+          reportActionFailure("memory");
+          return { type: "failed", message: tErrors("actionFailed") };
         }}
         onOpenChange={setConfirmDeleteOpen}
         open={confirmDeleteOpen}

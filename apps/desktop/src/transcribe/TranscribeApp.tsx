@@ -1741,7 +1741,7 @@ const RestyleConfirm = ({ onClose, onConfirm }: RestyleConfirmProps) => {
       cancelLabel={t("history.cancel")}
       confirmLabel={t("cleaned.discardEdits")}
       description={t("cleaned.restyleConfirmation")}
-      failureMessage={tClipboardSettings("errorSave")}
+      describeFailure={() => tClipboardSettings("errorSave")}
       onConfirm={async () => {
         onConfirm();
         return await Promise.resolve("done" as const);

@@ -55,7 +55,7 @@ import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
 import { invokeCapability } from "@/lib/capabilities/capability-request";
 import { detached } from "@/lib/detached";
 import { toAPIError, unwrapApiResponse } from "@/lib/errors/api";
-import { notifyUserError } from "@/lib/errors/user-toast";
+import { describeUserError, notifyUserError } from "@/lib/errors/user-toast";
 import { useIdempotentSubmit } from "@/lib/idempotency/use-idempotent-submit";
 import { localISODate } from "@/lib/local-iso-date";
 import { allInvoicesQueryRoot } from "@/lib/resource-query-roots.logic";
@@ -137,7 +137,6 @@ export const InvoicePaymentsSection = ({
       ),
     // A void can commit even if the response never reaches the browser.
     onSettled: invalidate,
-    onError: (error) => notifyUserError(error, t("common.somethingWentWrong")),
   });
 
   return (
@@ -260,7 +259,12 @@ export const InvoicePaymentsSection = ({
                                 ? "billing.refunds.confirmVoid"
                                 : "billing.invoices.payments.confirmVoid",
                             )}
-                            failureMessage={t("errors.actionFailed")}
+                            describeFailure={(error) =>
+                              describeUserError(
+                                error,
+                                t("common.somethingWentWrong"),
+                              )
+                            }
                             onConfirm={async () => {
                               await voidMutation.mutateAsync(payment.id);
                               return "done";

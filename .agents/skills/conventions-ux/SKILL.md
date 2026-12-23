@@ -233,11 +233,18 @@ error next to the field.
 
 - **Deleting saved work is never one click.** A click that sends a delete asks
   first; one the person can take back in the same place is listed in the test
-  with its reason. [test: apps/web/src/one-click-delete.test.ts]
+  with its reason. The test cannot see a keyboard shortcut, a handler from
+  another file or a native command named elsewhere; the rule holds there too.
+  [test: apps/web/src/one-click-delete.test.ts]
 - **A confirmation shows how the delete ended.** `onConfirm` of
-  `@stll/ui/destructive-confirm-dialog` returns `"done"`, `"failed"` or
-  `"keep-open"`; the dialog sends the delete once and stays open on a failure.
+  `@stll/ui/destructive-confirm-dialog` returns `"done"`, `"keep-open"` or
+  `{ type: "failed", message }`; the dialog sends the delete once, cannot close
+  while it runs, and stays open on a failure. While it is open it alone says
+  why, through `describeFailure` for a thrown error, so the write raises no
+  toast of its own.
   [test: packages/ui/src/components/destructive-confirm.dom.test.tsx]
+- **Escape belongs to the open dialog.** A page-wide Escape listener asks
+  `isPageEscape`. [test: apps/web/src/lib/page-escape.dom.test.ts]
 - **The confirm button names the action** ("Delete rate table"), never "OK",
   "Yes" or "Confirm". [test: apps/web/src/one-click-delete.test.ts]
 - **A dialog reports unsaved work** through `DialogFormState`, on web and

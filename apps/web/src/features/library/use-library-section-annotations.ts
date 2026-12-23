@@ -211,9 +211,6 @@ export const useLibrarySectionAnnotations = ({
       await deleteLibraryAnnotationRequest(editionId, annotationId);
     },
     onSuccess: invalidate,
-    onError: (error) => {
-      notifyUserError(error, "Failed to delete annotation");
-    },
   });
 
   return {

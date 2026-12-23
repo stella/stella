@@ -21,7 +21,7 @@ import type { ChatUIMessage } from "@/components/chat/chat-ui-tools-types";
 import { usePermissions } from "@/hooks/use-permissions";
 import { useAnalytics } from "@/lib/analytics/provider";
 import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
-import { notifyUserError } from "@/lib/errors/user-toast";
+import { describeUserError, notifyUserError } from "@/lib/errors/user-toast";
 import {
   deleteMemory,
   fetchMemoryById,
@@ -172,7 +172,6 @@ const MemoryAttributionItem = ({ reference }: MemoryAttributionItemProps) => {
         fingerprintKey: "MemoryAttributionItem:delete",
         scope: { type: "handler", handlerId: "MemoryAttributionItem:delete" },
       });
-      notifyUserError(error, tErrors("actionFailed"));
     },
   });
 
@@ -274,7 +273,9 @@ const MemoryAttributionItem = ({ reference }: MemoryAttributionItemProps) => {
         confirmLabel={commonT("delete")}
         confirmation={commonT("delete")}
         description={memoryT("deleteDescription")}
-        failureMessage={tErrors("actionFailed")}
+        describeFailure={(error) =>
+          describeUserError(error, tErrors("actionFailed"))
+        }
         inputLabel={memoryT("deleteConfirmation", {
           confirmation: commonT("delete"),
         })}

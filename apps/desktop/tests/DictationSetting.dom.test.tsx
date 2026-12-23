@@ -751,12 +751,12 @@ test("learned fixes that are on or off are listed with a switch, and all can be 
     fireEvent.click(getByText(defaultMessages.dictation.learned.delete));
   });
   // Nothing is deleted until the question is answered.
-  const question = await findByRole("dialog");
+  const question = await findByRole("alertdialog");
   expect(calls).toHaveLength(1);
   await act(async () => {
     fireEvent.click(
       within(question).getByRole("button", {
-        name: defaultMessages.activity.delete,
+        name: defaultMessages.dictation.learned.delete,
       }),
     );
   });

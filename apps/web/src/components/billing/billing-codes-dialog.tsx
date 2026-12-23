@@ -43,7 +43,7 @@ import {
   isUnconfirmedWriteError,
   unwrapApiResponse,
 } from "@/lib/errors/api";
-import { notifyUserError } from "@/lib/errors/user-toast";
+import { describeUserError, notifyUserError } from "@/lib/errors/user-toast";
 import { useIdempotentMutation } from "@/lib/idempotency/use-idempotent-mutation";
 import type { IdempotentRequest } from "@/lib/idempotency/use-idempotent-submit";
 import { useObservedMutationState } from "@/lib/idempotency/use-observed-mutation-state";
@@ -371,7 +371,6 @@ const useCodeEdits = ({
         fingerprintKey: handlerId,
         scope: { type: "handler", handlerId },
       });
-      notifyUserError(error, t("common.somethingWentWrong"));
     },
   };
   // The choice belongs to the code: a row mounted again during a save, after a
@@ -381,7 +380,15 @@ const useCodeEdits = ({
     filters: { mutationKey, exact: true, status: "pending" },
     select: ({ variables }) => variables,
   }).at(-1);
-  const update = useMutation({ ...lifecycle, mutationKey, mutationFn: save });
+  const update = useMutation({
+    ...lifecycle,
+    mutationKey,
+    mutationFn: save,
+    onError: (error) => {
+      lifecycle.onError(error);
+      notifyUserError(error, t("common.somethingWentWrong"));
+    },
+  });
   const remove = useMutation({ ...lifecycle, mutationFn: drop });
   return {
     active: typeof chosen === "boolean" ? chosen : code.active,
@@ -547,7 +554,9 @@ const BillingCodeRowView = ({
             cancelLabel={t("common.cancel")}
             confirmLabel={t("billing.codes.deleteCode")}
             description={t("common.cannotBeUndone")}
-            failureMessage={t("errors.actionFailed")}
+            describeFailure={(error) =>
+              describeUserError(error, t("common.somethingWentWrong"))
+            }
             onConfirm={edits.remove}
             title={t("common.deleteNamedTitle", {
               name: `${code.code} ${code.label}`,

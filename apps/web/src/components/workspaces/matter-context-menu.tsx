@@ -46,7 +46,7 @@ import { AddMemberDialog } from "@/components/workspaces/add-member-dialog";
 import { usePermissions } from "@/hooks/use-permissions";
 import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
 import { detached } from "@/lib/detached";
-import { notifyUserError } from "@/lib/errors/user-toast";
+import { describeUserError, notifyUserError } from "@/lib/errors/user-toast";
 import { openIsolatedWindow } from "@/lib/open-isolated-window";
 import { usePinnedStore } from "@/lib/pinned-store";
 import { deleteMatterQueries } from "@/lib/workspaces/delete-matter-queries";
@@ -248,7 +248,7 @@ export const useMatterActions = (
   const isPinned = usePinnedStore((s) => s.pinnedIds.has(target.id));
   const unarchiveWorkspace = useUnarchiveWorkspace();
   const archiveWorkspace = useArchiveWorkspace();
-  const deleteWorkspace = useDeleteWorkspace();
+  const deleteWorkspace = useDeleteWorkspace({ errorOwner: "dialog" });
   const canUpdate = usePermissions({ workspace: ["update"] });
 
   const [addMemberOpen, setAddMemberOpen] = useState(false);
@@ -290,11 +290,7 @@ export const useMatterActions = (
           );
           onDeleted?.();
         },
-        onError: (error) => {
-          notifyUserError(error, t("errors.failedToDeleteWorkspace"), {
-            toastId,
-          });
-        },
+        onError: () => stellaToast.close(toastId),
       },
     );
     return "done";
@@ -354,7 +350,9 @@ export const useMatterActions = (
         confirmLabel={t("common.delete")}
         confirmation={target.name}
         description={t("workspaces.deleteWorkspaceConfirmDescription")}
-        failureMessage={t("errors.actionFailed")}
+        describeFailure={(error) =>
+          describeUserError(error, t("errors.failedToDeleteWorkspace"))
+        }
         inputLabel={t("common.typeNameToConfirm")}
         loading={deleteWorkspace.isPending}
         onConfirm={handleDelete}

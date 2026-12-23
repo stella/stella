@@ -31,7 +31,7 @@ import {
   verifyOrgSsoDomain,
 } from "@/features/sso/sso-api";
 import { useTextSubmission } from "@/hooks/use-text-submission";
-import { notifyUserError } from "@/lib/errors/user-toast";
+import { describeUserError, notifyUserError } from "@/lib/errors/user-toast";
 import { formatFullTimestamp } from "@/lib/relative-time";
 import { resourceMutation } from "@/lib/workspace-realtime";
 
@@ -72,9 +72,6 @@ export const SsoDomains = ({ domains, header, onChanged }: SsoDomainsProps) => {
         title: t("settings.organization.sso.domains.deleted"),
         type: "success",
       });
-    },
-    onError: (error) => {
-      notifyUserError(error, t("errors.actionFailed"));
     },
   });
 
@@ -153,14 +150,16 @@ export const SsoDomains = ({ domains, header, onChanged }: SsoDomainsProps) => {
         confirmation={pendingDeleteDomain}
         confirmLabel={t("common.remove")}
         description={pendingDeleteDomain}
-        failureMessage={t("errors.actionFailed")}
+        describeFailure={(error) =>
+          describeUserError(error, t("errors.actionFailed"))
+        }
         inputLabel={t("admin.deleteTypeToConfirm", {
           name: pendingDeleteDomain,
         })}
         loading={deleteDomainMutation.isPending}
         onConfirm={confirmDeleteDomain}
         onOpenChange={(open) => {
-          if (!open && !deleteDomainMutation.isPending) {
+          if (!open) {
             setPendingDelete(null);
           }
         }}

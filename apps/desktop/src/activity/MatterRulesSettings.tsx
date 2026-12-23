@@ -165,8 +165,12 @@ const RuleRow = ({
               description={t("matterRuleDeleteConsequence", {
                 rule: ruleLabel(rule),
               })}
-              failureMessage={t("matterLearningSaveFailed")}
-              onConfirm={async () => ((await onDelete()) ? "done" : "failed")}
+              describeFailure={() => t("matterLearningSaveFailed")}
+              onConfirm={async () =>
+                (await onDelete())
+                  ? "done"
+                  : { type: "failed", message: t("matterLearningSaveFailed") }
+              }
               title={t("matterRuleDeleteTitle")}
               trigger={
                 <Button type="button" variant="ghost">
@@ -277,10 +281,13 @@ export const MatterRulesSettings = ({ date }: { date: string }) => {
           rules={rules}
           matter={matterLabel(rule.matterId)}
           onDelete={async () =>
-            await update((current) => ({
-              ...current,
-              rules: current.rules.filter(({ id }) => id !== rule.id),
-            }))
+            await update(
+              (current) => ({
+                ...current,
+                rules: current.rules.filter(({ id }) => id !== rule.id),
+              }),
+              "dialog",
+            )
           }
           onSave={async (value) =>
             await update((current) => ({

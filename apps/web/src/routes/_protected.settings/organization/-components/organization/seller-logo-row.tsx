@@ -9,7 +9,7 @@ import { ImageIcon, ImageOffIcon } from "@stll/ui/icons";
 import { stellaToast } from "@stll/ui/toast";
 
 import type { TranslationKey } from "@/i18n/types";
-import { notifyUserProblem } from "@/lib/errors/user-toast";
+import { describeUserError, notifyUserProblem } from "@/lib/errors/user-toast";
 import { sendSellerLogoCommand } from "@/lib/organization/seller-profiles";
 import type { SellerLogoCommand } from "@/lib/organization/seller-profiles";
 import { resourceMutation } from "@/lib/workspace-realtime";
@@ -131,7 +131,9 @@ export const SellerLogoRow = ({
               cancelLabel={t("common.cancel")}
               confirmLabel={t("billing.sellerProfiles.removeLogo")}
               description={t("billing.sellerProfiles.removeLogoConsequence")}
-              failureMessage={t("errors.actionFailed")}
+              describeFailure={(error) =>
+                describeUserError(error, t("errors.actionFailed"))
+              }
               onConfirm={async () => {
                 await mutation.mutateAsync({ type: "remove", id: profileId });
                 return "done";
@@ -153,7 +155,7 @@ export const SellerLogoRow = ({
           )}
         </div>
       </OrganizationProfileLogoRow>
-      {mutation.error !== null && (
+      {mutation.error !== null && mutation.variables.type === "upload" && (
         <SellerProfileRefusal error={mutation.error} />
       )}
     </div>

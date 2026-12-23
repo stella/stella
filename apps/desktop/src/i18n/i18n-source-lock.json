@@ -1530,7 +1530,6 @@
   "transcribe.history.deleteDescription": "{name} and its cleaned-up text are deleted from this computer. Copies you saved elsewhere stay.",
   "transcribe.history.deleteFailed": "The transcript could not be deleted. Try again.",
   "transcribe.history.deleteTitle": "Delete this transcript?",
-  "transcribe.history.deleting": "Deleting…",
   "transcribe.history.discardChanges": "Discard changes",
   "transcribe.history.empty": "Choose a recording to make your first transcript.",
   "transcribe.history.gone": "This transcript is no longer kept. Copy the text to keep your changes.",

@@ -14,6 +14,7 @@ import {
 } from "@stll/ui/select";
 
 import type { Role } from "@/lib/auth-client";
+import { describeUserError } from "@/lib/errors/user-toast";
 import { roleTranslationKeys } from "@/lib/organization/consts";
 import { useUpdateMemberRole } from "@/lib/organization/mutations";
 import { roleAssignmentOptions } from "@/lib/organization/role-assignment.logic";
@@ -106,7 +107,9 @@ export const RoleCell = ({
                 newRole: pendingRole,
               })
         }
-        failureMessage={t("errors.actionFailed")}
+        describeFailure={(error) =>
+          describeUserError(error, t("errors.actionFailed"))
+        }
         inputLabel={t("organization.members.typeEmailToConfirm", {
           email: memberEmail,
         })}

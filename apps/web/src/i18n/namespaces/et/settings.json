@@ -611,6 +611,8 @@
       "browserSiteDeleteNotes": "Kustuta märkmed",
       "browserSiteDeleteNotesFor": "Kustuta saidi {site} märkmed",
       "browserSiteDeleteNotesTitle": "Kas kustutada saidi {site} märkmed?",
+      "browserSiteNoteDelete": "Kustuta märge",
+      "browserSiteNoteDeleteTitle": "Kas kustutada sammu {step} märge?",
       "browserSiteNoteKinds": {
         "fixed": "Parandatud",
         "works": "Töötab"

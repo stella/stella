@@ -142,6 +142,7 @@ const CommentRow = ({
         )}
       </SelectionCommentNote>
       <DeleteCommentConfirm
+        failureFallback={t("common.unexpectedError")}
         onConfirm={async () => await onDelete(comment.id)}
         onOpenChange={setDeleting}
         open={deleting}

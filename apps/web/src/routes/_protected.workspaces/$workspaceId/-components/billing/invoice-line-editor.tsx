@@ -32,7 +32,7 @@ import { api } from "@/lib/api";
 import { invokeCapability } from "@/lib/capabilities/capability-request";
 import { detached } from "@/lib/detached";
 import { isUnconfirmedWriteError, unwrapApiResponse } from "@/lib/errors/api";
-import { notifyUserError } from "@/lib/errors/user-toast";
+import { describeUserError, notifyUserError } from "@/lib/errors/user-toast";
 import {
   allExpensesQueryRoot,
   allInvoicesQueryRoot,
@@ -90,8 +90,6 @@ const useInvoiceLineWrites = ({
       ),
     );
   };
-  const onError = (error: unknown) =>
-    notifyUserError(error, t("billing.failedToSave"));
   const endpoint = api
     .invoices({ workspaceId })({ invoiceId })
     .lines({ lineId });
@@ -109,7 +107,7 @@ const useInvoiceLineWrites = ({
         ),
       ),
     onSettled: refreshInvoice,
-    onError,
+    onError: (error) => notifyUserError(error, t("billing.failedToSave")),
   });
   const remove = useResourceMutation({
     resource: { mutation: "deleteInvoiceLine" },
@@ -120,7 +118,6 @@ const useInvoiceLineWrites = ({
         ),
       ),
     onSettled: refreshInvoice,
-    onError,
   });
   return { update, remove };
 };
@@ -358,7 +355,9 @@ export const InvoiceLineEditor = ({
                   ? "common.cannotBeUndone"
                   : "billing.invoices.removeRecordedLineConsequence",
               )}
-              failureMessage={t("errors.actionFailed")}
+              describeFailure={(error) =>
+                describeUserError(error, t("errors.actionFailed"))
+              }
               onConfirm={async () => {
                 await remove.mutateAsync({ workspaceId });
                 return "done";

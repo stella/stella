@@ -2,7 +2,6 @@ import { useId, useState } from "react";
 import type { PropsWithChildren } from "react";
 
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Result } from "better-result";
 import { useTranslations } from "use-intl";
 
 import { DEFAULT_VARCHAR_MAX_LENGTH } from "@stll/api-contract/limits";
@@ -51,7 +50,11 @@ import {
   unwrapApiResponse,
 } from "@/lib/errors/api";
 import { userErrorFromThrown, userErrorMessage } from "@/lib/errors/user-safe";
-import { notifyUserError, notifyUserProblem } from "@/lib/errors/user-toast";
+import {
+  describeUserError,
+  notifyUserError,
+  notifyUserProblem,
+} from "@/lib/errors/user-toast";
 import { useIdempotentSubmit } from "@/lib/idempotency/use-idempotent-submit";
 import { openIsolatedWindow } from "@/lib/open-isolated-window";
 import { toSafeId } from "@/lib/safe-id";
@@ -181,25 +184,7 @@ const MemberStyleSetsPage = () => {
       return "done";
     }
     setPendingAction("deleting");
-    const removed = await Result.tryPromise(
-      async () => await deleteStyleSet(deleteTarget.id),
-    );
-    setPendingAction(null);
-    if (removed.isErr()) {
-      const { cause } = removed.error;
-      if (APIError.is(cause) && cause.status === 409) {
-        notifyUserProblem("expected", t("styleSets.compose.inUse"));
-        return "failed";
-      }
-      showThrownError(
-        t("styleSets.deleteFailed"),
-        cause,
-        t(UNEXPECTED_ERROR_TRANSLATION_KEY),
-      );
-      // The dialog stays open for another try.
-      return "failed";
-    }
-    setDeleteTarget(null);
+    await deleteStyleSet(deleteTarget.id).finally(() => setPendingAction(null));
     return "done";
   };
 
@@ -323,7 +308,11 @@ const MemberStyleSetsPage = () => {
         confirmation={deleteTarget?.name ?? ""}
         confirmLabel={t("common.delete")}
         description={t("styleSets.deleteDescription")}
-        failureMessage={t("errors.actionFailed")}
+        describeFailure={(error) =>
+          APIError.is(error) && error.status === 409
+            ? t("styleSets.compose.inUse")
+            : describeUserError(error, t("styleSets.deleteFailed"))
+        }
         inputLabel={t("styleSets.deleteConfirmation")}
         loading={busy}
         onConfirm={remove}

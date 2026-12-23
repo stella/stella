@@ -21,7 +21,7 @@ import { useFormatter } from "@/i18n/formatting-context";
 import { useDeleteContact } from "@/lib/contacts/mutations";
 import { contactOptions, contactsKeys } from "@/lib/contacts/queries";
 import { detached } from "@/lib/detached";
-import { notifyUserError, notifyUserProblem } from "@/lib/errors/user-toast";
+import { describeUserError, notifyUserProblem } from "@/lib/errors/user-toast";
 import { useCreateMatterStore } from "@/lib/workspaces/create-matter-store";
 import { RATE_OWNER_SCOPE } from "@/lib/workspaces/queries/rate-owner";
 import { ContactCommunicationEditor } from "@/routes/_protected.contacts/-components/contact-communication-editor";
@@ -398,9 +398,6 @@ export function ContactDetailPage() {
             "contacts.add",
           );
         },
-        onError: (error) => {
-          notifyUserError(error, t("errors.actionFailed"));
-        },
       },
     );
     return "done";
@@ -519,7 +516,9 @@ export function ContactDetailPage() {
         confirmLabel={t("common.delete")}
         confirmation={contact.displayName}
         description={t("contacts.deleteContactConfirmDescription")}
-        failureMessage={t("errors.actionFailed")}
+        describeFailure={(error) =>
+          describeUserError(error, t("errors.actionFailed"))
+        }
         inputLabel={t("common.typeNameToConfirm")}
         loading={deleteContact.isPending}
         onConfirm={handleDelete}

@@ -611,6 +611,8 @@
       "browserSiteDeleteNotes": "Smazat poznámky",
       "browserSiteDeleteNotesFor": "Smazat poznámky k webu {site}",
       "browserSiteDeleteNotesTitle": "Smazat poznámky k webu {site}?",
+      "browserSiteNoteDelete": "Smazat poznámku",
+      "browserSiteNoteDeleteTitle": "Smazat poznámku ke kroku {step}?",
       "browserSiteNoteKinds": {
         "fixed": "Opraveno",
         "works": "Funguje"

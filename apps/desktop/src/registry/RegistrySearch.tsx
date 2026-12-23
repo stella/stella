@@ -524,8 +524,7 @@ export const RegistrySearch = ({
       invoke<unknown>("account_disconnect"),
     );
     if (files.isErr()) {
-      setError(t("registryErrorDisconnect"));
-      return "failed";
+      return { type: "failed", message: t("registryErrorDisconnect") };
     }
     connectionGeneration.current += 1;
     setConnection({ status: "disconnected" });

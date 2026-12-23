@@ -2,7 +2,7 @@
 
 import * as React from "react";
 
-import { panic } from "better-result";
+import { Result } from "better-result";
 
 import { useIsMounted, useKeyedState, useLatest } from "../effects/effects";
 import {
@@ -18,79 +18,118 @@ import {
 } from "./alert-dialog";
 import { Button } from "./button";
 import { DestructiveActionConfirmation } from "./destructive-action-confirmation";
+import { stellaToast } from "./toast";
+
+type DestructiveConfirmFailure = {
+  type: "failed";
+  /** The reason, in the words the person reads. */
+  message: string;
+};
 
 /**
  * How a confirmed action ended. The caller states it, so a write that is still
  * running or whose failure was swallowed cannot close the dialog as done:
- * `done` closes it, `failed` keeps it open, and `keep-open` leaves what comes
- * next to the caller.
+ * `done` closes it, a failure keeps it open with its reason, and `keep-open`
+ * leaves what comes next to the caller.
  */
-type DestructiveConfirmOutcome = "done" | "failed" | "keep-open";
+type DestructiveConfirmOutcome =
+  "done" | "keep-open" | DestructiveConfirmFailure;
+
+type ConfirmAction = () => Promise<DestructiveConfirmOutcome>;
+
+type ConfirmPhase =
+  | { type: "idle" }
+  | { type: "pending"; action: "confirm" | "alternative" }
+  | DestructiveConfirmFailure;
+
+const IDLE: ConfirmPhase = { type: "idle" };
+
+/**
+ * The reason for a rejected action, or null when the failure already raised a
+ * notice with a step of its own, such as signing in again.
+ */
+type DescribeFailure = (error: unknown) => string | null;
 
 type ConfirmRun = {
   isOpen: boolean;
-  onClose: () => void;
-  onConfirm: () => Promise<DestructiveConfirmOutcome>;
+  describeFailure: DescribeFailure;
+  onOpenChange: (open: boolean) => void;
 };
 
 /**
- * Runs the action once at a time. The phase belongs to one open dialog: closing
- * it starts over, and an answer that comes later reaches nothing.
+ * Runs one action at a time and owns when its dialog may close: never while an
+ * action runs. The phase belongs to one open dialog, so an answer that comes
+ * after it is gone says a failure in a toast instead.
  */
-const useConfirmRun = ({ isOpen, onClose, onConfirm }: ConfirmRun) => {
-  const [phase, setPhase] = useKeyedState<"idle" | "pending" | "failed">(
-    isOpen,
-    "idle",
-  );
+const useConfirmRun = ({
+  isOpen,
+  describeFailure,
+  onOpenChange,
+}: ConfirmRun) => {
+  const [phase, setPhase] = useKeyedState<ConfirmPhase>(isOpen, IDLE);
   // Each opening has a setter of its own, which names it.
   const opening = useLatest(setPhase);
   const running = React.useRef<typeof setPhase | null>(null);
   const isMounted = useIsMounted();
 
   const isRunning = () => running.current === setPhase;
-  const run = async () => {
+  const settle = async (
+    action: ConfirmAction,
+  ): Promise<DestructiveConfirmOutcome> => {
+    const settled = await Result.tryPromise({
+      try: action,
+      catch: (error) => error,
+    });
+    if (Result.isOk(settled)) {
+      return settled.value;
+    }
+    const message = describeFailure(settled.error);
+    return message === null ? "keep-open" : { type: "failed", message };
+  };
+  const run = async (
+    name: "confirm" | "alternative",
+    action: ConfirmAction,
+  ) => {
     // Two presses can land before the pending state renders.
     if (isRunning()) {
       return;
     }
     running.current = setPhase;
-    setPhase("pending");
-    let outcome: DestructiveConfirmOutcome = "failed";
-    try {
-      outcome = await onConfirm();
-    } catch {
-      // The caller reports the error; here it only must not look like success.
-    }
+    setPhase({ type: "pending", action: name });
+    const outcome = await settle(action);
     // Deleting the item can take this dialog with it, and the caller can have
     // opened it for another item.
     if (!isMounted() || opening.current !== setPhase) {
+      if (typeof outcome === "object") {
+        stellaToast.add({ title: outcome.message, type: "error" });
+      }
       return;
     }
     running.current = null;
     switch (outcome) {
-      case "failed":
-        setPhase("failed");
-        return;
       case "keep-open":
-        setPhase("idle");
+        setPhase(IDLE);
         return;
       case "done":
-        onClose();
+        onOpenChange(false);
         return;
       default:
-        outcome satisfies never;
-        panic("Unhandled confirm outcome");
+        setPhase(outcome);
     }
   };
 
   return {
-    isRunning,
+    changeOpen: (nextOpen: boolean) => {
+      if (!isRunning()) {
+        onOpenChange(nextOpen);
+      }
+    },
     phase,
     // `run` settles a failed action itself, so a rejection here is a bug. The
     // platform error channel surfaces it while the design-system layer stays
     // free of an app-specific telemetry channel.
-    start: () => {
-      run().catch(reportError);
+    start: (name: "confirm" | "alternative", action: ConfirmAction) => {
+      run(name, action).catch(reportError);
     },
   };
 };
@@ -106,12 +145,12 @@ type DestructiveConfirmDialogProps = {
   confirmLabel: React.ReactNode;
   confirmation: string;
   description: React.ReactNode;
-  /** Shown in the dialog when the action fails. */
-  failureMessage: React.ReactNode;
+  /** Says why a rejected action failed. */
+  describeFailure: DescribeFailure;
   inputLabel: React.ReactNode;
   loading?: boolean | undefined;
-  /** Settles with the write; a rejection counts as `failed`. */
-  onConfirm: () => Promise<DestructiveConfirmOutcome>;
+  /** Settles with the write; a rejection goes through `describeFailure`. */
+  onConfirm: ConfirmAction;
   onOpenChange: (open: boolean) => void;
   open: boolean;
   title: React.ReactNode;
@@ -122,8 +161,8 @@ const DestructiveConfirmDialog = ({
   cancelLabel,
   confirmLabel,
   confirmation,
+  describeFailure,
   description,
-  failureMessage,
   inputLabel,
   loading = false,
   onConfirm,
@@ -132,13 +171,14 @@ const DestructiveConfirmDialog = ({
   title,
 }: DestructiveConfirmDialogProps) => {
   const [typed, setTyped] = useKeyedState(open, "");
-  const { phase, start } = useConfirmRun({
+  const { changeOpen, phase, start } = useConfirmRun({
     isOpen: open,
-    onClose: () => onOpenChange(false),
-    onConfirm,
+    describeFailure,
+    onOpenChange,
   });
+  const pending = phase.type === "pending";
   return (
-    <AlertDialog onOpenChange={onOpenChange} open={open}>
+    <AlertDialog onOpenChange={changeOpen} open={open}>
       <AlertDialogPopup>
         <AlertDialogHeader>
           <AlertDialogTitle>{title}</AlertDialogTitle>
@@ -152,19 +192,22 @@ const DestructiveConfirmDialog = ({
             placeholder={confirmation}
             value={typed}
           />
-          {phase === "failed" ? (
-            <ConfirmFailure>{failureMessage}</ConfirmFailure>
+          {phase.type === "failed" ? (
+            <ConfirmFailure>{phase.message}</ConfirmFailure>
           ) : null}
         </AlertDialogPanel>
         <AlertDialogFooter>
-          <AlertDialogClose render={<Button variant="ghost" />}>
+          <AlertDialogClose
+            disabled={pending}
+            render={<Button variant="ghost" />}
+          >
             {cancelLabel}
           </AlertDialogClose>
           <Button
             disabled={typed !== confirmation}
             disabledReason={inputLabel}
-            loading={loading || phase === "pending"}
-            onClick={start}
+            loading={loading || pending}
+            onClick={() => start("confirm", onConfirm)}
             variant="destructive"
           >
             {confirmLabel}
@@ -181,12 +224,12 @@ type DestructiveConfirmContentProps = {
   confirmLabel: React.ReactNode;
   /** What goes with the item, and whether it can come back. */
   description: React.ReactNode;
-  /** Shown in the dialog when the action fails. */
-  failureMessage: React.ReactNode;
+  /** Says why a rejected action failed. */
+  describeFailure: DescribeFailure;
   /** Another way on, between Cancel and the action. */
-  alternative?: React.ReactNode;
-  /** Settles with the write; a rejection counts as `failed`. */
-  onConfirm: () => Promise<DestructiveConfirmOutcome>;
+  alternative?: { label: React.ReactNode; onConfirm: ConfirmAction };
+  /** Settles with the write; a rejection goes through `describeFailure`. */
+  onConfirm: ConfirmAction;
   /** Names the item. */
   title: React.ReactNode;
 };
@@ -214,8 +257,8 @@ const DestructiveConfirm = ({
   alternative,
   cancelLabel,
   confirmLabel,
+  describeFailure,
   description,
-  failureMessage,
   onConfirm,
   onOpenChange,
   open,
@@ -224,21 +267,15 @@ const DestructiveConfirm = ({
 }: DestructiveConfirmProps) => {
   const [triggered, setTriggered] = React.useState(false);
   const isOpen = open ?? triggered;
-  const show = (nextOpen: boolean) => {
-    setTriggered(nextOpen);
-    onOpenChange?.(nextOpen);
-  };
-  const { isRunning, phase, start } = useConfirmRun({
+  const { changeOpen, phase, start } = useConfirmRun({
     isOpen,
-    onClose: () => show(false),
-    onConfirm,
+    describeFailure,
+    onOpenChange: (nextOpen) => {
+      setTriggered(nextOpen);
+      onOpenChange?.(nextOpen);
+    },
   });
-  const changeOpen = (nextOpen: boolean) => {
-    // The outcome of a running delete is always shown.
-    if (!isRunning()) {
-      show(nextOpen);
-    }
-  };
+  const pending = phase.type === "pending" ? phase.action : null;
 
   return (
     <AlertDialog onOpenChange={changeOpen} open={isOpen}>
@@ -252,26 +289,34 @@ const DestructiveConfirm = ({
           </AlertDialogTitle>
           <AlertDialogDescription>{description}</AlertDialogDescription>
         </AlertDialogHeader>
-        {phase === "failed" ? (
+        {phase.type === "failed" ? (
           <AlertDialogPanel>
-            <ConfirmFailure>{failureMessage}</ConfirmFailure>
+            <ConfirmFailure>{phase.message}</ConfirmFailure>
           </AlertDialogPanel>
         ) : null}
         <AlertDialogFooter>
           <AlertDialogClose
-            disabled={phase === "pending"}
+            disabled={pending !== null}
             render={<Button variant="ghost" />}
           >
             {cancelLabel}
           </AlertDialogClose>
           {alternative === undefined ? null : (
-            <fieldset className="contents" disabled={phase === "pending"}>
-              {alternative}
-            </fieldset>
+            <Button
+              disabled={pending === "confirm"}
+              disabledReason={confirmLabel}
+              loading={pending === "alternative"}
+              onClick={() => start("alternative", alternative.onConfirm)}
+              variant="outline"
+            >
+              {alternative.label}
+            </Button>
           )}
           <Button
-            loading={phase === "pending"}
-            onClick={start}
+            disabled={pending === "alternative"}
+            disabledReason={alternative?.label}
+            loading={pending === "confirm"}
+            onClick={() => start("confirm", onConfirm)}
             variant="destructive"
           >
             {confirmLabel}
@@ -284,6 +329,7 @@ const DestructiveConfirm = ({
 
 export { DestructiveConfirm, DestructiveConfirmDialog };
 export type {
+  DescribeFailure,
   DestructiveConfirmDialogProps,
   DestructiveConfirmOutcome,
   DestructiveConfirmProps,

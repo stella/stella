@@ -41,7 +41,7 @@ import { usePermissions } from "@/hooks/use-permissions";
 import { TOOLBAR_ROW_HEIGHT } from "@/lib/consts";
 import { detached } from "@/lib/detached";
 import { userErrorFromThrown } from "@/lib/errors/user-safe";
-import { notifyUserError } from "@/lib/errors/user-toast";
+import { describeUserError, notifyUserError } from "@/lib/errors/user-toast";
 import { queryView } from "@/lib/query-view.logic";
 import {
   useDeleteWorkspace,
@@ -128,7 +128,7 @@ const MatterMetadataForm = ({
   const [referenceConfirmation, setReferenceConfirmation] =
     useState<ReferenceConfirmation>({ status: "closed" });
 
-  const deleteWorkspace = useDeleteWorkspace();
+  const deleteWorkspace = useDeleteWorkspace({ errorOwner: "dialog" });
   const duplicateWorkspace = useDuplicateWorkspace();
   const canCreateWorkspace = usePermissions({ workspace: ["create"] });
   const canDeleteWorkspace = usePermissions({ workspace: ["delete"] });
@@ -256,9 +256,7 @@ const MatterMetadataForm = ({
       await deleteWorkspace.mutateAsync(
         { workspaceId },
         {
-          onError: (error) => {
-            notifyUserError(error, t("errors.actionFailed"), { toastId });
-          },
+          onError: () => stellaToast.close(toastId),
           onSuccess: () => {
             detached(
               (async () => {
@@ -577,7 +575,9 @@ const MatterMetadataForm = ({
         confirmLabel={t("common.delete")}
         confirmation={workspace.name}
         description={t("workspaces.deleteWorkspaceConfirmDescription")}
-        failureMessage={t("errors.actionFailed")}
+        describeFailure={(error) =>
+          describeUserError(error, t("errors.actionFailed"))
+        }
         inputLabel={t("common.typeNameToConfirm")}
         loading={deleteWorkspace.isPending}
         onConfirm={handleDeleteWorkspace}

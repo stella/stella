@@ -611,6 +611,8 @@
       "browserSiteDeleteNotes": "Ištrinti pastabas",
       "browserSiteDeleteNotesFor": "Ištrinti svetainės {site} pastabas",
       "browserSiteDeleteNotesTitle": "Ištrinti svetainės {site} pastabas?",
+      "browserSiteNoteDelete": "Ištrinti pastabą",
+      "browserSiteNoteDeleteTitle": "Ištrinti žingsnio {step} pastabą?",
       "browserSiteNoteKinds": {
         "fixed": "Pataisyta",
         "works": "Veikia"

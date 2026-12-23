@@ -110,7 +110,12 @@ export const DictationLearnedFixes = ({
     <SettingsSection title={t("group")}>
       <SettingsRow
         description={t("description", { shortcut })}
-        footer={<LearnedProblem failed={failed !== null} stored={stored} />}
+        footer={
+          <LearnedProblem
+            failed={failed !== null && failed !== "delete"}
+            stored={stored}
+          />
+        }
         id={ROW_ID}
         title={t("title")}
       >
@@ -165,13 +170,15 @@ export const DictationLearnedFixes = ({
             cancelLabel={tClipboard("cancel")}
             confirmLabel={t("delete")}
             description={t("deleteConfirmation")}
-            failureMessage={tClipboardSettings("errorSave")}
+            describeFailure={() => tClipboardSettings("errorSave")}
             onConfirm={async () => {
               const deleted = await act(
                 "delete",
                 save(async () => invoke<unknown>("dictation_learned_delete")),
               );
-              return deleted ? "done" : "failed";
+              return deleted
+                ? "done"
+                : { type: "failed", message: tClipboardSettings("errorSave") };
             }}
             onOpenChange={setDeleting}
             open={deleting}

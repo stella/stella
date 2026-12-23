@@ -36,7 +36,8 @@ import {
   useDocumentDesignWrites,
 } from "@/features/style-sets/document-design-queries";
 import { isDocxFile } from "@/lib/consts";
-import { notifyUserProblem } from "@/lib/errors/user-toast";
+import { APIError } from "@/lib/errors/api";
+import { describeUserError, notifyUserProblem } from "@/lib/errors/user-toast";
 import { uploadFileTooLargeMessage } from "@/lib/files/upload-file-validation";
 import {
   StyleSetDefaultBadge,
@@ -165,11 +166,10 @@ export const DocumentDesignLibrary = ({
   const [target, setTarget] = useState<Removal | null>(null);
   const remove = async (): Promise<DestructiveConfirmOutcome> => {
     if (!target || !catalog.canManage) {
-      return "failed";
+      return "done";
     }
-    return (await writes.remove({ type: target.type, id: target.id }))
-      ? "done"
-      : "failed";
+    await writes.remove({ type: target.type, id: target.id });
+    return "done";
   };
   const removeButton = (item: Removal) =>
     catalog.canManage && (
@@ -379,7 +379,11 @@ export const DocumentDesignLibrary = ({
               ? t("styleSets.compose.removeDesign")
               : t("styleSets.compose.removeLetterhead")
           }
-          failureMessage={t("errors.actionFailed")}
+          describeFailure={(error) =>
+            APIError.is(error) && error.status === 409
+              ? t("styleSets.compose.inUse")
+              : describeUserError(error, t("errors.actionFailed"))
+          }
           inputLabel={t("admin.deleteTypeToConfirm", { name: target.name })}
           loading={writes.saving}
           onConfirm={remove}

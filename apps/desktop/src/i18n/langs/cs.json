@@ -1754,7 +1754,6 @@
       "deleteDescription": "{name} i jeho upravený text se z tohoto počítače smažou. Kopie uložené jinde zůstanou.",
       "deleteFailed": "Přepis se nepodařilo smazat. Zkuste to znovu.",
       "deleteTitle": "Smazat tento přepis?",
-      "deleting": "Mazání…",
       "discardChanges": "Zahodit změny",
       "empty": "Vyberte nahrávku a vytvořte první přepis.",
       "gone": "Tento přepis už není uložen. Zkopírujte text, abyste o změny nepřišli.",

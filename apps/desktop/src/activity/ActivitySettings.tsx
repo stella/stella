@@ -129,7 +129,9 @@ type RunCommand = (
   command: ActivitySettingsCommand,
   args?: Record<string, unknown>,
   onSuccess?: () => void,
-  onFailure?: () => void,
+  /** Told why, or null when another dialog or the page already says it;
+   *  answers whether it shows the message, or the page does. */
+  onFailure?: (message: string | null) => "shown" | "page",
 ) => void;
 
 const CAPTURE_MODE_LABEL_KEYS = {
@@ -569,7 +571,10 @@ const CaptureModeList = ({
           }
           send(following, after, settle);
         },
-        () => settle(false),
+        () => {
+          settle(false);
+          return "page";
+        },
       );
     };
     change(
@@ -646,7 +651,10 @@ const CaptureModeList = ({
             "activity_set_scoped_exclusion",
             { app: rule.app, keyword: rule.keyword, enabled },
             onSuccess,
-            onFailure,
+            () => {
+              onFailure();
+              return "page";
+            },
           )
         }
         rules={settings.scopedExclusions}
@@ -968,12 +976,15 @@ const ActivityDialogView = ({
         command,
         args,
         () => resolve("done"),
-        () => resolve("failed"),
+        (message) => {
+          resolve(message === null ? "keep-open" : { type: "failed", message });
+          return "shown";
+        },
       );
     });
   const shared = {
     cancelLabel: t("cancel"),
-    failureMessage: t("errorUpdate"),
+    describeFailure: () => t("errorUpdate"),
     onOpenChange: (open: boolean) => {
       if (!open) {
         onClose();
@@ -1017,20 +1028,14 @@ const ActivityDialogView = ({
               history: "delete",
             })
           }
-          alternative={
-            <Button
-              onClick={() =>
-                onCommand(
-                  "activity_exclude_app",
-                  { ...dialog.app, history: "keep" },
-                  onClose,
-                )
-              }
-              variant="outline"
-            >
-              {t("keepHistory")}
-            </Button>
-          }
+          alternative={{
+            label: t("keepHistory"),
+            onConfirm: async () =>
+              await run("activity_exclude_app", {
+                ...dialog.app,
+                history: "keep",
+              }),
+          }}
           title={
             <span className="flex items-center gap-2">
               <ActivitySourceIcon
@@ -1143,6 +1148,11 @@ export const ActivitySettingsPane = () => {
 
   const runCommand: RunCommand = (command, args, onSuccess, onFailure) => {
     const commandArgs = args ?? {};
+    const fail = (message: string) => {
+      if (onFailure?.(message) !== "shown") {
+        setError(message);
+      }
+    };
     const deletionStatus =
       view.type === "ready" ? view.settings.deletionStatus : "unavailable";
     const confirmedRecoveryErase =
@@ -1165,8 +1175,7 @@ export const ActivitySettingsPane = () => {
         (command === "activity_exclude_app" &&
           commandArgs["history"] === "delete"))
     ) {
-      setError(t(BLOCKED_DELETION_NOTICE[deletionStatus]));
-      onFailure?.();
+      fail(t(BLOCKED_DELETION_NOTICE[deletionStatus]));
       return;
     }
     setError(null);
@@ -1176,7 +1185,6 @@ export const ActivitySettingsPane = () => {
         return undefined;
       })
       .catch((error: unknown) => {
-        onFailure?.();
         reportSettingsError(
           DESKTOP_TELEMETRY_OPERATIONS.activityUpdate,
           DESKTOP_TELEMETRY_ERROR_CODES.invokeFailed,
@@ -1185,16 +1193,19 @@ export const ActivitySettingsPane = () => {
         const failure = deletionFailure(error);
         switch (failure) {
           case "incompatible":
+            onFailure?.(null);
             setDialog({ type: "closed" });
             setError(t("incompatibleActivity"));
             return;
           case "keyMissing":
           case "unreadable":
             if (command === "activity_delete_other_account_history") {
+              onFailure?.(null);
               setDialog({ type: "eraseUnrecoverableOtherAccounts" });
               return;
             }
             if (command === "activity_delete_all") {
+              onFailure?.(null);
               setDialog({
                 type:
                   failure === "unreadable"
@@ -1203,16 +1214,16 @@ export const ActivitySettingsPane = () => {
               });
               return;
             }
-            setError(t("errorUpdate"));
+            fail(t("errorUpdate"));
             return;
           case "pendingBatch":
-            setError(t("pendingActivityProtected"));
+            fail(t("pendingActivityProtected"));
             return;
           case "unavailable":
-            setError(t("errorRead"));
+            fail(t("errorRead"));
             return;
           case null:
-            setError(t("errorUpdate"));
+            fail(t("errorUpdate"));
             return;
           default:
             failure satisfies never;

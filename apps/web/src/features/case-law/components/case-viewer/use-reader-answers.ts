@@ -18,7 +18,7 @@ import { getAnalytics } from "@/lib/analytics/provider";
 import { useMaybeAuthenticatedUser } from "@/lib/authenticated-user-context";
 import { APIError } from "@/lib/errors/api";
 import { captureQueryError, readQueryResult } from "@/lib/errors/query-result";
-import { notifyUserError } from "@/lib/errors/user-toast";
+import { describeUserError, notifyUserError } from "@/lib/errors/user-toast";
 import { toSafeId } from "@/lib/safe-id";
 
 import {
@@ -362,6 +362,8 @@ type PerformReaderAnswerOperationOptions = Pick<
 > & {
   id: string | null;
   operationId: ReaderAnswerOperation;
+  /** Who tells the person that the operation failed. */
+  errorOwner: "notice" | "dialog";
   operation: (signal: AbortSignal) => Promise<void | Result<void, Error>>;
   enabled: boolean;
   authenticated: boolean;
@@ -369,7 +371,7 @@ type PerformReaderAnswerOperationOptions = Pick<
 };
 type ReaderAnswerOperationResult =
   | { status: "started" }
-  | { status: "failed" }
+  | { status: "failed"; error: unknown }
   | { status: "queued"; settled: Promise<void> }
   | {
       status: "refused";
@@ -380,6 +382,7 @@ const performReaderAnswerOperation = async (
   {
     id,
     operationId,
+    errorOwner,
     operation,
     enabled,
     authenticated,
@@ -453,7 +456,7 @@ const performReaderAnswerOperation = async (
     return { status: "refused", reason: "cancelled" };
   }
   const result = outcome.andThen((value) => value ?? Result.ok(undefined));
-  if (result.isErr()) {
+  if (result.isErr() && errorOwner === "notice") {
     recordReaderAnswerError({
       operation: operationId,
       key: busyKey,
@@ -471,7 +474,9 @@ const performReaderAnswerOperation = async (
       return next;
     });
   }
-  return { status: result.isErr() ? "failed" : "started" };
+  return result.isErr()
+    ? { status: "failed", error: result.error }
+    : { status: "started" };
 };
 
 type ReaderAnswersRecoveryOptions = {
@@ -644,6 +649,30 @@ const saveReaderAnswerLanguage = async ({
   }
 };
 
+/** How a removal ended, for the dialog that asked. */
+const removalOutcome = (
+  result: Awaited<ReturnType<typeof performReaderAnswerOperation>>,
+): DestructiveConfirmOutcome => {
+  const fallback = getCoreTranslator()("errors.actionFailed");
+  switch (result.status) {
+    case "started":
+      return "done";
+    case "failed": {
+      const message = describeUserError(result.error, fallback);
+      return message === null ? "keep-open" : { type: "failed", message };
+    }
+    case "queued":
+      return { type: "failed", message: fallback };
+    case "refused":
+      return result.reason === "cancelled"
+        ? "keep-open"
+        : { type: "failed", message: fallback };
+    default:
+      result satisfies never;
+      return panic("Unhandled reader answer removal");
+  }
+};
+
 export type UseReaderAnswersOptions = {
   decisionId: string;
   generationMode: "enabled" | "gated";
@@ -711,14 +740,20 @@ export const useReaderAnswers = ({
   type PerformReaderAnswerArgs = {
     operationId: ReaderAnswerOperation;
     run: PerformReaderAnswerOperationOptions["operation"];
+    errorOwner?: "notice" | "dialog";
   };
   const perform = async (
     id: string | null,
-    { operationId, run: operation }: PerformReaderAnswerArgs,
+    {
+      operationId,
+      run: operation,
+      errorOwner = "notice",
+    }: PerformReaderAnswerArgs,
   ) =>
     await performReaderAnswerOperation(options.queryKey, {
       id,
       operationId,
+      errorOwner,
       operation,
       enabled: generationMode === "enabled",
       authenticated: user !== null,
@@ -799,8 +834,9 @@ export const useReaderAnswers = ({
       });
     },
     remove: async (answerId: string): Promise<DestructiveConfirmOutcome> => {
-      const { status } = await perform(answerId, {
+      const result = await perform(answerId, {
         operationId: "remove",
+        errorOwner: "dialog",
         run: async (signal) => {
           await deleteReaderAnswer(answerId, signal);
           if (runtime.isCancelled() || signal.aborted) {
@@ -818,7 +854,7 @@ export const useReaderAnswers = ({
           );
         },
       });
-      return status === "started" ? "done" : "failed";
+      return removalOutcome(result);
     },
     setVisibility: async (
       answerId: string,

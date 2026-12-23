@@ -40,6 +40,7 @@ import {
 import { useFormatter } from "@/i18n/formatting-context";
 import { optionalArray } from "@/lib/arrays";
 import { detached } from "@/lib/detached";
+import { detachedUserAction } from "@/lib/errors/user-toast";
 import { queryView } from "@/lib/query-view.logic";
 
 export type ReaderInspectorTab = "notes" | "citations" | "book";
@@ -115,7 +116,10 @@ const AnnotationDeleteButton = ({
       <Button
         aria-label={t("common.delete")}
         onClick={() => {
-          detached(onDelete(annotation.id), "library.annotation-delete");
+          detachedUserAction(onDelete(annotation.id), {
+            context: "library.annotation-delete",
+            failureMessage: t("errors.actionFailed"),
+          });
         }}
         size="icon-xs"
         variant="ghost"
@@ -126,6 +130,7 @@ const AnnotationDeleteButton = ({
   }
   return (
     <DeleteCommentConfirm
+      failureFallback={t("errors.actionFailed")}
       onConfirm={async () => {
         await onDelete(annotation.id);
         return "done";

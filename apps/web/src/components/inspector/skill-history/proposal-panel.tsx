@@ -16,6 +16,7 @@ import { TruncatedText } from "@stll/ui/truncated-text";
 import { cn } from "@stll/ui/utils";
 
 import { useFormatter } from "@/i18n/formatting-context";
+import { describeUserError } from "@/lib/errors/user-toast";
 import { formatValidityDate } from "@/lib/statutes/statute-format";
 
 import type {
@@ -299,7 +300,9 @@ export const ProposalActionBar = ({
           cancelLabel={t("common.cancel")}
           confirmLabel={t("skillHistory.deleteProposal")}
           description={t("skillHistory.deleteProposalConsequence")}
-          failureMessage={t("errors.actionFailed")}
+          describeFailure={(error) =>
+            describeUserError(error, t("common.unexpectedError"))
+          }
           onConfirm={onDelete}
           title={
             summary === ""

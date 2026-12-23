@@ -1754,7 +1754,6 @@
       "deleteDescription": "{name} et son texte nettoyé sont supprimés de cet ordinateur. Les copies que vous avez enregistrées ailleurs sont conservées.",
       "deleteFailed": "La transcription n’a pas pu être supprimée. Réessayez.",
       "deleteTitle": "Supprimer cette transcription ?",
-      "deleting": "Suppression…",
       "discardChanges": "Abandonner les modifications",
       "empty": "Choisissez un enregistrement pour créer votre première transcription.",
       "gone": "Cette transcription n’est plus conservée. Copiez le texte pour garder vos modifications.",

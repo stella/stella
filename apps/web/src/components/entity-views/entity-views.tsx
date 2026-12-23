@@ -37,7 +37,7 @@ import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
 import { detached } from "@/lib/detached";
 import { unwrapApiResponse } from "@/lib/errors/api";
 import { userErrorFromThrown } from "@/lib/errors/user-safe";
-import { notifyUserError } from "@/lib/errors/user-toast";
+import { describeUserError, notifyUserError } from "@/lib/errors/user-toast";
 import { useIdempotentSubmit } from "@/lib/idempotency/use-idempotent-submit";
 import { INBOX_VIEWS, inboxKeys } from "@/lib/inbox/queries";
 import type { InboxView } from "@/lib/inbox/queries";
@@ -162,11 +162,14 @@ export const EntityViews = ({ organizationId, scope }: EntityViewsProps) => {
       rememberLastView();
     }
   }, [lastViewKey, rememberLastView]);
-  const reportError = (error: unknown) => {
+  const captureError = (error: unknown) => {
     analytics.captureError(error, {
       fingerprintKey: "EntityViews.reportError:failure",
       scope: { type: "handler", handlerId: "EntityViews.reportError:failure" },
     });
+  };
+  const reportError = (error: unknown) => {
+    captureError(error);
     notifyUserError(error, t("common.unexpectedError"));
   };
   const save = useMutation({
@@ -235,7 +238,7 @@ export const EntityViews = ({ organizationId, scope }: EntityViewsProps) => {
       );
       setSelectedId(DEFAULT_ENTITY_VIEW_ID);
     },
-    onError: reportError,
+    onError: captureError,
   });
   const reorder = useMutation({
     mutationFn: async (viewIds: string[]) =>
@@ -570,7 +573,9 @@ export const EntityViews = ({ organizationId, scope }: EntityViewsProps) => {
               cancelLabel={t("common.cancel")}
               confirmLabel={t("workspaces.views.deleteView")}
               description={t("common.cannotBeUndone")}
-              failureMessage={t("errors.actionFailed")}
+              describeFailure={(error) =>
+                describeUserError(error, t("common.unexpectedError"))
+              }
               onConfirm={async () => {
                 await remove.mutateAsync(deleting.id);
                 return "done";

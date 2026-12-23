@@ -190,7 +190,7 @@ test("an open confirmation cannot confirm while its row is pending or disabled, 
             confirmLabel: "Delete now",
             cancelLabel: "Cancel",
             confirmation: "delete",
-            failureMessage: "The day was not deleted.",
+            describeFailure: () => "The day was not deleted.",
             inputLabel: "Type delete to confirm",
           },
           onConfirm: async () => {

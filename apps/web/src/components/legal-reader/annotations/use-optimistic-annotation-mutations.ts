@@ -133,6 +133,8 @@ const applyChange = <TRow extends MarkRow>(
 
 type OptimisticMarkRequests<TCreate, TCreated, TChange, TRow> = {
   handlerId: string;
+  /** Whether a failed delete raises its own toast, or whoever asked says it. */
+  deleteErrorOwner: "toast" | "caller";
   /** The cached rows the changes land in at once. */
   queryKey: DataTag<QueryKey, TRow[], Error>;
   /** Stores a new mark on the server. */
@@ -190,6 +192,7 @@ export const useOptimisticMarkMutations = <
   TRow extends MarkRow,
 >({
   create: createRequest,
+  deleteErrorOwner,
   handlerId,
   pendingRows: pendingRowsOf,
   queryKey,
@@ -224,6 +227,9 @@ export const useOptimisticMarkMutations = <
         fingerprintKey: "useOptimisticAnnotationMutations:failure",
         scope: { type: "handler", handlerId: `${handlerId}.${operation}` },
       });
+      if (operation === "delete" && deleteErrorOwner === "caller") {
+        return;
+      }
       notifyUserError(
         error,
         t(

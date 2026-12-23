@@ -21,14 +21,14 @@ const FilesLeftDialog = ({ onClose }: FilesLeftDialogProps) => {
     );
     return Result.isOk(files) && disconnectStepAfter(files.value) === "idle"
       ? "done"
-      : "failed";
+      : { type: "failed", message: t("filesStillLeft") };
   };
   return (
     <DestructiveConfirm
       cancelLabel={tDialog("cancel")}
       confirmLabel={t("tryAgain")}
       description={t("filesLeft")}
-      failureMessage={t("filesStillLeft")}
+      describeFailure={() => t("filesStillLeft")}
       onConfirm={eraseLeftFiles}
       onOpenChange={(open) => {
         if (!open) {
@@ -67,7 +67,7 @@ export const DisconnectDialog = ({
           cancelLabel={tDialog("cancel")}
           confirmLabel={t("disconnect")}
           description={t("disconnectConfirmation")}
-          failureMessage={t("errorDisconnectAccount")}
+          describeFailure={() => t("errorDisconnectAccount")}
           onConfirm={onDisconnect}
           onOpenChange={(open) => {
             if (!open) {

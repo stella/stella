@@ -64,7 +64,7 @@ import { api } from "@/lib/api";
 import { invokeCapability } from "@/lib/capabilities/capability-request";
 import { detached } from "@/lib/detached";
 import { toAPIError, unwrapApiResponse } from "@/lib/errors/api";
-import { notifyUserError } from "@/lib/errors/user-toast";
+import { describeUserError, notifyUserError } from "@/lib/errors/user-toast";
 import {
   CallerFeatureGate,
   useCallerFeatureAdmission,
@@ -267,9 +267,6 @@ const InvoiceDetail = ({
     onSuccess: () => {
       invalidateAll();
     },
-    onError: (error) => {
-      showErrorToast(error, t("common.somethingWentWrong"));
-    },
   });
 
   const removeExpenseMutation = useMutation({
@@ -286,9 +283,6 @@ const InvoiceDetail = ({
       ),
     onSuccess: () => {
       invalidateAll();
-    },
-    onError: (error) => {
-      showErrorToast(error, t("common.somethingWentWrong"));
     },
   });
 
@@ -749,7 +743,9 @@ const RemoveLegacyEntryAction = ({
       cancelLabel={t("common.cancel")}
       confirmLabel={t("billing.invoices.removeLine")}
       description={t("billing.invoices.removeEntryConsequence")}
-      failureMessage={t("errors.actionFailed")}
+      describeFailure={(error) =>
+        describeUserError(error, t("common.somethingWentWrong"))
+      }
       onConfirm={async () => {
         await onRemove(entryId);
         return "done";
