@@ -41,6 +41,7 @@
   "files": [
     "dist",
     "src",
+    "NOTICE",
     "README.md"
   ],
   "type": "module",

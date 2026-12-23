@@ -278,6 +278,99 @@ describe("ARES lookup detail", () => {
   );
 });
 
+describe("PRH lookup detail", () => {
+  test.each([
+    { detail: "standard", query: "1234567-1", expected: "not_requested" },
+    { detail: "full", query: "Esimerkkipuu", expected: "not_requested" },
+    { detail: "full", query: "1234567-1", expected: "unavailable" },
+    { detail: "full", query: "1234567-1", expected: "ok" },
+  ] as const)(
+    "reads notices only for an exact full lookup ($query, $detail, $expected)",
+    async ({ detail, query, expected }) => {
+      const paths: string[] = [];
+      testFetchState.set(
+        Object.assign(
+          async (input: URL | Request | string) => {
+            const path = new URL(input instanceof Request ? input.url : input)
+              .pathname;
+            paths.push(path);
+            if (path === "/opendata-ytj-api/v3/companies") {
+              return Response.json({
+                totalResults: 1,
+                companies: [
+                  {
+                    businessId: { value: "1234567-1" },
+                    names: [{ name: "Esimerkkipuu Oyj", type: "1" }],
+                  },
+                ],
+              });
+            }
+            if (expected === "ok") {
+              return Response.json({
+                businessId: { value: query },
+                lastModified: "2026-11-10 17:07:58",
+                publicNotices: [
+                  {
+                    registrationDate: "2026-10-22",
+                    recordNumber: "2026/000001",
+                  },
+                ],
+              });
+            }
+            return new Response(null, { status: 503 });
+          },
+          { preconnect: globalThis.fetch.preconnect },
+        ),
+      );
+      try {
+        const result = await executeRegistryLookup({
+          loadWebSearch: NO_REGISTRY_WEB_SEARCH,
+          organizationId: TEST_ORGANIZATION_ID,
+          observer: "unobserved",
+          permit,
+          handler: BUSINESS_REGISTRY_DISPATCH.prh,
+          query,
+          detail,
+        });
+        expect(paths).toHaveLength(expected === "not_requested" ? 1 : 2);
+        if (expected !== "not_requested") {
+          expect(paths[1]).toBe("/opendata-registerednotices-api/v3/1234567-1");
+          expect(result).toMatchObject({
+            type: "lookup",
+            hit: {
+              id: query,
+              details: {
+                registry: "prh",
+                company: { name: "Esimerkkipuu Oyj" },
+                full: {
+                  registrationHistory:
+                    expected === "ok"
+                      ? {
+                          status: "ok",
+                          notices: [
+                            {
+                              registrationDate: "2026-10-22",
+                              recordNumber: "2026/000001",
+                            },
+                          ],
+                        }
+                      : { status: "unavailable", asOf: null },
+                },
+              },
+            },
+          });
+        } else {
+          expect(result).toMatchObject({
+            type: query === "Esimerkkipuu" ? "search" : "lookup",
+          });
+        }
+      } finally {
+        testFetchState.restore();
+      }
+    },
+  );
+});
+
 describe("ORSR lookup detail", () => {
   // Minimal ORSR payloads: one search row naming the file, and an extract
   // for the same IČO (reused for the full extract).

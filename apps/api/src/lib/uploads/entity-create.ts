@@ -622,6 +622,7 @@ export const finalizeEntityCreate = async function* ({
         id: entityVersionId,
         workspaceId,
         entityId,
+        createdBy: userId,
         versionNumber: 1,
         source: purposeData.importSource ?? UPLOAD_DOCUMENT_SOURCE,
         stamp: entityStamp.stamp,

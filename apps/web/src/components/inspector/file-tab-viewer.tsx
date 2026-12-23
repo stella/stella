@@ -19,6 +19,7 @@ import { DocxEditorSlot } from "@/components/docx/docx-editor-host";
 import { DOCX_EDITOR_SLOT } from "@/components/docx/docx-editor-host.logic";
 import { AudioFileViewer } from "@/components/inspector/audio-file-viewer";
 import { DocumentAiSourceBar } from "@/components/inspector/document-ai-source-bar";
+import { EmailFilingNotice } from "@/components/inspector/email-filing-notice";
 import { EmailFileViewer } from "@/components/inspector/email-html-viewer";
 import {
   EMAIL_CHAT_HOST,
@@ -373,6 +374,7 @@ const FileTabViewerComponent = ({
     workspaceId: tab.workspaceId,
   };
   const docxFallback = <PeekSuspenseFallback />;
+  const refusal = entity.query.data?.emailFilingRefusal;
   const handlePdfWheelZoom = (deltaY: number) =>
     handleWheelZoom(tab.id, deltaY);
   const handleReset = () => handleResetZoom(tab.id);
@@ -608,6 +610,7 @@ const FileTabViewerComponent = ({
   return (
     <div className="relative flex min-h-0 min-w-0 flex-1 overflow-hidden">
       <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
+        <EmailFilingNotice refusal={refusal} fieldId={tab.id} />
         {tab.justificationFieldId && !isEmailDisplay && !isMarkdownDisplay && (
           <Suspense
             fallback={
