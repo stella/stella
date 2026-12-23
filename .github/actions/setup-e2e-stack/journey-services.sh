@@ -96,9 +96,11 @@ for service in "$@"; do
     environment:legal) echo "FEATURE_PUBLIC_LAW=true" ;;
     start:legal) ;;
 
-    # Outgoing mail, readable at http://127.0.0.1:8025/api/v1/messages.
+    # Outgoing mail, readable at http://127.0.0.1:8025/api/v1/messages, and a
+    # domain for the addresses that take mail into a matter.
     compose:mail) echo mailpit ;;
-    prepare:mail | environment:mail | start:mail) ;;
+    prepare:mail | start:mail) ;;
+    environment:mail) echo "INBOUND_MAIL_DOMAIN=inbound.example.test" ;;
 
     # Every feature a deployment can turn on, except SharePoint. The API also grants them to the
     # seeded organization; see the action's API step.
