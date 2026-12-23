@@ -153,18 +153,25 @@ describe("comparison sweep replay and runner capture", () => {
         expiresAt: new Date(Date.now() - 60_000),
       })),
     );
+    // Due now: a runner never claims a job whose slot is still to come, and
+    // an earlier test's run has moved the slot on.
+    const nextRunAt = dbClock.now();
     await testDb
       .insert(schedulerJobs)
       .values({
         id: JOB_ID,
         task: SWEEP_FILE_COMPARISON_UPLOADS_TASK,
         schedule: { type: "interval", everyMs: 300_000 },
-        nextRunAt: new Date(),
+        nextRunAt,
         ...heldSchedulerLease("test-lease"),
       })
       .onConflictDoUpdate({
         target: schedulerJobs.id,
-        set: { ...heldSchedulerLease("test-lease"), payload: null },
+        set: {
+          ...heldSchedulerLease("test-lease"),
+          nextRunAt,
+          payload: null,
+        },
       });
   });
   afterEach(async () => {

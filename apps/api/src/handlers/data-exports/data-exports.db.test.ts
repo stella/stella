@@ -876,6 +876,7 @@ describe("data export maintenance", () => {
         );
     };
     try {
+      expect(await run()).toHaveLength(2);
       // Two more due exports in front, as failed moves would leave them.
       const inFront = [await insertDue(-10), await insertDue(-9)];
       exportIds.push(...inFront);
@@ -907,6 +908,9 @@ describe("data export maintenance", () => {
       expect(left.filter((id) => behind.includes(id))).toEqual([]);
     } finally {
       await testDb.delete(schedulerJobs).where(eq(schedulerJobs.id, jobId));
+      await testDb
+        .delete(organizationDataExports)
+        .where(inArray(organizationDataExports.id, exportIds));
     }
   });
 

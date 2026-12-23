@@ -133,7 +133,7 @@ describe("stuck report export recovery", () => {
   });
 
   test("live fills past the cutoff keep no abandoned export waiting", async () => {
-    const now = clock.now().getTime();
+    const now = clock.now();
     const live: SafeId<"reportExport">[] = [];
     for (let index = 0; index < 25; index += 1) {
       // db-await-in-loop: a bounded fixture, one row at a time.
@@ -145,7 +145,7 @@ describe("stuck report export recovery", () => {
     const queue = queueHolding(
       new Map(live.map((id) => [createBullMqJobId(ids.wsA1, id), "active"])),
     );
-    const nextRunAt = clock.now();
+    const nextRunAt = new Date(now);
     await testDb.insert(schedulerJobs).values(
       createLeasedSchedulerJobFixture({
         id: JOB_ID,
