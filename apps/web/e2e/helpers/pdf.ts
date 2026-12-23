@@ -6,37 +6,72 @@ import { pageGeometry } from "../../src/lib/pdf/page-geometry.fixture";
 
 const escaped = (text: string) => text.replace(/[\\()]/gu, "\\$&");
 
+const assemblePdf = (objects: readonly (string | Buffer)[]): Buffer => {
+  const parts: Buffer[] = [];
+  let length = 0;
+  const append = (part: string | Buffer) => {
+    const bytes = typeof part === "string" ? Buffer.from(part, "latin1") : part;
+    parts.push(bytes);
+    length += bytes.length;
+  };
+  append("%PDF-1.4\n");
+  const rows: string[] = [];
+  for (const [index, object] of objects.entries()) {
+    rows.push(`${String(length).padStart(10, "0")} 00000 n \n`);
+    append(`${String(index + 1)} 0 obj\n`);
+    append(object);
+    append("\nendobj\n");
+  }
+  const xref = length;
+  const size = String(objects.length + 1);
+  append(`xref\n0 ${size}\n0000000000 65535 f \n${rows.join("")}`);
+  append(
+    `trailer\n<< /Size ${size} /Root 1 0 R >>\nstartxref\n${String(xref)}\n%%EOF\n`,
+  );
+  return Buffer.concat(parts);
+};
+
+const stream = (content: string | Buffer, entries = "") =>
+  Buffer.concat([
+    Buffer.from(
+      `<< ${entries}/Length ${String(Buffer.byteLength(content))} >>\nstream\n`,
+    ),
+    Buffer.from(content),
+    Buffer.from("\nendstream"),
+  ]);
+
 /** A PDF with one Helvetica line of text per entry of each page. */
 export const textPdf = (pages: readonly (readonly string[])[]): Buffer => {
   const FONT = 3;
   const pageObject = (index: number) => FONT + 1 + index * 2;
-  const objects = [
+  return assemblePdf([
     "<< /Type /Catalog /Pages 2 0 R >>",
     `<< /Type /Pages /Kids [${pages.map((_, index) => `${String(pageObject(index))} 0 R`).join(" ")}] /Count ${String(pages.length)} >>`,
     "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
     ...pages.flatMap((lines, index) => {
       const runs = lines.map((line) => `(${escaped(line)}) Tj T*`).join(" ");
-      const content = `BT /F1 14 Tf 72 720 Td 24 TL ${runs} ET`;
       return [
         `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 ${String(FONT)} 0 R >> >> /Contents ${String(pageObject(index) + 1)} 0 R >>`,
-        `<< /Length ${String(Buffer.byteLength(content))} >>\nstream\n${content}\nendstream`,
+        stream(`BT /F1 14 Tf 72 720 Td 24 TL ${runs} ET`),
       ];
     }),
-  ];
-  let body = "%PDF-1.4\n";
-  const rows: string[] = [];
-  for (const [index, object] of objects.entries()) {
-    rows.push(
-      `${String(Buffer.byteLength(body)).padStart(10, "0")} 00000 n \n`,
-    );
-    body += `${String(index + 1)} 0 obj\n${object}\nendobj\n`;
-  }
-  const xref = Buffer.byteLength(body);
-  const size = String(objects.length + 1);
-  body += `xref\n0 ${size}\n0000000000 65535 f \n${rows.join("")}`;
-  body += `trailer\n<< /Size ${size} /Root 1 0 R >>\nstartxref\n${String(xref)}\n%%EOF\n`;
-  return Buffer.from(body, "latin1");
+  ]);
 };
+
+type ImagePdfOptions = { jpeg: Buffer; width: number; height: number };
+
+/** An A4 page that holds one picture and no text, as a scanner makes it. */
+export const imagePdf = ({ jpeg, width, height }: ImagePdfOptions): Buffer =>
+  assemblePdf([
+    "<< /Type /Catalog /Pages 2 0 R >>",
+    "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+    "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /XObject << /Scan 4 0 R >> >> /Contents 5 0 R >>",
+    stream(
+      jpeg,
+      `/Type /XObject /Subtype /Image /Width ${String(width)} /Height ${String(height)} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode `,
+    ),
+    stream("q 595 0 0 842 0 0 cm /Scan Do Q"),
+  ]);
 
 /** The rotation and text of each page of a saved PDF. */
 export const readPdfPages = async (bytes: Buffer) => {

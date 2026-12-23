@@ -26,6 +26,7 @@ const tags = {
   rename: "@core-file-rename",
   searchDocument: "@core-document-search",
   signPdf: "@core-pdf-sign",
+  scanToText: "@core-scan-to-text",
 } as const;
 
 const foundDocuments = v.object({
@@ -164,6 +165,15 @@ export const documentsArea = {
       "marks",
       "download",
     ],
+    [tags.scanToText]: [
+      "read-scan",
+      "navigation",
+      "read-scan",
+      "search",
+      "navigation",
+      "versions",
+      "download",
+    ],
   },
   writes: {
     propose: {
@@ -211,6 +221,11 @@ export const documentsArea = {
     "mark-document": {
       pattern:
         /^POST \/v1\/entities\/(?<workspaceId>[^/]+)\/entity\/(?<entityId>[^/]+)\/field\/[^/]+\/annotations$/u,
+      domain: "entities",
+    },
+    "read-scan": {
+      pattern:
+        /^POST \/v1\/entities\/(?<workspaceId>[^/]+)\/entity\/(?<entityId>[^/]+)\/ocr$/u,
       domain: "entities",
     },
     "start-signing": {
