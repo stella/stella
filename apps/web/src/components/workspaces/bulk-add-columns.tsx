@@ -194,7 +194,7 @@ export const BulkAddColumns = ({
       <BulkTrigger triggerVariant={triggerVariant} />
       <DialogPopup className="sm:max-w-[640px]">
         {dialogOpen && (
-          <Suspense fallback={<BulkBodyFallback />}>
+          <Suspense fallback={<BulkBodyFallback target={target} />}>
             <BulkBody onClose={() => setDialogOpen(false)} target={target} />
           </Suspense>
         )}
@@ -278,12 +278,19 @@ const BulkTrigger = ({ triggerVariant }: BulkTriggerProps) => {
   return null;
 };
 
-const BulkBodyFallback = () => (
-  <div className="space-y-3 p-5">
-    <Skeleton className="h-5 w-24" />
-    <Skeleton className="h-32 w-full" />
-  </div>
-);
+const BulkBodyFallback = ({ target }: { target: AddColumnsTarget }) => {
+  const t = useTranslations();
+  const copy = columnDialogCopy(
+    target.kind === "organisation" ? target.mode : { type: "add" },
+  );
+  return (
+    <div className="space-y-3 p-5">
+      <DialogTitle className="sr-only">{t(copy.title)}</DialogTitle>
+      <Skeleton className="h-5 w-24" />
+      <Skeleton className="h-32 w-full" />
+    </div>
+  );
+};
 
 type BulkBodyProps = {
   target: AddColumnsTarget;

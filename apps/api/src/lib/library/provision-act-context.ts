@@ -41,7 +41,11 @@ type ProvisionActContext =
       nameSharedSince: string | null;
     }
   /** Another act is named, or an act that cannot be told. */
-  | { type: "other_act" };
+  | {
+      type: "other_act";
+      /** The act, where a name only it bears directly follows the reference. */
+      named: WorkIdentifier | null;
+    };
 
 export type ReadProvisionReference = {
   start: number;
@@ -83,6 +87,8 @@ type ActNameOptions = Omit<
 
 /** Characters after a reference, or before it, that may name its act. */
 const NAME_WINDOW = 160;
+/** Characters after an act's name that may state the wording it is cited in. */
+const WORDING_REACH = 70;
 /** Longest all-capitals run read as an abbreviation when a caption may follow. */
 const CAPTION_ABBREVIATION_MAX = 5;
 
@@ -166,6 +172,15 @@ type ActNameReader = {
   gazette: RegExp;
   /** The number printed against a name: `občanského zákoníku č. …`. */
   numberOfName: RegExp;
+  /** The same without a collection, or a year alone: `OSŘ (142/1950)`. */
+  bareNumberOfName: RegExp;
+  yearOfName: RegExp;
+  /** Whose act a name means: `ObchZ SR`, `OSŘ (Slovenská republika)`. */
+  ownerOfName: RegExp;
+  /** As above after a period, where a capital may open a sentence. */
+  ownerPastPeriod: RegExp;
+  /** `ve znění zák. č. 30/2000`: the wording another act gave it. */
+  wordingByAct: RegExp;
   unknownAbbreviation: RegExp;
   /** `§ 12 cizího ABC`: an abbreviation an adjective sets apart. */
   qualifiedAbbreviation: RegExp;
@@ -286,6 +301,13 @@ const compile = (profile: AdmittedProfile): ActNameReader => {
       .map(regExpEscape),
   );
   const nameToNumber = String.raw`\s*(?:[,([]\s*)*(?:(?:${apposedHeads}${WORD_END}|${abbreviatedHeads})\s*)?`;
+  const yearLeadIn = anyOf(profile.versionYearLeadIns.map(spellingSource));
+  const states = anyOf(
+    profile.sharedNameGrammar.stateGenitives.map(regExpEscape),
+  );
+  const amendmentStems = anyOf(
+    profile.versionGrammar.amendmentStems.map(regExpEscape),
+  );
   const changedHead = String.raw`${adjective}\s+${heads}${WORD_END}`;
   // `OSŘ v § 12`, `OSŘ (§ 12`, `OSŘ, § 12`.
   const joined = String.raw`[\s,(]*(?:\p{L}{1,2}\s+)?$`;
@@ -322,6 +344,23 @@ const compile = (profile: AdmittedProfile): ActNameReader => {
       String.raw`^${nameToNumber}${NUMBER_SIGN}${gazette}`,
       "iu",
     ),
+    bareNumberOfName: new RegExp(
+      String.raw`^${nameToNumber}${NUMBER_SIGN}${GAZETTE_NUMBER}(?!\d)`,
+      "iu",
+    ),
+    yearOfName: new RegExp(
+      String.raw`^[\s,([]*(?:${yearLeadIn}\s+){0,3}(?:\d{1,2}\.\s*(?:\d{1,2}\.|\p{L}+)\s*)?(?<year>(?:1[89]|20)\d{2})(?!\d)`,
+      "iu",
+    ),
+    ownerOfName: /^[\s([]*\p{Lu}/u,
+    ownerPastPeriod: new RegExp(
+      String.raw`^\s*(?:[([]\s*\p{Lu}|\p{Lu}{2,}${WORD_END}|(?:\p{Lu}\p{L}*\s+){0,2}${states}${WORD_END})`,
+      "u",
+    ),
+    wordingByAct: new RegExp(
+      String.raw`^[^;§]{0,${String(WORDING_REACH)}}?${WORD_START}${amendmentStems}[\p{L}\p{M}]*(?:\s+${WORD}){0,4}\s*${GAZETTE_NUMBER}(?!\d)`,
+      "iu",
+    ),
     unknownAbbreviation: new RegExp(
       String.raw`^\s*(?<name>${CAPITAL_ABBREVIATION}|${DOTTED_ABBREVIATION}|\p{L}{1,6}\.\s?\p{L}{1,2}(?=[),;]))${NOT_DOCKET}(?<rest>[^]*)`,
       "u",
@@ -339,7 +378,7 @@ const compile = (profile: AdmittedProfile): ActNameReader => {
     // where nothing but its head precedes the number, or the end of a text
     // cut before it. A `zák.` set apart by nothing may be the changing act.
     amendingWord: new RegExp(
-      String.raw`${WORD_START}(?!${changedHead}|(?:${adjective}\s+)+${changedHead}(?:\s+(?!${heads}${WORD_END})\p{L}+)*?(?!\s*${abbreviatedHeads})${nameToNumber}(?:$|${WORD_START}${NUMBER_SIGN}\d))${anyOf(profile.versionGrammar.amendmentStems.map(regExpEscape))}[\p{L}\p{M}]*`,
+      String.raw`${WORD_START}(?!${changedHead}|(?:${adjective}\s+)+${changedHead}(?:\s+(?!${heads}${WORD_END})\p{L}+)*?(?!\s*${abbreviatedHeads})${nameToNumber}(?:$|${WORD_START}${NUMBER_SIGN}\d))${amendmentStems}[\p{L}\p{M}]*`,
       "iu",
     ),
     beforeKnownExact: new RegExp(
@@ -403,7 +442,100 @@ const SCOPE_ACT = {
   type: "scope_act",
   nameSharedSince: null,
 } as const satisfies ProvisionActContext;
-const OTHER_ACT = { type: "other_act" } as const satisfies ProvisionActContext;
+const OTHER_ACT = {
+  type: "other_act",
+  named: null,
+} as const satisfies ProvisionActContext;
+
+type NamedAloneOptions = Omit<ActNameOptions, "scope"> & {
+  reader: ActNameReader;
+  /** The text after the reference and whatever continues it. */
+  after: string;
+};
+
+/** Nothing goes on after a word that is also a common noun. */
+const NOTHING_GOES_ON = /^\s*(?:[.,;:!?)\]]|$)/u;
+
+type NarrowedNameOptions = {
+  reader: ActNameReader;
+  /** What names the act: its name, with its number where one is printed. */
+  naming: string;
+  rest: string;
+  act: ScopeWork;
+};
+
+/**
+ * Whether what follows an act's name can narrow it to a wording or replace it
+ * by another act: another state's, another year's, another number's.
+ */
+const isNameNarrowed = ({
+  reader,
+  naming,
+  rest,
+  act,
+}: NarrowedNameOptions): boolean => {
+  const owner = naming.endsWith(".")
+    ? reader.ownerPastPeriod
+    : reader.ownerOfName;
+  const year = parseIntegerToken(
+    reader.yearOfName.exec(rest)?.groups?.["year"],
+  ).unwrapOr(null);
+  return (
+    owner.test(rest) ||
+    (year !== null && year !== act.year) ||
+    reader.wordingByAct.test(rest)
+  );
+};
+
+/**
+ * The act of the name directly after a reference, where only one bears it and
+ * the name stands alone. Its own number may follow it; anything that can
+ * narrow or replace it leaves the reference open.
+ */
+const actNamedAlone = ({
+  reader,
+  after,
+  profile,
+  citedOn,
+}: NamedAloneOptions): WorkIdentifier | null => {
+  const match = reader.captionName.exec(after);
+  const name = match?.groups?.["name"];
+  if (match === null || name === undefined) {
+    return null;
+  }
+  const own = profile.sharedNameGrammar.ofOneAct.find(
+    ({ spelling }) => bareName(spelling) === bareName(name),
+  );
+  const rest = after.slice(match[0].length);
+  if (
+    own === undefined ||
+    (own.kind === "ordinary_word" && !NOTHING_GOES_ON.test(rest))
+  ) {
+    return null;
+  }
+  const act = resolveActCitation({ text: name, profile, citedOn });
+  if (act.status !== "resolved") {
+    return null;
+  }
+  const { work } = act;
+  const numbered =
+    reader.numberOfName.exec(rest) ?? reader.bareNumberOfName.exec(rest);
+  if (
+    numbered !== null &&
+    gazetteContext(numbered, work).type !== "scope_act"
+  ) {
+    return null;
+  }
+  const naming = numbered?.[0] ?? name;
+  return isNameNarrowed({
+    reader,
+    naming,
+    rest: numbered === null ? rest : rest.slice(naming.length),
+    act: work,
+  })
+    ? null
+    : work;
+};
 
 const isScope = (scope: ScopeWork | null, work: ScopeWork): boolean =>
   scope !== null && scope.number === work.number && scope.year === work.year;
@@ -427,6 +559,9 @@ type NameOptions = ActNameOptions & {
 
 const withoutSpaces = (name: string): string =>
   name.replaceAll(/\s/gu, "").toLowerCase();
+
+/** A name without its spacing and its last period, which vary in print. */
+const bareName = (name: string): string => name.replaceAll(/\s|\.$/gu, "");
 
 /** A name the profile knows; one it reads as two acts is not the scope's. */
 const knownContext = ({
@@ -957,6 +1092,13 @@ export const readProvisionActContexts = ({
         !/[\p{L}\p{N}]/u.test(text.slice(0, match.index)),
       separated,
     });
+    if (own.type === "other_act") {
+      contexts[index] = {
+        type: "other_act",
+        named: actNamedAlone({ ...options, reader, after }),
+      };
+      continue;
+    }
     contexts[index] =
       own.type === "unnamed" &&
       next !== undefined &&

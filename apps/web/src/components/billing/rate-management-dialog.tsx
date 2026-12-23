@@ -26,7 +26,7 @@ import {
 import { Button } from "@stll/ui/button";
 import { Checkbox } from "@stll/ui/checkbox";
 import { DestructiveConfirm } from "@stll/ui/destructive-confirm-dialog";
-import { Dialog, DialogPopup } from "@stll/ui/dialog";
+import { Dialog, DialogPopup, DialogTitle } from "@stll/ui/dialog";
 import { DirectionalIcon } from "@stll/ui/directional-icon";
 import { useLatestCallback } from "@stll/ui/effects";
 import { Field, FieldError, FieldLabel } from "@stll/ui/field";
@@ -579,7 +579,6 @@ const RateEditorDialog = ({
   owner,
   writes,
 }: EditorDialogProps & { owner: RateOwner; writes: RateWrites }) => {
-  const t = useTranslations();
   const [selectedTableId, setSelectedTableId] = useState<string | null>(null);
 
   return (
@@ -592,10 +591,7 @@ const RateEditorDialog = ({
       }}
       open={open}
     >
-      <DialogPopup
-        aria-label={t(RATE_TABLE_LABELS[owner.scope].heading)}
-        className="max-w-lg"
-      >
+      <DialogPopup className="max-w-lg">
         <BlockingSubmissionGroup>
           <div className="p-4">
             <RateTablesEditor
@@ -698,7 +694,7 @@ const RateTablesView = ({
   return (
     <div className="flex flex-col gap-4">
       <div className="flex items-center justify-between pe-6">
-        <h3 className="text-sm font-medium">{t(labels.heading)}</h3>
+        <DialogTitle size="sm">{t(labels.heading)}</DialogTitle>
         <Button
           onClick={() => setShowForm(!showForm)}
           size="sm"
@@ -1152,7 +1148,7 @@ const RateEntriesView = ({
         >
           <DirectionalIcon className="size-4" icon={ArrowLeftIcon} />
         </Button>
-        <h3 className="text-sm font-medium">{table.name}</h3>
+        <DialogTitle size="sm">{table.name}</DialogTitle>
         <span className="text-muted-foreground text-xs">{`(${table.currency})`}</span>
       </div>
 

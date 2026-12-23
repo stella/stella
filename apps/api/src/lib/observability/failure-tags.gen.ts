@@ -670,6 +670,7 @@ export const FAILURE_TAGS = [
   "TypstRendererExitError",
   "UncommittedSideEffectError",
   "UnknownSkillPromptError",
+  "UnnamedDialogError",
   "UnpersistableDecisionFieldError",
   "Unreachable",
   "UnreadableCourtPdfError",

@@ -1948,6 +1948,7 @@ export const SearchDialog = ({
             edge left the page (and an open sidebar) showing above it while
             its last rows ran under the browser toolbar. */}
         <CommandDialogPopup
+          aria-label={t("common.search")}
           mobileLayout={DIALOG_MOBILE_LAYOUT.fullscreen}
           className={cn(
             "flex h-full w-full max-w-none flex-col overflow-clip sm:h-[min(720px,calc(100dvh-96px))]",
