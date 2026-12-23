@@ -10,6 +10,8 @@ import {
   test,
 } from "bun:test";
 
+import { rejectionOf } from "@stll/property-testing/rejection";
+
 import { toSafeId } from "@/api/lib/branded-types";
 import { runWithQueryCounter } from "@/api/lib/db-query-counter";
 import {
@@ -235,21 +237,51 @@ describe("finalizeMcpEgress", () => {
     loadAllowlistByWorkspaceMock.mockImplementation(emptyCatalogsByWorkspace);
   });
 
-  test("returns a finished internal result untouched", async () => {
-    const finished = {
-      status: "success" as const,
-      data: { message: "already done" },
-    };
-    expect(
-      await finalizeToolEgress({
+  const FINISHED = [
+    { status: "success" as const, data: { message: "already done" } },
+    {
+      status: "error" as const,
+      error: { type: "text", message: "no" } as const,
+    },
+  ];
+
+  test.each(FINISHED)(
+    "returns a finished $status of a tool served as it is untouched",
+    async (finished) => {
+      expect(
+        await finalizeToolEgress({
+          outputSchema: undefined,
+          context: createContext(),
+          mode: "anonymized",
+          exposure: "passthrough",
+          response: finished,
+        }),
+      ).toBe(finished);
+      expect(anonymizeTextFieldsMock).not.toHaveBeenCalled();
+    },
+  );
+
+  test.each([undefined, "anonymize", "excluded"] as const)(
+    "takes a finished success of a tool that anonymizes for a defect (%s)",
+    async (exposure) => {
+      const finished = {
         outputSchema: undefined,
         context: createContext(),
-        mode: "anonymized",
-        response: finished,
-      }),
-    ).toBe(finished);
-    expect(anonymizeTextFieldsMock).not.toHaveBeenCalled();
-  });
+        exposure,
+        response: { status: "success", data: { message: "done" } },
+      } as const;
+      expect(
+        await rejectionOf(
+          finalizeToolEgress({ ...finished, mode: "anonymized" }),
+        ),
+      ).toMatchObject({
+        message: "A tool that anonymizes must answer with an egress plan",
+      });
+      expect(await finalizeToolEgress({ ...finished, mode: "default" })).toBe(
+        finished.response,
+      );
+    },
+  );
 
   test("compatFetch windows the raw text in default mode without anonymizing", async () => {
     const rawText = `${"x".repeat(8000)}${"y".repeat(10)}`;

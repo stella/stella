@@ -28,6 +28,7 @@ import {
 import type {
   InternalToolErrorResult,
   InternalToolResult,
+  McpAnonymizedPolicy,
   McpCompatFetchSubject,
   McpEgressPlan,
   McpStructuredTextField,
@@ -50,8 +51,9 @@ const ANONYMIZED_FIELD_MISSING_FALLBACK = "[REDACTED]";
 
 /**
  * Central egress pipeline. A handler never sees the request mode: it returns a
- * finished internal result (no tenant text, or its own windowing) or an egress
- * plan carrying the full pre-window payload. In anonymized mode this anonymizes
+ * finished internal result or an egress plan carrying the full pre-window
+ * payload. A tool that anonymizes answers with a plan, because only a plan
+ * says which of its fields are text. In anonymized mode this anonymizes
  * the plan's declared text fields on the whole payload, then windows, so an
  * entity name can never be split across a window edge and
  * placeholders stay stable across consecutive windows of one document.
@@ -76,6 +78,8 @@ const ANONYMIZED_FIELD_MISSING_FALLBACK = "[REDACTED]";
 type FinalizeToolEgressOptions<TResponse extends McpToolResponse> = {
   context: AuthorizedMcpRequestContext;
   mode: McpMode;
+  /** The tool's own policy; a caller that names none gets the strict one. */
+  exposure?: McpAnonymizedPolicy["exposure"] | undefined;
   response: TResponse;
   outputSchema: unknown;
 };
@@ -125,6 +129,7 @@ export async function finalizeToolEgress(
   {
     context,
     mode,
+    exposure = "anonymize",
     response,
     outputSchema,
   }: FinalizeToolEgressOptions<McpToolResponse>,
@@ -153,9 +158,12 @@ export async function finalizeToolEgress(
   };
 
   if (!isMcpEgressPlan(response)) {
-    return response.status === "error" && mode === "anonymized"
+    if (mode !== "anonymized" || exposure === "passthrough") {
+      return response;
+    }
+    return response.status === "error"
       ? await anonymizeErrorResult({ anonymizer, context, result: response })
-      : response;
+      : panic("A tool that anonymizes must answer with an egress plan");
   }
 
   if (response.egress === "compatSearch") {

@@ -840,6 +840,7 @@ const dispatchCurrentMcpToolCall = async ({
             {
               context: executionContext,
               mode,
+              exposure: staticTool.anonymized.exposure,
               response,
               outputSchema: outputContract.outputSchemaSource,
             },

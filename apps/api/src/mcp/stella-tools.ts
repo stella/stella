@@ -1043,19 +1043,18 @@ const handleListMattersTool: TypedMcpToolHandler<
     matters = found;
   }
 
-  // An empty page carries no tenant text to anonymize, so return the finished
-  // result directly (with the onboarding next step, if any). A non-empty page
-  // runs through the egress pipeline, which anonymizes each matter's name under
-  // its own workspace scope in anonymized mode. The matter id is its workspace
-  // id.
+  // An empty page has no text to anonymize, only the onboarding next step, if
+  // any. On any other page each matter's name anonymizes under its own
+  // workspace scope. The matter id is its workspace id.
   if (matters.length === 0) {
-    return toolDataResult(
-      projectionPayload(LIST_MATTERS_PROJECTION, {
+    return structuredEgressPlan({
+      payload: projectionPayload(LIST_MATTERS_PROJECTION, {
         matters,
         nextCursor: page.nextCursor,
         ...(await onboardingNextStep(context)),
       }),
-    );
+      textFields: [],
+    });
   }
 
   const payload = projectionPayload(LIST_MATTERS_PROJECTION, {
