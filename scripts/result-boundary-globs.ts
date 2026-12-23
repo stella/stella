@@ -365,6 +365,9 @@ export const RESULT_BOUNDARY_GLOBS = [
   "apps/api/src/lib/rate-limit/rate-limit.ts",
   "apps/api/src/lib/auth/feature-access/route.ts",
   "apps/api/src/lib/deployment-feature-route.ts",
+  // folio's tool executor reads comments through a bridge that answers with a
+  // list; it is the boundary that turns the bridge's throw into a refused call.
+  "apps/web/src/components/docx/docx-agent-bridge.ts",
   // TanStack Query consumes read failures through queryFn Promise rejection;
   // this adapter translates typed Result errors at that framework boundary.
   "apps/web/src/lib/errors/query-result.ts",

@@ -8922,6 +8922,16 @@
   {
     "schema": "public",
     "table": "invoice_advance_deductions",
+    "policy": "invoice_advance_deductions_owner_select",
+    "command": "SELECT",
+    "roles": ["public"],
+    "permissive": "PERMISSIVE",
+    "using": "(CURRENT_USER = ( SELECT pg_get_userbyid(pg_class.relowner) AS pg_get_userbyid\n   FROM pg_class\n  WHERE (pg_class.oid = ('invoice_advance_deductions'::regclass)::oid)))",
+    "withCheck": null
+  },
+  {
+    "schema": "public",
+    "table": "invoice_advance_deductions",
     "policy": "organization_delete",
     "command": "DELETE",
     "roles": ["stella"],
@@ -15187,6 +15197,16 @@
     "roles": ["public"],
     "permissive": "PERMISSIVE",
     "using": "((CURRENT_USER = ( SELECT pg_get_userbyid(pg_class.relowner) AS pg_get_userbyid\n   FROM pg_class\n  WHERE (pg_class.oid = ('seller_profiles'::regclass)::oid))) AND ((organization_id)::text = NULLIF(current_setting('app.correspondence_review_reset_organization_id'::text, true), ''::text)))",
+    "withCheck": null
+  },
+  {
+    "schema": "public",
+    "table": "seller_profiles",
+    "policy": "seller_profiles_owner_select",
+    "command": "SELECT",
+    "roles": ["public"],
+    "permissive": "PERMISSIVE",
+    "using": "(CURRENT_USER = ( SELECT pg_get_userbyid(pg_class.relowner) AS pg_get_userbyid\n   FROM pg_class\n  WHERE (pg_class.oid = ('seller_profiles'::regclass)::oid)))",
     "withCheck": null
   },
   {

@@ -171,6 +171,8 @@ export const withIsolatedPostgresCluster = async <T>(
         checked([
           "docker",
           "run",
+          "--pull",
+          process.env["CI"] === "true" ? "never" : "missing",
           "--name",
           fixture.name,
           "-e",

@@ -12,12 +12,16 @@ import {
   INVOICE_SELLER_COLUMNS,
 } from "@/api/lib/billing/invoice-detail";
 import { readInvoiceDocumentLines } from "@/api/lib/billing/invoice-lines";
-import { INVOICE_CREDITED_AMOUNT_EXTRA } from "@/api/lib/billing/invoice-payments";
+import {
+  INVOICE_CREDITED_AMOUNT_EXTRA,
+  paidAmountOf,
+} from "@/api/lib/billing/invoice-payments";
 import type {
   InvoiceLineKind,
   RenderInvoicePdfOptions,
   SellerLogo,
 } from "@/api/lib/billing/invoice-pdf/render-helpers";
+import { buildInvoiceTemplateData } from "@/api/lib/billing/invoice-pdf/typst/data";
 import { renderInvoiceWithTypst } from "@/api/lib/billing/invoice-pdf/typst/render-typst";
 import {
   openTypstSession,
@@ -148,6 +152,14 @@ export type InvoiceDocumentLedger = {
   creditedAmount: number;
 };
 
+/** The ledger of a document read with its payments. */
+export const loadedInvoiceLedger = ({
+  invoice: { payments, creditedAmount },
+}: LoadedInvoiceDocument): InvoiceDocumentLedger => ({
+  paidAmount: paidAmountOf(payments),
+  creditedAmount,
+});
+
 type StoredLine = InvoiceDocumentSource["invoice"]["lines"][number];
 
 type LineKindSource = {
@@ -276,6 +288,27 @@ const invoiceRenderError = (cause: unknown) => {
     hint: "Check the seller payment details and invoice dates before exporting.",
     cause,
   });
+};
+
+/**
+ * What the document says, or why it cannot be laid out. The page a link opens
+ * states this, so a send runs it before its email leaves. The logo is only
+ * printed, never stated.
+ */
+export const layOutInvoiceDocument = (
+  loaded: InvoiceDocumentSource,
+  ledger: InvoiceDocumentLedger,
+) => {
+  const unavailable = invoiceDocumentError(loaded);
+  if (unavailable !== null) {
+    return Result.err(unavailable);
+  }
+  const data = buildInvoiceTemplateData(
+    invoiceDocumentRenderOptions(loaded, ledger, null),
+  );
+  return data.isErr()
+    ? Result.err(invoiceRenderError(data.error))
+    : Result.ok(data.value);
 };
 
 type InvoiceRenderRejection = Extract<

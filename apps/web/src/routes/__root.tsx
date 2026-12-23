@@ -25,6 +25,10 @@ import {
   BROWSER_SYNTAX_PROBE_SCRIPT,
   browserGateScript,
 } from "@/boot/browser-gate.gen";
+import {
+  EARLY_CLICK_SCRIPT,
+  replayEarlyClick,
+} from "@/boot/early-click-replay";
 import { documentBootSessionPlaceholder } from "@/boot/session-read-attributes";
 import { documentBootSessionScript } from "@/boot/session-read-script";
 import { ApiVersionMismatchProvider } from "@/components/api-version-mismatch-refresh";
@@ -294,8 +298,11 @@ function RootDocument({ children }: Readonly<{ children: ReactNode }>) {
         acceptLanguage: interfaceLocale,
       });
   // Hydrated: the boot gate's watchdog stands down. Errors from here on are
-  // the route error boundary's.
-  useMountEffect(markBooted);
+  // the route error boundary's. Replay a captured disclosure click if any.
+  useMountEffect(() => {
+    markBooted();
+    replayEarlyClick();
+  });
 
   // Synchronize later language changes and navigations with the document.
   const catalogReady = readyCatalog !== null;
@@ -358,6 +365,16 @@ function RootDocument({ children }: Readonly<{ children: ReactNode }>) {
               {...bootSessionScript}
             />
           )}
+          {isPublicSsrPath(pathname) ? (
+            <script
+              nonce={nonce}
+              suppressHydrationWarning
+              dangerouslySetInnerHTML={{
+                // safe-html: a source file's own bytes, imported raw at build time.
+                __html: import.meta.env.SSR ? EARLY_CLICK_SCRIPT : "",
+              }}
+            />
+          ) : null}
           <HeadContent />
           {documentBootChainLinks({ nonce, locale: interfaceLocale }) ?? null}
 

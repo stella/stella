@@ -23,10 +23,15 @@ import {
   AlertDialogTrigger,
 } from "@stll/ui/alert-dialog";
 import { Button } from "@stll/ui/button";
-import { Field, FieldError } from "@stll/ui/field";
+import { DialogTitle } from "@stll/ui/dialog";
+import {
+  Field,
+  FieldDescription,
+  FieldError,
+  FieldLabel,
+} from "@stll/ui/field";
 import { Form } from "@stll/ui/form";
 import { MailIcon, SendIcon } from "@stll/ui/icons";
-import { Label } from "@stll/ui/label";
 import { Skeleton } from "@stll/ui/skeleton";
 import { Textarea } from "@stll/ui/textarea";
 import { stellaToast } from "@stll/ui/toast";
@@ -189,9 +194,13 @@ export const SendInvoiceForm = ({
     onClose();
   };
 
+  const title = rootT("billing.invoices.sending.title", {
+    number: invoiceNumber,
+  });
   if (sends.type === "pending") {
     return (
       <div className="flex flex-col gap-3 p-4">
+        <DialogTitle className="sr-only">{title}</DialogTitle>
         <Skeleton className="h-4 w-40" />
         <Skeleton className="h-20 w-full" />
         <Skeleton className="h-16 w-full" />
@@ -213,7 +222,7 @@ export const SendInvoiceForm = ({
       outcomeUnknown={unanswered?.outcome === "unknown"}
       recordedSend={recordedSend}
       send={send}
-      title={rootT("billing.invoices.sending.title", { number: invoiceNumber })}
+      title={title}
     />
   );
 };
@@ -286,13 +295,13 @@ const SendInvoiceFields = ({
         }}
       >
         <div className="flex flex-col gap-1">
-          <h2 className="text-sm font-semibold">{title}</h2>
+          <DialogTitle size="sm">{title}</DialogTitle>
           <p className="text-muted-foreground text-xs">{t("linkInfo")}</p>
         </div>
         <form.Field name="recipients">
           {(field) => (
             <Field name={field.name}>
-              <Label>{t("recipients")}</Label>
+              <FieldLabel>{t("recipients")}</FieldLabel>
               <Textarea
                 dir="ltr"
                 onBlur={field.handleBlur}
@@ -300,11 +309,11 @@ const SendInvoiceFields = ({
                 rows={3}
                 value={field.state.value}
               />
-              <p className="text-muted-foreground text-xs">
+              <FieldDescription>
                 {t("recipientsHint", {
                   max: INVOICE_SEND_LIMITS.maxRecipients,
                 })}
-              </p>
+              </FieldDescription>
               <FieldError />
             </Field>
           )}
@@ -312,7 +321,7 @@ const SendInvoiceFields = ({
         <form.Field name="message">
           {(field) => (
             <Field name={field.name}>
-              <Label>{t("message")}</Label>
+              <FieldLabel>{t("message")}</FieldLabel>
               <Textarea
                 maxLength={INVOICE_SEND_LIMITS.messageMaxChars}
                 onBlur={field.handleBlur}

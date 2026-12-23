@@ -191,6 +191,7 @@ jobs:
     env:
       CORE_VERDICT_FILE: ${{ github.workspace }}/.cache/core-journeys/verdict.json
       SECOND_RUN_FILE: ${{ github.workspace }}/.cache/core-journeys/second-run.json
+      LOCAL_RUNS_FILE: ${{ github.workspace }}/.cache/core-journeys/local-runs.json
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -277,6 +278,21 @@ jobs:
           cd apps/web
           bun run report:e2e:core:second-run "$reports"
 
+      # Chats on the member's own computer run on every main commit, in a
+      # workflow of their own. A list that cannot be read, or that has no
+      # finished run of this commit, fails the verdict.
+      - name: List the local run suite's results for this commit
+        if: ${{ !cancelled() && github.ref == 'refs/heads/main' }}
+        continue-on-error: true
+        timeout-minutes: 3
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p "$(dirname "$LOCAL_RUNS_FILE")"
+          bash scripts/gh-retry.sh api \
+            "repos/${GITHUB_REPOSITORY}/actions/workflows/local-run-e2e.yml/runs?branch=main&event=push&head_sha=${GITHUB_SHA}&per_page=100" \
+            > "$LOCAL_RUNS_FILE"
+
       - name: Report the verdict
         id: verdict
         if: ${{ !cancelled() && steps.first-reports.outcome == 'success' }}
@@ -290,7 +306,10 @@ jobs:
           bun scripts/core-journeys.ts \
             --verdict "$CORE_VERDICT_FILE" \
             --parts .cache/core-journeys/reports/parts.json \
-            --second-run "$SECOND_RUN_FILE"
+            --second-run "$SECOND_RUN_FILE" \
+            --local-runs "$LOCAL_RUNS_FILE" \
+            --commit "$GITHUB_SHA" \
+            --ref "$GITHUB_REF"
 
       - name: Upload the merged report
         if: ${{ !cancelled() && steps.verdict.outcome == 'failure' }}

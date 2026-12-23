@@ -693,6 +693,7 @@ export const TAGGED_FAILURE_REASON = {
   UnknownSkillPromptError: "tagged_failure",
   UnpersistableDecisionFieldError: "tagged_failure",
   Unreachable: "tagged_failure",
+  UnnamedDialogError: "tagged_failure",
   UnreadableCourtPdfError: "tagged_failure",
   UnrecognizedDerivativeStateError: "tagged_failure",
   UnrecognizedProviderStopReasonError: "tagged_failure",
