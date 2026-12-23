@@ -1367,6 +1367,7 @@
     },
     "activityStoryDraft": "Piszkozat",
     "back": "Vissza",
+    "connectAccountUnread": "A nevét és a szervezetét nem sikerült betölteni.",
     "connectBody": "A bejelentkezés a böngészőben nyílik meg.",
     "connectConnected": "Csatlakoztatva",
     "connectFailed": "A stella desktop nem tudta megnyitni a böngészőt. Próbálja újra.",

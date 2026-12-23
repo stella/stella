@@ -1367,6 +1367,7 @@
     },
     "activityStoryDraft": "Wersja robocza",
     "back": "Wstecz",
+    "connectAccountUnread": "Nie udało się wczytać Twojego imienia i nazwiska ani organizacji.",
     "connectBody": "Logowanie otworzy się w przeglądarce.",
     "connectConnected": "Połączono",
     "connectFailed": "stella desktop nie mógł otworzyć przeglądarki. Spróbuj ponownie.",

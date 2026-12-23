@@ -1367,6 +1367,7 @@
     },
     "activityStoryDraft": "Entwurf",
     "back": "Zurück",
+    "connectAccountUnread": "Ihr Name und Ihre Organisation konnten nicht geladen werden.",
     "connectBody": "Die Anmeldung öffnet sich in Ihrem Browser.",
     "connectConnected": "Verbunden",
     "connectFailed": "stella desktop konnte Ihren Browser nicht öffnen. Versuchen Sie es erneut.",

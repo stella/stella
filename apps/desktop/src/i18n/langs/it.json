@@ -1367,6 +1367,7 @@
     },
     "activityStoryDraft": "Bozza",
     "back": "Indietro",
+    "connectAccountUnread": "Non è stato possibile caricare il tuo nome e la tua organizzazione.",
     "connectBody": "L’accesso si apre nel browser.",
     "connectConnected": "Connesso",
     "connectFailed": "stella desktop non è riuscita ad aprire il tuo browser. Riprova.",

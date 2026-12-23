@@ -1367,6 +1367,7 @@
     },
     "activityStoryDraft": "Draft",
     "back": "Back",
+    "connectAccountUnread": "Your name and organization could not be loaded.",
     "connectBody": "Sign-in opens in your browser.",
     "connectConnected": "Connected",
     "connectFailed": "stella desktop could not open your browser. Try again.",

@@ -76,11 +76,20 @@ export type OnboardingSnapshot = {
   menuBarIcons: MenuBarIcons;
 };
 
+/** Who this computer is connected as (`onboarding_get_account`); `name` is
+ *  the email of a member without a name. */
+export type ConnectedAccount = { name: string; organization: string };
+
 /** Mirrors `CHANGED_EVENT`; payload-free. */
 export const ONBOARDING_CHANGED_EVENT = "onboarding-changed";
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
+
+export const isConnectedAccount = (value: unknown): value is ConnectedAccount =>
+  isRecord(value) &&
+  typeof value["name"] === "string" &&
+  typeof value["organization"] === "string";
 
 const isStep = (value: unknown): value is OnboardingStep =>
   typeof value === "string" &&

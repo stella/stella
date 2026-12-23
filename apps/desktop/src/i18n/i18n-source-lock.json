@@ -1196,6 +1196,7 @@
   "onboarding.activitySetup.starting": "Starting recording…",
   "onboarding.activityStoryDraft": "Draft",
   "onboarding.back": "Back",
+  "onboarding.connectAccountUnread": "Your name and organization could not be loaded.",
   "onboarding.connectBody": "Sign-in opens in your browser.",
   "onboarding.connectConnected": "Connected",
   "onboarding.connectFailed": "stella desktop could not open your browser. Try again.",

@@ -1367,6 +1367,7 @@
     },
     "activityStoryDraft": "Rascunho",
     "back": "Voltar",
+    "connectAccountUnread": "Não foi possível carregar seu nome e sua organização.",
     "connectBody": "O login abre no seu navegador.",
     "connectConnected": "Conectado",
     "connectFailed": "O stella desktop não conseguiu abrir o navegador. Tente novamente.",

@@ -5,7 +5,10 @@ import { panic } from "better-result";
 import type { ActivitySettingsSnapshot } from "../../src/activity/activity-types";
 import type { MicrophonesSnapshot } from "../../src/mainview/dictation-microphone";
 import { ONBOARDING_STEPS } from "../../src/onboarding/onboarding-types";
-import type { OnboardingSnapshot } from "../../src/onboarding/onboarding-types";
+import type {
+  ConnectedAccount,
+  OnboardingSnapshot,
+} from "../../src/onboarding/onboarding-types";
 import type { ActivitySetupSnapshot } from "../../src/onboarding/use-activity-setup";
 import type { DesktopAppearance } from "../../src/shared/desktop-appearance";
 import type {
@@ -26,6 +29,7 @@ import {
   CLEANUP_MODELS,
   CLIPBOARD_SETTINGS,
   CLOUD_MODELS,
+  CONNECTED_ACCOUNT,
   DICTATION_READY,
   MICROPHONES,
   PERMISSIONS,
@@ -118,6 +122,10 @@ export const ONBOARDING_SCREENS = [
     snapshot: tour(step),
   })).filter(({ snapshot }) => snapshot.step !== "welcome"),
   {
+    name: "02-connect-connected",
+    snapshot: { ...tour("connect"), linked: true },
+  },
+  {
     name: "fix",
     snapshot: {
       ...tour("welcome"),
@@ -185,7 +193,12 @@ type WindowFixture = {
   signingDriver: unknown;
   /** The clipboard settings, where the window shows them. */
   clipboardSettings?: unknown;
+  /** The page's function that reads the connected account in setup. */
+  readAccount?: string;
 };
+
+/** The page's own name for the test's answer to a read of the account. */
+const READ_ACCOUNT = "readConnectedAccount";
 
 const opened = new WeakSet<Page>();
 
@@ -267,6 +280,17 @@ const openWindow = async (
         }
         data.onboarding = data.onboardingNext;
         return data.onboarding;
+      },
+      onboarding_get_account: async () => {
+        const read: unknown = Reflect.get(window, data.readAccount ?? "");
+        const account: unknown =
+          typeof read === "function"
+            ? await Reflect.apply(read, null, [])
+            : null;
+        return (
+          account ??
+          Promise.reject(new TypeError("The account could not be read."))
+        );
       },
       // Opens the browser; the account arrives with the next snapshot.
       open_stella_account: () => null,
@@ -455,6 +479,8 @@ type OnboardingWindowOptions = WindowVariant & {
   /** What stella AI offers, a model without labels first by default;
    *  "pending" never answers. */
   cloudModels?: unknown;
+  /** What a read of the connected account finds; null when it fails. */
+  connectedAccount?: () => ConnectedAccount | null;
   /** The dictation snapshot; dictation on and ready by default. */
   dictation?: Record<string, unknown>;
   requestOutcome?: PermissionStatus;
@@ -469,6 +495,10 @@ const loadOnboardingWindow = async (
   snapshot: OnboardingSnapshot,
   options: OnboardingWindowOptions,
 ) => {
+  await page.exposeFunction(
+    READ_ACCOUNT,
+    options.connectedAccount ?? (() => CONNECTED_ACCOUNT),
+  );
   await openWindow(page, {
     fixture: {
       appearance: "system",
@@ -477,6 +507,7 @@ const loadOnboardingWindow = async (
       appState: APP_STATE,
       cleanupModels: CLEANUP_MODELS,
       cloudModels: options.cloudModels ?? CLOUD_MODELS,
+      readAccount: READ_ACCOUNT,
       dictation: options.dictation ?? DICTATION_READY,
       language: options.language,
       microphones: MICROPHONES,

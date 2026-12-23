@@ -6,8 +6,12 @@ import en from "../../src/i18n/langs/en.json" with { type: "json" };
 import {
   ONBOARDING_SCREENS,
   openOnboardingWindow,
+  unexpectedNativeCalls,
 } from "./desktop-window-harness";
-import { DICTATION_READY } from "./fixtures/desktop-window-snapshots";
+import {
+  CONNECTED_ACCOUNT,
+  DICTATION_READY,
+} from "./fixtures/desktop-window-snapshots";
 import { emitTauriEvent } from "./tauri-ipc";
 
 // What `conventions-ux` asks of every setup screen, measured on the rendered
@@ -455,4 +459,52 @@ test("this computer and stella are drawn apart until they are connected", async 
     "data-setup-connection",
     "joined",
   );
+});
+
+test("the connect step says who is connected and for which organization", async ({
+  page,
+}) => {
+  await openOnboardingWindow(
+    page,
+    { ...screenOf("connect"), linked: true },
+    ENGLISH,
+  );
+  const main = page.getByRole("main");
+  await expect(
+    main.getByText(CONNECTED_ACCOUNT.name, { exact: true }),
+  ).toBeVisible();
+  await expect(
+    main.getByText(CONNECTED_ACCOUNT.organization, { exact: true }),
+  ).toBeVisible();
+  await expect(
+    main.getByText(en.onboarding.connectConnected, { exact: true }),
+  ).toBeVisible();
+  expect(await unexpectedNativeCalls(page)).toEqual([]);
+});
+
+test("an account that could not be read is said so and read again on request", async ({
+  page,
+}) => {
+  let readable = false;
+  await openOnboardingWindow(
+    page,
+    { ...screenOf("connect"), linked: true },
+    {
+      ...ENGLISH,
+      connectedAccount: () => (readable ? CONNECTED_ACCOUNT : null),
+    },
+  );
+  const main = page.getByRole("main");
+  const failure = main.getByRole("alert");
+  await expect(failure).toHaveText(en.onboarding.connectAccountUnread);
+  // The step itself goes on: the link stands, only its name is missing.
+  await expect(
+    main.getByRole("button", { name: en.onboarding.continue }),
+  ).toBeEnabled();
+  readable = true;
+  await main.getByRole("button", { name: en.onboarding.tryAgain }).click();
+  await expect(failure).toHaveCount(0);
+  await expect(
+    main.getByText(CONNECTED_ACCOUNT.name, { exact: true }),
+  ).toBeVisible();
 });

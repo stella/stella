@@ -321,23 +321,33 @@ struct PendingLinkedAccount {
   device_key: crate::device_proof::DeviceKey,
 }
 
+/// The member the server's `config` reply names, checked before anything shows
+/// or stores it.
+pub(crate) fn server_account(
+  config: &serde_json::Value,
+) -> Result<LinkedAccountSnapshot, String> {
+  let account = config
+    .get("account")
+    .cloned()
+    .ok_or_else(|| "Invalid registry account".to_string())
+    .and_then(|account| {
+      serde_json::from_value(account).map_err(crate::logging::json_cause_logged(
+        "Invalid registry account",
+      ))
+    })?;
+  if is_valid_linked_account(&account) {
+    Ok(account)
+  } else {
+    Err("Invalid registry account".into())
+  }
+}
+
 impl PendingLinkedAccount {
   fn with_server_account(
     self,
     config: &serde_json::Value,
   ) -> Result<LinkedAccount, String> {
-    let account = config
-      .get("account")
-      .cloned()
-      .ok_or_else(|| "Invalid registry account".to_string())
-      .and_then(|account| {
-        serde_json::from_value(account).map_err(crate::logging::json_cause_logged(
-          "Invalid registry account",
-        ))
-      })?;
-    if !is_valid_linked_account(&account) {
-      return Err("Invalid registry account".into());
-    }
+    let account = server_account(config)?;
     let identity: DesktopAccountIdentity = config
       .get("identity")
       .cloned()
@@ -1349,10 +1359,19 @@ pub fn notify(app: &tauri::AppHandle) {
   }
 }
 
+/// Only the windows whose capability grants the account commands.
+fn account_commands_allowed(label: &str) -> bool {
+  matches!(
+    label,
+    "main" | crate::clipboard_window::CLIPBOARD_WINDOW_LABEL
+  )
+}
+
 fn require_account_window(window: &WebviewWindow) -> Result<(), String> {
-  match window.label() {
-    "main" | crate::clipboard_window::CLIPBOARD_WINDOW_LABEL => Ok(()),
-    _ => Err("account command is not available in this window".into()),
+  if account_commands_allowed(window.label()) {
+    Ok(())
+  } else {
+    Err("account command is not available in this window".into())
   }
 }
 
@@ -1385,9 +1404,9 @@ fn require_display_identity_window(window: &WebviewWindow) -> Result<(), String>
   }
 }
 
-/// The one line a sidebar shows for the member: their name, or their email
-/// when the name is missing or blank.
-fn display_name(name: Option<String>, email: String) -> String {
+/// The one line that stands for the member: their name, or their email when
+/// the name is missing or blank.
+pub(crate) fn display_name(name: Option<String>, email: String) -> String {
   name
     .map(|name| name.trim().to_owned())
     .filter(|name| !name.is_empty())
@@ -2604,6 +2623,62 @@ mod tests {
       "",
     ] {
       assert!(!display_identity_allowed(label), "{label}");
+    }
+  }
+
+  /// A window granted a command that then refuses it could only fail, so both
+  /// lists name the same windows.
+  #[test]
+  fn the_windows_granted_an_account_command_are_the_ones_it_answers() {
+    const LABELS: [&str; 5] = [
+      "main",
+      crate::clipboard_window::CLIPBOARD_WINDOW_LABEL,
+      crate::transcribe_recording::TRANSCRIBE_WINDOW_LABEL,
+      crate::onboarding::ONBOARDING_WINDOW_LABEL,
+      "activity",
+    ];
+    let capabilities: Vec<serde_json::Value> =
+      std::fs::read_dir(concat!(env!("CARGO_MANIFEST_DIR"), "/capabilities"))
+        .unwrap()
+        .map(|entry| {
+          serde_json::from_slice(&std::fs::read(entry.unwrap().path()).unwrap())
+            .unwrap()
+        })
+        .collect();
+    let granted = |permission: &str| -> std::collections::BTreeSet<&str> {
+      capabilities
+        .iter()
+        .filter(|capability| {
+          capability["permissions"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|granted| granted == permission)
+        })
+        .flat_map(|capability| capability["windows"].as_array().unwrap())
+        .map(|window| window.as_str().unwrap())
+        .collect()
+    };
+    let answered = |allowed: fn(&str) -> bool| -> std::collections::BTreeSet<&str> {
+      LABELS.into_iter().filter(|label| allowed(label)).collect()
+    };
+    for (permission, allowed) in [
+      (
+        "allow-account-get-state",
+        account_commands_allowed as fn(&str) -> bool,
+      ),
+      ("allow-account-disconnect", account_commands_allowed),
+      ("allow-account-erase-left-files", account_commands_allowed),
+      (
+        "allow-account-get-display-identity",
+        display_identity_allowed,
+      ),
+      (
+        "allow-onboarding-get-account",
+        crate::onboarding::account_allowed,
+      ),
+    ] {
+      assert_eq!(granted(permission), answered(allowed), "{permission}");
     }
   }
 

@@ -1367,6 +1367,7 @@
     },
     "activityStoryDraft": "Melnraksts",
     "back": "Atpakaļ",
+    "connectAccountUnread": "Neizdevās ielādēt jūsu vārdu un organizāciju.",
     "connectBody": "Pierakstīšanās tiks atvērta pārlūkā.",
     "connectConnected": "Pievienots",
     "connectFailed": "stella desktop nevarēja atvērt pārlūku. Mēģiniet vēlreiz.",

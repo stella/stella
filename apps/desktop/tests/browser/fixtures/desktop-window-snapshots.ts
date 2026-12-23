@@ -1,6 +1,7 @@
 import type { ActivitySettingsSnapshot } from "../../../src/activity/activity-types";
 import type { ClipboardSettingsSnapshot } from "../../../src/clipboard/clipboard-types";
 import type { DictationSnapshot as DictationSettingSnapshot } from "../../../src/mainview/DictationSetting";
+import type { ConnectedAccount } from "../../../src/onboarding/onboarding-types";
 import type { DictationSnapshot } from "../../../src/onboarding/use-dictation";
 import type { SigningCertificates } from "../../../src/mainview/signing-certificates";
 import type { SigningDriverStatus } from "../../../src/mainview/signing-driver-status";
@@ -259,6 +260,11 @@ export const ACCOUNT = {
   status: "connected",
   avatar: null,
 } as const satisfies DesktopAccountSnapshot;
+
+export const CONNECTED_ACCOUNT = {
+  name: "Tereza Horáková",
+  organization: "Horáková & Vrba, advokátní kancelář",
+} as const satisfies ConnectedAccount;
 
 export const APP_STATE = {
   documentRecovery: {

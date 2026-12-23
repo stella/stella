@@ -1367,6 +1367,7 @@
     },
     "activityStoryDraft": "Brouillon",
     "back": "Retour",
+    "connectAccountUnread": "Impossible de charger votre nom et votre organisation.",
     "connectBody": "La connexion s’ouvre dans votre navigateur.",
     "connectConnected": "Connecté",
     "connectFailed": "stella desktop n'a pas pu ouvrir votre navigateur. Réessayez.",

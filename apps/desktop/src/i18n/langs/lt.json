@@ -1367,6 +1367,7 @@
     },
     "activityStoryDraft": "Juodraštis",
     "back": "Atgal",
+    "connectAccountUnread": "Nepavyko įkelti jūsų vardo ir organizacijos.",
     "connectBody": "Prisijungimas atsidarys naršyklėje.",
     "connectConnected": "Prijungta",
     "connectFailed": "stella desktop nepavyko atidaryti naršyklės. Bandykite dar kartą.",

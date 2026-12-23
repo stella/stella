@@ -1367,6 +1367,7 @@
     },
     "activityStoryDraft": "Koncept",
     "back": "Zpět",
+    "connectAccountUnread": "Vaše jméno a organizaci se nepodařilo načíst.",
     "connectBody": "Přihlášení se otevře v prohlížeči.",
     "connectConnected": "Připojeno",
     "connectFailed": "stella desktop nemohl otevřít prohlížeč. Zkuste to znovu.",

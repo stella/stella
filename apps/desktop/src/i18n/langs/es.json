@@ -1367,6 +1367,7 @@
     },
     "activityStoryDraft": "Borrador",
     "back": "Atrás",
+    "connectAccountUnread": "No se pudieron cargar su nombre y su organización.",
     "connectBody": "El inicio de sesión se abre en su navegador.",
     "connectConnected": "Conectado",
     "connectFailed": "stella desktop no pudo abrir su navegador. Inténtelo de nuevo.",

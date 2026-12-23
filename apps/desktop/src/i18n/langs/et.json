@@ -1367,6 +1367,7 @@
     },
     "activityStoryDraft": "Mustand",
     "back": "Tagasi",
+    "connectAccountUnread": "Teie nime ja organisatsiooni ei saanud laadida.",
     "connectBody": "Sisselogimine avaneb brauseris.",
     "connectConnected": "Ühendatud",
     "connectFailed": "stella desktop ei saanud brauserit avada. Proovige uuesti.",

@@ -677,6 +677,57 @@ pub async fn onboarding_get_snapshot(
   snapshot(&app).await
 }
 
+/// Who this computer is connected as, for the Connect step. The setup window
+/// reads nothing else about the account.
+#[derive(Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ConnectedAccount {
+  /// The member's name, or their email when they have none.
+  name: String,
+  organization: String,
+}
+
+pub(crate) fn account_allowed(label: &str) -> bool {
+  label == ONBOARDING_WINDOW_LABEL
+}
+
+fn connected_account(config: &serde_json::Value) -> Result<ConnectedAccount, String> {
+  let account = crate::account::server_account(config)?;
+  let organization = config
+    .get("organizationName")
+    .and_then(serde_json::Value::as_str)
+    .ok_or("Invalid registry organization")?;
+  Ok(ConnectedAccount {
+    name: crate::account::display_name(account.name, account.email),
+    organization: organization.trim().to_owned(),
+  })
+}
+
+/// Asks the server, which is the one place that knows the organization's
+/// current name.
+#[tauri::command]
+pub async fn onboarding_get_account(
+  app: AppHandle,
+  window: tauri::WebviewWindow,
+  state: State<'_, crate::account::AccountState>,
+) -> Result<ConnectedAccount, String> {
+  if !account_allowed(window.label()) {
+    return Err("the connected account is not available in this window".into());
+  }
+  let saved = crate::account::request_account(&state)
+    .await?
+    .ok_or_else(crate::registry::not_connected)?;
+  let config = crate::registry::request_current(
+    &app,
+    &state,
+    &saved,
+    serde_json::json!({"type":"config"}),
+  )
+  .await?;
+  drop(saved);
+  connected_account(&config)
+}
+
 /// `from` is the step the window showed when the user acted.
 #[tauri::command]
 pub async fn onboarding_advance(
@@ -849,6 +900,40 @@ fn read_tray_location(app: &AppHandle) -> Option<TrayLocation> {
 #[cfg(test)]
 mod tests {
   use super::*;
+
+  #[test]
+  fn the_connect_step_names_the_member_and_the_organization_and_nothing_else() {
+    let config = |name: serde_json::Value| {
+      serde_json::json!({
+        "account": {
+          "email": "member@example.test",
+          "name": name,
+          "verifiedAt": "2026-10-01T00:00:00Z",
+        },
+        "identity": { "organizationId": "org_fixture", "userId": "user_fixture" },
+        "organizationName": "Horáková & Vrba",
+        "registries": [],
+      })
+    };
+    let shown = |config: &serde_json::Value| {
+      serde_json::to_value(connected_account(config).unwrap()).unwrap()
+    };
+    assert_eq!(
+      shown(&config("Tereza Horáková".into())),
+      serde_json::json!({
+        "name": "Tereza Horáková",
+        "organization": "Horáková & Vrba",
+      })
+    );
+    assert_eq!(
+      shown(&config(serde_json::Value::Null))["name"],
+      "member@example.test"
+    );
+    let mut unnamed = config("Tereza Horáková".into());
+    unnamed.as_object_mut().unwrap().remove("organizationName");
+    assert!(connected_account(&unnamed).is_err());
+    assert!(connected_account(&serde_json::json!({})).is_err());
+  }
 
   /// Every combination with clipboard history; its absence has its own test.
   const CONTEXTS: [FlowContext; 8] = {

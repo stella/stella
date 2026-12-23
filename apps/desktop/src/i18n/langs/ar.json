@@ -1367,6 +1367,7 @@
     },
     "activityStoryDraft": "مسودة",
     "back": "رجوع",
+    "connectAccountUnread": "تعذّر تحميل اسمك ومؤسستك.",
     "connectBody": "يُفتح تسجيل الدخول في متصفحك.",
     "connectConnected": "متصل",
     "connectFailed": "تعذّر على stella desktop فتح متصفحك. حاول مرة أخرى.",
