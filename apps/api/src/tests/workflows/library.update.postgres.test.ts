@@ -47,7 +47,7 @@ testPostgresWriteWorkflow(
       const old = seeded.find(({ id }) => id === workId);
       const sibling = seeded.find(({ id }) => id === siblingId);
       if (!old || !sibling) {
-        return panic("The books of the workflow were not stored");
+        panic("The books of the workflow were not stored");
       }
       const contributors = [
         {
