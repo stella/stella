@@ -118,7 +118,6 @@
   "screen:/settings/organization/document-types": "access",
   "screen:/settings/organization/general": "access",
   "screen:/settings/organization/matter-numbering": "access",
-  "screen:/settings/organization/members": "access",
   "screen:/settings/organization/number-series": "money",
   "screen:/settings/organization/sso": "access",
   "screen:/settings/organization/time-policy": "money",

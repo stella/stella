@@ -1,4 +1,5 @@
 import type { APIRequestContext, Browser } from "@playwright/test";
+import { expect } from "@playwright/test";
 
 import { devices } from "@stll/playwright-tools/devices";
 
@@ -10,6 +11,24 @@ import {
 import { e2eEnv } from "./env";
 import { newWatchedContext } from "./storm-watch-fixture";
 import type { BrowserErrorCollector } from "./test";
+
+/** Sends a direct auth POST with the web origin Better Auth expects. */
+export const postAuth = async (
+  api: APIRequestContext,
+  path: string,
+  data: Record<string, unknown>,
+) =>
+  await api.post(`${E2E_API_ORIGIN}/api/auth/${path}`, {
+    data,
+    headers: { origin: new URL(e2eEnv.webOrigin).origin },
+    timeout: API_REQUEST_TIMEOUT_MS,
+  });
+
+/** Gives a new account the name its colleagues see. */
+export const nameAccount = async (api: APIRequestContext, name: string) => {
+  const updated = await postAuth(api, "update-user", { name });
+  expect(updated.ok(), await updated.text()).toBe(true);
+};
 
 type OpenBrowserOfOptions = {
   /** `null` for somebody who has not signed in yet. */
@@ -43,8 +62,8 @@ export const openBrowserOf = async ({
   };
 };
 
-type ApiCall = {
-  method: "GET" | "POST";
+export type ApiCall = {
+  method: "DELETE" | "GET" | "POST" | "PUT";
   path: string;
   data?: Record<string, unknown>;
 };
@@ -65,4 +84,47 @@ export const apiAnswer = async (
   const answer = { status: response.status(), body: await response.text() };
   await response.dispose();
   return answer;
+};
+
+type ExpectUnknownOptions<Ids extends Record<string, string>> = {
+  api: APIRequestContext;
+  /** The ids of records the person may not know about. */
+  hidden: Ids;
+  /** Ids of the same shape that name nothing. */
+  missing: Ids;
+  calls: (ids: Ids) => readonly ApiCall[];
+};
+
+/**
+ * Each call about a hidden record is refused with the very answer a record
+ * that never existed gets, so the refusal cannot tell the two apart.
+ */
+export const expectUnknown = async <Ids extends Record<string, string>>({
+  api,
+  hidden,
+  missing,
+  calls,
+}: ExpectUnknownOptions<Ids>) => {
+  const withoutIds = (text: string, ids: Ids) => {
+    let rest = text;
+    for (const [name, id] of Object.entries(ids)) {
+      rest = rest.replaceAll(id, () => name);
+    }
+    return rest;
+  };
+  const missingCalls = calls(missing);
+  for (const [index, call] of calls(hidden).entries()) {
+    const missingCall = missingCalls[index];
+    if (missingCall === undefined) {
+      throw new Error("Both sets of ids must make the same calls");
+    }
+    const label = `${call.method} ${withoutIds(call.path, hidden)}`;
+    const answer = await apiAnswer(api, call);
+    const control = await apiAnswer(api, missingCall);
+    expect(answer.status, label).toBeGreaterThanOrEqual(400);
+    expect(answer.status, label).toBe(control.status);
+    expect(withoutIds(answer.body, hidden), label).toBe(
+      withoutIds(control.body, missing),
+    );
+  }
 };

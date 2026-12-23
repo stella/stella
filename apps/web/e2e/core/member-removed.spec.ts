@@ -1,0 +1,257 @@
+import type { Page } from "@playwright/test";
+import { randomUUID } from "node:crypto";
+
+import { CORE_WORKFLOW } from "../core/workflows";
+import { apiDownloadFileField, apiGet, apiPut } from "../helpers/api";
+import { enterMailedCode, requestCode } from "../helpers/auth-pages";
+import { createUploadedDocumentRoute } from "../helpers/document";
+import { readDocumentHistory } from "../helpers/docx";
+import {
+  readOrganizationMembers,
+  readOrganizationSession,
+} from "../helpers/member-test";
+import { test } from "../helpers/own-organization-test";
+import {
+  apiAnswer,
+  expectUnknown,
+  nameAccount,
+  openBrowserOf,
+  postAuth,
+} from "../helpers/people";
+import type { ApiOk } from "../helpers/route-mock";
+import { signInWithEmailOtp } from "../helpers/sign-in";
+import { expect } from "../helpers/test";
+import { PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS } from "../helpers/wait-budgets";
+import { createTestWorkspace } from "../helpers/workspace";
+
+const OWNER = "Alena Dostálková";
+const COLLEAGUE = "Bohdan Lipský";
+const ASSIGNED = "Draft the handover letter";
+const RENAMED = "Draft the handover letter for the tenant";
+const UNSAVED = "Never saved wording";
+const REPORT = "Heron inspection report.docx";
+
+test(
+  "a removed member loses access while their work stays and moves to a colleague",
+  { tag: CORE_WORKFLOW.memberRemoved },
+  async ({
+    browser,
+    browserErrors,
+    colleague: member,
+    ownOrganization,
+    page,
+    request,
+  }) => {
+    const ready = { timeout: PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS };
+    const { user: owner } = await readOrganizationSession(request);
+    await nameAccount(request, OWNER);
+    await nameAccount(member.api, COLLEAGUE);
+    const matter = await createTestWorkspace(request, "Heron handover", {
+      memberUserIds: [member.userId],
+    });
+    const task = await apiPut<ApiOk<"v1/tasks/:workspaceId", "put">>(
+      request,
+      `/tasks/${matter.id}`,
+      { name: ASSIGNED, assigneeIds: [member.userId] },
+    );
+    const report = await createUploadedDocumentRoute({
+      fileName: REPORT,
+      request: member.api,
+      workspace: matter,
+    });
+    const reportField =
+      new URLSearchParams(report.path.split("?").at(1)).get("field") ?? "";
+    const original = await apiDownloadFileField(
+      request,
+      matter.id,
+      reportField,
+    );
+    const membersBefore = await readOrganizationMembers(request);
+    const email =
+      membersBefore.find(({ user }) => user.id === member.userId)?.user.email ??
+      "";
+    expect(email).toContain("@");
+
+    const readTask = async () =>
+      await apiGet<ApiOk<"v1/tasks/:workspaceId/:taskId", "get">>(
+        request,
+        `/tasks/${matter.id}/${task.entityId}`,
+      );
+    const assigneeIds = async () =>
+      (await readTask()).assignees.flatMap(({ user }) => user?.id ?? []);
+    expect(await assigneeIds()).toEqual([member.userId]);
+
+    const paneOf = (from: Page) =>
+      from.locator('[data-slot="inspector-dock-pane"]');
+    const openTask = async (from: Page, name: string) => {
+      await from.goto(`/workspaces/${matter.id}`, { waitUntil: "commit" });
+      await from
+        .locator("section")
+        .filter({
+          has: from.getByRole("heading", {
+            name: "Upcoming agenda",
+            exact: true,
+          }),
+        })
+        // The row's button also names the assignee and the due date.
+        .getByRole("button")
+        .filter({ has: from.getByText(name, { exact: true }) })
+        .click(ready);
+      await expect(
+        paneOf(from).locator('[data-slot="inspector-title"]'),
+      ).toContainText(name, ready);
+    };
+
+    const colleague = await openBrowserOf({
+      api: member.api,
+      browser,
+      browserErrors,
+    });
+    const theirs = colleague.page;
+    try {
+      const nameField = paneOf(theirs).locator(
+        '[data-slot="inline-rename-input"]',
+      );
+      const startRename = async (from: string, to: string) => {
+        await paneOf(theirs)
+          .locator('[data-slot="inspector-title"]')
+          .getByRole("button", { name: from })
+          .click(ready);
+        await expect(nameField).toHaveValue(from, ready);
+        await nameField.fill(to);
+      };
+      await openTask(theirs, ASSIGNED);
+      await startRename(ASSIGNED, RENAMED);
+      await nameField.press("Enter");
+      await expect
+        .poll(async () => (await readTask()).name, ready)
+        .toBe(RENAMED);
+      // They are typing again when the owner removes them.
+      await startRename(RENAMED, UNSAVED);
+
+      await page.goto("/settings/organization/members", {
+        waitUntil: "commit",
+      });
+      const memberRow = page.getByRole("row").filter({ hasText: email });
+      await memberRow
+        .getByRole("button", { name: "Actions", exact: true })
+        .click(ready);
+      await page
+        .getByRole("menuitem", { name: "Remove member", exact: true })
+        .click(ready);
+      const dialog = page.getByRole("alertdialog", { name: "Remove member" });
+      const confirm = dialog.getByRole("button", {
+        name: "Remove member",
+        exact: true,
+      });
+      await expect(confirm).toBeDisabled(ready);
+      await dialog
+        .getByRole("textbox", { name: `Type ${email} to confirm` })
+        .fill(email);
+      await confirm.click(ready);
+      await expect(page.getByText("Member removed").first()).toBeVisible(ready);
+      await expect(memberRow).toHaveCount(0, ready);
+      const remaining = await readOrganizationMembers(request);
+      expect(remaining).toHaveLength(membersBefore.length - 1);
+      expect(remaining.map(({ user }) => user.id)).not.toContain(member.userId);
+
+      // Their session ended with it, so what they save now is refused.
+      browserErrors.expectCaptured(/status of 401 \(Unauthorized\)/u);
+      await nameField.press("Enter");
+      await expect(theirs.getByText("Session expired").first()).toBeVisible(
+        ready,
+      );
+      expect((await readTask()).name).toBe(RENAMED);
+      const refused = await apiAnswer(member.api, {
+        method: "GET",
+        path: `/workspaces/${matter.id}`,
+      });
+      expect(refused.status).toBe(401);
+      expect(refused.body).not.toContain(matter.name);
+
+      // Signing in again opens their account, without the organization.
+      await theirs.reload({ waitUntil: "commit" });
+      await expect(
+        theirs.getByRole("textbox", { name: "Email", exact: true }),
+      ).toBeVisible(ready);
+      await requestCode(theirs, email);
+      await enterMailedCode(theirs, email);
+      await expect(
+        theirs.getByRole("heading", { name: "Name your team", exact: true }),
+      ).toBeVisible(ready);
+      for (const name of [matter.name, RENAMED, REPORT]) {
+        await expect(theirs.getByText(name)).toHaveCount(0);
+      }
+      await signInWithEmailOtp(member.api, email);
+      await expectUnknown({
+        api: member.api,
+        hidden: {
+          matter: matter.id,
+          item: task.entityId,
+          file: report.entityId,
+          field: reportField,
+        },
+        missing: {
+          matter: randomUUID(),
+          item: randomUUID(),
+          file: randomUUID(),
+          field: randomUUID(),
+        },
+        calls: ({ matter: id, item, file, field }) => [
+          { method: "GET", path: `/workspaces/${id}` },
+          { method: "GET", path: `/tasks/${id}/${item}` },
+          { method: "GET", path: `/entities/${id}/entity/${file}` },
+          { method: "GET", path: `/files/${id}/url/${field}?purpose=download` },
+        ],
+      });
+      const rejoined = await postAuth(member.api, "organization/set-active", {
+        organizationId: ownOrganization.organizationId,
+      });
+      expect(rejoined.ok()).toBe(false);
+
+      // What they made stays.
+      expect(
+        await apiDownloadFileField(request, matter.id, reportField),
+      ).toEqual(original);
+      const { versions } = await readDocumentHistory(
+        request,
+        `/entities/${matter.id}/entity/${report.entityId}`,
+      );
+      expect(versions).toHaveLength(1);
+
+      // The open task waits for somebody, and the owner takes it over.
+      expect(await assigneeIds()).toEqual([]);
+      await openTask(page, RENAMED);
+      const pane = paneOf(page);
+      await expect(pane.getByText(COLLEAGUE)).toHaveCount(0);
+      await pane
+        .getByRole("button", { name: "Add assignee", exact: true })
+        .click(ready);
+      await page
+        .getByRole("combobox", { name: "Add assignee", exact: true })
+        .click(ready);
+      const candidate = page.getByRole("option").filter({ hasText: OWNER });
+      await expect(candidate).toBeVisible(ready);
+      await expect(
+        page.getByRole("option").filter({ hasText: COLLEAGUE }),
+      ).toHaveCount(0);
+      const [assigned] = await Promise.all([
+        page.waitForResponse(
+          (response) =>
+            response.request().method() === "POST" &&
+            new URL(response.url()).pathname.replace(/\/$/u, "") ===
+              `/v1/tasks/${matter.id}/assignees`,
+          ready,
+        ),
+        candidate.click(ready),
+      ]);
+      expect(assigned.ok()).toBe(true);
+      await expect(pane.getByText(OWNER).first()).toBeVisible(ready);
+      expect(await assigneeIds()).toEqual([owner.id]);
+      await openTask(page, RENAMED);
+      await expect(pane.getByText(OWNER).first()).toBeVisible(ready);
+    } finally {
+      await colleague.close();
+    }
+  },
+);
