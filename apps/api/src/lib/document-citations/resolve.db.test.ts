@@ -14,6 +14,7 @@ import type {
   CaseLawPublicReadDb,
   CaseLawPublicReadTransaction,
 } from "@/api/lib/case-law-public-read-db";
+import { CITATION_DECISION_TYPE_HINT } from "@/api/lib/case-law/citation-decision-type-hint";
 import type {
   LegislationReadDb,
   LegislationReadTransaction,
@@ -230,7 +231,7 @@ test("deduplicates repeated keys, scopes by jurisdiction, refuses ambiguous hits
           start: 200,
           citation: {
             ...decision.citation,
-            citedDecisionTypeHint: "decision",
+            citedDecisionTypeHint: CITATION_DECISION_TYPE_HINT.ORDER,
           },
         },
       ],

@@ -45,7 +45,9 @@ const readPage = async (after: SafeId<"entity"> | undefined) =>
     .limit(PAGE_SIZE + 1);
 
 const defaultLoadVerdict = createDatabaseLoadVerdictReader({
-  db: { transaction: (work) => withAggregateTransaction(rootDb, work) },
+  db: {
+    transaction: async (work) => await withAggregateTransaction(rootDb, work),
+  },
   tableName: "document_citations",
   warn: logger.warn,
 });

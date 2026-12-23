@@ -422,7 +422,10 @@ describe("matter document citation occurrences", () => {
             jurisdictions,
             citedOn: FIXED_CITED_ON,
           });
-          const seenSpans = new Map<string, string | null>();
+          const seenSpans = new Map<
+            string,
+            (typeof occurrences)[number]["jurisdiction"]
+          >();
           for (const row of occurrences) {
             expect(row.start).toBeGreaterThanOrEqual(0);
             expect(row.end).toBeGreaterThan(row.start);
@@ -444,7 +447,7 @@ describe("matter document citation occurrences", () => {
               prev !== null &&
               row.jurisdiction !== null
             ) {
-              expect(String(row.jurisdiction)).toBe(prev);
+              expect(row.jurisdiction).toBe(prev);
             } else {
               seenSpans.set(spanKey, row.jurisdiction);
             }

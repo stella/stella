@@ -522,7 +522,7 @@ export const upsertSearchDocument = async (
         !parents.organizationIds.has(doc.organizationId) ||
         !parents.workspaceIds.has(doc.workspaceId)
       ) {
-        return;
+        return false;
       }
       // Version writers serialize on this entity. Take the lock in a separate
       // statement so the following CAS sees commits made while we waited.
@@ -533,13 +533,13 @@ export const upsertSearchDocument = async (
         tx,
       });
       if (locked.status !== "locked") {
-        return;
+        return false;
       }
       if (
         publication.type === "repair" &&
         !(await lockCurrentSearchProjectionRepair(tx, publication.fence))
       ) {
-        return;
+        return false;
       }
 
       // sql-perf-allow: bounded by one entities primary-key row and one extracted_content primary-key probe
@@ -624,7 +624,7 @@ export const upsertSearchDocument = async (
     `);
 
       if (!indexed.at(0)) {
-        return;
+        return false;
       }
       await tx.execute(sql`
       WITH clear_citations AS (

@@ -662,8 +662,8 @@ const DocumentCitationsPanelSection = ({
   ) {
     return null;
   }
-  const loadMoreCitations = (cursor: string) =>
-    fetchEntityCitationsPage({
+  const loadMoreCitations = async (cursor: string) =>
+    await fetchEntityCitationsPage({
       workspaceId,
       entityId: entity.entityId,
       cursor,
