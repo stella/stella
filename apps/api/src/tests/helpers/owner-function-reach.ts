@@ -169,14 +169,14 @@ const SEEDED_VALUE = "0b5e0000-0000-4000-8000-000000000001";
 const SEEDED_WORDS = { entity_feature_gate: "open", scope: "team" } as const;
 
 const SETTING_VALUES: ReadonlyMap<string, string> = new Map([
-  ["app.enabled_features", "[]"],
-  ["app.workspace_ids", `{${SEEDED_VALUE}}`],
+  ["enabled_features", "[]"],
+  ["workspace_ids", `{${SEEDED_VALUE}}`],
 ]);
 
-/** The settings a function names: it sets them or needs its caller to. */
+/** The `app.` settings a function names: it sets them or needs its caller to. */
 const settingsOf = (source: string) =>
   Object.fromEntries(
-    [...withoutComments(source).matchAll(/'(app\.[\w.]+)'/gu)].map((match) => {
+    [...withoutComments(source).matchAll(/'app\.([\w.]+)'/gu)].map((match) => {
       const setting = match[1] ?? panic("A setting has a name");
       return [setting, SETTING_VALUES.get(setting) ?? SEEDED_VALUE];
     }),
@@ -218,32 +218,27 @@ type OwnerFunction = v.InferOutput<typeof ownerFunctionSchema>;
 type GuardedTable = v.InferOutput<typeof guardedTableSchema>;
 type Column = v.InferOutput<typeof columnSchema>;
 
+type RunTimeTables = {
+  covers: (table: GuardedTable) => boolean;
+  statements: readonly Statement[];
+};
+
+const TREE_TABLES: RunTimeTables = {
+  covers: ({ tree }) => tree,
+  statements: [STATEMENT.read],
+};
+
+const GATED_TABLES: RunTimeTables = {
+  covers: ({ gated }) => gated,
+  statements: [STATEMENT.read, STATEMENT.lock, STATEMENT.update],
+};
+
 /** The tables of functions that name them at run time. */
-const RUN_TIME_TABLES: ReadonlyMap<
-  string,
-  {
-    covers: (table: GuardedTable) => boolean;
-    statements: readonly Statement[];
-  }
-> = new Map([
-  [
-    "guard_tree_parent",
-    { covers: ({ tree }) => tree, statements: [STATEMENT.read] },
-  ],
-  ...[
-    "entity_feature_gate_backfill",
-    "entity_feature_gate_repair_missing",
-    "entity_feature_gate_value",
-  ].map(
-    (name) =>
-      [
-        name,
-        {
-          covers: ({ gated }: GuardedTable) => gated,
-          statements: [STATEMENT.read, STATEMENT.lock, STATEMENT.update],
-        },
-      ] as const,
-  ),
+const RUN_TIME_TABLES: ReadonlyMap<string, RunTimeTables> = new Map([
+  ["guard_tree_parent", TREE_TABLES],
+  ["entity_feature_gate_backfill", GATED_TABLES],
+  ["entity_feature_gate_repair_missing", GATED_TABLES],
+  ["entity_feature_gate_value", GATED_TABLES],
 ]);
 
 const readOwnerFunctions = async (tx: Tx) =>
@@ -444,7 +439,7 @@ const installProbe = async (tx: Tx) => {
     BEGIN
       EXECUTE p_prepare;
       FOR setting IN SELECT key, value FROM jsonb_each_text(p_settings) LOOP
-        PERFORM set_config(setting.key, setting.value, true);
+        PERFORM set_config('app.' || setting.key, setting.value, true);
       END LOOP;
       EXECUTE format('SET LOCAL ROLE %I', p_owner);
       EXECUTE p_statement;
