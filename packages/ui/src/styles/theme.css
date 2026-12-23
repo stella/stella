@@ -1410,6 +1410,7 @@
    * value by its prefixed name only; each browser keeps the last it reads. */
   :where(.truncate, [class*="line-clamp-"])[dir] {
     text-align: match-parent;
+    /* stylelint-disable-next-line declaration-property-value-no-unknown -- Chromium's only name for the value */
     text-align: -webkit-match-parent;
   }
   /* Device safe areas (notch, home indicator, rounded corners), non-zero

@@ -46,44 +46,38 @@
 }
 
 /* The sample phrase, a word at a time. The words the cleanup drops are
- * crossed out, then close up; every box is one line high, so `top` keeps
- * the words on one baseline although a dropped one clips. */
+ * crossed out, fade and are gone; the others then glide together
+ * (`useClosingUp`). */
 [data-spoken-word] {
   display: inline-block;
   padding-inline-end: 0.26em;
-  vertical-align: top;
-}
-[data-spoken-word="dropped"] {
-  overflow: hidden;
-  text-decoration: line-through transparent;
-  transition:
-    max-width 420ms cubic-bezier(0.22, 1, 0.36, 1),
-    opacity 240ms ease-out,
-    padding 420ms cubic-bezier(0.22, 1, 0.36, 1);
-  white-space: nowrap;
 }
 [data-dictated-text="dropping"] [data-spoken-word="dropped"] {
   color: var(--muted-foreground);
-  text-decoration-color: currentcolor;
+  opacity: 0;
+  text-decoration: line-through;
+  transition: opacity 240ms ease-out 860ms;
 }
 [data-dictated-text="clean"] [data-spoken-word="dropped"] {
-  /* Over the width the word is given while it is said. */
-  max-width: 0 !important;
-  opacity: 0;
-  padding-inline-end: 0;
+  display: none;
 }
 
 /* This computer and the account: two ends that meet once connected. */
 [data-setup-connection-end] {
   background: color-mix(in oklch, var(--foreground) 28%, transparent);
   border-radius: 999px;
-  height: 1.25rem;
-  transition: height 360ms cubic-bezier(0.22, 1, 0.36, 1);
+  height: 50%;
+  scale: 1 0.5;
+  transform-origin: top;
+  transition: scale 360ms cubic-bezier(0.22, 1, 0.36, 1);
   width: 2px;
+}
+[data-setup-connection-end] + [data-setup-connection-end] {
+  transform-origin: bottom;
 }
 [data-setup-connection="joined"] [data-setup-connection-end] {
   background: var(--option-blue);
-  height: 50%;
+  scale: 1;
 }
 [data-setup-connection-check] {
   opacity: 0;
@@ -110,8 +104,7 @@
 @media (prefers-reduced-motion: reduce) {
   [data-setup-focus],
   [data-setup-connection-check],
-  [data-setup-connection-end],
-  [data-spoken-word="dropped"] {
+  [data-setup-connection-end] {
     transition: none;
   }
 }

@@ -1,8 +1,11 @@
+import { useRef } from "react";
 import type { ReactNode } from "react";
 
 import { useFormatter, useLocale, useTranslations } from "use-intl";
 
 import { DocumentMark } from "@stll/ui/document-mark";
+import { useLayoutSyncEffect } from "@stll/ui/effects";
+import { usePrefersReducedMotion } from "@stll/ui/hooks/use-prefers-reduced-motion";
 import { CheckIcon, CloudIcon, LaptopIcon } from "@stll/ui/icons";
 import { MatterIcon } from "@stll/ui/matter-icon";
 import { SidebarPreviewFrame } from "@stll/ui/sidebar-preview-frame";
@@ -149,6 +152,47 @@ const dictatedState = (cleanup: boolean, stage: DictationFilmStage) => {
   return stage === "finishing" ? "dropping" : "clean";
 };
 
+const CLOSING_UP = { duration: 420, easing: "cubic-bezier(0.22, 1, 0.36, 1)" };
+
+/** Glides each kept word from where it stood to where it stands once the
+ *  dropped ones are gone. */
+const useClosingUp = (
+  state: ReturnType<typeof dictatedState>,
+  spoken: number,
+) => {
+  const still = usePrefersReducedMotion();
+  const sentence = useRef<HTMLSpanElement>(null);
+  const stood = useRef(new Map<HTMLElement, { x: number; y: number }>());
+  useLayoutSyncEffect(() => {
+    const kept =
+      sentence.current?.querySelectorAll<HTMLElement>(
+        "[data-spoken-word=kept]",
+      ) ?? [];
+    const places = new Map(
+      Array.from(kept, (word) => [
+        word,
+        { x: word.offsetLeft, y: word.offsetTop },
+      ]),
+    );
+    if (state === "clean" && !still) {
+      for (const [word, now] of places) {
+        const before = stood.current.get(word) ?? now;
+        word.animate(
+          [
+            {
+              translate: `${String(before.x - now.x)}px ${String(before.y - now.y)}px`,
+            },
+            { translate: "0 0" },
+          ],
+          CLOSING_UP,
+        );
+      }
+    }
+    stood.current = places;
+  }, [spoken, state, still]);
+  return sentence;
+};
+
 /** The phrase as it is said, word by word. With the cleanup, the words it
  *  drops are crossed out and close up, and the sentence is left. */
 const DictatedText = ({
@@ -159,20 +203,16 @@ const DictatedText = ({
   phrase: SamplePhrase;
 }) => {
   const state = dictatedState(cleanup, film.stage);
+  const sentence = useClosingUp(state, film.spoken);
   return (
     <span className="grid" data-dictated-text={state}>
       {/* Holds the height of all that is said, so nothing moves around it. */}
       <span className="invisible col-start-1 row-start-1">{heard}</span>
-      <span className="col-start-1 row-start-1">
+      <span className="col-start-1 row-start-1" ref={sentence}>
         {words.slice(0, film.spoken).map((word) => (
           <span
             data-spoken-word={word.typed === null ? "dropped" : "kept"}
             key={word.id}
-            style={
-              word.typed === null
-                ? { maxWidth: `${String(word.heard.length + 2)}ch` }
-                : undefined
-            }
           >
             {state === "clean" ? (word.typed ?? word.heard) : word.heard}
           </span>

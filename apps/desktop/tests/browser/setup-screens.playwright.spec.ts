@@ -319,16 +319,18 @@ const screenOf = (step: string) =>
 const ENGLISH = { language: "en", platform: "mac", scheme: "light" } as const;
 
 test("a permission is asked only on the screen of the feature that uses it", async ({
-  page,
+  context,
 }) => {
   const asked: Record<string, string[]> = {};
   for (const { snapshot } of TOUR_SCREENS) {
+    const page = await context.newPage();
     await openOnboardingWindow(page, snapshot, ENGLISH);
     asked[snapshot.step] = await page
       .locator("main [data-permission]")
       .evaluateAll((rows: HTMLElement[]) =>
         rows.map((row) => row.dataset["permission"] ?? ""),
       );
+    await page.close();
   }
   expect(asked).toMatchObject({
     connect: [],
@@ -425,6 +427,7 @@ test("the sample dictation is said word by word, then loses its fillers", async 
 });
 
 test("this computer and stella are drawn apart until they are connected", async ({
+  context,
   page,
 }) => {
   const line = page.locator("[data-setup-connection]");
@@ -434,6 +437,10 @@ test("this computer and stella are drawn apart until they are connected", async 
   await page.getByRole("button", { name: en.onboarding.connectSignIn }).click();
   await expect(line).toHaveAttribute("data-setup-connection", "waiting");
 
-  await openOnboardingWindow(page, { ...connect, linked: true }, ENGLISH);
-  await expect(line).toHaveAttribute("data-setup-connection", "joined");
+  const linked = await context.newPage();
+  await openOnboardingWindow(linked, { ...connect, linked: true }, ENGLISH);
+  await expect(linked.locator("[data-setup-connection]")).toHaveAttribute(
+    "data-setup-connection",
+    "joined",
+  );
 });

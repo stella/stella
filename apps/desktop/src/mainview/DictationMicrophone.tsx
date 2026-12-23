@@ -187,6 +187,11 @@ export const DictationMicrophoneChoice = ({
     }
     let disposed = false;
     let started: Promise<boolean> | null = null;
+    const endUnlessDisposed = () => {
+      if (!disposed) {
+        setTest(null);
+      }
+    };
     const start = async () => {
       await stopping.current;
       if (disposed) {
@@ -197,8 +202,8 @@ export const DictationMicrophoneChoice = ({
         telemetryWindow,
         test,
       );
-      if (!running && !disposed) {
-        setTest(null);
+      if (!running) {
+        endUnlessDisposed();
       }
       return running;
     };
@@ -233,16 +238,10 @@ export const DictationMicrophoneChoice = ({
     });
     const stopEnded = subscribeDesktopEvent({
       event: MICROPHONE_TEST_ENDED_EVENT,
-      handler: () => {
-        if (!disposed) {
-          setTest(null);
-        }
-      },
+      handler: endUnlessDisposed,
       onError: (rejection) => {
         onError(rejection);
-        if (!disposed) {
-          setTest(null);
-        }
+        endUnlessDisposed();
       },
       onSubscribed: () => {
         started = start();

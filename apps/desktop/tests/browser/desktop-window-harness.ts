@@ -1,5 +1,6 @@
 import { expect } from "@playwright/test";
 import type { Page } from "@playwright/test";
+import { panic } from "better-result";
 
 import type { ActivitySettingsSnapshot } from "../../src/activity/activity-types";
 import type { MicrophonesSnapshot } from "../../src/mainview/dictation-microphone";
@@ -182,6 +183,10 @@ type WindowFixture = {
   clipboardSettings?: unknown;
 };
 
+const opened = new WeakSet<Page>();
+
+/** One window per page: which of two fixtures a page would load first is up
+ *  to the browser's engine. */
 const openWindow = async (
   page: Page,
   {
@@ -200,6 +205,10 @@ const openWindow = async (
     windowLabel: string;
   },
 ) => {
+  if (opened.has(page)) {
+    panic("Open each window on a page of its own.");
+  }
+  opened.add(page);
   await page.setViewportSize(size);
   await page.emulateMedia({ colorScheme: scheme, reducedMotion: "reduce" });
   await page.addInitScript((userAgent) => {
