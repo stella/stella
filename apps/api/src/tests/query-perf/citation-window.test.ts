@@ -11,6 +11,7 @@ import {
 } from "@/api/db/schema";
 import { CITATION_KIND } from "@/api/handlers/case-law/citation-kind";
 import { listCaseFileDocuments } from "@/api/handlers/case-law/decisions/case-file";
+import { decisionCitationSummaryQuery } from "@/api/handlers/case-law/decisions/citation-graph";
 import { type SafeId, toSafeId } from "@/api/lib/branded-types";
 import {
   listIncomingDecisionCitations,
@@ -93,6 +94,12 @@ const INSERT_BATCH_SIZE = 1000;
 const OUTGOING_SHARED_BLOCK_BUDGET = 1750;
 const INCOMING_SHARED_BLOCK_BUDGET = 1600;
 const ONE_VERSION_INCOMING_SHARED_BLOCK_BUDGET = 200;
+/**
+ * Widest `workCitationStream` reader (`decisionCitationSummaryQuery`, limit
+ * 2,049 in both directions): measured ~16,170 blocks (`readDecisionWork` plus
+ * summary) vs ~134,300 blocks on `origin/main`.
+ */
+const SUMMARY_SHARED_BLOCK_BUDGET = 20_000;
 
 const SOURCE_ID = toSafeId<"caseLawSource">(
   "01990000-00f1-7000-8000-000000000001",
@@ -511,6 +518,27 @@ describe.skipIf(!enabled)("decision citation window on PostgreSQL", () => {
               ),
           });
 
+          const summary = await measureRequestWork({
+            label: "decision-citations.summary",
+            database: db,
+            processDatabase,
+            run: async (caseLawDb) =>
+              await caseLawDb(async (tx) => {
+                const work = await readDecisionWork(
+                  tx,
+                  seeded.subjectId,
+                  "citation-pages",
+                );
+                return await decisionCitationSummaryQuery({
+                  doctrineAvailable: false,
+                  currentYear: 2026,
+                  work,
+                  countries: CASE_LAW_SURFACE_COUNTRIES.pages,
+                  tx,
+                }).summary;
+              }),
+          });
+
           const caseFile = await measureRequestWork({
             label: "decision-case-file.standalone",
             database: db,
@@ -587,6 +615,15 @@ describe.skipIf(!enabled)("decision citation window on PostgreSQL", () => {
               indexDescents: statement.indexDescents,
             })),
           });
+          log({
+            direction: "summary",
+            sharedBlocks: summary.sharedBlocks,
+            statements: summary.statements.map((statement) => ({
+              sharedBlocks: statement.sharedBlocks,
+              executionTimeMs: statement.executionTimeMs,
+              indexDescents: statement.indexDescents,
+            })),
+          });
 
           if (
             !("items" in outgoing.value) ||
@@ -603,6 +640,7 @@ describe.skipIf(!enabled)("decision citation window on PostgreSQL", () => {
             ONE_VERSION_INCOMING_CITATIONS,
           );
           expect(singleVersionIncoming.value.nextCursor).toBeNull();
+          expect(summary.value.length).toBeGreaterThan(0);
 
           expect(outgoing.sharedBlocks).toBeLessThanOrEqual(
             OUTGOING_SHARED_BLOCK_BUDGET,
@@ -612,6 +650,9 @@ describe.skipIf(!enabled)("decision citation window on PostgreSQL", () => {
           );
           expect(singleVersionIncoming.sharedBlocks).toBeLessThanOrEqual(
             ONE_VERSION_INCOMING_SHARED_BLOCK_BUDGET,
+          );
+          expect(summary.sharedBlocks).toBeLessThanOrEqual(
+            SUMMARY_SHARED_BLOCK_BUDGET,
           );
         },
       });
