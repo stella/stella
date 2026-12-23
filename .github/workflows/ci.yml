@@ -1852,7 +1852,8 @@ jobs:
 
       # A dispatched run can check out a commit older than the script; any other
       # run without it fails here.
-      - name: Fetch comparison blobs
+      - &fetch_comparison_blobs_after_checkout
+        name: Fetch comparison blobs
         if: ${{ !cancelled() && steps.checkout.outcome == 'success' && (github.event_name != 'workflow_dispatch' || hashFiles('scripts/prefetch-comparison-objects.sh') != '') }}
         timeout-minutes: 5
         env:
@@ -2271,7 +2272,8 @@ jobs:
     env:
       CI_GENERATED_SOURCES_MANIFEST: ${{ github.workspace }}/.cache/ci-generated-sources/manifest.json
     steps:
-      - name: Checkout
+      - &partial_checkout_input_sha_with_id
+        name: Checkout
         id: checkout
         uses: stella/.github/actions/partial-clone-checkout@a4f213c17b1859653b66b5cecb061c02bc8ea656
         with:
@@ -2282,13 +2284,7 @@ jobs:
 
       # A dispatched run can check out a commit older than the script; any other
       # run without it fails here.
-      - name: Fetch comparison blobs
-        if: ${{ !cancelled() && steps.checkout.outcome == 'success' && (github.event_name != 'workflow_dispatch' || hashFiles('scripts/prefetch-comparison-objects.sh') != '') }}
-        timeout-minutes: 5
-        env:
-          RETRY_ATTEMPT_TIMEOUT_SECONDS: "60"
-          CI_COMPARISON_BASE: ${{ needs.ci-plan.outputs.target_base_sha }}
-        run: bash scripts/retry.sh bash scripts/prefetch-comparison-objects.sh
+      - *fetch_comparison_blobs_after_checkout
 
       - name: Setup Bun
         if: ${{ !cancelled() && steps.checkout.outcome == 'success' }}
@@ -3164,18 +3160,12 @@ jobs:
       matrix: ${{ fromJSON(needs.ci-plan.outputs.ci_tests_matrix) }}
 
     steps:
-      - name: Checkout
-        id: checkout
-        uses: stella/.github/actions/partial-clone-checkout@a4f213c17b1859653b66b5cecb061c02bc8ea656
-        with:
-          fetch-depth: 0
-          persist-credentials: false
-          submodules: true
-          ref: ${{ (inputs.heavy_only == true || inputs.pr_depth_only == true) && inputs.sha || '' }}
+      - *partial_checkout_input_sha_with_id
 
       # A dispatched run can check out a commit older than the script; any other
       # run without it fails here.
-      - name: Fetch comparison blobs
+      - &fetch_comparison_blobs
+        name: Fetch comparison blobs
         if: github.event_name != 'workflow_dispatch' || hashFiles('scripts/prefetch-comparison-objects.sh') != ''
         timeout-minutes: 5
         env:
@@ -3466,7 +3456,8 @@ jobs:
       actions: write
       contents: read
     steps:
-      - name: Checkout
+      - &checkout_plain
+        name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -3875,7 +3866,8 @@ jobs:
       API_LINT_SHARD: ${{ matrix.shard }}
       CI_GENERATED_SOURCES_MANIFEST: ${{ github.workspace }}/.cache/ci-generated-sources/manifest.json
     steps:
-      - name: Checkout
+      - &partial_checkout_input_sha
+        name: Checkout
         uses: stella/.github/actions/partial-clone-checkout@a4f213c17b1859653b66b5cecb061c02bc8ea656
         with:
           fetch-depth: 0
@@ -3906,7 +3898,8 @@ jobs:
           cache-prefix: task-results-v1_
           use-relative-cache-path: "true"
 
-      - name: Install dependencies
+      - &ci_install_ignore_scripts
+        name: Install dependencies
         uses: $/.github/actions/ci-install
         with:
           flags: '["--frozen-lockfile","--ignore-scripts"]'
@@ -3927,7 +3920,8 @@ jobs:
       - name: Restore generated sources
         run: bun scripts/ci-generated-sources.ts restore "$RUNNER_TEMP/generated-sources"
 
-      - name: Prepare environment
+      - &prepare_api_and_web_env
+        name: Prepare environment
         run: |
           cd ./apps/api
           cp .env.example .env
@@ -4082,47 +4076,23 @@ jobs:
     env:
       CI_GENERATED_SOURCES_MANIFEST: ${{ github.workspace }}/.cache/ci-generated-sources/manifest.json
     steps:
-      - name: Checkout
-        uses: stella/.github/actions/partial-clone-checkout@a4f213c17b1859653b66b5cecb061c02bc8ea656
-        with:
-          fetch-depth: 0
-          persist-credentials: false
-          submodules: true
-          ref: ${{ (inputs.heavy_only == true || inputs.pr_depth_only == true) && inputs.sha || '' }}
+      - *partial_checkout_input_sha
 
       # A dispatched run can check out a commit older than the script; any other
       # run without it fails here.
-      - name: Fetch comparison blobs
-        if: github.event_name != 'workflow_dispatch' || hashFiles('scripts/prefetch-comparison-objects.sh') != ''
-        timeout-minutes: 5
-        env:
-          RETRY_ATTEMPT_TIMEOUT_SECONDS: "60"
-          CI_COMPARISON_BASE: ${{ needs.ci-plan.outputs.target_base_sha }}
-        run: bash scripts/retry.sh bash scripts/prefetch-comparison-objects.sh
+      - *fetch_comparison_blobs
 
       - *setup_bun_package_json
 
       - *code_quality_turbo_cache
 
-      - name: Install dependencies
-        uses: $/.github/actions/ci-install
-        with:
-          flags: '["--frozen-lockfile","--ignore-scripts"]'
-        env:
-          # .npmrc references NPM_TOKEN, but PR installs must not expose
-          # the real npm token to dependency lifecycle scripts.
-          NPM_TOKEN: ""
+      - *ci_install_ignore_scripts
 
       - *download_generated_sources_plain
       - name: Restore generated sources
         run: bun scripts/ci-generated-sources.ts restore "$RUNNER_TEMP/generated-sources"
 
-      - name: Prepare environment
-        run: |
-          cd ./apps/api
-          cp .env.example .env
-          cd ../web
-          cp .env.example .env
+      - *prepare_api_and_web_env
 
       # Tooling checks the server against its own lockfile.
       - &install_docs_mcp
@@ -4278,7 +4248,8 @@ jobs:
           DEV_SEED_RUSTFS_IMAGE: ${{ matrix.shard == 1 && needs.ci-plan.outputs.dev_seed_required == 'true' && needs.ci-plan.outputs.rustfs || '' }}
         run: bash .workflow-tooling/scripts/ci/start-service-containers.sh
 
-      - name: Log out of the test service registry
+      - &logout_test_service_registry
+        name: Log out of the test service registry
         if: always()
         run: docker logout ghcr.io
 
@@ -4454,9 +4425,7 @@ jobs:
           REDIS_HEALTH_INTERVAL: 2s
         run: bash .workflow-tooling/scripts/ci/start-service-containers.sh
 
-      - name: Log out of the test service registry
-        if: always()
-        run: docker logout ghcr.io
+      - *logout_test_service_registry
 
       - name: Install dependencies
         uses: $/.github/actions/ci-install
@@ -4587,12 +4556,14 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
-      - name: Setup Bun
+      - &setup_bun_cached_save_on_main
+        name: Setup Bun
         uses: stella/.github/actions/setup-bun-cached@a4f213c17b1859653b66b5cecb061c02bc8ea656
         with:
           save: ${{ github.ref == 'refs/heads/main' }}
 
-      - name: Install dependencies
+      - &bun_ci_ignore_scripts
+        name: Install dependencies
         timeout-minutes: 2
         run: bash scripts/retry.sh bun ci --ignore-scripts
         env:
@@ -4639,15 +4610,9 @@ jobs:
       DB_LOAD_GATE_BUSY_WINDOWS: "[]"
 
     steps:
-      - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
+      - *checkout_plain
 
-      - name: Setup Bun
-        uses: stella/.github/actions/setup-bun-cached@a4f213c17b1859653b66b5cecb061c02bc8ea656
-        with:
-          save: ${{ github.ref == 'refs/heads/main' }}
+      - *setup_bun_cached_save_on_main
 
       - *login_test_service_registry
 
@@ -4659,17 +4624,9 @@ jobs:
           REDIS_IMAGE: ${{ needs.ci-plan.outputs.redis || 'docker.io/library/redis:8@sha256:1f88291b4c57bdf249f02eb085a8669889b2d2954e91d4de5118a5da6b78dd53' }}
         run: bash scripts/ci/start-service-containers.sh
 
-      - name: Log out of the test service registry
-        if: always()
-        run: docker logout ghcr.io
+      - *logout_test_service_registry
 
-      - name: Install dependencies
-        timeout-minutes: 2
-        run: bash scripts/retry.sh bun ci --ignore-scripts
-        env:
-          # .npmrc references NPM_TOKEN, but PR installs must not expose
-          # the real npm token to dependency lifecycle scripts.
-          NPM_TOKEN: ""
+      - *bun_ci_ignore_scripts
 
       - name: Test Postgres owner replacement and helper replay
         run: |
@@ -5800,12 +5757,7 @@ jobs:
 
       - *ci_install_frozen_no_scripts
 
-      - name: Prepare environment
-        run: |
-          cd ./apps/api
-          cp .env.example .env
-          cd ../web
-          cp .env.example .env
+      - *prepare_api_and_web_env
 
       # The dev server imports every generated module the registry owns; the
       # Vite plugins write only some of them, and only after startup. This job
