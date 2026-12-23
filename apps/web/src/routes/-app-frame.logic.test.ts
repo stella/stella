@@ -260,52 +260,28 @@ describe("pages that show the same to every visitor", () => {
 
 describe("resolveLiveMemberUser", () => {
   const user = { id: "user-1", activeOrganizationId: "org-a" };
-  const matching = {
-    user: { id: "user-1" },
-    session: { activeOrganizationId: "org-a" },
-  };
 
-  test("keeps the member frame mounted while the session is pending, errored, or refreshing for the same member", () => {
-    expect(
-      resolveLiveMemberUser(user, { status: "pending", data: undefined }),
-    ).toBe(user);
-    expect(
-      resolveLiveMemberUser(user, { status: "error", data: undefined }),
-    ).toBe(user);
-    expect(
-      resolveLiveMemberUser(user, { status: "success", data: matching }),
-    ).toBe(user);
+  test.each([
+    { owner: undefined, why: "not read yet" },
+    { owner: { userId: "user-1", organizationId: "org-a" }, why: "unchanged" },
+    { owner: { userId: null, organizationId: null }, why: "ended" },
+  ])("keeps the member while the session is $why", ({ owner }) => {
+    expect(resolveLiveMemberUser(user, owner)).toBe(user);
   });
 
-  test("drops the member frame when the live session ends or loses its active organization", () => {
+  test.each([
+    { owner: { userId: "user-1", organizationId: null } },
+    { owner: { userId: "user-1", organizationId: "org-b" } },
+    { owner: { userId: "user-2", organizationId: "org-a" } },
+  ])("shows nobody once the session belongs to $owner", ({ owner }) => {
+    expect(resolveLiveMemberUser(user, owner)).toBeUndefined();
+  });
+
+  test("names nobody the routes did not", () => {
     expect(
-      resolveLiveMemberUser(user, { status: "success", data: null }),
-    ).toBeUndefined();
-    expect(
-      resolveLiveMemberUser(user, {
-        status: "success",
-        data: {
-          user: { id: "user-1" },
-          session: { activeOrganizationId: null },
-        },
-      }),
-    ).toBeUndefined();
-    expect(
-      resolveLiveMemberUser(user, {
-        status: "success",
-        data: {
-          user: { id: "user-1" },
-          session: { activeOrganizationId: "org-b" },
-        },
-      }),
-    ).toBeUndefined();
-    expect(
-      resolveLiveMemberUser(user, {
-        status: "success",
-        data: {
-          user: { id: "user-2" },
-          session: { activeOrganizationId: "org-a" },
-        },
+      resolveLiveMemberUser(undefined, {
+        userId: "user-1",
+        organizationId: "org-a",
       }),
     ).toBeUndefined();
   });

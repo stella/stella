@@ -157,39 +157,39 @@ export const visitorChanged = ({
   shownVisitor !== null &&
   visitor !== shownVisitor;
 
-type LiveSessionSnapshot = {
-  status: "pending" | "error" | "success";
-  data:
-    | {
-        user: { id: string };
-        session: { activeOrganizationId?: string | null | undefined };
-      }
-    | null
-    | undefined;
-};
+/** Whose session the browser last read; `null` parts are nobody and no
+ *  organization, `undefined` a session not read yet. */
+type ObservedSessionOwner =
+  | {
+      readonly userId: string | null;
+      readonly organizationId: string | null;
+    }
+  | undefined;
 
 /**
- * Unmounts the member frame as soon as the live session cache confirms the
- * session ended or moved to another user or organization, while keeping the
- * frame mounted during pending or failed background refreshes.
+ * The member the frame may show: the matched routes' user, unless the session
+ * has moved on to another member or organization, or to none. The routes learn
+ * that only once their guards run again, and until then everything in the
+ * frame would read for a member who is no longer here.
+ *
+ * A session that ended keeps the frame: the person signs in from a new tab
+ * and finds what they typed where they left it.
  */
 export const resolveLiveMemberUser = <
   TUser extends { id: string; activeOrganizationId: string },
 >(
   routeMemberUser: TUser | undefined,
-  liveSession: LiveSessionSnapshot,
+  owner: ObservedSessionOwner,
 ): TUser | undefined => {
-  if (routeMemberUser === undefined || liveSession.status !== "success") {
+  if (
+    routeMemberUser === undefined ||
+    owner === undefined ||
+    owner.userId === null
+  ) {
     return routeMemberUser;
   }
-  if (
-    liveSession.data === null ||
-    liveSession.data === undefined ||
-    liveSession.data.user.id !== routeMemberUser.id ||
-    liveSession.data.session.activeOrganizationId !==
-      routeMemberUser.activeOrganizationId
-  ) {
-    return undefined;
-  }
-  return routeMemberUser;
+  return owner.userId === routeMemberUser.id &&
+    owner.organizationId === routeMemberUser.activeOrganizationId
+    ? routeMemberUser
+    : undefined;
 };

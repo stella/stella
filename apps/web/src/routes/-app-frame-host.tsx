@@ -1,7 +1,7 @@
 import { lazy, Suspense, useState } from "react";
 import type { ComponentType, ReactElement } from "react";
 
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQueryClient } from "@tanstack/react-query";
 import { useRouterState } from "@tanstack/react-router";
 import { panic } from "better-result";
 
@@ -12,12 +12,12 @@ import { useLeafRouteInspectorEntry } from "@/components/inspector/route-inspect
 import { StellaWordmark } from "@/components/stella-wordmark";
 import { useClientAuthStatus } from "@/hooks/use-client-auth-status";
 import type { ClientAuthStatus } from "@/hooks/use-client-auth-status";
-import { sessionOptions } from "@/lib/auth-query-options";
+import { useRouteGuardsFollowSession } from "@/hooks/use-invalidate-session";
+import { useObservedSessionQueryOwner } from "@/lib/account/use-observed-session-query-owner";
 import type { AuthenticatedUser } from "@/lib/authenticated-user-context";
 import { detached } from "@/lib/detached";
 import { isPublicKnowledgeEnabled } from "@/lib/knowledge/public-knowledge-launch";
 import { resetAuthTransition } from "@/lib/session-cache-guard";
-import { resourceQueryOptions } from "@/lib/workspaces/resource-query-options";
 import { matchedAppFrameScope } from "@/routes/-app-frame-scope";
 import {
   frameVisitor,
@@ -169,22 +169,21 @@ export const AppFrameHost = ({ children, frames }: AppFrameHostProps) => {
     (audience === "member" && authStatus.status === "authenticated"
       ? authStatus.user
       : undefined);
-  // Passive cache subscription: unmount the member frame as soon as the live
-  // session ends or loses its active organization (e.g. organization deletion),
-  // before still-mounted shell observers can refetch against the ended session.
-  const liveSession = useQuery(
-    resourceQueryOptions(
-      { ...sessionOptions, enabled: false },
-      { type: "independent" },
-    ),
-  );
-  const memberUser = resolveLiveMemberUser(routeMemberUser, liveSession);
+  // Told of a session in the same step that empties the cache behind the
+  // frame: a query's own observers hear of it a task later, and whatever
+  // renders in the frame before that reads its data again.
+  const queryClient = useQueryClient();
+  const sessionOwner = useObservedSessionQueryOwner(queryClient);
+  const memberUser = resolveLiveMemberUser(routeMemberUser, sessionOwner);
+  useRouteGuardsFollowSession({
+    routesAreBehind: routeMemberUser !== undefined && memberUser === undefined,
+    sessionOwner,
+  });
 
   // When the page moves on to another visitor (sign-out, another
   // organization, an expired session), nothing read for the previous one may
   // render again: neither frame shows until the cache holds only what says who
   // is visiting, reads in flight included. The next frame then mounts clean.
-  const queryClient = useQueryClient();
   const visitor = frameVisitor(
     frame,
     memberUser === undefined
