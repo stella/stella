@@ -4153,6 +4153,12 @@
       }
     },
     {
+      "id": "POST /v1/pdf-signing-sessions/:sessionId/preview",
+      "reason": {
+        "type": "awaits-write-harness"
+      }
+    },
+    {
       "id": "POST /v1/pdf-signing-sessions/:sessionId/signature",
       "reason": {
         "type": "awaits-write-harness"
