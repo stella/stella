@@ -340,7 +340,7 @@ export const SkillPageHeader = ({
   const firstPublication = detail.publication === "unpublished";
   const publishes = editable && (firstPublication || draft !== null);
   const draftSwitch = draftSwitchOf({ changes, editable, shown });
-  const actions = useSkillHeaderActions({
+  const ownActions = useSkillHeaderActions({
     draftSwitch,
     isPhone,
     onEnable,
@@ -350,6 +350,9 @@ export const SkillPageHeader = ({
     room,
     saving,
   });
+  // A list of its own: what a hook returned is not this render's to change.
+  const actions: EntityAction[] = [];
+  pushEach(actions, ownActions);
   pushEach(actions, reviewActions);
   if (draft !== null && !firstPublication) {
     actions.push({
