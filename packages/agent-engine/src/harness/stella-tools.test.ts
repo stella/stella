@@ -24,7 +24,8 @@ test("a list that keeps arriving in pieces is given up at the deadline", async (
   const listed = await listStellaTools(
     { url: server.url.href, token: "run-token" },
     { timeoutMs: 200 },
-  ).finally(async () => await server.stop(true));
+  );
+  await server.stop(true);
 
   expect(Result.isError(listed) ? listed.error.cause : null).toMatchObject({
     name: "TimeoutError",
