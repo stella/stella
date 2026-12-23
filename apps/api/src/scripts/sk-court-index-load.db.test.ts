@@ -1,5 +1,12 @@
 import { Result } from "better-result";
-import { afterAll, beforeAll, expect, test } from "bun:test";
+import {
+  afterAll,
+  afterEach,
+  beforeAll,
+  beforeEach,
+  expect,
+  test,
+} from "bun:test";
 import { eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 
@@ -16,6 +23,7 @@ import {
   relations,
 } from "@/api/db/schema";
 import { createSafeId } from "@/api/lib/branded-types";
+import type { SafeId } from "@/api/lib/branded-types";
 import { SOURCE_LEASE_LOSS_MESSAGE } from "@/api/lib/legal-search/case-law-source-ingestion-lease";
 import {
   loadSkCourtIndex,
@@ -23,6 +31,7 @@ import {
   underRenewingSourceLease,
 } from "@/api/scripts/sk-court-index-load-plan";
 import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
+import type { FakeS3 } from "@/api/tests/helpers/fake-s3";
 import {
   skNssIndexEntry,
   skNssIndexPdf,
@@ -32,25 +41,43 @@ import { createTestPglite } from "@/api/tests/pglite-test-db";
 
 const HEARTBEAT_MS = 10 * 60_000;
 
+const connect = (connected: Awaited<ReturnType<typeof createTestPglite>>) =>
+  drizzle({
+    client: connected,
+    relations: { ...relations, ...authRelationsPart },
+  });
+
 let client: Awaited<ReturnType<typeof createTestPglite>>;
+let db: ReturnType<typeof connect>;
+let sourceId: SafeId<"caseLawSource">;
+let fakeS3: FakeS3;
+
 beforeAll(async () => {
   client = await createTestPglite();
+  db = connect(client);
 });
 afterAll(async () => {
   await client.close();
 });
 
-test("the source stays leased while the load governor holds the run", async () => {
-  const db = drizzle({
-    client,
-    relations: { ...relations, ...authRelationsPart },
-  });
-  const sourceId = createSafeId<"caseLawSource">();
+// Every test starts with one unleased source and an empty object store.
+beforeEach(async () => {
+  await db.execute(
+    sql`TRUNCATE TABLE case_law_sources, case_law_decisions, case_law_raw_sweeps CASCADE`,
+  );
+  sourceId = createSafeId<"caseLawSource">();
   await db.insert(caseLawSources).values({
     id: sourceId,
     adapterKey: IMPORT_SOURCE_KEYS.SK_NSS_INDEX,
     name: "Index",
   });
+  fakeS3 = startFakeS3();
+});
+afterEach(() => {
+  fakeS3.stop();
+});
+
+test("the source stays leased while the load governor holds the run", async () => {
   const leaseMinutesLeft = async () =>
     (
       await db
@@ -140,78 +167,61 @@ test("the source stays leased while the load governor holds the run", async () =
   expect(await leaseMinutesLeft()).toBeNull();
 });
 
-test("a record whose source lease moves on between two of its transactions commits nothing more", async () => {
-  const db = drizzle({
-    client,
-    relations: { ...relations, ...authRelationsPart },
-  });
+const committed = async () => ({
+  decisions: await db.select().from(caseLawDecisions),
+  identities: await db.select().from(caseLawDecisionSourceIdentities),
+  sweeps: await db.select().from(caseLawRawSweeps),
+  sources: await db.select().from(caseLawSources),
+});
+
+/** Loads one text; `onRawStored` runs once, before the first transaction after its raw file is stored. */
+const loadOneText = async (onRawStored: () => Promise<void>) => {
   const entry = skNssIndexEntry(2);
-  const committed = async () => ({
-    decisions: await db.select().from(caseLawDecisions),
-    identities: await db.select().from(caseLawDecisionSourceIdentities),
-    sweeps: await db.select().from(caseLawRawSweeps),
-    sources: await db.select().from(caseLawSources),
-  });
-  /** `moves` hands the source to another run once the raw file is stored. */
-  const load = async (moves: boolean) => {
-    await db.execute(
-      sql`TRUNCATE TABLE case_law_sources, case_law_decisions CASCADE`,
-    );
-    const sourceId = createSafeId<"caseLawSource">();
-    await db.insert(caseLawSources).values({
-      id: sourceId,
-      adapterKey: IMPORT_SOURCE_KEYS.SK_NSS_INDEX,
-      name: "Index",
-    });
-    const fake = startFakeS3();
-    const atMove: Awaited<ReturnType<typeof committed>>[] = [];
-    const scopedDb: ScopedDb = async (work) => {
-      const stored = fake.requests.some(({ method }) => method === "PUT");
-      if (moves && atMove.length === 0 && stored) {
-        await db
-          .update(caseLawSources)
-          .set({
-            ingestionLeaseToken: createSafeId<"caseLawSourceIngestionLease">(),
-          })
-          .where(eq(caseLawSources.id, sourceId));
-        atMove.push(await committed());
-      }
-      return await transactionScopedDb(db)(work);
-    };
-    const underLease = underRenewingSourceLease({
-      scopedDb,
-      sourceId,
-      signal: new AbortController().signal,
-    });
-    try {
-      const loaded = await loadSkCourtIndex(
-        { texts: [entry], sentences: [] },
-        1,
-        {
-          readDecisionPdf: async () =>
-            await Promise.resolve(
-              Result.ok({ status: "read", bytes: skNssIndexPdf() }),
-            ),
-          portalHoldsEcli: async () => await Promise.resolve(false),
-          underTextLease: underLease,
-          underSentenceLease: underLease,
-          governor: {
-            readVerdict: async () =>
-              await Promise.resolve({ kind: "normal", signals: [] }),
-            config: { ...defaultConfig, busyWindows: [] },
-            clock: () => 1_000_000,
-            sleep: async () => await Promise.resolve(),
-          },
-          onHold: () => undefined,
-        },
-      );
-      return { loaded, atMove, atEnd: await committed() };
-    } finally {
-      fake.stop();
+  let rawStored = false;
+  const scopedDb: ScopedDb = async (work) => {
+    if (!rawStored && fakeS3.requests.some(({ method }) => method === "PUT")) {
+      rawStored = true;
+      await onRawStored();
     }
+    return await transactionScopedDb(db)(work);
   };
-  const lost = await load(true);
-  expect(lost.loaded).toEqual({
+  const underLease = underRenewingSourceLease({
+    scopedDb,
+    sourceId,
+    signal: new AbortController().signal,
+  });
+  const loaded = await loadSkCourtIndex({ texts: [entry], sentences: [] }, 1, {
+    readDecisionPdf: async () =>
+      await Promise.resolve(
+        Result.ok({ status: "read", bytes: skNssIndexPdf() }),
+      ),
+    portalHoldsEcli: async () => await Promise.resolve(false),
+    underTextLease: underLease,
+    underSentenceLease: underLease,
+    governor: {
+      readVerdict: async () =>
+        await Promise.resolve({ kind: "normal", signals: [] }),
+      config: { ...defaultConfig, busyWindows: [] },
+      clock: () => 1_000_000,
+      sleep: async () => await Promise.resolve(),
+    },
+    onHold: () => undefined,
+  });
+  return { ecli: entry.record.ecli, loaded };
+};
+
+test("a record whose source lease moves on between two of its transactions commits nothing more", async () => {
+  const atMove: Awaited<ReturnType<typeof committed>>[] = [];
+  const { loaded } = await loadOneText(async () => {
+    await db
+      .update(caseLawSources)
+      .set({
+        ingestionLeaseToken: createSafeId<"caseLawSourceIngestionLease">(),
+      })
+      .where(eq(caseLawSources.id, sourceId));
+    atMove.push(await committed());
+  });
+  expect(loaded).toEqual({
     end: {
       status: "interrupted",
       cause: expect.objectContaining({
@@ -221,13 +231,18 @@ test("a record whose source lease moves on between two of its transactions commi
     texts: [],
     sentences: [],
   });
-  expect(lost.atMove).toEqual([lost.atEnd]);
-  expect(lost.atEnd.decisions).toEqual([]);
-  // The same record is written whole while the run keeps the source.
-  const kept = await load(false);
-  expect(kept.loaded).toMatchObject({
+  const atEnd = await committed();
+  expect(atMove).toEqual([atEnd]);
+  expect(atEnd.decisions).toEqual([]);
+});
+
+test("a record is written whole while the run keeps its source", async () => {
+  const { ecli, loaded } = await loadOneText(
+    async () => await Promise.resolve(),
+  );
+  expect(loaded).toMatchObject({
     end: { status: "finished" },
-    texts: [{ ecli: entry.record.ecli, status: "written" }],
+    texts: [{ ecli, status: "written" }],
   });
-  expect(kept.atEnd.decisions).toHaveLength(1);
+  expect((await committed()).decisions).toHaveLength(1);
 });
