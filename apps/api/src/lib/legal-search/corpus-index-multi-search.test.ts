@@ -11,6 +11,7 @@ import {
   multiSearchAggregations,
   multiSearchBatches,
 } from "@/api/lib/legal-search/corpus-index-client";
+import { isRecord } from "@/api/lib/type-guards";
 import { createTestFetch } from "@/api/tests/helpers/test-fetch";
 
 const testFetchState = createTestFetch();
@@ -265,8 +266,10 @@ describe("an aggregation batch", () => {
       })),
     });
     const lines = (sent.at(0)?.body ?? "").trimEnd().split("\n");
-    const queryOf = (line: string | undefined): unknown =>
-      JSON.parse(line ?? "null").query;
+    const queryOf = (line: string | undefined): unknown => {
+      const search: unknown = JSON.parse(line ?? "null");
+      return isRecord(search) ? search["query"] : undefined;
+    };
     const filtered = (query: string) => ({
       bool: {
         must: [{ query_string: { query, default_operator: "AND" } }],

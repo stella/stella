@@ -290,7 +290,7 @@ describe("the counts read in one batch", () => {
           message: read.error.message,
         };
 
-  test("answers what one read per query answers, in one request", async () => {
+  test("term decision counts: one batch answers what one read per query answers", async () => {
     await assertProperty(
       "term decision counts: one batch answers what one read per query answers",
       fc.asyncProperty(answersArbitrary, async (planned) => {

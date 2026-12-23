@@ -874,7 +874,7 @@ describe.skipIf(!RUN_ENGINE)("query features on the pinned engine", () => {
         .map(documentId)
         .map(quoteCorpusValue)
         .join(" ")}]`,
-      `text:"${FAMILIES[0]?.terms[0] ?? panic("Expected a term")}"`,
+      `text:"${FAMILIES[0].terms[0]}"`,
     ];
     const held: number[] = [];
     // db-await-in-loop: each round compares two reads of the same queries.

@@ -390,7 +390,7 @@ describe("a page proving that enough decisions hold every word", () => {
     ),
   });
 
-  test("is never more than the count finds, and leaves out only a count that answers nothing", async () => {
+  test("a ranked page holding every word: a proven page's count answers nothing", async () => {
     const seen = { proven: 0, read: 0 };
     await assertProperty(
       "a ranked page holding every word: a proven page's count answers nothing",
