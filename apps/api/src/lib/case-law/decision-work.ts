@@ -612,38 +612,13 @@ const hostQueuedSql = (decisionId: SQLWrapper | string) =>
 export const citationHostQueuedSql = (decisionId: SafeId<"caseLawDecision">) =>
   hostQueuedSql(decisionId);
 
-/**
- * The work's citation rows in citation-id order: the first `limit` rows
- * anchored on any of its versions, each with its 1-based `ordinal` in the
- * window, the far end as `relatedId`, and `canonical`: whether the row is the
- * copy of its citation the work counts (`canonicalWorkCitationSql`).
- *
- * One version reads its own anchor index range. Several are one index range
- * each under a merge on citation id, so the window reads `limit` rows however
- * many edges the work holds; `= ANY` over the versions would read them all
- * before it could order them.
- *
- * While the drain decides a version's incoming citations again, that version
- * reads none: each incoming range is gated once on its own anchor, a check
- * the plan evaluates before the scan rather than per row, so the cap still
- * bounds the read. Outgoing, a row whose cited decision is queued keeps its
- * text and loses its link (`relatedId` NULL), decided only for the rows the
- * window yields; `farEndId` keeps the stored far end, which a reader checks
- * visibility against, so the row stays shown or hidden as it was.
- */
 type OutgoingCanonicalWindowSqlOptions = {
   capped: SQLWrapper;
   workIds: SQL;
   canonicalAnchorId: SafeId<"caseLawDecision">;
 };
 
-/**
- * Evaluates the outgoing canonical rule over a capped window: skips all
- * far-end work lookups when every row comes from the lowest populated version,
- * resolves each cited work once per distinct `language_group_key`, collapses
- * in-window duplicates via `first_value(citing_decision_id)`, and probes
- * out-of-window rivals at most once per distinct `(edge_key, kind)`.
- */
+// Batches outgoing far-end work lookups and distinct rival probes over the capped window.
 const outgoingCanonicalWindowSql = ({
   capped,
   workIds,
@@ -772,6 +747,25 @@ const outgoingCanonicalWindowSql = ({
         ON pr.edge_key = wi.edge_key
        AND pr.kind = wi.kind`;
 
+/**
+ * The work's citation rows in citation-id order: the first `limit` rows
+ * anchored on any of its versions, each with its 1-based `ordinal` in the
+ * window, the far end as `relatedId`, and `canonical`: whether the row is the
+ * copy of its citation the work counts (`canonicalWorkCitationSql`).
+ *
+ * One version reads its own anchor index range. Several are one index range
+ * each under a merge on citation id, so the window reads `limit` rows however
+ * many edges the work holds; `= ANY` over the versions would read them all
+ * before it could order them.
+ *
+ * While the drain decides a version's incoming citations again, that version
+ * reads none: each incoming range is gated once on its own anchor, a check
+ * the plan evaluates before the scan rather than per row, so the cap still
+ * bounds the read. Outgoing, a row whose cited decision is queued keeps its
+ * text and loses its link (`relatedId` NULL), decided only for the rows the
+ * window yields; `farEndId` keeps the stored far end, which a reader checks
+ * visibility against, so the row stays shown or hidden as it was.
+ */
 export const workCitationStream = ({
   tx,
   work,

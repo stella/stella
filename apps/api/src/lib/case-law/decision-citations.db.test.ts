@@ -765,6 +765,35 @@ describe("decision citation window matches the plain-TypeScript oracle", () => {
         );
       }
 
+      // One outgoing row and one incoming row owned only by the highest version
+      // (v2) so omitting any version from anchors deterministically fails.
+      const v2OnlyPeerId = makeDecisionId(runId, decSeq);
+      decisions.push({
+        id: v2OnlyPeerId,
+        language: "en",
+        languageGroupKey: null,
+        openSource: true,
+        country: "CZE",
+      });
+      citations.push(
+        {
+          id: makeCitationId(runId, citSeq++),
+          citingDecisionId: subjectVersions[2],
+          citedDecisionId: v2OnlyPeerId,
+          citationText: "V2-ONLY-OUT",
+          kind: CITATION_KIND.PRECEDENT,
+          sectionIndex: 0,
+        },
+        {
+          id: makeCitationId(runId, citSeq),
+          citingDecisionId: v2OnlyPeerId,
+          citedDecisionId: subjectVersions[2],
+          citationText: "V2-ONLY-IN",
+          kind: CITATION_KIND.PRECEDENT,
+          sectionIndex: 0,
+        },
+      );
+
       await verifyAgainstOracle({
         decisions,
         citations,

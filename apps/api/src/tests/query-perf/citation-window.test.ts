@@ -98,10 +98,10 @@ const INCOMING_SHARED_BLOCK_BUDGET = 6450;
 const ONE_VERSION_INCOMING_SHARED_BLOCK_BUDGET = 450;
 /**
  * Widest `workCitationStream` reader (`decisionCitationSummaryQuery`, limit
- * 2,049 in both directions): measured ~16,170 blocks (`readDecisionWork` plus
- * summary) vs ~134,300 blocks on `origin/main`.
+ * 2,049 in both directions): estimated 33,000-36,000 blocks with incoming on
+ * `canonicalWorkCitationSql` vs 134,175 blocks on `origin/main`.
  */
-const SUMMARY_SHARED_BLOCK_BUDGET = 20_000;
+const SUMMARY_SHARED_BLOCK_BUDGET = 45_000;
 
 const SOURCE_ID = toSafeId<"caseLawSource">(
   "01990000-00f1-7000-8000-000000000001",
@@ -572,6 +572,7 @@ describe.skipIf(!enabled)("decision citation window on PostgreSQL", () => {
           log({
             direction: "outgoing",
             sharedBlocks: outgoing.sharedBlocks,
+            budget: OUTGOING_SHARED_BLOCK_BUDGET,
             statements: outgoing.statements.map((statement) => ({
               sharedBlocks: statement.sharedBlocks,
               executionTimeMs: statement.executionTimeMs,
@@ -582,6 +583,7 @@ describe.skipIf(!enabled)("decision citation window on PostgreSQL", () => {
           log({
             direction: "incoming",
             sharedBlocks: incoming.sharedBlocks,
+            budget: INCOMING_SHARED_BLOCK_BUDGET,
             statements: incoming.statements.map((statement) => ({
               sharedBlocks: statement.sharedBlocks,
               executionTimeMs: statement.executionTimeMs,
@@ -611,6 +613,7 @@ describe.skipIf(!enabled)("decision citation window on PostgreSQL", () => {
           log({
             direction: "single-version-incoming",
             sharedBlocks: singleVersionIncoming.sharedBlocks,
+            budget: ONE_VERSION_INCOMING_SHARED_BLOCK_BUDGET,
             statements: singleVersionIncoming.statements.map((statement) => ({
               sharedBlocks: statement.sharedBlocks,
               executionTimeMs: statement.executionTimeMs,
@@ -620,6 +623,7 @@ describe.skipIf(!enabled)("decision citation window on PostgreSQL", () => {
           log({
             direction: "summary",
             sharedBlocks: summary.sharedBlocks,
+            budget: SUMMARY_SHARED_BLOCK_BUDGET,
             statements: summary.statements.map((statement) => ({
               sharedBlocks: statement.sharedBlocks,
               executionTimeMs: statement.executionTimeMs,
