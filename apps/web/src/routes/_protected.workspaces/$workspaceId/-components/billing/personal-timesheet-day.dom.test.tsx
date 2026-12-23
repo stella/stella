@@ -38,7 +38,7 @@ const mountDay = (entries: TimeEntry[]) => {
       <Suspense fallback={null}>
         <PersonalTimesheetDay
           date={localISODate()}
-          canCreateTimeEntry
+          logTimeRefusal={null}
           workspaceId={TIME_ENTRY_MATTER.id}
         />
       </Suspense>

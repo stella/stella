@@ -18,12 +18,9 @@ import { Form } from "@stll/ui/form";
 import { Label } from "@stll/ui/label";
 
 import { DurationInput } from "@/components/billing/duration-input";
-import {
-  getTimeEntryDateBounds,
-  isTimeEntryDateAllowed,
-} from "@/components/billing/time-entry-date.logic";
 import { TimeEntryNarrativeField } from "@/components/billing/time-entry-narrative-field";
 import { isTimeEntryRateRequired } from "@/components/billing/time-entry-rate-error.logic";
+import { useTimeEntryDates } from "@/components/billing/use-time-entry-dates";
 import {
   BlockingFields,
   useBlockingSubmission,
@@ -129,14 +126,13 @@ type TimeEntrySaveDisabledReasonOptions = {
   rateReady: boolean;
   rateReadFailed: boolean;
   missingRate: boolean;
-  dateAllowed: boolean;
+  dateRefusal: string | null;
   durationMinutes: number;
   tCommon: (key: "saving" | "loading") => string;
   tBilling: (
     key:
       | "quickEntry.rateReadFailed"
       | "rates.effectiveRateRequired"
-      | "quickEntry.invalidDate"
       | "quickEntry.positiveDurationRequired"
       | "quickEntry.narrativeRequired",
   ) => string;
@@ -147,7 +143,7 @@ const timeEntrySaveDisabledReason = ({
   rateReady,
   rateReadFailed,
   missingRate,
-  dateAllowed,
+  dateRefusal,
   durationMinutes,
   tCommon,
   tBilling,
@@ -163,8 +159,8 @@ const timeEntrySaveDisabledReason = ({
       ? tBilling("rates.effectiveRateRequired")
       : tCommon("loading");
   }
-  if (!dateAllowed) {
-    return tBilling("quickEntry.invalidDate");
+  if (dateRefusal !== null) {
+    return dateRefusal;
   }
   if (!Number.isInteger(durationMinutes) || durationMinutes <= 0) {
     return tBilling("quickEntry.positiveDurationRequired");
@@ -193,7 +189,7 @@ export const ManualTimeEntryForm = ({
   const tCommon = useTranslations("common");
   const tErrors = useTranslations("errors");
   const format = useFormatter();
-  const dateBounds = getTimeEntryDateBounds();
+  const dates = useTimeEntryDates();
   const [dateWorked, setDateWorked] = useState(defaultValues.dateWorked);
   const [durationMinutes, setDurationMinutes] = useState(
     defaultValues.durationMinutes,
@@ -203,6 +199,8 @@ export const ManualTimeEntryForm = ({
     defaultValues.narrativeLanguage,
   );
   const [billable, setBillable] = useState(defaultValues.billable);
+
+  const dateRefusal = dates.refusalOf(dateWorked);
 
   const canManageRates = usePermissions({ rate: ["create"] });
   const { rateQuery, missingRate, rateReady, recordRefusal } = useTimeEntryRate(
@@ -217,8 +215,7 @@ export const ManualTimeEntryForm = ({
 
   const valid =
     rateReady &&
-    dateWorked.length > 0 &&
-    isTimeEntryDateAllowed(dateWorked, dateBounds) &&
+    dateRefusal === null &&
     Number.isInteger(durationMinutes) &&
     durationMinutes > 0 &&
     (!narrativeRequired || narrative.trim().length > 0);
@@ -251,8 +248,7 @@ export const ManualTimeEntryForm = ({
     rateReady,
     rateReadFailed: rateQuery.isError,
     missingRate,
-    dateAllowed:
-      dateWorked.length > 0 && isTimeEntryDateAllowed(dateWorked, dateBounds),
+    dateRefusal,
     durationMinutes,
     tCommon,
     tBilling,
@@ -306,12 +302,24 @@ export const ManualTimeEntryForm = ({
                   {...submission.picker("dateWorked")}
                   id={`${fieldId}-date`}
                   labelledBy={`${fieldId}-date-label`}
-                  maxDate={dateBounds.today}
-                  minDate={dateBounds.earliestDate}
+                  maxDate={dates.today}
+                  minDate={dates.earliestDate}
                   onChange={(value) => setDateWorked(value ?? "")}
                   value={dateWorked}
                 />
               )}
+              {dateRefusal !== null && (
+                <p className="text-destructive text-xs" role="alert">
+                  {dateRefusal}
+                </p>
+              )}
+              {dateRefusal === null &&
+                !dateLocked &&
+                dates.limitNote !== null && (
+                  <p className="text-muted-foreground text-xs">
+                    {dates.limitNote}
+                  </p>
+                )}
             </div>
             <div className="flex flex-col gap-1.5">
               <Label id={`${fieldId}-duration-label`}>

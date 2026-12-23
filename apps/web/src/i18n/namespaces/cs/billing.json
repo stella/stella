@@ -417,11 +417,13 @@
       "title": "Číselné řady"
     },
     "quickEntry": {
+      "editWindowLimit": "Čas lze zaznamenat nejvýše {days, plural, one {# den} few {# dny} many {# dne} other {# dní}} zpětně, nejdříve k datu {date}. Se starším datem se obraťte na správce.",
       "entrySaved": "Časový záznam uložen",
       "expenseSaved": "Výdaj uložen",
       "expenseTitle": "Přidat výdaj",
       "futureDate": "Vyberte dnešní nebo dřívější datum.",
       "invalidDate": "Vyberte platné datum práce.",
+      "lockedThroughLimit": "Čas je uzamčený do {date} včetně. Vyberte pozdější datum.",
       "minimumUnit": "Čas se zaokrouhluje nahoru na minimální účtovací jednotku.",
       "narrativeRequired": "Před uložením času přidejte popis.",
       "outsideEditWindow": "Toto datum je mimo lhůtu pro úpravy.",
@@ -567,9 +569,6 @@
       "privacyNote": "Vidíte je jen vy. Nic se nezaznamená, dokud návrh nepřijmete.",
       "title": "Návrhy z vaší aktivity",
       "unnamedRecord": "Záznam ve spisu"
-    },
-    "time": {
-      "selectEligibleWorkDate": "Vyberte datum, pro které lze přidat nové časové záznamy."
     },
     "timeEntry": {
       "checkRate": "Zkontrolujte hodinovou sazbu a měnu."

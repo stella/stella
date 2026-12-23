@@ -417,11 +417,13 @@
       "title": "Číselné rady"
     },
     "quickEntry": {
+      "editWindowLimit": "Čas možno zaznamenať najviac {days, plural, one {# deň} few {# dni} many {# dňa} other {# dní}} spätne, najskôr k dátumu {date}. So starším dátumom sa obráťte na správcu.",
       "entrySaved": "Časový záznam uložený",
       "expenseSaved": "Výdavok uložený",
       "expenseTitle": "Pridať výdavok",
       "futureDate": "Vyberte dnešný alebo skorší dátum.",
       "invalidDate": "Vyberte platný dátum práce.",
+      "lockedThroughLimit": "Čas je uzamknutý do {date} vrátane. Vyberte neskorší dátum.",
       "minimumUnit": "Čas sa zaokrúhľuje nahor na minimálnu účtovaciu jednotku.",
       "narrativeRequired": "Pred uložením času pridajte popis.",
       "outsideEditWindow": "Tento dátum je mimo lehoty na úpravy.",
@@ -567,9 +569,6 @@
       "privacyNote": "Vidíte ich len vy. Nič sa nezaznamená, kým návrh neprijmete.",
       "title": "Návrhy z vašej aktivity",
       "unnamedRecord": "Záznam v spise"
-    },
-    "time": {
-      "selectEligibleWorkDate": "Vyberte dátum, pre ktorý možno pridať nové časové záznamy."
     },
     "timeEntry": {
       "checkRate": "Skontrolujte hodinovú sadzbu a menu."

@@ -417,11 +417,13 @@
       "title": "Serie numeracji"
     },
     "quickEntry": {
+      "editWindowLimit": "Czas można rejestrować maksymalnie {days, plural, one {# dzień} few {# dni} many {# dni} other {# dnia}} wstecz (najwcześniejsza data: {date}). W sprawie wcześniejszych dat skontaktuj się z administratorem.",
       "entrySaved": "Wpis czasu zapisany",
       "expenseSaved": "Wydatek zapisany",
       "expenseTitle": "Dodaj wydatek",
       "futureDate": "Wybierz dzisiejszą lub wcześniejszą datę.",
       "invalidDate": "Wybierz prawidłową datę pracy.",
+      "lockedThroughLimit": "Czas jest zablokowany do {date} włącznie. Wybierz późniejszą datę.",
       "minimumUnit": "Czas jest zaokrąglany w górę do minimalnej jednostki rozliczeniowej.",
       "narrativeRequired": "Dodaj opis przed zapisaniem czasu.",
       "outsideEditWindow": "Ta data wykracza poza termin edycji.",
@@ -567,9 +569,6 @@
       "privacyNote": "Widzisz je tylko Ty. Nic nie zostaje zapisane, dopóki nie zaakceptujesz sugestii.",
       "title": "Sugestie na podstawie Twojej aktywności",
       "unnamedRecord": "Wpis w sprawie"
-    },
-    "time": {
-      "selectEligibleWorkDate": "Wybierz datę pracy, dla której można dodać nowe wpisy czasu."
     },
     "timeEntry": {
       "checkRate": "Sprawdź stawkę godzinową i walutę."

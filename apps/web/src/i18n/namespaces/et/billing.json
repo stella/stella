@@ -417,11 +417,13 @@
       "title": "Numbriseeriad"
     },
     "quickEntry": {
+      "editWindowLimit": "Aega saab märkida kuni {days, plural, one {# päev} other {# päeva}} tagasi, varaseim kuupäev on {date}. Varasema kuupäeva korral pöörduge administraatori poole.",
       "entrySaved": "Aja kanne salvestatud",
       "expenseSaved": "Kulu salvestatud",
       "expenseTitle": "Lisa kulu",
       "futureDate": "Valige tänane või varasem kuupäev.",
       "invalidDate": "Valige kehtiv töö kuupäev.",
+      "lockedThroughLimit": "Aeg on lukustatud kuni {date} (kaasa arvatud). Valige hilisem kuupäev.",
       "minimumUnit": "Aeg ümardatakse üles väikseima arveldusühikuni.",
       "narrativeRequired": "Enne aja salvestamist lisage kirjeldus.",
       "outsideEditWindow": "See kuupäev jääb muutmise tähtajast välja.",
@@ -567,9 +569,6 @@
       "privacyNote": "Neid näete ainult teie. Midagi ei kirjendata enne, kui te ettepaneku vastu võtate.",
       "title": "Ettepanekud teie tegevuse põhjal",
       "unnamedRecord": "Toimiku kirje"
-    },
-    "time": {
-      "selectEligibleWorkDate": "Valige töökuupäev, millele saab lisada uusi ajakandeid."
     },
     "timeEntry": {
       "checkRate": "Kontrollige tunnitasu ja valuutat."

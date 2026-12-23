@@ -417,11 +417,13 @@
       "title": "Számsorozatok"
     },
     "quickEntry": {
+      "editWindowLimit": "Idő legfeljebb {days, plural, one {# nappal} other {# nappal}} visszamenőleg rögzíthető (legkorábbi dátum: {date}). Korábbi dátum esetén forduljon a rendszergazdához.",
       "entrySaved": "Időbejegyzés mentve",
       "expenseSaved": "Költség mentve",
       "expenseTitle": "Költség hozzáadása",
       "futureDate": "Válassza a mai napot vagy egy korábbi dátumot.",
       "invalidDate": "Válasszon érvényes munkavégzési dátumot.",
+      "lockedThroughLimit": "Az idő zárolva van (utolsó zárolt nap: {date}). Válasszon későbbi dátumot.",
       "minimumUnit": "Az időt a legkisebb elszámolási egységre kerekítjük felfelé.",
       "narrativeRequired": "Az idő mentése előtt adjon meg egy leírást.",
       "outsideEditWindow": "Ez a dátum kívül esik a szerkesztési határidőn.",
@@ -567,9 +569,6 @@
       "privacyNote": "Ezeket csak Ön látja. Semmit nem rögzítünk, amíg el nem fogadja.",
       "title": "Javaslatok a tevékenysége alapján",
       "unnamedRecord": "Ügyirat"
-    },
-    "time": {
-      "selectEligibleWorkDate": "Válasszon olyan munkanapot, amelyhez új időbejegyzéseket adhat hozzá."
     },
     "timeEntry": {
       "checkRate": "Ellenőrizze az óradíjat és a pénznemet."

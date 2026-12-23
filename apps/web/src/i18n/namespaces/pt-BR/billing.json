@@ -417,11 +417,13 @@
       "title": "Séries de numeração"
     },
     "quickEntry": {
+      "editWindowLimit": "É possível registrar tempo de até {days, plural, one {# dia} many {# dias} other {# dias}} atrás, a partir de {date}. Para datas anteriores, fale com um administrador.",
       "entrySaved": "Registro de tempo salvo",
       "expenseSaved": "Despesa salva",
       "expenseTitle": "Adicionar despesa",
       "futureDate": "Escolha hoje ou uma data anterior.",
       "invalidDate": "Escolha uma data de trabalho válida.",
+      "lockedThroughLimit": "O tempo está bloqueado até {date}, inclusive. Escolha uma data posterior.",
       "minimumUnit": "O tempo é arredondado para cima conforme a unidade mínima de faturamento.",
       "narrativeRequired": "Adicione uma descrição antes de salvar o tempo.",
       "outsideEditWindow": "Esta data está fora do prazo de edição.",
@@ -567,9 +569,6 @@
       "privacyNote": "Só você vê estas sugestões. Nada é registrado até você aceitar.",
       "title": "Sugestões a partir da sua atividade",
       "unnamedRecord": "Registro do caso"
-    },
-    "time": {
-      "selectEligibleWorkDate": "Escolha uma data de trabalho que permita novos registros de tempo."
     },
     "timeEntry": {
       "checkRate": "Confira a taxa horária e a moeda."

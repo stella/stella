@@ -65,9 +65,10 @@ import {
 } from "./personal-timesheet-day.pending";
 
 type PersonalTimesheetDayProps = {
-  canCreateTimeEntry: boolean;
   workspaceId: string;
   date: string;
+  /** Why time cannot be logged on the day; null when it can. */
+  logTimeRefusal: string | null;
 };
 
 type DayDialog =
@@ -78,9 +79,9 @@ type DayDialog =
   | { type: "accept"; suggestion: TimeEntrySuggestion; narrative: string };
 
 export const PersonalTimesheetDay = ({
-  canCreateTimeEntry,
   workspaceId,
   date,
+  logTimeRefusal,
 }: PersonalTimesheetDayProps) => {
   const tBilling = useTranslations("billing");
   const tCommon = useTranslations("common");
@@ -270,8 +271,8 @@ export const PersonalTimesheetDay = ({
       actions={
         canCreate && (
           <Button
-            disabled={!canCreateTimeEntry}
-            disabledReason={tBilling("time.selectEligibleWorkDate")}
+            disabled={logTimeRefusal !== null}
+            disabledReason={logTimeRefusal}
             onClick={() => setDialog({ type: "create" })}
             size="sm"
           >
@@ -282,7 +283,7 @@ export const PersonalTimesheetDay = ({
       }
       summary={formatMinutes(summary.totalMinutes)}
     >
-      {canCreate && canCreateTimeEntry && suggestions.items.length > 0 && (
+      {canCreate && logTimeRefusal === null && suggestions.items.length > 0 && (
         <TimeSuggestionsLane
           activeMinutes={suggestions.activeMinutes}
           busyFingerprints={busySuggestions}
@@ -419,8 +420,8 @@ export const PersonalTimesheetDay = ({
           <span>{tBilling("noEntries")}</span>
           {canCreate && (
             <Button
-              disabled={!canCreateTimeEntry}
-              disabledReason={tBilling("time.selectEligibleWorkDate")}
+              disabled={logTimeRefusal !== null}
+              disabledReason={logTimeRefusal}
               onClick={() => setDialog({ type: "create" })}
               variant="outline"
             >

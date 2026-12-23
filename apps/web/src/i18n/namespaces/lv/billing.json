@@ -417,11 +417,13 @@
       "title": "Numuru sērijas"
     },
     "quickEntry": {
+      "editWindowLimit": "Laiku var reģistrēt ne vairāk kā {days, plural, zero {# dienas} one {# dienu} other {# dienas}} atpakaļ (agrākais datums: {date}). Par agrākiem datumiem vērsieties pie administratora.",
       "entrySaved": "Laika ieraksts saglabāts",
       "expenseSaved": "Izdevums saglabāts",
       "expenseTitle": "Pievienot izdevumu",
       "futureDate": "Izvēlieties šodienu vai agrāku datumu.",
       "invalidDate": "Izvēlieties derīgu darba datumu.",
+      "lockedThroughLimit": "Laiks ir bloķēts līdz {date} (ieskaitot). Izvēlieties vēlāku datumu.",
       "minimumUnit": "Laiks tiek noapaļots uz augšu līdz minimālajai norēķinu vienībai.",
       "narrativeRequired": "Pirms laika saglabāšanas pievienojiet aprakstu.",
       "outsideEditWindow": "Šis datums ir ārpus rediģēšanas termiņa.",
@@ -567,9 +569,6 @@
       "privacyNote": "Šos ieteikumus redzat tikai jūs. Nekas netiek reģistrēts, kamēr to nepieņemat.",
       "title": "Ieteikumi, balstoti uz jūsu aktivitāti",
       "unnamedRecord": "Lietas ieraksts"
-    },
-    "time": {
-      "selectEligibleWorkDate": "Izvēlieties darba datumu, kurā var pievienot jaunus laika ierakstus."
     },
     "timeEntry": {
       "checkRate": "Pārbaudiet stundas likmi un valūtu."

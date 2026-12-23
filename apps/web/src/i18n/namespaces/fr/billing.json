@@ -417,11 +417,13 @@
       "title": "Séries de numérotation"
     },
     "quickEntry": {
+      "editWindowLimit": "Le temps peut être saisi jusqu’à {days, plural, one {# jour} many {# jours} other {# jours}} en arrière, à partir du {date}. Pour une date antérieure, adressez-vous à un administrateur.",
       "entrySaved": "Entrée de temps enregistrée",
       "expenseSaved": "Dépense enregistrée",
       "expenseTitle": "Ajouter une dépense",
       "futureDate": "Choisissez aujourd’hui ou une date antérieure.",
       "invalidDate": "Choisissez une date de travail valide.",
+      "lockedThroughLimit": "Le temps est verrouillé jusqu’au {date} inclus. Choisissez une date ultérieure.",
       "minimumUnit": "Le temps est arrondi au supérieur selon l’unité minimale de facturation.",
       "narrativeRequired": "Ajoutez une description avant d’enregistrer le temps.",
       "outsideEditWindow": "Cette date est hors du délai de modification.",
@@ -567,9 +569,6 @@
       "privacyNote": "Vous seul voyez ces suggestions. Rien n’est enregistré tant que vous n’avez pas accepté.",
       "title": "Suggestions issues de votre activité",
       "unnamedRecord": "Élément du dossier"
-    },
-    "time": {
-      "selectEligibleWorkDate": "Choisissez une date de travail qui permet d’ajouter des saisies de temps."
     },
     "timeEntry": {
       "checkRate": "Vérifiez le tarif horaire et la devise."

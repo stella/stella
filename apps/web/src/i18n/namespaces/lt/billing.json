@@ -417,11 +417,13 @@
       "title": "Numerių serijos"
     },
     "quickEntry": {
+      "editWindowLimit": "Laiką galima registruoti ne daugiau kaip {days, plural, one {# dieną} few {# dienas} many {# dienos} other {# dienų}} atgal (anksčiausia data: {date}). Dėl ankstesnių datų kreipkitės į administratorių.",
       "entrySaved": "Laiko įrašas išsaugotas",
       "expenseSaved": "Išlaida išsaugota",
       "expenseTitle": "Pridėti išlaidą",
       "futureDate": "Pasirinkite šiandieną arba ankstesnę datą.",
       "invalidDate": "Pasirinkite galiojančią darbo datą.",
+      "lockedThroughLimit": "Laikas užrakintas iki {date} imtinai. Pasirinkite vėlesnę datą.",
       "minimumUnit": "Laikas apvalinamas į didesnę pusę iki mažiausio atsiskaitymo vieneto.",
       "narrativeRequired": "Prieš išsaugodami laiką pridėkite aprašymą.",
       "outsideEditWindow": "Ši data nepatenka į redagavimo terminą.",
@@ -567,9 +569,6 @@
       "privacyNote": "Šiuos pasiūlymus matote tik jūs. Niekas neįrašoma, kol pasiūlymo nepriimate.",
       "title": "Pasiūlymai pagal jūsų veiklą",
       "unnamedRecord": "Bylos įrašas"
-    },
-    "time": {
-      "selectEligibleWorkDate": "Pasirinkite darbo datą, kuriai galima pridėti naujų laiko įrašų."
     },
     "timeEntry": {
       "checkRate": "Patikrinkite valandinį įkainį ir valiutą."
