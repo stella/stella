@@ -1,5 +1,12 @@
 import { panic, Result } from "better-result";
-import { beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import {
+  afterAll,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  test,
+} from "bun:test";
 import { asc, eq } from "drizzle-orm";
 
 import { DATA_BOX_MESSAGE_MIME_TYPE } from "@stll/api-contract/data-box";
@@ -41,6 +48,7 @@ import {
   mintAuthProviderId,
   mintAuthProviderIdValue,
 } from "@/api/tests/helpers/auth-provider-id";
+import { recordCorrespondenceAnnouncements } from "@/api/tests/helpers/correspondence-announcements";
 import { deleteOrganizationsForTest } from "@/api/tests/helpers/organization-deletion";
 import { testScannedFile } from "@/api/tests/helpers/scanned-file";
 
@@ -53,6 +61,7 @@ const outsiderId = mintAuthProviderId<"user">();
 const workspaceId = createSafeId<"workspace">();
 const otherWorkspaceId = createSafeId<"workspace">();
 let db: GatedTestDb;
+let announcements: ReturnType<typeof recordCorrespondenceAnnouncements>;
 
 const fixtureScoped = () =>
   createScopedDb(
@@ -94,7 +103,14 @@ const rejectingScan: typeof scanUpload = async () => {
   );
 };
 
-type DocumentWrites = { failAfter: number | null; written: number };
+type DocumentWrites = {
+  failAfter: number | null;
+  written: number;
+  /** Runs once, before the first document is stored. */
+  beforeFirst?: () => Promise<void>;
+  /** Fails the transaction that already linked the document. */
+  failLinked?: boolean;
+};
 
 /**
  * Stores a document row and runs its link in the same transaction, as the
@@ -113,6 +129,9 @@ const fakeDocumentWriter =
     if (writes.failAfter !== null && writes.written >= writes.failAfter) {
       throw new Error("Simulated storage outage");
     }
+    const { beforeFirst } = writes;
+    delete writes.beforeFirst;
+    await beforeFirst?.();
     const value = {
       entityId: createSafeId<"entity">(),
       entityVersionId: createSafeId<"entityVersion">(),
@@ -129,6 +148,9 @@ const fakeDocumentWriter =
         parentId: parentId ?? null,
       });
       await afterCreate?.(tx, value);
+      if (writes.failLinked === true) {
+        throw new Error("Simulated failure after the link");
+      }
     });
     writes.written += 1;
     return Result.ok(value);
@@ -235,6 +257,7 @@ if (!databaseUrl || !runPostgresTests) {
     });
 
     beforeAll(async () => {
+      announcements = recordCorrespondenceAnnouncements();
       await db.insert(user).values([
         {
           id: uploaderId,
@@ -303,7 +326,12 @@ if (!databaseUrl || !runPostgresTests) {
       ]);
     });
 
+    afterAll(() => {
+      announcements.stop();
+    });
+
     beforeEach(async () => {
+      await announcements.take();
       await db
         .delete(workspaceMembers)
         .where(eq(workspaceMembers.userId, outsiderId));
@@ -807,6 +835,55 @@ if (!databaseUrl || !runPostgresTests) {
       );
     });
 
+    test("the record and each newly linked file reach the open views once", async () => {
+      const entityId = await storeZfoFile({ createdBy: uploaderId });
+      const bytes = await zfoFile();
+      const linked = FIXTURE_MESSAGE.files.map(() => workspaceId);
+      expect((await processUpload({ entityId, bytes })).isOk()).toBe(true);
+      expect(await announcements.take()).toEqual([workspaceId, ...linked]);
+
+      // Every file is linked already, so only the record is announced.
+      expect((await processUpload({ entityId, bytes })).isOk()).toBe(true);
+      expect(await announcements.take()).toEqual([workspaceId]);
+    });
+
+    test("a file linked by an overlapping attempt is not announced again", async () => {
+      const entityId = await storeZfoFile({ createdBy: uploaderId });
+      const bytes = await zfoFile();
+      const overlapped = await processUpload({
+        entityId,
+        bytes,
+        writes: {
+          failAfter: null,
+          written: 0,
+          beforeFirst: async () => {
+            const winner = await processUpload({ entityId, bytes });
+            expect(winner.isOk()).toBe(true);
+            expect(await announcements.take()).toEqual([
+              workspaceId,
+              workspaceId,
+              ...FIXTURE_MESSAGE.files.map(() => workspaceId),
+            ]);
+          },
+        },
+      });
+      expect(overlapped.isOk()).toBe(true);
+      expect(await announcements.take()).toEqual([]);
+    });
+
+    test("a link that rolls back is not announced", async () => {
+      const entityId = await storeZfoFile({ createdBy: uploaderId });
+      const failed = await processUpload({
+        entityId,
+        bytes: await zfoFile(),
+        writes: { failAfter: null, written: 0, failLinked: true },
+      });
+      expect(failed.isErr()).toBe(true);
+      const [record] = await records();
+      expect(record).toBeDefined();
+      expect(await announcements.take()).toEqual([workspaceId]);
+    });
+
     test("an unreadable or rejected message files nothing", async () => {
       const unreadable = await storeZfoFile({ createdBy: uploaderId });
       const unreadableOutcome = await processUpload({
@@ -829,6 +906,7 @@ if (!databaseUrl || !runPostgresTests) {
         reason: "attachment_rejected",
       });
       expect(await records()).toEqual([]);
+      expect(await announcements.take()).toEqual([]);
     });
 
     test("an uploader without matter access files nothing", async () => {
@@ -842,6 +920,7 @@ if (!databaseUrl || !runPostgresTests) {
         reason: "no_matter_access",
       });
       expect(await records()).toEqual([]);
+      expect(await announcements.take()).toEqual([]);
     });
   });
 }
