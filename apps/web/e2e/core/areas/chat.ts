@@ -87,6 +87,7 @@ export const chatArea = {
       domain: "templates",
     },
   },
+  asks: {},
   reads: {
     skill: {
       pattern: /^GET \/v1\/skills\/(?<skillId>[^/]+)$/u,
@@ -116,4 +117,4 @@ export const chatArea = {
     },
     messages: { pattern: /^GET \/v1\/chat\/threads\/([^/]+)\/messages$/u },
   },
-} as const satisfies WorkflowArea;
+} as const satisfies WorkflowArea<typeof tags>;
