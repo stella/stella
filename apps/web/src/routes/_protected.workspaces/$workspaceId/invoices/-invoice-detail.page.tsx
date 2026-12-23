@@ -897,6 +897,7 @@ function InvoiceLinkControls({
   setSendDialog,
   workspaceId,
 }: InvoiceLinkControlsProps) {
+  const t = useTranslations();
   const admission = useCallerFeatureAdmission(CALLER_FEATURE.invoiceLinks);
   if (!canUpdateInvoice) {
     return null;
