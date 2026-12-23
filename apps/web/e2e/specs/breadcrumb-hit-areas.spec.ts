@@ -6,13 +6,7 @@ import * as v from "valibot";
 
 import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
 
-import {
-  apiDelete,
-  apiGet,
-  apiPost,
-  apiPut,
-  apiUploadDocx,
-} from "../helpers/api";
+import { apiDelete, apiGet, apiPost, apiUploadDocx } from "../helpers/api";
 import { expect, test } from "../helpers/test";
 import { PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS } from "../helpers/wait-budgets";
 import { createTestWorkspace, deleteTestWorkspace } from "../helpers/workspace";
@@ -137,7 +131,7 @@ test("a skill's names and its file switcher have separate hit areas", async ({
       await apiGet(request, `/skills/${id}?state=draft`),
     );
     const file = `references/${LONG_NAME.toLowerCase().replaceAll(" ", "-")}.md`;
-    await apiPut(request, `/skills/${id}/resources`, {
+    await apiPost(request, `/skills/${id}/resources`, {
       content: "Check the notice period.",
       expectedCopyVersion: copyVersion,
       path: file,

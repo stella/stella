@@ -1,4 +1,4 @@
-import { type ReactNode, useState } from "react";
+import { type ReactElement, type ReactNode, useState } from "react";
 
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { afterAll, afterEach, expect, mock, spyOn, test } from "bun:test";
@@ -282,12 +282,12 @@ const Closable = ({
   children,
   closer,
 }: {
-  children: ReactNode;
+  children: ReactElement;
   closer: { current: (() => void) | null };
 }) => {
   const [open, setOpen] = useState(true);
   useImperativeHandle(closer, () => () => setOpen(false));
-  return open && children;
+  return open ? children : null;
 };
 
 /** The panel stands in the app, whose router guards its unsaved text. */
