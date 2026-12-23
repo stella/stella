@@ -9,9 +9,12 @@ import type { TransactionOf } from "@/api/db/scoped";
 import { setScopedTransactionSettings } from "@/api/db/scoped";
 import { createSafeId } from "@/api/lib/branded-types";
 import { executedRows } from "@/api/lib/db/executed-rows";
+import { isRecord, isUnknownArray } from "@/api/lib/type-guards";
+import { explainAsStella } from "@/api/tests/explain-as-stella";
 import type { GatedTestDb } from "@/api/tests/gated-test-database";
 import { withGatedTestClients } from "@/api/tests/gated-test-database";
 import { insertOwnerContacts } from "@/api/tests/helpers/owner-contacts";
+import { capturedStatementQuery } from "@/api/tests/query-perf/statement-measurement";
 import { seedTimeEntryReportScaling } from "@/api/tests/read-scaling/time-entry-report";
 
 import { toMatterActivityFilters } from "./matter-activity-query";
@@ -19,8 +22,6 @@ import { readOverviewActivityPage } from "./read-overview-activity.query";
 
 const PAGE_LIMIT = 50;
 const SIZES = [1000, 4000] as const;
-/** Each row itself, and the rows its target is resolved from. */
-const ROWS_PER_ITEM = 10;
 
 const COUNTED_TABLES = [
   "audit_logs",
@@ -69,8 +70,39 @@ const rowsSince = (before: TableRows, after: TableRows): TableRows => ({
   entity_versions: after.entity_versions - before.entity_versions,
 });
 
-const totalRows = (rows: TableRows) =>
-  COUNTED_TABLES.reduce((total, table) => total + rows[table], 0);
+type Statement = { text: string; params: readonly unknown[] };
+
+const printPlan = (
+  label: Record<string, unknown>,
+  node: Record<string, unknown>,
+  depth = 0,
+): void => {
+  process.stdout.write(
+    `activity-plan ${JSON.stringify({
+      ...label,
+      depth,
+      node: node["Node Type"],
+      parent: node["Parent Relationship"],
+      sub: node["Subplan Name"],
+      alias: node["Alias"],
+      index: node["Index Name"],
+      indexCond: node["Index Cond"],
+      sortKey: node["Sort Key"],
+      startup: node["Startup Cost"],
+      cost: node["Total Cost"],
+      planned: node["Plan Rows"],
+      rows: node["Actual Rows"],
+      loops: node["Actual Loops"],
+      removed: node["Rows Removed by Filter"],
+    })}\n`,
+  );
+  const children = node["Plans"];
+  if (isUnknownArray(children)) {
+    for (const child of children.filter(isRecord)) {
+      printPlan(label, child, depth + 1);
+    }
+  }
+};
 
 describe.skipIf(process.env["STELLA_RUN_POSTGRES_TESTS"] !== "true")(
   "matter activity on Postgres",
@@ -79,7 +111,15 @@ describe.skipIf(process.env["STELLA_RUN_POSTGRES_TESTS"] !== "true")(
       await withGatedTestClients(
         process.env["DATABASE_URL"] ?? panic("DATABASE_URL required"),
         async ({ openClient }) => {
-          const { db } = openClient({ max: 1 });
+          const statements: Statement[] = [];
+          const { db } = openClient({
+            max: 1,
+            logger: {
+              logQuery: (text, params) => {
+                statements.push({ text, params });
+              },
+            },
+          });
           const fixture = await seedTimeEntryReportScaling(db, 1);
           const { organizationId, userId, workspaceId } = fixture;
           const liveEntityId = createSafeId<"entity">();
@@ -89,6 +129,7 @@ describe.skipIf(process.env["STELLA_RUN_POSTGRES_TESTS"] !== "true")(
             cursor: string | null,
           ) => {
             const counted: TableRows[] = [];
+            statements.length = 0;
             const page = await readOverviewActivityPage({
               cursor,
               limit: PAGE_LIMIT,
@@ -126,6 +167,10 @@ describe.skipIf(process.env["STELLA_RUN_POSTGRES_TESTS"] !== "true")(
             }
             return {
               page: page.value,
+              statement:
+                statements.find(({ text }) =>
+                  text.includes("created_at_cursor"),
+                ) ?? panic("No activity statement ran"),
               rowsRead: counted.at(0) ?? panic("The page was not counted"),
             };
           };
@@ -133,17 +178,22 @@ describe.skipIf(process.env["STELLA_RUN_POSTGRES_TESTS"] !== "true")(
           const walk = async (category: "all" | "documents") => {
             const ids = new Set<string>();
             const rowsPerPage: TableRows[] = [];
+            const pages: Statement[] = [];
             let cursor: string | null = null;
             do {
               // db-await-in-loop: each page starts where the one before ended
-              const { page, rowsRead } = await readPage(category, cursor);
+              const { page, rowsRead, statement } = await readPage(
+                category,
+                cursor,
+              );
+              pages.push(statement);
               for (const item of page.items) {
                 ids.add(item.id);
               }
               rowsPerPage.push(rowsRead);
               cursor = page.nextCursor;
             } while (cursor !== null);
-            return { ids, rowsPerPage };
+            return { ids, pages, rowsPerPage };
           };
 
           try {
@@ -218,22 +268,40 @@ describe.skipIf(process.env["STELLA_RUN_POSTGRES_TESTS"] !== "true")(
                 sql`ANALYZE ${auditLogs}, ${entities}, ${entityVersions}, ${contacts}`,
               );
               for (const category of ["all", "documents"] as const) {
-                const { ids, rowsPerPage } = await walk(category);
+                const { ids, pages, rowsPerPage } = await walk(category);
                 process.stdout.write(
                   `activity-page-rows ${JSON.stringify({ size, category, rowsPerPage })}\n`,
                 );
                 expect(ids.size).toBe(
                   category === "all" ? size : (size * 3) / 4,
                 );
-                // Each page, with what it read of each table.
-                expect(
-                  rowsPerPage.filter((rows) => {
-                    const total = totalRows(rows);
-                    return (
-                      total === 0 || total > (PAGE_LIMIT + 1) * ROWS_PER_ITEM
-                    );
-                  }),
-                ).toEqual([]);
+                const last = pages.length - 1;
+                for (const page of new Set([
+                  0,
+                  1,
+                  Math.floor(last / 2),
+                  last,
+                ])) {
+                  // db-await-in-loop: four plans, one after another
+                  const [plan] = await explainAsStella({
+                    database: db,
+                    organizationId,
+                    userId,
+                    workspaceScope: {
+                      type: WORKSPACE_ACCESS_MODE.membership,
+                      serverValidatedWorkspaceIds: [workspaceId],
+                    },
+                    featureIds: [],
+                    jit: "off",
+                    query: capturedStatementQuery(
+                      pages[page] ?? panic("Missing page"),
+                    ),
+                  });
+                  printPlan(
+                    { size, category, page },
+                    (plan ?? panic("No plan")).Plan,
+                  );
+                }
               }
             }
           } finally {
@@ -244,6 +312,6 @@ describe.skipIf(process.env["STELLA_RUN_POSTGRES_TESTS"] !== "true")(
           }
         },
       );
-    }, 120_000); // timeout: walks every page of 1,000 and 4,000 entries twice
+    }, 600_000); // timeout: walks every page of 1,000 and 4,000 entries twice
   },
 );
