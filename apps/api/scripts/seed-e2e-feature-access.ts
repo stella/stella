@@ -9,7 +9,10 @@ import {
 } from "@stll/scripts/src/e2e-feature-access-fixture";
 
 import type { FeatureAccessGrants } from "@/api/lib/feature-access/grants-schema";
-import { LEGAL_LISTS_FEATURE_ID } from "@/api/lib/feature-access/registry";
+import {
+  LEGAL_LISTS_FEATURE_ID,
+  LIST_VERIFICATION_FEATURE_ID,
+} from "@/api/lib/feature-access/registry";
 import { requireLocalDevOpen } from "@/api/runtime-mode";
 
 // Refuse before importing the database-owning seed module.
@@ -58,6 +61,7 @@ const grants = {
       organizationId: id,
     })),
   ],
+  [LIST_VERIFICATION_FEATURE_ID]: [{ type: "organization", organizationId }],
 } as const satisfies FeatureAccessGrants;
 const directory = path.resolve(import.meta.dirname, "../../../.playwright");
 await mkdir(directory, { recursive: true });
