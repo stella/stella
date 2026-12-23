@@ -2,6 +2,8 @@ import { panic } from "better-result";
 
 import { enqueueDocumentProcessingRun } from "@/api/lib/document-processing-enqueue";
 import { dispatchQueuedDocumentProcessingRuns } from "@/api/lib/document-processing-queue";
+import { countDueVersionWords } from "@/api/lib/entity-versions/version-word-count";
+import { LIMITS } from "@/api/lib/limits";
 import { extractSmallRunsInline } from "@/api/lib/scheduler/tasks/document-processing-inline-extraction";
 import {
   dispatchDocumentOcrBatches,
@@ -16,13 +18,15 @@ const MORE_QUEUED_CONTINUATION_DELAY_MS = 10_000;
 
 /**
  * Re-delivers native extraction runs whose post-commit queue handoff was lost,
- * then extracts the small ones here so they do not wait for the batch worker.
- * Dispatch goes first: a slow file must not hold back the handoff.
+ * then extracts the small ones here so they do not wait for the batch worker,
+ * and counts the words of versions whose own process did not. Dispatch goes
+ * first: a slow file must not hold back the handoff.
  */
 export const createDispatchNativeExtractionTask =
   (
     enqueue: typeof enqueueDocumentProcessingRun = enqueueDocumentProcessingRun,
     extractInline: typeof extractSmallRunsInline = extractSmallRunsInline,
+    countWords: typeof countDueVersionWords = countDueVersionWords,
   ): SchedulerTask =>
   async ({ db, dueAt, logger, scheduleContinuation, signal }) => {
     const { dispatched, reachedLimit, retryAt } =
@@ -55,14 +59,29 @@ export const createDispatchNativeExtractionTask =
     }
 
     const now = dueAt.toDate();
+    const counted = await countWords({
+      database: db,
+      limit: LIMITS.versionWordCountBatchSize,
+      now,
+      signal,
+    });
+    logger.info("scheduler.version_words_counted", {
+      "documentProcessing.failed": counted.failed,
+      "documentProcessing.runs": counted.attempted,
+    });
+    if (signal.aborted) {
+      panic("SchedulerAborted");
+    }
+
     const dispatchAt = nextDocumentOcrDispatchAt({
       now,
       reachedLimit,
       retryAt,
     });
-    const inlineAt = inline.moreQueued
-      ? new Date(now.getTime() + MORE_QUEUED_CONTINUATION_DELAY_MS)
-      : undefined;
+    const inlineAt =
+      inline.moreQueued || counted.moreDue
+        ? new Date(now.getTime() + MORE_QUEUED_CONTINUATION_DELAY_MS)
+        : undefined;
     const continuationAt =
       dispatchAt && inlineAt
         ? new Date(Math.min(dispatchAt.getTime(), inlineAt.getTime()))

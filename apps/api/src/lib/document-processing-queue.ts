@@ -1456,7 +1456,17 @@ export const processDocumentProcessingRun = async (
         workspaceId: documentProcessingRuns.workspaceId,
       })
       .from(documentProcessingRuns)
-      .where(eq(documentProcessingRuns.id, runId))
+      .where(
+        and(
+          eq(documentProcessingRuns.id, runId),
+          // A run of another worker stays as it is: the checks below belong
+          // to the kinds this one claims.
+          inArray(
+            documentProcessingRuns.kind,
+            DOCUMENT_PROCESSING_WORKER_KINDS,
+          ),
+        ),
+      )
       .limit(1);
     const runContext = runRows.at(0);
     if (
@@ -1619,9 +1629,9 @@ export const processDocumentProcessingRun = async (
         organizationId: run.organizationId,
         workspaceId: run.workspaceId,
       });
-      if (run.kind === "description") {
+      if (run.kind === "description" || run.kind === "version-word-count") {
         // The claim takes only DOCUMENT_PROCESSING_WORKER_KINDS.
-        panic("The processing worker never claims a description run");
+        panic(`The processing worker never claims a ${run.kind} run`);
       }
       switch (run.kind) {
         case "native-extraction":
@@ -1865,11 +1875,13 @@ export const markRunFailed = async ({
   database,
   error,
   run,
+  now = new Date(),
 }: {
   claimToken: string;
   database: typeof rootDb;
   error: unknown;
   run: typeof documentProcessingRuns.$inferSelect;
+  now?: Date;
 }): Promise<"settled" | "unsettled"> => {
   const failureCode = documentProcessingFailureCode(error);
   const safeError = sanitizeErrorForOutput(error);
@@ -1879,7 +1891,7 @@ export const markRunFailed = async ({
     claimToken,
     errorCode: failureCode,
     errorMessage: safeError instanceof Error ? safeError.message : failureCode,
-    now: new Date(),
+    now,
     retryable: (owned) =>
       isRetryableDocumentProcessingFailure({
         attemptCount: owned.attemptCount,
@@ -2784,7 +2796,8 @@ export const dispatchQueuedDocumentProcessingRuns = async ({
       and(
         eq(documentProcessingRuns.status, "queued"),
         selection.kind === "any"
-          ? undefined
+          ? // The API counts version words itself; no queue delivers them.
+            ne(documentProcessingRuns.kind, "version-word-count")
           : eq(documentProcessingRuns.kind, selection.kind),
         lt(
           documentProcessingRuns.attemptCount,

@@ -19,7 +19,6 @@ import {
 } from "@/api/lib/buffer-intent-reconciliation";
 import { resourceIdSchema } from "@/api/lib/custom-schema";
 import { isDeploymentFeatureEnabled } from "@/api/lib/deployment-feature";
-import { computeVersionDiffStats } from "@/api/lib/entity-versions/compute-version-diff";
 import {
   loadPublicationPreliminary,
   matchesFolioCollabCheckpointCut,
@@ -32,6 +31,7 @@ import type {
   PublicationSource,
 } from "@/api/lib/entity-versions/publish-folio-collab-checkpoint";
 import { validateDesktopEditFileBuffer } from "@/api/lib/entity-versions/validate-desktop-edit-file-buffer";
+import { startVersionWordCount } from "@/api/lib/entity-versions/version-word-count";
 import { DatabaseError, HandlerError } from "@/api/lib/errors/tagged-errors";
 import { enqueuePdfDerivativeOrMarkFailed } from "@/api/lib/file-derivative-queue";
 import { scanFile } from "@/api/lib/file-scan/scan";
@@ -345,16 +345,14 @@ const publicationFailure = (error: SafeDbError) => {
 type StartPublicationFollowUpsOptions = {
   organizationId: SafeId<"organization">;
   publication: Extract<Publication, { status: "created" }>;
-  safeDb: SafeDb;
   userId: SafeId<"user">;
   workspaceId: SafeId<"workspace">;
 };
 
-/** Broadcasts the new version and starts its extraction, PDF and diff work. */
+/** Broadcasts the new version and starts its extraction, PDF and word count. */
 const startPublicationFollowUps = async ({
   organizationId,
   publication,
-  safeDb,
   userId,
   workspaceId,
 }: StartPublicationFollowUpsOptions) => {
@@ -393,29 +391,7 @@ const startPublicationFollowUps = async ({
       "publish-folio-collab-version.enqueue-pdf-derivative-or-mark-failed",
     );
   });
-  detached(
-    async () =>
-      computeVersionDiffStats({
-        entityId: publication.entityId,
-        organizationId,
-        scopedDb: async (callback) => {
-          const result = await safeDb(callback);
-          return result.unwrap(
-            "Collaboration version diff reads stay inside the authorized workspace scope.",
-          );
-        },
-        versionId: publication.versionId,
-        workspaceId,
-      }).catch((error: unknown) => {
-        captureError(
-          error,
-          handlerErrorContext("publication.computeVersionDiff", {
-            versionId: publication.versionId,
-          }),
-        );
-      }),
-    "publish-folio-collab-version.compute-version-diff-stats",
-  );
+  startVersionWordCount(publication.versionId);
 };
 
 const publicationRejection = (
@@ -581,7 +557,6 @@ const publishFolioCollabVersion = createSafeHandler(
       await startPublicationFollowUps({
         organizationId,
         publication,
-        safeDb,
         userId: user.id,
         workspaceId,
       });

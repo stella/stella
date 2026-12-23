@@ -733,6 +733,8 @@ export const LIMITS = {
   documentProcessingInlineMaxBytes: 5 * 1024 * 1024,
   /** Runs one inline extraction tick takes, one after another. */
   documentProcessingInlineBatchSize: 5,
+  /** Versions one tick counts the words of, one after another. */
+  versionWordCountBatchSize: 10,
   /** Wall-clock ceiling for one document-processing object-storage read. */
   documentProcessingObjectReadTimeoutMs: 30_000,
   /** Wall-clock ceiling (ms) for the live DOCX-to-Markdown read path in

@@ -39,6 +39,7 @@ import {
   cloneFieldsForRevision,
   nextEntityVersionNumber,
 } from "@/api/lib/entity-versions/version-utils";
+import { requestVersionWordCount } from "@/api/lib/entity-versions/version-word-count-request";
 import type { FileEncryption } from "@/api/lib/files/detect-file-encryption";
 import { fileContentWithMintedObject } from "@/api/lib/files/file-object-ids";
 import type { MintedFileId } from "@/api/lib/files/file-object-ids";
@@ -677,6 +678,13 @@ export const writeFileVersion = async ({
     });
   }
   await tx.insert(fields).values(revisionFields);
+  await requestVersionWordCount({
+    tx,
+    entityId,
+    entityVersionId,
+    organizationId,
+    workspaceId,
+  });
 
   const currentCellMetadataRows = await tx
     .select({

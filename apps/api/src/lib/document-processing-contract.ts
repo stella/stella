@@ -24,6 +24,9 @@ export const OCR_LOCAL_MODEL_FILES = {
 /** Persisted-output contract for sandboxed native text extraction. */
 export const DOCUMENT_NATIVE_EXTRACTION_PROCESSOR_VERSION = 1;
 
+/** Persisted-output contract of the words a version adds and removes. */
+export const DOCUMENT_VERSION_WORD_COUNT_PROCESSOR_VERSION = 1;
+
 /**
  * Run error codes another attempt cannot clear: the stored file is gone, the
  * store withholds it, or its parser refuses its bytes.
@@ -75,6 +78,20 @@ export const DOCUMENT_PROCESSING_WORKER_KINDS = [
   "ocr",
   "structure",
 ] as const;
+
+/**
+ * The kinds that hold a document in place while they run: its bytes or text
+ * are on their way to a processor or a projection, so a deletion, move or
+ * archive waits for them. A word count reads two stored versions and settles
+ * under the document's own lock, so it holds nothing up.
+ */
+export const DOCUMENT_HOLDING_PROCESSING_KINDS = [
+  ...DOCUMENT_PROCESSING_WORKER_KINDS,
+  "description",
+] as const;
+
+/** The kinds the API counts version words with. */
+export const VERSION_WORD_COUNT_WORKER_KINDS = ["version-word-count"] as const;
 
 /** The kinds the document description worker claims. */
 export const DOCUMENT_DESCRIPTION_WORKER_KINDS = ["description"] as const;

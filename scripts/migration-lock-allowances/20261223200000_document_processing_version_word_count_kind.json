@@ -1,0 +1,4 @@
+{
+  "add-constraint": "The replacement kind check is added NOT VALID, without a scan, in the transaction that drops the check it replaces; the online constraint validation scans the table later. Acquisition is bounded by the 1s lock_timeout and the catalog-only statement by the 5s statement_timeout.",
+  "create-policy": "Adding one INSERT policy to document_processing_runs changes the catalog only, under a one-second lock timeout and a five-second statement timeout."
+}

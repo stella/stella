@@ -1,5 +1,5 @@
 import { Result } from "better-result";
-import { and, eq, not, sql } from "drizzle-orm";
+import { and, eq, inArray, not, sql } from "drizzle-orm";
 
 import {
   WORKSPACE_STATUS,
@@ -21,6 +21,7 @@ import {
   withAggregateTransaction,
 } from "@/api/lib/db/aggregate-lock";
 import { transactionResult } from "@/api/lib/db/transaction-abort";
+import { DOCUMENT_HOLDING_PROCESSING_KINDS } from "@/api/lib/document-processing-contract";
 import { handoffCommittedEntityDeletionCleanupBatch } from "@/api/lib/entity-deletion-cleanup-handoff";
 import { enqueueEntityDeletionCleanup } from "@/api/lib/entity-deletion-cleanup-queue";
 import { isMemberRole } from "@/api/lib/member-roles";
@@ -257,6 +258,10 @@ export const executeAuthorizedWorkspaceDeletion = async (
             .where(
               and(
                 eq(documentProcessingRuns.workspaceId, workspaceId),
+                inArray(
+                  documentProcessingRuns.kind,
+                  DOCUMENT_HOLDING_PROCESSING_KINDS,
+                ),
                 eq(documentProcessingRuns.status, "running"),
               ),
             )

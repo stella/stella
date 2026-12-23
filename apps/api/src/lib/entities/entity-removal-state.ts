@@ -13,6 +13,7 @@ import {
 import type { Transaction } from "@/api/db/types";
 import type { SafeId } from "@/api/lib/branded-types";
 import { liveDesktopEditSessionPredicates } from "@/api/lib/desktop-edit-session-predicates";
+import { DOCUMENT_HOLDING_PROCESSING_KINDS } from "@/api/lib/document-processing-contract";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { livePdfSigningSessionPredicates } from "@/api/lib/files/pdf-signing/session-predicates";
 import { FOLIO_COLLAB_ROOM_ACTIVITY_TIMEOUT_MS } from "@/api/lib/folio-collab-room-contract";
@@ -42,6 +43,7 @@ export const validateEntityRemovalState = async ({
       and(
         eq(documentProcessingRuns.workspaceId, workspaceId),
         inArray(documentProcessingRuns.entityId, entityIds),
+        inArray(documentProcessingRuns.kind, DOCUMENT_HOLDING_PROCESSING_KINDS),
         eq(documentProcessingRuns.status, "running"),
       ),
     )

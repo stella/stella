@@ -1,5 +1,5 @@
 import { panic, Result } from "better-result";
-import { and, eq, isNotNull, sql } from "drizzle-orm";
+import { and, eq, inArray, isNotNull, sql } from "drizzle-orm";
 
 import { WORKSPACE_STATUS } from "@stll/api-contract/workspace-status";
 
@@ -13,6 +13,7 @@ import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
 import type { AuditRecorder } from "@/api/lib/audit-log";
 import type { SafeId } from "@/api/lib/branded-types";
 import { lockWorkspaceLifecycle } from "@/api/lib/db/aggregate-lock";
+import { DOCUMENT_HOLDING_PROCESSING_KINDS } from "@/api/lib/document-processing-contract";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { brandPersistedOrganizationId } from "@/api/lib/safe-id-boundaries";
 import {
@@ -77,6 +78,10 @@ export const archiveWorkspaceHandler = async function* ({
           .where(
             and(
               eq(documentProcessingRuns.workspaceId, workspaceId),
+              inArray(
+                documentProcessingRuns.kind,
+                DOCUMENT_HOLDING_PROCESSING_KINDS,
+              ),
               eq(documentProcessingRuns.status, "running"),
             ),
           )

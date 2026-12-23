@@ -36,17 +36,14 @@ import type { RecordingAnalytics } from "@/api/tests/helpers/recording-telemetry
 import { testScannedFile } from "@/api/tests/helpers/scanned-file";
 import { createEncryptedPdf } from "@/api/tests/helpers/signed-pdf";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
-import {
-  scopedDbDouble,
-  transactionDouble,
-} from "@/api/tests/helpers/test-transaction";
+import { transactionDouble } from "@/api/tests/helpers/test-transaction";
 
 const testState = createTestState({ file: import.meta.path, config: env });
 const workerState = testState.forConfig(envBase);
 
 beforeEach(() => {
   broadcastMock.mockReset();
-  diffStatsMock.mockReset();
+  startWordCountMock.mockReset();
   enqueueSearchRepairsMock.mockReset();
   flushSearchRepairsMock.mockReset();
   pdfDerivativeMock.mockReset();
@@ -64,7 +61,7 @@ const enqueueSearchRepairsMock = mock();
 const flushSearchRepairsMock = mock();
 const pdfDerivativeMock = mock();
 const thumbnailDerivativeMock = mock();
-const diffStatsMock = mock();
+const startWordCountMock = mock();
 const broadcastMock = mock();
 let persistenceEvents: string[] = [];
 let intentStatuses: string[] = [];
@@ -188,8 +185,7 @@ const dependencies = {
   flushEntitySearchRepairs: flushSearchRepairsMock,
   enqueuePdfDerivativeOrMarkFailed: pdfDerivativeMock,
   enqueueImageThumbnailOrMarkFailed: thumbnailDerivativeMock,
-  computeVersionDiffStats: diffStatsMock,
-  createRootScopedDb: () => scopedDbDouble(mock()),
+  startVersionWordCount: startWordCountMock,
   broadcast: (workspaceId, event) => {
     void broadcastMock(workspaceId, event);
   },
@@ -225,7 +221,7 @@ describe("createEntityVersionFromBuffer", () => {
       flushSearchRepairsMock,
       pdfDerivativeMock,
       thumbnailDerivativeMock,
-      diffStatsMock,
+      startWordCountMock,
       broadcastMock,
     ]) {
       fn.mockReset();
@@ -236,7 +232,6 @@ describe("createEntityVersionFromBuffer", () => {
     flushSearchRepairsMock.mockResolvedValue({ failed: 0, repaired: 0 });
     pdfDerivativeMock.mockResolvedValue(undefined);
     thumbnailDerivativeMock.mockResolvedValue(undefined);
-    diffStatsMock.mockResolvedValue(undefined);
     persistenceEvents = [];
     intentStatuses = [];
     putsAtIntentReservation = [];
@@ -526,7 +521,7 @@ describe("createEntityVersionFromBuffer", () => {
     expect(processExtractionMock).not.toHaveBeenCalled();
     expect(pdfDerivativeMock).not.toHaveBeenCalled();
     expect(thumbnailDerivativeMock).not.toHaveBeenCalled();
-    expect(diffStatsMock).not.toHaveBeenCalled();
+    expect(startWordCountMock).not.toHaveBeenCalled();
     expect(broadcastMock).not.toHaveBeenCalled();
   });
 

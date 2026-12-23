@@ -1,5 +1,5 @@
 import { Result } from "better-result";
-import { and, asc, desc, eq, isNull, ne, or } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, isNull, ne, or } from "drizzle-orm";
 
 import { RESOURCE_TYPE, resourceRef } from "@stll/api-contract";
 
@@ -26,6 +26,7 @@ import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
 import type { AuditEvent, AuditRecorder } from "@/api/lib/audit-log";
 import type { SafeId } from "@/api/lib/branded-types";
 import { resourceIdSchema, workspaceParams } from "@/api/lib/custom-schema";
+import { DOCUMENT_HOLDING_PROCESSING_KINDS } from "@/api/lib/document-processing-contract";
 import { lockDocxEditTarget } from "@/api/lib/entity-versions/desktop-edit-session-utils";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { afterCommit } from "@/api/lib/idempotency/commit-effects";
@@ -251,6 +252,10 @@ export const deleteEntityVersionHandler = async function* ({
             eq(documentProcessingRuns.entityId, params.entityId),
             eq(documentProcessingRuns.entityVersionId, params.versionId),
             eq(documentProcessingRuns.workspaceId, workspaceId),
+            inArray(
+              documentProcessingRuns.kind,
+              DOCUMENT_HOLDING_PROCESSING_KINDS,
+            ),
             eq(documentProcessingRuns.status, "running"),
           ),
         )

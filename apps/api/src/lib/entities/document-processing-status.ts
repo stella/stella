@@ -34,8 +34,13 @@ export const getCurrentVersionProcessingStatuses = async (
       and(
         inArray(documentProcessingRuns.entityId, entityIds),
         // A structure or description run records what processing already
-        // read; it is not the document's processing state.
-        notInArray(documentProcessingRuns.kind, ["structure", "description"]),
+        // read, and a word count compares two versions; none of them is the
+        // document's processing state.
+        notInArray(documentProcessingRuns.kind, [
+          "structure",
+          "description",
+          "version-word-count",
+        ]),
       ),
     )
     .orderBy(

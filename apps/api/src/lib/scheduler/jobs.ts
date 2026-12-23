@@ -415,7 +415,7 @@ export const DECLARED_SCHEDULER_JOBS = [
   },
   {
     description:
-      "Release queued native extraction runs and extract small uploads here",
+      "Release queued native extraction runs, extract small uploads and count version words here",
     id: "documentProcessing.dispatchNativeExtraction.twoMinute",
     mode: "recurring",
     schedule: { type: "interval", everyMs: 2 * 60 * 1000 },
