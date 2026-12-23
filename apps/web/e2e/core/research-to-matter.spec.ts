@@ -2,7 +2,7 @@ import { panic } from "better-result";
 import { randomUUID } from "node:crypto";
 import * as v from "valibot";
 
-import { apiGet, apiPost, E2E_API_ORIGIN } from "../helpers/api";
+import { apiGet, apiWrite, E2E_API_ORIGIN } from "../helpers/api";
 import { test } from "../helpers/own-organization-test";
 import type { ApiOk } from "../helpers/route-mock";
 import { expect } from "../helpers/test";
@@ -11,7 +11,6 @@ import { createTestWorkspace } from "../helpers/workspace";
 import { CORE_WORKFLOW } from "./workflows";
 
 type ReaderAnnotations = ApiOk<"v1/reader/annotations", "get">;
-type ResearchAnswers = ApiOk<"v1/case/research/answers/lookup", "post">;
 type MatterLinks = ApiOk<"v1/case/matter-links/:workspaceId", "get">;
 
 const TARGET_CASE_NUMBER = "DEMO 21 Cdo 901/2025";
@@ -54,7 +53,7 @@ test(
           {
             data: {
               country: "CZE",
-              search: SEARCH_TERM,
+              query: SEARCH_TERM,
             },
           },
         );
@@ -181,11 +180,11 @@ test(
     let answeredText = "";
     await expect
       .poll(async () => {
-        const answers = await apiPost<ResearchAnswers>(
-          request,
-          "/case/research/answers/lookup",
-          { decisionIds: [decisionId] },
-        );
+        const answers = await apiWrite(request, {
+          method: "post",
+          path: "v1/case/research/answers/lookup",
+          body: { decisionIds: [decisionId] },
+        });
         const match = answers.items.find(
           (answer) =>
             answer.decisionId === decisionId && answer.state === "answered",
@@ -228,9 +227,9 @@ test(
       `/case/matter-links/${matter.id}`,
     );
     const storedLink =
-      matterLinks.items.find((item) => item.decisionId === decisionId) ??
+      matterLinks.links.find((item) => item.decisionId === decisionId) ??
       panic("Linked decision was not stored on the matter");
-    expect(matterLinks.items).toHaveLength(1);
+    expect(matterLinks.links).toHaveLength(1);
     expect(storedLink.id).toBe(firstLink.id);
     expect(storedLink.note).toBe(MATTER_LINK_NOTE);
   },

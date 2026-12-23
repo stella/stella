@@ -59,7 +59,9 @@ test(
     });
     await expect(downloadLink).toBeVisible(ready);
     const href = await downloadLink.getAttribute("href");
-    expect(href).toMatch(/^https:\/\/github\.com\//u);
+    expect(href).toMatch(
+      /^https:\/\/codeload\.github\.com\/[^/]+\/[^/]+\/zip\/[0-9a-f]{40}$/u,
+    );
 
     // Reload the tool page directly and confirm it renders the same content signed out.
     await page.reload({ waitUntil: "commit" });

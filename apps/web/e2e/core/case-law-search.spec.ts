@@ -36,7 +36,7 @@ test(
           {
             data: {
               country: "CZE",
-              search: SEARCH_TERM,
+              query: SEARCH_TERM,
             },
           },
         );
@@ -66,8 +66,9 @@ test(
     await searchBox.fill(SEARCH_TERM);
     await searchBox.press("Enter");
 
-    const targetRow = page.getByText(TARGET_CASE_NUMBER, { exact: true });
-    const otherCourtRow = page.getByText(OTHER_COURT_CASE_NUMBER, {
+    const main = page.getByRole("main");
+    const targetRow = main.getByText(TARGET_CASE_NUMBER, { exact: true });
+    const otherCourtRow = main.getByText(OTHER_COURT_CASE_NUMBER, {
       exact: true,
     });
     await expect(targetRow).toBeVisible(ready);

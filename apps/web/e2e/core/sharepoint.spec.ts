@@ -5,7 +5,7 @@ import { ZipArchive } from "@stll/docx-core/zip";
 import { sha256Hex } from "@stll/sha256/node";
 import { Temporal } from "@stll/time";
 
-import { apiGet, apiPost, apiPut, E2E_API_ORIGIN } from "../helpers/api";
+import { apiGet, apiPost, apiWrite, E2E_API_ORIGIN } from "../helpers/api";
 import { startLocalMicrosoftServer } from "../helpers/local-microsoft-server";
 import { test } from "../helpers/own-organization-test";
 import type { ApiOk } from "../helpers/route-mock";
@@ -23,7 +23,6 @@ type EntityVersions = ApiOk<
   "v1/entities/:workspaceId/entity/:entityId/versions",
   "get"
 >;
-type PresignUpload = ApiOk<"v1/uploads/:workspaceId/presign", "post">;
 
 const REMOTE_FILE_ID = "sp-item-engagement-1";
 const REMOTE_FILE_NAME = "engagement-letter.docx";
@@ -93,8 +92,10 @@ test(
       if ((await enableSwitch.getAttribute("aria-checked")) !== "true") {
         await enableSwitch.click(ready);
       }
-      await apiPut(request, "/sharepoint/capabilities", {
-        capabilities: ["files.read", "files.write"],
+      await apiWrite(request, {
+        method: "put",
+        path: "v1/sharepoint/capabilities",
+        body: { capabilities: ["files.read", "files.write"] },
       });
 
       // Connect the user's Microsoft account through the local Microsoft OAuth server.
@@ -141,10 +142,11 @@ test(
 
       const localBytes = await buildDocxBuffer(LOCAL_EDITED_TEXT);
       const digest = sha256Hex(localBytes);
-      const presigned = await apiPost<PresignUpload>(
-        request,
-        `/uploads/${matter.id}/presign`,
-        {
+      const presigned = await apiWrite(request, {
+        method: "post",
+        path: "v1/uploads/:workspaceId/presign",
+        params: { workspaceId: matter.id },
+        body: {
           purpose: "entity_version",
           entityId: imported.entityId,
           name: REMOTE_FILE_NAME,
@@ -152,17 +154,18 @@ test(
           size: localBytes.length,
           sha256Hex: digest,
         },
-      );
+      });
       const putObject = await request.put(presigned.url, {
         data: localBytes,
         headers: presigned.headers,
       });
       expect(putObject.ok()).toBe(true);
-      await apiPost(
-        request,
-        `/uploads/${matter.id}/${presigned.uploadId}/finalize`,
-        {},
-      );
+      await apiWrite(request, {
+        method: "post",
+        path: "v1/uploads/:workspaceId/:uploadId/finalize",
+        params: { workspaceId: matter.id, uploadId: presigned.uploadId },
+        body: {},
+      });
 
       // Push the local version via the send button so If-Match is checked against SharePoint.
       await page.goto(`/workspaces/${matter.id}`, { waitUntil: "commit" });
@@ -192,7 +195,7 @@ test(
         request,
         `/sharepoint/conflicts/${matter.id}/${imported.entityId}`,
       );
-      expect(conflicts.items.length).toBeGreaterThanOrEqual(1);
+      expect(conflicts.conflicts.length).toBeGreaterThanOrEqual(1);
       expect(microsoft.committedPushes()).toBe(0);
       expect(microsoft.currentFile().bytes.equals(remoteBytes)).toBe(true);
 
@@ -213,7 +216,7 @@ test(
         request,
         "/sharepoint/connection",
       );
-      expect(connection.status).not.toBe("connected");
+      expect(connection.connection?.status).not.toBe("connected");
       expect(microsoft.committedPushes()).toBe(0);
     } finally {
       await microsoft.close();

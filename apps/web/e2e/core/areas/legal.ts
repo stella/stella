@@ -59,7 +59,7 @@ export const legalArea = {
     },
     "revoke-oauth-connection": {
       pattern: /^DELETE \/v1\/me\/oauth-connections\/(?<consentId>[^/]+)$/u,
-      domain: "me",
+      domain: null,
     },
     "enable-sharepoint": {
       pattern: /^PUT \/v1\/sharepoint\/enablement$/u,

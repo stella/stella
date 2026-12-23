@@ -1,3 +1,4 @@
+import { request as playwrightRequest } from "@playwright/test";
 import { panic } from "better-result";
 import { randomUUID } from "node:crypto";
 import { createServer } from "node:http";
@@ -7,6 +8,7 @@ import { sha256Base64Url } from "@stll/sha256/node";
 
 import { apiGet, E2E_API_ORIGIN } from "../helpers/api";
 import { e2eEnv } from "../helpers/env";
+import { callMcpTool, refusedMcpTool } from "../helpers/mcp";
 import { test } from "../helpers/own-organization-test";
 import type { ApiOk } from "../helpers/route-mock";
 import { expect } from "../helpers/test";
@@ -18,8 +20,6 @@ type OAuthConnections = ApiOk<"v1/me/oauth-connections", "get">;
 type MatterTasks = ApiOk<"v1/tasks", "get">;
 
 const AUTH_BASE_URL = `${E2E_API_ORIGIN}/api/auth`;
-const MCP_URL = `${E2E_API_ORIGIN}/mcp`;
-const MCP_PROTOCOL_VERSION = "2025-03-26";
 const TASK_NAME = "Prepare closing checklist";
 
 const registrationSchema = v.object({
@@ -28,16 +28,6 @@ const registrationSchema = v.object({
 
 const tokenResponseSchema = v.object({
   access_token: v.pipe(v.string(), v.nonEmpty()),
-});
-
-const mcpToolResultSchema = v.object({
-  result: v.optional(
-    v.object({
-      isError: v.optional(v.boolean()),
-      content: v.optional(v.array(v.object({ text: v.optional(v.string()) }))),
-    }),
-  ),
-  error: v.optional(v.unknown()),
 });
 
 const startLoopbackCallbackServer = async () => {
@@ -68,7 +58,9 @@ const startLoopbackCallbackServer = async () => {
   });
 
   await new Promise<void>((resolve) => {
-    server.listen(0, "127.0.0.1", () => resolve());
+    server.listen(0, "127.0.0.1", () => {
+      resolve();
+    });
   });
   const address = server.address();
   const port =
@@ -105,37 +97,8 @@ test(
     const ready = { timeout: PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS };
     const matter = await createTestWorkspace(request, "agent-connect-matter");
     const callback = await startLoopbackCallbackServer();
-
-    const callMcp = async ({
-      accessToken,
-      id,
-      name,
-      args,
-    }: {
-      accessToken: string;
-      id: number;
-      name: string;
-      args: Record<string, unknown>;
-    }) =>
-      await request.post(MCP_URL, {
-        headers: {
-          accept: "application/json, text/event-stream",
-          authorization: `Bearer ${accessToken}`,
-          "content-type": "application/json",
-          "mcp-method": "tools/call",
-          "mcp-name": name,
-          "mcp-protocol-version": MCP_PROTOCOL_VERSION,
-        },
-        data: {
-          jsonrpc: "2.0",
-          id,
-          method: "tools/call",
-          params: {
-            name,
-            arguments: args,
-          },
-        },
-      });
+    // A real CLI or agent holds no browser session cookies and sends no Origin.
+    const cliRequest = await playwrightRequest.newContext();
 
     const authorizeClient = async ({
       clientName,
@@ -188,7 +151,7 @@ test(
         .click(ready);
 
       const { code } = await codePromise;
-      const tokenResponse = await request.post(
+      const tokenResponse = await cliRequest.post(
         `${AUTH_BASE_URL}/oauth2/token`,
         {
           form: {
@@ -215,39 +178,19 @@ test(
         clientName: readOnlyName,
         scopes: "openid profile stella:read",
       });
-      const readTasksResponse = await callMcp({
+      await callMcpTool(cliRequest, {
         accessToken: readOnly.accessToken,
-        id: 1,
         name: "list_tasks",
         args: { matter_id: matter.id },
       });
-      expect(readTasksResponse.status()).toBe(200);
-      const readTasksBody = v.parse(
-        mcpToolResultSchema,
-        await readTasksResponse.json(),
-      );
-      expect(readTasksBody.error).toBeUndefined();
-      expect(readTasksBody.result?.isError).not.toBe(true);
-      const readOnlyWriteResponse = await callMcp({
+      await refusedMcpTool(cliRequest, {
         accessToken: readOnly.accessToken,
-        id: 2,
-        name: "write_capability",
+        name: "save_task",
         args: {
-          capability: "tasks.create",
-          input: {
-            params: { matterId: matter.id },
-            body: { name: "Should be refused without write scope" },
-          },
+          matter_id: matter.id,
+          name: "Should be refused without write scope",
         },
       });
-      const readOnlyWriteBody = v.parse(
-        mcpToolResultSchema,
-        await readOnlyWriteResponse.json(),
-      );
-      expect(
-        readOnlyWriteBody.error !== undefined ||
-          readOnlyWriteBody.result?.isError === true,
-      ).toBe(true);
 
       // Full rights: authorize a client with read + matters_write and create a task via MCP.
       const fullClientName = `Matter CLI ${randomUUID().slice(0, 8)}`;
@@ -255,31 +198,21 @@ test(
         clientName: fullClientName,
         scopes: "openid profile stella:read stella:matters_write",
       });
-      const createTaskResponse = await callMcp({
+      await callMcpTool(cliRequest, {
         accessToken: fullClient.accessToken,
-        id: 3,
-        name: "write_capability",
+        name: "save_task",
         args: {
-          capability: "tasks.create",
-          input: {
-            params: { matterId: matter.id },
-            body: { name: TASK_NAME },
-          },
+          matter_id: matter.id,
+          name: TASK_NAME,
         },
       });
-      expect(createTaskResponse.status()).toBe(200);
-      const createTaskBody = v.parse(
-        mcpToolResultSchema,
-        await createTaskResponse.json(),
-      );
-      expect(createTaskBody.error).toBeUndefined();
-      expect(createTaskBody.result?.isError).not.toBe(true);
 
       // Verify the MCP-created task appears on screen after reload and via independent API read.
       await page.goto(`/workspaces/${matter.id}`, { waitUntil: "commit" });
-      await expect(page.getByText(TASK_NAME)).toBeVisible(ready);
+      const main = page.getByRole("main");
+      await expect(main.getByText(TASK_NAME)).toBeVisible(ready);
       await page.reload({ waitUntil: "commit" });
-      await expect(page.getByText(TASK_NAME)).toBeVisible(ready);
+      await expect(main.getByText(TASK_NAME)).toBeVisible(ready);
 
       const storedTasks = await apiGet<MatterTasks>(
         request,
@@ -319,14 +252,14 @@ test(
         ),
       ).toBe(false);
 
-      const revokedMcpResponse = await callMcp({
+      const revoked = await refusedMcpTool(cliRequest, {
         accessToken: fullClient.accessToken,
-        id: 4,
         name: "list_tasks",
         args: { matter_id: matter.id },
       });
-      expect(revokedMcpResponse.status()).toBe(401);
+      expect(revoked.status).toBe(401);
     } finally {
+      await cliRequest.dispose();
       await callback.close();
     }
   },
