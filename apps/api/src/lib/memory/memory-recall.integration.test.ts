@@ -1109,7 +1109,7 @@ describe("memory from a coding agent and from outside clients", () => {
       {
         approvalStatus: "approved",
         approvedByUserId: ids.userA1,
-        metadata: { approval: { requestId } },
+        metadata: { runCallApproval: { requestId } },
         performerType: "agent",
         runId: asked.run_id,
       },
@@ -1126,7 +1126,7 @@ describe("memory from a coding agent and from outside clients", () => {
       {
         approvalStatus: "not_required",
         approvedByUserId: null,
-        metadata: { approval: { reason: "full_auto" } },
+        metadata: { runCallApproval: { reason: "full_auto" } },
         performerType: "agent",
         runId: unasked.run_id,
       },

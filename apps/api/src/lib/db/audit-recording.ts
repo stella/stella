@@ -298,11 +298,11 @@ const approvalMetadata = ({
     case "rejected":
       return approval.requestId === undefined
         ? null
-        : { approval: { requestId: approval.requestId } };
+        : { runCallApproval: { requestId: approval.requestId } };
     case "not_required":
       return approval.reason === undefined
         ? null
-        : { approval: { reason: approval.reason } };
+        : { runCallApproval: { reason: approval.reason } };
     case "pending":
     case undefined:
       return null;
