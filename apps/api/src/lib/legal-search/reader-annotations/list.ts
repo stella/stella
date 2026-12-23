@@ -224,7 +224,7 @@ const readAnnotationPage = async function* ({
         .select({
           ...ANNOTATION_PROJECTION,
           origin: librarySection
-            ? libraryMarkOrigin(tx, librarySection)
+            ? libraryMarkOrigin(tx, organizationId, librarySection)
             : sql<"same_reading">`'same_reading'`,
           authorId: legalReaderAnnotations.userId,
           authorName: user.name,

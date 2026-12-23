@@ -198,6 +198,7 @@ type LibraryMarkOrigin = "same_reading" | "earlier_reading" | "removed_section";
  */
 export const libraryMarkOrigin = (
   tx: Transaction,
+  organizationId: SafeId<"organization">,
   { revisionId, sectionId }: LibrarySectionRef,
 ) => {
   const identityById = (name: string, id: SQL) => {
@@ -206,7 +207,9 @@ export const libraryMarkOrigin = (
     return tx
       .select({ identity: sql`jsonb_build_array(${file}, ${part}, ${slug})` })
       .from(section)
-      .where(eq(section.id, id));
+      .where(
+        and(eq(section.organizationId, organizationId), eq(section.id, id)),
+      );
   };
   return sql<LibraryMarkOrigin>`CASE
     WHEN ${legalReaderAnnotations.libraryRevisionId} = ${revisionId} THEN 'same_reading'

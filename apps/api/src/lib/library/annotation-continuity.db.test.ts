@@ -339,33 +339,42 @@ const LARGE_BOOK = 3000;
 /** Rows touched for each section stored; comparing them in pairs takes thousands. */
 const ROWS_PER_SECTION = 30;
 
-// timeout: stores two readings of a book of 3,000 sections
-test("the marks of a section are found by reading each section a few times", async () => {
-  const book = await openBook();
-  try {
-    const named = (prefix: string): Reading =>
-      Array.from({ length: LARGE_BOOK }, (_, index) => ({
-        file: "a",
-        name: `${prefix}-${String(index)}`,
-      }));
-    const first = named("louka");
-    const before = await book.publish(first, 1);
-    for (const section of first.filter((_, index) => index % 6 === 0)) {
-      // db-await-in-loop: the marks of one book
-      await book.mark(section, before);
+// The last section of a file stands for every later position: a shorter
+// reading leaves it the marks of all the sections past its end.
+// timeout: stores two readings of a book of thousands of sections
+test.each([
+  { title: "as long as the one before", sections: LARGE_BOOK },
+  { title: "half as long as the one before", sections: LARGE_BOOK / 2 },
+])(
+  "the marks of a section are found by reading each section a few times, in a reading $title",
+  async ({ sections }) => {
+    const book = await openBook();
+    try {
+      const named = (prefix: string, length: number): Reading =>
+        Array.from({ length }, (_, index) => ({
+          file: "a",
+          name: `${prefix}-${String(index)}`,
+        }));
+      const first = named("louka", LARGE_BOOK);
+      const before = await book.publish(first, 1);
+      for (const section of first.filter((_, index) => index % 6 === 0)) {
+        // db-await-in-loop: the marks of one book
+        await book.mark(section, before);
+      }
+      // Every section renamed: no mark is found by its section's name. The book
+      // is read as it is after an import, before any statistics are gathered.
+      const renamed = named("skala", sections);
+      const after = await book.publish(renamed, 2);
+      const last = renamed.at(-1) ?? panic("The book has sections");
+      const work = await book.listingWork(
+        after.revisionId,
+        after.ids.get(keyOf(last)) ?? panic("The section is stored"),
+      );
+      expect(work).toBeGreaterThan(sections);
+      expect(work).toBeLessThan((LARGE_BOOK + sections) * ROWS_PER_SECTION);
+    } finally {
+      await book.close();
     }
-    // Every section renamed: no mark is found by its section's name. The book
-    // is read as it is after an import, before any statistics are gathered.
-    const renamed = named("skala");
-    const after = await book.publish(renamed, 2);
-    const last = renamed.at(-1) ?? panic("The book has sections");
-    const work = await book.listingWork(
-      after.revisionId,
-      after.ids.get(keyOf(last)) ?? panic("The section is stored"),
-    );
-    expect(work).toBeGreaterThan(LARGE_BOOK);
-    expect(work).toBeLessThan(2 * LARGE_BOOK * ROWS_PER_SECTION);
-  } finally {
-    await book.close();
-  }
-}, 120_000);
+  },
+  120_000,
+);
