@@ -1,3 +1,4 @@
+import { panic } from "better-result";
 import { describe, expect, test } from "bun:test";
 import fc from "fast-check";
 
@@ -62,25 +63,32 @@ const storedLabel = fc.oneof(
   fc.string({ maxLength: 16, unit: "grapheme" }),
 );
 
-const storedTerms = fc.tuple(...TERMS.map(() => storedLabel)).map((labels) =>
-  TERMS.map(({ canonical, variant }, index) => ({
-    id: `00000000-0000-4000-8000-00000000000${String(index)}`,
-    canonical,
-    label: labels[index] ?? "",
-    variants: [variant],
-    createdAt: new Date(0),
-    workspaceId: null,
-  })),
-);
-
 type StoredTerm = {
   id: string;
   canonical: string;
   label: string;
   variants: string[];
   createdAt: Date;
-  workspaceId: null;
+  /** The matter a term belongs to; `null` for an organization's term. */
+  workspaceId: string | null;
 };
+
+const storedTerm = fc.record({
+  label: storedLabel,
+  workspaceId: fc.constantFrom(null, WORKSPACE_ID),
+});
+
+const storedTerms = fc
+  .tuple(storedTerm, storedTerm, storedTerm)
+  .map((stored): StoredTerm[] =>
+    stored.map((term, index) => ({
+      ...term,
+      id: `00000000-0000-4000-8000-00000000000${String(index)}`,
+      canonical: TERMS[index]?.canonical ?? panic("A term has no spelling"),
+      variants: [TERMS[index]?.variant ?? panic("A term has no spelling")],
+      createdAt: new Date(0),
+    })),
+  );
 
 const scopedDbWith = (rows: StoredTerm[]) =>
   createScopedDbMock({
@@ -220,26 +228,29 @@ const EXITS: Record<string, (rows: StoredTerm[]) => Promise<unknown>> = {
 };
 
 describe("a listed term is hidden under any stored label", () => {
-  for (const [exit, send] of Object.entries(EXITS)) {
-    test(
-      exit,
-      async () => {
-        await assertProperty(
-          `a listed term is hidden under any stored label: ${exit}`,
-          fc.asyncProperty(storedTerms, async (rows) => {
+  // Every exit reads the same list in one run: each distinct list prepares an
+  // engine of its own, so a run per exit would hold one for every pair.
+  test(
+    "chat and MCP exits",
+    async () => {
+      await assertProperty(
+        "a listed term is hidden under any stored label: exits",
+        fc.asyncProperty(storedTerms, async (rows) => {
+          for (const [exit, send] of Object.entries(EXITS)) {
             const sent = visibleText(await send(rows));
-            // The surrounding words arrive, so nothing was refused or emptied.
-            expect(sent).toContain("as agreed");
-            expect(
-              SPELLINGS.filter((spelling) => sent.includes(spelling)),
-            ).toEqual([]);
-          }),
-          { numRuns: 40, seed: propertySeed() },
-        );
-      },
-      propertyTestTimeout(60_000),
-    );
-  }
+            expect({
+              exit,
+              // The surrounding words arrive, so nothing was refused or emptied.
+              arrived: sent.includes("as agreed"),
+              shown: SPELLINGS.filter((spelling) => sent.includes(spelling)),
+            }).toEqual({ exit, arrived: true, shown: [] });
+          }
+        }),
+        { numRuns: 16, seed: propertySeed() },
+      );
+    },
+    propertyTestTimeout(60_000),
+  );
 
   test("document mask", () => {
     assertProperty(
