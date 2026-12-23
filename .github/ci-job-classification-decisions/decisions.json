@@ -463,6 +463,10 @@
     "kind": "ordinary",
     "qualifier": "Checks; no publication, tag creation, or deployment."
   },
+  "candidate:.github/workflows/mobile-journey.yml/android": {
+    "kind": "ordinary",
+    "qualifier": "Checks; no publication, tag creation, or deployment."
+  },
   "candidate:.github/workflows/mobile-release-plan.yml/release-preview": {
     "kind": "priority",
     "qualifier": "Starts the preview TestFlight build or signed update on main after a merge; dispatch only, no secrets."
