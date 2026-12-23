@@ -864,7 +864,7 @@ review(
 );
 review(
   "Dictionary option harness forwards process.env and expects a refusal before any read",
-  database,
+  gated,
   `${api}scripts/build-expansion-dictionary.ts`,
 );
 
