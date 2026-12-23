@@ -3,6 +3,8 @@ import { panic } from "better-result";
 import { randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
 
+import { INTERNAL_UI_TRANSPORT_ROUTES } from "@stll/api-contract/internal-ui-transport";
+
 import { CORE_WORKFLOW } from "../core/workflows";
 import { apiGet, E2E_API_ORIGIN } from "../helpers/api";
 import {
@@ -34,7 +36,10 @@ const NET = "540000";
 const VAT = "113400";
 const TOTAL = "653400";
 const NOTE = "The hearing is covered in full.";
-const VIEW_PATH = "/v1/public/invoice-links/view";
+const LINK_PATHS = {
+  view: INTERNAL_UI_TRANSPORT_ROUTES.invoiceLinkView.path,
+  download: INTERNAL_UI_TRANSPORT_ROUTES.invoiceLinkDownload.path,
+};
 
 const ready = { timeout: PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS };
 
@@ -173,12 +178,27 @@ test(
       const [opened = panic("The send is gone")] = await readSends();
       expect(opened).toMatchObject({ linkStatus: "active" });
       expect(opened.firstViewedAt).not.toBeNull();
+      const askWithLink = async (path: keyof typeof LINK_PATHS) =>
+        await recipientContext.request.post(
+          `${E2E_API_ORIGIN}${LINK_PATHS[path]}`,
+          {
+            data: {
+              token: link.hash.slice(1),
+              ...(path === "download" ? { file: "pdf" } : {}),
+            },
+            headers: { origin: e2eEnv.webOrigin },
+          },
+        );
+      for (const path of ["view", "download"] as const) {
+        const answered = await askWithLink(path);
+        expect(answered.status(), `${path} before revoking`).toBe(200);
+      }
 
       // The client opens the link again; it waits here while the firm revokes.
       const reached = Promise.withResolvers<null>();
       const revoked = Promise.withResolvers<null>();
       await late.route(
-        (url) => url.pathname.replace(/\/$/u, "") === VIEW_PATH,
+        (url) => url.pathname.replace(/\/$/u, "") === LINK_PATHS.view,
         async (route) => {
           if (route.request().method() === "POST") {
             reached.resolve(null);
@@ -224,17 +244,8 @@ test(
       expect(saved).toHaveLength(1);
       await recipient.reload({ waitUntil: "commit" });
       await expect(dead(recipient)).toBeVisible(ready);
-      for (const [path, body] of [
-        ["view", {}],
-        ["download", { file: "pdf" }],
-      ] as const) {
-        const refused = await recipientContext.request.post(
-          `${E2E_API_ORIGIN}/v1/public/invoice-links/${path}`,
-          {
-            data: { token: link.hash.slice(1), ...body },
-            headers: { origin: e2eEnv.webOrigin },
-          },
-        );
+      for (const path of ["view", "download"] as const) {
+        const refused = await askWithLink(path);
         expect(refused.status(), await refused.text()).toBe(404);
       }
 
