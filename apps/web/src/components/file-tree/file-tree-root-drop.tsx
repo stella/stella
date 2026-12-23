@@ -1,10 +1,11 @@
-import { useRef, useState } from "react";
+import { type ReactNode, useRef, useState } from "react";
 
 import { monitorForElements } from "@atlaskit/pragmatic-drag-and-drop/adapter/element-adapter";
 import { combine } from "@atlaskit/pragmatic-drag-and-drop/utils/combine";
 import { useTranslations } from "use-intl";
 
 import { useExternalSyncEffect, useLatestCallback } from "@stll/ui/effects";
+import { TruncatedText } from "@stll/ui/truncated-text";
 import { cn } from "@stll/ui/utils";
 
 import { withDropAnnouncementData } from "@/components/drag-and-drop-live-region.logic";
@@ -16,18 +17,28 @@ import { EntityKindIcon } from "@/components/workspaces/entity-kind-icon";
 import { dropTargetForElements } from "@/lib/drag-and-drop/element-registration";
 
 type FileTreeRootDropProps = {
+  children: ReactNode;
+  className?: string | undefined;
+  contentClassName?: string | undefined;
   dragType: string;
+  /** Whether a drop can be taken right now. */
+  enabled?: boolean | undefined;
   onMove: (ids: string[], folderId: null) => void;
 };
 
 /**
- * The place to drop a row that should leave its folder: a strip under the area
- * the tree scrolls in, never inside it. It keeps its height while nothing is
- * dragged, so a starting drag moves no row, the strip lies over none, and the
- * scrolling area's own bottom edge still scrolls the rows during a drag.
+ * The place to drop a row that should leave its folder: takes over an existing
+ * always-visible row (such as the Files footer or a skill's file heading) only
+ * while a nested row is dragged. Because the overlay sits inside that row's
+ * own box, nothing reserves dead space at rest and nothing shifts or resizes
+ * when a drag starts, ends, or a mutation runs.
  */
 export const FileTreeRootDrop = ({
+  children,
+  className,
+  contentClassName,
   dragType,
+  enabled = true,
   onMove,
 }: FileTreeRootDropProps) => {
   const t = useTranslations();
@@ -36,7 +47,12 @@ export const FileTreeRootDrop = ({
   const [isDragActive, setIsDragActive] = useState(false);
   const name = t("workspaces.copyToMatter.rootFolder");
   const move = useLatestCallback(onMove);
+  const showDrop = enabled && isDragActive;
+  const showTarget = enabled && isRootDropTarget;
   useExternalSyncEffect(() => {
+    if (!enabled) {
+      return undefined;
+    }
     const element = rootBarRef.current;
     if (!element) {
       return undefined;
@@ -46,7 +62,10 @@ export const FileTreeRootDrop = ({
         canMonitor: ({ source }) => source.data["type"] === dragType,
         onDragStart: ({ source }) =>
           setIsDragActive(canMoveToRoot(source.data)),
-        onDrop: () => setIsDragActive(false),
+        onDrop: () => {
+          setIsDragActive(false);
+          setIsRootDropTarget(false);
+        },
       }),
       dropTargetForElements({
         element,
@@ -65,22 +84,35 @@ export const FileTreeRootDrop = ({
         },
       }),
     );
-  }, [dragType, move, name]);
+  }, [dragType, enabled, move, name]);
 
   return (
-    <div
-      className={cn(
-        "text-muted-foreground mt-1 flex shrink-0 items-center gap-2 rounded-sm border border-dashed px-3 py-1.5 text-xs",
-        isDragActive ? "visible" : "invisible",
-        isRootDropTarget
-          ? "border-primary bg-primary/10 text-foreground"
-          : "border-muted-foreground/30",
+    <div className={cn("relative", className)} ref={rootBarRef}>
+      <div
+        aria-hidden={showDrop || undefined}
+        className={cn(
+          contentClassName,
+          showDrop && "pointer-events-none invisible",
+        )}
+      >
+        {children}
+      </div>
+      {showDrop && (
+        <div
+          className={cn(
+            "text-muted-foreground absolute inset-0 flex items-center gap-2 rounded-sm border border-dashed px-3 text-xs",
+            showTarget
+              ? "border-primary bg-primary/10 text-foreground"
+              : "border-muted-foreground/30 bg-background",
+          )}
+          data-slot="file-tree-root-drop"
+        >
+          <EntityKindIcon className="size-3.5 shrink-0" kind="folder" />
+          <TruncatedText hint={false}>
+            {t("workspaces.filesystem.moveToRoot")}
+          </TruncatedText>
+        </div>
       )}
-      data-slot="file-tree-root-drop"
-      ref={rootBarRef}
-    >
-      <EntityKindIcon className="size-3.5" kind="folder" />
-      {t("workspaces.filesystem.moveToRoot")}
     </div>
   );
 };

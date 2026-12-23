@@ -1,5 +1,4 @@
 import { type KeyboardEvent, type ReactNode, useRef } from "react";
-import { createPortal } from "react-dom";
 
 import { BidiText } from "@stll/ui/bidi-text";
 import { Button } from "@stll/ui/button";
@@ -9,7 +8,6 @@ import { TruncatedText } from "@stll/ui/truncated-text";
 import { cn } from "@stll/ui/utils";
 
 import { fileTreeActionIds } from "@/components/file-tree/file-tree-drop.logic";
-import { FileTreeRootDrop } from "@/components/file-tree/file-tree-root-drop";
 import { FILE_TREE_ROW_HEIGHT_PX } from "@/components/file-tree/file-tree.pending";
 import { useFileTreeDrag } from "@/components/file-tree/use-file-tree-drag";
 import type { useFileTreeSelection } from "@/components/file-tree/use-file-tree-selection";
@@ -144,11 +142,6 @@ type SelectInteraction = ReturnType<typeof useFileTreeSelection> & {
   editable: boolean;
   dragType: string;
   onMove: (ids: string[], folderId: string | null) => void;
-  /**
-   * Where the strip for leaving a folder stands (`FileTreeRootDrop`): a box
-   * right under the area the tree scrolls in, null until it is mounted.
-   */
-  rootDropPlace: HTMLElement | null;
   onMoveRequest?: (ids: string[]) => void;
   onDelete?: (ids: string[]) => void;
   onRename?: (id: string) => void;
@@ -461,16 +454,6 @@ export const FileTree = ({
           );
         return renderRow ? renderRow(node, row) : row;
       })}
-      {interaction.type === "select" &&
-        interaction.editable &&
-        interaction.rootDropPlace !== null &&
-        createPortal(
-          <FileTreeRootDrop
-            dragType={interaction.dragType}
-            onMove={interaction.onMove}
-          />,
-          interaction.rootDropPlace,
-        )}
     </div>
   );
 };

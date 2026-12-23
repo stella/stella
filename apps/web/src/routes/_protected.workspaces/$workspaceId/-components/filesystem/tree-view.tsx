@@ -711,7 +711,11 @@ export const FilesystemView = ({ workspaceId, view }: FilesystemViewProps) => {
             )}
           </div>
         </div>
-        <div className={FILESYSTEM_SCROLL_CLASS} ref={rowsViewportRef}>
+        <div
+          className={FILESYSTEM_SCROLL_CLASS}
+          data-slot="filesystem-scroll"
+          ref={rowsViewportRef}
+        >
           <div className={FILESYSTEM_CONTENT_CLASS}>
             <div
               className={FILESYSTEM_COLUMN_HEADER_CLASS}
@@ -826,18 +830,19 @@ export const FilesystemView = ({ workspaceId, view }: FilesystemViewProps) => {
             </div>
           </div>
         </div>
-        <FileTreeRootDrop
-          dragType={ENTITY_DRAG_TYPE}
-          onMove={handleMoveEntitiesToRoot}
-        />
         <div className={FILESYSTEM_FOOTER_CLASS}>
-          <AddEntityMenu
-            onFolderCreated={setEditingEntityId}
-            parentId={currentFolderId}
-            showTaskOption={false}
-            toolbarMode="files-bar"
-            workspaceId={workspaceId}
-          />
+          <FileTreeRootDrop
+            dragType={ENTITY_DRAG_TYPE}
+            onMove={handleMoveEntitiesToRoot}
+          >
+            <AddEntityMenu
+              onFolderCreated={setEditingEntityId}
+              parentId={currentFolderId}
+              showTaskOption={false}
+              toolbarMode="files-bar"
+              workspaceId={workspaceId}
+            />
+          </FileTreeRootDrop>
         </div>
         {/* Background right-click context menu (same items as "+") */}
         <AddEntityMenu

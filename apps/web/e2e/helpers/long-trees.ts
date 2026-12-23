@@ -1,4 +1,4 @@
-import type { APIRequestContext, Page } from "@playwright/test";
+import type { APIRequestContext, Locator, Page } from "@playwright/test";
 import { panic } from "better-result";
 import { randomUUID } from "node:crypto";
 
@@ -16,10 +16,14 @@ export const ROWS = Array.from(
 );
 
 type LongTree = {
+  /** The scrolling list area whose height must stay fixed across drag and rename. */
+  listArea: () => Locator;
   open: () => Promise<void>;
   /** The folder that holds the nested row, or null at the root. */
   parentOfNested: () => Promise<string | null>;
   remove: () => Promise<void>;
+  /** Glob matching the rename request for a row in this tree. */
+  renameUrl: string;
 };
 
 type MakeLongTree = (
@@ -42,6 +46,7 @@ const longFilesTree: MakeLongTree = async (page, request) => {
     await create(name, null);
   }
   return {
+    listArea: () => page.locator('[data-slot="filesystem-scroll"]'),
     open: async () => {
       await page.goto(`/workspaces/${matter.id}/${matter.viewId}`, {
         waitUntil: "domcontentloaded",
@@ -63,6 +68,7 @@ const longFilesTree: MakeLongTree = async (page, request) => {
       await page.goto("about:blank", { waitUntil: "commit" });
       await deleteTestWorkspace(request, matter.id);
     },
+    renameUrl: "**/entities/*/rename",
   };
 };
 
@@ -93,6 +99,7 @@ const longSkillTree: MakeLongTree = async (page, request) => {
     }));
   }
   return {
+    listArea: () => page.locator('[data-slot="skill-editor-scroll"]'),
     open: async () => {
       await page.goto(`/knowledge/tools/skills/${id}`, {
         waitUntil: "commit",
@@ -108,6 +115,7 @@ const longSkillTree: MakeLongTree = async (page, request) => {
     remove: async () => {
       await apiDelete(request, `/skills/${id}`);
     },
+    renameUrl: "**/skills/*/resources/rename",
   };
 };
 
