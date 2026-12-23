@@ -1,5 +1,3 @@
-import { defineContentScript } from "wxt/utils/define-content-script";
-
 import {
   BROWSER_CONTROL_PROTOCOL_VERSION,
   BROWSER_EXTENSION_MESSAGE_SOURCE,
@@ -9,74 +7,91 @@ import {
   parseBrowserWebPeerVersion,
 } from "@stll/api-contract/browser-control";
 
+import { createContentScriptContext } from "../lib/content-script-context";
 import {
-  STELLA_CONTENT_SCRIPT_MATCHES,
   STELLA_ORIGIN_QUERY,
   trustedStellaOriginFromUrl,
 } from "../lib/trusted-origin";
 
-export default defineContentScript({
-  matches: [...STELLA_CONTENT_SCRIPT_MATCHES],
-  main(ctx) {
-    if (trustedStellaOriginFromUrl(window.location.href) === null) {
+const startBridge = (): void => {
+  if (trustedStellaOriginFromUrl(window.location.href) === null) {
+    return;
+  }
+
+  const ctx = createContentScriptContext("bridge");
+
+  const announce = () => {
+    if (!ctx.isValid) {
       return;
     }
-    const announce = () => {
-      window.postMessage(
-        {
-          allSitesGranted: false,
-          controlledTabId: null,
-          controllerId: null,
-          protocolVersion: BROWSER_CONTROL_PROTOCOL_VERSION,
-          requestId: "extension-ready",
-          source: BROWSER_EXTENSION_MESSAGE_SOURCE.extension,
-          type: "pong",
-        } satisfies BrowserExtensionResponse,
-        window.location.origin,
-      );
-    };
+    window.postMessage(
+      {
+        allSitesGranted: false,
+        controlledTabId: null,
+        controllerId: null,
+        protocolVersion: BROWSER_CONTROL_PROTOCOL_VERSION,
+        requestId: "extension-ready",
+        source: BROWSER_EXTENSION_MESSAGE_SOURCE.extension,
+        type: "pong",
+      } satisfies BrowserExtensionResponse,
+      window.location.origin,
+    );
+  };
 
-    // Registered through the context, so a script left behind when the
-    // extension is updated or disabled stops answering this tab.
-    ctx.addEventListener(window, "message", ({ data, origin, source }) => {
+  // Registered through the context, so a script left behind when the
+  // extension is updated or disabled stops answering this tab.
+  ctx.addEventListener(window, "message", ({ data, origin, source }) => {
+    if (
+      !ctx.isValid ||
+      source !== window ||
+      origin !== window.location.origin
+    ) {
+      return;
+    }
+
+    const request = parseBrowserExtensionRequest(data);
+    if (!request) {
+      // A tab on another protocol version hears this one, so it shows an
+      // update or a reload rather than an install. Same-version requests
+      // never get here, so the answer cannot loop.
+      const webVersion = parseBrowserWebPeerVersion(data);
       if (
-        !ctx.isValid ||
-        source !== window ||
-        origin !== window.location.origin
+        webVersion !== null &&
+        webVersion !== BROWSER_CONTROL_PROTOCOL_VERSION
       ) {
-        return;
+        announce();
       }
+      return;
+    }
 
-      const request = parseBrowserExtensionRequest(data);
-      if (!request) {
-        // A tab on another protocol version hears this one, so it shows an
-        // update or a reload rather than an install. Same-version requests
-        // never get here, so the answer cannot loop.
-        const webVersion = parseBrowserWebPeerVersion(data);
-        if (
-          webVersion !== null &&
-          webVersion !== BROWSER_CONTROL_PROTOCOL_VERSION
-        ) {
-          announce();
-        }
-        return;
-      }
+    chrome.runtime.sendMessage(request).catch(() => undefined);
+  });
 
-      chrome.runtime.sendMessage(request).catch(() => undefined);
-    });
+  const onRuntimeMessage = (
+    rawResponse: unknown,
+    _sender: chrome.runtime.MessageSender,
+    reply: (response?: unknown) => void,
+  ): void => {
+    if (!ctx.isValid) {
+      return;
+    }
+    if (rawResponse === STELLA_ORIGIN_QUERY) {
+      reply(window.location.origin);
+      return;
+    }
+    const response = parseBrowserExtensionResponse(rawResponse);
+    if (!response) {
+      return;
+    }
+    window.postMessage(response, window.location.origin);
+  };
 
-    chrome.runtime.onMessage.addListener((rawResponse, _sender, reply) => {
-      if (rawResponse === STELLA_ORIGIN_QUERY) {
-        reply(window.location.origin);
-        return;
-      }
-      const response = parseBrowserExtensionResponse(rawResponse);
-      if (!response) {
-        return;
-      }
-      window.postMessage(response, window.location.origin);
-    });
+  chrome.runtime.onMessage.addListener(onRuntimeMessage);
+  ctx.onInvalidated(() => {
+    chrome.runtime.onMessage.removeListener(onRuntimeMessage);
+  });
 
-    announce();
-  },
-});
+  announce();
+};
+
+startBridge();

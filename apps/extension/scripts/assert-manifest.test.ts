@@ -48,7 +48,7 @@ test("store manifests require the release version and exactly production origins
         releaseVersion,
         manifestPath,
       ],
-      { env: { ...process.env, WXT_STELLA_ORIGINS: origins } },
+      { env: { ...process.env, STELLA_EXTENSION_ORIGINS: origins } },
     );
   };
   try {

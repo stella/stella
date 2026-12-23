@@ -5,19 +5,18 @@
   "license": "Apache-2.0",
   "type": "module",
   "scripts": {
-    "build": "bun --bun wxt build -b chrome && bun scripts/assert-manifest.ts",
-    "build:dev": "bun --bun wxt build -b chrome --mode development",
-    "build:staging": "bun --bun wxt build -b chrome --mode staging && bun scripts/assert-manifest.ts staging",
-    "clean": "git clean -xdf .output .wxt .cache .turbo node_modules",
-    "dev": "bun --bun wxt -b chrome",
+    "build": "bun scripts/build.ts --mode production && bun scripts/assert-manifest.ts",
+    "build:dev": "bun scripts/build.ts --mode development",
+    "build:staging": "bun scripts/build.ts --mode staging && bun scripts/assert-manifest.ts staging",
+    "clean": "git clean -xdf .output .cache .turbo node_modules",
+    "dev": "bun scripts/build.ts --mode development --watch",
     "lint": "cd ../.. && bun scripts/lint.ts --deny-warnings apps/extension",
     "lint:fix": "cd ../.. && bun scripts/lint.ts --fix apps/extension",
-    "postinstall": "bun --bun wxt prepare",
     "test": "bun run test:unit",
-    "test:e2e": "bun run build && bun --bun wxt build -b chrome --mode e2e && bun scripts/assert-manifest.ts e2e && bun --bun playwright test -c playwright.config.ts",
+    "test:e2e": "bun run build && bun scripts/build.ts --mode e2e && bun scripts/assert-manifest.ts e2e && bun --bun playwright test -c playwright.config.ts",
     "test:unit": "bun test --path-ignore-patterns 'e2e/**'",
-    "typecheck": "bun --bun wxt prepare && bun check -i --no-pretty --all --project=tsconfig.json",
-    "zip": "bun --bun wxt zip -b chrome && bun scripts/assert-manifest.ts"
+    "typecheck": "bun check -i --no-pretty --all --project=tsconfig.json",
+    "zip": "bun scripts/build.ts --mode production --zip && bun scripts/assert-manifest.ts"
   },
   "dependencies": {
     "@stll/api-contract": "workspace:*",
@@ -31,9 +30,7 @@
     "@stll/property-testing": "workspace:*",
     "@stll/typescript-config": "workspace:*",
     "@types/chrome": "0.3.10",
-    "bun-types": "catalog:",
-    "vite": "catalog:",
-    "wxt": "0.21.5"
+    "bun-types": "catalog:"
   },
   "crawlPosture": "unserved"
 }

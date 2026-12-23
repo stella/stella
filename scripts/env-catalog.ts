@@ -2236,7 +2236,7 @@ export const TOOLING_ENV_KEYS = new Set([
   "TEST_QUARANTINED",
   "TEST_RESOLVER_ERROR",
   "TEST_UPSTREAM_BLOCKED",
-  "WXT_STELLA_ORIGINS",
+  "STELLA_EXTENSION_ORIGINS",
   // The Outlook add-in build bakes these origins, the provider name, support
   // link and version into its bundle and manifest
   // (apps/outlook/scripts/render-manifest.ts), records the release's upload

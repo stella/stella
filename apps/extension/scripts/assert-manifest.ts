@@ -144,7 +144,7 @@ if (buildTarget !== "e2e") {
   }
 }
 
-// The release build never trusts staging, even through WXT_STELLA_ORIGINS,
+// The release build never trusts staging, even through STELLA_EXTENSION_ORIGINS,
 // and without that override it trusts exactly the production origins.
 if (buildTarget === "production") {
   for (const origin of STAGING_STELLA_ORIGINS) {
