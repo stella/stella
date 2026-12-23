@@ -1,7 +1,8 @@
 import { useQuery } from "@tanstack/react-query";
 import type { QueryClient } from "@tanstack/react-query";
 
-import { todayFor } from "@stll/time";
+import { Temporal, todayFor } from "@stll/time";
+import { useNow } from "@stll/ui/effects";
 
 import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
 import { organizationSettingsOptions } from "@/lib/organization/settings-queries";
@@ -25,12 +26,16 @@ export const readOrganizationToday = async (
   return todayFor(timeZone).toString();
 };
 
+const DAY_CHECK_INTERVAL_MS = 60_000;
+
 /**
- * `readOrganizationToday` for a form's default date. Undefined until the
- * organization's settings are read, so a form never proposes another day.
+ * The organization's calendar day while the component is mounted; it moves on
+ * at the organization's midnight. A form that starts on it mounts inside
+ * `OrganizationTodayGate`.
  */
-export const useOrganizationToday = (): string | undefined => {
+export const useOrganizationToday = () => {
   const { activeOrganizationId, id: userId } = useAuthenticatedUser();
+  const now = useNow(DAY_CHECK_INTERVAL_MS);
   const view = queryView(
     useQuery(
       organizationSettingsOptions({
@@ -41,6 +46,12 @@ export const useOrganizationToday = (): string | undefined => {
   );
   useQueryViewError(view, "useOrganizationToday:query");
   return view.type === "items"
-    ? todayFor(view.items.timeZone).toString()
-    : undefined;
+    ? {
+        ...view,
+        items: todayFor(
+          view.items.timeZone,
+          Temporal.Instant.fromEpochMilliseconds(now),
+        ).toString(),
+      }
+    : view;
 };

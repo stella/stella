@@ -48,14 +48,20 @@ afterAll(async () => {
   await unregisterDomEnvironment();
 });
 
-const openDialog = (kind: "payment" | "refund", timeZone = "UTC") => {
+const openDialog = (
+  kind: "payment" | "refund",
+  timeZone = "UTC",
+  settings: "cached" | "unread" = "cached",
+) => {
   const changes: boolean[] = [];
   const client = new QueryClient({
     defaultOptions: { mutations: { retry: false } },
   });
   clients.push(client);
-  // The day comes from the organization's settings; no test here reads them.
-  for (const organizationId of ["organization-1", "organization-2"]) {
+  // The day comes from the organization's settings.
+  for (const organizationId of settings === "cached"
+    ? ["organization-1", "organization-2"]
+    : []) {
     client.setQueryData(
       organizationSettingsKeys.byCaller({
         organizationId,
@@ -267,6 +273,36 @@ test.each(["Pacific/Kiritimati", "Pacific/Pago_Pago"])(
     );
   },
 );
+
+test("a payment opened before the organization's settings are read starts on its day", async () => {
+  const timeZone = "Pacific/Kiritimati";
+  const bodies: unknown[] = [];
+  const answer = Promise.withResolvers<Response>();
+  globalThis.fetch = Object.assign(
+    async (input: RequestInfo | URL, init?: RequestInit) => {
+      const request =
+        input instanceof Request ? input : new Request(input, init);
+      if (request.method === "GET") {
+        return await answer.promise;
+      }
+      bodies.push(await request.json());
+      return Response.json({ id: "payment-1" });
+    },
+    { preconnect: originalFetch.preconnect },
+  );
+  const { record } = messages.billing.invoices.payments;
+  const dayBefore = todayFor(timeZone).toString();
+  const { changes } = openDialog("payment", timeZone, "unread");
+  await screen.findByRole("status");
+  expect(screen.queryAllByRole("button", { name: record })).toHaveLength(0);
+
+  answer.resolve(Response.json({ timeZone }));
+  fireEvent.click(await screen.findByRole("button", { name: record }));
+  await waitFor(() => expect(changes).toEqual([false]));
+  expect([dayBefore, todayFor(timeZone).toString()]).toContain(
+    v.parse(v.object({ paidOn: v.string() }), bodies.at(0)).paidOn,
+  );
+});
 
 const checkPaymentCorrection = async (reply: "received" | "lost") => {
   type Detail = Parameters<typeof InvoicePaymentsSection>[0]["invoice"];
