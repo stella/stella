@@ -3,6 +3,7 @@
 // Names the scheduled workflows whose last due run never started. The due time
 // comes from the cron lines of the workflow files, so there is no second list.
 // Runs in the alert job without installed packages.
+// An answer or a cron line that cannot be read is reported, never passed over.
 import { appendFileSync, readdirSync, readFileSync } from "node:fs";
 import nodePath from "node:path";
 
@@ -10,6 +11,15 @@ import nodePath from "node:path";
 const GRACE_MS = 2 * 60 * 60 * 1000;
 
 const DAY_MS = 24 * 60 * 60 * 1000;
+
+/** GitHub switches schedules off by itself in a repository without activity. */
+const DISABLED_BY_GITHUB = "disabled_inactivity";
+
+/** GitHub keeps the records of deleted files, also when the path is used again. */
+const DELETED = "deleted";
+
+/** Requests at a time: one after the other can outlast the step. */
+const PARALLEL_READS = 8;
 
 /** Short windows first: a frequent schedule has many due times in a long one. */
 const LOOKBACK_DAYS = [1, 8, 32, 366] as const;
@@ -24,7 +34,12 @@ const isRecord = (value: unknown): value is Record<string, unknown> =>
 
 /** The cron lines of a workflow; any other schedule form is unsupported. */
 export const schedulesOf = (source: string): Schedules => {
-  const workflow: unknown = Bun.YAML.parse(source);
+  let workflow: unknown;
+  try {
+    workflow = Bun.YAML.parse(source);
+  } catch {
+    return { status: "unsupported" };
+  }
   const triggers = isRecord(workflow) ? workflow["on"] : undefined;
   if (!isRecord(triggers) || !("schedule" in triggers)) {
     return { status: "none" };
@@ -66,6 +81,15 @@ export const lastDue = (cron: string, moment: Date): Date | undefined => {
   return undefined;
 };
 
+/** `undefined` also for a line that is not a cron expression. */
+const readableDue = (cron: string, moment: Date): Date | undefined => {
+  try {
+    return lastDue(cron, moment);
+  } catch {
+    return undefined;
+  }
+};
+
 export type GithubRead =
   { status: "read"; value: unknown } | { status: "failed" };
 
@@ -73,7 +97,7 @@ type CheckSchedulesOptions = {
   /** Workflow file names with their content. */
   files: readonly { name: string; source: string }[];
   now: Date;
-  read: (path: string) => GithubRead;
+  read: (path: string) => Promise<GithubRead>;
 };
 
 type ScheduleFindings = {
@@ -81,17 +105,20 @@ type ScheduleFindings = {
   missed: string[];
   /** No answer: neither started nor missed. */
   unknown: string[];
-  /** Not active on GitHub, so nothing is due. */
+  /** Switched off by GitHub, which nobody chose. */
+  stopped: string[];
+  /** Switched off by a person, so nothing is due. */
   inactive: string[];
 };
 
-type RegisteredWorkflow = { state: string; createdAt: number };
+type RegisteredWorkflow = { id: number; state: string; createdAt: number };
 
+/** The workflows GitHub has under each path, without the deleted ones. */
 const registeredWorkflows = (pages: unknown) => {
   if (!Array.isArray(pages)) {
     return undefined;
   }
-  const registered = new Map<string, RegisteredWorkflow>();
+  const registered = new Map<string, RegisteredWorkflow[]>();
   for (const page of pages) {
     const workflows = isRecord(page) ? page["workflows"] : undefined;
     if (!Array.isArray(workflows)) {
@@ -100,16 +127,25 @@ const registeredWorkflows = (pages: unknown) => {
     for (const workflow of workflows) {
       if (
         !isRecord(workflow) ||
+        typeof workflow["id"] !== "number" ||
         typeof workflow["path"] !== "string" ||
         typeof workflow["state"] !== "string" ||
         typeof workflow["created_at"] !== "string"
       ) {
         return undefined;
       }
-      registered.set(nodePath.basename(workflow["path"]), {
-        state: workflow["state"],
-        createdAt: Date.parse(workflow["created_at"]),
-      });
+      const { id, path, state } = workflow;
+      if (state === DELETED) {
+        continue;
+      }
+      const createdAt = Date.parse(workflow["created_at"]);
+      if (Number.isNaN(createdAt)) {
+        return undefined;
+      }
+      registered.set(path, [
+        ...(registered.get(path) ?? []),
+        { id, state, createdAt },
+      ]);
     }
   }
   return registered;
@@ -144,13 +180,20 @@ const latestRun = (answer: GithubRead): LatestRun => {
 const utcMinute = (date: Date) =>
   `${date.toISOString().slice(0, 16).replace("T", " ")} UTC`;
 
-export const checkSchedules = ({
+type DueWorkflow = { name: string; id: number; due: Date };
+
+export const checkSchedules = async ({
   files,
   now,
   read,
-}: CheckSchedulesOptions): ScheduleFindings => {
-  const findings: ScheduleFindings = { missed: [], unknown: [], inactive: [] };
-  const listing = read("workflows?per_page=100");
+}: CheckSchedulesOptions): Promise<ScheduleFindings> => {
+  const findings: ScheduleFindings = {
+    missed: [],
+    unknown: [],
+    stopped: [],
+    inactive: [],
+  };
+  const listing = await read("workflows?per_page=100");
   const registered =
     listing.status === "read" ? registeredWorkflows(listing.value) : undefined;
   if (registered === undefined) {
@@ -158,6 +201,7 @@ export const checkSchedules = ({
     return findings;
   }
   const settled = new Date(now.getTime() - GRACE_MS);
+  const expected: DueWorkflow[] = [];
   for (const { name, source } of files) {
     const schedules = schedulesOf(source);
     if (schedules.status === "none") {
@@ -167,51 +211,76 @@ export const checkSchedules = ({
       findings.unknown.push(`${name} (unsupported schedule form)`);
       continue;
     }
-    const workflow = registered.get(name);
+    const [workflow, ...others] =
+      registered.get(`.github/workflows/${name}`) ?? [];
     if (workflow === undefined) {
       findings.unknown.push(`${name} (not registered)`);
+      continue;
+    }
+    if (others.length > 0) {
+      findings.unknown.push(`${name} (registered more than once)`);
+      continue;
+    }
+    if (workflow.state === DISABLED_BY_GITHUB) {
+      findings.stopped.push(name);
       continue;
     }
     if (workflow.state !== "active") {
       findings.inactive.push(`${name} (${workflow.state})`);
       continue;
     }
-    const times = schedules.crons.map((cron) => lastDue(cron, settled));
-    const due = times
-      .filter((time) => time !== undefined)
-      .toSorted((left, right) => right.getTime() - left.getTime())
-      .at(0);
-    if (due === undefined) {
-      findings.unknown.push(`${name} (no due time in the last year)`);
-      continue;
+    let due: Date | undefined;
+    for (const cron of schedules.crons) {
+      const time = readableDue(cron, settled);
+      if (time === undefined) {
+        findings.unknown.push(`${name} (no due time for "${cron}")`);
+      } else if (due === undefined || time.getTime() > due.getTime()) {
+        due = time;
+      }
     }
     // Registered after its last due time, so its first run is still to come.
-    if (due.getTime() < workflow.createdAt) {
-      continue;
+    // GitHub does not say when a schedule was added to an older workflow: that
+    // one is reported until its first run starts.
+    if (due !== undefined && due.getTime() >= workflow.createdAt) {
+      expected.push({ name, id: workflow.id, due });
     }
-    const run = latestRun(
-      read(`workflows/${name}/runs?event=schedule&per_page=1`),
+  }
+  for (let start = 0; start < expected.length; start += PARALLEL_READS) {
+    const checked = await Promise.all(
+      expected.slice(start, start + PARALLEL_READS).map(async (workflow) => ({
+        ...workflow,
+        run: latestRun(
+          await read(
+            `workflows/${String(workflow.id)}/runs?event=schedule&per_page=1`,
+          ),
+        ),
+      })),
     );
-    if (run.status === "unreadable") {
-      findings.unknown.push(name);
-    } else if (run.status === "none" || run.createdAt < due.getTime()) {
-      findings.missed.push(`${name} (due ${utcMinute(due)})`);
+    for (const { name, due, run } of checked) {
+      if (run.status === "unreadable") {
+        findings.unknown.push(name);
+      } else if (run.status === "none" || run.createdAt < due.getTime()) {
+        findings.missed.push(`${name} (due ${utcMinute(due)})`);
+      }
     }
   }
   return findings;
 };
 
-export const alertDetail = ({ missed, unknown }: ScheduleFindings) =>
+export const alertDetail = ({ missed, stopped, unknown }: ScheduleFindings) =>
   [
     ...(missed.length === 0 ? [] : [`Did not start: ${missed.join(", ")}`]),
+    ...(stopped.length === 0
+      ? []
+      : [`Switched off by GitHub: ${stopped.join(", ")}`]),
     ...(unknown.length === 0 ? [] : [`Could not check: ${unknown.join(", ")}`]),
   ].join(". ");
 
 const githubRead =
   (script: string, repository: string) =>
-  (path: string): GithubRead => {
+  async (path: string): Promise<GithubRead> => {
     const paged = path.startsWith("workflows?");
-    const result = Bun.spawnSync(
+    const child = Bun.spawn(
       [
         "bash",
         script,
@@ -219,16 +288,25 @@ const githubRead =
         ...(paged ? ["--paginate", "--slurp"] : []),
         `repos/${repository}/actions/${path}`,
       ],
-      { stderr: "inherit" },
+      { stdout: "pipe", stderr: "inherit" },
     );
-    return result.exitCode === 0
-      ? { status: "read", value: JSON.parse(result.stdout.toString()) }
-      : { status: "failed" };
+    const [answer, exitCode] = await Promise.all([
+      child.stdout.text(),
+      child.exited,
+    ]);
+    if (exitCode !== 0) {
+      return { status: "failed" };
+    }
+    try {
+      return { status: "read", value: JSON.parse(answer) };
+    } catch {
+      return { status: "failed" };
+    }
   };
 
 if (import.meta.main) {
   const directory = process.argv[2] ?? ".github/workflows";
-  const findings = checkSchedules({
+  const findings = await checkSchedules({
     files: readdirSync(directory)
       .filter((name) => name.endsWith(".yml") || name.endsWith(".yaml"))
       .toSorted()

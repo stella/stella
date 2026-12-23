@@ -41,6 +41,23 @@ type GithubState = {
   run?: string;
 };
 
+const LISTING = "workflows?per_page=100";
+const RUNS = "workflows/7/runs?event=schedule&per_page=1";
+
+const record = (fields: Record<string, unknown> = {}) => ({
+  id: 7,
+  path: ".github/workflows/nightly.yml",
+  state: "active",
+  created_at: "2026-01-01T00:00:00Z",
+  ...fields,
+});
+
+/** The workflow list, which GitHub answers in pages. */
+const listed = (workflows: readonly unknown[]): GithubRead => ({
+  status: "read",
+  value: [{ workflows: [] }, { workflows }],
+});
+
 /** GitHub's answers for one workflow file, `nightly.yml`. */
 const github =
   ({
@@ -48,40 +65,27 @@ const github =
     createdAt = "2026-01-01T00:00:00Z",
     run,
   }: GithubState) =>
-  (request: string): GithubRead =>
-    request.startsWith("workflows?")
-      ? {
-          status: "read",
-          value: [
-            { workflows: [] },
-            {
-              workflows: [
-                {
-                  path: ".github/workflows/nightly.yml",
-                  state,
-                  created_at: createdAt,
-                },
-              ],
-            },
-          ],
-        }
-      : {
-          status: "read",
-          value: {
-            workflow_runs: run === undefined ? [] : [{ created_at: run }],
-          },
-        };
+  async (request: string): Promise<GithubRead> => {
+    if (request === LISTING) {
+      return listed([record({ state, created_at: createdAt })]);
+    }
+    expect(request).toBe(RUNS);
+    return {
+      status: "read",
+      value: { workflow_runs: run === undefined ? [] : [{ created_at: run }] },
+    };
+  };
 
 type CheckOptions = GithubState & { crons?: string[]; now: string };
 
-const check = ({ crons = ["17 4 * * *"], now, ...state }: CheckOptions) =>
-  checkSchedules({
+const check = async ({ crons = ["17 4 * * *"], now, ...state }: CheckOptions) =>
+  await checkSchedules({
     files: [{ name: "nightly.yml", source: workflow(...crons) }],
     now: at(now),
     read: github(state),
   });
 
-const nothing = { missed: [], unknown: [], inactive: [] };
+const nothing = { missed: [], unknown: [], stopped: [], inactive: [] };
 
 test("every schedule in the repository has a due time", () => {
   const scheduled = workflowFiles.filter(({ source }) =>
@@ -115,14 +119,15 @@ test("every schedule in the repository has a due time", () => {
   }
 });
 
-test("a schedule form that is not read is reported, never skipped", () => {
+test("a schedule form that is not read is reported, never skipped", async () => {
   for (const source of [
     "on:\n  schedule: []",
     "on:\n  schedule:\n    cron: 17 4 * * *",
+    "on: [",
     'on:\n  schedule:\n    - cron: "17 4 * * *"\n      timezone: Europe/Prague',
   ]) {
     expect(schedulesOf(source).status, source).toBe("unsupported");
-    const findings = checkSchedules({
+    const findings = await checkSchedules({
       files: [{ name: "nightly.yml", source }],
       now: at("2026-12-23T08:37:00Z"),
       read: github({}),
@@ -134,7 +139,8 @@ test("a schedule form that is not read is reported, never skipped", () => {
   );
   // A date that never comes is reported as well.
   expect(
-    check({ crons: ["0 0 30 2 *"], now: "2026-12-23T08:37:00Z" }).unknown,
+    (await check({ crons: ["0 0 30 2 *"], now: "2026-12-23T08:37:00Z" }))
+      .unknown,
   ).toHaveLength(1);
 });
 
@@ -171,41 +177,90 @@ describe("the last due time", () => {
   });
 });
 
+describe("the last due time of", () => {
+  // 2026-12-23 is a Wednesday, 2026-12-15 a Tuesday.
+  test.each([
+    [
+      "a list of days",
+      "0 5 * * 1,3,5",
+      "2026-12-22T09:00Z",
+      "2026-12-21T05:00",
+    ],
+    [
+      "a list of hours",
+      "0 6,18 * * *",
+      "2026-12-23T17:59Z",
+      "2026-12-23T06:00",
+    ],
+    ["steps", "*/15 * * * *", "2026-12-23T09:14Z", "2026-12-23T09:00"],
+    [
+      "steps from a start",
+      "7/20 * * * *",
+      "2026-12-23T09:46Z",
+      "2026-12-23T09:27",
+    ],
+    ["a range of days", "0 5 * * 1-5", "2026-12-20T09:00Z", "2026-12-18T05:00"],
+    // Either day field is enough when both are set.
+    ["a day of month", "0 4 15 * 1", "2026-12-16T09:00Z", "2026-12-15T04:00"],
+    [
+      "a weekday beside it",
+      "0 4 15 * 1",
+      "2026-12-23T09:00Z",
+      "2026-12-21T04:00",
+    ],
+  ])("%s", (_, cron, moment, expected) => {
+    expect(due(cron, moment)).toBe(`${expected}:00.000Z`);
+  });
+});
+
 describe("a scheduled workflow", () => {
-  test("is missed once its due time is two hours old and nothing started", () => {
+  test("is missed once its due time is two hours old and nothing started", async () => {
     const run = "2026-12-22T04:23:00Z";
-    expect(check({ now: "2026-12-23T06:16:59Z", run })).toEqual(nothing);
+    expect(await check({ now: "2026-12-23T06:16:59Z", run })).toEqual(nothing);
     const missed = {
       ...nothing,
       missed: ["nightly.yml (due 2026-12-23 04:17 UTC)"],
     };
-    expect(check({ now: "2026-12-23T06:17:00Z", run })).toEqual(missed);
-    expect(check({ now: "2026-12-23T06:17:00Z" })).toEqual(missed);
+    expect(await check({ now: "2026-12-23T06:17:00Z", run })).toEqual(missed);
+    expect(await check({ now: "2026-12-23T06:17:00Z" })).toEqual(missed);
     expect(
-      check({ now: "2026-12-23T06:17:00Z", run: "2026-12-23T04:17:00Z" }),
+      await check({ now: "2026-12-23T06:17:00Z", run: "2026-12-23T04:17:00Z" }),
     ).toEqual(nothing);
   });
 
-  test("answers for the latest of its schedules", () => {
+  test("answers for the latest of its schedules", async () => {
     expect(
-      check({
-        crons: ["20 7 * * 1", "17 4 * * *"],
-        now: "2026-12-23T08:37:00Z",
-        run: "2026-12-21T07:24:00Z",
-      }).missed,
+      (
+        await check({
+          crons: ["20 7 * * 1", "17 4 * * *"],
+          now: "2026-12-23T08:37:00Z",
+          run: "2026-12-21T07:24:00Z",
+        })
+      ).missed,
     ).toEqual(["nightly.yml (due 2026-12-23 04:17 UTC)"]);
   });
 
-  test("owes nothing before its first due time", () => {
+  test("owes nothing before its first due time", async () => {
     const createdAt = "2026-12-23T05:00:00Z";
-    expect(check({ now: "2026-12-23T08:37:00Z", createdAt })).toEqual(nothing);
+    expect(await check({ now: "2026-12-23T08:37:00Z", createdAt })).toEqual(
+      nothing,
+    );
     expect(
-      check({ now: "2026-12-24T08:37:00Z", createdAt }).missed,
+      (await check({ now: "2026-12-24T08:37:00Z", createdAt })).missed,
     ).toHaveLength(1);
   });
 
-  test("that GitHub does not list as active is named without an alert", () => {
-    const findings = check({
+  test("that GitHub switched off for inactivity alerts", async () => {
+    const findings = await check({
+      now: "2026-12-23T08:37:00Z",
+      state: "disabled_inactivity",
+    });
+    expect(findings).toEqual({ ...nothing, stopped: ["nightly.yml"] });
+    expect(alertDetail(findings)).toBe("Switched off by GitHub: nightly.yml");
+  });
+
+  test("that a person switched off is named without an alert", async () => {
+    const findings = await check({
       now: "2026-12-23T08:37:00Z",
       state: "disabled_manually",
     });
@@ -217,46 +272,99 @@ describe("a scheduled workflow", () => {
   });
 });
 
-test("an answer that cannot be read alerts", () => {
-  const files = [{ name: "nightly.yml", source: workflow("17 4 * * *") }];
+test("an answer that cannot be read alerts", async () => {
   const now = at("2026-12-23T08:37:00Z");
-  const listed = github({})("workflows?per_page=100");
+  const detail = async (
+    read: (request: string) => GithubRead,
+    names = ["nightly.yml"],
+  ) =>
+    alertDetail(
+      await checkSchedules({
+        files: names.map((name) => ({ name, source: workflow("17 4 * * *") })),
+        now,
+        read: async (request) => read(request),
+      }),
+    );
   for (const broken of [
     { status: "failed" },
     { status: "read", value: { message: "Not Found" } },
     { status: "read", value: [{}] },
-    { status: "read", value: [{ workflows: [{}] }] },
+    listed([{}]),
+    listed([record({ id: undefined })]),
+    listed([record({ created_at: "soon" })]),
   ] satisfies GithubRead[]) {
-    expect(
-      alertDetail(checkSchedules({ files, now, read: () => broken })),
-    ).toBe("Could not check: the workflow list");
+    expect(await detail(() => broken)).toBe(
+      "Could not check: the workflow list",
+    );
   }
   for (const broken of [
     { status: "failed" },
     { status: "read", value: {} },
     { status: "read", value: { workflow_runs: [{ created_at: "soon" }] } },
   ] satisfies GithubRead[]) {
+    // The other workflows are still checked.
     expect(
-      alertDetail(
-        checkSchedules({
-          files,
-          now,
-          read: (request) =>
-            request.startsWith("workflows?") ? listed : broken,
-        }),
+      await detail(
+        (request) => {
+          if (request === LISTING) {
+            return listed([
+              record(),
+              record({ id: 8, path: ".github/workflows/weekly.yml" }),
+            ]);
+          }
+          return request === RUNS
+            ? broken
+            : { status: "read", value: { workflow_runs: [] } };
+        },
+        ["nightly.yml", "weekly.yml"],
       ),
-    ).toBe("Could not check: nightly.yml");
+    ).toBe(
+      "Did not start: weekly.yml (due 2026-12-23 04:17 UTC). Could not check: nightly.yml",
+    );
   }
-  // A workflow GitHub does not know has no due time to hold it to.
-  expect(
+});
+
+test("a file answers for its own active record only", async () => {
+  const run = "2026-12-22T04:23:00Z";
+  const deleted = record({ id: 3, state: "deleted" });
+  const elsewhere = record({ id: 4, path: "dynamic/other/nightly.yml" });
+  const detail = async (records: readonly unknown[]) =>
     alertDetail(
-      checkSchedules({
-        files: [{ name: "other.yml", source: workflow("17 4 * * *") }],
-        now,
-        read: () => listed,
+      await checkSchedules({
+        files: [{ name: "nightly.yml", source: workflow("17 4 * * *") }],
+        now: at("2026-12-23T08:37:00Z"),
+        read: async (request) =>
+          request === LISTING
+            ? listed(records)
+            : await github({ run })(request),
       }),
-    ),
-  ).toBe("Could not check: other.yml (not registered)");
+    );
+  const missed = "Did not start: nightly.yml (due 2026-12-23 04:17 UTC)";
+  expect(await detail([record(), deleted, elsewhere])).toBe(missed);
+  expect(await detail([elsewhere, deleted, record()])).toBe(missed);
+  // A file GitHub does not know cannot be held to a due time.
+  for (const records of [[], [deleted], [elsewhere]]) {
+    expect(await detail(records)).toBe(
+      "Could not check: nightly.yml (not registered)",
+    );
+  }
+  expect(await detail([record(), record({ id: 8 })])).toBe(
+    "Could not check: nightly.yml (registered more than once)",
+  );
+});
+
+test("a cron line without a due time is named beside one that has it", async () => {
+  for (const cron of ["0 0 30 2 *", "every night"]) {
+    const findings = await check({
+      crons: ["17 4 * * *", cron],
+      now: "2026-12-23T08:37:00Z",
+    });
+    expect(findings, cron).toEqual({
+      ...nothing,
+      missed: ["nightly.yml (due 2026-12-23 04:17 UTC)"],
+      unknown: [`nightly.yml (no due time for "${cron}")`],
+    });
+  }
 });
 
 test("the alert workflow sends what the check finds", () => {
@@ -299,11 +407,28 @@ test("the alert workflow sends what the check finds", () => {
     expect(readFileSync(output, "utf-8")).toBe(
       "send=true\ndetail=Could not check: the workflow list\n",
     );
-    const workflows = workflowFiles.map(({ name }) => ({
+    const workflows = workflowFiles.map(({ name }, index) => ({
+      id: index + 1,
       path: `.github/workflows/${name}`,
       state: "active",
       created_at: "2020-01-01T00:00:00Z",
     }));
+    // An empty and a cut answer each cost only their own workflow.
+    const nightly =
+      workflows.find((entry) => entry.path.endsWith("/nightly-test.yml"))?.id ??
+      panic("nightly-test.yml is missing");
+    for (const cut of ["", '{"workflow_runs":[{']) {
+      expect(
+        run(`case "$*" in
+  *"workflows?"*) printf '%s' '${JSON.stringify([{ workflows }])}' ;;
+  *"workflows/${String(nightly)}/"*) printf '%s' '${cut}' ;;
+  *) printf '%s' '{"workflow_runs":[{"created_at":"2999-01-01T00:00:00Z"}]}' ;;
+esac`),
+      ).toBe(0);
+      expect(readFileSync(output, "utf-8")).toBe(
+        "send=true\ndetail=Could not check: nightly-test.yml\n",
+      );
+    }
     const answers = (createdAt: string) => `case "$*" in
   *"workflows?"*) printf '%s' '${JSON.stringify([{ workflows }])}' ;;
   *) printf '%s' '{"workflow_runs":[{"created_at":"${createdAt}"}]}' ;;
