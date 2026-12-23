@@ -1357,3 +1357,120 @@ test("blurred notes and committed rows flush only once when leaving", async () =
   expect(posts).toHaveLength(2);
   client.clear();
 });
+
+const addressField = (view: ReturnType<typeof testing.render>, label: string) =>
+  view.getByRole("textbox", { name: label });
+
+const { billingAddressCity, billingAddressLine1 } = messages.contacts.fields;
+
+test("a billing address is typed on the page, kept when refused, and read back once saved", async () => {
+  const client = createClient();
+  warmPage(client);
+  const { view } = await mountPage(RealPage, client);
+  const street = addressField(view, billingAddressLine1);
+  expect(street).toHaveProperty("value", "");
+  testing.fireEvent.change(street, { target: { value: " Dlouhá 14 " } });
+  expect(
+    view.getByText(messages.errors.apiCodes.invoiceBuyerAddressMissing),
+  ).toBeDefined();
+  testing.fireEvent.change(addressField(view, billingAddressCity), {
+    target: { value: "Brno" },
+  });
+  testing.fireEvent.change(addressField(view, messages.common.country), {
+    target: { value: "CZ" },
+  });
+  expect(
+    view.queryByText(messages.errors.apiCodes.invoiceBuyerAddressMissing),
+  ).toBeNull();
+
+  const save = () =>
+    testing.fireEvent.click(
+      view.getByRole("button", { name: messages.common.save }),
+    );
+  save();
+  const refused = await nextPost();
+  const billingAddress = { line1: "Dlouhá 14", city: "Brno", country: "CZ" };
+  expect(refused.body).toEqual({ billingAddress });
+  await testing.act(async () =>
+    refused.response.resolve(
+      Response.json({ message: "Refused" }, { status: 500 }),
+    ),
+  );
+  await testing.waitFor(() => expect(client.isMutating()).toBe(0));
+  expect(addressField(view, billingAddressLine1)).toHaveProperty(
+    "value",
+    " Dlouhá 14 ",
+  );
+
+  save();
+  const accepted = await nextPost(1);
+  expect(accepted.body).toEqual({ billingAddress });
+  serverContacts.set(A, { ...contact(A, "A notes"), billingAddress });
+  await testing.act(async () =>
+    accepted.response.resolve(Response.json({ id: A })),
+  );
+  await testing.waitFor(() =>
+    expect(addressField(view, billingAddressLine1)).toHaveProperty(
+      "value",
+      "Dlouhá 14",
+    ),
+  );
+  expect(view.queryByRole("button", { name: messages.common.save })).toBeNull();
+  view.unmount();
+  await testing.act(async () => undefined);
+  expect(posts).toHaveLength(2);
+  client.clear();
+});
+
+test("the page edits the address invoices use, wherever the contact holds it", async () => {
+  const client = createClient();
+  const data = {
+    ...contact(A, null),
+    addresses: [
+      {
+        type: "office",
+        line1: "Krátká 2",
+        line2: "Floor 3",
+        isPrimary: true,
+      },
+    ],
+  } satisfies ContactData;
+  serverContacts.set(A, data);
+  client.setQueryData(contactOptions(ORGANIZATION, A).queryKey, data);
+  const { view } = await mountPage(RealPage, client);
+  const street = addressField(view, billingAddressLine1);
+  expect(street).toHaveProperty("value", "Krátká 2");
+  testing.fireEvent.change(street, { target: { value: "Krátká 4" } });
+  testing.fireEvent.click(
+    view.getByRole("button", { name: messages.common.save }),
+  );
+  expect((await nextPost()).body).toEqual({
+    billingAddress: { line1: "Krátká 4", line2: "Floor 3" },
+  });
+  await settlePosts(client);
+  view.unmount();
+  client.clear();
+});
+
+test("emptying every address field removes the billing address", async () => {
+  const client = createClient();
+  const data = {
+    ...contact(A, null),
+    billingAddress: { line1: "Dlouhá 14", city: "Brno" },
+  } satisfies ContactData;
+  serverContacts.set(A, data);
+  client.setQueryData(contactOptions(ORGANIZATION, A).queryKey, data);
+  const { view } = await mountPage(RealPage, client);
+  for (const label of [billingAddressLine1, billingAddressCity]) {
+    testing.fireEvent.change(addressField(view, label), {
+      target: { value: "" },
+    });
+  }
+  testing.fireEvent.click(
+    view.getByRole("button", { name: messages.common.save }),
+  );
+  expect((await nextPost()).body).toEqual({ billingAddress: null });
+  await settlePosts(client);
+  view.unmount();
+  client.clear();
+});

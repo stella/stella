@@ -27,6 +27,7 @@ export type ContactDetailSection =
   | "personalDetails"
   | "communication"
   | "billing"
+  | "billingAddress"
   | "owners"
   | "customFields"
   | "notes"
@@ -36,6 +37,7 @@ const PERSON_SECTIONS: readonly ContactDetailSection[] = [
   "identity",
   "personalDetails",
   "communication",
+  "billingAddress",
   "owners",
   "customFields",
   "notes",
@@ -46,6 +48,7 @@ const ORGANIZATION_SECTIONS: readonly ContactDetailSection[] = [
   "identity",
   "communication",
   "billing",
+  "billingAddress",
   "owners",
   "customFields",
   "notes",
@@ -54,7 +57,8 @@ const ORGANIZATION_SECTIONS: readonly ContactDetailSection[] = [
 
 /**
  * The sections a contact's page shows, in their order: a person's details
- * after the identity, an organization's billing after its communication. The
+ * after the identity, an organization's billing after its communication. Both
+ * can be invoiced, so both have a billing address. The
  * page and its loading view both lay out this list.
  */
 export const contactDetailSections = (
@@ -111,6 +115,16 @@ const BILLING_ROW_LABELS: readonly PendingTextKey[] = [
   "common.vatId",
   "contacts.fields.vatPayer",
   "contacts.fields.paymentTermDays",
+];
+
+/** The billing address's parts, in the order the page asks for them. */
+const BILLING_ADDRESS_ROW_LABELS: readonly PendingTextKey[] = [
+  "contacts.fields.billingAddressLine1",
+  "contacts.fields.billingAddressLine2",
+  "contacts.fields.billingAddressCity",
+  "contacts.fields.billingAddressPostalCode",
+  "contacts.fields.billingAddressState",
+  "common.country",
 ];
 
 /** The contact page's frame: the header over the grid of sections. */
@@ -194,6 +208,10 @@ const CONTACT_SECTION_SKELETONS = {
   billing: () => ({
     rows: labelledDetailRows(BILLING_ROW_LABELS),
     title: "contacts.billing.title",
+  }),
+  billingAddress: () => ({
+    rows: labelledDetailRows(BILLING_ADDRESS_ROW_LABELS),
+    title: "contacts.fields.billingAddress",
   }),
   owners: () => ({
     rows: labelledDetailRows([

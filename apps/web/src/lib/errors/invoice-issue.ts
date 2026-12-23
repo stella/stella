@@ -35,7 +35,8 @@ export const INVOICE_ISSUE_ERROR_KEYS = {
 
 /**
  * Where a blocker is fixed: an organization settings page, the client contact
- * the buyer is copied from, or a field of the invoice being composed.
+ * the buyer is copied from, that client's address asked for on the spot, or a
+ * field of the invoice being composed.
  */
 export type InvoiceIssueFix =
   | {
@@ -46,6 +47,7 @@ export type InvoiceIssueFix =
       labelKey: TranslationKey;
     }
   | { type: "client_contact"; labelKey: TranslationKey }
+  | { type: "client_address"; labelKey: TranslationKey }
   | { type: "invoice_field"; labelKey: TranslationKey };
 
 export const invoiceIssueFixOf = (
@@ -71,7 +73,12 @@ export const invoiceIssueFixOf = (
         labelKey: "billing.sellerProfiles.edit",
       };
     case "buyer":
-      return { type: "client_contact", labelKey: "contacts.editContact" };
+      return blocker.field === "address"
+        ? {
+            type: "client_address",
+            labelKey: "contacts.communication.addAddress",
+          }
+        : { type: "client_contact", labelKey: "contacts.editContact" };
     case "invoice":
       return { type: "invoice_field", labelKey: "common.details" };
     default:

@@ -23,6 +23,7 @@ import { detached } from "@/lib/detached";
 import { notifyUserError, notifyUserProblem } from "@/lib/errors/user-toast";
 import { useCreateMatterStore } from "@/lib/workspaces/create-matter-store";
 import { RATE_OWNER_SCOPE } from "@/lib/workspaces/queries/rate-owner";
+import { ContactBillingAddressEditor } from "@/routes/_protected.contacts/-components/contact-billing-address-editor";
 import { ContactCommunicationEditor } from "@/routes/_protected.contacts/-components/contact-communication-editor";
 import { ContactCustomFieldsEditor } from "@/routes/_protected.contacts/-components/contact-custom-fields-editor";
 import { ContactNotesEditor } from "@/routes/_protected.contacts/-components/contact-notes-editor";
@@ -85,54 +86,6 @@ const IdentitySection = ({ contact }: { contact: ContactData }) => {
         ))}
       </DetailRows>
     </DetailSection>
-  );
-};
-
-const BillingAddress = ({
-  address,
-}: {
-  address: NonNullable<ContactData["billingAddress"]>;
-}) => {
-  const t = useTranslations();
-  return (
-    <div className="min-w-0 rounded-md border p-2">
-      <p className="text-muted-foreground mb-1 text-xs font-medium">
-        {t("contacts.fields.billingAddress")}
-      </p>
-      {address.line1 && (
-        <InfoRow
-          label={t("contacts.fields.billingAddressLine1")}
-          value={address.line1}
-        />
-      )}
-      {address.line2 && (
-        <InfoRow
-          label={t("contacts.fields.billingAddressLine2")}
-          value={address.line2}
-        />
-      )}
-      {address.city && (
-        <InfoRow
-          label={t("contacts.fields.billingAddressCity")}
-          value={address.city}
-        />
-      )}
-      {address.postalCode && (
-        <InfoRow
-          label={t("contacts.fields.billingAddressPostalCode")}
-          value={address.postalCode}
-        />
-      )}
-      {address.state && (
-        <InfoRow
-          label={t("contacts.fields.billingAddressState")}
-          value={address.state}
-        />
-      )}
-      {address.country && (
-        <InfoRow label={t("common.country")} value={address.country} />
-      )}
-    </div>
   );
 };
 
@@ -213,9 +166,6 @@ const BillingSection = ({ contact }: { contact: ContactData }) => {
               : null
           }
         />
-        {contact.billingAddress && (
-          <BillingAddress address={contact.billingAddress} />
-        )}
         {contact.bankAccounts?.map((account, i) => (
           <div
             className="min-w-0 rounded-md border p-2"
@@ -327,6 +277,8 @@ const ContactSection = ({
       );
     case "billing":
       return <BillingSection contact={contact} />;
+    case "billingAddress":
+      return <ContactBillingAddressEditor contact={contact} />;
     case "owners":
       return <ContactOwnersEditor contact={contact} />;
     case "customFields":

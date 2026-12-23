@@ -29,6 +29,14 @@ export const CONTACT_WRITE_LIMITS = {
   displayNameMaxLength: 512,
   customFieldMaxLength: { label: 128, value: 2000 },
   paymentTermDaysMax: 365,
+  addressMaxLength: {
+    line1: 512,
+    line2: 512,
+    city: 256,
+    state: 256,
+    postalCode: 32,
+    country: 128,
+  },
 } as const;
 
 export const AGENT_CLAIM_CODE_MAX_LENGTH = 32;

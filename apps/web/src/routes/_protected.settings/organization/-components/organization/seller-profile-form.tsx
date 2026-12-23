@@ -20,6 +20,7 @@ import { SwitchField } from "@stll/ui/switch";
 import { Textarea } from "@stll/ui/textarea";
 import { cn } from "@stll/ui/utils";
 
+import { BILLING_ADDRESS_LABELS } from "@/components/billing/billing-address-fields";
 import { DEFAULT_CURRENCY } from "@/components/billing/format-currency";
 import type { TranslationKey } from "@/i18n/types";
 import { detached } from "@/lib/detached";
@@ -45,11 +46,11 @@ const FIELD_LABELS = {
   vatId: "common.vatId",
   registerEntry: "billing.sellerProfiles.registerEntry",
   barRegistration: "billing.sellerProfiles.barRegistration",
-  addressLine1: "contacts.importStudio.fields.address_line_1",
-  addressLine2: "contacts.importStudio.fields.address_line_2",
-  city: "contacts.fields.billingAddressCity",
-  postalCode: "contacts.fields.billingAddressPostalCode",
-  country: "common.country",
+  addressLine1: BILLING_ADDRESS_LABELS.line1,
+  addressLine2: BILLING_ADDRESS_LABELS.line2,
+  city: BILLING_ADDRESS_LABELS.city,
+  postalCode: BILLING_ADDRESS_LABELS.postalCode,
+  country: BILLING_ADDRESS_LABELS.country,
   email: "billing.sellerProfiles.replyEmail",
   iban: "common.anonymizationLabels.iban",
   bic: "billing.sellerProfiles.bic",

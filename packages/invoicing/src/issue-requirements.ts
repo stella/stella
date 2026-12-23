@@ -5,6 +5,7 @@ import {
   type InvoiceParticularBlocker,
   type InvoiceParticularCode,
 } from "@stll/api-contract/billing";
+import { missingInvoiceAddressFields } from "@stll/api-contract/invoice-address";
 
 import { parseNip } from "./nip";
 import {
@@ -60,9 +61,9 @@ export type InvoiceIssueDocument = {
 
 const present = (value: string | null) => (value?.trim() ?? "") !== "";
 
-/** Street, city and country: enough to find the party, in every format. */
-const hasAddress = (party: InvoiceIssueParty) =>
-  present(party.addressLine1) && present(party.city) && present(party.country);
+const hasAddress = ({ addressLine1, city, country }: InvoiceIssueParty) =>
+  missingInvoiceAddressFields({ line1: addressLine1, city, country }).length ===
+  0;
 
 type IssuedDocument = InvoiceIssueDocument & { seller: InvoiceIssueSeller };
 
