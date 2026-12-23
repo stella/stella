@@ -1,0 +1,186 @@
+import { afterAll, beforeAll, expect, test } from "bun:test";
+import { eq, type SQL, sql } from "drizzle-orm";
+
+import { rejectionOf } from "@stll/property-testing/rejection";
+
+import {
+  documentCitations,
+  extractedContent,
+  searchDocuments,
+} from "@/api/db/schema";
+import { encryptContent } from "@/api/lib/content-encryption";
+import { OCR_PAGE_SEPARATOR } from "@/api/lib/document-processing-ocr-result";
+import {
+  type IndexEntityDependencies,
+  upsertSearchDocument,
+} from "@/api/lib/search/index-entity";
+import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import {
+  createTestIds,
+  setupRlsTestData,
+} from "@/api/tests/security/rls-helpers";
+import {
+  getTestDb,
+  releaseTestDb,
+  type TestDatabase,
+} from "@/api/tests/security/test-utils";
+
+const ids = createTestIds();
+let db: TestDatabase;
+type ProjectionDatabase = NonNullable<IndexEntityDependencies["database"]>;
+
+// The production driver returns rows directly. Keep the real transaction,
+// relational queries and insert builder, adapting only PGlite's result shape.
+const projectionDatabase = (): ProjectionDatabase =>
+  asTestRaw<ProjectionDatabase>({
+    query: db.query,
+    select: db.select.bind(db),
+    transaction: async (run: (tx: unknown) => Promise<unknown>) =>
+      await db.transaction(
+        async (tx) =>
+          await run({
+            execute: async (query: SQL) => (await tx.execute(query)).rows,
+            insert: tx.insert.bind(tx),
+          }),
+      ),
+  });
+
+// timeout: A cold PGlite boot applies the full migration chain before seeding the test tenants.
+beforeAll(async () => {
+  db = await getTestDb();
+  await setupRlsTestData(db, ids);
+}, 120_000);
+
+afterAll(async () => {
+  await releaseTestDb();
+});
+
+const replaceText = async (text: string, instant: string) => {
+  const { ciphertext, iv } = await encryptContent(ids.orgA, text);
+  await db
+    .update(extractedContent)
+    .set({
+      ciphertext,
+      iv,
+      charCount: text.length,
+      extractedAt: sql`${instant}::timestamptz`,
+    })
+    .where(eq(extractedContent.entityId, ids.entityA1));
+};
+
+const index = async (options: IndexEntityDependencies = {}) =>
+  await upsertSearchDocument(ids.entityA1, {
+    database: projectionDatabase(),
+    syncActivity: async () => undefined,
+    ...options,
+  });
+
+const readMentions = async () =>
+  await db
+    .select()
+    .from(documentCitations)
+    .where(eq(documentCitations.entityId, ids.entityA1))
+    .orderBy(documentCitations.ordinal);
+
+// Exercise the same composite join as read_document, including the
+// microseconds which are lost when a database timestamp becomes a JS Date.
+const visibleOrdinals = async () => {
+  const extraction = await db.query.extractedContent.findFirst({
+    columns: { entityId: true },
+    where: { entityId: { eq: ids.entityA1 } },
+    with: {
+      citations: {
+        columns: { ordinal: true },
+        orderBy: { ordinal: "asc" },
+      },
+    },
+  });
+  return extraction?.citations.map(({ ordinal }) => ordinal);
+};
+
+const readText = async () =>
+  (
+    await db
+      .select({ text: searchDocuments.searchableText })
+      .from(searchDocuments)
+      .where(eq(searchDocuments.entityId, ids.entityA1))
+  ).at(0)?.text;
+
+// Both Czech and Slovak docket grammars accept this number. The fixture has
+// no practice jurisdiction, so resolution must abstain without a corpus read.
+const docket = "sp. zn. 21 Cdo 1234/2020";
+const first = "2026-03-01T10:00:00.000001Z";
+const next = "2026-03-01T10:00:00.000002Z";
+
+test("indexing publishes repeated page locations once and rolls back search and citations together", async () => {
+  const text = `📄 ${docket}${OCR_PAGE_SEPARATOR}${docket}`;
+  await replaceText(text, first);
+  await index();
+  const before = await readMentions();
+  expect(before).toHaveLength(2);
+  expect(await visibleOrdinals()).toEqual([0, 1]);
+  for (const [ordinal, row] of before.entries()) {
+    expect(row).toMatchObject({
+      entityVersionId: ids.entityVersionA1,
+      workspaceId: ids.wsA1,
+      organizationId: ids.orgA,
+      ordinal,
+      page: ordinal + 1,
+      kind: "decision",
+      resolution: "unresolved",
+      identifier: { type: "case-number", value: "21 Cdo 1234/2020" },
+      rawText: docket,
+      start: ordinal === 0 ? text.indexOf(docket) : text.lastIndexOf(docket),
+    });
+    expect(text.slice(row.start, row.end)).toBe(docket);
+  }
+  await index();
+  expect(await readMentions()).toEqual(before);
+  const searchable = await readText();
+  expect(searchable).toContain(docket);
+
+  const replacement = `Replacement: ${docket}`;
+  await replaceText(replacement, next);
+  expect(await visibleOrdinals()).toEqual([]);
+  const failure = new Error("activity publication failed");
+  expect(
+    await rejectionOf(
+      index({
+        syncActivity: async () => {
+          throw failure;
+        },
+      }),
+    ),
+  ).toBe(failure);
+  expect(await readText()).toBe(searchable);
+  expect(await readMentions()).toEqual(before);
+
+  await index();
+  expect(await readText()).toContain(replacement);
+  expect(await readMentions()).toMatchObject([
+    { ordinal: 0, start: replacement.indexOf(docket), page: null },
+  ]);
+});
+
+test("a delayed worker cannot restore citations after a newer extraction clears them", async () => {
+  await replaceText(docket, first);
+  await index();
+  expect(await readMentions()).toHaveLength(1);
+  const database = projectionDatabase();
+  const replacement = "No authorities cited";
+  await index({
+    database: {
+      ...database,
+      transaction: async (run) => {
+        // Same file and version, only the extraction microsecond changed while
+        // the old worker was preparing references outside the write transaction.
+        await replaceText(replacement, next);
+        await index();
+        expect(await readMentions()).toEqual([]);
+        return await database.transaction(run);
+      },
+    },
+  });
+  expect(await readText()).toContain(replacement);
+  expect(await readMentions()).toEqual([]);
+});

@@ -67,6 +67,7 @@ const POST_BOOTSTRAP_SELECT_ONLY_TABLES = new Set([
   // A collaboration room's record log: the collaboration service appends
   // through the owner transaction; a scoped request reads a visible room's log.
   "folio_collab_room_records",
+  "document_citations",
   "search_document_preview_passages",
   "contact_search_document_preview_passages",
   "workspace_search_document_preview_passages",

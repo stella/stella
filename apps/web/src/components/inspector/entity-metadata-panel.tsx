@@ -1,4 +1,4 @@
-import type { PropsWithChildren, ReactNode } from "react";
+import type { ComponentProps, PropsWithChildren, ReactNode } from "react";
 import {
   lazy,
   Suspense,
@@ -25,6 +25,7 @@ import { CheckIcon, SparklesIcon as Sparkles } from "@stll/ui/icons";
 import { cn } from "@stll/ui/utils";
 
 import { useCopyControl } from "@/components/copy-control";
+import { DocumentCitations } from "@/components/inspector/document-citations";
 import { DocumentPropertiesSection } from "@/components/inspector/document-properties-section";
 import { MetadataPanelSkeleton } from "@/components/inspector/file-facets";
 import { QuerySuspenseBoundary } from "@/components/query-suspense-boundary";
@@ -96,6 +97,10 @@ type EntityMetadataContentProps = {
   activeJustificationFieldId: string | null;
   onAiFieldClick: ((args: AiFieldClickArgs) => void) | undefined;
   entity: {
+    extractionFileFieldId?: string | null;
+    citations?:
+      ComponentProps<typeof DocumentCitations>["citations"] | undefined;
+    hasMoreCitations?: boolean | undefined;
     kind: EntityKind;
     entityId: EntityId;
     fields: EntityField[];
@@ -574,6 +579,14 @@ const EntityMetadataContent = ({
           ) : null}
         </div>
 
+        {entity.citations &&
+          (fileFieldId === null ||
+            entity.extractionFileFieldId === fileFieldId) && (
+            <DocumentCitations
+              citations={entity.citations}
+              hasMore={entity.hasMoreCitations === true}
+            />
+          )}
         {fileFieldId !== null && (
           <>
             <SectionHeading>

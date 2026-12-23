@@ -39,6 +39,9 @@ apps/api/src/lib/desktop-runner/session.ts
 apps/api/src/lib/desktop-runner/states.ts
 apps/api/src/lib/desktop-runner/step-contents.ts
 apps/api/src/lib/desktop-runner/store.ts
+apps/api/src/lib/document-citations/extract.ts
+apps/api/src/lib/document-citations/project.ts
+apps/api/src/lib/document-citations/resolve.ts
 apps/api/src/lib/document-types/defaults.ts
 apps/api/src/lib/docx-authoring/check-edit-revisions.ts
 apps/api/src/lib/docx-authoring/create-template-buffer.ts

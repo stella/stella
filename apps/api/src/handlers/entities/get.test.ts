@@ -59,6 +59,12 @@ describe("readEntityByIdHandler", () => {
       expect.objectContaining({
         with: expect.objectContaining({
           extractedContent: {
+            with: {
+              citations: expect.objectContaining({
+                limit: 101,
+                orderBy: { ordinal: "asc" },
+              }),
+            },
             columns: {
               extractedAt: true,
               sourceEntityVersionId: true,
@@ -91,6 +97,13 @@ describe("readEntityByIdHandler", () => {
       extractedContent: {
         extractedAt: new Date("2026-01-03T00:00:00.000Z"),
         sourceEntityVersionId: "entity_version_1",
+        citations: [
+          {
+            entityVersionId: "entity_version_1",
+            rawText: "ECLI:EU:C:2020:559",
+          },
+          { entityVersionId: "withdrawn", rawText: "old" },
+        ],
         sourceFieldId: "field_sibling",
         sourceFileId: "file_sibling",
         sourceSha256Hex: "b".repeat(64),
@@ -144,6 +157,10 @@ describe("readEntityByIdHandler", () => {
 
     expect(Result.isOk(result)).toBe(true);
     if (Result.isOk(result)) {
+      expect(result.value.citations).toMatchObject([
+        { entityVersionId: "entity_version_1", rawText: "ECLI:EU:C:2020:559" },
+      ]);
+      expect(result.value.hasMoreCitations).toBe(false);
       expect(result.value.extractionFileFieldId).toBe(
         toSafeId<"field">("field_sibling"),
       );
@@ -158,6 +175,7 @@ describe("readEntityByIdHandler", () => {
       kind: "document",
       name: "Replacement Agreement",
       extractedContent: {
+        citations: [],
         extractedAt: new Date("2026-01-01T00:00:00.000Z"),
         sourceEntityVersionId: "entity_version_old",
         sourceFieldId: "field_old",
@@ -211,6 +229,7 @@ describe("readEntityByIdHandler", () => {
       kind: "document",
       name: "Replacement Email",
       extractedContent: {
+        citations: [],
         extractedAt: new Date("2026-01-01T00:00:00.000Z"),
         sourceEntityVersionId: null,
         sourceFieldId: null,

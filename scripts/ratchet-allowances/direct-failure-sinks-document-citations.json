@@ -1,0 +1,6 @@
+{
+  "metric": "direct-failure-sinks",
+  "file": "apps/api/src/lib/document-citations/project.ts",
+  "delta": 1,
+  "reason": "A public corpus lookup can fail while document indexing still succeeds. Report the lookup failure at the recovery point with the entity ID so operators can replay affected documents. The context excludes document text."
+}

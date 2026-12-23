@@ -319,6 +319,7 @@ const TABLE_CLASSIFICATIONS = {
   desktopRunners: FORMAT_SCOPE_EXCLUSION,
   desktopTimeEntryBatches: FORMAT_SCOPE_EXCLUSION,
   dictationLearnedFixes: FORMAT_SCOPE_EXCLUSION,
+  documentCitations: FORMAT_SCOPE_EXCLUSION,
   documentCounters: FORMAT_SCOPE_EXCLUSION,
   documentNamingRuns: FORMAT_SCOPE_EXCLUSION,
   documentProcessingRuns: FORMAT_SCOPE_EXCLUSION,

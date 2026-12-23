@@ -1,4 +1,5 @@
 import type { FieldContent } from "@/api/db/schema-validators";
+import { arrayOrEmpty } from "@/api/lib/array";
 import {
   buildWordDiffRuns,
   type VersionDiffSegment,
@@ -235,6 +236,7 @@ type VersionHistoryTextItem = {
 };
 
 type ReadDocumentDefaultPayload = {
+  citations?: readonly { rawText: string }[] | undefined;
   name: string;
   fields: readonly EntityFieldRow[];
   versions?: readonly VersionHistoryTextItem[];
@@ -263,6 +265,16 @@ export const readDocumentDefaultTextFieldSpecs = (
   workspaceId: string,
 ): readonly McpTextFieldSpec<ReadDocumentDefaultPayload>[] => [
   nameTextFieldSpec<ReadDocumentDefaultPayload>(workspaceId),
+  defineTextFieldSpec({
+    path: "citations[].rawText",
+    items: (payload: ReadDocumentDefaultPayload) =>
+      arrayOrEmpty(payload.citations),
+    scope: () => workspaceId,
+    read: (item) => item.rawText,
+    apply: (item, value) => {
+      item.rawText = value;
+    },
+  }),
   textUnitTextFieldSpec({
     path: "fields[].value",
     units: (payload: ReadDocumentDefaultPayload) =>

@@ -1,0 +1,5 @@
+{
+  "metric": "mcp-model-visible-tokens",
+  "delta": 56,
+  "reason": "The default read_document result describes the citation text, location, resolution, reader link and truncation flag."
+}

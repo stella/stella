@@ -7,10 +7,11 @@ import { documentReferenceBase } from "@stll/api-contract";
 import { compareCodeUnit } from "@stll/collation";
 
 import { rootDb } from "@/api/db/root";
-import { entities, extractedContent } from "@/api/db/schema";
+import { documentCitations, entities, extractedContent } from "@/api/db/schema";
 import type { LinkMetadata, searchDocuments } from "@/api/db/schema";
 import type { FieldContent } from "@/api/db/schema-validators";
 import { captureError } from "@/api/lib/analytics/capture";
+import { arrayOrEmpty } from "@/api/lib/array";
 import { toSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
 import {
@@ -20,6 +21,8 @@ import {
 import { lockForWrite } from "@/api/lib/db/lock-for-write";
 import { timestampCasToken } from "@/api/lib/db/timestamp-cas";
 import type { TimestampCasToken } from "@/api/lib/db/timestamp-cas";
+import { prepareDocumentCitations } from "@/api/lib/document-citations/project";
+import { CITATION_BATCH_SIZE } from "@/api/lib/document-citations/resolve";
 import { loadCurrentExtractedContentsForSearchIndex } from "@/api/lib/document-content-provenance";
 import { docxReviewMarkupToSearchText } from "@/api/lib/docx-review-markup";
 import { recordText } from "@/api/lib/fields/record-text";
@@ -57,6 +60,8 @@ type BuiltSearchDocument = Omit<
 > & {
   extractedContentSource: ExtractedContentSource | null;
   searchableText: string;
+  citationText: string;
+  ocr: boolean;
   semanticUpdatedAtToken: TimestampCasToken;
   versionSetToken: string;
   sourceVersionId: SafeId<"entityVersion">;
@@ -195,6 +200,7 @@ const buildSearchDocument = async (
       extractedContent: {
         columns: {
           extractedAt: true,
+          ocrRunId: true,
           language: true,
           sourceEntityVersionId: true,
           sourceFieldId: true,
@@ -289,6 +295,7 @@ const buildSearchDocument = async (
   // Store the PG regconfig name (not ISO code) so the
   // FTS provider can use it directly.
   let language: string | null = null;
+  let citationText = "";
 
   const extractedContentRow = entity.extractedContent;
   // Search indexing is an organization-wide system projection.
@@ -307,6 +314,7 @@ const buildSearchDocument = async (
       language = isoToRegconfig(currentExtractedContent.language);
       const plaintext = currentExtractedContent.text;
       if (plaintext) {
+        citationText = stripNulBytes(plaintext);
         fieldTexts.push(docxReviewMarkupToSearchText(plaintext));
       }
     }
@@ -337,6 +345,8 @@ const buildSearchDocument = async (
     kind: entity.kind,
     title,
     searchableText: fieldTexts.join(" "),
+    citationText,
+    ocr: Boolean(extractedContentRow?.ocrRunId),
     language,
     sourceVersionId: version.id,
     semanticUpdatedAtToken: tokenRow.semanticUpdatedAtToken,
@@ -387,6 +397,23 @@ export const upsertSearchDocument = async (
   );
   const observedSource = doc.extractedContentSource;
   const hasObservedSource = observedSource !== null;
+  const citations =
+    doc.kind === "document" &&
+    doc.citationText &&
+    observedSource?.extractedAtToken
+      ? await prepareDocumentCitations(
+          arrayOrEmpty(
+            (
+              await database.query.organizationSettings.findFirst({
+                where: { organizationId: { eq: doc.organizationId } },
+                columns: { practiceJurisdictions: true },
+              })
+            )?.practiceJurisdictions,
+          ).map(({ countryCode }) => countryCode),
+          doc,
+          observedSource.extractedAtToken,
+        )
+      : [];
 
   await withAggregateTransaction(database, async (tx) => {
     // audit: skip - derived search projection synchronized from authoritative entity state
@@ -503,6 +530,10 @@ export const upsertSearchDocument = async (
       return;
     }
     await tx.execute(sql`
+      WITH clear_citations AS (
+        DELETE FROM document_citations
+        WHERE workspace_id = ${doc.workspaceId} AND entity_id = ${doc.entityId}
+      )
       DELETE FROM search_document_preview_passages
       WHERE entity_id = ${doc.entityId}
     `);
@@ -527,6 +558,16 @@ export const upsertSearchDocument = async (
       SET preview_generation = ${previewGeneration}::uuid
       WHERE entity_id = ${doc.entityId}
     `);
+    for (
+      let offset = 0;
+      offset < citations.length;
+      offset += CITATION_BATCH_SIZE
+    ) {
+      // db-await-in-loop: bound statement parameters while publishing this version atomically.
+      await tx
+        .insert(documentCitations)
+        .values(citations.slice(offset, offset + CITATION_BATCH_SIZE));
+    }
     await syncActivity(doc.workspaceId, tx);
   });
 };

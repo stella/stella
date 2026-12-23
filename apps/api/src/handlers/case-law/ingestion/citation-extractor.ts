@@ -1,3 +1,5 @@
+// parser-output-unchanged: [case-law-citations] Only matter text opts into occurrence spans before decision-level deduplication.
+// parser-output-unchanged: [case-law-reviews] The decision section path retains its original patterns and aggregation.
 // parser-output-unchanged: [case-law-citations] Appending identifiers individually preserves their order before normalization.
 // parser-output-unchanged: [case-law-citations] Single-edition documents retain the same citation scopes, scan order and annotations.
 // parser-output-unchanged: [case-law-reviews] Review extraction reads the same primary sections.
@@ -2444,10 +2446,21 @@ const citationSection = ({
   return { index, text, printed, offsets: { starts, ends } };
 };
 
+type PrintedDecisionCitation = {
+  start: number;
+  end: number;
+  citation: ExtractedCitation;
+};
+
+type ScanOptions = {
+  patterns?: readonly RegExp[];
+  occurrences?: PrintedDecisionCitation[];
+};
+
 const citationsOf = (
   sections: { index: number; text: string }[],
   language: string | undefined,
-  patterns: readonly RegExp[] = CITATION_PATTERNS,
+  { patterns = CITATION_PATTERNS, occurrences }: ScanOptions = {},
 ): ExtractedCitation[] => {
   const byKey = new Map<string, ExtractedCitation>();
   const positions = new Map<string, CitationPosition>();
@@ -2577,6 +2590,25 @@ const citationsOf = (
                   section.offsets.ends[matchEnd],
                 )
                 .trim();
+        if (occurrences !== undefined) {
+          const from = section.offsets?.starts[match.index] ?? match.index;
+          const to = section.offsets?.ends[matchEnd] ?? matchEnd;
+          const span = section.printed.slice(from, to);
+          const start = from + span.length - span.trimStart().length;
+          occurrences.push({
+            start,
+            end: start + printedCitation.length,
+            citation: {
+              citationText: printedCitation,
+              sectionIndex: null,
+              citedDecisionTypeHint,
+              identifierType,
+              identifierValue: caseNumber ?? printedCitation,
+              ...observed,
+            },
+          });
+          continue;
+        }
         const existing = byKey.get(dedupKey);
         if (!existing) {
           byKey.set(dedupKey, {
@@ -2632,10 +2664,54 @@ const citationsOf = (
     }
   }
 
+  if (occurrences !== undefined) {
+    return [];
+  }
   mergeCollectionCitations({ byKey, positions, sectionText });
   applyCjeuCitationGroups({ byKey, sections, language });
 
   return [...byKey.values()];
+};
+
+/** Preserve repeated mentions and their own hints before the graph folds them by identity. */
+export const locateDecisionCitations = (
+  text: string,
+): PrintedDecisionCitation[] => {
+  const section = { index: 0, text };
+  const occurrences: PrintedDecisionCitation[] = [];
+  citationsOf([section], undefined, { occurrences });
+  // A pin applies to this printing only. The same docket elsewhere in the
+  // document can name a different opinion. Do not invent spans inside ranges.
+  const atStart = new Map(
+    occurrences.map((occurrence) => [occurrence.start, occurrence]),
+  );
+  for (const { members, ecli } of readCjeuCitationGroups(text, undefined)
+    .groups) {
+    for (const { role, caseNumber, span } of members) {
+      if (role !== "printed") {
+        continue;
+      }
+      let occurrence = atStart.get(span.start);
+      if (occurrence === undefined) {
+        occurrence = {
+          start: span.start,
+          end: span.end,
+          citation: {
+            ...cjeuMemberCitation({ section, caseNumber, span }),
+            citationText: span.text,
+            sectionIndex: null,
+          },
+        };
+        occurrences.push(occurrence);
+        atStart.set(span.start, occurrence);
+      }
+      if (ecli !== null) {
+        occurrence.citation.identifierType = DECISION_IDENTIFIER_TYPES.ECLI;
+        occurrence.citation.identifierValue = ecli.text;
+      }
+    }
+  }
+  return occurrences;
 };
 
 /** These identities use whole decision sections for the cue and ECLI pin. */
@@ -2646,11 +2722,9 @@ export const extractContextualCitationIdentities = (
   if (!readsUsReporterCitations(country)) {
     return extractCitations([...sections], { language });
   }
-  return citationsOf(
-    [...sections],
-    language,
-    CROSS_JURISDICTION_TYPED_PATTERNS,
-  ).filter(
+  return citationsOf([...sections], language, {
+    patterns: CROSS_JURISDICTION_TYPED_PATTERNS,
+  }).filter(
     ({ identifierType }) =>
       identifierType !== DECISION_IDENTIFIER_TYPES.CASE_NUMBER,
   );

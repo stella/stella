@@ -3,6 +3,7 @@ import { Result } from "better-result";
 import type { SafeDb } from "@/api/db/safe-db-types";
 import { ACCOUNT_ACCESS, createSafeHandler } from "@/api/lib/api-handlers";
 import type { WorkspaceHandlerConfig } from "@/api/lib/api-handlers";
+import { arrayOrEmpty } from "@/api/lib/array";
 import type { SafeId } from "@/api/lib/branded-types";
 import { resourceIdSchema, workspaceParams } from "@/api/lib/custom-schema";
 import {
@@ -13,6 +14,8 @@ import {
 } from "@/api/lib/document-content-provenance";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { LIMITS } from "@/api/lib/limits";
+
+const CITATION_PREVIEW_LIMIT = 100;
 
 const readEntityByIdParamsSchema = workspaceParams({
   entityId: resourceIdSchema("entity", { description: "Document entity ID" }),
@@ -53,6 +56,26 @@ export const readEntityByIdHandler = async function* ({
         },
         with: {
           extractedContent: {
+            with: {
+              citations: {
+                columns: {
+                  entityVersionId: true,
+                  ordinal: true,
+                  kind: true,
+                  rawText: true,
+                  start: true,
+                  end: true,
+                  page: true,
+                  jurisdiction: true,
+                  resolution: true,
+                  decisionId: true,
+                  legislationDocumentId: true,
+                  readerPath: true,
+                },
+                orderBy: { ordinal: "asc" },
+                limit: CITATION_PREVIEW_LIMIT + 1,
+              },
+            },
             columns: {
               extractedAt: true,
               sourceEntityVersionId: true,
@@ -151,6 +174,12 @@ export const readEntityByIdHandler = async function* ({
     fields: entity.currentVersion.fields,
   });
 
+  // The relation joins on the precise extraction timestamp. Legacy
+  // projections also need the rollback and current-version checks above.
+  const versionId = entity.currentVersion.id;
+  const citations = arrayOrEmpty(currentExtracted?.citations).filter(
+    (citation) => citation.entityVersionId === versionId,
+  );
   const refusal = entity.currentVersion.emailFilingRefusal;
   const refusedField =
     refusal &&
@@ -159,6 +188,12 @@ export const readEntityByIdHandler = async function* ({
         content.type === "file" && content.id === refusal.sourceFileId,
     );
   return Result.ok({
+    ...(citations.length > 0
+      ? {
+          citations: citations.slice(0, CITATION_PREVIEW_LIMIT),
+          hasMoreCitations: citations.length > CITATION_PREVIEW_LIMIT,
+        }
+      : {}),
     emailFilingRefusal:
       refusal && refusedField
         ? { fieldId: refusedField.id, reason: refusal.reason }
@@ -217,6 +252,12 @@ const readEntityById = createSafeHandler(
       extractionFileFieldId: entity.extractionFileFieldId,
       fields: entity.fields,
       emailFilingRefusal: entity.emailFilingRefusal,
+      ...(entity.citations
+        ? {
+            citations: entity.citations,
+            hasMoreCitations: entity.hasMoreCitations,
+          }
+        : {}),
     });
   },
 );

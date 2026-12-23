@@ -1242,6 +1242,34 @@ const handleReadDocumentTool: TypedMcpToolHandler<
     kind: current.kind,
     name: current.name,
     fields: current.fields,
+    ...(current.citations
+      ? {
+          citations: current.citations.map(
+            ({
+              kind,
+              rawText,
+              start,
+              end,
+              page,
+              resolution,
+              decisionId,
+              legislationDocumentId,
+              readerPath,
+            }) => ({
+              kind,
+              rawText,
+              start,
+              end,
+              page,
+              resolution,
+              decisionId,
+              legislationDocumentId,
+              readerPath,
+            }),
+          ),
+          hasMoreCitations: current.hasMoreCitations,
+        }
+      : {}),
     contentState: processingStates.contentState,
     searchIndexState: processingStates.searchIndexState,
     ...(versionHistory
@@ -2532,6 +2560,7 @@ export const DOCUMENT_TOOL_DEFINITIONS = [
     description:
       "Read a document's metadata and property values by document_id. By default " +
       "returns the current version's name, kind, and property values. " +
+      "When recognized, citations lists up to 100 legal references in reading order with UTF-16 offsets, resolution and reader paths. Check hasMoreCitations for truncation. " +
       "The default response also reports contentState and searchIndexState, " +
       "including an actionable remediation or escalation requirement when " +
       "document text processing is required. " +

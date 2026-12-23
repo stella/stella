@@ -170,6 +170,8 @@ const JSON_COLUMNS_WITHOUT_MEMBER_REFERENCES = [
   "desktop_runners.background_tasks",
   "desktop_time_entry_batches.result",
   "desktop_edit_sessions.checkpoint_scan_warnings",
+  "document_citations.decision_identifier",
+  "document_citations.provision_reference",
   "document_review_findings.payload",
   "document_review_parties.parties",
   "document_review_runs.basis",

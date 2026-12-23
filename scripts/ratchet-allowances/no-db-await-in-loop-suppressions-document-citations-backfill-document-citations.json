@@ -1,0 +1,6 @@
+{
+  "metric": "no-db-await-in-loop-suppressions",
+  "file": "apps/api/scripts/backfill-document-citations.ts",
+  "delta": 1,
+  "reason": "Bound concurrent database and memory use by processing one document per transaction in each backfill page."
+}

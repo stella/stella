@@ -1,9 +1,9 @@
 {
   "name": "read_document",
   "nameChars": 13,
-  "descriptionChars": 599,
+  "descriptionChars": 765,
   "inputSchemaChars": 724,
-  "totalChars": 1336,
-  "estimatedTokens": 506,
-  "modelVisibleTokens": 540
+  "totalChars": 1502,
+  "estimatedTokens": 561,
+  "modelVisibleTokens": 596
 }

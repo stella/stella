@@ -1036,6 +1036,7 @@ describe("MCP anonymization canary corpus", () => {
     async (tool) => {
       const nameSeed = mkSeed(tool, 0);
       const fieldValueSeed = mkSeed(tool, 1);
+      const citationSeed = mkSeed(tool, 2);
       const versionLabelSeed = mkSeed(tool, 3);
       const versionDescriptionSeed = mkSeed(tool, 4);
       const tx = {
@@ -1047,7 +1048,28 @@ describe("MCP anonymization canary corpus", () => {
               kind: "document",
               name: nameSeed,
               updatedAt: new Date("2026-01-01T00:00:00.000Z"),
-              extractedContent: null,
+              extractedContent: {
+                extractedAt: new Date("2026-01-02T00:00:00.000Z"),
+                sourceEntityVersionId: "ver_current",
+                sourceFieldId: "source_field",
+                sourceFileId: "source_file",
+                sourceSha256Hex: "a".repeat(64),
+                citations: [
+                  {
+                    entityVersionId: "ver_current",
+                    ordinal: 0,
+                    kind: "decision",
+                    rawText: citationSeed,
+                    resolution: "unresolved",
+                    start: 0,
+                    end: citationSeed.length,
+                    page: null,
+                    decisionId: null,
+                    legislationDocumentId: null,
+                    readerPath: null,
+                  },
+                ],
+              },
               // readEntityByIdHandler reads the current version's fields via the
               // `currentVersion` relation (folded into one tombstone-safe query).
               currentVersion: {
@@ -1055,6 +1077,18 @@ describe("MCP anonymization canary corpus", () => {
                 id: "ver_current",
                 stamp: null,
                 fields: [
+                  {
+                    id: "source_field",
+                    propertyId: "file_prop",
+                    content: {
+                      version: 1,
+                      type: "file",
+                      id: "source_file",
+                      fileName: "brief.pdf",
+                      mimeType: "application/pdf",
+                      sha256Hex: "a".repeat(64),
+                    },
+                  },
                   {
                     id: "field_1",
                     propertyId: "prop_1",
@@ -1112,6 +1146,7 @@ describe("MCP anonymization canary corpus", () => {
       const seeds = [
         nameSeed,
         fieldValueSeed,
+        citationSeed,
         versionLabelSeed,
         versionDescriptionSeed,
       ];

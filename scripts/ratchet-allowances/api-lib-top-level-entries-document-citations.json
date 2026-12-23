@@ -1,0 +1,5 @@
+{
+  "metric": "api-lib-top-level-entries",
+  "delta": 1,
+  "reason": "Document citation extraction, public corpus lookup and projection are shared by live ingestion and the resumable backfill."
+}
