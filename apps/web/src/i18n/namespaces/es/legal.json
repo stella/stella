@@ -767,6 +767,8 @@
     "importCommitAction": "Importar {count, plural, one {# archivo} many {# archivos} other {# archivos}}",
     "importDialogDescription": "Los metadatos se han obtenido de los archivos subidos. Revíselos o corríjalos antes de añadirlos a la biblioteca de la organización.",
     "importDialogTitle": "Importar {count, plural, one {# archivo} many {# archivos} other {# archivos}} a la biblioteca",
+    "importEditionChanged": "No se ha añadido nada porque otra persona añadió un archivo a esta edición al mismo tiempo. Inténtalo de nuevo.",
+    "importEditionFilesIncomplete": "No se ha añadido nada. No se pueden determinar todos los archivos de los que procede esta edición y se perdería el texto del que falte. Importa el libro con todos sus archivos como una edición nueva.",
     "importNothingSaved": "El libro no se ha importado y no se ha guardado nada, porque un servicio necesario no ha respondido. Inténtalo de nuevo en unos minutos.",
     "importing": "Importando…",
     "inYourLibrary": "En tu biblioteca",

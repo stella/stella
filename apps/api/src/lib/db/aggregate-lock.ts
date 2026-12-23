@@ -5875,6 +5875,40 @@ export const lockLibraryWorkForRemoval = async (
     .for("update");
 };
 
+type LibraryEditionLock = {
+  organizationId: SafeId<"organization">;
+  editionId: SafeId<"libraryEdition">;
+};
+
+// The revisions before their edition, as removal and publication take them.
+export const lockLibraryEdition = async (
+  tx: Transaction,
+  { organizationId, editionId }: LibraryEditionLock,
+) => {
+  await tx
+    .select({ id: libraryRevisions.id })
+    .from(libraryRevisions)
+    .where(
+      and(
+        eq(libraryRevisions.editionId, editionId),
+        eq(libraryRevisions.organizationId, organizationId),
+      ),
+    )
+    .for("update");
+  const [edition] = await tx
+    .select({ activeRevisionId: libraryEditions.activeRevisionId })
+    .from(libraryEditions)
+    .where(
+      and(
+        eq(libraryEditions.id, editionId),
+        eq(libraryEditions.organizationId, organizationId),
+      ),
+    )
+    .limit(1)
+    .for("update");
+  return edition ?? null;
+};
+
 type LockCaseLawSourceIngestionLeaseOptions = {
   tx: Transaction;
   sourceId: SafeId<"caseLawSource">;

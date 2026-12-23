@@ -773,6 +773,7 @@ export const TAGGED_FAILURE_REASON = {
   IngestDocxError: "tagged_failure",
   IngestEpubError: "tagged_failure",
   IngestMarkdownError: "tagged_failure",
+  LibraryRevisionSupersededError: "conflict",
   MarkdownBookError: "tagged_failure",
   HeldLawReadError: "tagged_failure",
   IngestPdfError: "tagged_failure",

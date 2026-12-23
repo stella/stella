@@ -1,0 +1,399 @@
+import { panic } from "better-result";
+import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { and, eq } from "drizzle-orm";
+import fc from "fast-check";
+import * as v from "valibot";
+
+import {
+  LIBRARY_EDITION_CHANGED_CODE,
+  LIBRARY_EDITION_FILES_INCOMPLETE_CODE,
+} from "@stll/api-contract/library";
+import { MARKDOWN_MIME_TYPE } from "@stll/api-contract/mime-types";
+import { assertProperty } from "@stll/property-testing";
+
+import {
+  libraryEditions,
+  libraryRevisionParts,
+  libraryRevisions,
+  librarySections,
+  librarySourceFiles,
+  libraryWorks,
+} from "@/api/db/schema";
+import { envBase } from "@/api/env-base";
+import createEdition from "@/api/handlers/library/editions/create";
+import importFiles from "@/api/handlers/library/imports/create";
+import commitUploads from "@/api/handlers/library/imports/uploads/commits/create";
+import { createSafeId, type SafeId, toSafeId } from "@/api/lib/branded-types";
+import { libraryImportUploadKey } from "@/api/lib/library/source-upload";
+import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
+import { createTestHandlerContext } from "@/api/tests/helpers/handler-context";
+import { seedLibraryEditions } from "@/api/tests/helpers/library-editions";
+import { libraryActor } from "@/api/tests/helpers/library-rls-actor";
+import { executeRowsScopedDb } from "@/api/tests/helpers/pglite-rows-scoped-db";
+import {
+  getRlsFixture,
+  releaseRlsFixture,
+} from "@/api/tests/security/rls-fixture";
+
+let fixture: Awaited<ReturnType<typeof getRlsFixture>>;
+// timeout: the first suite initializes the shared PGlite schema
+beforeAll(async () => {
+  fixture = await getRlsFixture();
+}, 120_000);
+afterAll(releaseRlsFixture);
+
+/** The ways a book comes in, and the ways a file is added to it. */
+const ORIGINS = ["edition", "import"] as const;
+const ROUTES = ["direct", "uploaded"] as const;
+
+const fileOf = (name: string, headings: readonly string[]) =>
+  new File(
+    [
+      headings
+        .map((heading) => `# ${heading}\n\nText ${heading}.\n`)
+        .join("\n"),
+    ],
+    `${name}.md`,
+    { type: MARKDOWN_MIME_TYPE },
+  );
+
+const withLibrary = async (
+  run: (library: Awaited<ReturnType<typeof openLibrary>>) => Promise<void>,
+) => {
+  const store = startFakeS3();
+  try {
+    const library = await openLibrary(store);
+    try {
+      await run(library);
+    } finally {
+      await fixture.testDb
+        .delete(libraryWorks)
+        .where(eq(libraryWorks.id, library.workId));
+    }
+  } finally {
+    store.stop();
+  }
+};
+
+const openLibrary = async (store: ReturnType<typeof startFakeS3>) => {
+  const { testDb } = fixture;
+  const { organizationId, userId, context } = libraryActor(fixture);
+  const owner = (route: string) =>
+    context({ role: "owner", method: "POST", route });
+  const { workId } = await seedLibraryEditions({
+    scope: executeRowsScopedDb(owner("/v1/library/works").scopedDb),
+    organizationId,
+    actorUserId: userId,
+  });
+  const partsOf = (file: File) => [
+    // What the import dialog proposes for the first file of every import.
+    { fileIndex: 0, logicalPartId: "part-001", partLabel: file.name },
+  ];
+  const direct = async (manifest: object, file: File) =>
+    await importFiles.handler(
+      createTestHandlerContext<Parameters<typeof importFiles.handler>[0]>({
+        ...owner("/v1/library/imports/commit"),
+        body: v.parse(importFiles.config.body, {
+          files: file,
+          manifestJson: JSON.stringify({ ...manifest, parts: partsOf(file) }),
+        }),
+      }),
+    );
+  const uploaded = async (manifest: object, file: File) => {
+    const uploadId = createSafeId<"libraryImportUpload">();
+    store.put(
+      envBase.S3_BUCKET,
+      libraryImportUploadKey({ organizationId, uploadId }),
+      new Uint8Array(await file.arrayBuffer()),
+      MARKDOWN_MIME_TYPE,
+    );
+    return await commitUploads.handler(
+      createTestHandlerContext<Parameters<typeof commitUploads.handler>[0]>({
+        ...owner("/v1/library/imports/uploads/commit"),
+        body: v.parse(commitUploads.config.body, {
+          uploads: [
+            { uploadId, fileName: file.name, mimeType: MARKDOWN_MIME_TYPE },
+          ],
+          manifest: { ...manifest, parts: partsOf(file) },
+        }),
+      }),
+    );
+  };
+  const revisionOf = async (
+    editionId: SafeId<"libraryEdition">,
+    revisionNumber: number,
+  ) => {
+    const [revision] = await testDb
+      .select({ id: libraryRevisions.id })
+      .from(libraryRevisions)
+      .where(
+        and(
+          eq(libraryRevisions.editionId, editionId),
+          eq(libraryRevisions.revisionNumber, revisionNumber),
+        ),
+      );
+    return revision?.id ?? panic("The revision was not stored");
+  };
+  const listedFile = async (
+    revisionId: SafeId<"libraryRevision">,
+    name: string,
+  ) => {
+    const [file] = await testDb
+      .select({ id: librarySourceFiles.id })
+      .from(libraryRevisionParts)
+      .innerJoin(
+        librarySourceFiles,
+        eq(librarySourceFiles.id, libraryRevisionParts.sourceFileId),
+      )
+      .where(
+        and(
+          eq(libraryRevisionParts.revisionId, revisionId),
+          eq(librarySourceFiles.filename, name),
+        ),
+      );
+    return file?.id ?? panic("The file is not listed");
+  };
+  const unlistFile = async (
+    revisionId: SafeId<"libraryRevision">,
+    sourceFileId: SafeId<"librarySourceFile">,
+  ) => {
+    await testDb
+      .delete(libraryRevisionParts)
+      .where(
+        and(
+          eq(libraryRevisionParts.revisionId, revisionId),
+          eq(libraryRevisionParts.sourceFileId, sourceFileId),
+        ),
+      );
+  };
+  return {
+    workId,
+    create: async (origin: (typeof ORIGINS)[number], file: File) => {
+      if (origin === "import") {
+        const { editionId } = v.parse(
+          v.object({ editionId: v.string() }),
+          await direct({ mode: "new_edition", workId }, file),
+        );
+        return toSafeId<"libraryEdition">(editionId);
+      }
+      const { edition } = v.parse(
+        v.object({ edition: v.object({ id: v.string() }) }),
+        await createEdition.handler(
+          createTestHandlerContext<Parameters<typeof createEdition.handler>[0]>(
+            {
+              ...owner("/v1/library/works/:workId/editions"),
+              params: { workId },
+              body: v.parse(createEdition.config.body, {
+                editionLabel: "1. vydání",
+                source: file,
+              }),
+            },
+          ),
+        ),
+      );
+      return toSafeId<"libraryEdition">(edition.id);
+    },
+    add: async (
+      route: (typeof ROUTES)[number],
+      editionId: string,
+      file: File,
+    ) =>
+      await { direct, uploaded }[route](
+        { mode: "append_parts", editionId },
+        file,
+      ),
+    /** Leaves the first revision as it was stored before files were listed. */
+    forget: async (editionId: SafeId<"libraryEdition">) => {
+      const first = await revisionOf(editionId, 1);
+      await testDb
+        .update(librarySections)
+        .set({ sourceFileId: null, logicalPartId: null })
+        .where(eq(librarySections.revisionId, first));
+      await testDb
+        .delete(libraryRevisionParts)
+        .where(eq(libraryRevisionParts.revisionId, first));
+    },
+    /** Takes a file and its text out of the second revision. */
+    leaveOut: async (editionId: SafeId<"libraryEdition">, name: string) => {
+      const revisionId = await revisionOf(editionId, 2);
+      const sourceFileId = await listedFile(revisionId, name);
+      await testDb
+        .delete(librarySections)
+        .where(
+          and(
+            eq(librarySections.revisionId, revisionId),
+            eq(librarySections.sourceFileId, sourceFileId),
+          ),
+        );
+      await unlistFile(revisionId, sourceFileId);
+    },
+    /** Takes only the entry of a file out of the second revision. */
+    unlist: async (editionId: SafeId<"libraryEdition">, name: string) => {
+      const revisionId = await revisionOf(editionId, 2);
+      await unlistFile(revisionId, await listedFile(revisionId, name));
+    },
+    /** What a reader of the edition is shown, in order. */
+    read: async (editionId: SafeId<"libraryEdition">) => {
+      const [edition] = await testDb
+        .select({ revisionId: libraryEditions.activeRevisionId })
+        .from(libraryEditions)
+        .where(eq(libraryEditions.id, editionId));
+      const revisionId = edition?.revisionId ?? panic("A published book");
+      return {
+        titles: (
+          await testDb
+            .select({ title: librarySections.title })
+            .from(librarySections)
+            .where(eq(librarySections.revisionId, revisionId))
+            .orderBy(librarySections.sectionIndex)
+        ).map(({ title }) => title),
+        files: (
+          await testDb
+            .select({ name: librarySourceFiles.filename })
+            .from(libraryRevisionParts)
+            .innerJoin(
+              librarySourceFiles,
+              eq(librarySourceFiles.id, libraryRevisionParts.sourceFileId),
+            )
+            .where(eq(libraryRevisionParts.revisionId, revisionId))
+            .orderBy(libraryRevisionParts.ordinal)
+        ).map(({ name }) => name),
+      };
+    },
+  };
+};
+
+describe("adding a file to a book", () => {
+  test.each(
+    ORIGINS.flatMap((origin) =>
+      ROUTES.map((route) => [origin, route] as const),
+    ),
+  )(
+    "a book from the %s form keeps its text when a file is added by the %s route",
+    async (origin, route) => {
+      await withLibrary(async ({ add, create, read }) => {
+        const editionId = await create(origin, fileOf("louky", ["Louky"]));
+        const answer = await add(route, editionId, fileOf("mraky", ["Mraky"]));
+        expect(answer).toMatchObject({ partCount: 2, parseStatus: "ready" });
+        expect(await read(editionId)).toEqual({
+          titles: ["Louky", "Mraky"],
+          files: ["louky.md", "mraky.md"],
+        });
+      });
+    },
+  );
+
+  test("an edition stored without its list of files gets the list, and its text stays", async () => {
+    await withLibrary(async ({ add, create, forget, read }) => {
+      const editionId = await create("edition", fileOf("louky", ["Louky"]));
+      await forget(editionId);
+      await add("direct", editionId, fileOf("mraky", ["Mraky"]));
+      expect(await read(editionId)).toEqual({
+        titles: ["Louky", "Mraky"],
+        files: ["louky.md", "mraky.md"],
+      });
+    });
+  });
+
+  test("a file the active revision was made without returns with the next one", async () => {
+    await withLibrary(async ({ add, create, forget, leaveOut, read }) => {
+      const editionId = await create("edition", fileOf("louky", ["Louky"]));
+      await add("direct", editionId, fileOf("mraky", ["Mraky"]));
+      await leaveOut(editionId, "louky.md");
+      await forget(editionId);
+      expect(await read(editionId)).toEqual({
+        titles: ["Mraky"],
+        files: ["mraky.md"],
+      });
+      await add("direct", editionId, fileOf("reky", ["Řeky"]));
+      expect(await read(editionId)).toEqual({
+        titles: ["Louky", "Mraky", "Řeky"],
+        files: ["louky.md", "mraky.md", "reky.md"],
+      });
+    });
+  });
+
+  test.each(ROUTES)(
+    "a file is refused by the %s route while a listed file is missing",
+    async (route) => {
+      await withLibrary(async ({ add, create, read, unlist }) => {
+        const editionId = await create("import", fileOf("louky", ["Louky"]));
+        await add("direct", editionId, fileOf("mraky", ["Mraky"]));
+        await unlist(editionId, "louky.md");
+        const before = await read(editionId);
+        expect(
+          await add(route, editionId, fileOf("reky", ["Řeky"])),
+        ).toMatchObject({
+          code: 409,
+          response: { code: LIBRARY_EDITION_FILES_INCOMPLETE_CODE },
+        });
+        expect(await read(editionId)).toEqual(before);
+      });
+    },
+  );
+
+  test("of two files added at once, each is in the book or refused", async () => {
+    await withLibrary(async ({ add, create, read }) => {
+      const editionId = await create("import", fileOf("louky", ["Louky"]));
+      const names = ["Mraky", "Řeky"];
+      const answers = await Promise.all(
+        names.map(async (name) =>
+          v.parse(
+            v.union([
+              v.object({ parseStatus: v.literal("ready") }),
+              v.object({
+                code: v.literal(409),
+                response: v.object({
+                  code: v.literal(LIBRARY_EDITION_CHANGED_CODE),
+                }),
+              }),
+            ]),
+            await add("direct", editionId, fileOf(name, [name])),
+          ),
+        ),
+      );
+      const { titles } = await read(editionId);
+      expect(titles.at(0)).toBe("Louky");
+      expect(new Set(titles.slice(1))).toEqual(
+        new Set(
+          names.filter((_, index) => "parseStatus" in (answers[index] ?? {})),
+        ),
+      );
+    });
+  });
+
+  // timeout: every run imports up to three books through the handlers
+  test("library sections stay when files are added", async () => {
+    const headings = fc.uniqueArray(
+      fc.constantFrom("Louky", "Mraky", "§ 1 Tráva", "§ 2 Déšť"),
+      { minLength: 1, maxLength: 3 },
+    );
+    await assertProperty(
+      "library sections stay when files are added",
+      fc.asyncProperty(
+        fc.constantFrom(...ORIGINS),
+        headings,
+        fc.array(fc.tuple(fc.constantFrom(...ROUTES), headings), {
+          minLength: 1,
+          maxLength: 2,
+        }),
+        async (origin, first, additions) => {
+          await withLibrary(async ({ add, create, read }) => {
+            const editionId = await create(origin, fileOf("0", first));
+            const titles = [...first];
+            const files = ["0.md"];
+            for (const [index, [route, added]] of additions.entries()) {
+              const file = fileOf(String(index + 1), added);
+              // db-await-in-loop: each file is added to what the last one left
+              await add(route, editionId, file);
+              titles.push(...added);
+              files.push(file.name);
+              expect(await read(editionId)).toEqual({ titles, files });
+            }
+          });
+        },
+      ),
+      { numRuns: 5 },
+    );
+  }, 120_000);
+});

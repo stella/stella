@@ -767,6 +767,8 @@
     "importCommitAction": "{count, plural, one {# fájl} other {# fájl}} importálása",
     "importDialogDescription": "A metaadatok a feltöltött fájlokból származnak. Ellenőrizze vagy módosítsa őket, mielőtt hozzáadja a művet a szervezet könyvtárához.",
     "importDialogTitle": "{count, plural, one {# fájl} other {# fájl}} importálása a könyvtárba",
+    "importEditionChanged": "Semmi sem lett hozzáadva, mert ezzel egy időben valaki más is hozzáadott egy fájlt ehhez a kiadáshoz. Próbálja újra.",
+    "importEditionFilesIncomplete": "Semmi sem lett hozzáadva. Nem állapítható meg az összes fájl, amelyből ez a kiadás készült, és a hiányzó fájl szövege elveszne. Importálja a könyvet az összes fájljával új kiadásként.",
     "importNothingSaved": "A könyv importálása nem történt meg, és semmi sem lett mentve, mert egy szükséges szolgáltatás nem válaszolt. Próbálja újra néhány perc múlva.",
     "importing": "Importálás folyamatban…",
     "inYourLibrary": "A könyvtáradban",
