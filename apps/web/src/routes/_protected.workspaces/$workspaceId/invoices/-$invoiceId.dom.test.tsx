@@ -1218,7 +1218,7 @@ test.each([
     confirm: messages.billing.invoices.credit.create,
     reply: { id: FOLLOW_UP_ID },
     afterwards: {
-      lines: [{ ...BILLED_LINE, creditedById: BILLED_LINE.id }],
+      lines: [{ ...BILLED_LINE, creditedById: FOLLOW_UP_ID }],
       removal: { type: "correct-only" },
     },
   },
