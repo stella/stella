@@ -284,6 +284,57 @@ test("saved-template discovery supplies a required clause-only input to the moun
   }
 });
 
+test("a required field that is left empty is marked until it is filled", async () => {
+  const { view, queryClient } = renderFillPage(
+    <TemplateForm
+      conditions={[]}
+      fields={[
+        {
+          path: "party",
+          kind: "string",
+          label: "Party",
+          required: true,
+          count: 1,
+        },
+        {
+          path: "amount",
+          kind: "string",
+          inputType: "number",
+          label: "Amount",
+          required: true,
+          count: 1,
+        },
+        { path: "note", kind: "string", label: "Note", count: 1 },
+      ]}
+      fileName="Restored_Contract.docx"
+      structureErrors={[]}
+      templateId={TEMPLATE_ID}
+      onBack={() => undefined}
+      onDone={() => undefined}
+    />,
+  );
+  const field = (label: string) =>
+    view.getByLabelText(new RegExp(`^${label}`, "u"));
+  const marked = (label: string) =>
+    field(label).getAttribute("aria-invalid") === "true";
+  try {
+    const party = await view.findByRole("textbox", { name: /^Party/u });
+    const names = ["Party", "Amount", "Note"];
+    expect(names.map(marked)).toEqual([false, false, false]);
+    for (const name of names) {
+      fireEvent.blur(field(name));
+    }
+    await waitFor(() => expect(names.map(marked)).toEqual([true, true, false]));
+    fireEvent.change(party, { target: { value: "Acme" } });
+    await waitFor(() =>
+      expect(names.map(marked)).toEqual([false, true, false]),
+    );
+  } finally {
+    view.unmount();
+    queryClient.clear();
+  }
+});
+
 test("submitting restored values copies nested paths and preserves existing numeric and repeat values", async () => {
   submittedFills.length = 0;
   filledDocument = await downloadDocxFixture("Main, Prague");
