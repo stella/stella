@@ -226,8 +226,45 @@ geometrically.
   visually hidden until focus reveals it (a skip link, the data
   table's keyboard row action) stays in the tab order by design. [review]
 
-Confirm a destructive action with `@stll/ui/destructive-confirm-dialog`, report
-an outcome with `@stll/ui/toast`, and put a field error next to the field.
+Report an outcome with `@stll/ui/toast` and put a field error next to the field.
+
+## Destructive Actions
+
+- **Deleting saved work is never one click.** Offer undo or ask first.
+  Removing a row that was never saved, clearing a filter, or a change the
+  same control reverses (unassign, untick) runs at once. [review]
+- **Undo when the write can be held back or fully reversed**, and the item is
+  small or removed often. The toast names what was removed and carries the
+  undo action; if closing it makes the removal final, the copy says so.
+  [review]
+- **Confirm when nothing brings it back**, when it reaches other people or
+  cuts off access, or when it takes other records with it. The dialog names
+  the item and what goes with it, and its button repeats the verb ("Delete
+  matter"), never "OK" or "Yes". On the web, removals that end a matter, an
+  account or shared settings use `@stll/ui/destructive-confirm-dialog`, where
+  the person types the name. [review]
+
+## Saving, Failure & Drafts
+
+- **Say how a surface saves.** One that saves by itself shows saving, saved
+  and failed in one fixed place; one with a Save button shows that there are
+  unsaved changes. Never mix the two on one surface. [review]
+- **A failed save stays visible** beside the work, with a retry, until it
+  succeeds or the person discards it. A toast that fades is not enough.
+  [review]
+- **Leaving never drops a draft silently.** Pages register unsaved work
+  through `useUnsavedWork` (`no-direct-unsaved-work-guard`); dialogs report
+  it through `DialogFormState`.
+  [test: apps/web/src/dialog-form-inventory.test.ts]
+- **An error says what happened and what to do next.** Name the action that
+  failed, whether anything was saved, and the step that gets past it. [review]
+
+## One Name per Action
+
+An action has one verb across web, desktop, mobile and chat, in button,
+dialog, toast and menu alike: "Delete" destroys, "Remove" takes an item out of
+a place it can return to, "Discard" drops unsaved work, "Archive" can be
+restored. Reuse the existing translation before adding a string. [review]
 
 ## Lists, Settings Pages & Search
 
@@ -463,10 +500,9 @@ ornament.
   specific microcopy. [review]
 - **No generic copy shapes.** No "not just X, it's Y"; no "Get
   started" or "Learn more" labels (name what the button does); no
-  exclamation marks in success messages; no "Oops!" errors (say what
-  failed and what to do next); English headings and labels use
-  sentence case, not Title Case, and each translation follows its
-  own locale's capitalization. [review]
+  exclamation marks in success messages; no "Oops!" errors; English
+  headings and labels use sentence case, not Title Case, and each
+  translation follows its own locale's capitalization. [review]
 - **No decorative scroll indicators** (bouncing chevrons,
   "Scroll to explore" text). If content scrolls, the scrollbar
   is sufficient affordance. [review]
