@@ -91,6 +91,12 @@ export const SK_PROFILE = {
     "do",
     "z",
   ],
+  sharedNameGrammar: {
+    currentLawWords: ["teraz", "aktuálne", "dnes", "v súčasnosti"],
+    pageTerms: ["s.", "str."],
+    inLegalWriting: [],
+  },
+
   versionGrammar: {
     dateStatements: [
       { prefix: "v znení účinnom do", relation: "until" },

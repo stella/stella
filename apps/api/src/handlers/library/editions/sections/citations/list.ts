@@ -50,12 +50,12 @@ const UNPROJECTED_CITATION_OCCURRENCE_COLUMNS = [
   "noteId",
   "evidence",
   "actContextBasis",
-  "resolutionReason",
 ] as const satisfies readonly (keyof LibraryCitationOccurrenceRow)[];
 
 const CITATION_OCCURRENCE_COLUMNS = {
   id: libraryCitationOccurrences.id,
   resolutionStatus: libraryCitationOccurrences.resolutionStatus,
+  resolutionReason: libraryCitationOccurrences.resolutionReason,
   targetKind: libraryCitationOccurrences.targetKind,
   targetJurisdiction: libraryCitationOccurrences.targetJurisdiction,
   targetEli: libraryCitationOccurrences.targetEli,

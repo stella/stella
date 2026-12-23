@@ -256,6 +256,8 @@ type ExtractArgs = {
   /** What acts other than the book's are read as. */
   others?: ActProvisions;
   language?: string | null;
+  /** Paragraphs that come after the text in its section. */
+  following?: readonly string[];
 };
 
 const extract = async ({
@@ -265,6 +267,7 @@ const extract = async ({
   provisions = EVERY_PROVISION,
   others = EVERY_PROVISION,
   language = null,
+  following = [],
 }: ExtractArgs) => {
   const base = {
     id: "b",
@@ -286,6 +289,13 @@ const extract = async ({
             evidence === "heading"
               ? { ...base, type: "heading", level: 1 }
               : { ...base, type: "paragraph" },
+            ...following.map((paragraph, index) => ({
+              id: `f${String(index)}`,
+              anchorId: `f${String(index)}`,
+              plainText: paragraph,
+              inlines: [{ type: "text" as const, text: paragraph }],
+              type: "paragraph" as const,
+            })),
           ],
         },
       ],
@@ -841,6 +851,207 @@ describe("the act a bare provision reference is linked to", () => {
         ["§ 5", null],
         ["§ 7", CZECH.eli],
       ],
+    );
+  });
+});
+
+/**
+ * Names an older act bore before the book's, with a year the older act was
+ * in force and the first one a source settles the name in.
+ */
+const SHARED_NAMES = [
+  {
+    eli: "eli/cz/sb/2006/262",
+    jurisdiction: "CZE",
+    names: ["zákoníku práce", "ZP", "zák. práce"],
+    now: "nyní",
+    until: "ve znění účinném do",
+    older: 2003,
+    settled: 2012,
+  },
+  {
+    eli: "eli/cz/sb/2012/89",
+    jurisdiction: "CZE",
+    names: ["občanského zákoníku", "OZ", "o. z.", "obč. zák.", "Obč. zák."],
+    now: "v současné době podle ustanovení",
+    until: "ve znění účinném do",
+    older: 2010,
+    settled: 2019,
+  },
+  {
+    eli: "eli/sk/zz/2001/311",
+    jurisdiction: "SVK",
+    names: ["Zákonníka práce", "Zák. práce"],
+    now: "teraz",
+    until: "v znení účinnom do",
+    older: 1999,
+    settled: 2008,
+  },
+] as const;
+
+/** Sources as books print them, by the year of the docket or the issue. */
+const SOURCES = [
+  (year: number) => `(Nejvyšší soud 99 Xy 12/${String(year)})`,
+  (year: number) => `[KS 9 Xy 12/${String(year)}, Sbírka vzorů s. 40]`,
+  (year: number) => `(Sbírka vzorů ${String(year)}, s. 40).`,
+];
+const UNDATED = "(Sbírka vzorů, s. 40)";
+
+/** What becomes of the one reference to the book's act in a passage. */
+const outcomeOf = async ({
+  law: { eli, jurisdiction },
+  text,
+  following = [],
+}: {
+  law: (typeof SHARED_NAMES)[number];
+  text: string;
+  following?: readonly string[];
+}) => {
+  const [found] = await extract({
+    locale: { eli, jurisdiction },
+    text,
+    following,
+  });
+  expect(found?.rawText).toStartWith("§ 52");
+  if (found?.targetEli === eli) {
+    return "linked";
+  }
+  expect(found).toMatchObject({
+    targetEli: null,
+    resolutionStatus: "unresolved",
+    resolutionReason: "act_name_shared",
+  });
+  return "open";
+};
+
+describe("a name an older act bore before the book's", () => {
+  for (const law of SHARED_NAMES) {
+    for (const name of law.names) {
+      const passage = `Podle § 52 ${name} platí, že mlha stoupá.`;
+      const dated = (year: number) =>
+        `(Nejvyšší soud 99 Xy 12/${String(year)})`;
+      const cases = [
+        [
+          "an old source in the next paragraph",
+          passage,
+          [dated(law.older)],
+          "open",
+        ],
+        [
+          "an old source in its own paragraph",
+          `${passage} ${dated(law.older)}`,
+          [],
+          "open",
+        ],
+        [
+          "an old source after another paragraph",
+          passage,
+          ["Louka je mokrá.", dated(law.older)],
+          "open",
+        ],
+        ["a source without a year", passage, [UNDATED], "open"],
+        [
+          "a source from soon after the change",
+          passage,
+          [dated(law.settled - 1)],
+          "open",
+        ],
+        ["a young source", passage, [dated(law.settled)], "linked"],
+        [
+          "a young source in its own paragraph",
+          `${passage} ${dated(law.settled)}`,
+          [],
+          "linked",
+        ],
+        ["no source", passage, ["Louka je mokrá."], "linked"],
+        [
+          "the source of the next passage",
+          passage,
+          ["Z rozhodnutí:", dated(law.older)],
+          "linked",
+        ],
+        [
+          "the law in force beside an old source",
+          `Srov. (${law.now} § 52 ${name}).`,
+          [dated(law.older)],
+          "linked",
+        ],
+        [
+          "the wording of the older act",
+          `§ 52 ${name} ${law.until} 1. 1. 1999 platí.`,
+          [],
+          "open",
+        ],
+      ] as const;
+      for (const [title, text, following, expected] of cases) {
+        test(`${name} beside ${title} is ${expected}`, async () => {
+          expect(await outcomeOf({ law, text, following })).toBe(expected);
+        });
+      }
+    }
+  }
+
+  test("a name only one act has borne is linked beside an old source", async () => {
+    const [found] = await extract({
+      locale: CZECH,
+      text: "Podle § 52 NOZ platí, že mlha stoupá.",
+      following: ["(Nejvyšší soud 99 Xy 12/2003)"],
+    });
+    expect(found?.targetEli).toBe(CZECH.eli);
+  });
+
+  test("legal writing's name for the newer act is no link to the older", async () => {
+    const [found] = await extract({
+      locale: { eli: "eli/cz/sb/1964/40", jurisdiction: "CZE" },
+      text: "Podle § 52 obč. zák. platí, že mlha stoupá.",
+    });
+    expect(found).toMatchObject({
+      targetEli: null,
+      resolutionStatus: "unresolved",
+    });
+  });
+
+  test("an act named by its number is linked beside an old source", async () => {
+    const [found] = await extract({
+      locale: CZECH,
+      text: "Podle § 52 zákona č. 89/2012 Sb. platí, že mlha stoupá.",
+      following: ["(Nejvyšší soud 99 Xy 12/2003)"],
+    });
+    expect(found?.targetEli).toBe(CZECH.eli);
+  });
+
+  test("library link by a shared name stays with a later source", async () => {
+    await assertProperty(
+      "library link by a shared name stays with a later source",
+      fc.asyncProperty(
+        fc.constantFrom(...SHARED_NAMES).chain((law) =>
+          fc.record({
+            law: fc.constant(law),
+            name: fc.constantFrom(...law.names),
+          }),
+        ),
+        fc.constantFrom("Podle ", "Srov. ", "Nyní ", ""),
+        fc.constantFrom(...SOURCES),
+        fc.boolean(),
+        fc.tuple(
+          fc.integer({ min: 1970, max: 2025 }),
+          fc.integer({ min: 1970, max: 2025 }),
+        ),
+        async ({ law, name }, open, source, isOwnParagraph, years) => {
+          const [earlier, later] = years.toSorted((a, b) => a - b);
+          const outcomeIn = async (year: number) => {
+            const passage = `${open}§ 52 ${name} platí, že mlha stoupá.`;
+            return await outcomeOf({
+              law,
+              text: isOwnParagraph ? passage : `${passage} ${source(year)}`,
+              following: isOwnParagraph ? [source(year)] : [],
+            });
+          };
+          if ((await outcomeIn(earlier ?? 0)) === "linked") {
+            expect(await outcomeIn(later ?? 0)).toBe("linked");
+          }
+        },
+      ),
     );
   });
 });

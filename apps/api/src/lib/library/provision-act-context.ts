@@ -22,7 +22,10 @@ import type {
   WorkIdentifier,
 } from "@stll/legal-atlas/provision-citation-profile";
 import type { AdmittedProfile } from "@stll/legal-atlas/provision-citation-profiles";
-import { resolveActCitation } from "@stll/legal-atlas/provision-citation-resolve";
+import {
+  resolveActCitation,
+  sharedActNameSince,
+} from "@stll/legal-atlas/provision-citation-resolve";
 import { regExpEscape } from "@stll/text-normalize";
 
 /** An act's identity across the spellings of its collection. */
@@ -32,7 +35,11 @@ type ProvisionActContext =
   /** Nothing beside the reference names an act. */
   | { type: "unnamed" }
   /** The act the caller asked about is named beside the reference. */
-  | { type: "scope_act" }
+  | {
+      type: "scope_act";
+      /** Since when the name means it, where an older act bore it before. */
+      nameSharedSince: string | null;
+    }
   /** Another act is named, or an act that cannot be told. */
   | { type: "other_act" };
 
@@ -356,7 +363,10 @@ const readerFor = (profile: AdmittedProfile): ActNameReader => {
 };
 
 const UNNAMED = { type: "unnamed" } as const satisfies ProvisionActContext;
-const SCOPE_ACT = { type: "scope_act" } as const satisfies ProvisionActContext;
+const SCOPE_ACT = {
+  type: "scope_act",
+  nameSharedSince: null,
+} as const satisfies ProvisionActContext;
 const OTHER_ACT = { type: "other_act" } as const satisfies ProvisionActContext;
 
 const isScope = (scope: ScopeWork | null, work: ScopeWork): boolean =>
@@ -379,6 +389,9 @@ type NameOptions = ActNameOptions & {
   name: string;
 };
 
+const withoutSpaces = (name: string): string =>
+  name.replaceAll(/\s/gu, "").toLowerCase();
+
 /** A name the profile knows; one it reads as two acts is not the scope's. */
 const knownContext = ({
   name,
@@ -386,9 +399,23 @@ const knownContext = ({
   scope,
   citedOn,
 }: NameOptions): ProvisionActContext => {
+  const printed = withoutSpaces(name);
+  const written = profile.sharedNameGrammar.inLegalWriting.find(
+    ({ spellings, citedFrom }) =>
+      citedFrom <= citedOn &&
+      spellings.some((spelling) => withoutSpaces(spelling) === printed),
+  );
+  if (written !== undefined) {
+    return isScope(scope, written.identifier)
+      ? { type: "scope_act", nameSharedSince: written.citedFrom }
+      : OTHER_ACT;
+  }
   const act = resolveActCitation({ text: name, profile, citedOn });
   return act.status === "resolved" && isScope(scope, act.work)
-    ? SCOPE_ACT
+    ? {
+        type: "scope_act",
+        nameSharedSince: sharedActNameSince({ text: name, profile, citedOn }),
+      }
     : OTHER_ACT;
 };
 
