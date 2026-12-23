@@ -1,0 +1,37 @@
+[
+  {
+    "tag": "@core-case-law-search",
+    "file": "apps/web/src/features/case-law/open-decision-match.ts",
+    "search": "...(court ? { court } : {}),",
+    "replace": "...(court ? {} : {}),",
+    "expect": "DEMO 31 ÚS 903/2026"
+  },
+  {
+    "tag": "@core-statute-in-time",
+    "file": "apps/web/src/features/statutes/components/statute-version-menu.tsx",
+    "search": "onClick={() => onVersionChange(version.id)}",
+    "replace": "onClick={() => onVersionChange(currentVersionId)}",
+    "expect": "2021-01-01"
+  },
+  {
+    "tag": "@core-research-to-matter",
+    "file": "apps/api/src/handlers/case-law/matter-links/create.ts",
+    "search": "items: [body],",
+    "replace": "items: [{ decisionId: body.decisionId, note: null }],",
+    "expect": "Key Supreme Court holding on notice period start."
+  },
+  {
+    "tag": "@core-agent-connect",
+    "file": "apps/web/src/routes/_protected.settings/-components/account/connections/apps-group.tsx",
+    "search": "disconnect.mutate();",
+    "replace": "setIsOpen(false);",
+    "expect": "Matter CLI"
+  },
+  {
+    "tag": "@core-sharepoint",
+    "file": "apps/api/src/handlers/sharepoint/sync/graph-write-client.ts",
+    "search": "sessionHeaders: { \"If-Match\": ifMatch },",
+    "replace": "sessionHeaders: ifMatch ? {} : {},",
+    "expect": "The file changed in SharePoint before a version saved here reached it."
+  }
+]
