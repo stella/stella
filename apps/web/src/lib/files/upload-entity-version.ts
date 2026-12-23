@@ -1,6 +1,7 @@
 import { panic, Result } from "better-result";
 
 import { DOCUMENT_UPLOAD_PUT_TIMEOUT_MS } from "@stll/api-contract";
+import { sleep } from "@stll/concurrency/sleep";
 import { fetchWithTimeout } from "@stll/fetch";
 
 import { api } from "@/lib/api";
@@ -124,6 +125,8 @@ const sendEntityVersion = async ({
           signal,
           timeout: { type: "headers", ms: DOCUMENT_UPLOAD_PUT_TIMEOUT_MS },
         }),
+      wait: async (milliseconds) =>
+        await sleep(milliseconds, signal ? { signal } : {}),
     });
     if (finalized.type !== "entity_version") {
       return panic("Entity version upload finalized with another purpose");
