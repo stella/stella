@@ -251,7 +251,10 @@ describe("where an action goes", () => {
     });
     expect(await decide(side, noModel)).toMatchObject({
       type: "none",
-      reason: { type: "needs_login" },
+      refusal: {
+        reason: { type: "needs_login" },
+        code: AI_FAILURE_CODES.local_runner_needs_login,
+      },
     });
   });
 
@@ -264,10 +267,13 @@ describe("where an action goes", () => {
         return await Promise.resolve(computer);
       },
     });
-    expect(place).toEqual({
+    expect(place).toMatchObject({
       type: "none",
-      reason: { type: "barred" },
-      refusal,
+      refusal: {
+        reason: { type: "barred" },
+        status: refusal.status,
+        message: refusal.message,
+      },
     });
     expect(reads).toBe(0);
   });

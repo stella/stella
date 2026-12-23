@@ -44,6 +44,7 @@ import type { HandlerConfig } from "@/api/lib/api-handlers";
 import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
 import { resourceIdSchema } from "@/api/lib/custom-schema";
 import { readCursorPage } from "@/api/lib/db/read-bounded";
+import { ActionUnavailableError } from "@/api/lib/errors/action-unavailable-error";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { LIMITS } from "@/api/lib/limits";
 import type { AIExecutionRecord } from "@/api/lib/rate-limit/action-desktop-paths";
@@ -288,7 +289,9 @@ export const createSuggestSkillImprovements = (
           ),
         catch: (cause) => {
           aiAnalytics.captureError(cause);
-          return suggestionUnavailable(cause);
+          return cause instanceof ActionUnavailableError
+            ? cause
+            : suggestionUnavailable(cause);
         },
       });
       if (Result.isError(generation)) {

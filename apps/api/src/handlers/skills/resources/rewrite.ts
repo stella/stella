@@ -39,6 +39,7 @@ import {
 import type { HandlerConfig } from "@/api/lib/api-handlers";
 import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
 import { resourceIdSchema } from "@/api/lib/custom-schema";
+import { ActionUnavailableError } from "@/api/lib/errors/action-unavailable-error";
 import {
   deadlineCutOf,
   ModelDeadlineExceededError,
@@ -251,12 +252,13 @@ export const createRewriteSkillResource = (
               },
             ),
           catch: (cause) => {
-            const timeout =
+            const answered =
+              cause instanceof ActionUnavailableError ||
               cause instanceof ModelDeadlineExceededError
                 ? cause
                 : deadlineCutOf(cause);
-            if (timeout) {
-              return timeout;
+            if (answered) {
+              return answered;
             }
             const left = remaining();
             if (Result.isError(left)) {

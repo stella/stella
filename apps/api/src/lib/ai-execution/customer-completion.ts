@@ -7,11 +7,16 @@ import type {
   AIRanOn,
   AIRanOnAcrossCalls,
 } from "@stll/api-contract/ai-execution";
+import {
+  CHAT_LOCAL_RUN_LIMIT_METADATA_KEY,
+  chatLocalRunLimitSchema,
+} from "@stll/api-contract/chat-run-target";
 import { pushEach } from "@stll/collections";
 import { TimeoutError, withTimeout } from "@stll/concurrency/with-timeout";
 
 import type { SafeDb } from "@/api/db/safe-db-types";
 import {
+  type CloudSide,
   type ComputerGap,
   type ComputerSide,
   type ComputerSideDeps,
@@ -55,10 +60,22 @@ import { toTanStackValibotSchema } from "@/api/lib/tanstack-ai-schema";
  * takes completions; otherwise, and whenever the computer cannot answer in
  * time or validly, in the cloud. Nothing waits for a computer: every
  * fallback is immediate and recorded with its reason.
+ *
+ * Without a usable cloud model there is nothing to fall back to: the computer
+ * has the caller's whole deadline, and an action it does not answer ends with
+ * an `ActionUnavailableError` that says why and what to do next.
  */
 
 /** How long a completion's answer is awaited once started, accepted or not. */
 const COMPLETION_ANSWER_MS = 90_000;
+
+/**
+ * The same with no cloud model behind the computer, for a caller that set no
+ * deadline. Such a caller answers one HTTP request, which the load balancer
+ * ends after 60 s without a byte: the computer's own reason still gets out.
+ */
+const COMPUTER_ONLY_ANSWER_MS = 55_000;
+
 const MIN_DESKTOP_REMAINING_MS = 2000;
 const CANCEL_BUDGET_MS = 250;
 const DESKTOP_DEADLINE_LABEL = "Desktop completion";
@@ -203,8 +220,12 @@ export const customerObjectDeps = (safeDb: SafeDb): CustomerObjectDeps => ({
   },
 });
 
+/** Where a run was when last read; null before it was started. */
+type RunProgress = { state: RunView["state"] | null };
+
 type RunAnswerOptions = {
   deps: CustomerCompletionDeps;
+  progress: RunProgress;
   owner: RunOwner;
   computer: MemberComputer;
   instructions: string;
@@ -287,6 +308,53 @@ const endedGap = (run: RunView): ComputerGap | null => {
   }
 };
 
+/** What a run without an answer at its deadline says about the computer. */
+const outOfTimeGap = ({ state }: RunProgress): ComputerGap => {
+  switch (state) {
+    // Never picked up: a closed laptop reads as connected for a while.
+    case "assigned":
+      return { type: "not_reached" };
+    case "waiting_for_computer":
+    case "lost":
+      return { type: "lost" };
+    case "running":
+    case "finished":
+    case "rejected":
+    case null:
+      return { type: "timed_out" };
+    default:
+      state satisfies never;
+      return panic("Unknown desktop runner run state");
+  }
+};
+
+const limitChunkSchema = v.looseObject({
+  type: v.literal("run.event"),
+  chunk: v.looseObject({
+    metadata: v.looseObject({
+      [CHAT_LOCAL_RUN_LIMIT_METADATA_KEY]: chatLocalRunLimitSchema,
+    }),
+  }),
+});
+
+/** When the limit a run ended on resets, from its last message that says so. */
+const limitResetsAt = (messages: readonly unknown[]): string | null => {
+  for (const message of messages.toReversed()) {
+    const parsed = v.safeParse(limitChunkSchema, message);
+    if (parsed.success) {
+      return parsed.output.chunk.metadata[CHAT_LOCAL_RUN_LIMIT_METADATA_KEY]
+        .resetsAt;
+    }
+  }
+  return null;
+};
+
+type StoredRun = {
+  deps: CustomerCompletionDeps;
+  owner: RunOwner;
+  runId: string;
+};
+
 /** The stored messages of a finished run, every page of them. */
 const storedMessages = async (
   deps: CustomerCompletionDeps,
@@ -316,6 +384,20 @@ const storedMessages = async (
   }
 };
 
+/** The gap a run ended with; a reached limit with its reset time, when known. */
+const withResetTime = async (
+  { deps, owner, runId }: StoredRun,
+  gap: ComputerGap,
+): Promise<ComputerGap> => {
+  if (gap.type !== "limited" || gap.resetsAt !== null) {
+    return gap;
+  }
+  const stored = await storedMessages(deps, owner, runId);
+  return stored.isErr()
+    ? gap
+    : { type: "limited", resetsAt: limitResetsAt(stored.value) };
+};
+
 /**
  * Start one completion on the chosen computer and wait for its answer: the
  * run's bell wakes the wait on whichever API task stored its messages. A run
@@ -324,6 +406,7 @@ const storedMessages = async (
  */
 const runOnDesktop = async ({
   deps,
+  progress,
   owner,
   computer,
   instructions,
@@ -407,7 +490,7 @@ const runOnDesktop = async ({
       }
       if (desktopDeadline <= deps.now()) {
         await cancel();
-        return gapAnswer({ type: "timed_out" });
+        return gapAnswer(outOfTimeGap(progress));
       }
       const read = await deps.control.readRun({ owner, runId });
       const run = read.isOk() ? read.value : null;
@@ -415,9 +498,10 @@ const runOnDesktop = async ({
         await cancel();
         return gapAnswer({ type: "failed" });
       }
+      progress.state = run.state;
       const ended = endedGap(run);
       if (ended !== null) {
-        return gapAnswer(ended);
+        return gapAnswer(await withResetTime({ deps, owner, runId }, ended));
       }
       if (run.state === "finished") {
         const stored = await storedMessages(deps, owner, runId);
@@ -498,20 +582,29 @@ const computerSideOf = async (
     : await deps.session.computer(read);
 };
 
-/** Both desktop attempts share one budget, including target selection. */
+/**
+ * Both desktop attempts share one budget, including target selection. With a
+ * usable cloud model it leaves the cloud the rest of the caller's deadline;
+ * without one the computer has all of it.
+ */
 const completionBudget = (
   deps: CustomerCompletionDeps,
   deadlineMs: number | undefined,
+  cloud: CloudSide,
 ) => {
   const start = deps.now();
   const wholeDeadline =
     deadlineMs === undefined ? Infinity : start + deadlineMs;
+  const cloudAnswers = cloud.type === "usable";
   const desktopDeadline =
-    start + Math.min(deps.answerMs, (deadlineMs ?? Infinity) / 2);
+    start +
+    (cloudAnswers
+      ? Math.min(deps.answerMs, (deadlineMs ?? Infinity) / 2)
+      : (deadlineMs ?? COMPUTER_ONLY_ANSWER_MS));
   return {
     desktopDeadline,
     canStartDesktop: () =>
-      wholeDeadline - deps.now() >= MIN_DESKTOP_REMAINING_MS,
+      !cloudAnswers || wholeDeadline - deps.now() >= MIN_DESKTOP_REMAINING_MS,
     cloudDeadline: () => {
       if (deadlineMs === undefined) {
         return undefined;
@@ -583,8 +676,8 @@ const generateCustomerTextOnce = async (
   options: Parameters<typeof generateTanStackTextForTask>[0] & OwnedOptions,
   deps: CustomerTextDeps,
 ): Promise<CustomerTextResult> => {
-  const budget = completionBudget(deps, options.deadlineMs);
   const cloud = deps.readCloud(options);
+  const budget = completionBudget(deps, options.deadlineMs, cloud);
   const withoutComputer = async (
     place: PlaceWithoutComputer,
   ): Promise<CustomerTextResult> => {
@@ -776,8 +869,8 @@ const generateCustomerObjectOnce = async <TSchema extends v.GenericSchema>(
     OwnedOptions,
   deps: CustomerObjectDeps,
 ): Promise<CustomerObjectResult<v.InferOutput<TSchema>>> => {
-  const budget = completionBudget(deps, options.deadlineMs);
   const cloud = deps.readCloud(options);
+  const budget = completionBudget(deps, options.deadlineMs, cloud);
   const withoutComputer = async (
     place: PlaceWithoutComputer,
   ): Promise<CustomerObjectResult<v.InferOutput<TSchema>>> => {
@@ -895,6 +988,7 @@ const runOnDesktopWithRecord = async ({
   budget: ReturnType<typeof completionBudget>;
 }): Promise<RecordedAnswer> => {
   const { admission } = options;
+  const progress: RunProgress = { state: null };
   if (admission.userId === null) {
     return gapAnswer({ type: "no_acting_member" });
   }
@@ -915,6 +1009,7 @@ const runOnDesktopWithRecord = async ({
     async (signal) =>
       await runOnDesktop({
         deps,
+        progress,
         owner,
         computer,
         instructions: options.system ?? "",
@@ -933,7 +1028,7 @@ const runOnDesktopWithRecord = async ({
       throw new CompletionCancelledError();
     }
     if (TimeoutError.is(error) && error.label === DESKTOP_DEADLINE_LABEL) {
-      return gapAnswer({ type: "timed_out" });
+      return gapAnswer(outOfTimeGap(progress));
     }
     throw error;
   });

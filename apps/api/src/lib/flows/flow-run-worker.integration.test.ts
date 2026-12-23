@@ -92,6 +92,7 @@ import { recordNewOrganizationAccessState } from "@/api/lib/usage/organization-a
 import { handleMcpToolCall } from "@/api/mcp/tools";
 import { mintAuthProviderId } from "@/api/tests/helpers/auth-provider-id";
 import { authorizedMcpContextForTest } from "@/api/tests/helpers/authorized-mcp-context";
+import { cloudOnlyCompletionDeps } from "@/api/tests/helpers/cloud-completion-deps";
 import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
 import type { FakeS3 } from "@/api/tests/helpers/fake-s3";
 import { createTestHandlerContext } from "@/api/tests/helpers/handler-context";
@@ -210,6 +211,7 @@ const executeFlowStepWithTestModel = async (
 ) =>
   await executeFlowStep(job, signal, {
     generateTextForTask: generateTextForTest,
+    completionDeps: cloudOnlyCompletionDeps,
     admission: TEST_FLOW_MODEL_ADMISSION,
     database: flowDatabase,
     makeScopedDb: preparation.makeScopedDb ?? makeScopedDb,
@@ -1285,6 +1287,7 @@ describe("flow run worker pipeline (ai -> review-gate -> create-document)", () =
         makeScopedDb,
         makeSafeDb,
         generateTextForTask,
+        completionDeps: cloudOnlyCompletionDeps,
         loadAIConfig: async () => Result.ok(null),
         enqueueStep: enqueueFlowStepMock,
         broadcastUpdate,
@@ -2157,6 +2160,7 @@ describe("flow run worker pipeline (ai -> review-gate -> create-document)", () =
             broadcastUpdate,
             pingRecipients,
             loadAIConfig: async () => Result.ok(null),
+            completionDeps: cloudOnlyCompletionDeps,
             generateTextForTask: async (options) =>
               generateTanStackTextForTask({
                 ...options,
@@ -2591,6 +2595,7 @@ describe("flow run worker pipeline (ai -> review-gate -> create-document)", () =
     try {
       const step = executeFlowStep(job, new AbortController().signal, {
         generateTextForTask: generateTextForTest,
+        completionDeps: cloudOnlyCompletionDeps,
         admission: TEST_FLOW_MODEL_ADMISSION,
         database: flowDatabase,
         makeScopedDb,
@@ -2700,6 +2705,7 @@ describe("flow run worker pipeline (ai -> review-gate -> create-document)", () =
     try {
       const step = executeFlowStep(job, new AbortController().signal, {
         generateTextForTask: generateTextForTest,
+        completionDeps: cloudOnlyCompletionDeps,
         admission: TEST_FLOW_MODEL_ADMISSION,
         database: flowDatabase,
         makeScopedDb,

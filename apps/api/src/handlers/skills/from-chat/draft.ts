@@ -45,6 +45,7 @@ import type { HandlerConfig } from "@/api/lib/api-handlers";
 import type { SafeId } from "@/api/lib/branded-types";
 import { THREAD_STORED_CONTENT_SEND_MODE } from "@/api/lib/chat/thread-stored-content-send-mode";
 import { resourceIdSchema } from "@/api/lib/custom-schema";
+import { ActionUnavailableError } from "@/api/lib/errors/action-unavailable-error";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import type { AIExecutionRecord } from "@/api/lib/rate-limit/action-desktop-paths";
 import { generateTanStackObjectForTask } from "@/api/lib/tanstack-ai-generate";
@@ -352,7 +353,9 @@ export const createDraftSkillFromChat = (
           ),
         catch: (cause) => {
           aiAnalytics.captureError(cause);
-          return generationFailed(cause);
+          return cause instanceof ActionUnavailableError
+            ? cause
+            : generationFailed(cause);
         },
       });
       if (Result.isError(generation)) {

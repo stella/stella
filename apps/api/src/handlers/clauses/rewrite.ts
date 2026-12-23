@@ -38,6 +38,7 @@ import {
 import type { HandlerConfig } from "@/api/lib/api-handlers";
 import { clauseBodySchema } from "@/api/lib/clauses/body-schema";
 import type { ClauseBody } from "@/api/lib/clauses/types";
+import { ActionUnavailableError } from "@/api/lib/errors/action-unavailable-error";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { noResourceSetUpdates } from "@/api/lib/resource-set-realtime";
 import { generateTanStackObjectForTask } from "@/api/lib/tanstack-ai-generate";
@@ -235,6 +236,9 @@ export const createRewriteClause = (
             ),
           catch: (cause) => {
             aiAnalytics.captureError(cause);
+            if (cause instanceof ActionUnavailableError) {
+              return cause;
+            }
             return new HandlerError({
               status: 502,
               code: "internal_error",

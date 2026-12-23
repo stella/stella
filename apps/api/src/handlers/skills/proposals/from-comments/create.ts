@@ -37,6 +37,7 @@ import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
 import type { SafeId } from "@/api/lib/branded-types";
 import { resourceIdSchema } from "@/api/lib/custom-schema";
 import { readBounded } from "@/api/lib/db/read-bounded";
+import { ActionUnavailableError } from "@/api/lib/errors/action-unavailable-error";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { LIMITS } from "@/api/lib/limits";
 import { generateTanStackObjectForTask } from "@/api/lib/tanstack-ai-generate";
@@ -378,6 +379,9 @@ export const createCreateProposalFromComments = (
           ),
         catch: (cause) => {
           aiAnalytics.captureError(cause);
+          if (cause instanceof ActionUnavailableError) {
+            return cause;
+          }
           return new HandlerError({
             status: 502,
             code: "internal_error",

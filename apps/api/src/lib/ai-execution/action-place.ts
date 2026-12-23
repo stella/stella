@@ -17,6 +17,11 @@ import {
   type MemberRunner,
   type RunOwner,
 } from "@/api/lib/desktop-runner/store";
+import {
+  type ActionUnavailableError,
+  refusedByCloud,
+  refusedByComputer,
+} from "@/api/lib/errors/action-unavailable-error";
 import type { HandlerError } from "@/api/lib/errors/tagged-errors";
 import {
   ACTION_DESKTOP_PATHS,
@@ -112,13 +117,15 @@ export type CloudSide =
 export type ActionPlace =
   | { type: "computer"; computer: MemberComputer }
   | { type: "cloud"; gap: ComputerGap }
-  | {
-      type: "none";
-      reason: ComputerGap | { type: "barred" };
-      refusal: HandlerError;
-    };
+  /** Nothing runs it now; the refusal carries the reason and what to do next. */
+  | { type: "none"; refusal: ActionUnavailableError };
 
 export type PlaceWithoutComputer = Exclude<ActionPlace, { type: "computer" }>;
+
+const barred = (refusal: HandlerError): PlaceWithoutComputer => ({
+  type: "none",
+  refusal: refusedByCloud({ type: "barred" }, refusal),
+});
 
 /** Where an action goes that the member's computer does not answer. */
 export const placeWithoutComputer = (
@@ -129,13 +136,9 @@ export const placeWithoutComputer = (
     case "usable":
       return { type: "cloud", gap };
     case "no_model":
-      return { type: "none", reason: gap, refusal: cloud.refusal };
+      return { type: "none", refusal: refusedByComputer(gap, cloud.refusal) };
     case "barred":
-      return {
-        type: "none",
-        reason: { type: "barred" },
-        refusal: cloud.refusal,
-      };
+      return barred(cloud.refusal);
     default:
       cloud satisfies never;
       return panic("Unknown cloud side");
@@ -154,11 +157,7 @@ export const decideActionPlace = async ({
   readComputer,
 }: DecideActionPlaceOptions): Promise<ActionPlace> => {
   if (cloud.type === "barred") {
-    return {
-      type: "none",
-      reason: { type: "barred" },
-      refusal: cloud.refusal,
-    };
+    return barred(cloud.refusal);
   }
   const computer = await readComputer();
   return computer.type === "computer"

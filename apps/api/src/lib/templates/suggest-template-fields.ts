@@ -33,6 +33,7 @@ import type { createTanStackAIAnalyticsCallbacks } from "@/api/lib/analytics/tan
 import type { SafeId } from "@/api/lib/branded-types";
 import type { ManagedAIResidency } from "@/api/lib/chat/ai-data-policy";
 import type { FieldSuggestion } from "@/api/lib/docx/apply-field-suggestions";
+import { ActionUnavailableError } from "@/api/lib/errors/action-unavailable-error";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import type { AIExecutionRecord } from "@/api/lib/rate-limit/action-desktop-paths";
 import type { ModelDispatchAdmission } from "@/api/lib/rate-limit/model-dispatch-admission";
@@ -215,6 +216,11 @@ export const suggestTemplateFieldsOrEmpty = async (
   try {
     return { status: "ok", ...(await suggestTemplateFields(args)) };
   } catch (error) {
+    // Nothing could run it: an empty list would read as a document without
+    // fields, so the caller answers with what the member can do.
+    if (error instanceof ActionUnavailableError) {
+      throw error;
+    }
     args.aiAnalytics.captureError(error);
     return { status: "failed" };
   }
@@ -232,7 +238,10 @@ const isHandlerError = (error: unknown): error is HandlerError =>
  * generic 500.
  */
 export const toSuggestFieldsError = (cause: unknown): HandlerError => {
-  if (isHandlerError(cause) && cause.status < 500) {
+  if (
+    cause instanceof ActionUnavailableError ||
+    (isHandlerError(cause) && cause.status < 500)
+  ) {
     return cause;
   }
   return new HandlerError({

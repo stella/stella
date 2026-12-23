@@ -1,13 +1,16 @@
-import { Result } from "better-result";
+import { panic, Result } from "better-result";
 import { describe, expect, test } from "bun:test";
 import * as v from "valibot";
 
+import { AI_FAILURE_CODES } from "@stll/api-contract/ai-errors";
+import { CHAT_LOCAL_RUN_LIMIT_METADATA_KEY } from "@stll/api-contract/chat-run-target";
 import type { DesktopAIActionPolicy } from "@stll/api-contract/desktop-ai-actions";
 import type { DesktopRunnerHarnessReport } from "@stll/api-contract/desktop-runner";
 import { rejectionOf } from "@stll/property-testing/rejection";
 
 import {
   CompletionCancelledError,
+  createCompletionSession,
   type CustomerObjectDeps,
   type CustomerTextDeps,
   generateCustomerObject,
@@ -18,7 +21,8 @@ import type {
   DesktopRunnerRunView,
   MemberRunner,
 } from "@/api/lib/desktop-runner/store";
-import { DatabaseError } from "@/api/lib/errors/tagged-errors";
+import { ActionUnavailableError } from "@/api/lib/errors/action-unavailable-error";
+import { DatabaseError, HandlerError } from "@/api/lib/errors/tagged-errors";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 
 const USER = asTestRaw<SafeId<"user">>("user-1");
@@ -74,8 +78,19 @@ const fakeDeps = ({
   cloud?: ReturnType<CustomerTextDeps["readCloud"]>;
   answers: readonly (
     | { type: "text"; text: string }
-    | { type: "finished"; outcome: "limit_reached" | "failed" }
-    | { type: "silent" }
+    | {
+        type: "finished";
+        outcome: "limit_reached" | "failed" | "needs_login";
+        resetsAt?: string;
+      }
+    | {
+        type: "ended";
+        view: Pick<
+          DesktopRunnerRunView,
+          "state" | "rejectReason" | "lostReason"
+        >;
+      }
+    | { type: "silent"; state?: "assigned" | "waiting_for_computer" }
   )[];
 }) => {
   const runs = new Map<string, FakeRun>();
@@ -145,12 +160,33 @@ const fakeDeps = ({
           case "finished":
             runs.set(runId, {
               view: view(runId, "finished", answer.outcome),
+              messages:
+                answer.resetsAt === undefined
+                  ? []
+                  : [
+                      {
+                        type: "run.event",
+                        chunk: {
+                          type: "RUN_ERROR",
+                          metadata: {
+                            [CHAT_LOCAL_RUN_LIMIT_METADATA_KEY]: {
+                              resetsAt: answer.resetsAt,
+                            },
+                          },
+                        },
+                      },
+                    ],
+            });
+            break;
+          case "ended":
+            runs.set(runId, {
+              view: { ...view(runId, "lost", null), ...answer.view },
               messages: [],
             });
             break;
           case "silent":
             runs.set(runId, {
-              view: view(runId, "running", null),
+              view: view(runId, answer.state ?? "running", null),
               messages: [],
             });
             break;
@@ -200,13 +236,16 @@ const fakeDeps = ({
     answerMs: 5000,
     pollMs: 1000,
   };
-  return { deps, started, cancelled, cloudCalls };
+  return { deps, started, cancelled, cloudCalls, clock: () => clock };
 };
 
-const textOptions = (signal = new AbortController().signal) =>
+const textOptions = (
+  signal = new AbortController().signal,
+  userId: SafeId<"user"> | null = USER,
+) =>
   asTestRaw<Parameters<typeof generateCustomerText>[0]>({
     admission: {
-      userId: USER,
+      userId,
       organizationId: ORG,
       actionKind: "time-entries.polish-narrative",
       signal,
@@ -384,6 +423,185 @@ describe("a customer completion on the member's computer", () => {
   });
 });
 
+describe("with no usable cloud model", () => {
+  const cloud = {
+    type: "no_model",
+    refusal: new HandlerError({
+      status: 403,
+      code: AI_FAILURE_CODES.role_not_configured,
+      message: "No cloud model",
+    }),
+  } as const;
+
+  /** What the action ends with, once nothing on the computer answered it. */
+  const refusalOf = async (
+    { deps }: ReturnType<typeof fakeDeps>,
+    options: Parameters<typeof generateCustomerText>[0] = textOptions(),
+  ): Promise<ActionUnavailableError> => {
+    const error = await rejectionOf(generateCustomerText(options, deps));
+    return error instanceof ActionUnavailableError
+      ? error
+      : panic("Expected a typed refusal", { error });
+  };
+
+  test("the computer answers, as with a cloud model behind it", async () => {
+    const { deps, cloudCalls } = fakeDeps({
+      cloud,
+      answers: [{ type: "text", text: "Drafted the lease (2 h)." }],
+    });
+    const result = await generateCustomerText(textOptions(), deps);
+    expect(result.text).toBe("Drafted the lease (2 h).");
+    expect(result.execution.target).toBe("desktop");
+    expect(cloudCalls).toEqual([]);
+  });
+
+  test("the computer has the caller's whole deadline", async () => {
+    const fake = fakeDeps({ cloud, answers: [{ type: "silent" }] });
+    const refusal = await refusalOf(fake, {
+      ...textOptions(),
+      deadlineMs: 9000,
+    });
+    // Past the 5 s a computer has with a cloud model behind it, and its half.
+    expect(fake.clock()).toBe(9000);
+    expect(refusal).toMatchObject({
+      reason: { type: "timed_out" },
+      code: AI_FAILURE_CODES.deadline_exceeded,
+    });
+    expect(fake.cancelled).toEqual(["run-1"]);
+    expect(fake.cloudCalls).toEqual([]);
+  });
+
+  test("a caller without a deadline hears back within one HTTP request", async () => {
+    const fake = fakeDeps({ cloud, answers: [{ type: "silent" }] });
+    await refusalOf(fake);
+    expect(fake.clock()).toBe(55_000);
+  });
+
+  test("a short deadline is not kept back for a cloud that cannot answer", async () => {
+    const fake = fakeDeps({
+      cloud,
+      answers: [{ type: "text", text: "In time." }],
+    });
+    const result = await generateCustomerText(
+      { ...textOptions(), deadlineMs: 1500 },
+      fake.deps,
+    );
+    expect(result.text).toBe("In time.");
+  });
+
+  test("a computer gone when the run is bound ends the action, saying so", async () => {
+    const fake = fakeDeps({ cloud, answers: [] });
+    fake.deps.control.startCompletionRun = async () =>
+      await Promise.resolve(Result.ok({ type: "no_computer" }));
+    const refusal = await refusalOf(fake);
+    expect(refusal).toMatchObject({
+      reason: { type: "went_away" },
+      status: 409,
+      code: AI_FAILURE_CODES.local_runner_not_reached,
+    });
+    expect(refusal.message).toContain("Open stella desktop");
+    expect(fake.cloudCalls).toEqual([]);
+  });
+
+  test.each([
+    // A closed laptop reads as connected until its lease ends.
+    [{ type: "silent", state: "assigned" }, "not_reached"],
+    [{ type: "silent", state: "waiting_for_computer" }, "lost"],
+    [
+      {
+        type: "ended",
+        view: { state: "lost", rejectReason: null, lostReason: "not_reached" },
+      },
+      "not_reached",
+    ],
+    [
+      {
+        type: "ended",
+        view: { state: "lost", rejectReason: null, lostReason: null },
+      },
+      "lost",
+    ],
+    [
+      {
+        type: "ended",
+        view: {
+          state: "rejected",
+          rejectReason: "at_capacity",
+          lostReason: null,
+        },
+      },
+      "busy",
+    ],
+    [{ type: "finished", outcome: "needs_login" }, "needs_login"],
+    [{ type: "finished", outcome: "failed" }, "failed"],
+    [{ type: "finished", outcome: "limit_reached" }, "limited"],
+    [{ type: "text", text: "  " }, "invalid_answer"],
+  ] as const)("a run that ends as %j says %s", async (answer, reason) => {
+    const fake = fakeDeps({ cloud, answers: [answer] });
+    const refusal = await refusalOf(fake, {
+      ...textOptions(),
+      deadlineMs: 4000,
+    });
+    expect(refusal.reason.type).toBe(reason);
+    expect(refusal.code).not.toBe(AI_FAILURE_CODES.role_not_configured);
+    expect(fake.cloudCalls).toEqual([]);
+  });
+
+  test("a reached limit carries the reset time the run reported", async () => {
+    const resetsAt = "2099-01-01T00:00:00.000Z";
+    const refusal = await refusalOf(
+      fakeDeps({
+        cloud,
+        answers: [{ type: "finished", outcome: "limit_reached", resetsAt }],
+      }),
+    );
+    expect(refusal.reason).toEqual({ type: "limited", resetsAt });
+    expect(refusal.retryable).toBe(true);
+    expect(refusal.retryAfterMs).toBeGreaterThan(0);
+    expect(refusal.hint).toContain(resetsAt);
+  });
+
+  test("a request whose computer stopped ends every later call the same way", async () => {
+    const fake = fakeDeps({
+      cloud,
+      answers: [
+        { type: "finished", outcome: "failed" },
+        { type: "text", text: "never asked" },
+      ],
+    });
+    const deps = { ...fake.deps, session: createCompletionSession() };
+    const first = await refusalOf({ ...fake, deps });
+    const second = await refusalOf({ ...fake, deps });
+    expect([first.reason, second.reason]).toEqual([
+      { type: "failed" },
+      { type: "failed" },
+    ]);
+    expect(fake.started).toHaveLength(1);
+  });
+
+  test("an action no computer runs keeps the cloud's own refusal", async () => {
+    const refusal = await refusalOf(
+      fakeDeps({ cloud, answers: [] }),
+      textOptions(undefined, null),
+    );
+    expect(refusal).toMatchObject({
+      reason: { type: "no_acting_member" },
+      status: 403,
+      code: AI_FAILURE_CODES.role_not_configured,
+      message: "No cloud model",
+    });
+  });
+
+  test("a member barred from AI work is refused before any computer is read", async () => {
+    const fake = fakeDeps({
+      cloud: { type: "barred", refusal: cloud.refusal },
+      answers: [{ type: "text", text: "never" }],
+    });
+    expect((await refusalOf(fake)).reason).toEqual({ type: "barred" });
+    expect(fake.started).toEqual([]);
+  });
+});
+
 describe("a structured customer completion", () => {
   const schema = v.strictObject({ title: v.string() });
   const objectOptions = () =>
@@ -449,6 +667,26 @@ describe("a structured customer completion", () => {
     );
     expect(result.execution.target).toBe("cloud");
     expect(started).toHaveLength(1);
+  });
+
+  test("says the answers were not usable when no cloud model can answer", async () => {
+    const { deps, cloudCalls } = fakeDeps({
+      cloud: {
+        type: "no_model",
+        refusal: new HandlerError({ status: 403, message: "No cloud model" }),
+      },
+      answers: [
+        { type: "text", text: "not json" },
+        { type: "text", text: '{"title":3}' },
+      ],
+    });
+    expect(
+      await rejectionOf(generateCustomerObject(objectOptions(), deps)),
+    ).toMatchObject({
+      reason: { type: "invalid_answer" },
+      code: AI_FAILURE_CODES.output_invalid,
+    });
+    expect(cloudCalls).toEqual([]);
   });
 
   test("answers from the cloud after two invalid answers", async () => {

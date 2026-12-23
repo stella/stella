@@ -28,6 +28,7 @@ import {
   createSafeRootHandler,
 } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
+import { ActionUnavailableError } from "@/api/lib/errors/action-unavailable-error";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { LIMITS } from "@/api/lib/limits";
 import { generateTanStackObjectForTask } from "@/api/lib/tanstack-ai-generate";
@@ -190,6 +191,9 @@ export const createGenerateSkillDraft = (
           ),
         catch: (cause) => {
           aiAnalytics.captureError(cause);
+          if (cause instanceof ActionUnavailableError) {
+            return cause;
+          }
           return new HandlerError({
             status: 502,
             code: "internal_error",

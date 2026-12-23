@@ -22,6 +22,7 @@ import {
 } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
 import { fileSchema } from "@/api/lib/custom-schema";
+import { ActionUnavailableError } from "@/api/lib/errors/action-unavailable-error";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { readScannedMetadata } from "@/api/lib/library/opening-text";
 import {
@@ -172,6 +173,9 @@ export const createExtractLibraryTitlePage = (
             ),
           catch: (cause) => {
             analytics.captureError(cause);
+            if (cause instanceof ActionUnavailableError) {
+              return cause;
+            }
             return new HandlerError({
               status: 502,
               code: "upstream_unavailable",
