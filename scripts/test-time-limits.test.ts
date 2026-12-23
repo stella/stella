@@ -1,10 +1,18 @@
+import { panic } from "better-result";
 import { expect, test } from "bun:test";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import {
+  mkdtempSync,
+  realpathSync,
+  renameSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
 import {
   executeGate,
+  readChangedSource,
   renderReport,
   reportExitCode,
   runOnce,
@@ -228,4 +236,86 @@ test("the gate says when it could not check a limit", async () => {
   const untimed = await gate({ ms: undefined });
   expect(untimed.errors).toHaveLength(1);
   expect(reportExitCode(untimed, true)).toBe(1);
+});
+
+test("a file whose source cannot be read leaves the other results", async () => {
+  const report = await executeGate({
+    targets: [target, { ...target, file: "b.test.ts" }],
+    skipped: [],
+    readSource: async (file) =>
+      file === "a.test.ts"
+        ? panic("unreadable")
+        : { source: 'test("adds", () => {});', base: undefined },
+    run: async () => ({
+      type: "executed",
+      passed: true,
+      status: 0,
+      ranTests: true,
+      failedTests: [],
+      passedTests: [{ name: "adds", line: 1, ms: 4001 }],
+    }),
+  });
+  expect(report.errors).toEqual([expect.stringContaining("a.test.ts: ")]);
+  expect(report.results.map(({ slowTests }) => slowTests?.length)).toEqual([
+    undefined,
+    1,
+  ]);
+  expect(reportExitCode(report, true)).toBe(1);
+});
+
+test("a test file is read as it was at the base, under its old name if it moved", async () => {
+  const repository = realpathSync(
+    mkdtempSync(path.join(tmpdir(), "test-time-limits-git-")),
+  );
+  const git = (...args: string[]) => {
+    const result = Bun.spawnSync(
+      [
+        "git",
+        "-c",
+        "user.name=Test",
+        "-c",
+        "user.email=test@example.test",
+      ].concat(args),
+      { cwd: repository },
+    );
+    expect({ args, code: result.exitCode }).toEqual({ args, code: 0 });
+  };
+  const write = (file: string, text: string) =>
+    writeFileSync(path.join(repository, file), text);
+  const commit = (message: string) => {
+    git("add", "--all");
+    git("commit", "--quiet", "--no-verify", "-m", message);
+  };
+  const body = (name: string) =>
+    Array.from({ length: 40 }, (_, line) => `${name} ${line};\n`).join("");
+  try {
+    git("init", "--quiet", "--initial-branch=main");
+    write("moved.test.ts", body("moved"));
+    write("reused.test.ts", body("reused"));
+    write("same.test.ts", body("same"));
+    commit("base");
+    git("checkout", "--quiet", "-b", "change");
+    renameSync(
+      path.join(repository, "moved.test.ts"),
+      path.join(repository, "after.test.ts"),
+    );
+    renameSync(
+      path.join(repository, "reused.test.ts"),
+      path.join(repository, "other.test.ts"),
+    );
+    write("reused.test.ts", body("fresh"));
+    write("same.test.ts", `${body("same")}more;\n`);
+    write("new.test.ts", "new;\n");
+    commit("change");
+
+    const read = readChangedSource("main", repository);
+    const base = async (file: string) => (await read(file)).base;
+    expect(await base("after.test.ts")).toBe(body("moved"));
+    expect(await base("reused.test.ts")).toBe(body("reused"));
+    expect(await base("same.test.ts")).toBe(body("same"));
+    expect(await base("new.test.ts")).toBeUndefined();
+    expect((await read("same.test.ts")).source).toEndWith("more;\n");
+  } finally {
+    rmSync(repository, { force: true, recursive: true });
+  }
 });

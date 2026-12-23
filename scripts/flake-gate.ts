@@ -13,6 +13,10 @@ import * as v from "valibot";
 
 import { pushEach } from "@stll/collections";
 import { repoRelativePath } from "@stll/portable-path";
+import {
+  gitRenameArguments,
+  parseGitRenames,
+} from "@stll/scripts/src/git-renames";
 import { parseJunitTestCases } from "@stll/scripts/src/junit-test-cases";
 
 import apiManifest from "../apps/api/package.json" with { type: "json" };
@@ -973,9 +977,16 @@ export const executeGate = async ({
         );
         continue;
       }
+      const sources = await Result.tryPromise(async () =>
+        readSource(result.file),
+      );
+      if (sources.isErr()) {
+        report.errors.push(`${result.file}: ${sources.error.message}`);
+        continue;
+      }
       result.slowTests = slowChangedTests({
         file: result.file,
-        ...(await readSource(result.file)),
+        ...sources.value,
         runnerMs: runnerLimitMs(target),
         runs,
       });
@@ -987,14 +998,14 @@ export const executeGate = async ({
 
 /**
  * Reads the file before the change at the merge base. A file the base does not
- * hold is new; any other failure to read it stops the gate.
+ * hold is new; any other failure to read it is an error of that file.
  */
-const readChangedSource =
-  (base: string): ReadTestSource =>
+export const readChangedSource =
+  (base: string, repository = root): ReadTestSource =>
   async (file) => {
-    const git = async (...args: string[]) => {
+    const git = async (args: readonly string[]) => {
       const child = Bun.spawn(["git", ...args], {
-        cwd: root,
+        cwd: repository,
         stdout: "pipe",
         stderr: "inherit",
       });
@@ -1004,26 +1015,22 @@ const readChangedSource =
       }
       return output;
     };
-    const mergeBase = (await git("merge-base", base, "HEAD")).trim();
-    // `R<score>`, the old and the new name; or a letter and the one name.
-    const fields = (
-      await git("diff", "--name-status", "-z", "-M", mergeBase, "HEAD")
-    ).split("\0");
-    const named = fields.indexOf(file);
-    const status = fields[named - 1] ?? "";
-    const renamed = fields[named - 2] ?? "";
-    let previous: string | undefined = file;
-    if (named > 0 && status === "A") {
-      previous = undefined;
-    } else if (named > 1 && /^R\d+$/u.test(renamed)) {
-      previous = status;
-    }
+    const mergeBase = (await git(["merge-base", base, "HEAD"])).trim();
+    const renames = parseGitRenames(await git(gitRenameArguments(mergeBase)));
+    const previous = renames.find(({ to }) => to === file)?.from ?? file;
+    const listed = await git([
+      "ls-tree",
+      "--name-only",
+      mergeBase,
+      "--",
+      previous,
+    ]);
     return {
-      source: readFileSync(path.join(root, file), "utf-8"),
+      source: readFileSync(path.join(repository, file), "utf-8"),
       base:
-        previous === undefined
+        listed.trim() === ""
           ? undefined
-          : await git("show", `${mergeBase}:${previous}`),
+          : await git(["show", `${mergeBase}:${previous}`]),
     };
   };
 
@@ -1036,7 +1043,9 @@ if (import.meta.main) {
     elapsedMs: 0,
   };
   const outcome = await Result.tryPromise(async () => {
-    const base = process.env["BASE_SHA"] || "origin/main";
+    // The test job names a stacked pull request's own base for Turbo.
+    const base =
+      process.env["BASE_SHA"] || process.env["TURBO_SCM_BASE"] || "origin/main";
     // Match ci-plan: NUL-delimited paths, no rename inference, merge-base diff.
     // CI hands ci-plan's list over as a file: a large diff exceeds the size
     // limit of a single environment variable.
