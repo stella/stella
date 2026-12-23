@@ -892,6 +892,7 @@
         "documentTrackedChanges": "Obsahuje sledované zmeny. Najprv ich prijmite alebo odmietnite.",
         "documentUnreadable": "Tento súbor sa nepodarilo otvoriť. Vyberte iný alebo ho nahrajte znova.",
         "documents": "Čo zručnosť dostane",
+        "documentsHint": "Zručnosť odpovedá len z týchto dokumentov. Vyberte ich najviac {count, number}.",
         "documentsTooLong": "Tieto dokumenty sú spolu príliš dlhé. Niektoré odoberte.",
         "extras": "Iba v odpovedi so zručnosťou",
         "failedAnswer": "stella odpoveď nedokončila. Spustite test znova.",

@@ -892,6 +892,7 @@
         "documentTrackedChanges": "Il contient des modifications suivies. Acceptez-les ou refusez-les d’abord.",
         "documentUnreadable": "Ce fichier n’a pas pu être ouvert. Choisissez-en un autre ou importez-le à nouveau.",
         "documents": "Ce que la compétence reçoit",
+        "documentsHint": "La compétence répond uniquement à partir de ces documents. Choisissez-en {count, number} au maximum.",
         "documentsTooLong": "Ces documents sont trop longs ensemble. Retirez-en quelques-uns.",
         "extras": "Seulement dans la réponse avec la compétence",
         "failedAnswer": "stella n’a pas terminé une réponse. Relancez le test.",

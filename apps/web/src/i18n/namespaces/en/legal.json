@@ -892,6 +892,7 @@
         "documentTrackedChanges": "It has tracked changes. Accept or reject them first.",
         "documentUnreadable": "This file could not be opened. Choose another one, or upload it again.",
         "documents": "What the skill gets",
+        "documentsHint": "The skill answers only from these documents. Choose up to {count, number}.",
         "documentsTooLong": "These documents are too long together. Take some of them out.",
         "extras": "Only in the answer with the skill",
         "failedAnswer": "stella did not finish an answer. Run the test again.",

@@ -22,7 +22,10 @@ import {
   SKILL_BLIND_TEST_LIMITS,
   SKILL_BLIND_TEST_STATUSES,
 } from "@stll/api-contract/skill-blind-test";
-import type { SkillBlindTestStatus } from "@stll/api-contract/skill-blind-test";
+import type {
+  SkillBlindTestDecisionChange,
+  SkillBlindTestStatus,
+} from "@stll/api-contract/skill-blind-test";
 import { rejectionOf } from "@stll/property-testing/rejection";
 import { createTestClock } from "@stll/test-kit";
 
@@ -1457,7 +1460,11 @@ describe("a test on an archived matter", () => {
         await decidePoint.handler(
           contextFor({
             params: { testId: id },
-            body: { pointId: "p1", decision: "outcome_wrong" },
+            body: {
+              answer: "withSkill",
+              pointId: "p1",
+              decision: "outcome_wrong",
+            },
           }),
         ),
       ).decisions,
@@ -1741,12 +1748,15 @@ describe("a finished test", () => {
     await work(id);
     await confirmPoints(id);
     await work(id);
-    const decide = async (decision: string | null) =>
+    const decide = async (
+      decision: string | null,
+      answer: SkillBlindTestDecisionChange["answer"] = "withSkill",
+    ) =>
       succeeded(
         await decidePoint.handler(
           contextFor({
             params: { testId: id },
-            body: { pointId: "p1", decision },
+            body: { answer, pointId: "p1", decision },
           }),
         ),
       ).decisions;
@@ -1767,6 +1777,23 @@ describe("a finished test", () => {
       results: { results: [{ withSkill: { verdict: "found" } }] },
     });
     expect(await decide(null)).toEqual({});
+    expect(await scoresInList()).toEqual([found]);
+    // The other answer has a view of its own, beside the first and apart.
+    expect(await decide("found", "withoutSkill")).toEqual({
+      "p1:withoutSkill": "found",
+    });
+    expect(await scoresInList()).toEqual([
+      { total: 1, withSkill: 1, withoutSkill: 1 },
+    ]);
+    expect(await decide("missed")).toEqual({
+      p1: "missed",
+      "p1:withoutSkill": "found",
+    });
+    expect(await scoresInList()).toEqual([
+      { total: 1, withSkill: 0, withoutSkill: 1 },
+    ]);
+    expect(await decide(null)).toEqual({ "p1:withoutSkill": "found" });
+    expect(await decide(null, "withoutSkill")).toEqual({});
     expect(await scoresInList()).toEqual([found]);
     await placeHold();
     expect(await scoresInList()).toEqual([null]);

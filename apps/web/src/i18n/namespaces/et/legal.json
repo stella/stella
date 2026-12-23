@@ -892,6 +892,7 @@
         "documentTrackedChanges": "Selles on jälitatud muudatusi. Kõigepealt nõustuge nendega või lükake need tagasi.",
         "documentUnreadable": "Seda faili ei õnnestunud avada. Valige teine või laadige see uuesti üles.",
         "documents": "Mida oskus saab",
+        "documentsHint": "Oskus vastab ainult nende dokumentide põhjal. Valige kuni {count, number}.",
         "documentsTooLong": "Need dokumendid on kokku liiga pikad. Eemaldage mõned.",
         "extras": "Ainult oskusega antud vastuses",
         "failedAnswer": "stella ei lõpetanud vastust. Käivitage test uuesti.",

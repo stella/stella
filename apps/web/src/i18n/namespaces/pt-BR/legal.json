@@ -892,6 +892,7 @@
         "documentTrackedChanges": "Tem alterações controladas. Aceite-as ou rejeite-as primeiro.",
         "documentUnreadable": "Não foi possível abrir este arquivo. Escolha outro ou envie-o novamente.",
         "documents": "O que a habilidade recebe",
+        "documentsHint": "A habilidade responde apenas com base nestes documentos. Escolha no máximo {count, number}.",
         "documentsTooLong": "Esses documentos são longos demais em conjunto. Retire alguns.",
         "extras": "Só na resposta com a habilidade",
         "failedAnswer": "A stella não terminou uma resposta. Execute o teste novamente.",

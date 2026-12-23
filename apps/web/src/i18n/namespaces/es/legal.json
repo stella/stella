@@ -892,6 +892,7 @@
         "documentTrackedChanges": "Tiene cambios controlados. Acéptalos o recházalos primero.",
         "documentUnreadable": "No se pudo abrir este archivo. Elige otro o vuelve a subirlo.",
         "documents": "Lo que recibe la habilidad",
+        "documentsHint": "La habilidad responde solo a partir de estos documentos. Elige como máximo {count, number}.",
         "documentsTooLong": "Estos documentos son demasiado largos en conjunto. Quita algunos.",
         "extras": "Solo en la respuesta con la habilidad",
         "failedAnswer": "stella no ha terminado una respuesta. Vuelve a ejecutar la prueba.",

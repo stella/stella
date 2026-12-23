@@ -892,6 +892,7 @@
         "documentTrackedChanges": "Obsahuje sledované změny. Nejprve je přijměte nebo odmítněte.",
         "documentUnreadable": "Tento soubor se nepodařilo otevřít. Vyberte jiný, nebo ho nahrajte znovu.",
         "documents": "Co dovednost dostane",
+        "documentsHint": "Dovednost odpovídá jen z těchto dokumentů. Vyberte jich nejvýše {count, number}.",
         "documentsTooLong": "Tyto dokumenty jsou dohromady příliš dlouhé. Některé odeberte.",
         "extras": "Jen v odpovědi s dovedností",
         "failedAnswer": "stella odpověď nedokončila. Spusťte test znovu.",

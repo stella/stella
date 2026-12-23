@@ -892,6 +892,7 @@
         "documentTrackedChanges": "Es enthält nachverfolgte Änderungen. Nehmen Sie sie zuerst an oder lehnen Sie sie ab.",
         "documentUnreadable": "Diese Datei konnte nicht geöffnet werden. Wählen Sie eine andere oder laden Sie sie erneut hoch.",
         "documents": "Was der Skill bekommt",
+        "documentsHint": "Der Skill antwortet nur auf Grundlage dieser Dokumente. Wählen Sie höchstens {count, number} aus.",
         "documentsTooLong": "Diese Dokumente sind zusammen zu lang. Nehmen Sie einige heraus.",
         "extras": "Nur in der Antwort mit dem Skill",
         "failedAnswer": "stella hat eine Antwort nicht abgeschlossen. Führen Sie den Test erneut aus.",

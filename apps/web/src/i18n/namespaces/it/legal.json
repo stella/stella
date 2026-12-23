@@ -892,6 +892,7 @@
         "documentTrackedChanges": "Contiene revisioni. Prima accettale o rifiutale.",
         "documentUnreadable": "Impossibile aprire questo file. Scegline un altro o caricalo di nuovo.",
         "documents": "Cosa riceve la skill",
+        "documentsHint": "La skill risponde solo in base a questi documenti. Scegline al massimo {count, number}.",
         "documentsTooLong": "Questi documenti sono troppo lunghi insieme. Togline alcuni.",
         "extras": "Solo nella risposta con la skill",
         "failedAnswer": "stella non ha completato una risposta. Esegui di nuovo il test.",

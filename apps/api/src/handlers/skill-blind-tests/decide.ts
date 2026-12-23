@@ -27,7 +27,7 @@ const config = {
   aggregateMutation: {
     type: "independent",
     reason:
-      "One statement sets one key of an author-owned row, so decisions on different points never overwrite each other.",
+      "One statement sets one key of an author-owned row, so decisions on different points or answers never overwrite each other.",
   },
 } satisfies HandlerConfig;
 
