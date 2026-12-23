@@ -13,7 +13,7 @@ import { SKILL_BLIND_TEST_ACTIVE_STATUSES } from "@stll/api-contract/skill-blind
 import type { SkillBlindTestErrorCode } from "@stll/api-contract/skill-blind-test";
 import { Temporal } from "@stll/time";
 
-import { rootDb } from "@/api/db/root";
+import { endSkillBlindTestAsSystem } from "@/api/db/root";
 import { skillBlindTests } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
 import { loadOrgAISettings } from "@/api/lib/ai-config-loader";
@@ -90,13 +90,13 @@ type ReconcileDb = Pick<SchedulerDb, "transaction">;
 /** Trusted process-local boundaries; never sourced from queued data. */
 type BlindTestQueueContext = {
   /** Ends a test its author can no longer open; nothing else uses it. */
-  ownerDb: ReconcileDb;
+  endAsSystem: typeof endSkillBlindTestAsSystem;
   resolveTextModel: typeof resolveTanStackTextModel;
   random: () => number;
 };
 
 const WORKER_CONTEXT: BlindTestQueueContext = {
-  ownerDb: rootDb,
+  endAsSystem: endSkillBlindTestAsSystem,
   resolveTextModel: resolveTanStackTextModel,
   random: Math.random,
 };
@@ -133,7 +133,7 @@ const keyOf = ({ organizationId, runId, userId, workspaceId }: RunActor) => ({
  */
 const stopIfUnreachable = async (
   actor: RunActor,
-  { ownerDb }: BlindTestQueueContext,
+  { endAsSystem }: BlindTestQueueContext,
   runToken: string | null,
 ): Promise<void> => {
   const state = await actor.writeDb(
@@ -142,7 +142,7 @@ const stopIfUnreachable = async (
   if (state !== null) {
     return;
   }
-  await withAggregateTransaction(ownerDb, async (tx) => {
+  await endAsSystem(async (tx) => {
     await stopUnreachableBlindTest(tx, keyOf(actor));
     if (runToken !== null) {
       await releaseBlindTest(tx, { ...keyOf(actor), runToken });
