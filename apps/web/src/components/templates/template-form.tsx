@@ -1,4 +1,4 @@
-import { useCallback, useRef, useState } from "react";
+import { useCallback, useId, useRef, useState } from "react";
 
 import { useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
@@ -1474,6 +1474,7 @@ export const TemplateForm = ({
   initialValues,
 }: TemplateFormProps) => {
   const idempotentSubmit = useIdempotentSubmit();
+  const validationToastId = `template-form-validation-errors:${useId()}`;
   const t = useTranslations();
   const queryClient = useQueryClient();
   // Fields whose marker appears nowhere (count 0) are asked only
@@ -1865,9 +1866,12 @@ export const TemplateForm = ({
 
       setTouched((prev) => ({ ...prev, ...Object.fromEntries(nextTouched) }));
       setErrors(Object.fromEntries(nextErrors));
+      if (valid) {
+        stellaToast.close(validationToastId);
+      }
       return valid;
     },
-    [fields, conditions, resolveError],
+    [fields, conditions, resolveError, validationToastId],
   );
 
   // Soft empty-fields gate: the warning shown in the action row when an action
@@ -1951,7 +1955,9 @@ export const TemplateForm = ({
             break;
           }
         }
-        notifyUserProblem("expected", t("templates.validationErrors"));
+        notifyUserProblem("expected", t("templates.validationErrors"), {
+          id: validationToastId,
+        });
         return;
       }
 
@@ -2057,6 +2063,7 @@ export const TemplateForm = ({
       onDone,
       validateAll,
       confirmEmptyFields,
+      validationToastId,
       resolveError,
     ],
   );
@@ -2103,7 +2110,9 @@ export const TemplateForm = ({
       return;
     }
     if (!validateAll(values)) {
-      notifyUserProblem("expected", t("templates.validationErrors"));
+      notifyUserProblem("expected", t("templates.validationErrors"), {
+        id: validationToastId,
+      });
       return;
     }
 
@@ -2288,7 +2297,9 @@ export const TemplateForm = ({
    *  submittable form. */
   const handleChooseMatter = () => {
     if (!validateAll(values)) {
-      notifyUserProblem("expected", t("templates.validationErrors"));
+      notifyUserProblem("expected", t("templates.validationErrors"), {
+        id: validationToastId,
+      });
       return;
     }
     if (!confirmEmptyFields("moveToMatter", values)) {
@@ -2304,7 +2315,9 @@ export const TemplateForm = ({
       return;
     }
     if (!validateAll(values)) {
-      notifyUserProblem("expected", t("templates.validationErrors"));
+      notifyUserProblem("expected", t("templates.validationErrors"), {
+        id: validationToastId,
+      });
       return;
     }
     if (!skipEmptyGate && !confirmEmptyFields("createDocument", values)) {
