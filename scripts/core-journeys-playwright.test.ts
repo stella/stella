@@ -24,6 +24,7 @@ import {
   type WorkflowTag,
 } from "../apps/web/e2e/core/workflows";
 import { ANNOTATION_TITLE } from "./core-journeys";
+import { compareCodeUnit } from "./e2e-spec-shards-core";
 
 const root = path.resolve(import.meta.dir, "..");
 const web = path.join(root, "apps/web");
@@ -400,10 +401,14 @@ test("the nightly command runs each registered journey once and nothing else", (
       "chromium",
       "core",
     ]);
-    // Playwright lists tags without their "@".
-    expect(suites.flatMap(listedTests).toSorted()).toEqual(
-      tags.map((tag) => [tag.slice(1)]).toSorted(),
-    );
+    // One line per listed test with all its tags, which Playwright lists
+    // without their "@".
+    expect(
+      suites
+        .flatMap(listedTests)
+        .map((testTags) => testTags.join(" "))
+        .toSorted(compareCodeUnit),
+    ).toEqual(tags.map((tag) => tag.slice(1)).toSorted(compareCodeUnit));
   } finally {
     rmSync(directory, { force: true, recursive: true });
   }
