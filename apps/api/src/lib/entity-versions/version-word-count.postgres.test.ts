@@ -1,4 +1,4 @@
-import { panic } from "better-result";
+import { panic, Result } from "better-result";
 import { describe, expect, test } from "bun:test";
 import { and, eq, sql } from "drizzle-orm";
 import { TransactionRollbackError } from "drizzle-orm/errors";
@@ -9,6 +9,7 @@ import { createTestClock, settledWithin } from "@stll/test-kit";
 
 import { organization } from "@/api/db/auth-schema";
 import type { rootDb } from "@/api/db/root";
+import type { SafeDb } from "@/api/db/safe-db-types";
 import {
   documentProcessingRuns,
   entities,
@@ -17,6 +18,8 @@ import {
   properties,
   workspaces,
 } from "@/api/db/schema";
+import { createSafeDb, markRlsDatabase } from "@/api/db/scoped";
+import { readVersionsHandler } from "@/api/handlers/entities/versions/list";
 import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
 import {
@@ -40,6 +43,8 @@ import {
   readVersionWordCountStates,
   requestVersionWordCount,
 } from "@/api/lib/entity-versions/version-word-count-request";
+import { DatabaseError } from "@/api/lib/errors/tagged-errors";
+import { LIMITS } from "@/api/lib/limits";
 import { PG_ERROR } from "@/api/lib/pg-error";
 import { withGatedTestClients } from "@/api/tests/gated-test-database";
 import type { GatedTestDb } from "@/api/tests/gated-test-database";
@@ -101,7 +106,10 @@ const seedMatter = async (gatedDb: GatedTestDb) => {
       name: "Counted document",
       kind: "document",
     });
-    const addVersion = async (versionNumber: number) => {
+    const addVersion = async (
+      versionNumber: number,
+      mimeType: string = DOCX_MIME_TYPE,
+    ) => {
       const entityVersionId = createSafeId<"entityVersion">();
       const fieldId = createSafeId<"field">();
       const sourceFileId = Bun.randomUUIDv7();
@@ -123,7 +131,7 @@ const seedMatter = async (gatedDb: GatedTestDb) => {
           id: sourceFileId,
           sha256Hex: sourceSha256Hex,
           fileName: "counted.docx",
-          mimeType: DOCX_MIME_TYPE,
+          mimeType,
           sizeBytes: 10,
           encrypted: false,
           pdfFileId: null,
@@ -137,7 +145,7 @@ const seedMatter = async (gatedDb: GatedTestDb) => {
       .update(entities)
       .set({ currentVersionId: second.entityVersionId })
       .where(eq(entities.id, entityId));
-    return { entityId, first, second };
+    return { entityId, first, second, addVersion };
   };
 
   const request = async (
@@ -154,6 +162,40 @@ const seedMatter = async (gatedDb: GatedTestDb) => {
       });
     });
   };
+
+  /** The document's version list, as its reader opens it. */
+  const openList = async (
+    entityId: SafeId<"entity">,
+    safeDb: SafeDb = asTestRaw<SafeDb>(
+      createSafeDb(
+        markRlsDatabase(gatedDb),
+        [workspaceId],
+        organizationId,
+        null,
+      ),
+    ),
+  ) => {
+    const listed = await Result.gen(() =>
+      readVersionsHandler({
+        safeDb,
+        organizationId,
+        workspaceId,
+        entityId,
+        before: undefined,
+        filePropertyId: undefined,
+      }),
+    );
+    return listed.unwrap().versions.map(({ diffWordsState }) => diffWordsState);
+  };
+
+  const requestedIn = async (entityId: SafeId<"entity">) =>
+    await db.$count(
+      documentProcessingRuns,
+      and(
+        eq(documentProcessingRuns.entityId, entityId),
+        eq(documentProcessingRuns.kind, "version-word-count"),
+      ),
+    );
 
   const runsOf = async (entityVersionId: SafeId<"entityVersion">) =>
     await db
@@ -183,10 +225,13 @@ const seedMatter = async (gatedDb: GatedTestDb) => {
 
   return {
     db,
+    gatedDb,
     organizationId,
     workspaceId,
     addDocument,
+    openList,
     request,
+    requestedIn,
     runsOf,
     read,
     dispose: async () => {
@@ -525,6 +570,82 @@ if (!databaseUrl || !runPostgresTests) {
           entityId: target.entityId,
           status: "queued",
         });
+      });
+    });
+
+    test("opening a version list asks for older counts, a few at a time and each once", async () => {
+      await withMatter(databaseUrl, async (matter) => {
+        const { entityId, second, addVersion } = await matter.addDocument();
+        const perOpening = LIMITS.versionWordCountsPerListMax;
+        const countable = perOpening + 3;
+        for (let version = 3; version <= countable + 1; version++) {
+          // db-await-in-loop: versions are added in order
+          await addVersion(version);
+        }
+        // Asked for once already, and given up with its predecessor.
+        await matter.request(entityId, second.entityVersionId);
+        await matter.db
+          .update(documentProcessingRuns)
+          .set({ status: "cancelled", finishedAt: afterHours(0) })
+          .where(
+            eq(documentProcessingRuns.entityVersionId, second.entityVersionId),
+          );
+
+        const states = (pending: number) =>
+          Array.from({ length: countable + 1 }, (_, index) =>
+            index < pending ? "pending" : null,
+          );
+        expect(await matter.openList(entityId)).toEqual(states(perOpening));
+        expect(await matter.requestedIn(entityId)).toBe(perOpening + 1);
+        // The cancelled one and the first version stay as they are.
+        for (const _opening of ["second", "third"]) {
+          // db-await-in-loop: each opening follows the one before it
+          expect(await matter.openList(entityId)).toEqual(
+            states(countable - 1),
+          );
+          expect(await matter.requestedIn(entityId)).toBe(countable);
+        }
+      });
+    });
+
+    test("a version list asks only for versions with two documents to compare", async () => {
+      await withMatter(databaseUrl, async (matter) => {
+        const { entityId, addVersion } = await matter.addDocument();
+        await addVersion(3, "application/pdf");
+        await addVersion(4);
+
+        expect(await matter.openList(entityId)).toEqual([
+          null,
+          null,
+          "pending",
+          null,
+        ]);
+        expect(await matter.requestedIn(entityId)).toBe(1);
+      });
+    });
+
+    test("a version list is answered when its requests are refused", async () => {
+      await withMatter(databaseUrl, async (matter) => {
+        const { entityId } = await matter.addDocument();
+        const scoped = createSafeDb(
+          markRlsDatabase(matter.gatedDb),
+          [matter.workspaceId],
+          matter.organizationId,
+          null,
+        );
+        let transactions = 0;
+        const refusing = asTestRaw<SafeDb>(
+          async (run: Parameters<typeof scoped>[0]) => {
+            transactions += 1;
+            return transactions === 1
+              ? await scoped(run)
+              : Result.err(new DatabaseError({ message: "refused" }));
+          },
+        );
+
+        expect(await matter.openList(entityId, refusing)).toEqual([null, null]);
+        expect(transactions).toBe(2);
+        expect(await matter.requestedIn(entityId)).toBe(0);
       });
     });
 

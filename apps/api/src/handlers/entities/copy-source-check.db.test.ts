@@ -883,6 +883,7 @@ test("a move carries a deleted version with its tombstone and object, still hidd
     const listed = await Result.gen(() =>
       readVersionsHandler({
         safeDb: f.safeDb,
+        organizationId: f.organizationId,
         workspaceId: f.targetWorkspaceId,
         entityId: currentVersion.entityId,
         before: undefined,

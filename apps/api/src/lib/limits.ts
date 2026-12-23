@@ -735,6 +735,8 @@ export const LIMITS = {
   documentProcessingInlineBatchSize: 5,
   /** Versions one tick counts the words of, one after another. */
   versionWordCountBatchSize: 10,
+  /** Older versions one opening of a version list asks to be counted. */
+  versionWordCountsPerListMax: 5,
   /** Wall-clock ceiling for one document-processing object-storage read. */
   documentProcessingObjectReadTimeoutMs: 30_000,
   /** Wall-clock ceiling (ms) for the live DOCX-to-Markdown read path in

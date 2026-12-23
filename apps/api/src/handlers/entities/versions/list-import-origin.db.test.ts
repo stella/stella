@@ -81,6 +81,7 @@ test("an imported document keeps its original dates and author", async () => {
       safeDb: asTestRaw<SafeDb>(
         createSafeDb(db, [workspaceId], organizationId, null),
       ),
+      organizationId,
       workspaceId,
       entityId,
       before: undefined,

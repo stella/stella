@@ -14,14 +14,20 @@ import {
   decodeVersionCursor,
   encodeVersionCursor,
 } from "@/api/handlers/entities/version-cursor";
+import { captureError } from "@/api/lib/analytics/capture";
 import { ACCOUNT_ACCESS, createSafeHandler } from "@/api/lib/api-handlers";
 import type { WorkspaceHandlerConfig } from "@/api/lib/api-handlers";
 import type { SafeId } from "@/api/lib/branded-types";
 import { resourceIdSchema, workspaceParams } from "@/api/lib/custom-schema";
-import { readVersionWordCountStates } from "@/api/lib/entity-versions/version-word-count-request";
+import {
+  findUncountedVersions,
+  readVersionWordCountStates,
+  requestUncountedVersions,
+} from "@/api/lib/entity-versions/version-word-count-request";
 import type { VersionWordCountState } from "@/api/lib/entity-versions/version-word-count-request";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { LIMITS } from "@/api/lib/limits";
+import { handlerErrorContext } from "@/api/lib/observability/exception-context";
 import { normalizeTenantPageLimit } from "@/api/lib/rate-limit/action-size-limits";
 import { importOriginOf } from "@/api/lib/uploads/import-origin";
 
@@ -36,6 +42,7 @@ const readVersionsQuerySchema = v.object({
 
 type ReadVersionsHandlerProps = {
   safeDb: SafeDb;
+  organizationId: SafeId<"organization">;
   workspaceId: SafeId<"workspace">;
   entityId: SafeId<"entity">;
   before: string | undefined;
@@ -86,6 +93,7 @@ export const readVersionFileMetadata = (
 
 export const readVersionsHandler = async function* ({
   safeDb,
+  organizationId,
   workspaceId,
   entityId,
   before,
@@ -181,8 +189,9 @@ export const readVersionsHandler = async function* ({
           versionFields: [],
           wordCountStates: new Map<
             SafeId<"entityVersion">,
-            VersionWordCountState
+            VersionWordCountState | null
           >(),
+          uncounted: [],
         };
       }
 
@@ -258,6 +267,13 @@ export const readVersionsHandler = async function* ({
         workspaceId,
         versionIds: pageVersionIds,
       });
+      // The row past the page is the predecessor of the page's last version.
+      const uncounted = await findUncountedVersions(tx, {
+        entityId,
+        workspaceId,
+        versions: rows,
+        states: wordCountStates,
+      });
 
       return {
         kind: "ok" as const,
@@ -268,6 +284,7 @@ export const readVersionsHandler = async function* ({
         userMap,
         versionFields,
         wordCountStates,
+        uncounted,
       };
     }),
   );
@@ -286,6 +303,7 @@ export const readVersionsHandler = async function* ({
     userMap,
     versionFields,
     wordCountStates,
+    uncounted,
   } = reads;
 
   const oldest = versions.at(-1);
@@ -307,6 +325,31 @@ export const readVersionsHandler = async function* ({
       olderCursor,
     });
   }
+
+  const requested = await requestUncountedVersions({
+    safeDb,
+    organizationId,
+    requests: uncounted,
+  });
+  if (Result.isError(requested)) {
+    captureError(
+      requested.error,
+      handlerErrorContext("versionWordCount.requestUncounted", { entityId }),
+    );
+  }
+  const requestedIds = new Set(
+    Result.isOk(requested)
+      ? uncounted.map(({ entityVersionId }) => entityVersionId)
+      : [],
+  );
+  const diffWordsState = (version: (typeof versions)[number]) => {
+    if (version.diffWordsAdded !== null) {
+      return "counted";
+    }
+    return requestedIds.has(version.id)
+      ? "pending"
+      : (wordCountStates.get(version.id) ?? null);
+  };
 
   // One deterministic file per version; a selected property narrows that file.
   const versionFileMap = new Map<
@@ -348,10 +391,7 @@ export const readVersionsHandler = async function* ({
       description: version.description,
       diffWordsAdded: version.diffWordsAdded,
       diffWordsRemoved: version.diffWordsRemoved,
-      diffWordsState:
-        version.diffWordsAdded === null
-          ? (wordCountStates.get(version.id) ?? null)
-          : ("counted" as const),
+      diffWordsState: diffWordsState(version),
       sourceKind: version.source?.kind ?? null,
       importOrigin:
         version.source?.kind === "import"
@@ -391,7 +431,7 @@ const config = {
     "for older pages. Each version carries its number, stamp, label, " +
     "description, the words added and removed against its predecessor with " +
     "their state (counted, pending, failed when they could not be counted, " +
-    "or null when no count was asked for), its author, the file attached " +
+    "or null when there is nothing to count or the count is not asked for yet), its author, the file attached " +
     "to it, and, for a file imported from another " +
     "system, its importOrigin (source, id, original dates and author), and, " +
     "for a file the member's browser downloaded for a chat, its " +
@@ -409,9 +449,10 @@ const config = {
 
 const readVersions = createSafeHandler(
   config,
-  async function* ({ safeDb, workspaceId, params, query }) {
+  async function* ({ safeDb, session, workspaceId, params, query }) {
     return yield* readVersionsHandler({
       safeDb,
+      organizationId: session.activeOrganizationId,
       workspaceId,
       entityId: params.entityId,
       before: query.before,

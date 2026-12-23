@@ -1,8 +1,9 @@
-import { panic } from "better-result";
-import { and, desc, eq, inArray, isNull, lt, ne } from "drizzle-orm";
+import { panic, Result } from "better-result";
+import { and, desc, eq, inArray, isNull, lt, ne, sql } from "drizzle-orm";
 
 import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
 
+import type { SafeDb, SafeDbError } from "@/api/db/safe-db-types";
 import {
   documentProcessingRuns,
   entityVersions,
@@ -16,6 +17,11 @@ import type { SafeId } from "@/api/lib/branded-types";
 import { LIMITS } from "@/api/lib/limits";
 
 type FileContent = Extract<FieldContent, { type: "file" }>;
+
+type VersionWordCountRequest = VersionIdentity & {
+  /** The version's own document, which the request names. */
+  source: VersionWordCountFiles["current"];
+};
 
 type VersionIdentity = {
   entityId: SafeId<"entity">;
@@ -111,6 +117,38 @@ type RequestVersionWordCountOptions = VersionIdentity & {
   organizationId: SafeId<"organization">;
 };
 
+const insertWordCountRequests = async (
+  tx: Pick<Transaction, "insert">,
+  organizationId: SafeId<"organization">,
+  requests: readonly VersionWordCountRequest[],
+): Promise<void> => {
+  // audit: skip — a derived count of an audited version, no user change
+  await tx
+    .insert(documentProcessingRuns)
+    .values(
+      requests.map(({ source, ...version }) => ({
+        ...SCOPED_VERSION_WORD_COUNT_ENQUEUE,
+        id: createSafeId<"documentProcessingRun">(),
+        fieldId: source.fieldId,
+        organizationId,
+        sourceFileId: source.file.id,
+        sourceSha256Hex: source.file.sha256Hex,
+        ...version,
+      })),
+    )
+    .onConflictDoNothing({
+      target: [
+        documentProcessingRuns.organizationId,
+        documentProcessingRuns.kind,
+        documentProcessingRuns.entityVersionId,
+        documentProcessingRuns.fieldId,
+        documentProcessingRuns.sourceFileId,
+        documentProcessingRuns.sourceSha256Hex,
+        documentProcessingRuns.processorVersion,
+      ],
+    });
+};
+
 /**
  * Commit the request to count a version's words with the version itself, so
  * no crash can keep the version and lose its count. Asking again for the same
@@ -125,30 +163,102 @@ export const requestVersionWordCount = async ({
   if (files === null) {
     return;
   }
-  // audit: skip — a derived count of an audited version, no user change
-  await tx
-    .insert(documentProcessingRuns)
-    .values({
-      ...SCOPED_VERSION_WORD_COUNT_ENQUEUE,
-      ...version,
-      id: createSafeId<"documentProcessingRun">(),
-      fieldId: files.current.fieldId,
-      organizationId,
-      sourceFileId: files.current.file.id,
-      sourceSha256Hex: files.current.file.sha256Hex,
-    })
-    .onConflictDoNothing({
-      target: [
-        documentProcessingRuns.organizationId,
-        documentProcessingRuns.kind,
-        documentProcessingRuns.entityVersionId,
-        documentProcessingRuns.fieldId,
-        documentProcessingRuns.sourceFileId,
-        documentProcessingRuns.sourceSha256Hex,
-        documentProcessingRuns.processorVersion,
-      ],
-    });
+  await insertWordCountRequests(tx, organizationId, [
+    { ...version, source: files.current },
+  ]);
 };
+
+type FindUncountedVersionsOptions = {
+  entityId: SafeId<"entity">;
+  workspaceId: SafeId<"workspace">;
+  /** Consecutive live versions of the document, newest first. */
+  versions: readonly {
+    id: SafeId<"entityVersion">;
+    diffWordsAdded: number | null;
+  }[];
+  states: Awaited<ReturnType<typeof readVersionWordCountStates>>;
+};
+
+/**
+ * The newest versions of a list nobody asked to count yet, at most a few per
+ * opening. One that was ever asked for is left alone, whatever became of it.
+ */
+export const findUncountedVersions = async (
+  tx: Pick<Transaction, "selectDistinctOn">,
+  { entityId, workspaceId, versions, states }: FindUncountedVersionsOptions,
+): Promise<VersionWordCountRequest[]> => {
+  const candidates = versions.flatMap(({ id, diffWordsAdded }, index) => {
+    const previous = versions.at(index + 1);
+    return diffWordsAdded === null && !states.has(id) && previous !== undefined
+      ? [{ id, previousId: previous.id }]
+      : [];
+  });
+  if (candidates.length === 0) {
+    return [];
+  }
+  const versionIds = [
+    ...new Set(candidates.flatMap(({ id, previousId }) => [id, previousId])),
+  ];
+  const rows = await tx
+    .selectDistinctOn([fields.entityVersionId], {
+      id: fields.id,
+      content: fields.content,
+      versionId: fields.entityVersionId,
+    })
+    .from(fields)
+    .innerJoin(entityVersions, eq(entityVersions.id, fields.entityVersionId))
+    .where(
+      and(
+        inArray(fields.entityVersionId, versionIds),
+        eq(fields.workspaceId, workspaceId),
+        eq(entityVersions.entityId, entityId),
+        isNull(entityVersions.deletedAt),
+        sql`${fields.content}->>'type' = 'file'`,
+        sql`${fields.content}->>'mimeType' = ${DOCX_MIME_TYPE}`,
+        sql`${fields.content}->>'encrypted' IS DISTINCT FROM 'true'`,
+      ),
+    )
+    .orderBy(fields.entityVersionId, fields.id)
+    .limit(versionIds.length);
+  const files = new Map<
+    SafeId<"entityVersion">,
+    VersionWordCountRequest["source"]
+  >();
+  for (const { id, content, versionId } of rows) {
+    if (content.type === "file") {
+      files.set(versionId, { fieldId: id, file: content });
+    }
+  }
+  return candidates
+    .flatMap(({ id, previousId }) => {
+      const source = files.get(id);
+      return source !== undefined && files.has(previousId)
+        ? [{ entityId, entityVersionId: id, workspaceId, source }]
+        : [];
+    })
+    .slice(0, LIMITS.versionWordCountsPerListMax);
+};
+
+type RequestUncountedVersionsOptions = {
+  safeDb: SafeDb;
+  organizationId: SafeId<"organization">;
+  requests: readonly VersionWordCountRequest[];
+};
+
+/**
+ * Ask for the counts {@link findUncountedVersions} found missing, in a
+ * transaction of its own, so a refusal leaves the list that found them whole.
+ */
+export const requestUncountedVersions = async ({
+  safeDb,
+  organizationId,
+  requests,
+}: RequestUncountedVersionsOptions): Promise<Result<void, SafeDbError>> =>
+  requests.length === 0
+    ? Result.ok(undefined)
+    : await safeDb(async (tx) => {
+        await insertWordCountRequests(tx, organizationId, requests);
+      });
 
 type CarryVersionWordCountsOptions = {
   tx: Pick<Transaction, "insert" | "select">;
@@ -234,11 +344,14 @@ type ReadVersionWordCountStatesOptions = {
   versionIds: readonly SafeId<"entityVersion">[];
 };
 
-/** The state of each version a count was asked for; the rest have none. */
+/**
+ * The state of each version a count was asked for; the rest have no entry. It
+ * is null when the version or its predecessor was gone before the count.
+ */
 export const readVersionWordCountStates = async (
   tx: Pick<Transaction, "selectDistinctOn">,
   { workspaceId, versionIds }: ReadVersionWordCountStatesOptions,
-): Promise<Map<SafeId<"entityVersion">, VersionWordCountState>> => {
+): Promise<Map<SafeId<"entityVersion">, VersionWordCountState | null>> => {
   if (versionIds.length === 0) {
     return new Map();
   }
@@ -261,7 +374,10 @@ export const readVersionWordCountStates = async (
       desc(documentProcessingRuns.createdAt),
     )
     .limit(versionIds.length);
-  const states = new Map<SafeId<"entityVersion">, VersionWordCountState>();
+  const states = new Map<
+    SafeId<"entityVersion">,
+    VersionWordCountState | null
+  >();
   for (const { versionId, status, nextAttemptAt } of runs) {
     switch (status) {
       case "succeeded":
@@ -275,7 +391,7 @@ export const readVersionWordCountStates = async (
         states.set(versionId, nextAttemptAt === null ? "failed" : "pending");
         break;
       case "cancelled":
-        // The version or its predecessor is gone: nothing left to count.
+        states.set(versionId, null);
         break;
       default:
         status satisfies never;
