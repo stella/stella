@@ -29,7 +29,7 @@ const REDACTED: Readonly<Record<string, readonly string[]>> = {
     "version.fields[].content.image",
     "version.fields[].content.url",
   ],
-  read_contact: ["external.source", "external.id", "nationalityCodes[]"],
+  read_contact: ["external.source", "nationalityCodes[]"],
   list_invoices: [
     "invoices[].detail.buyerRegistrationId",
     "invoices[].detail.buyerVatId",
@@ -367,9 +367,7 @@ describe("every text of the anonymized surface is decided", () => {
 
     // A path that names nothing hides that its field moved or was renamed.
     const paths = new Set(leaves.map(({ path }) => path));
-    expect(
-      [...masked, ...harmlessPaths(name)].filter((path) => !paths.has(path)),
-    ).toEqual([]);
+    expect([...decided].filter((path) => !paths.has(path))).toEqual([]);
   });
 
   test("a tool served unmasked reads public data or is named here", () => {

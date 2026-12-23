@@ -526,10 +526,7 @@ export const readDocumentDiffTextFieldSpecs = (
   }),
 ];
 
-// read_document's three branches (default/version/diff) never populate the
-// same response at once, but each has its own payload shape, so the declared
-// path list is the union of all three specs' paths (deduped: `name` is
-// shared by every branch).
+/** Every place `fieldContentTextUnits` reads in a cell. */
 const CELL_TEXT_PATHS = [
   "value",
   "value[]",
@@ -559,6 +556,10 @@ const WALKED_PATHS = new Map([
   ],
 ]);
 
+// read_document's three branches (default/version/diff) never populate the
+// same response at once, but each has its own payload shape, so the declared
+// path list is the union of all three specs' paths (deduped: `name` is
+// shared by every branch).
 export const READ_DOCUMENT_TEXT_FIELD_PATHS = [
   ...new Set(
     [
