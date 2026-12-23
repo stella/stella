@@ -5,6 +5,7 @@ import { ButtonFace } from "@stll/ui/control-face";
 import { usePendingCache } from "@/components/pending-cache";
 import { PendingText } from "@/components/pending-text";
 import type { PendingTextKey } from "@/components/pending-text";
+import { OrganizationCitationStyleCardPending } from "@/features/organization/components/citation-style-card.pending";
 import { cachedRoleGrants } from "@/lib/organization/cached-permissions.logic";
 import { framePendingView } from "@/routes/-pending-view.logic";
 import { SettingsPageHeaderPending } from "@/routes/_protected.settings/-components/settings-page-header.pending";
@@ -20,9 +21,9 @@ import { OrganizationTimeZoneCardPending } from "@/routes/_protected.settings/or
 
 /*
  * The organization's General page, drawn by both phases: the heading, the
- * profile and the slug, then the practice jurisdictions, the time zone,
- * notification details and the data boxes under their headings, the id (for support and
- * integrations, so it sits apart from the settings), and the danger zone. The
+ * profile and the slug, then the practice jurisdictions, the
+ * citation style, the time zone, notification details and the data boxes
+ * under their headings, the id (for support and integrations, so it sits apart from the settings), and the danger zone. The
  * page fills the slots with the live cards; the pending phase with their
  * faces, so each card that loads lands in its own box.
  */
@@ -51,6 +52,7 @@ type OrganizationGeneralPageShellProps = {
   /** The organization id's panel. */
   organizationId: ReactNode;
   jurisdictions: ReactNode;
+  citationStyle: ReactNode;
   timeZone: ReactNode;
   /** Whether notification emails and alerts name what they are about. */
   notificationDetails: ReactNode;
@@ -61,6 +63,7 @@ type OrganizationGeneralPageShellProps = {
 
 /** The General page's layout, in both phases. */
 export const OrganizationGeneralPageShell = ({
+  citationStyle,
   dangerZone,
   dataBoxes,
   jurisdictions,
@@ -78,6 +81,9 @@ export const OrganizationGeneralPageShell = ({
     {letterhead}
     <GeneralSection title="settings.organization.practiceJurisdictions">
       {jurisdictions}
+    </GeneralSection>
+    <GeneralSection title="settings.organization.citationStyle.title">
+      {citationStyle}
     </GeneralSection>
     <GeneralSection title="settings.organization.timeZone.title">
       {timeZone}
@@ -103,6 +109,7 @@ const OrganizationGeneralPendingView = () => {
   return (
     <SettingsPagePending area="organization">
       <OrganizationGeneralPageShell
+        citationStyle={<OrganizationCitationStyleCardPending />}
         dangerZone={<OrganizationDangerZonePending isOwner={isOwner} />}
         dataBoxes={<OrganizationDataBoxesCardPending />}
         jurisdictions={<OrganizationJurisdictionsCardPending />}

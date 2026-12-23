@@ -40,6 +40,7 @@ export const USER_OWNED_TABLE_NAMES = [
   "chat_threads",
   "chat_tool_grants",
   "chat_turns",
+  "citation_style_user_choices",
   "clauses",
   "clipboard_pin_envelopes",
   "conflict_checks",

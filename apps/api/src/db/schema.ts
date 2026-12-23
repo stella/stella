@@ -19,6 +19,7 @@ export * from "./schema/templates";
 export * from "./schema/billing";
 export * from "./schema/billing-drafts";
 export * from "./schema/billing-arrangements";
+export * from "./schema/citation-styles";
 export * from "./schema/workspace-admin";
 export * from "./schema/clauses";
 export * from "./schema/library";

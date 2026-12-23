@@ -36,7 +36,7 @@ import {
   recoverPdfPages,
 } from "./pdf-recovery";
 
-export const LIBRARY_PDF_PROCESSOR_VERSION = 6;
+export const LIBRARY_PDF_PROCESSOR_VERSION = 7;
 
 export class IngestPdfError extends TaggedError("IngestPdfError")<{
   message: string;

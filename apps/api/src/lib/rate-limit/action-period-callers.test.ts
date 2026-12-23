@@ -189,6 +189,7 @@ describe("period identity coverage", () => {
       "handlers/document-translations/runs/create.ts",
       "handlers/entities/placements/suggest.ts",
       "handlers/entities/versions/summarize.ts",
+      "handlers/library/title-pages/extract.ts",
       "handlers/lists/fact-extractions/create.ts",
       "handlers/lists/verifications/claim-rechecks/bulk/create.ts",
       "handlers/lists/verifications/claim-rechecks/create.ts",

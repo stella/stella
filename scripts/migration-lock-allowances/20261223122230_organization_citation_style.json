@@ -1,0 +1,3 @@
+{
+  "add-column": "A nullable column without a default is a catalog-only change without a table rewrite, under a one-second lock timeout and a five-second statement timeout."
+}

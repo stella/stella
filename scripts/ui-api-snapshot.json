@@ -1083,7 +1083,8 @@
       "SplitButtonFace",
       "SwitchFace",
       "TabsFace",
-      "buttonFaceClassName"
+      "buttonFaceClassName",
+      "splitButtonClasses"
     ],
     "./control-size": ["CONTROL_SIZE", "CONTROL_SIZES"],
     "./copy-button": [
@@ -2542,7 +2543,8 @@
     "SortableHeadFace.align": ["center", "end", "start"],
     "SortableHeadFace.sortDirection": ["asc", "desc"],
     "SplitButton.size": ["md", "sm"],
-    "SplitButton.surface": ["menu", "popover"],
+    "SplitButton.surface": ["hosted", "menu", "popover"],
+    "SplitButton.variant": ["ghost", "outline"],
     "SplitButtonFace.size": ["md", "sm"],
     "StatusMark.status": ["done", "failed", "pending", "running"],
     "Step.status": ["completed", "current", "upcoming"],

@@ -14,6 +14,7 @@ import type { HandlerConfig } from "@/api/lib/api-handlers";
 import { arrayOrEmpty } from "@/api/lib/array";
 import { readCapped } from "@/api/lib/db/read-bounded";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
+import { withContributors } from "@/api/lib/library/contributors";
 import {
   LIBRARY_EDITION_COLUMNS,
   LIBRARY_WORK_COLUMNS,
@@ -171,7 +172,7 @@ const getLibraryWork = createSafeRootHandler(
     }
 
     return Result.ok({
-      ...data.work,
+      ...withContributors(data.work),
       /** Whether the book has editions, revisions or imports beyond the read. */
       editionsTruncated: data.editionsTruncated,
       editions: data.editions.map((edition) => ({
