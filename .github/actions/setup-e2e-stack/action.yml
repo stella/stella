@@ -163,7 +163,7 @@ runs:
       run: bun run --cwd apps/api scripts/seed-e2e-feature-access.ts
 
     - name: Prepare the journey services
-      if: steps.stack.outcome == 'success' && inputs.journey-services != ''
+      if: steps.stack.outcome == 'success'
       shell: bash
       env:
         JOURNEY_SERVICES: ${{ inputs.journey-services }}
@@ -213,7 +213,7 @@ runs:
         exit 1
 
     - name: Start the journey services
-      if: steps.stack.outcome == 'success' && inputs.journey-services != ''
+      if: steps.stack.outcome == 'success'
       shell: bash
       env:
         JOURNEY_SERVICES: ${{ inputs.journey-services }}
