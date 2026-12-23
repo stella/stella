@@ -19,6 +19,7 @@ import messages from "@/i18n/langs/en.json";
 import { userErrorFromThrown, userErrorMessage } from "@/lib/errors/user-safe";
 
 import {
+  apiErrorOrigin,
   isDisplayableAPIError,
   isPreviewUnavailableError,
   isUnconfirmedWriteError,
@@ -151,6 +152,23 @@ describe("transport failures", () => {
 
     expect(error.message).toBe(expectedMessage);
   });
+
+  test.each([
+    { transportKind: "network" },
+    { transportKind: "timeout" },
+    { transportKind: "aborted" },
+  ] as const)(
+    "a request that ended with $transportKind cannot carry a status",
+    ({ transportKind }) => {
+      expect(() => apiErrorOrigin({ status: 503, transportKind })).toThrow(
+        "has no status",
+      );
+      expect(apiErrorOrigin({ status: 0, transportKind })).toEqual({
+        status: 0,
+        transportKind,
+      });
+    },
+  );
 
   test("keeps an aborted request distinct from a network failure", () => {
     const error = toAPIError({

@@ -161,7 +161,11 @@ export const apiErrorOrigin = ({
     case "network":
     case "timeout":
     case "aborted":
-      return { status: 0, transportKind } as const;
+      return status === 0
+        ? ({ status: 0, transportKind } as const)
+        : panic(
+            `A request without an answer has no status, got ${String(status)}`,
+          );
     default:
       transportKind satisfies never;
       return panic("Unknown API transport kind", transportKind);
