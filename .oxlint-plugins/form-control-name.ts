@@ -31,6 +31,7 @@ import type { AstNode } from "./utils.ts";
 import {
   elementName,
   everyNode,
+  FUNCTION_NODE_TYPES,
   getImportedName,
   getImportLocalName,
   isAstNode,
@@ -38,7 +39,7 @@ import {
   repoRelativeFilename,
 } from "./utils.ts";
 
-const GUARD = "form-control-name";
+const RULE_NAME = "form-control-name";
 
 /** What each module exports that a person fills in. */
 const CONTROLS: Readonly<Record<string, readonly string[]>> = {
@@ -68,7 +69,7 @@ const NATIVE_CONTROLS = ["input", "select", "textarea"];
 /** `NumberInput` passes its input's own attributes through one prop. */
 const NAMED_INPUT_PROPS = /"aria-label(?:ledby)?"\s*:/u;
 /** `FieldLabel`, or a row built around it. */
-const FIELD_LABEL = /^FieldLabel/u;
+const FIELD_LABEL = "FieldLabel";
 const LEGEND = /<legend\b/u;
 /** The ids in a normalised attribute, where `${…}` stands for an expression. */
 const ID_TOKENS = /(?:\$\{[^}]*\}|\S)+/gu;
@@ -164,7 +165,7 @@ const holds = (element: AstNode, matches: (name: string) => boolean) =>
   });
 
 /** Whether a `Label` stays a `<label>`; an `htmlFor` on anything else ties nothing. */
-const drawsLabel = (values: Map<string, AstNode>): boolean => {
+const drawsLabel = (values: Attributes["values"]): boolean => {
   const render = values.get("render")?.value;
   return (
     render === undefined ||
@@ -174,18 +175,12 @@ const drawsLabel = (values: Map<string, AstNode>): boolean => {
   );
 };
 
-const FUNCTIONS = new Set([
-  "ArrowFunctionExpression",
-  "FunctionDeclaration",
-  "FunctionExpression",
-]);
-
 /** The functions around a node, the nearest first, and the file last. */
 const scopesOf = (node: AstNode): AstNode[] => {
   const scopes: AstNode[] = [];
   let current: AstNode | null = node;
   while (current !== null) {
-    if (FUNCTIONS.has(String(current.type)) || current.type === "Program") {
+    if (FUNCTION_NODE_TYPES.has(current.type) || current.type === "Program") {
       scopes.push(current);
     }
     current = isAstNode(current.parent) ? current.parent : null;
@@ -260,9 +255,9 @@ const namedImports = (program: AstNode): readonly NamedImport[] => {
 };
 
 export default {
-  meta: { name: GUARD },
+  meta: { name: RULE_NAME },
   rules: {
-    [GUARD]: {
+    [RULE_NAME]: {
       meta: {
         type: "problem",
         fixable: "code",
@@ -312,7 +307,7 @@ export default {
         const enforced = (element: AstNode) =>
           guardEnforcesLine({
             file: repoRelativeFilename(context),
-            guard: GUARD,
+            guard: RULE_NAME,
             line: context.sourceCode.getLocFromIndex(element.range[0]).line,
           });
 
@@ -384,7 +379,7 @@ export default {
               }
             }
             if (name !== null && fields.has(name)) {
-              return holds(current, (part) => FIELD_LABEL.test(part));
+              return holds(current, (part) => part.startsWith(FIELD_LABEL));
             }
             current = isAstNode(current.parent) ? current.parent : null;
           }
@@ -466,6 +461,9 @@ export default {
             }
           },
           JSXElement(node) {
+            if (!isAstNode(node)) {
+              return;
+            }
             const name = elementName(node);
             if (name === null) {
               return;

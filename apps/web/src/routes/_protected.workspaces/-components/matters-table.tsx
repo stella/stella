@@ -276,6 +276,7 @@ const MattersTableRow = ({
   columns,
   focusIndex,
 }: MattersTableRowProps) => {
+  const t = useTranslations();
   const navigate = useNavigate();
   const ctx = useMatterContextMenu({
     id: workspace.id,

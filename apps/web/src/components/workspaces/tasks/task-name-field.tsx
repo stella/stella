@@ -1,3 +1,5 @@
+import { useTranslations } from "use-intl";
+
 import { ENTITY_NAME_MAX_LENGTH } from "@stll/api-contract";
 import { useMountEffect } from "@stll/ui/effects";
 import { InlineRenameInput } from "@stll/ui/inline-rename";
@@ -23,6 +25,7 @@ export const TaskNameField = ({
   name,
   onRename,
 }: TaskNameFieldProps) => {
+  const t = useTranslations();
   const placeholder = useTaskDisplayName("").label;
   const format = useFormatter();
   const rename = useInlineRename({

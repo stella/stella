@@ -52,18 +52,22 @@ export const Named = (props: { "aria-label": string }) => (
   <div>
     <Field>
       <FieldLabel>{t("common.name")}</FieldLabel>
+      {/* expect-clean: form-control-name/form-control-name */}
       <Input />
     </Field>
     <Label>
       {t("common.name")}
       <Checkbox />
     </Label>
+    {/* expect-clean: form-control-name/form-control-name */}
     <Label htmlFor={id}>{t("common.name")}</Label>
+    {/* expect-clean: form-control-name/form-control-name */}
     <Input id={id} />
     <Label htmlFor="kind">{t("common.kind")}</Label>
     <Select id="kind">
       <SelectTrigger />
     </Select>
+    {/* expect-clean: form-control-name/form-control-name */}
     <Input aria-label={t("common.search")} placeholder={t("common.search")} />
     <NumberInput inputProps={{ "aria-label": t("common.value") }} />
     <Input {...props} />
