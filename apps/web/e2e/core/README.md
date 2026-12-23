@@ -36,9 +36,10 @@ verify the values read or identify a file from a signed download.
 
 `areas/area.ts` describes what an area registers: the request patterns, the
 capability domain, and where identifiers come from. `creates` takes a new
-object's ID from the create response. `accepts` refuses a read that does not
-show the changed resource. A journey may use kinds that another area registers;
-two areas may not register the same request.
+object's ID from the create response, and `moves` counts a batch only when its
+response gives the bound entry the expected status. `accepts` refuses a read
+that does not show the changed resource. A journey may use kinds that another
+area registers; two areas may not register the same request.
 
 `asks` names a browser request that saves nothing, such as a search or a public
 page, for a journey that begins with one. It covers no domain.
