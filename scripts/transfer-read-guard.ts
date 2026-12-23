@@ -31,13 +31,19 @@ import {
   parseExportReadWaivers,
   waiverHoldErrors,
 } from "./export-read-rule.ts";
-import { runLedgerMembershipGuard } from "./ledger-membership.ts";
+import { guardEnforcesLine } from "./guard-rollouts.ts";
+import {
+  createLedgerGit,
+  runLedgerMembershipGuard,
+} from "./ledger-membership.ts";
 
 type Expression = OxcExpression | SpreadElement;
 
 const REPO_ROOT = path.resolve(import.meta.dir, "..");
 const LEDGER_REL = BASELINE_PATHS.transferRead;
 const WAIVERS_REL = BASELINE_PATHS.exportReadWaivers;
+/** Reads this guard sees since its scope grew. */
+const WIDENED_GUARD = "bounded-read-judgement";
 const BOUNDED_OWNER = "apps/api/src/lib/db/read-bounded.ts";
 
 type FindingKind =
@@ -52,6 +58,8 @@ export type ReadFinding = {
   function: string;
   kind: FindingKind;
   line: number;
+  /** Seen only since the scope grew; enforced as its rollout says. */
+  widened: boolean;
 };
 /**
  * What a listed row limit does to its result. Anything else is a wrong result
@@ -126,6 +134,7 @@ const PARTIAL_OWNER_READS: ReadonlySet<string> = new Set([
   "readLeading",
 ]);
 const API_SOURCE_RE = /^apps\/api\/src\//u;
+const FIRST_SCOPE_RE = /^apps\/api\/src\/(?:handlers|lib)\//u;
 const PAGINATION_INPUT =
   /^(?:cursor|page|offset|pageIndex|pageNumber|after|before)$/u;
 class TransferReadInspector {
@@ -914,7 +923,7 @@ class TransferReadInspector {
     root: Node,
   ): ("fixed-page-size" | "constant-limit")[] => {
     const argument = node.arguments.at(0);
-    const options = argument === undefined ? undefined : this.unwrap(argument);
+    const options = argument === undefined ? undefined : this.resolve(argument);
     if (options?.type !== "ObjectExpression") {
       return [];
     }
@@ -1029,12 +1038,13 @@ class TransferReadInspector {
       const unboundedBodyAccess = { read: false };
       const boundedBody = { read: false };
       const unboundedMethod = { read: false };
-      const record = (kind: FindingKind, node: Node) =>
+      const record = (kind: FindingKind, node: Node, widened = false) =>
         findings.push({
           file: this.file,
           function: name,
           kind,
           line: this.parsed.locate(node.start).line,
+          widened,
         });
       const recordRowLimits = (
         node: CallExpression,
@@ -1044,7 +1054,7 @@ class TransferReadInspector {
           return;
         }
         if (PARTIAL_OWNER_READS.has(called)) {
-          record("partial-read", node);
+          record("partial-read", node, true);
         }
         const cap = node.arguments.at(0);
         if (called === "limit" && cap !== undefined && this.isConstant(cap)) {
@@ -1054,12 +1064,12 @@ class TransferReadInspector {
             ? "exempt"
             : this.limitDisposition({ node, cap, root });
           if (disposition !== "exempt") {
-            record(disposition, node);
+            record(disposition, node, !FIRST_SCOPE_RE.test(this.file));
           }
         }
         if (called === "findMany" || called === "findFirst") {
           for (const disposition of this.relationalDispositions(node, root)) {
-            record(disposition, node);
+            record(disposition, node, true);
           }
         }
       };
@@ -1235,18 +1245,14 @@ const readClassOf = (entry: BaselineEntry): ReadClass =>
   entry.class ?? READ_CLASS.unjudged;
 
 const CITES_SOURCE_RE = /[\w./-]+\.tsx?\b/u;
-const AUDITED_DELIVERY_RE = /\bcontentDelivery:\s*\{\s*type:\s*"audited"/u;
 
-type ClassificationOptions = {
-  entries: readonly BaselineEntry[];
-  sourceOf: (file: string) => string;
-};
-
-/** Listed row limits whose class, reason and file contradict each other. */
-export const classificationErrors = ({
-  entries,
-  sourceOf,
-}: ClassificationOptions): string[] =>
+/**
+ * Listed row limits whose class and reason contradict each other. Whether one
+ * may be read by a download is `findExportReads`'s question.
+ */
+export const classificationErrors = (
+  entries: readonly BaselineEntry[],
+): string[] =>
   entries.flatMap((entry) => {
     if (!isRowLimit(entry)) {
       return entry.class === undefined
@@ -1274,16 +1280,6 @@ export const classificationErrors = ({
     ) {
       errors.push(
         `${entryKey(entry)}: name the write cap or key and its file.`,
-      );
-    }
-    if (
-      (readClass === READ_CLASS.unjudged ||
-        readClass === READ_CLASS.partialShown ||
-        readClass === READ_CLASS.leading) &&
-      AUDITED_DELIVERY_RE.test(sourceOf(entry.file))
-    ) {
-      errors.push(
-        `${entryKey(entry)}: a download carries every row. Read it with readAllPages; it cannot be ${readClass}.`,
       );
     }
     return errors;
@@ -1390,7 +1386,7 @@ export const compareTransferBaseline = (
 
 type TransferScan = {
   found: ReadFinding[];
-  /** The scanned text by repository path, for the rules that follow calls. */
+  /** The API's text by repository path, for the rules that follow calls. */
   sources: ReadonlyMap<string, string>;
 };
 
@@ -1403,7 +1399,9 @@ export const scanTransferTree = async (): Promise<TransferScan> => {
         continue;
       }
       const source = await Bun.file(path.join(REPO_ROOT, file)).text();
-      sources.set(file, source);
+      if (API_SOURCE_RE.test(file)) {
+        sources.set(file, source);
+      }
       if (!TRANSFER_CANDIDATE_RE.test(source)) {
         continue;
       }
@@ -1515,7 +1513,13 @@ const check = async () => {
     LEDGER_REL,
   );
   const { found, sources } = await scanTransferTree();
-  const { unlisted, stale } = compareTransferBaseline(found, baseline);
+  const compared = compareTransferBaseline(found, baseline);
+  const { stale } = compared;
+  const unlisted = compared.unlisted.filter(
+    ({ file, line, widened }) =>
+      !widened || guardEnforcesLine({ guard: WIDENED_GUARD, file, line }),
+  );
+  const git = createLedgerGit(REPO_ROOT);
   for (const item of unlisted) {
     console.error(
       `${item.file}:${item.line}: ${item.kind} in ${item.function}; ${REMEDY[item.kind]}.`,
@@ -1537,6 +1541,7 @@ const check = async () => {
       type: "reasoned",
       entries: judgedMembership(baseline),
     },
+    git,
     label: "transfer-read",
     remediation: "use the owning helper rather than increasing a budget",
   });
@@ -1544,13 +1549,11 @@ const check = async () => {
     ledgerRel: LEDGER_REL,
     repoRoot: REPO_ROOT,
     parseLedger: unjudgedMembership,
+    git,
     label: "unjudged-read",
     remediation: "judge the read and give it a class and its own reason",
   });
-  const misclassified = classificationErrors({
-    entries: baseline,
-    sourceOf: (file) => readFileSync(path.join(REPO_ROOT, file), "utf-8"),
-  });
+  const misclassified = classificationErrors(baseline);
   for (const error of misclassified) {
     console.error(error);
   }
@@ -1559,17 +1562,19 @@ const check = async () => {
     WAIVERS_REL,
   );
   const incompleteExports = [
-    ...completeRowsProofErrors(
-      new Map([...sources].filter(([file]) => API_SOURCE_RE.test(file))),
-    ),
+    ...completeRowsProofErrors(sources),
     ...exportReadErrors(
       findExportReads({
-        files: [...sources.keys()].filter((file) => API_SOURCE_RE.test(file)),
+        files: [...sources.keys()],
         read: (file) => sources.get(file),
       }),
       exportWaivers,
     ),
     ...waiverHoldErrors(exportWaivers, (file) => {
+      const scanned = sources.get(file);
+      if (scanned !== undefined) {
+        return scanned;
+      }
       const absolute = path.join(REPO_ROOT, file);
       return existsSync(absolute) ? readFileSync(absolute, "utf-8") : undefined;
     }),
@@ -1581,6 +1586,7 @@ const check = async () => {
     ledgerRel: WAIVERS_REL,
     repoRoot: REPO_ROOT,
     parseLedger: exportReadWaiverKeys,
+    git,
     label: "export-read-waiver",
     remediation: "read every row the file delivers",
   });

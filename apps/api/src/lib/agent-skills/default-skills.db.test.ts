@@ -17,6 +17,7 @@ import { AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
 import { getAuth } from "@/api/lib/auth";
 import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
+import { LIMITS } from "@/api/lib/limits";
 import {
   brandPersistedOrganizationId,
   brandPersistedUserId,
@@ -166,6 +167,38 @@ describe("default skills for a new membership", () => {
     });
 
     await expectDefaults(membership);
+  });
+
+  test("a returning member's own skills leave the defaults only the free room", async () => {
+    const owner = await signInHuman(
+      `default-skills-returning-${Bun.randomUUIDv7()}@stella.dev`,
+    );
+    const membership = {
+      organizationId: await createOrganization(owner),
+      userId: brandPersistedUserId(owner.userId),
+    };
+    await testDb
+      .delete(agentSkills)
+      .where(
+        and(
+          eq(agentSkills.organizationId, membership.organizationId),
+          eq(agentSkills.userId, membership.userId),
+        ),
+      );
+    const seedAgain = async () =>
+      await testDb.transaction(async (tx) => {
+        await seedDefaultSkills({ ...membership, tx: testTransaction(tx) });
+      });
+    for (const _ of Array.from({ length: LIMITS.agentSkillsPerUser - 1 })) {
+      await insertTestSkill(testDb, membership);
+    }
+
+    await seedAgain();
+    await seedAgain();
+
+    const skills = await memberSkills(membership);
+    expect(skills).toHaveLength(LIMITS.agentSkillsPerUser);
+    expect(skills.filter(({ origin }) => origin === "default")).toHaveLength(1);
   });
 });
 

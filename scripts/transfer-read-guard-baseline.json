@@ -688,7 +688,7 @@
     "function": "module/readTaskById/createSafeHandler[1]",
     "kind": "constant-limit",
     "count": 1,
-    "reason": "The description says the most recent events and the task panel shows the newest ten; name the number (100) in the description.",
+    "reason": "The description says the most recent 100 events, and the task panel shows the newest ten.",
     "class": "partial-shown"
   },
   {
@@ -860,14 +860,6 @@
     "class": "leading"
   },
   {
-    "file": "apps/api/src/lib/agent-skills/skills.ts",
-    "function": "module/listAvailableChatSkillMetadata",
-    "kind": "constant-limit",
-    "count": 1,
-    "reason": "Existing fixed read budget; migrate unbounded decisions and exports to readBounded or document the pagination/table-cap contract.",
-    "class": "unjudged"
-  },
-  {
     "file": "apps/api/src/lib/ai-provider-probe.ts",
     "function": "module/probeHuggingFace",
     "kind": "numeric-timeout",
@@ -920,14 +912,6 @@
     "count": 1,
     "reason": "Existing fixed read budget; migrate unbounded decisions and exports to readBounded or document the pagination/table-cap contract.",
     "class": "unjudged"
-  },
-  {
-    "file": "apps/api/src/lib/business-registries/credentials.ts",
-    "function": "module/loadOrganizationRegistryCredentialRows",
-    "kind": "constant-limit",
-    "count": 1,
-    "reason": "One row per organization and registry (primary key in db/schema/workspace-admin.ts); the limit is the number of registries.",
-    "class": "safe-by-cap"
   },
   {
     "file": "apps/api/src/lib/case-law/decision-reviews.ts",

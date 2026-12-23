@@ -365,21 +365,28 @@ export const resolveClauseSlotSources = async (
     const bodyByVersionId = new Map<SafeId<"clauseVersion">, ClauseBody>();
     const bodyByClauseVersion = new Map<string, ClauseBody>();
     if (versionPredicates.length > 0) {
-      const versionRows = await tx
-        .select({
-          id: clauseVersions.id,
-          clauseId: clauseVersions.clauseId,
-          version: clauseVersions.version,
-          body: clauseVersions.body,
-        })
-        .from(clauseVersions)
-        .where(
-          and(
-            eq(clauseVersions.organizationId, organizationId),
-            anyOf(versionPredicates),
-          ),
-        )
-        .limit(versionPairs.size + pinnedVersionIds.size);
+      const versionRows = await boundedAll({
+        invariant:
+          "one version per clause and number (clause_versions_clause_version_uidx) and per id",
+        max: versionPairs.size + pinnedVersionIds.size,
+        table: "clause_versions",
+        query: (limit) =>
+          tx
+            .select({
+              id: clauseVersions.id,
+              clauseId: clauseVersions.clauseId,
+              version: clauseVersions.version,
+              body: clauseVersions.body,
+            })
+            .from(clauseVersions)
+            .where(
+              and(
+                eq(clauseVersions.organizationId, organizationId),
+                anyOf(versionPredicates),
+              ),
+            )
+            .limit(limit),
+      });
 
       for (const row of versionRows) {
         versionById.set(row.id, row.version);
