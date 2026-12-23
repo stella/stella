@@ -401,6 +401,13 @@ const fixtureRuleOverrides = [
   fixtureRuleOverride("no-raw-e2e-router-push.fixture.ts", [
     "no-raw-e2e-router-push/no-raw-e2e-router-push",
   ]),
+  fixtureRuleOverride("no-raw-e2e-mcp-call.fixture.ts", [
+    "no-raw-e2e-mcp-call/no-raw-e2e-mcp-call",
+  ]),
+  fixtureRuleOverride("e2e-proven-presence.fixture.ts", [
+    "e2e-proven-presence/no-absence-before-render",
+    "e2e-proven-presence/no-assertion-behind-visibility",
+  ]),
   fixtureRuleOverride("no-raw-e2e-route-fulfill.fixture.ts", [
     "no-raw-e2e-route-fulfill/no-raw-e2e-route-fulfill",
   ]),
@@ -2600,6 +2607,8 @@ const config = {
     "./.oxlint-plugins/require-stable-geometry.ts",
     "./.oxlint-plugins/no-raw-e2e-router-push.ts",
     "./.oxlint-plugins/no-raw-e2e-route-fulfill.ts",
+    "./.oxlint-plugins/e2e-proven-presence.ts",
+    "./.oxlint-plugins/no-raw-e2e-mcp-call.ts",
     "./.oxlint-plugins/no-direct-cli-transport.ts",
     "./.oxlint-plugins/no-workspace-field-value-drift.ts",
     "./.oxlint-plugins/icon-button-requires-tooltip.ts",
@@ -3000,6 +3009,23 @@ const config = {
       excludeFiles: ["apps/web/e2e/helpers/route-mock.ts"],
       rules: {
         "no-raw-e2e-route-fulfill/no-raw-e2e-route-fulfill": "error",
+      },
+    },
+    {
+      // A failed tool answers with HTTP 200; the owner reads the body.
+      files: ["apps/web/e2e/**/*.ts"],
+      excludeFiles: ["apps/web/e2e/helpers/mcp.ts"],
+      rules: {
+        "no-raw-e2e-mcp-call/no-raw-e2e-mcp-call": "error",
+      },
+    },
+    {
+      // A check that passes on an empty page, or that a late element skips,
+      // reads as proof and is none.
+      files: ["apps/web/e2e/**/*.ts"],
+      rules: {
+        "e2e-proven-presence/no-absence-before-render": "error",
+        "e2e-proven-presence/no-assertion-behind-visibility": "error",
       },
     },
     {
