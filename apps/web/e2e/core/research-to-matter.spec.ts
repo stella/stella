@@ -15,7 +15,7 @@ type MatterLinks = ApiOk<"v1/case/matter-links/:workspaceId", "get">;
 
 const TARGET_CASE_NUMBER = "DEMO 21 Cdo 901/2025";
 const SEARCH_TERM = "výpovědní doba";
-const PASSAGE_QUOTE = "výpovědní doba začíná dnem doručení";
+const PASSAGE_QUOTE = "výpovědní doby, která začíná dnem doručení";
 const COMMENT_BODY = "Notice period starts on delivery, not dispatch.";
 const RESEARCH_QUESTION = "When does the notice period start?";
 const MATTER_LINK_NOTE = "Key Supreme Court holding on notice period start.";

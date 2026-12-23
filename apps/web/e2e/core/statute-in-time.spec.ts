@@ -59,8 +59,15 @@ test(
       exact: true,
     });
     await expect(searchBox).toBeVisible(ready);
+    const searchDone = page.waitForResponse(
+      (res) =>
+        res.request().method() === "POST" &&
+        res.url().includes("/v1/law/statutes/search") &&
+        res.ok(),
+    );
     await searchBox.fill(SEARCH_TERM);
     await searchBox.press("Enter");
+    await searchDone;
 
     const actLink = page.getByRole("link", {
       name: new RegExp(ACT_NUMBER.replace("/", "\\/"), "u"),

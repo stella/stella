@@ -16,7 +16,7 @@ const OTHER_COURT_CASE_NUMBER = "DEMO 31 ÚS 903/2026";
 const TARGET_COURT = "Nejvyšší soud";
 const SEARCH_TERM = "výpovědní doba";
 const REASONING_SNIPPET =
-  "výpovědní doba začíná dnem doručení výpovědi druhé smluvní straně";
+  "výpovědní doby, která začíná dnem doručení výpovědi druhé smluvní straně";
 
 const searchResultsSchema = v.object({
   hits: v.array(v.object({ caseNumber: v.string() })),
@@ -60,8 +60,15 @@ test(
       exact: true,
     });
     await expect(searchBox).toBeVisible(ready);
+    const searchDone = page.waitForResponse(
+      (res) =>
+        res.request().method() === "POST" &&
+        res.url().includes("/v1/case/decisions/search") &&
+        res.ok(),
+    );
     await searchBox.fill(SEARCH_TERM);
     await searchBox.press("Enter");
+    await searchDone;
 
     const main = page.getByRole("main");
     const targetRow = main.getByText(TARGET_CASE_NUMBER, { exact: true });

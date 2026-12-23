@@ -239,9 +239,13 @@ test(
       // Verify the MCP-created task appears on screen after reload and via independent API read.
       await page.goto(`/workspaces/${matter.id}`, { waitUntil: "commit" });
       const main = page.getByRole("main");
-      await expect(main.getByText(TASK_NAME)).toBeVisible(ready);
+      const taskButton = main.getByRole("button", {
+        name: TASK_NAME,
+        exact: true,
+      });
+      await expect(taskButton).toBeVisible(ready);
       await page.reload({ waitUntil: "commit" });
-      await expect(main.getByText(TASK_NAME)).toBeVisible(ready);
+      await expect(taskButton).toBeVisible(ready);
 
       const storedTasks = await apiGet<MatterTasks>(
         request,
