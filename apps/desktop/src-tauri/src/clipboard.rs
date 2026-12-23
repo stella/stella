@@ -3895,7 +3895,12 @@ fn find_opening_tag(html: &str, tag: &str) -> Option<usize> {
   })
 }
 
+/// An empty list is ignored too: the clipboard is empty, or it could not be
+/// opened, and then nobody can tell whether its program excludes it.
 fn should_ignore_formats(formats: &[String]) -> bool {
+  if formats.is_empty() {
+    return true;
+  }
   formats.iter().any(|format| {
     let normalized = format.to_lowercase();
     format.eq_ignore_ascii_case(WINDOWS_MONITOR_PROCESSING_EXCLUSION_FORMAT)
@@ -7098,6 +7103,11 @@ mod tests {
       b"preview"
     );
     ClipboardStore::remove(&store_path).unwrap();
+  }
+
+  #[test]
+  fn contents_without_a_readable_format_list_are_ignored() {
+    assert!(should_ignore_formats(&[]));
   }
 
   #[test]
