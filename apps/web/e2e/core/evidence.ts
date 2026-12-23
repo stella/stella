@@ -89,7 +89,9 @@ type IndependentRead =
   | "session"
   | "download";
 type PageEvent = "navigation" | "matter-list";
-type BrowserActionKind = BrowserWriteKind | AskKind;
+// One `keyof`, so an area map without a kind adds no `never` to the union.
+type BrowserActionKind =
+  keyof (typeof writes & typeof asks) | "send-second-thread";
 type WorkflowEvidence = BrowserActionKind | IndependentRead | PageEvent;
 
 // Every registered sequence must end in an independent read after the last
