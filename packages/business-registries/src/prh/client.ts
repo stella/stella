@@ -187,17 +187,17 @@ export const lookupByBusinessId = async (
   const data = await prhGet(
     `${COMPANIES_URL}?${params.toString()}`,
     options,
-    isPrhCompaniesResponse,
+    (value): value is PrhCompaniesResponse =>
+      isPrhCompaniesResponse(value) &&
+      (value.totalResults === 0
+        ? value.companies.length === 0
+        : value.companies.some(
+            (company) => company.businessId.value === normalized,
+          )),
   );
   const hit = data.companies.find(
     (company) => company.businessId.value === normalized,
   );
-  if (!hit && data.totalResults > 0) {
-    throw new PrhAPIError({
-      message: "PRH returned a different Business ID",
-      httpStatus: 200,
-    });
-  }
   return hit ? parseCompany(hit) : null;
 };
 

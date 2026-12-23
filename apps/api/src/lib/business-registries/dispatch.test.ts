@@ -280,10 +280,10 @@ describe("ARES lookup detail", () => {
 
 describe("PRH lookup detail", () => {
   test.each([
-    { detail: "standard", query: "0112038-9", expected: "not_requested" },
-    { detail: "full", query: "Nokia", expected: "not_requested" },
-    { detail: "full", query: "0112038-9", expected: "unavailable" },
-    { detail: "full", query: "0112038-9", expected: "ok" },
+    { detail: "standard", query: "1234567-1", expected: "not_requested" },
+    { detail: "full", query: "Esimerkkipuu", expected: "not_requested" },
+    { detail: "full", query: "1234567-1", expected: "unavailable" },
+    { detail: "full", query: "1234567-1", expected: "ok" },
   ] as const)(
     "reads notices only for an exact full lookup ($query, $detail, $expected)",
     async ({ detail, query, expected }) => {
@@ -299,8 +299,8 @@ describe("PRH lookup detail", () => {
                 totalResults: 1,
                 companies: [
                   {
-                    businessId: { value: "0112038-9" },
-                    names: [{ name: "Nokia Oyj", type: "1" }],
+                    businessId: { value: "1234567-1" },
+                    names: [{ name: "Esimerkkipuu Oyj", type: "1" }],
                   },
                 ],
               });
@@ -312,7 +312,7 @@ describe("PRH lookup detail", () => {
                 publicNotices: [
                   {
                     registrationDate: "2026-10-22",
-                    recordNumber: "2026/534020",
+                    recordNumber: "2026/000001",
                   },
                 ],
               });
@@ -334,14 +334,14 @@ describe("PRH lookup detail", () => {
         });
         expect(paths).toHaveLength(expected === "not_requested" ? 1 : 2);
         if (expected !== "not_requested") {
-          expect(paths[1]).toBe("/opendata-registerednotices-api/v3/0112038-9");
+          expect(paths[1]).toBe("/opendata-registerednotices-api/v3/1234567-1");
           expect(result).toMatchObject({
             type: "lookup",
             hit: {
               id: query,
               details: {
                 registry: "prh",
-                company: { name: "Nokia Oyj" },
+                company: { name: "Esimerkkipuu Oyj" },
                 full: {
                   registrationHistory:
                     expected === "ok"
@@ -350,7 +350,7 @@ describe("PRH lookup detail", () => {
                           notices: [
                             {
                               registrationDate: "2026-10-22",
-                              recordNumber: "2026/534020",
+                              recordNumber: "2026/000001",
                             },
                           ],
                         }
@@ -361,7 +361,7 @@ describe("PRH lookup detail", () => {
           });
         } else {
           expect(result).toMatchObject({
-            type: query === "Nokia" ? "search" : "lookup",
+            type: query === "Esimerkkipuu" ? "search" : "lookup",
           });
         }
       } finally {

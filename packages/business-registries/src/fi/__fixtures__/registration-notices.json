@@ -1,14 +1,14 @@
 {
   "businessId": {
-    "value": "0112038-9",
-    "registrationDate": "1978-03-15",
+    "value": "1234567-1",
+    "registrationDate": "2010-01-01",
     "source": "3"
   },
   "lastModified": "2026-11-10 17:07:58",
   "publicNotices": [
     {
       "registrationDate": "2026-10-22",
-      "recordNumber": "2026/534020",
+      "recordNumber": "2026/000001",
       "typeOfRegistration": "M",
       "entryCodes": [
         "NIMP",
@@ -17,7 +17,7 @@
     },
     {
       "registrationDate": "2026-10-22",
-      "recordNumber": "2026/534020",
+      "recordNumber": "2026/000001",
       "typeOfRegistration": "M",
       "entryCodes": [
         "NIMP",
@@ -26,7 +26,7 @@
     },
     {
       "registrationDate": "2014-02-05",
-      "recordNumber": "2014/610848",
+      "recordNumber": "2014/000002",
       "typeOfRegistration": "M",
       "entryCodes": [
         "NIMP"
@@ -34,7 +34,7 @@
     },
     {
       "registrationDate": "2014-06-17",
-      "recordNumber": "2014/70368V",
+      "recordNumber": "2014/000003V",
       "typeOfRegistration": "TA",
       "entryCodes": [
         "TASE"
@@ -42,7 +42,7 @@
     },
     {
       "registrationDate": "2014-01-01",
-      "recordNumber": "2013/644654",
+      "recordNumber": "2013/000004",
       "typeOfRegistration": "M",
       "entryCodes": [
         "SULLOP"

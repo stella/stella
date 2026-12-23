@@ -3,9 +3,9 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { rejectionOf } from "@stll/property-testing/rejection";
 
 // Finnish Patent and Registration Office, CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/).
-// Extract of https://avoindata.prh.fi/opendata-registerednotices-api/v3/0112038-9
-// retaining the first two and last three notices and only the fields under test.
-import notices from "../fi/__fixtures__/nokia-notices.json";
+// Adapted from PRH (https://avoindata.prh.fi/opendata-registerednotices-api/v3/)
+// with synthetic identifiers. Preserve repeated notices and pre-coverage rows.
+import notices from "../fi/__fixtures__/registration-notices.json";
 import {
   lookupByBusinessId,
   readRegistrationHistory,
@@ -265,9 +265,12 @@ describe("Finnish Trade Register history", () => {
     }
     const restore = installFetchStub(async () => response);
     try {
-      return await readRegistrationHistory(parseCompany(company), {
-        observer: "unobserved",
-      });
+      return await readRegistrationHistory(
+        { ...parseCompany(company), businessId: notices.businessId.value },
+        {
+          observer: "unobserved",
+        },
+      );
     } finally {
       restore();
     }
@@ -277,7 +280,7 @@ describe("Finnish Trade Register history", () => {
     expect(await read(Response.json(notices))).toMatchObject({
       status: "ok",
       sourceUrl:
-        "https://avoindata.prh.fi/opendata-registerednotices-api/v3/0112038-9",
+        "https://avoindata.prh.fi/opendata-registerednotices-api/v3/1234567-1",
       retrievedAt: expect.any(String),
       coverageFrom: "2014-11-07",
       excludesPrivateTraders: true,
@@ -289,7 +292,7 @@ describe("Finnish Trade Register history", () => {
   test("includes the first covered day and orders newest first", async () => {
     const first = {
       registrationDate: "2014-11-07",
-      recordNumber: "2014/306367",
+      recordNumber: "2014/000005",
     };
     const history = await read(
       Response.json({
@@ -323,7 +326,7 @@ describe("Finnish Trade Register history", () => {
     expect(
       (
         await read(
-          Response.json({ ...notices, businessId: { value: "0112038-0" } }),
+          Response.json({ ...notices, businessId: { value: "1234567-0" } }),
         )
       ).status,
     ).toBe("unavailable");
