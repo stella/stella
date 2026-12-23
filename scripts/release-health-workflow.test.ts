@@ -12,7 +12,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import * as v from "valibot";
 
-import { RELEASE_HEALTH_ASSET } from "./release-health";
+import { previousRelease, RELEASE_HEALTH_ASSET } from "./release-health";
 import { sourceLineNumber } from "./source-line-number.ts";
 
 const WORKFLOWS = path.join(import.meta.dir, "../.github/workflows");
@@ -241,7 +241,7 @@ describe("release lookup right after publication", () => {
       "Resolve the release and its predecessor",
     );
     const end = run.indexOf(
-      `bash "$GH_RETRY_SCRIPT" api "repos/\${GITHUB_REPOSITORY}/releases?per_page=100"`,
+      `bash "$GH_RETRY_SCRIPT" api --paginate --slurp "repos/\${GITHUB_REPOSITORY}/releases?per_page=100"`,
     );
     if (end === -1) {
       throw new TypeError("release list lookup required");
@@ -313,6 +313,64 @@ printf '%s\\n' "\${published#-}"
   });
 });
 
+test.each([
+  [
+    "release.yml",
+    "release-health-gate",
+    "Refuse while the previous release is not healthy",
+  ],
+  ["release-health.yml", "window", "Resolve the release and its predecessor"],
+] as const)(
+  "%s finds a predecessor behind the first page of releases",
+  (file, jobName, stepName) => {
+    const reads = stepRun(job(workflow(file).jobs, jobName), stepName)
+      .split("\n")
+      .filter((line) => line.includes("/releases?per_page=100"));
+    expect(reads).toHaveLength(1);
+    const release = (tag: string, prerelease: boolean) => ({
+      tag_name: tag,
+      draft: false,
+      prerelease,
+      published_at: "2026-12-01T00:00:00Z",
+      assets: [],
+    });
+    const root = mkdtempSync(path.join(tmpdir(), "release-pages-"));
+    try {
+      mkdirSync(path.join(root, "scripts"));
+      writeFileSync(
+        path.join(root, "pages.json"),
+        JSON.stringify([
+          Array.from({ length: 100 }, (_, index) =>
+            release(`v1.2.0-rc.${String(index)}`, true),
+          ),
+          [release("v1.1.0", false)],
+        ]),
+      );
+      writeFileSync(
+        path.join(root, "scripts/gh-retry.sh"),
+        `if [[ "$*" == *"--paginate --slurp"* ]]; then cat pages.json; else jq '.[0]' pages.json; fi\n`,
+      );
+      const probe = Bun.spawnSync({
+        cmd: ["bash", "-c", `set -euo pipefail\n${reads.join("\n")}`],
+        cwd: root,
+        env: {
+          PATH: process.env["PATH"] ?? "",
+          GH_RETRY_SCRIPT: "scripts/gh-retry.sh",
+          GITHUB_REPOSITORY: "example/repo",
+          RUNNER_TEMP: root,
+        },
+      });
+      expect(probe.exitCode).toBe(0);
+      const releases: unknown = JSON.parse(
+        readFileSync(path.join(root, "releases.json"), "utf-8"),
+      );
+      expect(previousRelease("v1.2.0", releases)?.tag).toBe("v1.1.0");
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  },
+);
+
 type RuntimeAnswer = {
   result: "success" | "failure" | "cancelled";
   step: "success" | "skipped";
@@ -322,6 +380,8 @@ type RuntimeAnswer = {
    * so a test names the moments that decide instead of playing every poll.
    */
   polls?: readonly number[];
+  /** Seconds until the dispatch itself returns. */
+  dispatchSeconds?: number;
   /** Seconds the job waits for its runner. */
   queuedSeconds?: number;
   /** Seconds the check itself then runs. */
@@ -336,6 +396,7 @@ const verifyRuntime = ({
   step,
   count,
   polls = [0],
+  dispatchSeconds = 0,
   queuedSeconds = 0,
   runningSeconds = 0,
   neverStarted = false,
@@ -346,7 +407,9 @@ const verifyRuntime = ({
     mkdirSync(path.join(root, "scripts"));
     writeFileSync(
       path.join(root, "scripts/gh-dispatch-workflow.sh"),
-      'printf "%s" "$4" > title\n',
+      `printf "%s" "$4" > title
+echo $(( $(cat clock) + ${String(dispatchSeconds)} )) > clock.next && mv clock.next clock
+`,
     );
     const [firstPoll = 0, ...laterPolls] = polls;
     writeFileSync(path.join(root, "clock"), `${firstPoll}\n`);
@@ -480,6 +543,16 @@ test.each([
     "it waits until the limit",
     {
       result: "success",
+      polls: [0, QUEUE_LIMIT_SECONDS],
+      queuedSeconds: FOREVER_SECONDS,
+      count: 1,
+    },
+  ],
+  [
+    "the dispatch took part of the limit",
+    {
+      result: "success",
+      dispatchSeconds: 5 * 60,
       polls: [0, QUEUE_LIMIT_SECONDS],
       queuedSeconds: FOREVER_SECONDS,
       count: 1,

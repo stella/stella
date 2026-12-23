@@ -103,7 +103,7 @@ jobs:
             echo "::error::${RELEASE_REF} is not a published release"
             exit 1
           fi
-          bash "$GH_RETRY_SCRIPT" api "repos/${GITHUB_REPOSITORY}/releases?per_page=100" > "$RUNNER_TEMP/releases.json"
+          bash "$GH_RETRY_SCRIPT" api --paginate --slurp "repos/${GITHUB_REPOSITORY}/releases?per_page=100" | jq 'add' > "$RUNNER_TEMP/releases.json"
           previous="$(bun scripts/release-health.ts previous --release "$RELEASE_REF" --releases "$RUNNER_TEMP/releases.json")"
           {
             echo "window_end=$(bun scripts/release-health.ts window-end --published-at "$published_at")"
@@ -180,11 +180,11 @@ jobs:
           title="Release runtime $check_id"
           # Keep private workflow names, URLs and responses out of public logs.
           exec >/dev/null 2>&1
-          bash scripts/gh-dispatch-workflow.sh "$STORE" release-runtime.yml main "$title" "check_id=$check_id"
           # The check may queue for a runner far longer than it runs, so each has
           # its own limit. A late answer still describes the release.
           waiting_since="$(date +%s)"
           running_since=""
+          bash scripts/gh-dispatch-workflow.sh "$STORE" release-runtime.yml main "$title" "check_id=$check_id"
           while true; do
             response="$(bash "$GH_RETRY_SCRIPT" api "repos/$STORE/actions/workflows/release-runtime.yml/runs?event=workflow_dispatch&branch=main&per_page=100")"
             run="$(jq -ce --arg title "$title" '[.workflow_runs[] | select(.display_title == $title and .head_branch == "main" and .event == "workflow_dispatch")] | if length > 1 then error("ambiguous run") else .[0] // {} end' <<<"$response")"

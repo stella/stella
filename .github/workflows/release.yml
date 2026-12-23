@@ -1561,7 +1561,8 @@ jobs:
           ACKNOWLEDGED: ${{ github.event_name == 'workflow_dispatch' && inputs.acknowledge_unhealthy_release || '' }}
         run: |
           set -euo pipefail
-          bash scripts/gh-retry.sh api "repos/${GITHUB_REPOSITORY}/releases?per_page=100" > "$RUNNER_TEMP/releases.json"
+          # Every page: a predecessor missing from the list would pass the gate.
+          bash scripts/gh-retry.sh api --paginate --slurp "repos/${GITHUB_REPOSITORY}/releases?per_page=100" | jq 'add' > "$RUNNER_TEMP/releases.json"
           bun scripts/release-health.ts previous \
             --release "$RELEASE_REF" \
             --releases "$RUNNER_TEMP/releases.json" > "$RUNNER_TEMP/previous.json"
