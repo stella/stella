@@ -30,6 +30,7 @@ import type {
 } from "@/api/lib/legal-search/reader-annotations/target";
 import {
   libraryAnnotationSections,
+  libraryMarkOrigin,
   type LibraryMarkPlacement,
   placeInheritedLibraryMarks,
 } from "@/api/lib/library/annotation-continuity";
@@ -222,9 +223,9 @@ const readAnnotationPage = async function* ({
       const rows = await tx
         .select({
           ...ANNOTATION_PROJECTION,
-          inherited: librarySection
-            ? sql<boolean>`${legalReaderAnnotations.libraryRevisionId} <> ${librarySection.revisionId}`
-            : sql<boolean>`false`,
+          origin: librarySection
+            ? libraryMarkOrigin(tx, librarySection)
+            : sql<"same_reading">`'same_reading'`,
           authorId: legalReaderAnnotations.userId,
           authorName: user.name,
           authorImage: user.image,
@@ -262,7 +263,10 @@ const readAnnotationPage = async function* ({
           annotationCursor.encode(item.createdAtCursor, item.id),
       });
 
-      if (!librarySection || !page.items.some((row) => row.inherited)) {
+      if (
+        !librarySection ||
+        !page.items.some(({ origin }) => origin !== "same_reading")
+      ) {
         return { page, blocks: null };
       }
       const [section] = await tx
@@ -306,7 +310,7 @@ const readAnnotationPage = async function* ({
     ...annotationPage,
     limit,
     items: items.map(
-      ({ createdAtCursor: _, inherited: _inherited, placement, ...item }) => ({
+      ({ createdAtCursor: _, origin: _origin, placement, ...item }) => ({
         annotation: projection.annotation(
           item,
           targetType === "decision" ? query.targetId : null,

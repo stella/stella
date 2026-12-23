@@ -30,7 +30,11 @@ const span = fc.record({
   from: fc.nat(),
   words: fc.integer({ min: 1, max: 4 }),
   group: fc.constantFrom(null, "g-1", "g-2"),
-  inherited: fc.boolean(),
+  origin: fc.constantFrom(
+    "same_reading" as const,
+    "earlier_reading" as const,
+    "removed_section" as const,
+  ),
   /** Words no reading of the section holds. */
   isForeign: fc.boolean(),
 });
@@ -64,7 +68,7 @@ describe("placeInheritedLibraryMarks", () => {
             return {
               id: `m-${String(index)}`,
               groupId: chosen.group,
-              inherited: chosen.inherited,
+              origin: chosen.origin,
               blockAnchorId: `b-${String(at)}`,
               ...position,
               ...readerTextQuoteContext(text, position),
@@ -81,10 +85,17 @@ describe("placeInheritedLibraryMarks", () => {
           expect(listed.map(({ id }) => id)).toEqual(marks.map(({ id }) => id));
           for (const [index, mark] of listed.entries()) {
             const isForeign = spans.at(index)?.isForeign;
-            if (!mark.inherited) {
+            if (mark.origin === "same_reading") {
               const { placement, ...stored } = mark;
               expect(placement).toEqual({ status: "placed" });
               expect([stored]).toEqual(marks.slice(index, index + 1));
+              continue;
+            }
+            if (mark.origin === "removed_section") {
+              expect(mark.placement).toEqual({
+                status: "unplaced",
+                reason: "section_removed",
+              });
               continue;
             }
             if (mark.placement.status === "unplaced") {
@@ -116,7 +127,7 @@ describe("placeInheritedLibraryMarks", () => {
         {
           id: "m-1",
           groupId: null,
-          inherited: true,
+          origin: "earlier_reading",
           blockAnchorId: "b-7",
           startOffset: 8,
           endOffset: 14,

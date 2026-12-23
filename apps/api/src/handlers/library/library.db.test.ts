@@ -694,13 +694,6 @@ describe("internal library schema, RLS, and hierarchical provision lookup", () =
           .set({ ...original, ...change })
           .where(eq(librarySections.id, graph.sectionId));
       });
-    for (const change of [
-      { slug: "different-section" },
-      { logicalPartId: "another-part" },
-    ]) {
-      await setOriginal(change);
-      expect((await list("owner", revised)).unwrap().items).toHaveLength(0);
-    }
     const inherited = [
       ...ambiguous.ids.map((id) => ({
         id,
@@ -714,6 +707,20 @@ describe("internal library schema, RLS, and hierarchical provision lookup", () =
         placement: { status: "placed" },
       },
     ];
+    // Without its section, a mark is listed where the section stood.
+    const removed = inherited.map(({ id }) => ({
+      id,
+      placement: { status: "unplaced", reason: "section_removed" },
+    }));
+    for (const change of [
+      { slug: "different-section" },
+      { logicalPartId: "another-part" },
+    ]) {
+      await setOriginal(change);
+      expect((await list("owner", revised)).unwrap().items).toMatchObject(
+        removed,
+      );
+    }
     // Another reading of the text is no other section, and neither is the
     // prefix a second file gives to the slugs of an edition.
     const setRevised = async (slug: string, logicalPartId: string | null) =>
@@ -739,7 +746,9 @@ describe("internal library schema, RLS, and hierarchical provision lookup", () =
         inherited,
       );
       await setRevised(after, "part-2");
-      expect((await list("owner", revised)).unwrap().items).toHaveLength(0);
+      expect((await list("owner", revised)).unwrap().items).toMatchObject(
+        removed,
+      );
     }
     await setOriginal({});
     await setRevised("par-1729", null);
