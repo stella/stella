@@ -161,10 +161,12 @@ const SettingsRow = (props: SettingsRowProps) => {
   const ids = id === undefined ? undefined : settingsRowIds(id);
   const controlId =
     props.interaction === "label" ? settingsRowIds(props.id).control : null;
+  // `self-start` keeps a name in the other script beside the media: stretched,
+  // `dir="auto"` would push it to the far side of the row.
   const text = (
     <>
       <span
-        className="text-foreground text-sm font-medium text-pretty wrap-break-word"
+        className="text-foreground max-w-full self-start text-sm font-medium text-pretty wrap-break-word"
         data-slot="settings-row-title"
         dir="auto"
         id={ids?.label}
@@ -173,7 +175,7 @@ const SettingsRow = (props: SettingsRowProps) => {
       </span>
       {rendersSomething(description) && (
         <span
-          className="text-muted-foreground text-xs text-pretty wrap-break-word"
+          className="text-muted-foreground max-w-full self-start text-xs text-pretty wrap-break-word"
           data-slot="settings-row-description"
           dir="auto"
           id={ids?.description}
