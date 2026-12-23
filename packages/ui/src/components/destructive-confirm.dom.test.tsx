@@ -301,3 +301,76 @@ describe("DestructiveConfirmDialog", () => {
     expect(page().getByRole("textbox")).toHaveProperty("value", "");
   });
 });
+
+describe("a dialog whose part of the page goes away", () => {
+  const Page = ({
+    onConfirm,
+    shown,
+  }: {
+    onConfirm: () => Promise<DestructiveConfirmOutcome>;
+    shown: boolean;
+  }) => {
+    const [open, setOpen] = useState(false);
+    return shown ? (
+      <>
+        <Button onClick={() => setOpen(true)}>Open</Button>
+        <DestructiveConfirm
+          cancelLabel="Cancel"
+          confirmLabel="Delete all"
+          description="This cannot be undone."
+          describeFailure={() => "Not deleted. Try again."}
+          onConfirm={onConfirm}
+          onOpenChange={setOpen}
+          open={open}
+          title="Delete everything?"
+        />
+      </>
+    ) : null;
+  };
+
+  test("does not ask again by itself when that part comes back", async () => {
+    const write = Promise.withResolvers<DestructiveConfirmOutcome>();
+    const onConfirm = async () => await write.promise;
+    const { rerender } = render(<Page onConfirm={onConfirm} shown />);
+    fireEvent.click(button("Open"));
+    fireEvent.click(button("Delete all"));
+    rerender(<Page onConfirm={onConfirm} shown={false} />);
+    await act(async () => {
+      write.resolve("done");
+      await write.promise;
+    });
+    rerender(<Page onConfirm={onConfirm} shown />);
+    expect(isOpen()).toBe(false);
+    fireEvent.click(button("Open"));
+    expect(isOpen()).toBe(true);
+  });
+
+  test("leaves the caller's state alone when that state took it away", () => {
+    const Steps = () => {
+      const [step, setStep] = useState<"ask" | "next" | null>("ask");
+      return (
+        <>
+          <Button onClick={() => setStep("next")}>Next</Button>
+          {step === "ask" && (
+            <DestructiveConfirm
+              cancelLabel="Cancel"
+              confirmLabel="Delete all"
+              description="This cannot be undone."
+              describeFailure={() => "Not deleted. Try again."}
+              onConfirm={async () => "done"}
+              onOpenChange={() => setStep(null)}
+              open
+              title="Delete everything?"
+            />
+          )}
+          <output>{step}</output>
+        </>
+      );
+    };
+    render(<Steps />);
+    fireEvent.click(page().getByText("Next"));
+    expect(page().getByRole("status", { hidden: true }).textContent).toBe(
+      "next",
+    );
+  });
+});

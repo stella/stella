@@ -769,6 +769,65 @@ test("learned fixes that are on or off are listed with a switch, and all can be 
   ]);
 });
 
+test("the question to delete the learned fixes stays until its answer and never comes back by itself", async () => {
+  const fix = { from: "najem", seen: 2, status: "on", to: "Nájem" };
+  let learned = { fixes: [fix] };
+  const deleted = Promise.withResolvers<typeof learned>();
+  mockIPC(
+    (command) => {
+      switch (command) {
+        case "dictation_get_snapshot":
+          return ENABLED_SNAPSHOT;
+        case "dictation_learned_get":
+          return learned;
+        case "dictation_learned_delete":
+          return deleted.promise;
+        default:
+          return undefined;
+      }
+    },
+    { shouldMockEvents: true },
+  );
+  const view = render(
+    <DesktopIntlProvider language="en" messages={defaultMessages}>
+      <DictationSetting />
+    </DesktopIntlProvider>,
+  );
+  const label = defaultMessages.dictation.learned.delete;
+  await view.findByLabelText("najem → Nájem");
+  await act(async () => {
+    fireEvent.click(view.getByRole("button", { name: label }));
+  });
+  const question = await view.findByRole("alertdialog");
+  await act(async () => {
+    fireEvent.click(within(question).getByRole("button", { name: label }));
+  });
+
+  // The native side says the list changed before it answers the delete.
+  learned = { fixes: [] };
+  await act(async () => {
+    await emit("dictation-learned-changed");
+  });
+  await waitFor(() => {
+    expect(view.queryByLabelText("najem → Nájem") === null).toBe(true);
+  });
+  expect(view.queryByRole("alertdialog") === null).toBe(false);
+  await act(async () => {
+    deleted.resolve({ fixes: [] });
+    await deleted.promise;
+  });
+  await waitFor(() => {
+    expect(view.queryByRole("alertdialog") === null).toBe(true);
+  });
+
+  learned = { fixes: [fix] };
+  await act(async () => {
+    await emit("dictation-learned-changed");
+  });
+  await view.findByLabelText("najem → Nájem");
+  expect(view.queryByRole("alertdialog") === null).toBe(true);
+});
+
 test("removing an app's own settings stores the rest", async () => {
   const calls: unknown[] = [];
   const code = {

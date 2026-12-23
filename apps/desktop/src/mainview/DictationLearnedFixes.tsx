@@ -166,26 +166,28 @@ export const DictationLearnedFixes = ({
           >
             {t("delete")}
           </Button>
-          <DestructiveConfirm
-            cancelLabel={tClipboard("cancel")}
-            confirmLabel={t("delete")}
-            description={t("deleteConfirmation")}
-            describeFailure={() => tClipboardSettings("errorSave")}
-            onConfirm={async () => {
-              const deleted = await act(
-                "delete",
-                save(async () => invoke<unknown>("dictation_learned_delete")),
-              );
-              return deleted
-                ? "done"
-                : { type: "failed", message: tClipboardSettings("errorSave") };
-            }}
-            onOpenChange={setDeleting}
-            open={deleting}
-            title={t("delete")}
-          />
         </li>
       )}
+      {/* The list can empty before the delete answers: the question stays
+          until it has its answer. */}
+      <DestructiveConfirm
+        cancelLabel={tClipboard("cancel")}
+        confirmLabel={t("delete")}
+        description={t("deleteConfirmation")}
+        describeFailure={() => tClipboardSettings("errorSave")}
+        onConfirm={async () => {
+          const deleted = await act(
+            "delete",
+            save(async () => invoke<unknown>("dictation_learned_delete")),
+          );
+          return deleted
+            ? "done"
+            : { type: "failed", message: tClipboardSettings("errorSave") };
+        }}
+        onOpenChange={setDeleting}
+        open={deleting}
+        title={t("delete")}
+      />
     </SettingsSection>
   );
 };

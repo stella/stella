@@ -4,7 +4,12 @@ import * as React from "react";
 
 import { Result } from "better-result";
 
-import { useIsMounted, useKeyedState, useLatest } from "../effects/effects";
+import {
+  useIsMounted,
+  useKeyedState,
+  useLatest,
+  useMountEffect,
+} from "../effects/effects";
 import {
   AlertDialog,
   AlertDialogClose,
@@ -71,6 +76,19 @@ const useConfirmRun = ({
   const opening = useLatest(setPhase);
   const running = React.useRef<typeof setPhase | null>(null);
   const isMounted = useIsMounted();
+
+  // The part of the page holding this dialog can go while the question is
+  // open. The caller's state outlives it, so the caller hears that it closed;
+  // otherwise the question would come back by itself with that part. A dialog
+  // mounted open is there because of the caller's state: when it goes, that
+  // state has changed already and may name another dialog.
+  const [mountedOpen] = React.useState(isOpen);
+  const caller = useLatest({ isOpen, onOpenChange });
+  useMountEffect(() => () => {
+    if (!mountedOpen && caller.current.isOpen) {
+      caller.current.onOpenChange(false);
+    }
+  });
 
   const isRunning = () => running.current === setPhase;
   const settle = async (
