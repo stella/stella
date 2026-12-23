@@ -21,6 +21,7 @@ import {
   folioCollabRooms,
   pendingUploads,
   properties,
+  propertyDependencies,
   reportExports,
   styleSets,
   templates,
@@ -877,5 +878,86 @@ describe("organization deletion storage teardown", () => {
         eq(bufferObjectCleanupIntents.organizationId, fixture.organizationId),
       );
     expect(intents.length).toBe(2);
+  });
+
+  test("clears property dependencies before deleting an organization", async () => {
+    const depOrgId = toSafeId<"organization">(uuid());
+    const depWorkspaceId = toSafeId<"workspace">(uuid());
+    const sourcePropertyId = toSafeId<"property">(uuid());
+    const aiPropertyId = toSafeId<"property">(uuid());
+
+    await seedOrganization({
+      name: "dep-org",
+      organizationId: depOrgId,
+      userId: fixture.userId,
+    });
+    await seedMatter({
+      organizationId: depOrgId,
+      reference: "REF-DEP",
+      workspaceId: depWorkspaceId,
+    });
+    const textContent = {
+      type: "text",
+      version: 1,
+      fallback: null,
+    } satisfies PropertyContent;
+    const manualTool = {
+      type: "manual-input",
+      version: 1,
+    } satisfies PropertyTool;
+    const aiTool = {
+      type: "ai-model",
+      version: 1,
+      prompt: "Extract notice period.",
+    } satisfies PropertyTool;
+
+    await testDb.insert(properties).values([
+      {
+        id: sourcePropertyId,
+        workspaceId: depWorkspaceId,
+        name: "Documents",
+        content: textContent,
+        tool: manualTool,
+      },
+      {
+        id: aiPropertyId,
+        workspaceId: depWorkspaceId,
+        name: "Notice period",
+        content: textContent,
+        tool: aiTool,
+      },
+    ]);
+    await testDb.insert(propertyDependencies).values({
+      workspaceId: depWorkspaceId,
+      propertyId: aiPropertyId,
+      dependsOnPropertyId: sourcePropertyId,
+    });
+
+    await seedReadyOrganizationAuditExport({
+      db: testDb,
+      userId: fixture.userId,
+      organizationId: depOrgId,
+    });
+    await testDb.transaction(
+      async (tx) =>
+        await completeOrganizationDeletion({
+          deletedBy: fixture.userId,
+          organizationId: depOrgId,
+          tx: testTransaction(tx),
+        }),
+    );
+
+    expect(
+      await testDb
+        .select({ id: organization.id })
+        .from(organization)
+        .where(eq(organization.id, depOrgId)),
+    ).toHaveLength(0);
+    expect(
+      await testDb
+        .select({ id: propertyDependencies.id })
+        .from(propertyDependencies)
+        .where(eq(propertyDependencies.workspaceId, depWorkspaceId)),
+    ).toHaveLength(0);
   });
 });
