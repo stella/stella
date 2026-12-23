@@ -114,7 +114,6 @@ export const walkDueRows = async <Row, Cursor>({
   let end: DueRowWalkEnd = "page-cap";
   for (let page = 0; page < maxPages; page += 1) {
     context.signal.throwIfAborted();
-    // db-await-in-loop: one bounded page per round, up to maxPages.
     const { items, nextCursor } = await readPage(after);
     if (nextCursor !== null || isStored) {
       // db-await-in-loop: the cursor moves on before its page is worked on.

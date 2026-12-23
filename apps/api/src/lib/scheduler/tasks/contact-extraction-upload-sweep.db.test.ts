@@ -29,6 +29,7 @@ import { requireNoHoldAcross } from "@/api/lib/workspaces/legal-holds/holds";
 import { createLeasedSchedulerJobFixture } from "@/api/tests/helpers/leased-scheduler-job";
 import { installRecordingLogger } from "@/api/tests/helpers/recording-telemetry";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { testTransaction } from "@/api/tests/helpers/test-transaction";
 import {
   getRlsFixture,
   releaseRlsFixture,
@@ -145,7 +146,7 @@ const sweep = async (
       logger,
       payload: job.payload,
       runId,
-      scheduleContinuation: (nextRunAt) => {
+      scheduleContinuation: (nextRunAt: Date) => {
         continuations.push(nextRunAt);
       },
       signal: new AbortController().signal,
@@ -313,7 +314,7 @@ test("a legal hold on a matter does not reach the organization's uploads", async
       testDb,
       async (tx) =>
         await requireNoHoldAcross({
-          tx,
+          tx: testTransaction(tx),
           organizationIds: [ids.orgA],
           target: { type: "files", objectKeys: [key] },
         }),

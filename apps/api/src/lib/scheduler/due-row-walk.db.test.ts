@@ -82,7 +82,7 @@ const walk = async ({
       logger,
       payload: job.payload,
       runId: createSafeId<"schedulerJobRun">(),
-      scheduleContinuation: (nextRunAt) => {
+      scheduleContinuation: (nextRunAt: Date) => {
         continuations.push(nextRunAt);
       },
       signal: new AbortController().signal,
