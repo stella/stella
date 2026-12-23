@@ -66,7 +66,7 @@ const ItemError = ({ message }: { message: string | undefined }) =>
 
 const ApprovalLists = ({ workspaceId }: Props) => {
   const t = useTranslations();
-  const canApproveExpenses = usePermissions({ expense: ["update"] });
+  const canApproveExpenses = usePermissions({ expense: ["approve"] });
   const userId = useRouteContext({
     from: "/_protected",
     select: (context) => context.user.id,

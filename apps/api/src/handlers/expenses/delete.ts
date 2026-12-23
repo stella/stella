@@ -8,6 +8,10 @@ import { expenseRealtimeUpdates } from "@/api/handlers/realtime-resource-sets";
 import { ACCOUNT_ACCESS, createSafeHandler } from "@/api/lib/api-handlers";
 import type { WorkspaceHandlerConfig } from "@/api/lib/api-handlers";
 import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
+import {
+  canApproveExpenses,
+  expenseApprovalRequired,
+} from "@/api/lib/billing/expense-authorization";
 import { resourceIdSchema } from "@/api/lib/custom-schema";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 
@@ -19,8 +23,9 @@ const config = {
   description:
     "Delete an expense: a draft expense is permanently deleted, and any other " +
     "unbilled expense is written off instead (kept for the audit trail, " +
-    "excluded from billing). A billed expense is refused until its invoice is " +
-    "reverted; the return value says which of the two happened.",
+    "excluded from billing), which needs expense approval access. A billed " +
+    "expense is refused until its invoice is reverted; the return value says " +
+    "which of the two happened.",
   permissions: { expense: ["delete"] },
   accountAccess: ACCOUNT_ACCESS.sandbox,
   featureAccess: { featureId: "time-billing", type: "required" },
@@ -31,7 +36,13 @@ const config = {
 
 const deleteExpense = createSafeHandler(
   config,
-  async function* ({ safeDb, workspaceId, body, recordAuditEvent }) {
+  async function* ({
+    safeDb,
+    workspaceId,
+    memberRole,
+    body,
+    recordAuditEvent,
+  }) {
     const result = yield* Result.await(
       resultTx(safeDb, async (tx) => {
         const [existing] = await tx
@@ -62,6 +73,15 @@ const deleteExpense = createSafeHandler(
                 "Cannot delete a billed expense; revert the invoice first",
             }),
           );
+        }
+
+        // Past draft, removing it from billing is a reviewer's decision, as it
+        // is for time entries.
+        if (
+          existing.status !== BILLING_STATUS.DRAFT &&
+          !canApproveExpenses(memberRole)
+        ) {
+          return Result.err(expenseApprovalRequired());
         }
 
         const target = and(

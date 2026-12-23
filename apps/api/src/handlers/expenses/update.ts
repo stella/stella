@@ -14,6 +14,7 @@ import { expenseRealtimeUpdates } from "@/api/handlers/realtime-resource-sets";
 import { ACCOUNT_ACCESS, createSafeHandler } from "@/api/lib/api-handlers";
 import type { WorkspaceHandlerConfig } from "@/api/lib/api-handlers";
 import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
+import { expenseUpdateRefusal } from "@/api/lib/billing/expense-authorization";
 import {
   minorUnitAmountSchema,
   resourceIdSchema,
@@ -58,9 +59,11 @@ const config = {
   description:
     "Change a draft or approved expense in a matter: its date, amount, " +
     "currency, category, description, invoice description, billable flag, " +
-    "markup, work item, or status (draft or approved). A billed or " +
-    "written-off expense is refused; use expenses.delete to write off an " +
-    "unbilled one.",
+    "markup, work item, or status (draft or approved). Approving an expense " +
+    "or returning it to draft needs expense approval access or being the " +
+    "matter lead; editing one that stays approved needs expense approval " +
+    "access. A billed or written-off expense is refused; use " +
+    "expenses.delete to write off an unbilled one.",
   permissions: { expense: ["update"] },
   accountAccess: ACCOUNT_ACCESS.sandbox,
   featureAccess: { featureId: "time-billing", type: "required" },
@@ -71,7 +74,18 @@ const config = {
 
 const updateExpense = createSafeHandler(
   config,
-  async function* ({ safeDb, workspaceId, body, recordAuditEvent }) {
+  async function* ({
+    safeDb,
+    workspaceId,
+    memberRole,
+    user,
+    body,
+    recordAuditEvent,
+  }) {
+    const { id: _id, status, ...fields } = body;
+    const editsFields = Object.values(fields).some(
+      (value) => value !== undefined,
+    );
     const result = yield* Result.await(
       resultTx(safeDb, async (tx) => {
         const [existing] = await tx
@@ -102,6 +116,29 @@ const updateExpense = createSafeHandler(
               message: "Cannot edit a billed or written-off expense",
             }),
           );
+        }
+
+        const refusal = await expenseUpdateRefusal({
+          memberRole,
+          currentUserId: user.id,
+          from: existing.status,
+          to: status ?? existing.status,
+          editsFields,
+          readMatterLeadUserId: async () => {
+            const workspace = await tx.query.workspaces.findFirst({
+              where: { id: { eq: workspaceId } },
+              columns: { leadUserId: true },
+            });
+            return workspace?.leadUserId ?? null;
+          },
+        });
+        if (refusal) {
+          return Result.err(refusal);
+        }
+
+        // A repeated approval or return already holds: no second audit event.
+        if (!editsFields && status === existing.status) {
+          return Result.ok({ id: body.id });
         }
 
         if (body.matterId !== undefined) {
