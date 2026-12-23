@@ -3,6 +3,7 @@ import { afterAll, describe, expect, mock, test } from "bun:test";
 import { eq, sql, TransactionRollbackError } from "drizzle-orm";
 import fc from "fast-check";
 
+import { FINALIZE_CLAIM_TIMEOUT_MS } from "@stll/api-contract";
 import { MARKDOWN_MIME_TYPE } from "@stll/api-contract/mime-types";
 import { assertProperty, propertyConfig } from "@stll/property-testing";
 import { createTestState } from "@stll/test-state";
@@ -25,7 +26,6 @@ import type { SafeId } from "@/api/lib/branded-types";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { LIMITS } from "@/api/lib/limits";
 import { sanitizeFilename } from "@/api/lib/sanitize-filename";
-import { FINALIZE_CLAIM_TIMEOUT_MS } from "@/api/lib/uploads/runtime";
 import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
 import {
   createTestHandlerContext,

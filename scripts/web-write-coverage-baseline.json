@@ -192,7 +192,6 @@
   "apps/web/src/lib/workspaces/mutations/use-create-file-entities.ts#prepareFolderTreeUpload POST /v1/uploads/:/entity-create/tree": 1,
   "apps/web/src/lib/workspaces/mutations/use-create-file-entities.ts#prepareSingleFileEntityUpload POST /v1/uploads/:/presign": 1,
   "apps/web/src/lib/workspaces/mutations/use-create-file-entities.ts#useCreateFileEntities/ensureFileProperty PUT /v1/properties/:": 1,
-  "apps/web/src/lib/workspaces/mutations/use-upload-version.ts#useUploadVersion POST /v1/entities/:/upload-version": 1,
   "apps/web/src/lib/workspaces/mutations/views.ts#useConvertView POST /v1/views/:/view/:/convert": 1,
   "apps/web/src/lib/workspaces/mutations/views.ts#useCreateView PUT /v1/views/:": 1,
   "apps/web/src/lib/workspaces/mutations/views.ts#useDeleteView DELETE /v1/views/:/view/:": 1,

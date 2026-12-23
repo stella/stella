@@ -12,6 +12,7 @@ import {
   API_FILE_SECURITY_REJECTED_ERROR_CODE,
   DOCUMENT_UPLOAD_PUT_TIMEOUT_MS,
   FILE_SECURITY_REMEDIATION,
+  FINALIZE_CLAIM_TIMEOUT_MS,
 } from "@stll/api-contract";
 import type { ApiFileSecurityRejectionDetails } from "@stll/api-contract";
 import { UNSCANNED_CONTENT_WARNING } from "@stll/api-contract/file-scan-warnings";
@@ -42,7 +43,6 @@ import { FILE_SIZE_LIMIT_BYTES, LIMITS } from "@/api/lib/limits";
 import { DOCUMENT_BYTES_ADMISSION } from "@/api/lib/load/document-bytes-admission";
 import { sessionMemberRole } from "@/api/lib/permission-authorization";
 import {
-  FINALIZE_CLAIM_TIMEOUT_MS,
   legacyTmpUploadKey,
   PRESIGN_URL_EXPIRY_SECONDS,
 } from "@/api/lib/uploads/runtime";
