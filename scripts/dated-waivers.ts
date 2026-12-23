@@ -43,6 +43,12 @@ import {
   type GuardRollout,
   guardRolloutSource,
 } from "./guard-rollout-policy.ts";
+import {
+  isJourneyExceptionSource,
+  type JourneyException,
+  journeyExceptionSource,
+  parseJourneyException,
+} from "./journey-exceptions";
 import { lintCommand } from "./lint-command.ts";
 import { assertOfflineCheckPreload } from "./offline-check-startup";
 import { parseLedger } from "./suppression-waivers";
@@ -75,6 +81,8 @@ export const RECHECK_INSTRUCTIONS = {
     "Recheck the suppression invariant and evidence; remove the suppression.",
   "pending-contract-migration":
     "Ship the contract step as a drizzle migration once its older readers are retired, or renew the deadline with the reason in review.",
+  "journey-exception":
+    "Add the journeys the exception stands in for and remove it, or renew the deadline with the reason in review.",
 } as const;
 
 export type ProbeKind = keyof typeof RECHECK_INSTRUCTIONS;
@@ -120,6 +128,7 @@ type CollectWaiversOptions = {
     name: string;
     expiresAt: string;
   }[];
+  journeyExceptions?: readonly Pick<JourneyException, "id" | "expiresAt">[];
 };
 
 export const collectWaivers = ({
@@ -132,6 +141,7 @@ export const collectWaivers = ({
   guardRollouts = [],
   flakyTestQuarantines = [],
   pendingContractMigrations = [],
+  journeyExceptions = [],
 }: CollectWaiversOptions): DatedWaiver[] => {
   const entries: DatedWaiver[] = docs.map((entry) => ({
     source: DOC_SOURCE_FILE,
@@ -294,6 +304,20 @@ export const collectWaivers = ({
       },
     });
   }
+  for (const { id, expiresAt } of journeyExceptions) {
+    const source = journeyExceptionSource(id);
+    entries.push({
+      source,
+      line: sourceLine(read(source), id),
+      id,
+      kind: "journey-exception",
+      expiresAt,
+      probe: {
+        command: ["bun", "scripts/journey-coverage.ts", "--open", id],
+        attempts: STATIC_CHECK_ATTEMPTS,
+      },
+    });
+  }
   const identities = new Set<string>();
   for (const entry of entries) {
     expiryInstant(entry.expiresAt);
@@ -344,6 +368,7 @@ export const EXPIRY_AT_CHANGE_GATE = {
   "flaky-test-quarantine": "annotate",
   "suppression-waiver": "fail",
   "pending-contract-migration": "fail",
+  "journey-exception": "fail",
 } as const satisfies Record<ProbeKind, "annotate" | "fail">;
 
 const isExpired = (entry: DatedWaiver, now: Date): boolean =>
@@ -501,6 +526,7 @@ export const loadWaivers = (
     (file) => file === "bunfig.toml" || file.endsWith("/bunfig.toml"),
   );
   const policyFiles = tracked.filter(isExpiryPolicySource);
+  const journeyExceptions = tracked.filter(isJourneyExceptionSource);
   const uncovered = uncoveredExpirySources(
     Object.fromEntries(policyFiles.map((file) => [file, read(file)])),
     new Set([
@@ -511,6 +537,7 @@ export const loadWaivers = (
       "scripts/suppression-waivers.json",
       "scripts/dependency-audit-baseline.json",
       PENDING_CONTRACT_MIGRATIONS_SOURCE,
+      ...journeyExceptions,
       ...RELEASE_AGE_EXCEPTION_SOURCES,
       ...files,
     ]),
@@ -550,6 +577,9 @@ export const loadWaivers = (
       read(FLAKY_TEST_QUARANTINE_FILE),
     ),
     pendingContractMigrations: PENDING_CONTRACT_MIGRATIONS,
+    journeyExceptions: journeyExceptions.map((file) =>
+      parseJourneyException(file, read(file)),
+    ),
     quarantineSources: Object.fromEntries(
       tracked
         .filter((file) => /\.(?:test|spec)\.[cm]?[jt]sx?$/u.test(file))

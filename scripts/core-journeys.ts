@@ -18,13 +18,13 @@ import {
   WORKFLOW_OUTCOME,
   type WorkflowTag,
 } from "../apps/web/e2e/core/workflows";
+import { writeCapabilities } from "./capability-document";
 import {
   LOCAL_RUN_SUITE,
   type OwnSuiteResult,
   ownSuiteResult,
 } from "./core-journeys-own-suites";
 import { type JourneyPart, partsSchema } from "./core-journeys-parts";
-import { writeCapabilities } from "./workflow-evidence";
 
 /** The alert finds the journey names by this annotation title. */
 export const ANNOTATION_TITLE = "Core journeys";

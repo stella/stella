@@ -39,6 +39,7 @@ import {
   REQUIRED_EVIDENCE,
   requiredAnnotations,
   workflowFailures,
+  type WorkflowTag,
 } from "../core/workflows";
 import { apiGet } from "../helpers/api";
 
@@ -52,6 +53,10 @@ const passing = Object.values(CORE_WORKFLOW).map((tag) => ({
     },
   ],
 }));
+
+/** The screens a journey covers, for a check that is only about its reads. */
+const openedScreens = (tag: WorkflowTag) =>
+  requiredAnnotations(tag).filter(({ type }) => type === SCREEN_ANNOTATION);
 
 test("no area replaces a name, a tag or a request that another area registers", () => {
   const areas: Record<string, WorkflowArea> = {
@@ -302,7 +307,15 @@ test.each([
       workflowFailures(
         passing.map((run) =>
           run.tags.includes(tag)
-            ? { ...run, results: [{ status: "passed", annotations }] }
+            ? {
+                ...run,
+                results: [
+                  {
+                    status: "passed",
+                    annotations: [...annotations, ...openedScreens(tag)],
+                  },
+                ],
+              }
             : run,
         ),
       );
@@ -423,7 +436,15 @@ const observeConversation = (
       workflowFailures(
         passing.map((run) =>
           run.tags.includes(tag)
-            ? { ...run, results: [{ status: "passed", annotations }] }
+            ? {
+                ...run,
+                results: [
+                  {
+                    status: "passed",
+                    annotations: [...annotations, ...openedScreens(tag)],
+                  },
+                ],
+              }
             : run,
         ),
       ),
@@ -720,7 +741,15 @@ test.each([
       workflowFailures(
         passing.map((run) =>
           run.tags.includes(tag)
-            ? { ...run, results: [{ status: "passed", annotations }] }
+            ? {
+                ...run,
+                results: [
+                  {
+                    status: "passed",
+                    annotations: [...annotations, ...openedScreens(tag)],
+                  },
+                ],
+              }
             : run,
         ),
       );
@@ -1269,7 +1298,18 @@ test("an earlier read finishing after a write cannot certify the saved title", a
       workflowFailures(
         passing.map((run) =>
           run.tags.includes(CORE_WORKFLOW.chat)
-            ? { ...run, results: [{ status: "passed", annotations }] }
+            ? {
+                ...run,
+                results: [
+                  {
+                    status: "passed",
+                    annotations: [
+                      ...annotations,
+                      ...openedScreens(CORE_WORKFLOW.chat),
+                    ],
+                  },
+                ],
+              }
             : run,
         ),
       );

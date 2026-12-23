@@ -133,6 +133,11 @@ lockfile release-age guard stops exempting new pins of its package. Healing
 grants no grace period after expiry, and renews only a documentation waiver it
 confirmed.
 
+A journey exception (`apps/web/e2e/core/exceptions/<id>.json`) lets a screen,
+a saved resource or a queue go without a core journey until its date. A new or
+renewed one lasts at most 30 days. Its probe passes once journeys cover
+everything it excuses; the exception is then removed by hand.
+
 An adjacent `test-quarantine-expires: <exact UTC timestamp>` comment owns a
 literal `test.skip` or `it.skip` declaration. Its probe unmasks that declaration
 and runs the owning test command twenty times; zero-test and skipped-test

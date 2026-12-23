@@ -1,13 +1,13 @@
 import { expect, test } from "bun:test";
 
 import { NAMED_WINDOWS } from "../apps/desktop/src/mainview/named-windows";
+import { writeCapabilities } from "./capability-document";
 import {
   missingBrowserOutcomes,
   missingEvidence,
   registeredWorkflow,
   workflowScope,
   workflowTest,
-  writeCapabilities,
 } from "./workflow-evidence";
 import {
   modelActionInventory,
