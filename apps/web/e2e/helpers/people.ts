@@ -20,12 +20,13 @@ export const nameAccount = async (api: APIRequestContext, name: string) => {
 };
 
 type OpenBrowserOfOptions = {
-  api: APIRequestContext;
+  /** `null` for somebody who has not signed in yet. */
+  api: APIRequestContext | null;
   browser: Browser;
   browserErrors: BrowserErrorCollector;
 };
 
-/** A browser of their own for the person signed in on `api`. */
+/** A browser of its own for one person. */
 export const openBrowserOf = async ({
   api,
   browser,
@@ -33,7 +34,8 @@ export const openBrowserOf = async ({
 }: OpenBrowserOfOptions) => {
   const context = await newWatchedContext(browser, {
     baseURL: e2eEnv.webOrigin,
-    storageState: await api.storageState(),
+    storageState:
+      api === null ? { cookies: [], origins: [] } : await api.storageState(),
   });
   const detachErrors: (() => void)[] = [];
   const openTab = async () => {
