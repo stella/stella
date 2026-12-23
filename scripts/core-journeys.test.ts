@@ -65,8 +65,9 @@ export default defineConfig({ testDir: ".", fullyParallel: true, workers: 1, ret
   writeFileSync(
     path.join(directory, "journeys.spec.ts"),
     `import { expect, test } from "@playwright/test";
+import { readFileSync } from "node:fs";
 const evidence = ${JSON.stringify(REQUIRED_EVIDENCE)};
-const faults = JSON.parse(process.env.FAULTS ?? "{}");
+const faults = JSON.parse(readFileSync(new URL("faults.json", import.meta.url), "utf-8"));
 for (const [tag, kinds] of Object.entries(evidence)) {
   test("journey " + tag.slice(1), { tag }, ({}, info) => {
     if (faults[tag] !== "${FAULT.noEvidence}") {
@@ -96,6 +97,7 @@ type PartOptions = { name: string; select: string; faults?: Faults };
 
 /** One part, run by Playwright itself; returns its blob report. */
 const runPart = ({ name, select, faults = {} }: PartOptions) => {
+  writeFileSync(path.join(directory, "faults.json"), JSON.stringify(faults));
   const result = run(
     [
       process.execPath,
@@ -107,7 +109,6 @@ const runPart = ({ name, select, faults = {} }: PartOptions) => {
     ],
     directory,
     {
-      FAULTS: JSON.stringify(faults),
       PLAYWRIGHT_BLOB_OUTPUT_FILE: path.join(directory, "blobs", `${name}.zip`),
     },
   );
