@@ -3460,6 +3460,7 @@
   "correspondence.addressNotConfigured": "Set up incoming correspondence before creating an address.",
   "correspondence.addressTitle": "Matter email address",
   "correspondence.assertedOriginal": "Original headers (as stated by the forwarder)",
+  "correspondence.attachmentCountMismatch": "Attachments in the original message: {expected, number}. Filed here: {linked, number}. Check the original message.",
   "correspondence.authResults.fail": "Fail",
   "correspondence.authResults.pass": "Pass",
   "correspondence.authResults.unknown": "Not determined",

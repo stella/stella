@@ -551,24 +551,30 @@ if (!databaseUrl || !runPostgresTests) {
       expect(await attachmentsOf(record.id)).toHaveLength(2);
     });
 
-    test("a replay after a failed document write resumes the missing files", async () => {
-      const entityId = await storeZfoFile({ createdBy: uploaderId });
-      const bytes = await zfoFile();
-      const writes = { failAfter: 1, written: 0 };
-      const failed = await processUpload({ entityId, bytes, writes });
-      expect(failed.isErr()).toBe(true);
-      const [record] = await records();
-      if (record === undefined) {
-        throw new Error("expected the partially filed record");
-      }
-      expect(await attachmentsOf(record.id)).toHaveLength(1);
+    test.each([0, 1])(
+      "a failed write after %i attachments leaves the original count until replay completes",
+      async (failAfter) => {
+        const entityId = await storeZfoFile({ createdBy: uploaderId });
+        const bytes = await zfoFile();
+        const writes = { failAfter, written: 0 };
+        const failed = await processUpload({ entityId, bytes, writes });
+        expect(failed.isErr()).toBe(true);
+        const [record] = await records();
+        if (record === undefined) {
+          throw new Error("expected the partially filed record");
+        }
+        expect(record.dataBox?.expectedAttachmentCount).toBe(
+          FIXTURE_MESSAGE.files.length,
+        );
+        expect(await attachmentsOf(record.id)).toHaveLength(failAfter);
 
-      const replayed = await processUpload({ entityId, bytes });
-      expect(replayed.isOk() && replayed.value.status).toBe("duplicate");
-      expect(
-        (await attachmentsOf(record.id)).map(({ ordinal }) => ordinal),
-      ).toEqual([0, 1]);
-    });
+        const replayed = await processUpload({ entityId, bytes });
+        expect(replayed.isOk() && replayed.value.status).toBe("duplicate");
+        expect(
+          (await attachmentsOf(record.id)).map(({ ordinal }) => ordinal),
+        ).toEqual([0, 1]);
+      },
+    );
 
     test("a copy resumes missing ordinals across distinct exports of one message", async () => {
       const firstExport = await zfoFile();

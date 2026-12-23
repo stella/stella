@@ -448,13 +448,6 @@
     "reason": "Existing fixed read budget; migrate unbounded decisions and exports to readBounded or document the pagination/table-cap contract."
   },
   {
-    "file": "apps/api/src/handlers/workspaces/correspondence/get.ts",
-    "function": "module/getCorrespondence/createSafeHandler[1]",
-    "kind": "constant-limit",
-    "count": 2,
-    "reason": "Existing fixed read budget; migrate unbounded decisions and exports to readBounded or document the pagination/table-cap contract."
-  },
-  {
     "file": "apps/api/src/handlers/workspaces/member-previews/list.ts",
     "function": "module/listWorkspaceMemberPreviews/createSafeRootHandler[1]",
     "kind": "constant-limit",

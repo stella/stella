@@ -10,6 +10,7 @@ import { TruncatedText } from "@stll/ui/truncated-text";
 
 import { MatterRef } from "@/components/matter-ref";
 import { QueryViewFeedback } from "@/components/query-view-feedback";
+import { AttachmentFilingNotice } from "@/features/correspondence/attachment-filing-notice";
 import { CorrespondenceAttachments } from "@/features/correspondence/correspondence-attachments";
 import { DataBoxEnvelope } from "@/features/correspondence/data-box-envelope";
 import { usePermissions } from "@/hooks/use-permissions";
@@ -220,6 +221,10 @@ export function CorrespondenceDetailPage() {
         </CorrespondenceSection>
       )}
 
+      <AttachmentFilingNotice
+        expected={record.dataBox?.expectedAttachmentCount}
+        linked={attachments.length}
+      />
       <CorrespondenceAttachments
         files={attachments.map(
           ({ entityId, filename, mediaType, byteSize }) => ({

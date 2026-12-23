@@ -3,6 +3,7 @@
     "addressNotConfigured": "Prieš sukurdami adresą nustatykite gaunamą korespondenciją.",
     "addressTitle": "Bylos el. pašto adresas",
     "assertedOriginal": "Pradinės antraštės (pagal persiuntėją)",
+    "attachmentCountMismatch": "Priedai pradiniame pranešime: {expected, number}. Čia išsaugota: {linked, number}. Patikrinkite pradinį pranešimą.",
     "authResults": {
       "fail": "Nepavyko",
       "pass": "Pavyko",

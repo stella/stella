@@ -3,6 +3,7 @@
     "addressNotConfigured": "اضبط المراسلات الواردة قبل إنشاء عنوان.",
     "addressTitle": "عنوان البريد الإلكتروني للملف",
     "assertedOriginal": "الترويسات الأصلية (كما أوردها مُعيد التوجيه)",
+    "attachmentCountMismatch": "المرفقات في الرسالة الأصلية: {expected, number}. المرفقات المحفوظة هنا: {linked, number}. راجع الرسالة الأصلية.",
     "authResults": {
       "fail": "فاشل",
       "pass": "ناجح",
