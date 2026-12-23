@@ -87,19 +87,19 @@ const INSERT_BATCH_SIZE = 1000;
 
 /**
  * Shared-buffer ceilings (`readDecisionWork` plus the citation-page statement):
- * - 24-version outgoing: measured 1,480 blocks plus ~20% headroom.
- * - 24-version incoming: `origin/main` baseline 5,020 statement + 129
- *   `readDecisionWork` = 5,149 blocks plus ~25% headroom (`canonicalWorkCitationSql`).
- * - Single-version incoming (50 citations, `ownTextScope`): `origin/main`
- *   baseline 357 blocks plus ~25% headroom (`canonicalWorkCitationSql`).
+ * - 24-version outgoing: 1,480 blocks plus ~20% headroom.
+ * - 24-version incoming: 5,149 blocks plus ~25% headroom; every row runs
+ *   `canonicalWorkCitationSql`.
+ * - Single-version incoming (50 citations, `ownTextScope`): 357 blocks plus
+ *   ~25% headroom.
  */
 const OUTGOING_SHARED_BLOCK_BUDGET = 1750;
 const INCOMING_SHARED_BLOCK_BUDGET = 6450;
 const ONE_VERSION_INCOMING_SHARED_BLOCK_BUDGET = 450;
 /**
  * Widest `workCitationStream` reader (`decisionCitationSummaryQuery`, limit
- * 2,049 in both directions): estimated 33,000-36,000 blocks with incoming on
- * `canonicalWorkCitationSql` vs 134,175 blocks on `origin/main`.
+ * 2,049 in both directions). Running `canonicalWorkCitationSql` on every
+ * outgoing row takes about 134,000 blocks here, three times this ceiling.
  */
 const SUMMARY_SHARED_BLOCK_BUDGET = 45_000;
 
