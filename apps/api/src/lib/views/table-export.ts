@@ -453,7 +453,12 @@ const toSpreadsheetCell = (cell: ExportCell): SpreadsheetCell => {
   const presentation = {
     ...(cell.style === "default" ? {} : { fill: CELL_FLAG_FILLS[cell.style] }),
     ...(cell.comment
-      ? { note: { author: EXPORT_COMMENT_AUTHOR, text: cell.comment } }
+      ? {
+          note: {
+            author: EXPORT_COMMENT_AUTHOR,
+            text: sanitizeSpreadsheetCell(cell.comment),
+          },
+        }
       : {}),
   };
   if (cell.type === "number") {

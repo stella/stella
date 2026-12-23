@@ -547,6 +547,27 @@ describe("table export", () => {
     expect(sanitized.endsWith("\n[truncated]")).toBe(true);
   });
 
+  test("xlsx cuts a cell and its note to the same limit", async () => {
+    const over = "x".repeat(SPREADSHEET_EXPORT_LIMITS.cellTextChars + 1);
+    const bytes = await buildXlsxExport({
+      columns: [{ header: "Name" }],
+      rows: [[{ type: "text", value: over, style: "default", comment: over }]],
+    });
+    const zip = await ZipArchive.read(bytes);
+    const cut = sanitizeSpreadsheetText(
+      over,
+      SPREADSHEET_EXPORT_LIMITS.cellTextChars,
+    );
+
+    expect(cut).toHaveLength(SPREADSHEET_EXPORT_LIMITS.cellTextChars);
+    expect(await zip.entry("xl/worksheets/sheet1.xml")?.text()).toContain(
+      `>${cut}</t>`,
+    );
+    expect(await zip.entry("xl/comments1.xml")?.text()).toContain(
+      `>${cut}</t>`,
+    );
+  });
+
   test("xlsx worksheet name comes from the matter name", async () => {
     const bytes = await buildXlsxExport({
       columns: [

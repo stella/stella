@@ -188,6 +188,14 @@ const compressPixels = ({ height, rgba, width }: PngPixels) => {
 };
 
 const requirePixelBudget = (width: number, height: number) => {
+  if (
+    !Number.isInteger(width) ||
+    !Number.isInteger(height) ||
+    width <= 0 ||
+    height <= 0
+  ) {
+    panic("An image page needs a positive whole width and height");
+  }
   if (width * height > IMAGE_PIXELS_MAX) {
     panic("An image page exceeds the pixel limit");
   }
@@ -288,24 +296,4 @@ export const imagePagesToPdf = async (
       output.free();
     }
   }
-};
-
-/** A one-page PDF showing an embeddable JPEG or PNG at its own size. */
-export const imageToPdf = async ({
-  bytes,
-  header,
-  mimeType,
-}: {
-  bytes: Uint8Array;
-  header: ImageHeader;
-  mimeType: EmbeddableImageMimeType;
-}): Promise<Uint8Array> => {
-  const pdf = await imagePagesToPdf(
-    [{ kind: "encoded", mimeType, bytes, orientation: header.orientation }],
-    { maxBytes: Number.POSITIVE_INFINITY },
-  );
-  // Without a byte budget every image fits.
-  return pdf.type === "pdf"
-    ? pdf.bytes
-    : panic("An unbounded image PDF was too large");
 };

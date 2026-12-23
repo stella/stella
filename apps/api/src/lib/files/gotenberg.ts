@@ -18,7 +18,7 @@ import type { ImageHeader } from "@stll/pdf-engine/image-header";
 import type { EmbeddableImageMimeType } from "@stll/pdf-engine/image-pdf";
 import {
   canEmbedInProcess,
-  imageToPdf,
+  imagePagesToPdf,
   isEmbeddableImageMimeType,
 } from "@stll/pdf-engine/image-pdf";
 import { readCappedBytes } from "@stll/skills/streaming";
@@ -362,15 +362,24 @@ const toArrayBuffer = (view: Uint8Array): ArrayBuffer =>
     ? view.buffer
     : view.slice().buffer;
 
+/**
+ * The image stored in a PDF at its own size, or `null` when that PDF would
+ * pass the limit every rendition has: the worker then draws a smaller one.
+ */
 const embedImage = async (
   bytes: Uint8Array,
   header: ImageHeader,
   mimeType: EmbeddableImageMimeType,
-): Promise<Result<ConvertToPdfResult, ImagePdfError>> =>
+): Promise<Result<ConvertToPdfResult | null, ImagePdfError>> =>
   await Result.tryPromise({
     try: async () => {
-      const pdf = await imageToPdf({ bytes, header, mimeType });
-      return { buffer: toArrayBuffer(pdf), sizeBytes: pdf.byteLength };
+      const pdf = await imagePagesToPdf(
+        [{ kind: "encoded", mimeType, bytes, orientation: header.orientation }],
+        { maxBytes: LIMITS.fileDerivativePdfMaxBytes },
+      );
+      return pdf.type === "pdf"
+        ? { buffer: toArrayBuffer(pdf.bytes), sizeBytes: pdf.bytes.byteLength }
+        : null;
     },
     catch: (cause) =>
       new ImagePdfError({ message: "Failed to embed image", cause }),
@@ -600,14 +609,15 @@ export const convertToPdf = async (
     const embedded = await embedImage(bytes, header, mimeType);
     // An embed failure never reaches the caller (the worker renders the
     // image instead), so only the value crosses into the caller-facing type.
-    if (Result.isOk(embedded)) {
+    if (Result.isError(embedded)) {
+      // The header promised an encoding the embedder then refused.
+      observeFailure(embedded.error, {
+        sink: IMAGE_EMBED_FAILED_SINK,
+        ctx: { operation: "image-to-pdf" },
+      });
+    } else if (embedded.value !== null) {
       return Result.ok(embedded.value);
     }
-    // The header promised an encoding the embedder then refused.
-    observeFailure(embedded.error, {
-      sink: IMAGE_EMBED_FAILED_SINK,
-      ctx: { operation: "image-to-pdf" },
-    });
   }
 
   if (isRenderedPdfMimeType(mimeType)) {

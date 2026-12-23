@@ -7,12 +7,30 @@ import { rejectionOf } from "@stll/property-testing/rejection";
 import { initSync, PdfDocument } from "./generated/darkline.js";
 import enginePath from "./generated/darkline_bg.wasm" with { type: "file" };
 import { splitJpeg, splitPng, withJpegSize } from "./image-fixture.ts";
-import { readImageHeader } from "./image-header.ts";
-import { type ImagePage, imagePagesToPdf, imageToPdf } from "./image-pdf.ts";
+import { type ImageHeader, readImageHeader } from "./image-header.ts";
+import {
+  type EmbeddableImageMimeType,
+  type ImagePage,
+  imagePagesToPdf,
+} from "./image-pdf.ts";
 
 beforeAll(async () => {
   initSync({ module: await Bun.file(enginePath).arrayBuffer() });
 });
+
+type EncodedImage = {
+  bytes: Uint8Array;
+  header: ImageHeader;
+  mimeType: EmbeddableImageMimeType;
+};
+
+const imageToPdf = async ({ bytes, header, mimeType }: EncodedImage) => {
+  const pdf = await imagePagesToPdf(
+    [{ kind: "encoded", mimeType, bytes, orientation: header.orientation }],
+    { maxBytes: 1024 * 1024 },
+  );
+  return pdf.type === "pdf" ? pdf.bytes : panic("The image fits its budget");
+};
 
 const pageCount = (pdf: Uint8Array) => {
   using document = new PdfDocument(pdf);
@@ -242,4 +260,25 @@ describe("image pages over the pixel limit", () => {
       ),
     ).toContain("exceeds the pixel limit");
   });
+});
+
+test.each([
+  { width: 0, height: 5 },
+  { width: 5, height: 0 },
+  // The pixel count matches the bytes, so only the signs give it away.
+  { width: -2, height: -2 },
+  { width: 0.5, height: 8 },
+  { width: Number.NaN, height: 1 },
+])("refuses decoded pixels of size $width x $height", async (size) => {
+  const page = {
+    kind: "rgba",
+    ...size,
+    rgba: new Uint8Array(16),
+    orientation: 1,
+  } as const satisfies ImagePage;
+  expect(
+    String(
+      await rejectionOf(imagePagesToPdf([page], { maxBytes: 1024 * 1024 })),
+    ),
+  ).toContain("positive whole width and height");
 });
