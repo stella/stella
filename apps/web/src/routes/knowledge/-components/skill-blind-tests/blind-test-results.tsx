@@ -10,12 +10,13 @@ import type {
   SkillBlindTestVerdict,
 } from "@stll/api-contract/skill-blind-test";
 import {
-  blindTestDecisionOn,
+  blindTestDecisionsOn,
   blindTestScore,
   blindTestStandings,
 } from "@stll/api-contract/skill-blind-test-score";
 import type {
   SkillBlindTestDecisions,
+  SkillBlindTestPointDecisions,
   SkillBlindTestStanding,
 } from "@stll/api-contract/skill-blind-test-score";
 import { Button } from "@stll/ui/button";
@@ -40,6 +41,7 @@ import type { OpenSkillBlindTest } from "@/lib/knowledge/skill-blind-test-querie
 
 import { BlindTestContaminations } from "./blind-test-contaminations";
 import {
+  ANSWER_VIEWS,
   CAUSE_KEY,
   CORRECTED_VIEW,
   DECISION_KEY,
@@ -74,7 +76,7 @@ export const BlindTestResults = ({
       {resultsByUrgency(shown).map((result) => (
         <ResultRow
           decide={decide}
-          decision={blindTestDecisionOn(result, decisions)}
+          decisions={blindTestDecisionsOn(result, decisions)}
           key={result.point.id}
           result={result}
         />
@@ -174,16 +176,18 @@ const Quote = ({ children }: { children: string }) => (
 
 type ResultRowProps = {
   decide: BlindTestActions["decide"];
-  decision: SkillBlindTestDecision | null;
+  decisions: SkillBlindTestPointDecisions;
   result: SkillBlindTestResult;
 };
 
-const ResultRow = ({ decide, decision, result }: ResultRowProps) => {
+const ResultRow = ({ decide, decisions, result }: ResultRowProps) => {
   const { cause, point, withoutSkill, withSkill } = result;
   const t = useTranslations();
   const tTests = useTranslations("knowledge.agentSkills.blindTests");
   // The heading over the group already says why the others do not count.
-  const { withSkill: standing } = blindTestStandings(result, decision);
+  const { withSkill: decision, withoutSkill: plainDecision } = decisions;
+  const { withSkill: standing, withoutSkill: plainStanding } =
+    blindTestStandings(result, decisions);
   const isApart =
     cause?.type === "fact_not_in_documents" && standing === "not_counted";
   // Why the skill missed the point, while the point still counts as missed.
@@ -200,11 +204,13 @@ const ResultRow = ({ decide, decision, result }: ResultRowProps) => {
           {point.text}
         </span>
         {!isApart && (
-          <PointState
-            decision={decision}
-            standing={standing}
-            verdict={withSkill.verdict}
-          />
+          <span className="flex max-w-1/2 shrink-0 flex-col items-end gap-1">
+            <PointState
+              isCorrected={decision !== null}
+              standing={standing}
+              verdict={withSkill.verdict}
+            />
+          </span>
         )}
       </div>
       {shownCause !== null && (
@@ -217,40 +223,18 @@ const ResultRow = ({ decide, decision, result }: ResultRowProps) => {
           <CollapsibleTrigger render={<Button size="xs" variant="ghost" />}>
             {tTests("compareWords")}
           </CollapsibleTrigger>
-          <Menu>
-            <MenuTrigger
-              disabled={isSaving}
-              render={<Button size="xs" variant="ghost" />}
-            >
-              {decision === null
-                ? tTests("disagree")
-                : tTests("yourView", { view: t(DECISION_KEY[decision]) })}
-            </MenuTrigger>
-            <MenuPopup>
-              {viewsAgainst(withSkill.verdict).map((option) => (
-                <MenuItem
-                  key={option}
-                  onClick={() =>
-                    decide.mutate({ pointId: point.id, decision: option })
-                  }
-                >
-                  {t(DECISION_KEY[option])}
-                </MenuItem>
-              ))}
-              {decision !== null && (
-                <>
-                  <MenuSeparator />
-                  <MenuItem
-                    onClick={() =>
-                      decide.mutate({ pointId: point.id, decision: null })
-                    }
-                  >
-                    {tTests("takeBack")}
-                  </MenuItem>
-                </>
-              )}
-            </MenuPopup>
-          </Menu>
+          <ViewMenu
+            disabled={isSaving}
+            onChange={(view) =>
+              decide.mutate({
+                answer: "withSkill",
+                pointId: point.id,
+                decision: view,
+              })
+            }
+            options={viewsAgainst(withSkill.verdict, ANSWER_VIEWS.withSkill)}
+            view={decision}
+          />
         </div>
         <CollapsiblePanel>
           <div className="pt-2">
@@ -265,9 +249,45 @@ const ResultRow = ({ decide, decision, result }: ResultRowProps) => {
               <DetailsItem label={tTests("withSkill")}>
                 <AnswerWords match={withSkill} />
               </DetailsItem>
-              {withoutSkill !== null && (
+              {withoutSkill !== null && plainStanding !== null && (
                 <DetailsItem label={tTests("withoutSkill")}>
-                  <AnswerWords match={withoutSkill} />
+                  <div className="flex flex-col items-start gap-1">
+                    {(isApart || withoutSkill.quote !== null) && (
+                      <div>
+                        <AnswerWords match={withoutSkill} />
+                      </div>
+                    )}
+                    <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                      {!isApart && (
+                        <PointState
+                          isCorrected={
+                            plainDecision !== null ||
+                            decision === "outcome_wrong" ||
+                            decision === "only_this_case"
+                          }
+                          standing={plainStanding}
+                          verdict={withoutSkill.verdict}
+                        />
+                      )}
+                      <div className="-ms-2">
+                        <ViewMenu
+                          disabled={isSaving}
+                          onChange={(view) =>
+                            decide.mutate({
+                              answer: "withoutSkill",
+                              pointId: point.id,
+                              decision: view,
+                            })
+                          }
+                          options={viewsAgainst(
+                            withoutSkill.verdict,
+                            ANSWER_VIEWS.withoutSkill,
+                          )}
+                          view={plainDecision}
+                        />
+                      </div>
+                    </div>
+                  </div>
                 </DetailsItem>
               )}
             </DetailsGrid>
@@ -278,30 +298,79 @@ const ResultRow = ({ decide, decision, result }: ResultRowProps) => {
   );
 };
 
+type ViewMenuProps<TView extends SkillBlindTestDecision> = {
+  disabled: boolean;
+  /** Null takes the view back. */
+  onChange: (view: TView | null) => void;
+  options: readonly TView[];
+  view: TView | null;
+};
+
+/** Where the author takes a view against stella's verdict on one answer. */
+const ViewMenu = <TView extends SkillBlindTestDecision>({
+  disabled,
+  onChange,
+  options,
+  view,
+}: ViewMenuProps<TView>) => {
+  const t = useTranslations();
+  const tTests = useTranslations("knowledge.agentSkills.blindTests");
+  const labelOf = (shown: SkillBlindTestDecision) => t(DECISION_KEY[shown]);
+  return (
+    <Menu>
+      <MenuTrigger
+        disabled={disabled}
+        render={<Button size="xs" variant="ghost" />}
+      >
+        {view === null
+          ? tTests("disagree")
+          : tTests("yourView", { view: labelOf(view) })}
+      </MenuTrigger>
+      <MenuPopup>
+        {options.map((option) => (
+          <MenuItem key={option} onClick={() => onChange(option)}>
+            {labelOf(option)}
+          </MenuItem>
+        ))}
+        {view !== null && (
+          <>
+            <MenuSeparator />
+            <MenuItem onClick={() => onChange(null)}>
+              {tTests("takeBack")}
+            </MenuItem>
+          </>
+        )}
+      </MenuPopup>
+    </Menu>
+  );
+};
+
 type PointStateProps = {
-  decision: SkillBlindTestDecision | null;
+  /** Whether the author's view stands in the place of the verdict. */
+  isCorrected: boolean;
   standing: SkillBlindTestStanding;
   verdict: SkillBlindTestVerdict;
 };
 
 /** The state that counts: the author's, with stella's own verdict beside it. */
-const PointState = ({ decision, standing, verdict }: PointStateProps) => {
+const PointState = ({ isCorrected, standing, verdict }: PointStateProps) => {
   const t = useTranslations();
   const tTests = useTranslations("knowledge.agentSkills.blindTests");
   const verdictLabel = t(VERDICT_VIEW[verdict].labelKey);
-  const { labelKey, tone } =
-    decision === null ? VERDICT_VIEW[verdict] : CORRECTED_VIEW[standing];
+  const { labelKey, tone } = isCorrected
+    ? CORRECTED_VIEW[standing]
+    : VERDICT_VIEW[verdict];
   return (
-    <span className="flex max-w-1/2 shrink-0 flex-col items-end gap-1">
+    <>
       <ReviewStatusBadge size="sm" tone={tone} variant="solid">
         {t(labelKey)}
       </ReviewStatusBadge>
-      {decision !== null && (
+      {isCorrected && (
         <span className="text-muted-foreground text-xs">
           {tTests("stellaVerdict", { verdict: verdictLabel })}
         </span>
       )}
-    </span>
+    </>
   );
 };
 

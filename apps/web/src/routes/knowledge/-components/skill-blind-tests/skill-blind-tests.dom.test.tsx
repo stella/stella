@@ -25,7 +25,7 @@ import { documentsBesideOutcome } from "./skill-blind-tests.logic";
 import type { BlindTestActions } from "./use-blind-test-actions";
 
 GlobalRegistrator.register({ url: "http://localhost:3000/knowledge" });
-const { cleanup, fireEvent, render, screen, within } =
+const { cleanup, fireEvent, render, screen, waitFor, within } =
   await import("@testing-library/react");
 const { IntlProvider } = await import("use-intl");
 const { QueryClient, QueryClientProvider, useMutation } =
@@ -162,6 +162,99 @@ const ResultsWithPassage = () => {
     />
   );
 };
+
+type DecisionChange = Parameters<Decide["mutate"]>[0];
+
+type ResultsWithPlainAnswerProps = Pick<
+  React.ComponentProps<typeof BlindTestResults>,
+  "decisions"
+> & { onDecide?: (change: DecisionChange) => void };
+
+const ResultsWithPlainAnswer = ({
+  decisions,
+  onDecide,
+}: ResultsWithPlainAnswerProps) => {
+  const decide = useMutation({
+    mutationFn: async (change: DecisionChange) => {
+      onDecide?.(change);
+      return await Promise.resolve({ decisions: {} });
+    },
+  });
+  return (
+    <BlindTestResults
+      contaminations={[]}
+      decide={decide}
+      decisions={decisions}
+      results={{
+        extras: [],
+        plainAnswer: { filesOpened: [], text: "The claim succeeds." },
+        results: [
+          {
+            cause: null,
+            point: {
+              id: "p1",
+              kind: "conclusion",
+              quote: null,
+              text: "The claim is dismissed.",
+            },
+            withSkill: { quote: null, verdict: "found" },
+            withoutSkill: { quote: "The claim succeeds.", verdict: "found" },
+          },
+        ],
+        skillAnswer: { filesOpened: [], text: "The claim is dismissed." },
+      }}
+    />
+  );
+};
+
+describe("a view on the answer without the skill", () => {
+  const plainScore = (found: number) =>
+    TEXTS.scoreWithoutSkill
+      .replace("{found}", () => String(found))
+      .replace("{total}", () => "1");
+
+  test("is taken in its own words and says which answer it is about", async () => {
+    const decided = mock((_change: DecisionChange) => undefined);
+    renderWithFiles(
+      <ResultsWithPlainAnswer decisions={{}} onDecide={decided} />,
+    );
+    expect(screen.getByText(plainScore(1))).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: TEXTS.compareWords }));
+    const menus = screen.getAllByRole("button", { name: TEXTS.disagree });
+    expect(menus).toHaveLength(2);
+    const plain = menus.at(1);
+    if (plain === undefined) {
+      return;
+    }
+    fireEvent.click(plain);
+    const items = await screen.findAllByRole("menuitem");
+    expect(items.map(({ textContent }) => textContent)).toEqual([
+      TEXTS.decisionMissed,
+    ]);
+    fireEvent.click(screen.getByRole("menuitem"));
+    await waitFor(() => {
+      expect(decided).toHaveBeenCalledWith({
+        answer: "withoutSkill",
+        pointId: "p1",
+        decision: "missed",
+      });
+    });
+  });
+
+  test("changes the line of that answer only", () => {
+    renderWithFiles(
+      <ResultsWithPlainAnswer decisions={{ "p1:withoutSkill": "missed" }} />,
+    );
+    expect(screen.getByText(plainScore(0))).toBeTruthy();
+    expect(
+      screen.getByText(
+        TEXTS.scoreWithSkill
+          .replace("{found}", () => "1")
+          .replace("{total}", () => "1"),
+      ),
+    ).toBeTruthy();
+  });
+});
 
 const LISTED_TEST = {
   contaminations: ["skill_shares_passage"],

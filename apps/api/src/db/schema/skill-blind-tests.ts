@@ -106,7 +106,8 @@ export const skillBlindTests = p.pgTable(
     plainAnswerIv: bytea("plain_answer_iv"),
     comparisonCiphertext: bytea("comparison_ciphertext"),
     comparisonIv: bytea("comparison_iv"),
-    /** The author's word on a verdict, by point; the verdict itself stays. */
+    /** The author's word on a verdict, by point and answer
+     *  (`blindTestDecisionKey`); the verdict itself stays. */
     decisions: jsonb()
       .$type<Record<string, SkillBlindTestDecision>>()
       .notNull()

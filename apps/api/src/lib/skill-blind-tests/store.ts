@@ -14,9 +14,11 @@ import type {
   SkillBlindTestComparison,
   SkillBlindTestContamination,
   SkillBlindTestDecision,
+  SkillBlindTestDecisionChange,
   SkillBlindTestErrorCode,
   SkillBlindTestPoint,
 } from "@stll/api-contract/skill-blind-test";
+import { blindTestDecisionKey } from "@stll/api-contract/skill-blind-test-score";
 import { DAY_IN_MS, Temporal } from "@stll/time";
 
 import { skillBlindTests, workspaces } from "@/api/db/schema";
@@ -684,16 +686,14 @@ export const stopBlindTest = async (
 export const decideBlindTestPoint = async (
   tx: Transaction,
   key: BlindTestKey,
-  {
-    decision,
-    pointId,
-  }: { decision: SkillBlindTestDecision | null; pointId: string },
+  { answer, decision, pointId }: SkillBlindTestDecisionChange,
   recordAuditEvent: AuditRecorder,
 ): Promise<Record<string, SkillBlindTestDecision> | null> => {
+  const decisionKey = blindTestDecisionKey({ answer, pointId });
   const decisions: SQL =
     decision === null
-      ? sql`${skillBlindTests.decisions} - ${pointId}::text`
-      : sql`${skillBlindTests.decisions} || jsonb_build_object(${pointId}::text, ${decision}::text)`;
+      ? sql`${skillBlindTests.decisions} - ${decisionKey}::text`
+      : sql`${skillBlindTests.decisions} || jsonb_build_object(${decisionKey}::text, ${decision}::text)`;
   const updated = (
     await tx
       .update(skillBlindTests)
@@ -708,7 +708,7 @@ export const decideBlindTestPoint = async (
     action: AUDIT_ACTION.UPDATE,
     resourceType: AUDIT_RESOURCE_TYPE.SKILL_BLIND_TEST,
     resourceId: key.id,
-    metadata: { pointId, decision },
+    metadata: { answer, pointId, decision },
   });
   return updated.decisions;
 };

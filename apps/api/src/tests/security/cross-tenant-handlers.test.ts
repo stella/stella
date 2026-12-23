@@ -1009,7 +1009,7 @@ const writeSkillBlindTestB = async (context: TestHandlerContext) => {
     await runHandler(stopSkillBlindTest, context, { params }),
     await runHandler(decideSkillBlindTestPoint, context, {
       params,
-      body: { pointId: "p1", decision: "found" },
+      body: { answer: "withSkill", pointId: "p1", decision: "found" },
     }),
   ].map(getStatusCode);
 };
