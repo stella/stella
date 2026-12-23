@@ -38,6 +38,7 @@ import {
   removeIssuingSeller,
   seedIssuingSeller,
 } from "@/api/tests/helpers/issuing-seller";
+import { afterReading } from "@/api/tests/helpers/read-invoice-transition";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import {
   getRlsFixture,
@@ -509,7 +510,13 @@ test.each([40, 41])(
     });
 
     const result = await transitionInvoice.handler(
-      context(transitionInvoice.handler, { action: "finalize" }, { invoiceId }),
+      await afterReading(
+        context(
+          transitionInvoice.handler,
+          { action: "finalize" },
+          { invoiceId },
+        ),
+      ),
     );
     if (candidateMinutes === 40) {
       expect(result).toHaveProperty("id", invoiceId);
@@ -533,7 +540,13 @@ test("finalize rechecks a lowered cap atomically and void releases covered marke
   await setArrangement("hourly", 500);
   expect(
     await transitionInvoice.handler(
-      context(transitionInvoice.handler, { action: "finalize" }, { invoiceId }),
+      await afterReading(
+        context(
+          transitionInvoice.handler,
+          { action: "finalize" },
+          { invoiceId },
+        ),
+      ),
     ),
   ).toMatchObject({ code: 409, response: { code: "billing_cap_exceeded" } });
   expect(
@@ -546,10 +559,12 @@ test("finalize rechecks a lowered cap atomically and void releases covered marke
   const flatId = invoiceIdFrom(await draft([entry]));
   expect(
     await transitionInvoice.handler(
-      context(
-        transitionInvoice.handler,
-        { action: "finalize" },
-        { invoiceId: flatId },
+      await afterReading(
+        context(
+          transitionInvoice.handler,
+          { action: "finalize" },
+          { invoiceId: flatId },
+        ),
       ),
     ),
   ).toHaveProperty("id", flatId);
@@ -760,7 +775,13 @@ test("approved work in another currency does not block drafting or finalizing a 
   expect(await invoiceRow(secondInvoiceId)).toMatchObject({ netAmount: 600 });
   expect(
     await transitionInvoice.handler(
-      context(transitionInvoice.handler, { action: "finalize" }, { invoiceId }),
+      await afterReading(
+        context(
+          transitionInvoice.handler,
+          { action: "finalize" },
+          { invoiceId },
+        ),
+      ),
     ),
   ).toHaveProperty("id", invoiceId);
   expect(await invoiceRow(invoiceId)).toMatchObject({
@@ -854,10 +875,12 @@ test("time already invoiced in another currency still blocks changes to a capped
     ).toMatchObject(mismatch);
     expect(
       await transitionInvoice.handler(
-        context(
-          transitionInvoice.handler,
-          { action: "finalize" },
-          { invoiceId },
+        await afterReading(
+          context(
+            transitionInvoice.handler,
+            { action: "finalize" },
+            { invoiceId },
+          ),
         ),
       ),
     ).toMatchObject(mismatch);

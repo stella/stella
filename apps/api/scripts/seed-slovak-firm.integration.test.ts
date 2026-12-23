@@ -21,6 +21,7 @@ import { cents } from "@/api/lib/money";
 import { sessionMemberRole } from "@/api/lib/permission-authorization";
 import { recordNewOrganizationAccessState } from "@/api/lib/usage/organization-access-state";
 import { deleteOrganizationsForTest } from "@/api/tests/helpers/organization-deletion";
+import { afterReading } from "@/api/tests/helpers/read-invoice-transition";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import {
   getRlsFixture,
@@ -153,7 +154,7 @@ test("Slovak seeded documents pass actual finalize, send and partial-payment ope
     });
   for (const invoice of fixture.invoiceRows) {
     const finalized = await transitionInvoice.handler(
-      context(invoice.id, "finalize"),
+      await afterReading(context(invoice.id, "finalize")),
     );
     expect(finalized).toEqual({ id: invoice.id });
     const stored = await testDb.query.invoices.findFirst({
@@ -165,7 +166,7 @@ test("Slovak seeded documents pass actual finalize, send and partial-payment ope
     expect(stored?.vatAmount).toBe(invoice.vatAmount);
     expect(stored?.finalizedAt).toBeInstanceOf(Date);
     const repeated = await transitionInvoice.handler(
-      context(invoice.id, "finalize"),
+      await afterReading(context(invoice.id, "finalize")),
     );
     expect(repeated).toEqual({
       code: 409,
@@ -375,14 +376,16 @@ test("Slovak persistence converges when the seed is replayed", async () => {
   });
   expect(before?.invoiceNumber).toBeNull();
   const finalized = await transitionInvoice.handler(
-    createTransitionContext({
-      testDb,
-      organizationId: fixture.organizationId,
-      userId: ids.userA1,
-      workspaceId: draft.workspaceId,
-      invoiceId: draft.id,
-      action: "finalize",
-    }),
+    await afterReading(
+      createTransitionContext({
+        testDb,
+        organizationId: fixture.organizationId,
+        userId: ids.userA1,
+        workspaceId: draft.workspaceId,
+        invoiceId: draft.id,
+        action: "finalize",
+      }),
+    ),
   );
   expect(finalized).toEqual({ id: draft.id });
   const issued = await testDb.query.invoices.findFirst({

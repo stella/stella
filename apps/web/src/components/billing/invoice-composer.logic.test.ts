@@ -263,9 +263,9 @@ describe("submitComposedInvoice", () => {
         calls.push("create");
         return created;
       },
-      finalize: async (id) => {
-        calls.push(`finalize:${id}`);
-        return await finalize(id);
+      finalize: async (draft) => {
+        calls.push(`finalize:${draft.id}`);
+        return await finalize(draft);
       },
       read: async (id) => {
         calls.push(`read:${id}`);

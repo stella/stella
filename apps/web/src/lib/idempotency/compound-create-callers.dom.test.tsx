@@ -198,7 +198,11 @@ for (const finalizationLost of [false, true]) {
         const request = new Request(input, init);
         requests.push(request);
         if (request.method === "PUT") {
-          return Response.json({ id: invoiceId, totalAmount: 100 });
+          return Response.json({
+            id: invoiceId,
+            totalAmount: 100,
+            contentRevision: "rev-1",
+          });
         }
         if (request.method === "POST") {
           if (finalizationLost) {
@@ -247,7 +251,10 @@ for (const finalizationLost of [false, true]) {
     expect(
       requests.map((request) => request.headers.has("Idempotency-Key")),
     ).toEqual([true, false, false]);
-    expect(await requests.at(1)?.json()).toEqual({ action: "finalize" });
+    expect(await requests.at(1)?.json()).toEqual({
+      action: "finalize",
+      expectedContentRevision: "rev-1",
+    });
   });
 }
 

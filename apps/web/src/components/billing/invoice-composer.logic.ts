@@ -380,7 +380,7 @@ export const submitComposedInvoice = async <
 }: {
   issue: boolean;
   create: () => Promise<TCreated>;
-  finalize: (id: string) => Promise<FinalizeOutcome<TInvoice>>;
+  finalize: (created: TCreated) => Promise<FinalizeOutcome<TInvoice>>;
   read: (id: string) => Promise<TInvoice>;
 }): Promise<ComposedInvoiceOutcome<TCreated, TInvoice>> => {
   const created = await create();
@@ -395,7 +395,7 @@ export const submitComposedInvoice = async <
     return { type: "draft", created, invoice: await readBack() };
   }
   const finalized = await Result.tryPromise({
-    try: async () => await finalize(created.id),
+    try: async () => await finalize(created),
     catch: (cause) => cause,
   });
   if (Result.isError(finalized)) {

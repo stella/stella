@@ -245,6 +245,7 @@ const InvoiceDetail = ({
     workspaceId,
     invoiceId,
     read: detail,
+    shownRevision: invoice.contentRevision,
     issueRefusals: "in_place",
   });
 

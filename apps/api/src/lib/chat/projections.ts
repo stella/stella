@@ -1370,6 +1370,7 @@ const LIST_INVOICES_DETAIL_PROJECTION = v.strictObject({
     originalInvoiceId: v.nullable(passthroughId()),
     reference: v.nullable(v.string()),
     status: v.string(),
+    contentRevision: v.string(),
     invoiceDate: v.string(),
     taxableSupplyDate: v.nullable(v.string()),
     dueDate: v.nullable(v.string()),

@@ -10,6 +10,7 @@ import { createSafeId } from "@/api/lib/branded-types";
 import { createTestHandlerContext } from "@/api/tests/helpers/handler-context";
 import { withInvoiceWorkflow } from "@/api/tests/helpers/invoice-workflow";
 import { ISSUABLE_SELLER_PARTICULARS } from "@/api/tests/helpers/issuing-seller";
+import { readTransitionBody } from "@/api/tests/helpers/read-invoice-transition";
 import { testPostgresWriteWorkflow } from "@/api/tests/helpers/write-workflow";
 
 testPostgresWriteWorkflow(
@@ -35,7 +36,7 @@ testPostgresWriteWorkflow(
             invoiceId,
             child: { path: "/transition", route: "/transition" },
           });
-        const { scopedDb, session } = request("owner");
+        const { safeDb, scopedDb, session } = request("owner");
         await scopedDb(async (tx) => {
           await tx.insert(sellerProfiles).values({
             id: sellerProfileId,
@@ -64,13 +65,22 @@ testPostgresWriteWorkflow(
             }),
           ).toEqual(Result.ok("changed"));
         });
+        const body = await readTransitionBody({
+          safeDb,
+          scope: {
+            organizationId: session.activeOrganizationId,
+            workspaceId,
+            invoiceId,
+          },
+          action: "finalize",
+        });
         const input = (role: "intern" | "owner") =>
           createTestHandlerContext<
             Parameters<typeof transitionInvoice.handler>[0]
           >({
             ...request(role),
             params: { workspaceId, invoiceId },
-            body: { action: "finalize" },
+            body,
           });
         const issue = { invoiceId, invoiceNumber, sellerProfileId };
         await verify({

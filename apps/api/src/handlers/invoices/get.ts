@@ -10,6 +10,7 @@ import {
   readAdvanceDeductionUses,
   readDeductibleAdvances,
 } from "@/api/lib/billing/invoice-advance-deductions";
+import { revisionOfReadInvoice } from "@/api/lib/billing/invoice-content-revision";
 import { INVOICE_DETAIL_RELATIONS } from "@/api/lib/billing/invoice-detail";
 import { readInvoiceTotals } from "@/api/lib/billing/invoice-lines";
 import {
@@ -61,7 +62,8 @@ const readInvoiceById = createSafeHandler(
       "deletable-draft, deletable-unsent or deletable-sent-non-vat (invoices.delete, " +
       "with invoiceNumber and numberRelease), correct-only (invoices.corrections.create), or " +
       "blocked with reason and nextStep. correctsInvoiceId and correctedInvoice " +
-      "name the invoice a replacement draft corrects. An invoice from " +
+      "name the invoice a replacement draft corrects. contentRevision names " +
+      "exactly what this read states; invoices.transition takes it to finalize. An invoice from " +
       "before invoice lines lists no lines for its attached entries until " +
       "its first line edit; its totals still count them. Use " +
       "invoices.list for a paginated summary without lines.",
@@ -173,9 +175,11 @@ const readInvoiceById = createSafeHandler(
             ? await readAdvanceDeductionUses(tx, params.invoiceId)
             : { type: "complete" as const, rows: [] };
         const removal = await readInvoiceRemoval(tx, invoice);
+        const contentRevision = await revisionOfReadInvoice(tx, invoice);
 
         return {
           invoice,
+          contentRevision,
           links: {
             creditLinks,
             original,
@@ -195,7 +199,7 @@ const readInvoiceById = createSafeHandler(
       );
     }
 
-    const { invoice, links } = loaded;
+    const { contentRevision, invoice, links } = loaded;
     // A read never writes: an invoice from before invoice lines lists no lines
     // for its attached entries until its first line edit materialises them
     // (`lockDraftInvoiceForLines`), and its totals count them in memory.
@@ -231,6 +235,7 @@ const readInvoiceById = createSafeHandler(
         : 0;
     return Result.ok({
       ...detail,
+      contentRevision,
       netAmount: totals.netAmountMinor,
       vatAmount: totals.vatAmountMinor,
       lines: invoice.lines.map((line) => ({

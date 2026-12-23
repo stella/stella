@@ -217,6 +217,7 @@ globalThis.fetch = Object.assign(
         id: INVOICE_ID,
         invoiceNumber: null,
         totalAmount: body["expectedTotalAmount"],
+        contentRevision: "rev-1",
         workspaceId: FIRST_MATTER_ID,
       });
     }
@@ -226,6 +227,7 @@ globalThis.fetch = Object.assign(
         status: "draft",
         invoiceNumber: null,
         totalAmount: requests.at(-1)?.["expectedTotalAmount"],
+        contentRevision: "rev-1",
         currency: requests.at(-1)?.["currency"],
         dueDate: "2025-02-15",
       });

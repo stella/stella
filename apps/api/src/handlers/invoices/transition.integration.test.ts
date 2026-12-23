@@ -36,6 +36,7 @@ import {
   removeIssuingSeller,
   seedIssuingSeller,
 } from "@/api/tests/helpers/issuing-seller";
+import { afterReading } from "@/api/tests/helpers/read-invoice-transition";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import {
   getRlsFixture,
@@ -220,7 +221,9 @@ describe("invoice transition integration", () => {
     expect(
       await failingHandler.handler(
         asTestRaw<Parameters<typeof failingHandler.handler>[0]>(
-          createContext({ invoiceId, action: "finalize", auditEvents: [] }),
+          await afterReading(
+            createContext({ invoiceId, action: "finalize", auditEvents: [] }),
+          ),
         ),
       ),
     ).toEqual({
@@ -369,7 +372,9 @@ describe("invoice transition integration", () => {
       },
     });
     const context = asTestRaw<Parameters<typeof handler.handler>[0]>(
-      createContext({ invoiceId, action: "finalize", auditEvents: [] }),
+      await afterReading(
+        createContext({ invoiceId, action: "finalize", auditEvents: [] }),
+      ),
     );
     expect(await handler.handler(context)).toEqual({ id: invoiceId });
     expect(requested).toEqual(["2026-06-10"]);
@@ -422,7 +427,9 @@ describe("invoice transition integration", () => {
       },
     });
     const context = asTestRaw<Parameters<typeof handler.handler>[0]>(
-      createContext({ invoiceId, action: "finalize", auditEvents: [] }),
+      await afterReading(
+        createContext({ invoiceId, action: "finalize", auditEvents: [] }),
+      ),
     );
     expect(await handler.handler(context)).toEqual({ id: invoiceId });
     expect(calls).toBe(1);
@@ -470,7 +477,9 @@ describe("invoice transition integration", () => {
     expect(
       await handler.handler(
         asTestRaw<Parameters<typeof handler.handler>[0]>(
-          createContext({ invoiceId, action: "finalize", auditEvents: [] }),
+          await afterReading(
+            createContext({ invoiceId, action: "finalize", auditEvents: [] }),
+          ),
         ),
       ),
     ).toEqual({ id: invoiceId });
@@ -536,7 +545,9 @@ describe("invoice transition integration", () => {
           }),
       });
       const context = asTestRaw<Parameters<typeof handler.handler>[0]>(
-        createContext({ invoiceId, action: "finalize", auditEvents: [] }),
+        await afterReading(
+          createContext({ invoiceId, action: "finalize", auditEvents: [] }),
+        ),
       );
       expect(await handler.handler(context)).toEqual({ id: invoiceId });
       expect(
@@ -620,7 +631,9 @@ describe("invoice transition integration", () => {
     expect(
       await handler.handler(
         asTestRaw<Parameters<typeof handler.handler>[0]>(
-          createContext({ invoiceId, action: "finalize", auditEvents: [] }),
+          await afterReading(
+            createContext({ invoiceId, action: "finalize", auditEvents: [] }),
+          ),
         ),
       ),
     ).toMatchObject({ code: 409 });
@@ -673,7 +686,9 @@ describe("invoice transition integration", () => {
     expect(
       await handler.handler(
         asTestRaw<Parameters<typeof handler.handler>[0]>(
-          createContext({ invoiceId, action: "finalize", auditEvents: [] }),
+          await afterReading(
+            createContext({ invoiceId, action: "finalize", auditEvents: [] }),
+          ),
         ),
       ),
     ).toMatchObject({ code: 409 });
@@ -922,6 +937,90 @@ describe("invoice transition integration", () => {
     await testDb.delete(numberSeries).where(eq(numberSeries.id, seriesId));
   });
 
+  test("finalize is not accepted without the content the caller read", () => {
+    expect(v.is(transitionInvoice.config.body, { action: "finalize" })).toBe(
+      false,
+    );
+    expect(v.is(transitionInvoice.config.body, { action: "send" })).toBe(true);
+  });
+
+  test.each([
+    {
+      change: "its due date",
+      make: async (invoiceId: SafeId<"invoice">) => {
+        await testDb
+          .update(invoices)
+          .set({ dueDate: "2027-01-31" })
+          .where(eq(invoices.id, invoiceId));
+      },
+    },
+    {
+      change: "its buyer",
+      make: async (invoiceId: SafeId<"invoice">) => {
+        await testDb
+          .update(invoices)
+          .set({ buyerName: "Modrá louka a.s." })
+          .where(eq(invoices.id, invoiceId));
+      },
+    },
+    {
+      change: "a line's VAT",
+      make: async (invoiceId: SafeId<"invoice">) => {
+        await testDb
+          .update(invoiceLines)
+          .set({
+            vatRateBps: 1200,
+            vatAmount: cents(1200),
+            grossAmount: cents(11_200),
+          })
+          .where(eq(invoiceLines.invoiceId, invoiceId));
+      },
+    },
+    {
+      change: "its seller's address",
+      make: async (_invoiceId: SafeId<"invoice">, seller) => {
+        await testDb
+          .update(sellerProfiles)
+          .set({ addressLine1: "Národní 9" })
+          .where(eq(sellerProfiles.id, seller));
+      },
+    },
+  ] satisfies {
+    change: string;
+    make: (
+      invoiceId: SafeId<"invoice">,
+      seller: SafeId<"sellerProfile">,
+    ) => Promise<void>;
+  }[])(
+    "an invoice whose content changed after the read ($change) is not issued",
+    async ({ make }) => {
+      const seller = await seedIssuingSeller(testDb, ids.orgA);
+      const invoiceId = await seedInvoice({
+        status: INVOICE_STATUS.DRAFT,
+        sellerProfileId: seller,
+      });
+      await seedVatLine(invoiceId, 10_000);
+      const read = await afterReading(
+        createContext({ invoiceId, action: "finalize", auditEvents: [] }),
+      );
+      await make(invoiceId, seller);
+      const refused = await transitionInvoice.handler(read);
+      expect(refused).toMatchObject({
+        code: 409,
+        response: { code: "invoice_changed" },
+      });
+      expect(await readInvoiceStatus(invoiceId)).toBe(INVOICE_STATUS.DRAFT);
+      const current = await afterReading(read);
+      expect(current.body).not.toEqual(read.body);
+      // The refusal sends the caller back to the invoice, not to a new value.
+      const { expectedContentRevision } = v.parse(
+        v.object({ expectedContentRevision: v.string() }),
+        current.body,
+      );
+      expect(JSON.stringify(refused)).not.toContain(expectedContentRevision);
+    },
+  );
+
   test("paid is not a transition, and voiding clears the paid timestamp", async () => {
     const invoiceId = await seedInvoice({ status: INVOICE_STATUS.PAID });
     await testDb
@@ -1058,11 +1157,13 @@ const runTransition = async (
   auditEvents: AuditEvent[] = [],
 ) =>
   await transitionInvoice.handler(
-    createContext({
-      action,
-      auditEvents,
-      invoiceId,
-    }),
+    await afterReading(
+      createContext({
+        action,
+        auditEvents,
+        invoiceId,
+      }),
+    ),
   );
 
 const createContext = ({

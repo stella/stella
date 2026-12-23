@@ -34,6 +34,7 @@ import { cents } from "@/api/lib/money";
 import { sessionMemberRole } from "@/api/lib/permission-authorization";
 import { createTestOrgAISettingsGetter } from "@/api/tests/helpers/handler-context";
 import { ISSUABLE_SELLER_PARTICULARS } from "@/api/tests/helpers/issuing-seller";
+import { afterReading } from "@/api/tests/helpers/read-invoice-transition";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import {
   getRlsFixture,
@@ -594,10 +595,12 @@ describe("invoice prefill issue readiness", () => {
   };
   const finalize = async (id: SafeId<"invoice">) =>
     await transitionInvoice.handler(
-      context(
-        transitionInvoice.handler,
-        { action: "finalize" },
-        { params: { invoiceId: id } },
+      await afterReading(
+        context(
+          transitionInvoice.handler,
+          { action: "finalize" },
+          { params: { invoiceId: id } },
+        ),
       ),
     );
 
@@ -697,10 +700,12 @@ describe("invoice create with expenses and billed-time changes", () => {
     ).toMatchObject({ status: "billed", invoiceId: id });
 
     const issued = await transitionInvoice.handler(
-      context(
-        transitionInvoice.handler,
-        { action: "finalize" },
-        { params: { invoiceId: id } },
+      await afterReading(
+        context(
+          transitionInvoice.handler,
+          { action: "finalize" },
+          { params: { invoiceId: id } },
+        ),
       ),
     );
     expect(issued).toEqual({ id });
@@ -978,10 +983,12 @@ describe("the VAT of a draft's lines", () => {
     );
   const finalize = async (id: SafeId<"invoice">) =>
     await transitionInvoice.handler(
-      context(
-        transitionInvoice.handler,
-        { action: "finalize" },
-        { params: { invoiceId: id } },
+      await afterReading(
+        context(
+          transitionInvoice.handler,
+          { action: "finalize" },
+          { params: { invoiceId: id } },
+        ),
       ),
     );
   /** A line that states its VAT, or leaves it to the invoice. */

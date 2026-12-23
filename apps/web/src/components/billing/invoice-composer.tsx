@@ -153,6 +153,8 @@ type ComposedInvoiceDetails = {
   totalAmount: number | null;
   currency: string;
   dueDate: string | null;
+  /** What the shown details state, to issue exactly that; null once issued. */
+  contentRevision: string | null;
   /** When the cached invoice was last read; only a later read tells more. */
   lastReadAt: number;
 };
@@ -187,6 +189,7 @@ const composedInvoiceOf = (
     totalAmount: invoice.totalAmount,
     currency: invoice.currency,
     dueDate: invoice.dueDate,
+    contentRevision: invoice.contentRevision,
     lastReadAt,
   };
   const { status, invoiceNumber } = invoice;
@@ -216,6 +219,7 @@ const afterTransition = (
     totalAmount: invoice.totalAmount,
     currency: invoice.currency,
     dueDate: invoice.dueDate,
+    contentRevision: null,
     lastReadAt: invoice.lastReadAt,
   };
   const invoiceNumber =
@@ -690,12 +694,17 @@ export const useComposerSubmit = ({
           }),
         );
       },
-      finalize: async (invoiceId) =>
+      finalize: async ({ id, contentRevision }) =>
         await transitionInvoice({
           queryClient,
           workspaceId,
-          invoiceId,
-          action: "finalize",
+          invoiceId: id,
+          body: {
+            action: "finalize",
+            expectedContentRevision:
+              contentRevision ??
+              panic("The composer needs the right to read billing"),
+          },
           onFoundUndone: notifyIssueFailed,
         }),
       read: async (id) =>
@@ -709,6 +718,7 @@ export const useComposerSubmit = ({
       totalAmount: created.totalAmount,
       currency: body.currency,
       dueDate: body.dueDate ?? null,
+      contentRevision: created.contentRevision,
       lastReadAt,
     };
     switch (outcome.type) {
@@ -1858,6 +1868,7 @@ export const IssuedState = ({
     workspaceId,
     invoiceId: composed.id,
     read: detail,
+    shownRevision: lastRead.contentRevision,
     issueRefusals: "toast",
   });
   const invoice =
@@ -1869,7 +1880,6 @@ export const IssuedState = ({
   const needsRefresh =
     unconfirmed ||
     transition.state.type === "applied_unread" ||
-    transition.state.type === "recalculated_unread" ||
     (invoice.status === "issued" && invoice.invoiceNumber === null);
   const composedTitle = useComposedTitle(invoice);
   const title = unconfirmed

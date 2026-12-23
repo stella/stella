@@ -36,6 +36,7 @@ import { updateTimeEntryHandler } from "@/api/handlers/time-entries/update";
 import { readOrgEntitlementHandler } from "@/api/handlers/usage/entitlement/get";
 import { TIME_ENTRY_VISIBILITY } from "@/api/lib/billing-constants";
 import { advanceDeductionViews } from "@/api/lib/billing/invoice-advance-deductions";
+import { revisionOfReadInvoice } from "@/api/lib/billing/invoice-content-revision";
 import { INVOICE_DETAIL_RELATIONS } from "@/api/lib/billing/invoice-detail";
 import { readInvoiceTotals } from "@/api/lib/billing/invoice-lines";
 import {
@@ -1430,8 +1431,8 @@ const readInvoiceDetail = async ({
   invoiceId: SafeId<"invoice">;
   workspaceId: SafeId<"workspace">;
 }) =>
-  await context.scopedDb((tx) =>
-    tx.query.invoices.findFirst({
+  await context.scopedDb(async (tx) => {
+    const invoice = await tx.query.invoices.findFirst({
       where: {
         id: { eq: invoiceId },
         RAW: (table) =>
@@ -1439,8 +1440,14 @@ const readInvoiceDetail = async ({
       },
       extras: INVOICE_CREDITED_AMOUNT_EXTRA,
       with: INVOICE_DETAIL_RELATIONS,
-    }),
-  );
+    });
+    return invoice === undefined
+      ? undefined
+      : {
+          ...invoice,
+          contentRevision: await revisionOfReadInvoice(tx, invoice),
+        };
+  });
 
 /** A listed line without its release stamp, always with its matter. */
 const projectInvoiceLine = <
@@ -1471,6 +1478,7 @@ const invoiceDetailView = (
     originalInvoiceId: invoiceRow.originalInvoiceId,
     reference: invoiceRow.reference,
     status: invoiceRow.status,
+    contentRevision: invoiceRow.contentRevision,
     invoiceDate: invoiceRow.invoiceDate,
     taxableSupplyDate: invoiceRow.taxableSupplyDate,
     dueDate: invoiceRow.dueDate,
