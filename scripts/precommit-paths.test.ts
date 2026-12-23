@@ -229,6 +229,8 @@ describe("lefthook.yml", () => {
       "format",
       "i18n",
       "lint",
+      "result-boundary",
+      "ui-api",
       "workflows",
     ]);
     for (const [name, command] of staged) {
