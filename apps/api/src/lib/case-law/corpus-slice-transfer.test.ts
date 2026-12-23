@@ -8,7 +8,7 @@ import {
   type CorpusSliceTransferStorage,
 } from "@/api/lib/case-law/corpus-slice-transfer";
 import {
-  CORPUS_SLICE_SNAPSHOT_ISOLATION,
+  CORPUS_SLICE_ISOLATION_QUESTION,
   exportCorpusSliceFromDatabase,
 } from "@/api/lib/case-law/corpus-slice-transfer-execution";
 import type { CaseLawRootHandle } from "@/api/lib/case-law/maintenance-lane";
@@ -46,10 +46,13 @@ const memoryStorage = () => {
 };
 
 /**
- * A database double whose reads see `committedIds` live, as READ COMMITTED
- * would, until the transaction issues the snapshot isolation statement.
+ * A database double whose transactions read `committedIds` as they stood at
+ * the start under REPEATABLE READ, and live under READ COMMITTED.
  */
-const snapshotDatabase = (committedIds: Set<string>) => {
+const snapshotDatabase = (
+  committedIds: Set<string>,
+  isolationLevel: "repeatable read" | "read committed" = "repeatable read",
+) => {
   const decisionRows = [decisionId, laterId].map((id) => ({
     id,
     source_id: sourceId,
@@ -63,7 +66,8 @@ const snapshotDatabase = (committedIds: Set<string>) => {
     transaction: async (
       work: Parameters<CaseLawRootHandle["transaction"]>[0],
     ) => {
-      let snapshot: ReadonlySet<string> | null = null;
+      const snapshot =
+        isolationLevel === "repeatable read" ? new Set(committedIds) : null;
       const visible = () => snapshot ?? committedIds;
       let decisionPage = 0;
       return await work(
@@ -74,9 +78,8 @@ const snapshotDatabase = (committedIds: Set<string>) => {
                 "export issued a statement the double cannot read",
               );
             }
-            if (query === CORPUS_SLICE_SNAPSHOT_ISOLATION) {
-              snapshot = new Set(committedIds);
-              return [];
+            if (query === CORPUS_SLICE_ISOLATION_QUESTION) {
+              return [{ transaction_isolation: isolationLevel }];
             }
             if (query.includes("FROM case_law_published_decisions t")) {
               const row = decisionRows
@@ -132,6 +135,23 @@ test("export has no object-copy or arbitrary-bucket mode", () => {
       "another-bucket",
     ]).isErr(),
   ).toBe(true);
+});
+
+test("an export without a snapshot is refused before it writes", async () => {
+  const { objects, storage } = memoryStorage();
+  const refused = await rejectionOf(
+    exportCorpusSliceFromDatabase({
+      database: snapshotDatabase(new Set([decisionId]), "read committed"),
+      storage,
+      prefix: "round",
+      asOf,
+      batchSize: 1,
+    }),
+  );
+  expect(refused).toMatchObject({
+    message: expect.stringContaining("snapshot"),
+  });
+  expect(objects.size).toBe(0);
 });
 
 test("all paged export reads share one repeatable-read snapshot", async () => {
