@@ -375,19 +375,21 @@ export const chatKeys = {
     key.workspaceId ?? "global",
     key.threadId,
   ],
+  /** Every cached thread read of one organization (for shared-access refreshes). */
+  threads: (activeOrganizationId: string) => [
+    ...chatKeys.all,
+    activeOrganizationId,
+    "thread",
+  ],
   threadPrefix: (activeOrganizationId: string, threadRef: ChatThreadRef) =>
     threadRef.scope === "global"
       ? [
-          ...chatKeys.all,
-          activeOrganizationId,
-          "thread",
+          ...chatKeys.threads(activeOrganizationId),
           threadRef.scope,
           threadRef.threadId,
         ]
       : [
-          ...chatKeys.all,
-          activeOrganizationId,
-          "thread",
+          ...chatKeys.threads(activeOrganizationId),
           threadRef.scope,
           threadRef.workspaceId,
           threadRef.threadId,

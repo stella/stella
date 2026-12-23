@@ -12,6 +12,7 @@ import {
   resourceSetUpdatedRealtimeEvent,
   timersChangedRealtimeEvent,
 } from "@stll/api-contract";
+import { CHAT_THREAD_ACCESS_TYPE } from "@stll/api-contract/chat-thread-shares";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
 import { toSafeId } from "@/lib/safe-id";
@@ -228,6 +229,62 @@ test("a chat read or pin change refreshes the chat lists only", async () => {
   expect(view.isStale(view.activeRuns)).toBe(false);
   expect(view.isStale(view.notifications)).toBe(false);
   expect(view.isStale(view.contactsList)).toBe(false);
+});
+
+test("a chat-threads change refreshes an open shared chat, evicts an inactive shared chat, and leaves owned chats fresh", async () => {
+  const view = mount();
+  const openSharedKey = chatKeys.thread(ORGANIZATION, {
+    scope: "global",
+    threadId: "shared-open",
+    allowMissingThread: true,
+    contextKind: "plain",
+  });
+  const closedSharedKey = chatKeys.thread(ORGANIZATION, {
+    scope: "global",
+    threadId: "shared-closed",
+    allowMissingThread: true,
+    contextKind: "plain",
+  });
+  const ownedKey = chatKeys.thread(ORGANIZATION, {
+    scope: "global",
+    threadId: "owned-open",
+    allowMissingThread: true,
+    contextKind: "plain",
+  });
+
+  view.queryClient.setQueryData(openSharedKey, {
+    access: { type: CHAT_THREAD_ACCESS_TYPE.participant, role: "view" },
+    messages: [{ id: "m-1" }],
+  });
+  view.queryClient.setQueryData(closedSharedKey, {
+    access: { type: CHAT_THREAD_ACCESS_TYPE.participant, role: "view" },
+    messages: [{ id: "m-2" }],
+  });
+  view.queryClient.setQueryData(ownedKey, {
+    access: { type: CHAT_THREAD_ACCESS_TYPE.owner },
+    messages: [{ id: "m-3" }],
+  });
+
+  const observer = new QueryObserver(view.queryClient, {
+    queryKey: openSharedKey,
+    queryFn: async () => ({
+      access: { type: CHAT_THREAD_ACCESS_TYPE.participant, role: "view" },
+      messages: [],
+    }),
+    staleTime: Number.POSITIVE_INFINITY,
+  });
+  const unsubscribe = observer.subscribe(() => undefined);
+  try {
+    await act(async () => {
+      FakeEventSource.opened.at(0)?.push(chatThreadsChangedRealtimeEvent());
+    });
+
+    expect(view.isStale(openSharedKey)).toBe(true);
+    expect(view.queryClient.getQueryData(closedSharedKey)).toBeUndefined();
+    expect(view.isStale(ownedKey)).toBe(false);
+  } finally {
+    unsubscribe();
+  }
 });
 
 test("a queue change refreshes the open chats' queues only", async () => {

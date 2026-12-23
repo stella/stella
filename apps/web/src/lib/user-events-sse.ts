@@ -12,6 +12,7 @@ import {
   USER_EVENT_READS,
 } from "@stll/api-contract";
 import type { UserEventRead, UserRealtimeEvent } from "@stll/api-contract";
+import { CHAT_THREAD_ACCESS_TYPE } from "@stll/api-contract/chat-thread-shares";
 import { backoffDelay } from "@stll/concurrency/backoff-delay";
 import { useExternalSyncEffect, useLatestCallback } from "@stll/ui/effects";
 
@@ -282,6 +283,35 @@ export const useUserEventRefreshes = ({
     queryKey: chatKeys.groupedThreadLists(organizationId, userId),
   });
 
+  // Shared chats the reader has cached: an active (open) thread re-reads so a
+  // revoked share leaves the screen and cache immediately; an inactive cached
+  // shared thread is evicted so its transcript does not linger after revocation.
+  const sharedChatThreads = (): UserEventRefresh[] => {
+    const activeSharedRefreshes: UserEventRefresh[] = [];
+    for (const query of queryClient.getQueryCache().findAll({
+      queryKey: chatKeys.threads(organizationId),
+    })) {
+      const data = query.state.data;
+      if (
+        typeof data !== "object" ||
+        data === null ||
+        !("access" in data) ||
+        typeof data.access !== "object" ||
+        data.access === null ||
+        !("type" in data.access) ||
+        data.access.type !== CHAT_THREAD_ACCESS_TYPE.participant
+      ) {
+        continue;
+      }
+      if (query.getObserversCount() > 0) {
+        activeSharedRefreshes.push({ queryKey: query.queryKey });
+      } else {
+        queryClient.removeQueries({ exact: true, queryKey: query.queryKey });
+      }
+    }
+    return activeSharedRefreshes;
+  };
+
   // Each open chat that ran on a computer reads its own count again.
   const backgroundTasks = (): UserEventRefresh => ({
     queryKey: chatKeys.backgroundTaskCounts(organizationId, userId),
@@ -305,7 +335,10 @@ export const useUserEventRefreshes = ({
     [USER_EVENT_READ.ACTIVE_CHAT_RUNS]: () => [activeChatRuns()],
     [USER_EVENT_READ.CHAT_BACKGROUND_TASKS]: () => [backgroundTasks()],
     [USER_EVENT_READ.CHAT_QUEUES]: () => [chatQueues()],
-    [USER_EVENT_READ.CHAT_THREADS]: () => [chatThreadLists()],
+    [USER_EVENT_READ.CHAT_THREADS]: () => [
+      chatThreadLists(),
+      ...sharedChatThreads(),
+    ],
     [USER_EVENT_READ.NOTIFICATIONS]: () => [notifications()],
     [USER_EVENT_READ.TIMERS]: timers,
   } satisfies Record<
@@ -322,6 +355,7 @@ export const useUserEventRefreshes = ({
         notifications(),
         activeChatRuns(),
         chatThreadLists(),
+        ...sharedChatThreads(),
         backgroundTasks(),
         chatQueues(),
         ...organizationResourceQueryActions({
