@@ -63,11 +63,17 @@ export const MiddleTruncate = ({ value, className }: MiddleTruncateProps) => {
 // an observer that resizes its own target re-notifies within the frame and
 // reports a ResizeObserver loop. The root keeps its width while the head and
 // tail trade space inside it.
-function fitWhileMounted(head: HTMLSpanElement) {
+//
+// React calls a ref with null only where attaching it left no cleanup, so
+// every way out of an attached one returns its cleanup.
+function fitWhileMounted(head: HTMLSpanElement | null) {
+  if (head === null) {
+    return undefined;
+  }
   fit(head);
   const root = head.parentElement;
-  if (!root) {
-    return undefined;
+  if (root === null) {
+    return () => undefined;
   }
   let frame: number | undefined;
   const scheduleFit = () => {
