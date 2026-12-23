@@ -32,11 +32,12 @@ import { InvoiceActionButton } from "@/features/billing/invoice-transition";
 import { usePermissions } from "@/hooks/use-permissions";
 import type { TranslationKey } from "@/i18n/types";
 import { api } from "@/lib/api";
+import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
 import { invokeCapability } from "@/lib/capabilities/capability-request";
 import { unwrapApiResponse } from "@/lib/errors/api";
 import { describeUserError, notifyUserError } from "@/lib/errors/user-toast";
 import { useIdempotentSubmit } from "@/lib/idempotency/use-idempotent-submit";
-import { localISODate } from "@/lib/local-iso-date";
+import { readOrganizationToday } from "@/lib/organization/organization-today";
 import { toSafeId } from "@/lib/safe-id";
 import { resourceMutation } from "@/lib/workspace-realtime";
 import { invoicesKeys } from "@/lib/workspaces/queries/invoices";
@@ -429,6 +430,7 @@ const CorrectInvoiceForm = ({
 }: InvoiceRemovalProps & { onClose: () => void }) => {
   const t = useTranslations();
   const navigate = useNavigate();
+  const user = useAuthenticatedUser();
   const queryClient = useQueryClient();
   const isMounted = useIsMounted();
   const submit = useIdempotentSubmit();
@@ -441,7 +443,12 @@ const CorrectInvoiceForm = ({
       unwrapApiResponse(
         await submit.run({
           operation: `invoices.${variables.workspaceId}.correct.${invoice.id}`,
-          body: { creditNoteDate: localISODate() },
+          body: {
+            creditNoteDate: await readOrganizationToday(queryClient, {
+              organizationId: user.activeOrganizationId,
+              userId: user.id,
+            }),
+          },
           send: async (payload, replay) =>
             await invokeCapability(
               "invoices.corrections.create",

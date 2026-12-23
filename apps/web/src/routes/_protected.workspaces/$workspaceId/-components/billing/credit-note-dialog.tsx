@@ -38,11 +38,12 @@ import {
 import { useFormattingLocale } from "@/i18n/formatting-context";
 import type { TranslationKey } from "@/i18n/types";
 import { api } from "@/lib/api";
+import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
 import { invokeCapability } from "@/lib/capabilities/capability-request";
 import { unwrapApiResponse } from "@/lib/errors/api";
 import { notifyUserError } from "@/lib/errors/user-toast";
 import { useIdempotentSubmit } from "@/lib/idempotency/use-idempotent-submit";
-import { localISODate } from "@/lib/local-iso-date";
+import { readOrganizationToday } from "@/lib/organization/organization-today";
 import { toSafeId } from "@/lib/safe-id";
 import { resourceMutation } from "@/lib/workspace-realtime";
 import { invoicesKeys } from "@/lib/workspaces/queries/invoices";
@@ -134,6 +135,7 @@ const CreditNoteForm = ({
   const t = useTranslations();
   const locale = useFormattingLocale();
   const navigate = useNavigate();
+  const user = useAuthenticatedUser();
   const isMounted = useIsMounted();
   // Each line's controls are named by their action and the line they act on.
   const labelIds = useId();
@@ -163,7 +165,10 @@ const CreditNoteForm = ({
       const body = {
         documentType: "credit_note",
         originalInvoiceId: toSafeId<"invoice">(invoice.id),
-        invoiceDate: localISODate(),
+        invoiceDate: await readOrganizationToday(queryClient, {
+          organizationId: user.activeOrganizationId,
+          userId: user.id,
+        }),
         currency: invoice.currency,
         timeEntryIds: [],
         creditLines: variables.creditLines.map((line) => ({

@@ -1,9 +1,11 @@
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { afterAll, afterEach, expect, spyOn, test } from "bun:test";
+import * as v from "valibot";
 
 import { CAPABILITY_REQUEST_HEADER } from "@stll/api-contract/capability-request";
 import { cents } from "@stll/money";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
+import { todayFor } from "@stll/time";
 
 import messages from "@/i18n/langs/en.json";
 import { toSafeId } from "@/lib/safe-id";
@@ -25,6 +27,8 @@ const { invoiceByIdOptions } =
   await import("@/lib/workspaces/queries/invoices");
 const { formatCurrencyAmount } =
   await import("@/components/billing/format-currency");
+const { organizationSettingsKeys } =
+  await import("@/queries/organization-settings-keys.logic");
 const { InvoicePaymentsSection, RecordPaymentDialog } =
   await import("./invoice-payments");
 const WORKSPACE = "matter-1";
@@ -44,12 +48,22 @@ afterAll(async () => {
   await unregisterDomEnvironment();
 });
 
-const openDialog = (kind: "payment" | "refund") => {
+const openDialog = (kind: "payment" | "refund", timeZone = "UTC") => {
   const changes: boolean[] = [];
   const client = new QueryClient({
     defaultOptions: { mutations: { retry: false } },
   });
   clients.push(client);
+  // The day comes from the organization's settings; no test here reads them.
+  for (const organizationId of ["organization-1", "organization-2"]) {
+    client.setQueryData(
+      organizationSettingsKeys.byCaller({
+        organizationId,
+        userId: "billing-member",
+      }),
+      { timeZone },
+    );
+  }
   const props = {
     workspaceId: WORKSPACE,
     onOpenChange: (open: boolean) => {
@@ -223,6 +237,34 @@ test.each([
     } finally {
       toast.mockRestore();
     }
+  },
+);
+
+// The two zones are a day or more apart, so one always differs from the device.
+test.each(["Pacific/Kiritimati", "Pacific/Pago_Pago"])(
+  "a payment is dated by the organization's day (%s)",
+  async (timeZone) => {
+    const bodies: unknown[] = [];
+    globalThis.fetch = Object.assign(
+      async (input: RequestInfo | URL, init?: RequestInit) => {
+        const request =
+          input instanceof Request ? input : new Request(input, init);
+        bodies.push(await request.json());
+        return Response.json({ id: "payment-1" });
+      },
+      { preconnect: originalFetch.preconnect },
+    );
+    const dayBefore = todayFor(timeZone).toString();
+    const { changes } = openDialog("payment", timeZone);
+    fireEvent.click(
+      await screen.findByRole("button", {
+        name: messages.billing.invoices.payments.record,
+      }),
+    );
+    await waitFor(() => expect(changes).toEqual([false]));
+    expect([dayBefore, todayFor(timeZone).toString()]).toContain(
+      v.parse(v.object({ paidOn: v.string() }), bodies.at(0)).paidOn,
+    );
   },
 );
 

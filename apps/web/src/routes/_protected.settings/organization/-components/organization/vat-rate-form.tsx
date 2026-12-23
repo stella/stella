@@ -17,7 +17,7 @@ import { Input } from "@stll/ui/input";
 
 import { DatePickerPopover } from "@/components/date-picker-popover";
 import { detached } from "@/lib/detached";
-import { localISODate } from "@/lib/local-iso-date";
+import { useOrganizationToday } from "@/lib/organization/organization-today";
 import type { VatRate, VatRateInput } from "@/lib/organization/vat-rates";
 import { schemaFormOptions, toFormErrors } from "@/lib/schema";
 
@@ -37,6 +37,7 @@ export const VatRateForm = ({
 }: VatRateFormProps) => {
   const t = useTranslations();
   const id = useId();
+  const today = useOrganizationToday();
   const form = useForm(
     schemaFormOptions({
       schema: vatRateFormSchema({
@@ -50,7 +51,7 @@ export const VatRateForm = ({
         code: rate?.code ?? "",
         name: rate?.name ?? "",
         ratePercent: vatRatePercentInput(rate?.rateBps ?? 0),
-        validFrom: rate?.validFrom ?? localISODate(),
+        validFrom: rate?.validFrom ?? today ?? "",
         validTo: rate?.validTo ?? "",
       },
       onSubmit: async ({ value }) => {
