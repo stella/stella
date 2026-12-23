@@ -27,7 +27,6 @@ const useTransitionBlock = ({
     running: t("common.saving"),
     unconfirmed: t("billing.invoices.statusUnconfirmed"),
     applied_unread: t("billing.invoices.statusOutOfDate"),
-    recalculated_unread: t("billing.invoices.statusOutOfDate"),
   } satisfies Record<typeof type, string | undefined>;
   return reasons[type];
 };
@@ -156,7 +155,7 @@ export const InvoiceTransitionNotice = ({
   transition: InvoiceTransition;
 }) => {
   const t = useTranslations();
-  if (state.type === "idle" || state.type === "running") {
+  if (state.type !== "unconfirmed" && state.type !== "applied_unread") {
     return null;
   }
   return (

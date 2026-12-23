@@ -73,6 +73,7 @@ const invoice = {
   originalInvoiceId: null,
   correctsInvoiceId: null,
   sellerProfileId: null,
+  contentRevision: "rev-1",
   buyerName: "Kovář Legal",
   buyerRegistrationId: null,
   buyerTaxId: null,
@@ -1356,166 +1357,174 @@ test.each([
   },
 );
 
-/** What the page learns of a recalculation before it reads the invoice again. */
-const RECALCULATION_REPLIES = [
+/** A draft the API issues only at the content revision it holds now. */
+class DraftRevisionServer {
+  readonly issued: unknown[] = [];
+  readonly pageFetch = globalThis.fetch;
+  changed = false;
+  /** Whether the draft's VAT is out of date, which refuses issuing first. */
+  vatOutdated: boolean;
+  recalculationReply: "confirmed" | "lost" = "confirmed";
+  readable = true;
+  status: InvoiceStatus = "draft";
+
+  constructor({ vatOutdated }: { vatOutdated: boolean }) {
+    this.vatOutdated = vatOutdated;
+    globalThis.fetch = Object.assign(
+      async (input: RequestInfo | URL, init?: RequestInit) =>
+        await this.answer(new Request(input, init)),
+      { preconnect: () => undefined },
+    );
+  }
+
+  get revision() {
+    return this.changed ? "rev-2" : "rev-1";
+  }
+
+  /** The invoice changes, and the page's next reads fail. */
+  change() {
+    this.changed = true;
+    this.vatOutdated = false;
+    this.readable = false;
+  }
+
+  restore() {
+    globalThis.fetch = this.pageFetch;
+  }
+
+  async answer(request: Request): Promise<Response> {
+    const { pathname } = new URL(request.url);
+    if (request.method === "POST" && pathname.endsWith("/transition")) {
+      return this.issue(await request.json());
+    }
+    if (request.method === "PATCH" && pathname.endsWith(INVOICE_ID)) {
+      this.change();
+      if (this.recalculationReply === "lost") {
+        throw new TypeError("Failed to fetch");
+      }
+      return Response.json({ id: INVOICE_ID });
+    }
+    if (request.method === "GET" && pathname.endsWith(INVOICE_ID)) {
+      return this.readable
+        ? Response.json({
+            ...invoice,
+            status: this.status,
+            contentRevision: this.revision,
+            totalAmount: cents(this.changed ? 12_100 : 10_000),
+          })
+        : Response.json({ message: "Unreadable" }, { status: 503 });
+    }
+    return await this.pageFetch(request);
+  }
+
+  private issue(body: unknown): Response {
+    this.issued.push(body);
+    if (!Bun.deepEquals(body, issueOf(this.revision))) {
+      return Response.json(
+        { code: "invoice_changed", message: "The invoice changed" },
+        { status: 409 },
+      );
+    }
+    if (this.vatOutdated) {
+      return Response.json(
+        { code: "invoice_line_vat_outdated", message: "Outdated VAT" },
+        { status: 409 },
+      );
+    }
+    this.status = "finalized";
+    return Response.json({ id: INVOICE_ID });
+  }
+}
+
+const issueOf = (revision: string) => ({
+  action: "finalize",
+  expectedContentRevision: revision,
+});
+
+type StatusPage = Awaited<ReturnType<typeof mountStatusActions>>;
+
+const recalculateOnPage = async (page: StatusPage) => {
+  await page.press(messages.billing.invoices.finalize);
+  await page.press(messages.billing.invoices.recalculateVat);
+  await page.settled();
+};
+
+const UNREAD_CHANGES: {
+  change: string;
+  vatOutdated: boolean;
+  make: (page: StatusPage, server: DraftRevisionServer) => Promise<void>;
+}[] = [
   {
-    reply: "confirmed",
-    answer: () => Response.json({ id: INVOICE_ID }),
-    notice: messages.billing.invoices.statusOutOfDate,
+    change: "an edit in another tab",
+    vatOutdated: false,
+    make: async (_page, server) => {
+      server.change();
+    },
   },
   {
-    reply: "lost",
-    answer: () => {
-      throw new TypeError("Failed to fetch");
+    change: "a recalculation whose new total was not read",
+    vatOutdated: true,
+    make: async (page) => await recalculateOnPage(page),
+  },
+  {
+    change: "a recalculation whose reply was lost",
+    vatOutdated: true,
+    make: async (page, server) => {
+      server.recalculationReply = "lost";
+      await recalculateOnPage(page);
     },
-    notice: messages.billing.invoices.statusUnconfirmed,
+  },
+  {
+    change: "an edit on the page that was not read back",
+    vatOutdated: false,
+    make: async (page) => {
+      await page.press(messages.billing.invoices.editInvoice);
+      fireEvent.change(
+        await page.view.findByLabelText(messages.common.reference),
+        { target: { value: "PO-42" } },
+      );
+      await page.press(messages.common.save);
+      await page.settled();
+    },
   },
 ];
 
-test.each(RECALCULATION_REPLIES)(
-  "a draft whose VAT recalculation is $reply is not issued until its new total is read",
-  async ({ answer, notice }) => {
+test.each(UNREAD_CHANGES)(
+  "after $change, issuing asks for the invoice on screen and is refused until the new one is shown",
+  async ({ make, vatOutdated }) => {
     const page = await mountStatusActions("draft", {
-      shown: { totalAmount: cents(10_000) },
+      shown: { totalAmount: cents(10_000), contentRevision: "rev-1" },
     });
-    const pageFetch = globalThis.fetch;
-    const writes: unknown[] = [];
-    let readable = true;
-    globalThis.fetch = Object.assign(
-      async (input: RequestInfo | URL, init?: RequestInit) => {
-        const request = new Request(input, init);
-        const { pathname } = new URL(request.url);
-        if (request.method === "POST" && pathname.endsWith("/transition")) {
-          writes.push(await request.json());
-          return Response.json(
-            { code: "invoice_line_vat_outdated", message: "Outdated VAT" },
-            { status: 409 },
-          );
-        }
-        if (request.method === "PATCH" && pathname.endsWith(INVOICE_ID)) {
-          writes.push(await request.json());
-          readable = false;
-          return answer();
-        }
-        if (request.method === "GET" && pathname.endsWith(INVOICE_ID)) {
-          return readable
-            ? Response.json({
-                ...invoice,
-                status: "draft",
-                totalAmount: cents(writes.length > 1 ? 12_100 : 10_000),
-              })
-            : Response.json({ message: "Unreadable" }, { status: 503 });
-        }
-        return await pageFetch(request);
-      },
-      { preconnect: () => undefined },
-    );
+    const server = new DraftRevisionServer({ vatOutdated });
     try {
+      await make(page, server);
+      server.issued.length = 0;
+      expect(server.revision).toBe("rev-2");
+
       await page.press(messages.billing.invoices.finalize);
-      await page.press(messages.billing.invoices.recalculateVat);
-      await page.view.findAllByText(notice);
       await page.settled();
+      expect(server.issued).toEqual([issueOf("rev-1")]);
+      expect(server.status).toBe("draft");
+      expect(page.view.queryByText(/121\.00/u)).toBeNull();
 
-      const blocked = await page.findButton(messages.billing.invoices.finalize);
-      expect(blocked.getAttribute("aria-disabled")).toBe("true");
+      server.readable = true;
       await page.press(messages.billing.invoices.finalize);
-      expect(writes).toEqual([
-        { action: "finalize" },
-        { recalculateVat: true },
-      ]);
-
-      readable = true;
-      await page.press(messages.common.refresh);
       await waitFor(() =>
-        expect(page.view.getByText(/121\.00/u)).toBeDefined(),
+        expect(page.view.queryAllByText(/121\.00/u).length).toBeGreaterThan(0),
       );
-      expect(page.view.queryAllByText(notice)).toHaveLength(0);
-      const open = await page.findButton(messages.billing.invoices.finalize);
-      expect(open.getAttribute("aria-disabled")).not.toBe("true");
+      expect(server.issued).toEqual([issueOf("rev-1"), issueOf("rev-1")]);
+
+      await page.press(messages.billing.invoices.finalize);
+      expect(
+        await page.findButton(messages.billing.invoices.markSent),
+      ).toBeDefined();
+      expect(server.issued.at(-1)).toEqual(issueOf("rev-2"));
     } finally {
-      globalThis.fetch = pageFetch;
+      server.restore();
       page.close();
     }
   },
 );
-
-test("a read already running when the VAT is recalculated does not open the draft for issuing", async () => {
-  const page = await mountStatusActions("draft", {
-    shown: { totalAmount: cents(10_000) },
-  });
-  const pageFetch = globalThis.fetch;
-  const recalculated = Promise.withResolvers<Response>();
-  const earlierRead = Promise.withResolvers<Response>();
-  const writes: string[] = [];
-  let reads = 0;
-  globalThis.fetch = Object.assign(
-    async (input: RequestInfo | URL, init?: RequestInit) => {
-      const request = new Request(input, init);
-      const { pathname } = new URL(request.url);
-      if (request.method === "POST" && pathname.endsWith("/transition")) {
-        writes.push("transition");
-        return Response.json(
-          { code: "invoice_line_vat_outdated", message: "Outdated VAT" },
-          { status: 409 },
-        );
-      }
-      if (request.method === "PATCH" && pathname.endsWith(INVOICE_ID)) {
-        writes.push("recalculate");
-        return await recalculated.promise;
-      }
-      if (request.method === "GET" && pathname.endsWith(INVOICE_ID)) {
-        if (!writes.includes("recalculate")) {
-          return Response.json({
-            ...invoice,
-            status: "draft",
-            totalAmount: cents(10_000),
-          });
-        }
-        reads += 1;
-        return reads === 1
-          ? await earlierRead.promise
-          : Response.json({ message: "Unreadable" }, { status: 503 });
-      }
-      return await pageFetch(request);
-    },
-    { preconnect: () => undefined },
-  );
-  try {
-    await page.press(messages.billing.invoices.finalize);
-    await page.press(messages.billing.invoices.recalculateVat);
-    await waitFor(() => expect(writes).toContain("recalculate"));
-    let refreshed: Promise<void> = Promise.resolve();
-    act(() => {
-      refreshed = page.client.invalidateQueries({
-        queryKey: invoiceByIdOptions(WORKSPACE_ID, INVOICE_ID).queryKey,
-      });
-    });
-    await waitFor(() => expect(reads).toBe(1));
-    await act(async () => {
-      recalculated.resolve(Response.json({ id: INVOICE_ID }));
-    });
-    await act(async () => {
-      earlierRead.resolve(
-        Response.json({
-          ...invoice,
-          status: "draft",
-          totalAmount: cents(10_000),
-        }),
-      );
-      await refreshed;
-    });
-    await page.view.findAllByText(messages.billing.invoices.statusOutOfDate);
-    await page.settled();
-
-    const finalize = await page.findButton(messages.billing.invoices.finalize);
-    expect(finalize.getAttribute("aria-disabled")).toBe("true");
-    await page.press(messages.billing.invoices.finalize);
-    expect(writes).toEqual(["transition", "recalculate"]);
-  } finally {
-    globalThis.fetch = pageFetch;
-    page.close();
-  }
-});
 
 test("a draft refused for its VAT shows the new total after a recalculation and is not issued by it", async () => {
   const page = await mountStatusActions("draft", {
@@ -1567,11 +1576,15 @@ test("a draft refused for its VAT shows the new total after a recalculation and 
     await waitFor(() =>
       expect(page.view.queryAllByRole("alert").length).toBe(0),
     );
-    expect(writes).toEqual([{ action: "finalize" }, { recalculateVat: true }]);
+    expect(writes).toEqual([
+      issueOf(invoice.contentRevision),
+      { recalculateVat: true },
+    ]);
     expect(page.view.getByText(/121\.00/u)).toBeDefined();
     const finalize = await page.findButton(messages.billing.invoices.finalize);
     expect(finalize.getAttribute("aria-disabled")).not.toBe("true");
   } finally {
+    globalThis.fetch = pageFetch;
     page.close();
   }
 });

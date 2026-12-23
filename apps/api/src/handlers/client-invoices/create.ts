@@ -9,6 +9,7 @@ import { invoices } from "@/api/db/schema";
 import { invoiceRealtimeUpdates } from "@/api/handlers/realtime-resource-sets";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
+import { readWrittenInvoiceRevision } from "@/api/lib/billing/invoice-content-revision";
 import {
   createDraftInvoice,
   createInvoiceInput,
@@ -220,6 +221,11 @@ const createClientInvoice = createSafeRootHandler(
         entryCount,
         expenseCount,
         workspaceId: first.workspaceId,
+        contentRevision: await readWrittenInvoiceRevision(tx, {
+          organizationId: session.activeOrganizationId,
+          workspaceId: first.workspaceId,
+          invoiceId: made.value.id,
+        }),
       });
     });
     return result.mapError(invoiceCreationError);

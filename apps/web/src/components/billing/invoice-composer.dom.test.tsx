@@ -34,6 +34,7 @@ const WORKSPACE_ID = toSafeId<"workspace">(
 const ENTRY_ID = toSafeId<"timeEntry">("00000000-0000-4000-8000-000000000022");
 const INVOICE_ID = toSafeId<"invoice">("00000000-0000-4000-8000-000000000023");
 const INVOICE_NUMBER = "2026-0042";
+const CONTENT_REVISION = "rev-1";
 const CLIENT_ID = toSafeId<"contact">("00000000-0000-4000-8000-000000000025");
 
 const SERIES_MISSING = {
@@ -149,7 +150,11 @@ globalThis.fetch = Object.assign(
       path.endsWith(`/invoices/${WORKSPACE_ID}`)
     ) {
       await holdDraft;
-      return Response.json({ id: INVOICE_ID, totalAmount: 20_000 });
+      return Response.json({
+        id: INVOICE_ID,
+        totalAmount: 20_000,
+        contentRevision: CONTENT_REVISION,
+      });
     }
     if (
       request.method === "POST" &&
@@ -192,6 +197,7 @@ globalThis.fetch = Object.assign(
         status: invoiceStatus,
         invoiceNumber: invoiceStatus === "draft" ? null : INVOICE_NUMBER,
         totalAmount: 20_000,
+        contentRevision: CONTENT_REVISION,
         currency: "EUR",
         dueDate: "2026-11-13",
       });

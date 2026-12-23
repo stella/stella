@@ -92,6 +92,7 @@ import { deleteMatterBillingRecords } from "@/api/tests/helpers/matter-billing-c
 import { mcpToolHandler } from "@/api/tests/helpers/mcp-tool-args";
 import { deleteOrganizationsForTest } from "@/api/tests/helpers/organization-deletion";
 import { insertOwnerContacts } from "@/api/tests/helpers/owner-contacts";
+import { afterReading } from "@/api/tests/helpers/read-invoice-transition";
 import { enrolledTimeBillingSnapshot } from "@/api/tests/helpers/time-billing-enrolment";
 import { withInterleaving } from "@/api/tests/helpers/transaction-interleaving";
 import { clientInvoicePrefillScalingScenario } from "@/api/tests/read-scaling/client-invoice-prefill";
@@ -610,7 +611,9 @@ if (!databaseUrl || !runPostgres) {
         });
         const beforeRefusal = await readDraft();
         expect(beforeRefusal.invoice?.status).toBe(INVOICE_STATUS.DRAFT);
-        expect(await transitionInvoice.handler(context)).toMatchObject({
+        expect(
+          await transitionInvoice.handler(await afterReading(context)),
+        ).toMatchObject({
           code: 409,
           response: {
             code: "invoice_exemption_reason_missing",
@@ -627,7 +630,9 @@ if (!databaseUrl || !runPostgres) {
             .set({ exemptionReason: "Statutory exemption basis" })
             .where(eq(invoiceLines.id, scenario.secondLineId));
         });
-        expect(await transitionInvoice.handler(context)).toEqual({
+        expect(
+          await transitionInvoice.handler(await afterReading(context)),
+        ).toEqual({
           id: scenario.invoiceId,
         });
         expect(

@@ -42,6 +42,7 @@ import {
   removeIssuingSeller,
   seedIssuingSeller,
 } from "@/api/tests/helpers/issuing-seller";
+import { afterReading } from "@/api/tests/helpers/read-invoice-transition";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import {
   getRlsFixture,
@@ -240,10 +241,12 @@ const changeStatus = async (
   action: "finalize" | "void" | "revert_to_draft",
 ) =>
   await transitionInvoice.handler(
-    contextFor(transitionInvoice.handler, {
-      params: { workspaceId: ids.wsA1, invoiceId },
-      body: { action },
-    }),
+    await afterReading(
+      contextFor(transitionInvoice.handler, {
+        params: { workspaceId: ids.wsA1, invoiceId },
+        body: { action },
+      }),
+    ),
   );
 const seedEntry = async () => {
   const id = createSafeId<"timeEntry">();
@@ -447,10 +450,12 @@ describe("invoice document types", () => {
     const invoiceId = createdId(await createCredit(originalInvoiceId));
     const transition = async (action: "finalize" | "revert_to_draft") =>
       await transitionInvoice.handler(
-        contextFor(transitionInvoice.handler, {
-          params: { workspaceId: ids.wsA1, invoiceId },
-          body: { action },
-        }),
+        await afterReading(
+          contextFor(transitionInvoice.handler, {
+            params: { workspaceId: ids.wsA1, invoiceId },
+            body: { action },
+          }),
+        ),
       );
     expect(await transition("finalize")).toEqual({ id: invoiceId });
     expect(await transition("revert_to_draft")).toEqual({ id: invoiceId });

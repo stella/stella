@@ -28,6 +28,7 @@ import { createSafeDb, createScopedDb, markRlsDatabase } from "@/api/db/scoped";
 import createInvoiceCorrection from "@/api/handlers/invoices/corrections/create";
 import deleteInvoice from "@/api/handlers/invoices/delete";
 import readInvoiceById from "@/api/handlers/invoices/get";
+import updateLine from "@/api/handlers/invoices/lines/update";
 import transitionInvoice from "@/api/handlers/invoices/transition";
 import updateInvoice from "@/api/handlers/invoices/update";
 import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
@@ -54,7 +55,12 @@ import {
   ISSUABLE_SELLER_PARTICULARS,
 } from "@/api/tests/helpers/issuing-seller";
 import { deleteOrganizationsForTest } from "@/api/tests/helpers/organization-deletion";
+import {
+  afterReading,
+  readTransitionBody,
+} from "@/api/tests/helpers/read-invoice-transition";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { waitForBlockedPid } from "@/api/tests/helpers/wait-for-blocked-pid";
 
 // timeout: each scenario seeds an organization and the property test runs
 // several concurrent finalize and delete rounds against the real engine
@@ -290,15 +296,17 @@ if (!databaseUrl || !runPostgres) {
       { connection = db, events = [] as AuditEvent[] } = {},
     ) =>
       await transitionInvoice.handler(
-        asTestRaw<Parameters<typeof transitionInvoice.handler>[0]>({
-          ...context(scenario, connection, events, {
-            url: `https://example.test/v1/invoices/${scenario.wsId}/${invoiceId}/transition`,
-            method: "POST",
-            route: "/v1/invoices/:workspaceId/:invoiceId/transition",
+        await afterReading(
+          asTestRaw<Parameters<typeof transitionInvoice.handler>[0]>({
+            ...context(scenario, connection, events, {
+              url: `https://example.test/v1/invoices/${scenario.wsId}/${invoiceId}/transition`,
+              method: "POST",
+              route: "/v1/invoices/:workspaceId/:invoiceId/transition",
+            }),
+            params: { workspaceId: scenario.wsId, invoiceId },
+            body: { action },
           }),
-          params: { workspaceId: scenario.wsId, invoiceId },
-          body: { action },
-        }),
+        ),
       );
 
     const changeSeller = async (
@@ -1350,6 +1358,161 @@ if (!databaseUrl || !runPostgres) {
       ).toMatchObject({ response: { code: "invoice_removal_blocked" } });
       expect(await numberOf(advance)).toBe("ADV-001");
     });
+
+    const RACING_EDITS = {
+      date: async (
+        scenario: Scenario,
+        invoiceId: SafeId<"invoice">,
+        connection: GatedTestDb,
+      ) =>
+        await updateInvoice.handler(
+          asTestRaw<Parameters<typeof updateInvoice.handler>[0]>({
+            ...context(scenario, connection, [], {
+              url: `https://example.test/v1/invoices/${scenario.wsId}/${invoiceId}`,
+              method: "PATCH",
+              route: "/v1/invoices/:workspaceId/:invoiceId",
+            }),
+            params: { workspaceId: scenario.wsId, invoiceId },
+            body: { dueDate: "2027-01-31" },
+          }),
+        ),
+      amount: async (
+        scenario: Scenario,
+        invoiceId: SafeId<"invoice">,
+        connection: GatedTestDb,
+      ) => {
+        const line =
+          (await db.query.invoiceLines.findFirst({
+            where: { invoiceId: { eq: invoiceId } },
+            columns: { id: true },
+          })) ?? panic("The draft was seeded with a line");
+        return await updateLine.handler(
+          asTestRaw<Parameters<typeof updateLine.handler>[0]>({
+            ...context(scenario, connection, [], {
+              url: `https://example.test/v1/invoices/${scenario.wsId}/${invoiceId}/lines/${line.id}`,
+              method: "PATCH",
+              route: "/v1/invoices/:workspaceId/:invoiceId/lines/:lineId",
+            }),
+            params: {
+              workspaceId: scenario.wsId,
+              invoiceId,
+              lineId: line.id,
+            },
+            body: { quantity: "3" },
+          }),
+        );
+      },
+    };
+
+    test.each([
+      { edited: "date", first: "edit" },
+      { edited: "date", first: "finalize" },
+      { edited: "amount", first: "edit" },
+      { edited: "amount", first: "finalize" },
+    ] as const)(
+      "an edit of the $edited racing a finalize, $first first, issues only what was read",
+      async ({ edited, first }) => {
+        const scenario = await seedScenario();
+        const id = await seedDraft(scenario, scenario.vatSeller);
+        const request = {
+          url: `https://example.test/v1/invoices/${scenario.wsId}/${id}/transition`,
+          method: "POST",
+          route: "/v1/invoices/:workspaceId/:invoiceId/transition",
+        };
+        const body = await readTransitionBody({
+          safeDb: context(scenario, db, [], request).safeDb,
+          scope: {
+            organizationId: scenario.orgId,
+            workspaceId: scenario.wsId,
+            invoiceId: id,
+          },
+          action: "finalize",
+        });
+        const outcomes = await withGatedTestClients(
+          databaseUrl,
+          async ({ openClient }) => {
+            const observer = openClient();
+            const openSession = async () => {
+              const session = openClient({ max: 1 });
+              const [row = panic("A session has a backend")] =
+                await session.sql<
+                  { pid: number }[]
+                >`select pg_backend_pid() as pid`;
+              return { db: session.db, pid: row.pid };
+            };
+            const holder = await openSession();
+            const editor = await openSession();
+            const issuer = await openSession();
+            const held = Promise.withResolvers<undefined>();
+            const release = Promise.withResolvers<undefined>();
+            const holding = holder.db.transaction(async (tx) => {
+              await tx
+                .select({ id: invoices.id })
+                .from(invoices)
+                .where(eq(invoices.id, id))
+                .for("update");
+              held.resolve(undefined);
+              await release.promise;
+            });
+            await held.promise;
+            const edit = async () =>
+              await RACING_EDITS[edited](scenario, id, editor.db);
+            const issueRead = async () =>
+              await transitionInvoice.handler(
+                asTestRaw<Parameters<typeof transitionInvoice.handler>[0]>({
+                  ...context(scenario, issuer.db, [], request),
+                  params: { workspaceId: scenario.wsId, invoiceId: id },
+                  body,
+                }),
+              );
+            const [ahead, behind] =
+              first === "edit" ? [editor, issuer] : [issuer, editor];
+            try {
+              const leading = first === "edit" ? edit() : issueRead();
+              await waitForBlockedPid(observer.sql, {
+                waitingPid: ahead.pid,
+                holdingPid: holder.pid,
+              });
+              const following = first === "edit" ? issueRead() : edit();
+              await waitForBlockedPid(observer.sql, {
+                waitingPid: behind.pid,
+                holdingPid: ahead.pid,
+              });
+              release.resolve(undefined);
+              return { leading: await leading, following: await following };
+            } finally {
+              release.resolve(undefined);
+              await holding;
+            }
+          },
+        );
+        const stored = await db.query.invoices.findFirst({
+          where: { id: { eq: id } },
+          columns: { status: true, dueDate: true },
+          with: { lines: { columns: { netAmount: true } } },
+        });
+        if (first === "edit") {
+          expect(outcomes.leading).not.toHaveProperty("code");
+          expect(outcomes.following).toMatchObject({
+            code: 409,
+            response: { code: "invoice_changed" },
+          });
+          expect(stored).toEqual({
+            status: INVOICE_STATUS.DRAFT,
+            dueDate: edited === "date" ? "2027-01-31" : "2026-12-15",
+            lines: [{ netAmount: cents(edited === "date" ? 10_000 : 15_000) }],
+          });
+          return;
+        }
+        expect(outcomes.leading).toEqual({ id });
+        expect(outcomes.following).toMatchObject({ code: 409 });
+        expect(stored).toEqual({
+          status: INVOICE_STATUS.FINALIZED,
+          dueDate: "2026-12-15",
+          lines: [{ netAmount: cents(10_000) }],
+        });
+      },
+    );
 
     test("concurrent finalizes and deletes of the last number never reuse a live number", async () => {
       await assertProperty(

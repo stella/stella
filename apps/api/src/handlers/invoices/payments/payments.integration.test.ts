@@ -50,6 +50,7 @@ import {
   removeIssuingSeller,
   seedIssuingSeller,
 } from "@/api/tests/helpers/issuing-seller";
+import { readTransitionBody } from "@/api/tests/helpers/read-invoice-transition";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import {
   getRlsFixture,
@@ -345,7 +346,15 @@ describe("invoice payments", () => {
       const changeStatus = async (action: "finalize" | "send") =>
         await run(transitionInvoice, {
           params: { invoiceId },
-          body: { action },
+          body: await readTransitionBody({
+            safeDb: createSafeDb(testDb, [ids.wsA1], ids.orgA, ids.userA1),
+            scope: {
+              organizationId: ids.orgA,
+              workspaceId: ids.wsA1,
+              invoiceId,
+            },
+            action,
+          }),
           route: "/v1/invoices/:workspaceId/:invoiceId/transition",
         });
       expect(await changeStatus("finalize")).toEqual({ id: invoiceId });

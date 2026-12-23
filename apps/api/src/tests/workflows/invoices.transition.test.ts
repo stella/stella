@@ -19,6 +19,7 @@ import {
   removeIssuingSeller,
   seedIssuingSeller,
 } from "@/api/tests/helpers/issuing-seller";
+import { readTransitionBody } from "@/api/tests/helpers/read-invoice-transition";
 import { testRlsWriteWorkflow } from "@/api/tests/helpers/rls-write-workflow";
 import { enrolTimeBilling } from "@/api/tests/helpers/time-billing-enrolment";
 
@@ -64,7 +65,23 @@ testRlsWriteWorkflow(
         { ...draft, id: blocked, invoiceDate: "2028-12-31" },
         { ...draft, id: next, invoiceDate: "2029-01-01" },
       ]);
-      const input = (invoiceId: SafeId<"invoice">) => {
+      const safeDb = createSafeDb(
+        testDb,
+        [workspaceId],
+        organizationId,
+        userId,
+      );
+      const read = async (invoiceId: SafeId<"invoice">) => ({
+        invoiceId,
+        body: await readTransitionBody({
+          safeDb,
+          scope: { organizationId, workspaceId, invoiceId },
+          action: "finalize",
+        }),
+      });
+      const readBlocked = await read(blocked);
+      const readNext = await read(next);
+      const input = ({ invoiceId, body }: Awaited<ReturnType<typeof read>>) => {
         const request = new Request(
           `https://example.test/v1/invoices/${workspaceId}/${invoiceId}/transition`,
           { method: "POST" },
@@ -75,7 +92,7 @@ testRlsWriteWorkflow(
           request,
           route: "/v1/invoices/:workspaceId/:invoiceId/transition",
           params: { workspaceId, invoiceId },
-          body: { action: "finalize" },
+          body,
           workspaceId,
           session: { activeOrganizationId: organizationId },
           user: { id: userId },
@@ -87,7 +104,7 @@ testRlsWriteWorkflow(
             id: workspaceId,
             status: "active",
           }),
-          safeDb: createSafeDb(testDb, [workspaceId], organizationId, userId),
+          safeDb,
           scopedDb: createScopedDb(
             testDb,
             [workspaceId],
@@ -153,12 +170,12 @@ testRlsWriteWorkflow(
           receipts: [],
           events: [],
         },
-        refused: input(blocked),
+        refused: input(readBlocked),
         refusal: {
           code: 409,
           response: { code: "conflict", message: "Number series exhausted" },
         },
-        retry: () => input(next),
+        retry: () => input(readNext),
         replay: {
           code: 409,
           response: {

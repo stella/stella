@@ -5,6 +5,7 @@ import { BILLING_MATTER_READ_PERMISSION } from "@stll/permissions";
 import { resultTx } from "@/api/db/safe-db";
 import { invoiceRealtimeUpdates } from "@/api/handlers/realtime-resource-sets";
 import { ACCOUNT_ACCESS, createSafeHandler } from "@/api/lib/api-handlers";
+import { readWrittenInvoiceRevision } from "@/api/lib/billing/invoice-content-revision";
 import { createInvoiceBodySchema } from "@/api/lib/billing/invoice-create-contract";
 import {
   createDraftInvoice,
@@ -71,28 +72,36 @@ const createInvoice = createSafeHandler(
       );
     }
     const result = yield* Result.await(
-      resultTx(
-        safeDb,
-        async (tx) =>
-          await createDraftInvoice(tx, {
-            actorUserId: user.id,
-            memberRole,
-            organizationId: session.activeOrganizationId,
-            workspaceId,
-            body: createInvoiceInput(body),
-            now: new Date(),
-            recordAuditEvent,
-          }),
-      ).then((txResult) => txResult.mapError(invoiceCreationError)),
+      resultTx(safeDb, async (tx) => {
+        const created = await createDraftInvoice(tx, {
+          actorUserId: user.id,
+          memberRole,
+          organizationId: session.activeOrganizationId,
+          workspaceId,
+          body: createInvoiceInput(body),
+          now: new Date(),
+          recordAuditEvent,
+        });
+        return created.isErr()
+          ? Result.err(created.error)
+          : Result.ok({
+              ...created.value,
+              contentRevision: await readWrittenInvoiceRevision(tx, {
+                organizationId: session.activeOrganizationId,
+                workspaceId,
+                invoiceId: created.value.id,
+              }),
+            });
+      }).then((txResult) => txResult.mapError(invoiceCreationError)),
+    );
+    const readsBilling = hasMemberPermission(
+      memberRole,
+      BILLING_MATTER_READ_PERMISSION,
     );
     return Result.ok({
       ...result,
-      totalAmount: hasMemberPermission(
-        memberRole,
-        BILLING_MATTER_READ_PERMISSION,
-      )
-        ? result.totalAmount
-        : null,
+      totalAmount: readsBilling ? result.totalAmount : null,
+      contentRevision: readsBilling ? result.contentRevision : null,
     });
   },
 );

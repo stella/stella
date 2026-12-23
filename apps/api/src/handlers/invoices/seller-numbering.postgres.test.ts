@@ -32,6 +32,7 @@ import {
   mintAuthProviderIdValue,
 } from "@/api/tests/helpers/auth-provider-id";
 import { deleteOrganizationsForTest } from "@/api/tests/helpers/organization-deletion";
+import { afterReading } from "@/api/tests/helpers/read-invoice-transition";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 
 setDefaultTimeout(120_000);
@@ -227,36 +228,38 @@ if (!databaseUrl || !runPostgres) {
       events = [],
     }: FinalizeOptions) =>
       await transitionInvoice.handler(
-        asTestRaw<Parameters<typeof transitionInvoice.handler>[0]>({
-          params: { workspaceId: wsId, invoiceId },
-          workspaceId: wsId,
-          body: { action: "finalize" },
-          safeDb: createSafeDb(
-            markRlsDatabase(connection),
-            [wsId],
-            orgId,
-            userId,
-          ),
-          user: { id: userId, email: `${userId}@example.test` },
-          memberRole: sessionMemberRole("owner"),
-          session: { activeOrganizationId: orgId },
-          request: new Request(
-            `https://example.test/v1/invoices/${wsId}/${invoiceId}/transition`,
-            { method: "POST" },
-          ),
-          route:
-            "/v1/invoices/:workspaceId/:invoiceId/transition" satisfies ApiRoutePath,
-          recordAuditEvent: async (
-            _tx: unknown,
-            recorded: AuditEvent | AuditEvent[],
-          ) => {
-            if (Array.isArray(recorded)) {
-              events.push(...recorded);
-            } else {
-              events.push(recorded);
-            }
-          },
-        }),
+        await afterReading(
+          asTestRaw<Parameters<typeof transitionInvoice.handler>[0]>({
+            params: { workspaceId: wsId, invoiceId },
+            workspaceId: wsId,
+            body: { action: "finalize" },
+            safeDb: createSafeDb(
+              markRlsDatabase(connection),
+              [wsId],
+              orgId,
+              userId,
+            ),
+            user: { id: userId, email: `${userId}@example.test` },
+            memberRole: sessionMemberRole("owner"),
+            session: { activeOrganizationId: orgId },
+            request: new Request(
+              `https://example.test/v1/invoices/${wsId}/${invoiceId}/transition`,
+              { method: "POST" },
+            ),
+            route:
+              "/v1/invoices/:workspaceId/:invoiceId/transition" satisfies ApiRoutePath,
+            recordAuditEvent: async (
+              _tx: unknown,
+              recorded: AuditEvent | AuditEvent[],
+            ) => {
+              if (Array.isArray(recorded)) {
+                events.push(...recorded);
+              } else {
+                events.push(recorded);
+              }
+            },
+          }),
+        ),
       );
 
     test("concurrent finalization uses each seller's own series without reusing numbers", async () => {

@@ -1,3 +1,4 @@
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { panic } from "better-result";
 import { useTranslations } from "use-intl";
@@ -5,12 +6,19 @@ import { useTranslations } from "use-intl";
 import type { InvoiceIssueBlockerCode } from "@stll/api-contract/billing";
 
 import { InvoiceActionButton } from "@/features/billing/invoice-transition";
+import { api } from "@/lib/api";
+import { invokeCapability } from "@/lib/capabilities/capability-request";
+import { unwrapApiResponse } from "@/lib/errors/api";
 import {
   INVOICE_ISSUE_ERROR_KEYS,
   INVOICE_ISSUE_FIXES,
 } from "@/lib/errors/invoice-issue";
-import { useRecalculateInvoiceVat } from "@/lib/workspaces/mutations/invoices";
+import { notifyUserError } from "@/lib/errors/user-toast";
+import { toSafeId } from "@/lib/safe-id";
+import { resourceMutation } from "@/lib/workspace-realtime";
+import { invoiceVatRecalculationKey } from "@/lib/workspaces/mutations/invoices";
 import type { InvoiceTransition } from "@/lib/workspaces/mutations/invoices";
+import { invoicesKeys } from "@/lib/workspaces/queries/invoices";
 
 type InvoiceIssueRefusalProps = {
   invoiceId: string;
@@ -79,15 +87,36 @@ const RecalculateVatButton = ({
   workspaceId,
 }: RecalculateVatButtonProps) => {
   const t = useTranslations();
-  const recalculate = useRecalculateInvoiceVat({
-    workspaceId,
-    invoiceId,
-    onRecalculated,
+  const queryClient = useQueryClient();
+  const recalculate = useMutation({
+    mutationKey: invoiceVatRecalculationKey(workspaceId, invoiceId),
+    mutationFn: resourceMutation({
+      mutation: "recalculateInvoiceVat",
+      queryClient,
+      mutationFn: async (target: { workspaceId: string; invoiceId: string }) =>
+        await invokeCapability("invoices.update", async (request) =>
+          unwrapApiResponse(
+            await api
+              .invoices({
+                workspaceId: toSafeId<"workspace">(target.workspaceId),
+              })({ invoiceId: toSafeId<"invoice">(target.invoiceId) })
+              .patch({ recalculateVat: true }, request),
+          ),
+        ),
+    }),
+    onSuccess: async () => {
+      // The invoice stays blocked until the new total is on the page.
+      await queryClient.invalidateQueries({
+        queryKey: invoicesKeys.all(workspaceId),
+      });
+      onRecalculated();
+    },
+    onError: (error) => notifyUserError(error, t("common.somethingWentWrong")),
   });
   return (
     <InvoiceActionButton
       loading={recalculate.isPending}
-      onClick={() => recalculate.mutate()}
+      onClick={() => recalculate.mutate({ workspaceId, invoiceId })}
       size="sm"
       variant="outline"
     >

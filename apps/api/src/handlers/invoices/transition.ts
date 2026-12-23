@@ -37,6 +37,11 @@ import {
   liveDeductedAmount,
 } from "@/api/lib/billing/invoice-advance-deductions";
 import {
+  invoiceContentChanged,
+  readInvoiceContent,
+  type StatedInvoice,
+} from "@/api/lib/billing/invoice-content-revision";
+import {
   creditedWorkChanged,
   readCreditedWork,
 } from "@/api/lib/billing/invoice-credit-release";
@@ -51,6 +56,7 @@ import {
 } from "@/api/lib/billing/invoice-issue-readiness";
 import {
   lockDraftInvoiceForLines,
+  readInvoiceTotals,
   recalculateInvoiceTotals,
 } from "@/api/lib/billing/invoice-lines";
 import {
@@ -77,7 +83,10 @@ import {
 } from "@/api/lib/billing/vat-exchange-rates";
 import type { SafeId } from "@/api/lib/branded-types";
 import { resourceIdSchema, workspaceParams } from "@/api/lib/custom-schema";
-import { lockInvoiceInStatus } from "@/api/lib/db/aggregate-lock";
+import {
+  lockInvoiceInStatus,
+  lockSellerProfileForIssue,
+} from "@/api/lib/db/aggregate-lock";
 import type {
   AcquiredInvoiceMatterLocks,
   InvoiceMatterLocks,
@@ -92,6 +101,9 @@ import { DatabaseError, HandlerError } from "@/api/lib/errors/tagged-errors";
 import { cents } from "@/api/lib/money";
 import { PG_ERROR } from "@/api/lib/pg-error";
 import type { AssertNoExtraFields } from "@/api/lib/projection-totality";
+
+/** Room for a SHA-256 digest in hexadecimal. */
+const CONTENT_REVISION_MAX_CHARS = 64;
 
 // Settlement belongs to `lib/billing/invoice-payments`, including zero totals on send.
 type TransitionAction = "finalize" | "send" | "void" | "revert_to_draft";
@@ -118,9 +130,20 @@ const TRANSITIONS = {
   { from: InvoiceStatus[]; to: InvoiceStatus }
 >;
 
-const transitionInvoiceBodySchema = v.object({
-  action: v.picklist(["finalize", "send", "void", "revert_to_draft"]),
-});
+const transitionInvoiceBodySchema = v.variant("action", [
+  v.object({
+    action: v.literal("finalize"),
+    expectedContentRevision: v.pipe(
+      v.string(),
+      v.minLength(1),
+      v.maxLength(CONTENT_REVISION_MAX_CHARS),
+      v.description(
+        "The contentRevision of the invoice as it was read (invoices.get) and checked; finalize is refused with invoice_changed when the invoice states anything else by now",
+      ),
+    ),
+  }),
+  v.object({ action: v.picklist(["send", "void", "revert_to_draft"]) }),
+]);
 
 const invoiceParamsSchema = workspaceParams({
   invoiceId: resourceIdSchema("invoice"),
@@ -639,6 +662,8 @@ type ApplyTransitionOptions = {
   now: Date;
   organizationId: SafeId<"organization">;
   recordAuditEvent: AuditRecorder;
+  /** The content the caller issues; null for an action that issues none. */
+  expectedContentRevision: string | null;
   resolvedVatRate: ResolvedVatRate | null;
   transition: (typeof TRANSITIONS)[TransitionAction];
   workspaceId: SafeId<"workspace">;
@@ -699,6 +724,25 @@ type PrepareIssueOptions = {
   options: ApplyTransitionOptions;
 };
 
+/** The content to issue, once it is what the caller read. */
+const readExpectedContent = async (
+  tx: Transaction,
+  { existing, options }: Pick<PrepareIssueOptions, "existing" | "options">,
+): Promise<Result<StatedInvoice, HandlerError>> => {
+  if (existing.sellerProfileId !== null) {
+    await lockSellerProfileForIssue({
+      tx,
+      sellerProfileId: existing.sellerProfileId,
+      organizationId: options.organizationId,
+    });
+  }
+  const content = await readInvoiceContent(tx, options);
+  return content === null ||
+    content.revision !== options.expectedContentRevision
+    ? Result.err(invoiceContentChanged())
+    : Result.ok(content.invoice);
+};
+
 /**
  * What finalizing writes with the new status. A first issue completes its
  * lines and totals, and only then is the invoice checked, so every line it is
@@ -708,6 +752,10 @@ const prepareIssue = async (
   tx: Transaction,
   { existing, matterLocks, options }: PrepareIssueOptions,
 ): Promise<Result<InvoiceFields, HandlerError>> => {
+  const read = await readExpectedContent(tx, { existing, options });
+  if (read.isErr()) {
+    return Result.err(read.error);
+  }
   const firstIssue = existing.finalizedAt === null;
   if (firstIssue) {
     const amounts = await refreshDraftInvoiceAmounts(tx, {
@@ -722,6 +770,14 @@ const prepareIssue = async (
     });
     if (amounts.isErr()) {
       return Result.err(amounts.error);
+    }
+    const readTotals = readInvoiceTotals(read.value);
+    if (
+      amounts.value.netAmountMinor !== readTotals.netAmountMinor ||
+      amounts.value.vatAmountMinor !== readTotals.vatAmountMinor ||
+      amounts.value.grossAmountMinor !== readTotals.grossAmountMinor
+    ) {
+      return Result.err(invoiceContentChanged());
     }
   }
   const clearance = await clearInvoiceForIssue(tx, existing, {
@@ -998,6 +1054,7 @@ export const sendFinalizedInvoice = async (
   await applyTransition(tx, {
     ...options,
     action: "send",
+    expectedContentRevision: null,
     resolvedVatRate: null,
     transition: TRANSITIONS.send,
   });
@@ -1010,6 +1067,9 @@ const transitionInvoiceHandler = (rateSource: VatRateSource) =>
       description:
         "Move an invoice through finalize, send, void, or revert_to_draft; " +
         "recording payments that reach its total marks it paid. " +
+        "Finalize issues the invoice the caller has read: it takes the contentRevision of " +
+        "invoices.get as expectedContentRevision, and is refused with invoice_changed when the " +
+        "invoice changed since; read and check it again then, never retry unread. " +
         "Finalize requires a seller profile on the invoice, the particulars the seller " +
         "country's law requires of the seller, the buyer and the invoice (identifiers, " +
         "addresses, register entry, taxable supply date, a reverse-charge buyer's VAT ID, " +
@@ -1098,6 +1158,8 @@ const transitionInvoiceHandler = (rateSource: VatRateSource) =>
           await applyTransition(tx, {
             action: body.action,
             actorUserId: user.id,
+            expectedContentRevision:
+              body.action === "finalize" ? body.expectedContentRevision : null,
             invoiceId: params.invoiceId,
             now,
             organizationId: session.activeOrganizationId,

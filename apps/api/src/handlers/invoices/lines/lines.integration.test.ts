@@ -62,6 +62,7 @@ import {
   ISSUABLE_SELLER_PARTICULARS,
   seedIssuingSeller,
 } from "@/api/tests/helpers/issuing-seller";
+import { afterReading } from "@/api/tests/helpers/read-invoice-transition";
 import { serveForTest } from "@/api/tests/helpers/test-server";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import { testTransaction } from "@/api/tests/helpers/test-transaction";
@@ -1711,10 +1712,12 @@ const runTransition = async (
   action: Parameters<typeof transitionInvoice.handler>[0]["body"]["action"],
 ) =>
   await transitionInvoice.handler(
-    contextFor(transitionInvoice.handler, {
-      body: { action },
-      params: { workspaceId: ids.wsA1, invoiceId },
-    }),
+    await afterReading(
+      contextFor(transitionInvoice.handler, {
+        body: { action },
+        params: { workspaceId: ids.wsA1, invoiceId },
+      }),
+    ),
   );
 
 const readId = <T extends "invoice" | "invoiceLine">(

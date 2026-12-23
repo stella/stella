@@ -38,6 +38,7 @@ import {
   removeIssuingSeller,
   seedIssuingSeller,
 } from "@/api/tests/helpers/issuing-seller";
+import { afterReading } from "@/api/tests/helpers/read-invoice-transition";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import {
   getRlsFixture,
@@ -264,10 +265,12 @@ const transition = async (
   action: "finalize" | "void",
 ) =>
   await transitionInvoice.handler(
-    contextFor(transitionInvoice.handler, {
-      params: { workspaceId: ids.wsA1, invoiceId },
-      body: { action },
-    }),
+    await afterReading(
+      contextFor(transitionInvoice.handler, {
+        params: { workspaceId: ids.wsA1, invoiceId },
+        body: { action },
+      }),
+    ),
   );
 
 describe("advance deductions", () => {

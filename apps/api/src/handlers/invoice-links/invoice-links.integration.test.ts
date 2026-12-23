@@ -125,6 +125,7 @@ import {
   mintAuthProviderIdValue,
 } from "@/api/tests/helpers/auth-provider-id";
 import { createTestOrgAISettingsGetter } from "@/api/tests/helpers/handler-context";
+import { afterReading } from "@/api/tests/helpers/read-invoice-transition";
 import {
   installRecordingAnalytics,
   installRecordingLogger,
@@ -589,14 +590,16 @@ const transitionLinkedInvoice = async (
   },
 ) =>
   await transitionInvoice.handler(
-    asTestRaw<Parameters<typeof transitionInvoice.handler>[0]>(
-      memberContext({
-        tenant: "A",
-        invoiceId,
-        route: "/v1/invoices/:workspaceId/:invoiceId/transition",
-        body: { action },
-        auditEvents,
-      }),
+    await afterReading(
+      asTestRaw<Parameters<typeof transitionInvoice.handler>[0]>(
+        memberContext({
+          tenant: "A",
+          invoiceId,
+          route: "/v1/invoices/:workspaceId/:invoiceId/transition",
+          body: { action },
+          auditEvents,
+        }),
+      ),
     ),
   );
 
