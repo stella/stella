@@ -152,6 +152,8 @@ type ActNameReader = {
   /** `§ 12 cizího ABC`: an abbreviation an adjective sets apart. */
   qualifiedAbbreviation: RegExp;
   amendment: RegExp;
+  /** `novelizace`, `doplněn`: an act number after it changed the provision. */
+  amendingWord: RegExp;
   beforeKnownExact: RegExp;
   beforeKnownFolded: RegExp;
   beforeTitle: RegExp;
@@ -290,6 +292,11 @@ const compile = (profile: AdmittedProfile): ActNameReader => {
     ),
     amendment: new RegExp(
       String.raw`^\s*,?\s*${anyOf(profile.versionGrammar.amendmentPrefixes.map(spellingSource))}`,
+      "iu",
+    ),
+    // `novelizovaného zákona č. …` is the changed act itself.
+    amendingWord: new RegExp(
+      String.raw`${WORD_START}(?!${adjective}\s+${heads}${WORD_END})${anyOf(profile.versionGrammar.amendmentStems.map(regExpEscape))}[\p{L}\p{M}]*`,
       "iu",
     ),
     beforeKnownExact: new RegExp(
@@ -461,6 +468,17 @@ const contextAfter = ({
   const breakAt = after.search(CLAUSE_BREAK);
   const clause = breakAt === -1 ? after : after.slice(0, breakAt + 1);
 
+  const changed = changedActContext({
+    ...options,
+    reader,
+    clause,
+    mayCaption,
+    separated,
+  });
+  if (changed !== null) {
+    return changed;
+  }
+
   if (mayCaption && /^\s*\p{Lu}/u.test(clause)) {
     return captionContext({ ...options, reader, clause });
   }
@@ -515,6 +533,45 @@ const contextAfter = ({
     : UNNAMED;
 };
 
+type ChangedActOptions = Omit<AfterOptions, "after"> & { clause: string };
+
+/**
+ * The act a clause says was changed, where its number is the changing act's;
+ * null where the clause names no change. The changed act may be named before
+ * the word (`§ 12 OSŘ ve znění …`) or after it (`novelou OSŘ č. …`).
+ */
+const changedActContext = ({
+  reader,
+  clause,
+  ...options
+}: ChangedActOptions): ProvisionActContext | null => {
+  const amending = reader.amendingWord.exec(clause);
+  const numbered = reader.gazette.exec(clause);
+  if (
+    amending === null ||
+    numbered === null ||
+    amending.index >= numbered.index
+  ) {
+    return null;
+  }
+  const before = contextAfter({
+    ...options,
+    reader,
+    after: clause.slice(0, amending.index),
+  });
+  if (before.type !== "unnamed") {
+    return before;
+  }
+  const between = clause.slice(
+    amending.index + amending[0].length,
+    numbered.index,
+  );
+  const name = (
+    reader.knownExact.exec(between) ?? reader.knownFolded.exec(between)
+  )?.groups?.["name"];
+  return name === undefined ? UNNAMED : knownContext({ ...options, name });
+};
+
 const contextBefore = ({
   reader,
   before,
@@ -545,6 +602,12 @@ const contextBefore = ({
     ? OTHER_ACT
     : UNNAMED;
 };
+
+/** Whether the words up to an act's number make it the act that changed them. */
+export const namesAmendingAct = (
+  between: string,
+  profile: AdmittedProfile,
+): boolean => readerFor(profile).amendingWord.test(between);
 
 /** Whether a name closes the reference before and another opens the next. */
 const namesSecondAct = (reader: ActNameReader, between: string): boolean => {

@@ -63,7 +63,11 @@ import {
   readCitedActs,
 } from "./cited-acts";
 import type { MarkdownTextSpan } from "./markdown-book";
-import { actUnitOf, readProvisionActContexts } from "./provision-act-context";
+import {
+  actUnitOf,
+  namesAmendingAct,
+  readProvisionActContexts,
+} from "./provision-act-context";
 import type { SectionActScope, SectionStatements } from "./section-statements";
 import {
   actsOfStatedLinks,
@@ -77,7 +81,7 @@ import {
 } from "./stated-citations";
 import { type OffsetSpan, outsideSpans } from "./text-spans";
 
-export const LIBRARY_CITATION_EXTRACTOR_VERSION = 7;
+export const LIBRARY_CITATION_EXTRACTOR_VERSION = 8;
 
 export type LibraryCitationSectionInput = {
   id: SafeId<"librarySection">;
@@ -515,7 +519,11 @@ const gazetteTargetOf = ({
   // A number in a later sentence, or one that only says which act amended the
   // reference's own (`ve znění zákona č. …`), is not the act the reference is
   // cited from.
-  if (reference?.context.type === "unnamed") {
+  if (
+    reference !== undefined &&
+    (reference.context.type === "unnamed" ||
+      namesAmendingAct(text.slice(reference.end, match.start), profile))
+  ) {
     return actAlone;
   }
   return {

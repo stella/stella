@@ -98,6 +98,7 @@ export const SK_PROFILE = {
       { prefix: "v znení účinnom od", relation: "from" },
     ],
     amendmentPrefixes: ["v znení zákona č.", "v znení novely č."],
+    amendmentStems: ["novel", "doplnen", "vložen", "zmenen", "znen"],
     currentVersionMarkers: [
       "v znení neskorších predpisov",
       "v platnom znení",

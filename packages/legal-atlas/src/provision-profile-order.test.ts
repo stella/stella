@@ -445,6 +445,7 @@ const FIELD_NAMES = new Set([
   "amendedActStems",
   "amendingClause",
   "amendmentPrefixes",
+  "amendmentStems",
   "anchor",
   "andFollowingMarkers",
   "article",

@@ -225,6 +225,7 @@ export const CZ_PROFILE = {
       { prefix: "ve znění účinném od", relation: "from" },
     ],
     amendmentPrefixes: ["ve znění zákona č.", "ve znění novely č."],
+    amendmentStems: ["novel", "doplněn", "vložen", "změněn", "znění"],
     currentVersionMarkers: [
       "ve znění pozdějších předpisů",
       "v platném znění",

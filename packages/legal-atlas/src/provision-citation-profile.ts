@@ -428,6 +428,12 @@ export type VersionGrammar = {
   }[];
   amendmentPrefixes: readonly string[];
   /**
+   * How a word begins that says a provision was changed (`novelizace`,
+   * `doplněn`): an act number after it names the act that changed the
+   * provision, not the one the provision is in.
+   */
+  amendmentStems: readonly string[];
+  /**
    * Phrases that cite an act as amended to date (`ve znění pozdějších
    * předpisů`); like a date or an amendment, they follow the act's name.
    */
@@ -574,6 +580,7 @@ export const spellingLists = (
   titleHeads: profile.titleHeads.flatMap(({ forms }) => forms),
   currentVersionMarkers: profile.versionGrammar.currentVersionMarkers,
   amendmentPrefixes: profile.versionGrammar.amendmentPrefixes,
+  amendmentStems: profile.versionGrammar.amendmentStems,
   dateStatements: profile.versionGrammar.dateStatements.map(
     ({ prefix }) => prefix,
   ),

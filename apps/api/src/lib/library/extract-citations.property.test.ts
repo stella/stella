@@ -43,6 +43,15 @@ const CZECH = {
   adjectives: ["mlžného", "lučního", "dávného", "horního"],
   codes: ["řádu", "zákoníku", "zákona"],
   statements: ["upravuje DPH", "vylučuje, že", "platí i pro DPH"],
+  changes: [
+    "ve znění zákona č. 397/1998 Sb.",
+    "ve znění do účinnosti zákona č. 397/1998 Sb.",
+    "ve znění před novelizací provedenou zákonem č. 397/1998 Sb.",
+    "novelizovaného s účinností od 1. 7. 1999 zákonem č. 397/1998 Sb.",
+    "jehož novelizace byla provedena zákonem č. 397/1998 Sb.",
+    "doplněno v rámci novelizace provedené zák. č. 397/1998 Sb.",
+    "vloženého do zákona novelou č. 397/1998 Sb.",
+  ],
 } as const;
 
 const SLOVAK = {
@@ -58,6 +67,13 @@ const SLOVAK = {
   adjectives: ["hmlistého", "lúčneho", "dávneho", "horného"],
   codes: ["poriadku", "zákonníka", "zákona"],
   statements: ["upravuje DPH", "vylučuje, že", "platí aj pre DPH"],
+  changes: [
+    "v znení zákona č. 397/1998 Z. z.",
+    "v znení pred novelizáciou vykonanou zákonom č. 397/1998 Z. z.",
+    "novelizovaného s účinnosťou od 1. 7. 1999 zákonom č. 397/1998 Z. z.",
+    "doplneného novelou č. 397/1998 Z. z.",
+    "vloženého do zákona zákonom č. 397/1998 Z. z.",
+  ],
 } as const;
 
 type Locale = typeof CZECH | typeof SLOVAK;
@@ -737,6 +753,11 @@ describe("the act a bare provision reference is linked to", () => {
 
   test.each([
     ["the act that amended it", "§ 12 ve znění zákona č. 397/1998 Sb."],
+    [
+      "the wording before an amendment",
+      "§ 12 ve znění před novelizací provedenou zákonem č. 397/1998 Sb. platí.",
+    ],
+    ["the act that added it", "§ 12 (vložen novelou, zákonem č. 397/1998 Sb.)"],
     ["a later sentence", "Viz § 12. Zákon č. 397/1998 Sb. platí."],
     ["a docket", "Viz § 12, 25 Cdo 1234/2020."],
     ["an open range", "Viz § 12 a násl."],
@@ -749,6 +770,39 @@ describe("the act a bare provision reference is linked to", () => {
       targetEli: CZECH.eli,
       targetProvisionAnchor: "par_12",
     });
+  });
+
+  test("library provision is never linked to the act that changed it", async () => {
+    await assertProperty(
+      "library provision is never linked to the act that changed it",
+      fc.asyncProperty(
+        locale.chain((chosen) =>
+          fc.record({
+            chosen: fc.constant(chosen),
+            reference: reference(chosen),
+            named: fc.constantFrom("", ` ${chosen.ownNames[0]}`, " ZoVz"),
+            bracket: fc.constantFrom(" ", " ("),
+            change: fc.constantFrom(...chosen.changes),
+          }),
+        ),
+        async ({ chosen, reference: printed, named, bracket, change }) => {
+          const found = await extract({
+            locale: chosen,
+            text: `Srov. ${printed}${named}${bracket}${change}, a dále.`,
+          });
+          const provisions = found.filter(
+            ({ targetProvisionAnchor }) => targetProvisionAnchor !== null,
+          );
+          expect(
+            provisions.every(({ targetEli }) => targetEli === chosen.eli),
+          ).toBe(true);
+          expect(provisions.length).toBe(named === " ZoVz" ? 0 : 1);
+          expect(found.some(({ rawText }) => rawText.includes("397"))).toBe(
+            true,
+          );
+        },
+      ),
+    );
   });
 
   test("an article is no provision of an act of sections", async () => {
