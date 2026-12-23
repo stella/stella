@@ -1406,8 +1406,8 @@
         "bodyLocal": "Il modello vocale funziona qui, quindi la dettatura funziona anche offline.",
         "cloudBody": "Qualità superiore. L’audio viene inviato a un provider AI; stella non lo conserva.",
         "cloudTitle": "stella AI",
+        "downloadModel": "Scarica il modello vocale ({size} MB)",
         "localBody": "Funziona offline. L’audio non lascia mai questo computer.",
-        "localModel": "Richiede il modello vocale ({size} MB), scaricato una sola volta.",
         "localTitle": "Su questo computer",
         "title": "Dove viene trascritta la tua voce?",
         "titleLocal": "La tua voce viene trascritta su questo computer"

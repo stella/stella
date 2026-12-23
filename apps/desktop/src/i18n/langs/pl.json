@@ -1406,8 +1406,8 @@
         "bodyLocal": "Model mowy działa tutaj, więc dyktowanie działa też offline.",
         "cloudBody": "Wyższa jakość. Dźwięk trafia do dostawcy AI; stella go nie przechowuje.",
         "cloudTitle": "stella AI",
+        "downloadModel": "Pobierz model mowy ({size} MB)",
         "localBody": "Działa offline. Dźwięk nigdy nie opuszcza tego komputera.",
-        "localModel": "Wymaga modelu mowy ({size} MB), pobieranego raz.",
         "localTitle": "Na tym komputerze",
         "title": "Gdzie mowa jest zamieniana na tekst?",
         "titleLocal": "Twoja mowa jest transkrybowana na tym komputerze"

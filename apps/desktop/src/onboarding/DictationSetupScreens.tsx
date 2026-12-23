@@ -20,6 +20,10 @@ import { DictationInputFix } from "../mainview/DictationInputFix";
 import { DictationMicrophoneChoice } from "../mainview/DictationMicrophone";
 import { PermissionRowFrame } from "../mainview/PermissionRow";
 import { PermissionsSection } from "../mainview/PermissionsSection";
+import {
+  dictationFailureText,
+  namedDictationFailure,
+} from "../shared/dictation-failure";
 import { formatHoldKey } from "../shared/hold-key";
 import type { Permission, PermissionRow } from "../shared/permissions";
 import {
@@ -39,7 +43,6 @@ import {
   ScreenHeader,
   SwitchCard,
 } from "./SetupScreenParts";
-import { namedDictationFailure } from "./use-dictation";
 import type { DictationControls, DictationSnapshot } from "./use-dictation";
 
 const BYTES_PER_MEGABYTE = 1_000_000;
@@ -149,7 +152,7 @@ const MicrophoneScreen = ({
         ) : null}
         {failure === null ? null : (
           <p className="text-destructive-foreground text-sm" role="status">
-            {dictationT(`failure.${failure}`)}
+            {dictationT(dictationFailureText(failure))}
           </p>
         )}
         {failure === "microphone" || failure === "nothingHeard" ? (
@@ -393,22 +396,26 @@ const LocalModel = ({ controls, model, modelBytes }: LocalModelProps) => {
       </div>
     );
   }
+  const download = (
+    <Button
+      className="shrink-0"
+      onClick={() => {
+        void controls.download();
+      }}
+      variant="outline"
+    >
+      {t("dictationSetup.transcription.downloadModel", { size })}
+    </Button>
+  );
+  if (model.status === "missing") {
+    return download;
+  }
   return (
     <div className="flex flex-wrap items-center justify-between gap-3">
       <p className="text-muted-foreground min-w-0 flex-1 text-sm">
-        {model.status === "failed"
-          ? dictationT("downloadFailed")
-          : t("dictationSetup.transcription.localModel", { size })}
+        {dictationT("downloadFailed")}
       </p>
-      <Button
-        className="shrink-0"
-        onClick={() => {
-          void controls.download();
-        }}
-        variant="outline"
-      >
-        {dictationT("download", { size })}
-      </Button>
+      {download}
     </div>
   );
 };

@@ -1406,8 +1406,8 @@
         "bodyLocal": "Rečový model beží tu, takže diktovanie funguje aj offline.",
         "cloudBody": "Vyššia kvalita. Zvuk sa posiela poskytovateľovi AI; stella ho neukladá.",
         "cloudTitle": "stella AI",
+        "downloadModel": "Stiahnuť rečový model ({size} MB)",
         "localBody": "Funguje offline. Zvuk nikdy neopustí tento počítač.",
-        "localModel": "Potrebuje rečový model ({size} MB), ktorý sa stiahne raz.",
         "localTitle": "Na tomto počítači",
         "title": "Kde sa reč prevádza na text?",
         "titleLocal": "Vaša reč sa prepisuje na tomto počítači"

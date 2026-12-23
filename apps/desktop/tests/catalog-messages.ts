@@ -37,12 +37,14 @@ export const CATALOGS: ReadonlyMap<
     }),
 );
 
+export const messageIn = (locale: string, key: string): string =>
+  CATALOGS.get(locale)?.get(key) ?? panic(`${locale} has no text for ${key}.`);
+
 /** The longest text any language has for one message. */
 export const longestMessage = (key: string): string => {
   let longest = "";
-  for (const [locale, messages] of CATALOGS) {
-    const text =
-      messages.get(key) ?? panic(`${locale} has no text for ${key}.`);
+  for (const locale of CATALOGS.keys()) {
+    const text = messageIn(locale, key);
     if (text.length > longest.length) {
       longest = text;
     }

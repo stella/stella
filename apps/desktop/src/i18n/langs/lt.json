@@ -1406,8 +1406,8 @@
         "bodyLocal": "Kalbos modelis veikia čia, todėl diktavimas veikia ir be interneto.",
         "cloudBody": "Aukštesnė kokybė. Garsas siunčiamas DI paslaugų teikėjui; stella jo nesaugo.",
         "cloudTitle": "stella DI",
+        "downloadModel": "Atsisiųsti kalbos modelį ({size} MB)",
         "localBody": "Veikia be interneto. Garsas niekada nepalieka šio kompiuterio.",
-        "localModel": "Reikia kalbos modelio ({size} MB), atsisiunčiamo vieną kartą.",
         "localTitle": "Šiame kompiuteryje",
         "title": "Kur jūsų kalba paverčiama tekstu?",
         "titleLocal": "Jūsų kalba perrašoma šiame kompiuteryje"

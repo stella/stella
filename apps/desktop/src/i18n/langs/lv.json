@@ -1406,8 +1406,8 @@
         "bodyLocal": "Runas modelis darbojas šeit, tāpēc diktēšana darbojas arī bezsaistē.",
         "cloudBody": "Augstāka kvalitāte. Audio tiek nosūtīts AI pakalpojumu sniedzējam; stella to neglabā.",
         "cloudTitle": "stella AI",
+        "downloadModel": "Lejupielādēt runas modeli ({size} MB)",
         "localBody": "Darbojas bezsaistē. Audio nekad neatstāj šo datoru.",
-        "localModel": "Nepieciešams runas modelis ({size} MB), ko lejupielādē vienreiz.",
         "localTitle": "Šajā datorā",
         "title": "Kur jūsu runa tiek pārvērsta tekstā?",
         "titleLocal": "Jūsu runa tiek transkribēta šajā datorā"

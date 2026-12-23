@@ -5,7 +5,7 @@ import { panic } from "better-result";
 import { UI_LOCALES } from "@stll/locales";
 
 import en from "../../src/i18n/langs/en.json" with { type: "json" };
-import { longestMessage } from "../catalog-messages";
+import { longestMessage, messageIn } from "../catalog-messages";
 import {
   ONBOARDING_SCREENS,
   openOnboardingWindow,
@@ -415,6 +415,79 @@ test("a setting the organization decided says so instead of looking broken", asy
   await expect(answer.getByRole("note")).toHaveText(
     en.onboarding.setByOrganization,
   );
+});
+
+/** How far the screen's cards run past its scrolling area, and how much of
+ *  that the area knows of: it fades at the edge by as much. */
+const cardsOverflow = async (page: Page) =>
+  await page
+    .locator("main [data-slot=scroll-area-viewport]")
+    .evaluate((viewport) => {
+      const style = getComputedStyle(viewport);
+      const known = style.getPropertyValue("--scroll-area-overflow-y-end");
+      return {
+        below: viewport.scrollHeight - viewport.clientHeight,
+        fades: style.maskImage === "none" ? 0 : Number.parseFloat(known),
+      };
+    });
+
+const openTranscription = async (
+  page: Page,
+  options: Parameters<typeof openOnboardingWindow>[2],
+) => {
+  await openOnboardingWindow(page, screenOf("dictation"), options);
+  await page
+    .getByRole("button", {
+      exact: true,
+      name: messageIn(options.language, "onboarding.continue"),
+    })
+    .click();
+  await expect(page.getByRole("radio").first()).toBeVisible();
+};
+
+for (const { language, platform } of EVERY_LANGUAGE) {
+  test(`where speech is transcribed fits the window (${language}, ${platform})`, async ({
+    page,
+  }) => {
+    // The most a computer without a fault shows: stella AI offered, this
+    // computer chosen, its model still to download.
+    await openTranscription(page, {
+      dictation: {
+        ...DICTATION_READY,
+        destinationChosen: true,
+        model: { status: "missing" },
+      },
+      language,
+      platform,
+      scheme: "light",
+    });
+    const { below } = await cardsOverflow(page);
+    expect(below).toBeLessThanOrEqual(0);
+  });
+}
+
+test("cards that outgrow the window fade at the edge", async ({ page }) => {
+  await openTranscription(page, {
+    ...ENGLISH,
+    cloudModels: { defaultModelId: null, models: [], unavailable: "region" },
+    dictation: {
+      ...DICTATION_READY,
+      destinationChosen: true,
+      model: { status: "failed" },
+    },
+  });
+  // More than any state shows, so the edge is there to see.
+  await page.locator("main").evaluate((main) => {
+    const cards = main.querySelector(
+      "[data-slot=scroll-area-viewport] > * > *:first-child",
+    );
+    cards?.parentElement?.append(cards.cloneNode(true));
+  });
+  await expect
+    .poll(async () => (await cardsOverflow(page)).below)
+    .toBeGreaterThan(0);
+  const { below } = await cardsOverflow(page);
+  await expect.poll(async () => (await cardsOverflow(page)).fades).toBe(below);
 });
 
 test("the picture follows a choice at once", async ({ page }) => {

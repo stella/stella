@@ -1406,8 +1406,8 @@
         "bodyLocal": "El modelo de voz se ejecuta aquí, así que el dictado también funciona sin conexión.",
         "cloudBody": "Mayor calidad. El audio se envía a un proveedor de IA; stella no lo guarda.",
         "cloudTitle": "stella IA",
+        "downloadModel": "Descargar modelo de voz ({size} MB)",
         "localBody": "Funciona sin conexión. El audio nunca sale de este ordenador.",
-        "localModel": "Necesita el modelo de voz ({size} MB), que se descarga una vez.",
         "localTitle": "En este ordenador",
         "title": "¿Dónde se convierte su voz en texto?",
         "titleLocal": "Su voz se transcribe en este ordenador"

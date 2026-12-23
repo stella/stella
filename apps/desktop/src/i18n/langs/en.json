@@ -1406,8 +1406,8 @@
         "bodyLocal": "The speech model runs here, so dictation also works offline.",
         "cloudBody": "Higher quality. Audio is sent to an AI provider; stella does not store it.",
         "cloudTitle": "stella AI",
+        "downloadModel": "Download speech model ({size} MB)",
         "localBody": "Works offline. Audio never leaves this computer.",
-        "localModel": "Needs the speech model ({size} MB), downloaded once.",
         "localTitle": "On this computer",
         "title": "Where is your speech turned into text?",
         "titleLocal": "Your speech is transcribed on this computer"

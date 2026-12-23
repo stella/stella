@@ -1406,8 +1406,8 @@
         "bodyLocal": "Kõnemudel töötab siin, nii et dikteerimine töötab ka võrguühenduseta.",
         "cloudBody": "Parem kvaliteet. Heli saadetakse tehisintellekti teenusepakkujale; stella seda ei salvesta.",
         "cloudTitle": "stella AI",
+        "downloadModel": "Laadi alla kõnemudel ({size} MB)",
         "localBody": "Töötab võrguühenduseta. Heli ei lahku kunagi sellest arvutist.",
-        "localModel": "Vajab kõnemudelit ({size} MB), mis laaditakse alla üks kord.",
         "localTitle": "Selles arvutis",
         "title": "Kus teie kõne tekstiks muudetakse?",
         "titleLocal": "Teie kõnet transkribeeritakse selles arvutis"

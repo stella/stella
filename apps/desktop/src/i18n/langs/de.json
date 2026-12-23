@@ -1406,8 +1406,8 @@
         "bodyLocal": "Das Sprachmodell läuft hier, daher funktioniert das Diktieren auch offline.",
         "cloudBody": "Höhere Qualität. Audio geht an einen KI-Anbieter; stella speichert es nicht.",
         "cloudTitle": "stella KI",
+        "downloadModel": "Sprachmodell herunterladen ({size} MB)",
         "localBody": "Funktioniert offline. Audio verlässt diesen Computer nie.",
-        "localModel": "Benötigt das Sprachmodell ({size} MB), das einmal heruntergeladen wird.",
         "localTitle": "Auf diesem Computer",
         "title": "Wo wird Ihre Sprache zu Text?",
         "titleLocal": "Ihre Sprache wird auf diesem Computer transkribiert"

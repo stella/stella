@@ -1406,8 +1406,8 @@
         "bodyLocal": "A beszédmodell itt fut, így a diktálás offline is működik.",
         "cloudBody": "Jobb minőség. A hang egy AI-szolgáltatóhoz kerül; a stella nem tárolja.",
         "cloudTitle": "stella AI",
+        "downloadModel": "Beszédmodell letöltése ({size} MB)",
         "localBody": "Offline is működik. A hang soha nem hagyja el ezt a számítógépet.",
-        "localModel": "Ehhez kell a beszédmodell ({size} MB), amelyet egyszer kell letölteni.",
         "localTitle": "Ezen a számítógépen",
         "title": "Hol lesz a beszédből szöveg?",
         "titleLocal": "A beszéde átírása ezen a számítógépen történik"

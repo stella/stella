@@ -1406,8 +1406,8 @@
         "bodyLocal": "Le modèle vocal tourne ici, la dictée fonctionne donc aussi hors ligne.",
         "cloudBody": "Meilleure qualité. L’audio est envoyé à un fournisseur d’IA ; stella ne le conserve pas.",
         "cloudTitle": "stella AI",
+        "downloadModel": "Télécharger le modèle vocal ({size} Mo)",
         "localBody": "Fonctionne hors ligne. L’audio ne quitte jamais cet ordinateur.",
-        "localModel": "Nécessite le modèle vocal ({size} Mo), téléchargé une seule fois.",
         "localTitle": "Sur cet ordinateur",
         "title": "Où votre voix est-elle transcrite ?",
         "titleLocal": "Votre voix est transcrite sur cet ordinateur"

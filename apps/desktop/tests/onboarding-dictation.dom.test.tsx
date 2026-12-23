@@ -207,7 +207,7 @@ test("without stella AI the transcription screen offers this computer alone, wit
   await view.findByText(setup.transcription.localBody);
   fireEvent.click(
     await view.findByRole("button", {
-      name: dictation.download.replace("{size}", "740"),
+      name: setup.transcription.downloadModel.replace("{size}", "740"),
     }),
   );
 
@@ -232,7 +232,7 @@ test("a model already in place is not offered for download again", async () => {
 
   expect(
     view.queryByRole("button", {
-      name: dictation.download.replace("{size}", "740"),
+      name: setup.transcription.downloadModel.replace("{size}", "740"),
     }),
   ).toBeNull();
   expect(sentCommands(native)).not.toContain("dictation_download_model");
@@ -365,7 +365,7 @@ test("choosing this computer over the suggestion saves it at once", async () => 
   });
   // The speech model is offered only for transcription on this computer.
   const download = {
-    name: dictation.download.replace("{size}", "740"),
+    name: setup.transcription.downloadModel.replace("{size}", "740"),
   } as const;
   expect(view.queryByRole("button", download)).toBeNull();
 
