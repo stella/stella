@@ -2233,4 +2233,39 @@ describe("every stored provision is accounted for exactly once", () => {
       ).failures,
     ).toEqual([{ id: "first", reason: "ambiguous-placement" }]);
   });
+
+  test("a whitespace-repaired sentence does not drift paragraph offset inference for unshifted neighbours", () => {
+    const sentence =
+      "Kvalifikace podle § 56 odst. 1 a 2 zákona splňuje dodavatel, který předložil dle § 56 odst. 1 písm. e) zákona vzorek.";
+    const citation = "§ 56 odst. 1 a 2 zákona";
+    const head = sentence.indexOf(citation);
+    const storedRepaired = "Soud přitom postupoval podle § 7 zákona.";
+    const printedRepaired = "Soud při tom postupoval podle § 7 zákona.";
+    const printedParagraph = `${sentence} ${printedRepaired}`;
+    const repairedOffset = sentence.length + 1;
+    const stored = (id: string, ref: Source["reference"]): Source => ({
+      ...row(id, sentence, "§ 56", ref),
+      spanEnd: head + citation.length,
+    });
+    expect(
+      placeAll(
+        [paragraph("text", printedParagraph)],
+        [
+          stored("one", reference(56, "1")),
+          stored("two", reference(56, "2")),
+          {
+            ...row("seven", storedRepaired, "§ 7", reference(7)),
+            spanStart: repairedOffset + storedRepaired.indexOf("§ 7"),
+          },
+        ],
+      ),
+    ).toMatchObject({
+      rendered: {
+        one: "text:§ 56 odst. 1",
+        two: "text:2",
+        seven: "text:§ 7",
+      },
+      failures: [],
+    });
+  });
 });

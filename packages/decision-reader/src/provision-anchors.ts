@@ -591,27 +591,38 @@ const sentenceLocator = ({
   };
   const matchesBySentence = new Map<
     string,
-    readonly RegExpExecArray[] | null
+    {
+      matches: readonly RegExpExecArray[] | null;
+      whitespace: SentenceWhitespace;
+    }
   >();
   return (
     sentenceText: string,
     printing: ProvisionOccurrenceContext["printing"],
   ):
-    | { type: "located"; sentence: RegExpExecArray }
+    | {
+        type: "located";
+        sentence: RegExpExecArray;
+        whitespace: SentenceWhitespace;
+      }
     | {
         type: "failed";
         reason: "sentence-unlocatable" | "ambiguous-placement";
       } => {
-    let sentences = matchesBySentence.get(sentenceText);
-    if (sentences === undefined) {
-      sentences = matchesOf(sentenceText, "between-words");
+    let cached = matchesBySentence.get(sentenceText);
+    if (cached === undefined) {
+      let whitespace: SentenceWhitespace = "between-words";
+      let matches = matchesOf(sentenceText, whitespace);
       // Only a sentence printed nowhere as stored: the wider match could add
       // a second paragraph and leave a sure placement ambiguous.
-      if (sentences?.length === 0) {
-        sentences = matchesOf(sentenceText, "inside-words");
+      if (matches?.length === 0) {
+        whitespace = "inside-words";
+        matches = matchesOf(sentenceText, whitespace);
       }
-      matchesBySentence.set(sentenceText, sentences);
+      cached = { matches, whitespace };
+      matchesBySentence.set(sentenceText, cached);
     }
+    const { matches: sentences, whitespace } = cached;
     if (sentences === null) {
       return { type: "failed", reason: "sentence-unlocatable" };
     }
@@ -633,7 +644,7 @@ const sentenceLocator = ({
               ? "sentence-unlocatable"
               : "ambiguous-placement",
         }
-      : { type: "located", sentence };
+      : { type: "located", sentence, whitespace };
   };
 };
 
@@ -1255,7 +1266,11 @@ export const locateProvisionAnchors = <T>({
         }
         continue;
       }
-      pinned.add(source);
+      // A sentence found only by inside-word whitespace repair has drifted
+      // offsets and must not feed paragraph offset inference for neighbours.
+      if (located.whitespace === "between-words") {
+        pinned.add(source);
+      }
       listEnds.set(source, placed.listEnd);
       ({ pieceId, start, end } = placed);
     }
