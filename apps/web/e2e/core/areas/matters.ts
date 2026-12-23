@@ -23,6 +23,10 @@ const showsOnlyTask = (value: unknown, taskId: string | undefined) => {
   return page.success && page.output.items[0].id === taskId;
 };
 
+const listedMatters = v.object({
+  workspaces: v.array(v.object({ id: v.string() })),
+});
+
 export const mattersArea = {
   tags,
   required: {
@@ -51,6 +55,18 @@ export const mattersArea = {
       pattern: /^POST \/v1\/workspaces\/(?<workspaceId>[^/]+)$/u,
       domain: "matters",
     },
+    "create-matter": {
+      pattern: /^PUT \/v1\/workspaces$/u,
+      domain: "matters",
+      creates: {
+        target: "workspaceId",
+        id: responseId("id" satisfies keyof ApiOk<"v1/workspaces", "put">),
+      },
+    },
+    "delete-matter": {
+      pattern: /^DELETE \/v1\/workspaces\/(?<workspaceId>[^/]+)$/u,
+      domain: "matters",
+    },
     "create-list": {
       pattern: /^PUT \/v1\/lists\/(?<workspaceId>[^/]+)$/u,
       domain: "lists",
@@ -77,9 +93,27 @@ export const mattersArea = {
       domain: "tasks",
       body: v.object({ taskId: identifier }),
     },
+    "assign-task": {
+      pattern: /^POST \/v1\/tasks\/(?<workspaceId>[^/]+)\/assignees$/u,
+      domain: "tasks",
+      body: v.object({ taskId: identifier }),
+    },
   },
   asks: {},
   reads: {
+    // Counts only when the deleted matter is no longer listed.
+    matters: {
+      pattern: /^GET \/v1\/workspaces$/u,
+      accepts: ({ value, targets }) => {
+        const list = v.safeParse(listedMatters, value);
+        const deleted = targets.get("workspaceId");
+        return (
+          list.success &&
+          deleted !== undefined &&
+          !list.output.workspaces.some(({ id }) => id === deleted)
+        );
+      },
+    },
     matter: { pattern: /^GET \/v1\/workspaces\/(?<workspaceId>[^/]+)$/u },
     task: {
       pattern: /^GET \/v1\/tasks\/(?<workspaceId>[^/]+)\/(?<taskId>[^/]+)$/u,

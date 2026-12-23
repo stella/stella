@@ -1,7 +1,6 @@
 import * as v from "valibot";
 
-import type { ApiOk } from "../../helpers/route-mock";
-import { identifier, responseId, type WorkflowArea } from "./area";
+import { identifier, type WorkflowArea } from "./area";
 
 const tags = {
   organizationLogin: "@core-organization-login",
@@ -12,10 +11,6 @@ const tags = {
   memberRemoved: "@core-member-removed",
   signUp: "@core-sign-up",
 } as const;
-
-const listedMatters = v.object({
-  workspaces: v.array(v.object({ id: v.string() })),
-});
 
 export const accessArea = {
   tags,
@@ -78,22 +73,9 @@ export const accessArea = {
       pattern: /^POST \/v1\/organizations$/u,
       domain: "organizations",
     },
-    "create-matter": {
-      pattern: /^PUT \/v1\/workspaces$/u,
-      domain: "matters",
-      creates: {
-        target: "workspaceId",
-        id: responseId("id" satisfies keyof ApiOk<"v1/workspaces", "put">),
-      },
-    },
     "end-membership": {
       pattern: /^POST \/api\/auth\/organization\/remove-member$/u,
       domain: null,
-    },
-    "assign-task": {
-      pattern: /^POST \/v1\/tasks\/(?<workspaceId>[^/]+)\/assignees$/u,
-      domain: "tasks",
-      body: v.object({ taskId: identifier }),
     },
     "add-member": {
       pattern: /^PUT \/v1\/workspaces\/(?<workspaceId>[^/]+)\/members$/u,
@@ -102,10 +84,6 @@ export const accessArea = {
         v.object({ userId: identifier }),
         v.transform(({ userId }) => ({ memberUserId: userId })),
       ),
-    },
-    "delete-matter": {
-      pattern: /^DELETE \/v1\/workspaces\/(?<workspaceId>[^/]+)$/u,
-      domain: "matters",
     },
     "remove-member": {
       pattern:
@@ -116,19 +94,6 @@ export const accessArea = {
   asks: {},
   reads: {
     acceptance: { pattern: /^GET \/v1\/me\/professional-use$/u },
-    // Counts only when the deleted matter is no longer listed.
-    matters: {
-      pattern: /^GET \/v1\/workspaces$/u,
-      accepts: ({ value, targets }) => {
-        const list = v.safeParse(listedMatters, value);
-        const deleted = targets.get("workspaceId");
-        return (
-          list.success &&
-          deleted !== undefined &&
-          !list.output.workspaces.some(({ id }) => id === deleted)
-        );
-      },
-    },
     "organization-members": {
       pattern: /^GET \/api\/auth\/organization\/list-members$/u,
     },
