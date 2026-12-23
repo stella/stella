@@ -25,7 +25,7 @@ export const accessArea = {
       "create-matter",
       "session",
       "matter",
-      "navigation",
+      "matter-list",
     ],
     // A refused deletion is no evidence; only the two that went through count.
     [tags.legalHold]: [
@@ -33,7 +33,7 @@ export const accessArea = {
       "tree",
       "delete-matter",
       "matters",
-      "navigation",
+      "matter-list",
     ],
   },
   writes: {
