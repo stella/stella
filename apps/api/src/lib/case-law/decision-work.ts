@@ -1,3 +1,4 @@
+// parser-output-unchanged: [case-law-citations] The read window over stored citations changes; extraction and stored rows do not.
 // parser-output-unchanged: [case-law-citations] Only the reads of stored versions and edges change. Extraction still uses languageGroupWorkKey.
 /**
  * The work a decision row belongs to: one judgment, however many language
@@ -612,6 +613,8 @@ const hostQueuedSql = (decisionId: SQLWrapper | string) =>
 export const citationHostQueuedSql = (decisionId: SafeId<"caseLawDecision">) =>
   hostQueuedSql(decisionId);
 
+type CitationRow = typeof caseLawCitations.$inferSelect;
+
 type OutgoingCanonicalWindowSqlOptions = {
   capped: SQLWrapper;
   workIds: SQL;
@@ -882,101 +885,77 @@ export const workCitationStream = ({
     capped.orderBy(asc(anchored.id)).limit(limit);
   }
 
-  if (!useCanonicalRule || direction === "incoming") {
-    const rows = capped.as("work_citation_capped");
-    const canonical = useCanonicalRule
-      ? canonicalWorkCitationSql({
-          direction,
-          workIds: decisionWorkIdsSql(work),
-          row: {
-            citingDecisionId: rows.citingDecisionId,
-            citedDecisionId: rows.citedDecisionId,
-            kind: rows.kind,
-            citationText: rows.citationText,
-          },
-        })
-      : sql<boolean>`true`;
-    return tx
-      .select({
-        id: rows.id,
-        citationText: rows.citationText,
-        sectionIndex: rows.sectionIndex,
-        polarity: rows.polarity,
-        doctrinalTreatment: rows.doctrinalTreatment,
-        evidenceQuote: rows.evidenceQuote,
-        relatedId: (direction === "outgoing"
-          ? sql<SafeId<"caseLawDecision"> | null>`CASE WHEN ${rows.relatedId} IS NOT NULL AND ${hostQueuedSql(rows.relatedId)} THEN NULL ELSE ${rows.relatedId} END`
-          : sql<SafeId<"caseLawDecision"> | null>`${rows.relatedId}`
-        ).as("related_id"),
-        // The far end as stored, queued or not: whether a row may be shown is
-        // decided against it, so a queued far end neither hides nor reveals a
-        // row. Never printed; `relatedId` is the link a reader may follow.
-        farEndId: sql<SafeId<"caseLawDecision"> | null>`${rows.relatedId}`.as(
-          "far_end_id",
-        ),
-        citingDecisionId: rows.citingDecisionId,
-        citedDecisionId: rows.citedDecisionId,
-        kind: rows.kind,
-        ordinal: sql<number>`row_number() OVER (ORDER BY ${rows.id})`.as(
-          "ordinal",
-        ),
-        // Computed here, once per row the window yields: the window is never
-        // flattened into its reader (it holds a window function), so a filter
-        // and a count over it read this column instead of probing again.
-        canonical: canonical.as("canonical"),
-      })
-      .from(rows)
-      .as("work_citation_window");
-  }
-
-  const evaluatedWindow = outgoingCanonicalWindowSql({
-    capped,
-    workIds: decisionWorkIdsSql(work),
-    canonicalAnchorId,
-  });
-
+  const rows = capped.as("work_citation_capped");
+  const window =
+    useCanonicalRule && direction === "outgoing"
+      ? {
+          source: sql`(${outgoingCanonicalWindowSql({
+            capped,
+            workIds: decisionWorkIdsSql(work),
+            canonicalAnchorId,
+          })}) AS "work_citation_capped"`,
+          ordinal: sql<number>`"work_citation_capped"."ordinal"`,
+          canonical: sql<boolean>`"work_citation_capped"."canonical"`,
+        }
+      : {
+          source: sql`${rows}`,
+          ordinal: sql<number>`row_number() OVER (ORDER BY ${rows.id})`,
+          canonical: useCanonicalRule
+            ? canonicalWorkCitationSql({
+                direction,
+                workIds: decisionWorkIdsSql(work),
+                row: {
+                  citingDecisionId: rows.citingDecisionId,
+                  citedDecisionId: rows.citedDecisionId,
+                  kind: rows.kind,
+                  citationText: rows.citationText,
+                },
+              })
+            : sql<boolean>`true`,
+        };
+  // Both sources expose the capped columns under one alias, so every reader
+  // sees one row type whichever of them the window reads.
   return tx
     .select({
-      id: sql<SafeId<"caseLawCitation">>`work_citation_evaluated.id`.as("id"),
-      citationText: sql<string>`work_citation_evaluated.citation_text`.as(
+      id: sql<CitationRow["id"]>`${rows.id}`.as("id"),
+      citationText: sql<CitationRow["citationText"]>`${rows.citationText}`.as(
         "citation_text",
       ),
-      sectionIndex: sql<
-        number | null
-      >`work_citation_evaluated.section_index`.as("section_index"),
-      polarity: sql<string | null>`work_citation_evaluated.polarity`.as(
-        "polarity",
+      sectionIndex: sql<CitationRow["sectionIndex"]>`${rows.sectionIndex}`.as(
+        "section_index",
       ),
+      polarity: sql<CitationRow["polarity"]>`${rows.polarity}`.as("polarity"),
       doctrinalTreatment:
-        sql<DoctrineTreatment | null>`work_citation_evaluated.doctrinal_treatment`.as(
+        sql<DoctrineTreatment | null>`${rows.doctrinalTreatment}`.as(
           "doctrinal_treatment",
         ),
-      evidenceQuote: sql<
-        string | null
-      >`work_citation_evaluated.evidence_quote`.as("evidence_quote"),
-      relatedId:
-        sql<SafeId<"caseLawDecision"> | null>`CASE WHEN work_citation_evaluated.related_id IS NOT NULL AND ${hostQueuedSql(sql`work_citation_evaluated.related_id`)} THEN NULL ELSE work_citation_evaluated.related_id END`.as(
-          "related_id",
-        ),
-      farEndId:
-        sql<SafeId<"caseLawDecision"> | null>`work_citation_evaluated.related_id`.as(
-          "far_end_id",
-        ),
+      evidenceQuote: sql<string | null>`${rows.evidenceQuote}`.as(
+        "evidence_quote",
+      ),
+      relatedId: (direction === "outgoing"
+        ? sql<SafeId<"caseLawDecision"> | null>`CASE WHEN ${rows.relatedId} IS NOT NULL AND ${hostQueuedSql(rows.relatedId)} THEN NULL ELSE ${rows.relatedId} END`
+        : sql<SafeId<"caseLawDecision"> | null>`${rows.relatedId}`
+      ).as("related_id"),
+      // The far end as stored, queued or not: whether a row may be shown is
+      // decided against it, so a queued far end neither hides nor reveals a
+      // row. Never printed; `relatedId` is the link a reader may follow.
+      farEndId: sql<SafeId<"caseLawDecision"> | null>`${rows.relatedId}`.as(
+        "far_end_id",
+      ),
       citingDecisionId: sql<
         SafeId<"caseLawDecision">
-      >`work_citation_evaluated.edge_citing_decision_id`.as(
-        "edge_citing_decision_id",
-      ),
+      >`${rows.citingDecisionId}`.as("edge_citing_decision_id"),
       citedDecisionId:
-        sql<SafeId<"caseLawDecision"> | null>`work_citation_evaluated.edge_cited_decision_id`.as(
+        sql<SafeId<"caseLawDecision"> | null>`${rows.citedDecisionId}`.as(
           "edge_cited_decision_id",
         ),
-      kind: sql<string>`work_citation_evaluated.kind`.as("kind"),
-      ordinal: sql<number>`work_citation_evaluated.ordinal`.as("ordinal"),
-      canonical: sql<boolean>`work_citation_evaluated.canonical`.as(
-        "canonical",
-      ),
+      kind: sql<CitationRow["kind"]>`${rows.kind}`.as("kind"),
+      ordinal: window.ordinal.as("ordinal"),
+      // Computed here, once per row the window yields: the window is never
+      // flattened into its reader (it holds a window function), so a filter
+      // and a count over it read this column instead of probing again.
+      canonical: window.canonical.as("canonical"),
     })
-    .from(sql`(${evaluatedWindow}) AS work_citation_evaluated`)
+    .from(window.source)
     .as("work_citation_window");
 };
