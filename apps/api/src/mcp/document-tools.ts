@@ -52,6 +52,7 @@ import {
   SET_FIELD_VALUE_PROJECTION,
 } from "@/api/lib/chat/projections";
 import { createTimestampIdCursorCodec } from "@/api/lib/db-pagination";
+import type { LinkedDocumentCitation } from "@/api/lib/document-citations/read-links";
 import { selectCurrentExtractedContent } from "@/api/lib/document-content-provenance";
 import {
   DOCUMENT_PROCESSING_FAILURE_CODE,
@@ -1080,6 +1081,138 @@ const loadDocumentProcessingStates = async ({
   return { contentState, searchIndexState };
 };
 
+const loadPagedDocumentCitations = async ({
+  context,
+  workspaceId,
+  entityId,
+  cursor,
+}: {
+  context: McpToolContext;
+  workspaceId: SafeId<"workspace">;
+  entityId: SafeId<"entity">;
+  cursor: string;
+}) => {
+  if (decodeCitationCursor(cursor) === null) {
+    return invalidCursorResult({ cursor });
+  }
+  const citationsPage = await Result.gen(() =>
+    listEntityCitationsHandler({
+      safeDb: context.safeDb,
+      workspaceId,
+      entityId,
+      cursor,
+    }),
+  );
+  if (Result.isError(citationsPage)) {
+    if (
+      HandlerError.is(citationsPage.error) &&
+      citationsPage.error.code === "invalid_cursor"
+    ) {
+      return invalidCursorResult({ cursor });
+    }
+    return internalFailureResult(
+      citationsPage.error,
+      "mcp.handleReadDocumentTool.citationsPage_error",
+    );
+  }
+  return {
+    items: citationsPage.value.items,
+    hasMore: citationsPage.value.hasMore,
+    nextCursor: citationsPage.value.nextCursor,
+    citationsStatus: citationsPage.value.citationsStatus,
+  };
+};
+
+const projectMcpDocumentCitations = (
+  citations: readonly LinkedDocumentCitation[],
+) =>
+  citations.map(
+    ({
+      kind,
+      rawText,
+      start,
+      end,
+      page,
+      resolution,
+      decisionId,
+      legislationDocumentId,
+      readerPath,
+    }) => ({
+      kind,
+      rawText,
+      start,
+      end,
+      page,
+      resolution,
+      decisionId,
+      legislationDocumentId,
+      readerPath,
+    }),
+  );
+
+const readSpecificDocumentVersion = async ({
+  context,
+  workspaceId,
+  entityId,
+  ownerName,
+  versionIdInput,
+}: {
+  context: McpToolContext;
+  workspaceId: SafeId<"workspace">;
+  entityId: SafeId<"entity">;
+  ownerName: string;
+  versionIdInput: string;
+}) => {
+  const versionId = brandPersistedEntityVersionId(versionIdInput);
+  // Read the version metadata and its fields in one tombstone-checked query.
+  // Loading the fields separately (keyed only by entityVersionId) after the
+  // version's `deletedAt IS NULL` check left a TOCTOU window: a tombstone
+  // landing between the two reads would still hand a withdrawn version's
+  // field content back through the tool.
+  const versionRow = await context.scopedDb((tx) =>
+    tx.query.entityVersions.findFirst({
+      where: {
+        id: { eq: versionId },
+        entityId: { eq: entityId },
+        workspaceId: { eq: workspaceId },
+        deletedAt: { isNull: true },
+      },
+      columns: {
+        id: true,
+        versionNumber: true,
+        stamp: true,
+        label: true,
+        description: true,
+        createdAt: true,
+      },
+      with: {
+        // SAFETY: one version's fields, bounded by LIMITS.propertiesCount via
+        // the unique (propertyId, entityVersionId) index.
+        fields: { columns: { id: true, propertyId: true, content: true } },
+      },
+    }),
+  );
+  if (!versionRow) {
+    return notFoundResult("Version not found");
+  }
+  const { fields: versionFields, ...versionMeta } = versionRow;
+
+  const payload = projectionPayload(READ_DOCUMENT_VERSION_PROJECTION, {
+    documentId: entityId,
+    name: ownerName,
+    version: {
+      ...versionMeta,
+      createdAt: versionRow.createdAt.toISOString(),
+      fields: versionFields,
+    },
+  });
+  const textFields = runTextFieldSpecs(
+    readDocumentVersionDetailTextFieldSpecs(workspaceId),
+    payload,
+  );
+  return structuredEgressPlan({ payload, textFields });
+};
+
 const handleReadDocumentTool: TypedMcpToolHandler<
   v.InferInput<typeof READ_DOCUMENT_PROJECTION>
 > = async ({ args, context }) => {
@@ -1164,54 +1297,13 @@ const handleReadDocumentTool: TypedMcpToolHandler<
 
   // Specific version metadata + field values.
   if (parsed.output.version_id !== undefined) {
-    const versionId = brandPersistedEntityVersionId(parsed.output.version_id);
-    // Read the version metadata and its fields in one tombstone-checked query.
-    // Loading the fields separately (keyed only by entityVersionId) after the
-    // version's `deletedAt IS NULL` check left a TOCTOU window: a tombstone
-    // landing between the two reads would still hand a withdrawn version's
-    // field content back through the tool.
-    const versionRow = await context.scopedDb((tx) =>
-      tx.query.entityVersions.findFirst({
-        where: {
-          id: { eq: versionId },
-          entityId: { eq: entityId },
-          workspaceId: { eq: workspaceId },
-          deletedAt: { isNull: true },
-        },
-        columns: {
-          id: true,
-          versionNumber: true,
-          stamp: true,
-          label: true,
-          description: true,
-          createdAt: true,
-        },
-        with: {
-          // SAFETY: one version's fields, bounded by LIMITS.propertiesCount via
-          // the unique (propertyId, entityVersionId) index.
-          fields: { columns: { id: true, propertyId: true, content: true } },
-        },
-      }),
-    );
-    if (!versionRow) {
-      return notFoundResult("Version not found");
-    }
-    const { fields: versionFields, ...versionMeta } = versionRow;
-
-    const payload = projectionPayload(READ_DOCUMENT_VERSION_PROJECTION, {
-      documentId: entityId,
-      name: owner.name,
-      version: {
-        ...versionMeta,
-        createdAt: versionRow.createdAt.toISOString(),
-        fields: versionFields,
-      },
+    return await readSpecificDocumentVersion({
+      context,
+      workspaceId,
+      entityId,
+      ownerName: owner.name,
+      versionIdInput: parsed.output.version_id,
     });
-    const textFields = runTextFieldSpecs(
-      readDocumentVersionDetailTextFieldSpecs(workspaceId),
-      payload,
-    );
-    return structuredEgressPlan({ payload, textFields });
   }
 
   // Default: current version metadata + field values.
@@ -1251,44 +1343,17 @@ const handleReadDocumentTool: TypedMcpToolHandler<
     versionHistory = history;
   }
 
-  let pagedCitations:
-    | {
-        items: NonNullable<typeof current.citations>;
-        hasMore: boolean;
-        nextCursor: string | null;
-        citationsStatus: typeof current.citationsStatus;
-      }
-    | undefined;
-  if (parsed.output.citations_cursor !== undefined) {
-    if (decodeCitationCursor(parsed.output.citations_cursor) === null) {
-      return invalidCursorResult({ cursor: parsed.output.citations_cursor });
-    }
-    const citationsPage = await Result.gen(() =>
-      listEntityCitationsHandler({
-        safeDb: context.safeDb,
-        workspaceId,
-        entityId,
-        cursor: parsed.output.citations_cursor,
-      }),
-    );
-    if (Result.isError(citationsPage)) {
-      if (
-        HandlerError.is(citationsPage.error) &&
-        citationsPage.error.code === "invalid_cursor"
-      ) {
-        return invalidCursorResult({ cursor: parsed.output.citations_cursor });
-      }
-      return internalFailureResult(
-        citationsPage.error,
-        "mcp.handleReadDocumentTool.citationsPage_error",
-      );
-    }
-    pagedCitations = {
-      items: citationsPage.value.items,
-      hasMore: citationsPage.value.hasMore,
-      nextCursor: citationsPage.value.nextCursor,
-      citationsStatus: citationsPage.value.citationsStatus,
-    };
+  const pagedCitations =
+    parsed.output.citations_cursor === undefined
+      ? undefined
+      : await loadPagedDocumentCitations({
+          context,
+          workspaceId,
+          entityId,
+          cursor: parsed.output.citations_cursor,
+        });
+  if (pagedCitations !== undefined && isToolErrorResult(pagedCitations)) {
+    return pagedCitations;
   }
 
   const effectiveCitations = pagedCitations?.items ?? current.citations;
@@ -1311,29 +1376,7 @@ const handleReadDocumentTool: TypedMcpToolHandler<
       : { citationsStatus: effectiveCitationsStatus }),
     ...(effectiveCitations
       ? {
-          citations: effectiveCitations.map(
-            ({
-              kind,
-              rawText,
-              start,
-              end,
-              page,
-              resolution,
-              decisionId,
-              legislationDocumentId,
-              readerPath,
-            }) => ({
-              kind,
-              rawText,
-              start,
-              end,
-              page,
-              resolution,
-              decisionId,
-              legislationDocumentId,
-              readerPath,
-            }),
-          ),
+          citations: projectMcpDocumentCitations(effectiveCitations),
           hasMoreCitations: effectiveHasMoreCitations,
           nextCitationsCursor: effectiveNextCitationsCursor,
         }

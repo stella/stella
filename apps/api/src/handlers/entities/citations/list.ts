@@ -30,6 +30,10 @@ import {
   decodePaginationCursor,
   encodePaginationCursor,
 } from "@/api/lib/pagination";
+import type {
+  UnbackedProjectionKeys,
+  UnprojectedColumns,
+} from "@/api/lib/projection-totality";
 import { normalizeTenantPageLimit } from "@/api/lib/rate-limit/action-size-limits";
 
 export type CitationCursor = {
@@ -100,6 +104,51 @@ type ListEntityCitationsHandlerProps = {
 
 const STALE_CURSOR_MESSAGE =
   "Citation cursor is stale because the document changed; restart pagination from the beginning.";
+
+const CITATION_LIST_COLUMNS = {
+  ordinal: documentCitations.ordinal,
+  kind: documentCitations.kind,
+  rawText: documentCitations.rawText,
+  start: documentCitations.start,
+  end: documentCitations.end,
+  page: documentCitations.page,
+  jurisdiction: documentCitations.jurisdiction,
+  eli: documentCitations.eli,
+  anchor: documentCitations.anchor,
+  resolution: documentCitations.resolution,
+  decisionId: documentCitations.decisionId,
+  legislationDocumentId: documentCitations.legislationDocumentId,
+};
+
+type DocumentCitationRow = typeof documentCitations.$inferSelect;
+const UNPROJECTED_CITATION_COLUMNS = [
+  // Internal RLS feature gate is never exposed to clients.
+  "entityFeatureGate",
+  // Tenant, matter, entity, and version identity are already fixed by the route.
+  "organizationId",
+  "workspaceId",
+  "entityId",
+  "entityVersionId",
+  // Internal extraction timestamp is used only for cursor CAS validation.
+  "extractedAt",
+  // Raw parsed identifier and reference blobs stay internal to resolution.
+  "identifier",
+  "reference",
+] as const satisfies readonly (keyof DocumentCitationRow)[];
+
+type MissingProjectedCitationColumn = UnprojectedColumns<
+  DocumentCitationRow,
+  typeof CITATION_LIST_COLUMNS,
+  (typeof UNPROJECTED_CITATION_COLUMNS)[number]
+>;
+type UnexpectedProjectedCitationColumn = UnbackedProjectionKeys<
+  DocumentCitationRow,
+  typeof CITATION_LIST_COLUMNS,
+  (typeof UNPROJECTED_CITATION_COLUMNS)[number]
+>;
+
+true satisfies MissingProjectedCitationColumn extends never ? true : never;
+true satisfies UnexpectedProjectedCitationColumn extends never ? true : never;
 
 export const listEntityCitationsHandler = async function* ({
   safeDb,
@@ -222,20 +271,7 @@ export const listEntityCitationsHandler = async function* ({
       }
 
       const rows = await tx
-        .select({
-          ordinal: documentCitations.ordinal,
-          kind: documentCitations.kind,
-          rawText: documentCitations.rawText,
-          start: documentCitations.start,
-          end: documentCitations.end,
-          page: documentCitations.page,
-          jurisdiction: documentCitations.jurisdiction,
-          eli: documentCitations.eli,
-          anchor: documentCitations.anchor,
-          resolution: documentCitations.resolution,
-          decisionId: documentCitations.decisionId,
-          legislationDocumentId: documentCitations.legislationDocumentId,
-        })
+        .select(CITATION_LIST_COLUMNS)
         .from(documentCitations)
         .where(
           and(
