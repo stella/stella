@@ -19,16 +19,23 @@ import type { EditReceipt } from "@/components/document-viewer/edit-transfer";
 import type { AccessTokenSource } from "@/connection/session";
 import { discardOpenedFile, downloadDocument } from "@/native/document-files";
 import type { OpenedFile } from "@/native/document-files";
+import {
+  createEditCheckpointQueue,
+  runEditCheckpoint,
+} from "@/state/edit-checkpoint-queue";
+import type { CheckpointOutcome } from "@/state/edit-checkpoint-queue";
 import { type EditLeaseLoss, foregroundEditLease } from "@/state/edit-lease";
 import {
-  beginEditCheckpoint,
   checkpointEditSession,
   closeEditSession,
   finishEditSession,
   openEditSession,
-  saveEditCheckpoint,
 } from "@/state/edit-session";
-import type { EditSession, EditTarget } from "@/state/edit-session";
+import type {
+  beginEditCheckpoint,
+  EditSession,
+  EditTarget,
+} from "@/state/edit-session";
 
 export type EditingPhase =
   | { readonly status: "viewing" }
@@ -340,8 +347,6 @@ const askToRelease = (
   ]);
 };
 
-type CheckpointOutcome = "stored" | "takenOver" | "failed";
-
 /** Runs one checkpoint at a time, and settles one whose reply was lost. */
 const useCheckpointQueue = ({
   alive,
@@ -352,13 +357,9 @@ const useCheckpointQueue = ({
   unanswered: RefObject<Uint8Array | null>;
   checkpointNow: (bytes: Uint8Array | null) => Promise<CheckpointOutcome>;
 }) => {
-  const writes = useRef<Promise<void>>(Promise.resolve());
-  /** Stores one save, or without bytes only settles an unanswered one. */
-  const checkpoint = async (bytes: Uint8Array | null) => {
-    const stored = writes.current.then(async () => await checkpointNow(bytes));
-    writes.current = Promise.allSettled([stored]).then(() => undefined);
-    return await stored;
-  };
+  const [queue] = useState(() => createEditCheckpointQueue({ unanswered }));
+  const checkpoint = async (bytes: Uint8Array) =>
+    await queue.save(bytes, checkpointNow);
 
   // The stream was refused because an unanswered save may have rotated the
   // token. Typing resumes once that save is answered.
@@ -368,7 +369,7 @@ const useCheckpointQueue = ({
       if (!alive.current || unanswered.current === null) {
         return;
       }
-      if ((await checkpoint(null)) !== "failed") {
+      if ((await queue.settle(checkpointNow)) !== "failed") {
         return;
       }
     }
@@ -486,21 +487,18 @@ const useDocumentSession = ({
   const checkpointNow = async (
     bytes: Uint8Array | null,
   ): Promise<CheckpointOutcome> => {
-    const current = session.current;
-    if (current === null || source === null || lost.current !== null) {
+    if (session.current === null || source === null || lost.current !== null) {
       return "failed";
     }
     setSaveState("saving");
-    const pending = beginEditCheckpoint(current);
-    session.current = pending;
-    const stored = await saveEditCheckpoint({
-      session: pending,
-      unanswered: unanswered.current,
+    const stored = await runEditCheckpoint({
+      draft: { session, unanswered },
       bytes,
+      alive: () => alive.current,
       send: async (owner, upload) =>
         await sendCheckpoint({ source, session: owner, bytes: upload }),
     });
-    if (session.current !== pending || !alive.current) {
+    if (stored === null) {
       return "failed";
     }
     if (stored.outcome === "takenOver") {
@@ -510,8 +508,6 @@ const useDocumentSession = ({
       setSaveState("notSaved");
       return stored.outcome;
     }
-    session.current = stored.session;
-    unanswered.current = stored.outcome === "failed" ? stored.unanswered : null;
     if (stored.outcome === "stored" || bytes !== null) {
       setLease({ session: stored.session, source });
     }
