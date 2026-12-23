@@ -154,6 +154,14 @@ export const documentsArea = {
         /^POST \/v1\/entities\/(?<workspaceId>[^/]+)\/entity\/(?<entityId>[^/]+)\/versions\/[^/]+\/restore$/u,
       domain: "entities",
     },
+    "delete-file": {
+      pattern: /^DELETE \/v1\/entities\/(?<workspaceId>[^/]+)$/u,
+      domain: "entities",
+      body: v.pipe(
+        v.object({ entityIds: v.strictTuple([identifier]) }),
+        v.transform(({ entityIds: [entityId] }) => ({ entityId })),
+      ),
+    },
     "rename-file": {
       pattern: /^PATCH \/v1\/entities\/(?<workspaceId>[^/]+)\/rename$/u,
       domain: "entities",
