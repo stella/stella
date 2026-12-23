@@ -242,8 +242,11 @@ export const scoreGrowthKey = ({
   stage: string;
 }) => `${shape}#${stage}@${dimension}`;
 
-/** Two decimals: enough to see a change, coarse enough to write down. */
-const roundRatio = (ratio: number) => Math.round(ratio * 100) / 100;
+/**
+ * Two decimals, rounded up: a growth just over its limit must not round into
+ * it. The subtracted sliver keeps 1.1 from becoming 1.11 in binary fractions.
+ */
+const roundRatio = (ratio: number) => Math.ceil(ratio * 100 - 1e-9) / 100;
 
 const growthVerdict = ({
   ratio,
@@ -267,7 +270,7 @@ const growthVerdict = ({
  * How work grows between two sizes, whatever it costs at either. A count that
  * passes its limit fails, unless it is recorded as over it; a recorded growth
  * follows the baseline's rules: it may not rise, and a fall is written down.
- * `smallestCount` stands in for a smaller count, so a handful of fixed reads
+ * A stage's `smallestCount` stands in for a smaller count, so a handful of reads
  * does not read as growth.
  */
 export const judgeScoreGrowth = <Work extends string>({
@@ -279,7 +282,7 @@ export const judgeScoreGrowth = <Work extends string>({
   pairs: readonly ScorePair<Work>[];
   stages: readonly Work[];
   overLimit: Readonly<Record<string, ScoreGrowthOverLimit>>;
-  smallestCount: number;
+  smallestCount: Readonly<Record<Work, number>>;
 }): ScoreRow[] => {
   const rows: ScoreRow[] = [];
   const judged = new Set<string>();
@@ -288,7 +291,7 @@ export const judgeScoreGrowth = <Work extends string>({
       const key = scoreGrowthKey({ shape, dimension, stage });
       judged.add(key);
       const ratio = roundRatio(
-        large[stage] / Math.max(small[stage], smallestCount),
+        large[stage] / Math.max(small[stage], smallestCount[stage]),
       );
       const limit = maxRatio[stage];
       const recorded = overLimit[key];

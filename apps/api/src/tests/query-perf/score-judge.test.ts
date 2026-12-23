@@ -43,7 +43,7 @@ const verdictOf = ({
     ],
     stages: STAGES,
     overLimit,
-    smallestCount: SMALLEST_COUNT,
+    smallestCount: { pages: SMALLEST_COUNT },
   });
   expect(rows).toHaveLength(1);
   return rows[0]?.verdict;
@@ -52,7 +52,11 @@ const verdictOf = ({
 describe("judgeScoreGrowth", () => {
   test("a cost that is high at both sizes passes; one that grows fails", () => {
     expect(verdictOf({ small: 50_000, large: 50_000 })).toBe(SCORE_VERDICT.ok);
+    expect(verdictOf({ small: 100, large: 110 })).toBe(SCORE_VERDICT.ok);
     expect(verdictOf({ small: 100, large: 111 })).toBe(SCORE_VERDICT.grew);
+    expect(verdictOf({ small: 10_000, large: 11_001 })).toBe(
+      SCORE_VERDICT.grew,
+    );
   });
 
   test("a recorded growth may only shrink, and leaves once within its limit", () => {
@@ -76,7 +80,7 @@ describe("judgeScoreGrowth", () => {
       pairs: [],
       stages: STAGES,
       overLimit: { [KEY]: { ratio: 5, owner: "search index" } },
-      smallestCount: SMALLEST_COUNT,
+      smallestCount: { pages: SMALLEST_COUNT },
     });
     expect(rows.map(({ verdict }) => verdict)).toEqual([
       SCORE_VERDICT.staleBaseline,
@@ -84,8 +88,8 @@ describe("judgeScoreGrowth", () => {
     expect(rows.every(isFailingRow)).toBe(true);
   });
 
-  test("the verdict follows the ratio and never the size", async () => {
-    await assertProperty(
+  test("the verdict follows the ratio and never the size", () => {
+    assertProperty(
       "search score growth ignores absolute cost",
       fc.property(
         fc.integer({ min: SMALLEST_COUNT, max: 10_000 }),
