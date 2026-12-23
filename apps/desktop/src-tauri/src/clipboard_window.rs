@@ -18,6 +18,7 @@ use crate::desktop_telemetry::{
   DesktopTimingReport,
 };
 use crate::device_preference::DevicePreference;
+use crate::onboarding::SetupWindow;
 use crate::window_placement::{self, WorkArea};
 
 pub(crate) const CLIPBOARD_WINDOW_LABEL: &str = "clipboard";
@@ -163,6 +164,23 @@ impl ClipboardStartupTrace {
   }
 }
 
+/// Who asked for the window.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum AskedBy {
+  /// Starting the app brings it up without anyone asking.
+  Launch,
+  Person,
+}
+
+impl ClipboardOpenKind {
+  fn asked_by(self) -> AskedBy {
+    match self {
+      Self::Launch => AskedBy::Launch,
+      Self::FirstOpen | Self::Prepared | Self::Reopen => AskedBy::Person,
+    }
+  }
+}
+
 /// How far the clipboard window is. Closing hides it; only a close the system
 /// forces destroys it, and the next request creates it again.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -174,7 +192,7 @@ enum WindowStage {
   /// Hidden with its page loaded, not opened yet.
   Prepared,
   /// Asked for; its page is loading and shows it once done.
-  Opening,
+  Opening(AskedBy),
   /// Shown at least once.
   Opened,
 }
@@ -191,11 +209,14 @@ enum OpenStep {
 }
 
 impl WindowStage {
-  fn open(&mut self) -> OpenStep {
+  fn open(&mut self, asked_by: AskedBy) -> OpenStep {
     let (next, step) = match *self {
-      Self::NotCreated => (Self::Opening, OpenStep::Create),
-      Self::Preparing => (Self::Opening, OpenStep::TakeOver),
-      Self::Opening => (Self::Opening, OpenStep::Wait),
+      Self::NotCreated => (Self::Opening(asked_by), OpenStep::Create),
+      Self::Preparing => (Self::Opening(asked_by), OpenStep::TakeOver),
+      Self::Opening(AskedBy::Launch) => (Self::Opening(asked_by), OpenStep::Wait),
+      Self::Opening(AskedBy::Person) => {
+        (Self::Opening(AskedBy::Person), OpenStep::Wait)
+      }
       // Stays prepared until it is really up: a failed first open is tried
       // again as one.
       Self::Prepared => (
@@ -218,16 +239,17 @@ impl WindowStage {
   }
 
   /// The page loaded. True when somebody waits for the window; a reload
-  /// never brings it up.
-  fn page_loaded(&mut self) -> bool {
+  /// never brings it up, and what a start opens by itself stays away from an
+  /// open setup.
+  fn page_loaded(&mut self, setup: SetupWindow) -> bool {
     match *self {
       Self::Preparing => {
         *self = Self::Prepared;
         false
       }
-      Self::Opening => {
+      Self::Opening(asked_by) => {
         *self = Self::Prepared;
-        true
+        asked_by == AskedBy::Person || setup == SetupWindow::Closed
       }
       Self::NotCreated | Self::Prepared | Self::Opened => false,
     }
@@ -243,7 +265,7 @@ impl WindowStage {
   /// There is no window, as it could not be created or was destroyed: the
   /// next request creates it. True when somebody still waits for this one.
   fn gone(&mut self) -> bool {
-    std::mem::replace(self, Self::NotCreated) == Self::Opening
+    matches!(std::mem::replace(self, Self::NotCreated), Self::Opening(_))
   }
 }
 
@@ -713,7 +735,7 @@ fn show_as(app: &AppHandle, created_kind: ClipboardOpenKind) {
 
   let trace = app.state::<ClipboardStartupTrace>();
   let step = change_stage(app, |stage| {
-    let step = stage.open();
+    let step = stage.open(created_kind.asked_by());
     match step {
       OpenStep::Create => trace.begin(requested, created_kind),
       OpenStep::TakeOver => trace.take_over(requested, created_kind),
@@ -888,7 +910,8 @@ fn create_window(
         return;
       }
       let app = window.app_handle();
-      if !change_stage(app, WindowStage::page_loaded) {
+      let setup = crate::onboarding::window_state();
+      if !change_stage(app, |stage| stage.page_loaded(setup)) {
         return;
       }
       position_window(app, &window);
@@ -1419,50 +1442,91 @@ mod tests {
   fn a_prepared_window_stays_hidden_until_it_is_asked_for() {
     let mut stage = WindowStage::default();
     assert!(stage.prepare());
-    assert!(!stage.page_loaded());
+    assert!(!stage.page_loaded(SetupWindow::Closed));
     // A reload while hidden does not show it either.
-    assert!(!stage.page_loaded());
+    assert!(!stage.page_loaded(SetupWindow::Closed));
     // A first open that failed is tried again as one.
-    assert_eq!(stage.open(), OpenStep::Present(ClipboardOpenKind::Prepared));
-    assert_eq!(stage.open(), OpenStep::Present(ClipboardOpenKind::Prepared));
+    assert_eq!(
+      stage.open(AskedBy::Person),
+      OpenStep::Present(ClipboardOpenKind::Prepared)
+    );
+    assert_eq!(
+      stage.open(AskedBy::Person),
+      OpenStep::Present(ClipboardOpenKind::Prepared)
+    );
     stage.presented();
-    assert_eq!(stage.open(), OpenStep::Present(ClipboardOpenKind::Reopen));
+    assert_eq!(
+      stage.open(AskedBy::Person),
+      OpenStep::Present(ClipboardOpenKind::Reopen)
+    );
   }
 
   #[test]
   fn a_window_asked_for_while_it_loads_is_shown_once_by_its_page() {
     let mut stage = WindowStage::default();
     assert!(stage.prepare());
-    assert_eq!(stage.open(), OpenStep::TakeOver);
+    assert_eq!(stage.open(AskedBy::Person), OpenStep::TakeOver);
     // Impatient presses neither show it blank nor create a second one.
-    assert_eq!(stage.open(), OpenStep::Wait);
-    assert!(stage.page_loaded());
+    assert_eq!(stage.open(AskedBy::Person), OpenStep::Wait);
+    assert!(stage.page_loaded(SetupWindow::Closed));
     stage.presented();
     // A reload never brings a hidden window up.
-    assert!(!stage.page_loaded());
-    assert_eq!(stage.open(), OpenStep::Present(ClipboardOpenKind::Reopen));
+    assert!(!stage.page_loaded(SetupWindow::Closed));
+    assert_eq!(
+      stage.open(AskedBy::Person),
+      OpenStep::Present(ClipboardOpenKind::Reopen)
+    );
+  }
+
+  #[test]
+  fn a_start_never_brings_the_window_over_an_open_setup() {
+    let mut stage = WindowStage::default();
+    assert_eq!(stage.open(AskedBy::Launch), OpenStep::Create);
+    assert!(!stage.page_loaded(SetupWindow::Open));
+    // It waits, loaded, for the person's own request.
+    assert_eq!(
+      stage.open(AskedBy::Person),
+      OpenStep::Present(ClipboardOpenKind::Prepared)
+    );
+
+    let mut stage = WindowStage::default();
+    assert_eq!(stage.open(AskedBy::Launch), OpenStep::Create);
+    assert!(stage.page_loaded(SetupWindow::Closed));
+  }
+
+  #[test]
+  fn the_person_asking_brings_the_window_over_an_open_setup() {
+    let mut stage = WindowStage::default();
+    assert_eq!(stage.open(AskedBy::Person), OpenStep::Create);
+    assert!(stage.page_loaded(SetupWindow::Open));
+
+    // Asked for while the start was still opening it.
+    let mut stage = WindowStage::default();
+    assert_eq!(stage.open(AskedBy::Launch), OpenStep::Create);
+    assert_eq!(stage.open(AskedBy::Person), OpenStep::Wait);
+    assert!(stage.page_loaded(SetupWindow::Open));
   }
 
   #[test]
   fn a_window_asked_for_first_is_never_prepared() {
     let mut stage = WindowStage::default();
-    assert_eq!(stage.open(), OpenStep::Create);
+    assert_eq!(stage.open(AskedBy::Person), OpenStep::Create);
     assert!(!stage.prepare());
-    assert_eq!(stage.open(), OpenStep::Wait);
-    assert!(stage.page_loaded());
+    assert_eq!(stage.open(AskedBy::Person), OpenStep::Wait);
+    assert!(stage.page_loaded(SetupWindow::Closed));
     assert!(!stage.prepare());
   }
 
   #[test]
   fn a_destroyed_window_is_created_again() {
     let mut stage = WindowStage::default();
-    assert_eq!(stage.open(), OpenStep::Create);
-    assert!(stage.page_loaded());
+    assert_eq!(stage.open(AskedBy::Person), OpenStep::Create);
+    assert!(stage.page_loaded(SetupWindow::Closed));
     stage.presented();
     assert!(!stage.gone());
     // Its page answering late does not count as a window.
-    assert!(!stage.page_loaded());
-    assert_eq!(stage.open(), OpenStep::Create);
+    assert!(!stage.page_loaded(SetupWindow::Closed));
+    assert_eq!(stage.open(AskedBy::Person), OpenStep::Create);
   }
 
   #[test]
@@ -1471,9 +1535,9 @@ mod tests {
     assert!(stage.prepare());
     assert!(!stage.gone());
     assert!(stage.prepare());
-    assert_eq!(stage.open(), OpenStep::TakeOver);
+    assert_eq!(stage.open(AskedBy::Person), OpenStep::TakeOver);
     assert!(stage.gone());
-    assert_eq!(stage.open(), OpenStep::Create);
+    assert_eq!(stage.open(AskedBy::Person), OpenStep::Create);
   }
 
   #[test]
