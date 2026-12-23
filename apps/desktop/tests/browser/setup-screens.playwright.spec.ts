@@ -172,8 +172,8 @@ const rowLooks = async (page: Page) =>
     ];
   });
 
-/** Cards that stop short of the main action's edge, or run past it. What
- *  is much narrower hugs its content, such as a row of keys. */
+/** Cards whose edges are not the title's and the main action's. A card is a
+ *  filled box with a solid border, outside the picture and the controls. */
 const cardsOffTheEdge = async (page: Page) =>
   await page.evaluate(() => {
     const action = document.querySelector("[data-step-action=primary]");
@@ -186,24 +186,38 @@ const cardsOffTheEdge = async (page: Page) =>
       const { left, right } = element.getBoundingClientRect();
       return rtl ? { end: left, start: right } : { end: right, start: left };
     };
-    const { start } = edges(title);
-    const { end } = edges(action);
     const isCard = (element: Element) => {
-      const { borderLeftWidth, borderRightWidth } = getComputedStyle(element);
+      const {
+        backgroundColor,
+        borderLeftStyle,
+        borderLeftWidth,
+        borderRightWidth,
+      } = getComputedStyle(element);
       return (
-        element.getBoundingClientRect().width > Math.abs(end - start) * 0.8 &&
+        borderLeftStyle === "solid" &&
         Number.parseFloat(borderLeftWidth) > 0 &&
         Number.parseFloat(borderRightWidth) > 0 &&
-        Math.abs(edges(element).start - start) < 1
+        backgroundColor !== "rgba(0, 0, 0, 0)" &&
+        element.getBoundingClientRect().width > 0 &&
+        element.closest("a, button, input, kbd, [data-setup-scene]") === null
       );
     };
-    return [...document.querySelectorAll("main *")]
+    const cards = [...document.querySelectorAll("main *")].filter(isCard);
+    const { start } = edges(title);
+    const { end } = edges(action);
+    return cards
       .filter(
-        (element) => isCard(element) && Math.abs(edges(element).end - end) >= 1,
+        (card) =>
+          !cards.some((other) => other !== card && other.contains(card)),
+      )
+      .map(edges)
+      .filter(
+        (card) =>
+          Math.abs(card.start - start) >= 1 || Math.abs(card.end - end) >= 1,
       )
       .map(
-        (element) =>
-          `a card ends at ${edges(element).end}, the main action at ${end}`,
+        (card) =>
+          `a card from ${card.start} to ${card.end}, the column from ${start} to ${end}`,
       );
   });
 
