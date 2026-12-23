@@ -1394,7 +1394,7 @@ const DetailsStep = ({
               }}
               value={language}
             >
-              <SelectTrigger>
+              <SelectTrigger aria-label={t("common.language")}>
                 <SelectValue />
               </SelectTrigger>
               <SelectPopup>

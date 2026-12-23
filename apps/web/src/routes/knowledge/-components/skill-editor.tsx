@@ -2258,6 +2258,7 @@ export function SkillFileTree({
     resources.map((resource) => [resource.id, resource]),
   );
   const t = useTranslations("knowledge.agentSkills");
+  const tCommon = useTranslations("common");
   const [request, setRequest] = useState<SkillTreeRequest | null>(null);
   const editable = access === "content" && !deletePending && !renamePending;
   const startRename = (id: string) => {
@@ -2410,6 +2411,7 @@ export function SkillFileTree({
           if (node.kind === "folder" && renamingFolderPath === node.id) {
             return (
               <InlineRenameInput
+                aria-label={tCommon("rename")}
                 onBlur={onCancelFolderRename}
                 onCancel={onCancelFolderRename}
                 onValueChange={setRenameValue}
@@ -2428,6 +2430,7 @@ export function SkillFileTree({
           ) {
             return (
               <InlineRenameInput
+                aria-label={tCommon("rename")}
                 onBlur={onCancelRename}
                 onCancel={onCancelRename}
                 onValueChange={setRenameValue}
@@ -2509,6 +2512,7 @@ function FolderCreateActions({
         <PopoverContent className="w-64">
           <div className="flex flex-col gap-2">
             <Input
+              aria-label={tSkills("newFileFilenamePlaceholder")}
               autoFocus
               onChange={(event) => setFilename(event.target.value)}
               onKeyDown={(event) => {
@@ -2620,6 +2624,7 @@ function RootAddMenu({
         <PopoverContent anchor={triggerRef} className="w-72">
           <div className="flex flex-col gap-2">
             <Input
+              aria-label={tSkills("newFilePathPlaceholder")}
               autoFocus
               onChange={(event) => setPath(event.target.value)}
               onKeyDown={(event) => {

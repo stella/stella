@@ -51,6 +51,7 @@ export const TaskNameField = ({
   return (
     <span className="block min-w-0 text-base font-semibold">
       <InlineRenameInput
+        aria-label={t("common.name")}
         aria-invalid={error !== undefined}
         maxLength={ENTITY_NAME_MAX_LENGTH}
         onCancel={rename.cancel}

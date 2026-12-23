@@ -1020,6 +1020,7 @@ export const AnonymizationFacet = ({
       <Form action={submitTerm}>
         <div className="flex flex-col gap-2 rounded-md border p-3">
           <Input
+            aria-label={t("inspector.anonymization.addPlaceholder")}
             autoComplete="off"
             disabled={createMutation.isPending}
             onChange={(event) =>

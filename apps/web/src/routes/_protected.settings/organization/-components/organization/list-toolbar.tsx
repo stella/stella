@@ -94,6 +94,7 @@ export const OrganizationListToolbar = ({
       search={
         <InputGroup>
           <InputGroupInput
+            aria-label={t("common.search")}
             ref={searchField}
             onChange={(e) => {
               const val = e.target.value;

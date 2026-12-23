@@ -1322,7 +1322,10 @@ const RegistryAutofillControl = ({
         }}
         value={registry}
       >
-        <SelectTrigger className="w-auto min-w-44">
+        <SelectTrigger
+          aria-label={t("templates.fieldLookupRegistry")}
+          className="w-auto min-w-44"
+        >
           <SelectValue />
         </SelectTrigger>
         <SelectPopup>
@@ -1336,6 +1339,7 @@ const RegistryAutofillControl = ({
         </SelectPopup>
       </Select>
       <Input
+        aria-label={t("templates.registryIdPlaceholder")}
         className="w-44"
         onChange={(e) => setCompanyId(e.target.value)}
         onKeyDown={(e) => {

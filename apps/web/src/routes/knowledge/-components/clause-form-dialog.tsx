@@ -256,7 +256,7 @@ const ClauseFormDialogBody = ({
               }
               value={form.categoryId || undefined}
             >
-              <SelectTrigger>
+              <SelectTrigger aria-label={t("common.category")}>
                 <SelectValue placeholder={t("common.uncategorized")} />
               </SelectTrigger>
               <SelectPopup>

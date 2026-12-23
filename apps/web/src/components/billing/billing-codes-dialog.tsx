@@ -259,7 +259,10 @@ const BillingCodesPanel = ({
 
   return (
     <Dialog onOpenChange={onOpenChange} open={open}>
-      <DialogPopup className="max-w-lg">
+      <DialogPopup
+        aria-label={t(CODE_DIALOG_HEADINGS[owner.scope])}
+        className="max-w-lg"
+      >
         <BlockingSubmissionGroup>
           <div className="flex flex-col gap-4 p-4">
             <div className="flex items-center justify-between pe-6">

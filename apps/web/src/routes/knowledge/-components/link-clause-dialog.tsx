@@ -470,7 +470,10 @@ export const LinkClauseDialog = ({
                 }
                 value={selectedVariantId ?? ""}
               >
-                <SelectTrigger className="w-full">
+                <SelectTrigger
+                  aria-label={t("clauses.variant")}
+                  className="w-full"
+                >
                   <SelectValue placeholder={t("clauses.variantDefault")} />
                 </SelectTrigger>
                 <SelectPopup>
@@ -519,7 +522,10 @@ export const LinkClauseDialog = ({
               }
               value={slotValue ?? SLOT_VALUE_NONE}
             >
-              <SelectTrigger className="w-full">
+              <SelectTrigger
+                aria-label={t("clauses.slotName")}
+                className="w-full"
+              >
                 <SelectValue placeholder={t("clauses.slotNone")} />
               </SelectTrigger>
               <SelectPopup>

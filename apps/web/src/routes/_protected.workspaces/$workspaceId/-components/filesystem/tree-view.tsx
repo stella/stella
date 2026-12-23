@@ -647,6 +647,7 @@ export const FilesystemView = ({ workspaceId, view }: FilesystemViewProps) => {
                             if (isEditingCrumb) {
                               return (
                                 <InlineEdit
+                                  inputAriaLabel={t("common.name")}
                                   onCancel={() => setEditingEntityId(null)}
                                   onChange={setBreadcrumbEditValue}
                                   onCommit={() => {
@@ -1225,6 +1226,7 @@ export const FilesystemRow = ({
     >
       {isEditing ? (
         <InlineEdit
+          inputAriaLabel={t("common.name")}
           className="max-w-full min-w-0"
           onCancel={cancelEditing}
           onChange={setEditValue}

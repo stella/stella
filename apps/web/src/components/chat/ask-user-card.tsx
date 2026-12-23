@@ -792,6 +792,7 @@ export const AskUserCard = ({
                       {!isDone && ownWords && (
                         <div className="flex gap-1.5">
                           <Input
+                            aria-label={q.question}
                             className="flex-1"
                             dir={contentDir(draft.text)}
                             onChange={(e) => {

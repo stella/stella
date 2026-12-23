@@ -154,6 +154,7 @@ const TemplateTagsDialogBody = ({
           )}
 
           <Input
+            aria-label={t("templates.tagPlaceholder")}
             autoFocus
             onChange={(e) => setInput(e.target.value)}
             onKeyDown={(e) => {

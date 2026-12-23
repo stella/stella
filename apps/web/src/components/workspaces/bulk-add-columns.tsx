@@ -648,7 +648,11 @@ const PropertyColumnsBody = ({
               }
               value={scopeDocType ?? SCOPE_ALL_VALUE}
             >
-              <SelectTrigger className="h-7 min-h-0 w-auto min-w-36" size="sm">
+              <SelectTrigger
+                aria-label={classifier.name}
+                className="h-7 min-h-0 w-auto min-w-36"
+                size="sm"
+              >
                 <SelectValue />
               </SelectTrigger>
               <SelectPopup>
@@ -958,6 +962,11 @@ const DraftCard = ({
     <div className={COMPOSER_CARD_CLASS}>
       <div className="flex items-center gap-2">
         <Input
+          aria-label={
+            isWorkspace
+              ? t("workspaces.properties.newColumnName")
+              : t("caseLaw.research.questionPlaceholder")
+          }
           autoComplete="off"
           autoFocus
           className="w-full"

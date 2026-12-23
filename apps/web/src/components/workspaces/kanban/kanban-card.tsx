@@ -220,6 +220,7 @@ export const KanbanCard = ({
   const nameElement =
     rename.state.mode === "edit" ? (
       <InlineEdit
+        inputAriaLabel={t("common.name")}
         onCancel={rename.cancel}
         onChange={rename.setDraft}
         onCommit={() => {

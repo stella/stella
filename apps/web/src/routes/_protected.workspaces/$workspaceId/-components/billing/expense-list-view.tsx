@@ -170,7 +170,7 @@ export const ExpenseListView = ({
 
       {/* Create dialog */}
       <Dialog onOpenChange={setFormOpen} open={formOpen}>
-        <DialogPopup className="max-w-md">
+        <DialogPopup aria-label={t("billing.addEntry")} className="max-w-md">
           <div className="p-4">
             <h3 className="mb-4 text-sm font-medium">
               {t("billing.addEntry")}
@@ -194,7 +194,7 @@ export const ExpenseListView = ({
         }}
         open={editingId !== null}
       >
-        <DialogPopup className="max-w-md">
+        <DialogPopup aria-label={t("billing.editEntry")} className="max-w-md">
           <div className="p-4">
             <h3 className="mb-4 text-sm font-medium">
               {t("billing.editEntry")}

@@ -58,6 +58,8 @@ export const EditableRow = ({
     contactId: contact.id,
   }));
 
+  const labelId = useId();
+  const buttonId = useId();
   const pending = useContactFieldPending(scope, field);
   const policy = EDITABLE_FIELD_POLICY[field];
   const inputAttributes = getEditableFieldInputAttributes(field);
@@ -141,6 +143,7 @@ export const EditableRow = ({
         {label && <span className={DETAIL_ROW_LABEL_CLASS}>{label}</span>}
         <InlineRenameInput
           {...inputAttributes}
+          aria-label={label}
           className="text-sm"
           dir={policy.valueKind === "text" ? "auto" : undefined}
           maxLength={
@@ -161,7 +164,11 @@ export const EditableRow = ({
 
   return (
     <div className="flex items-baseline gap-2">
-      {label && <span className={DETAIL_ROW_LABEL_CLASS}>{label}</span>}
+      {label && (
+        <span className={DETAIL_ROW_LABEL_CLASS} id={labelId}>
+          {label}
+        </span>
+      )}
       {/* Without a currency there is nothing to edit yet: the hint stands as
           plain text (a disabled Button would dim the already subtle hint). */}
       {rateNeedsCurrency ? (
@@ -170,9 +177,11 @@ export const EditableRow = ({
         </TruncatedText>
       ) : (
         <Button
+          aria-labelledby={label ? `${labelId} ${buttonId}` : undefined}
           className="min-w-0 overflow-hidden"
           disabled={pending}
           disabledReason={t("common.saving")}
+          id={buttonId}
           onClick={() => rename.startEditing()}
           variant="plain"
         >

@@ -36,6 +36,7 @@ export const AddContactMethodForm = ({
     layout="inline"
   >
     <Input
+      aria-label={placeholder}
       className="h-8 min-w-0 flex-1 text-sm"
       disabled={disabled}
       inputMode={inputMode}

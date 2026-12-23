@@ -1113,6 +1113,7 @@ const UserInstructionsSection = ({
       {expanded && (
         <div className="border-t p-2">
           <Textarea
+            aria-label={t("workspaces.importOrganizer.instructionsPlaceholder")}
             className="min-h-16"
             disabled={disabled}
             maxLength={USER_INSTRUCTIONS_MAX}
@@ -1615,6 +1616,7 @@ const InlineNameInput = ({
 
   return (
     <Input
+      aria-label={placeholder}
       className="hover:border-input/40 focus-within:bg-background focus-within:border-input border-transparent bg-transparent shadow-none"
       disabled={disabled}
       onBlur={() => {
@@ -1693,6 +1695,7 @@ const DeleteFoldersSection = ({
               key={folder.entityId}
             >
               <Checkbox
+                aria-label={folder.folderPath}
                 checked={folder.selected}
                 className="mt-0.5"
                 disabled={disabled}

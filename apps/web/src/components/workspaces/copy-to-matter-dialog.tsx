@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useId, useRef, useState } from "react";
 
 import { useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
@@ -87,6 +87,48 @@ export const CopyToMatterDialog = ({
     </DialogPopup>
   </Dialog>
 );
+
+type OperationChoiceProps = {
+  mode: MoveMode;
+  onChange: (mode: MoveMode) => void;
+  submitting: boolean;
+};
+
+const OperationChoice = ({
+  mode,
+  onChange,
+  submitting,
+}: OperationChoiceProps) => {
+  const t = useTranslations();
+  const operationId = useId();
+  return (
+    <div aria-labelledby={operationId} className="space-y-2" role="group">
+      <Label id={operationId} render={<span />}>
+        {t("workspaces.copyToMatter.operation")}
+      </Label>
+      <div className="flex gap-2">
+        <Button
+          disabled={submitting}
+          disabledReason={t("common.loading")}
+          onClick={() => onChange("copy")}
+          size="sm"
+          variant={mode === "copy" ? "default" : "outline"}
+        >
+          {t("workspaces.copyToMatter.copyOption")}
+        </Button>
+        <Button
+          disabled={submitting}
+          disabledReason={t("common.loading")}
+          onClick={() => onChange("move")}
+          size="sm"
+          variant={mode === "move" ? "default" : "outline"}
+        >
+          {t("workspaces.copyToMatter.moveOption")}
+        </Button>
+      </div>
+    </div>
+  );
+};
 
 type CopyToMatterFormProps = Omit<
   CopyToMatterDialogProps,
@@ -403,30 +445,11 @@ const CopyToMatterForm = ({
       </DialogHeader>
 
       <DialogPanel className="space-y-4" inert={submitting}>
-        {/* Copy/Move toggle */}
-        <div className="space-y-2">
-          <Label>{t("workspaces.copyToMatter.operation")}</Label>
-          <div className="flex gap-2">
-            <Button
-              disabled={submitting}
-              disabledReason={t("common.loading")}
-              onClick={() => setMode("copy")}
-              size="sm"
-              variant={mode === "copy" ? "default" : "outline"}
-            >
-              {t("workspaces.copyToMatter.copyOption")}
-            </Button>
-            <Button
-              disabled={submitting}
-              disabledReason={t("common.loading")}
-              onClick={() => setMode("move")}
-              size="sm"
-              variant={mode === "move" ? "default" : "outline"}
-            >
-              {t("workspaces.copyToMatter.moveOption")}
-            </Button>
-          </div>
-        </div>
+        <OperationChoice
+          mode={mode}
+          onChange={setMode}
+          submitting={submitting}
+        />
 
         <MatterTargetPicker
           excludeWorkspaceId={sourceWorkspaceId}
