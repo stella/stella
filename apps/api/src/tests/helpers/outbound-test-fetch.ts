@@ -11,7 +11,7 @@ import * as v from "valibot";
 import type { GraphAccess } from "@/api/handlers/sharepoint/graph-client";
 import { grantThirdPartyOutboundPermit } from "@/api/lib/auth/third-party-outbound-permit";
 import {
-  isRedirectStatus,
+  isRefusedRedirect,
   outboundRequests,
   responseBodyToReadableStream,
   SafeOutboundFetchError,
@@ -59,14 +59,14 @@ const streamFromTestFetch: typeof outboundRequests.stream = async ({
         ...(body === undefined ? {} : { body }),
         headers: new Headers(headers),
         method,
-        redirect,
+        redirect: redirect === "error" ? "error" : "manual",
         ...(signal === undefined ? {} : { signal }),
       }),
     catch: (cause) =>
       new SafeOutboundFetchError({ message: "Outbound request failed", cause }),
   });
   return answer.andThen((response) =>
-    redirect === "error" && isRedirectStatus(response.status)
+    isRefusedRedirect(response.status, redirect)
       ? Result.err(
           new SafeOutboundFetchError({ message: "Redirects are not allowed" }),
         )

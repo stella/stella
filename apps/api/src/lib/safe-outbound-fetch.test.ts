@@ -678,60 +678,81 @@ describe("fetchWithResolvedAddress", () => {
     );
   });
 
-  test("a 304 answers a conditional read; it is not a redirect", async () => {
+  const answeringStatus = async (
+    status: number,
+    run: (options: {
+      permit: ReturnType<typeof grantThirdPartyOutboundPermit>;
+      addresses: [{ address: string; family: 4 }];
+      maxBytes: number;
+      timeoutMs: number;
+      url: URL;
+    }) => Promise<void>,
+  ) => {
     await withHttpServer(
       (_request, response) => {
-        response.writeHead(304, { ETag: '"known"' });
-        response.end();
+        response.writeHead(status, { Location: "/elsewhere" });
+        response.end(status === 304 ? undefined : '{"access_token":"x"}');
       },
       async (port) => {
-        const options = {
+        await run({
           permit: grantThirdPartyOutboundPermit(),
           addresses: [{ address: "127.0.0.1", family: 4 }],
-          headers: { "If-None-Match": '"known"' },
           maxBytes: 1024,
           timeoutMs: HAPPY_PATH_TIMEOUT_MS,
           url: new URL(`http://example.test:${port}/item`),
-        } as const;
-        const streamed = (
-          await fetchStreamWithResolvedAddress(options)
-        ).unwrap();
-        expect(streamed.status).toBe(304);
-        await streamed.body.cancel();
-        const read = (await fetchWithResolvedAddress(options)).unwrap();
-        expect(read.status).toBe(304);
+        });
       },
     );
-  });
+  };
 
-  test.each([300, 304, 305, 306])(
-    "a %i is a failed answer to a caller that refuses redirects",
+  test.each([300, 301, 302, 303, 304, 305, 306, 307, 308])(
+    "a %i is refused unless the caller asks for it",
     async (status) => {
-      await withHttpServer(
-        (_request, response) => {
-          response.writeHead(status, { Location: "/elsewhere" });
-          response.end(status === 304 ? undefined : '{"access_token":"x"}');
-        },
-        async (port) => {
-          const options = {
-            permit: grantThirdPartyOutboundPermit(),
-            addresses: [{ address: "127.0.0.1", family: 4 }],
-            maxBytes: 1024,
-            redirect: "error",
-            timeoutMs: HAPPY_PATH_TIMEOUT_MS,
-            url: new URL(`http://example.test:${port}/item`),
-          } as const;
-          const streamed = (
-            await fetchStreamWithResolvedAddress(options)
-          ).unwrap();
-          expect(streamed).toMatchObject({ ok: false, status });
-          await streamed.body.cancel();
-          const read = (await fetchWithResolvedAddress(options)).unwrap();
-          expect(read).toMatchObject({ ok: false, status });
-        },
-      );
+      await answeringStatus(status, async (options) => {
+        for (const redirect of [undefined, "error"] as const) {
+          const streamed = await fetchStreamWithResolvedAddress({
+            ...options,
+            redirect,
+          });
+          expect(streamed.isErr() && streamed.error.message).toBe(
+            "Redirects are not allowed",
+          );
+          const read = await fetchWithResolvedAddress({ ...options, redirect });
+          expect(read.isErr() && read.error.message).toBe(
+            "Redirects are not allowed",
+          );
+        }
+      });
     },
   );
+
+  test.each([300, 301, 302, 303, 305, 306, 307, 308])(
+    "a conditional read is refused a %i",
+    async (status) => {
+      await answeringStatus(status, async (options) => {
+        const streamed = await fetchStreamWithResolvedAddress({
+          ...options,
+          redirect: "not-modified",
+        });
+        expect(streamed.isErr() && streamed.error.message).toBe(
+          "Redirects are not allowed",
+        );
+      });
+    },
+  );
+
+  test("a conditional read gets its 304, with nothing in it", async () => {
+    await answeringStatus(304, async (options) => {
+      const streamed = (
+        await fetchStreamWithResolvedAddress({
+          ...options,
+          redirect: "not-modified",
+        })
+      ).unwrap();
+      expect(streamed).toMatchObject({ ok: false, status: 304 });
+      expect(await new Response(streamed.body).text()).toBe("");
+    });
+  });
 
   test("a streamed request sends a PUT's bytes whole", async () => {
     const sent = new Uint8Array(200_000).map((_, index) => index % 251);

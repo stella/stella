@@ -44,6 +44,7 @@ import {
   isOutboundResponseTooLarge,
   isRedirectStatus,
   type SafeOutboundFetchError,
+  type SafeOutboundStreamRedirectMode,
 } from "@/api/lib/safe-outbound-fetch";
 import type { AccessToken } from "@/api/lib/secret-brands";
 
@@ -89,7 +90,7 @@ type MicrosoftRequest = {
   method: "GET" | "POST" | "PUT" | "DELETE";
   headers: Record<string, string>;
   body?: string | Uint8Array | undefined;
-  redirect: "error" | "manual";
+  redirect: SafeOutboundStreamRedirectMode;
   /** The most the caller reads of the answer. */
   maxBytes: number;
   signal?: AbortSignal | undefined;
@@ -470,7 +471,8 @@ type GraphGet = {
   graphAccess: GraphAccess;
   path: string;
   query: URLSearchParams;
-  headers?: Record<string, string>;
+  /** The ETag last seen, for a caller that reads a 304 as an answer. */
+  ifNoneMatch?: string | undefined;
   signal?: AbortSignal | undefined;
 };
 
@@ -478,7 +480,7 @@ const sendGraphGet = async ({
   graphAccess,
   path,
   query,
-  headers,
+  ifNoneMatch,
   signal,
 }: GraphGet): Promise<Result<Response, HandlerError<502>>> => {
   const url = new URL(`${GRAPH_API_BASE_URL}${path}`);
@@ -488,11 +490,11 @@ const sendGraphGet = async ({
     url,
     method: "GET",
     headers: {
-      ...headers,
+      ...(ifNoneMatch === undefined ? {} : { "If-None-Match": ifNoneMatch }),
       Authorization: `Bearer ${graphAccess.accessToken}`,
       Accept: "application/json",
     },
-    redirect: "error",
+    redirect: ifNoneMatch === undefined ? "error" : "not-modified",
     maxBytes: GRAPH_JSON_MAX_BYTES,
     signal,
     timeout: { type: "headers", ms: GRAPH_FETCH_TIMEOUT_MS },
@@ -1021,9 +1023,7 @@ export const getSharepointDriveItemIfChanged = async ({
     graphAccess: request.graphAccess,
     path: driveItemPathOf(request),
     query: new URLSearchParams({ $select: DRIVE_FILE_SELECT }),
-    ...(ifNoneMatch === null
-      ? {}
-      : { headers: { "If-None-Match": ifNoneMatch } }),
+    ifNoneMatch: ifNoneMatch ?? undefined,
     signal,
   });
   if (Result.isError(response)) {

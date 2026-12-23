@@ -149,7 +149,37 @@ const toOutboundFailure = (cause: unknown): SafeOutboundFetchError =>
 
 type SafeOutboundRedirectMode = "error" | "manual";
 
-/** The statuses `fetch` treats as a redirect; a 304 answers a conditional read. */
+/**
+ * `not-modified` is for a conditional read: a 304 is one of its answers, and
+ * every other 3xx is refused as under `error`.
+ */
+export type SafeOutboundStreamRedirectMode =
+  SafeOutboundRedirectMode | "not-modified";
+
+const NOT_MODIFIED_STATUS = 304;
+
+/** Whether a caller that asked for `redirect` gets no answer at `status`. */
+export const isRefusedRedirect = (
+  status: number,
+  redirect: SafeOutboundStreamRedirectMode,
+): boolean => {
+  if (status < 300 || status >= 400) {
+    return false;
+  }
+  switch (redirect) {
+    case "error":
+      return true;
+    case "not-modified":
+      return status !== NOT_MODIFIED_STATUS;
+    case "manual":
+      return false;
+    default:
+      redirect satisfies never;
+      return panic("Unhandled redirect mode");
+  }
+};
+
+/** The statuses that name another address to ask. */
 const REDIRECT_STATUSES: ReadonlySet<number> = new Set([
   301, 302, 303, 307, 308,
 ]);
@@ -328,7 +358,7 @@ const executeResolvedAddressRequest = async (
               reject(cause);
             });
 
-            if (isRedirectStatus(status) && redirect === "error") {
+            if (isRefusedRedirect(status, redirect)) {
               response.destroy(
                 new SafeOutboundFetchError({
                   message: "Redirects are not allowed",
@@ -389,7 +419,7 @@ const executeResolvedAddressStreamRequest = async ({
   headers?: SafeOutboundHeaders | undefined;
   maxBytes: number;
   method?: string | undefined;
-  redirect?: SafeOutboundRedirectMode | undefined;
+  redirect?: SafeOutboundStreamRedirectMode | undefined;
   signal?: AbortSignal | undefined;
   timeoutMs: number;
   url: URL;
@@ -445,7 +475,7 @@ const executeResolvedAddressStreamRequest = async ({
             const status = response.statusCode ?? 0;
             const responseHeaders = headersFromIncoming(response.headers);
 
-            if (isRedirectStatus(status) && redirect === "error") {
+            if (isRefusedRedirect(status, redirect)) {
               reject(
                 new SafeOutboundFetchError({
                   message: "Redirects are not allowed",
@@ -961,7 +991,7 @@ type OutboundStreamRequestOptions = {
   maxBytes: number;
   method?: string | undefined;
   network?: OutboundNetworkPolicy | undefined;
-  redirect?: SafeOutboundRedirectMode | undefined;
+  redirect?: SafeOutboundStreamRedirectMode | undefined;
   signal?: AbortSignal | undefined;
   url: string | URL;
   /** For a service whose signed links run past the default URL length. */
