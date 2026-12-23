@@ -775,6 +775,29 @@ test("a restore between two pages ends the link before the second is written", a
   expect(await ownerOf("b-2")).toBe("b-2");
 });
 
+test("a restore between two pages ends a dry run before it counts the second", async () => {
+  await storeAll("a", "a-2", "b", "b-2");
+  let restored = false;
+  const { outcome } = await run({
+    pairs: [twin("a", "a-2"), twin("b", "b-2")],
+    action: "link",
+    dryRun: true,
+    pageSize: 1,
+    isPartLoaded: async () => await Promise.resolve(!restored),
+    write: () => panic("A dry run opens no write"),
+    log: (event) => {
+      if (event === "case_law.source_twins.survey_progress") {
+        restored = true;
+      }
+    },
+  });
+  expect(outcome).toEqual({
+    type: "refused",
+    refusal: "part-not-loaded",
+    counts: { ready: 1 },
+  });
+});
+
 test("the key of a file to link names its run and part, or is refused", () => {
   const partOf = (pairsKey: string) =>
     sourceTwinPartOf({ action: "link", pairsKey });

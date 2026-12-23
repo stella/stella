@@ -10,6 +10,11 @@ import {
   type VerdictKind,
 } from "@stll/db-load-gate/health";
 
+import {
+  type BulkLoadRefusal,
+  rerunMayPass,
+} from "@/api/handlers/case-law/ingestion/bulk-load/refusal";
+
 /** What the shared load governor needs from the process running a load. */
 export type BulkLoadGovernor = {
   /** The database's load verdict, read fresh before every chunk. */
@@ -261,14 +266,27 @@ export type ChunkGovernor = ReturnType<typeof createChunkGovernor>;
 /** The exit code of a run a rerun resumes: the governor, or a stop, ended it. */
 const RETRYABLE_EXIT_CODE = 2;
 
-/** The exit code of a run that did not start: the same call is refused again. */
+/** The exit code of a run whose same call is refused again. */
 const REFUSED_EXIT_CODE = 1;
 
+type GovernedRunOutcome = {
+  type: string;
+  /** Why a stopped run ended, with the refusal when one ended it. */
+  stop?: string | { type: string; refusal?: BulkLoadRefusal };
+};
+
 /** How a load, a restore or a twin run tells its launcher what became of it. */
-export const governedRunExitCode = ({ type }: { type: string }): number => {
+export const governedRunExitCode = ({
+  type,
+  stop,
+}: GovernedRunOutcome): number => {
   switch (type) {
     case "stopped":
-      return RETRYABLE_EXIT_CODE;
+      return typeof stop === "object" &&
+        stop.refusal !== undefined &&
+        !rerunMayPass(stop.refusal)
+        ? REFUSED_EXIT_CODE
+        : RETRYABLE_EXIT_CODE;
     case "refused":
       return REFUSED_EXIT_CODE;
     default:

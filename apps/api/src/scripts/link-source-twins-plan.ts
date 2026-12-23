@@ -448,10 +448,15 @@ export const runSourceTwins = async ({
     );
     const readingAt = governor.clock();
     // db-await-in-loop: one survey per page, read right before the page's write
-    const surveyed = await read(
-      async (tx) =>
-        await surveySourceTwinsTx(tx, sourceId, page, admission.grant),
+    const surveyed = await read(async (tx) =>
+      // A page that writes nothing never asks in the write below.
+      action === "link" && !(await isPartLoaded(tx))
+        ? null
+        : await surveySourceTwinsTx(tx, sourceId, page, admission.grant),
     );
+    if (surveyed === null) {
+      return { type: "refused", refusal: "part-not-loaded", counts: counts() };
+    }
     const readMs = measuredMs(governor.clock, readingAt);
     const twins = surveyed.flatMap(({ pair, state, stored }) =>
       state === ACTS_ON[action] && stored !== null ? [{ pair, stored }] : [],

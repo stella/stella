@@ -557,6 +557,41 @@ test("a restored shard is not loaded and does not open again, whatever its check
   }
 });
 
+test("a load still running takes no chunk of a restored part, nor of a shard it opens later", async () => {
+  (await open()).unwrap("the shard opens");
+  const later = { ...key, shardId: `${key.shardId}-later` };
+  const claim = async (shardKey: typeof key) =>
+    await inGate(async (tx) => {
+      await claimBulkLoadChunkTx(tx, { key: shardKey, fromRecord: 0 });
+      return "claimed";
+    });
+  expect(await claim(key)).toBe("claimed");
+  await inGate(
+    async (tx) =>
+      await markBulkPartRestoredTx(tx, {
+        sourceId: SOURCE_ID,
+        runId: key.runId,
+        extract: TEST_EXTRACT,
+        part: TEST_PART,
+      }),
+  );
+  await db.execute(sql`
+    INSERT INTO case_law_bulk_load_shards
+      (source_id, run_id, shard_id, writes, extract, part, manifest_sha256,
+       decisions, quarantined)
+    SELECT source_id, run_id, ${later.shardId}, writes, extract, part,
+           manifest_sha256, decisions, quarantined
+      FROM case_law_bulk_load_shards
+     WHERE shard_id = ${key.shardId}
+  `);
+  for (const shardKey of [key, later]) {
+    expect(
+      // db-await-in-loop: each shard is one case
+      String(await rejectionOf(claim(shardKey))),
+    ).toContain("was restored");
+  }
+});
+
 test("a login the ledger does not admit reads whether a part is loaded", async () => {
   (await open()).unwrap("the shard opens");
   await db

@@ -1,6 +1,15 @@
 import { panic, Result } from "better-result";
-import { and, asc, eq, isNotNull, isNull, type SQL, sql } from "drizzle-orm";
-import type { PgUpdateSetSource } from "drizzle-orm/pg-core";
+import {
+  and,
+  asc,
+  eq,
+  exists,
+  isNotNull,
+  isNull,
+  type SQL,
+  sql,
+} from "drizzle-orm";
+import { alias, type PgUpdateSetSource } from "drizzle-orm/pg-core";
 import { isDeepStrictEqual } from "node:util";
 
 import { chunk as chunkItems } from "@stll/concurrency/chunk";
@@ -313,8 +322,9 @@ const ledgerMoved = (key: BulkLoadShardKey, fromRecord: number) =>
   });
 
 /**
- * Check, first in a chunk's transaction, that the shard still stands at the
- * chunk's `fromRecord`, and abort the transaction whole (`ledger-moved`)
+ * Check, first in a chunk's transaction, that no restore wrote over the
+ * shard's part (`ledger-mismatch`) and that the shard still stands at the
+ * chunk's `fromRecord` (`ledger-moved`), and abort the transaction whole
  * otherwise: a second load of the shard stops before any row work instead
  * of after it. A plain read: chunk transactions run one at a time inside the
  * exclusive graph gate, which the transaction's type proves it holds, so the
@@ -325,12 +335,39 @@ export const claimBulkLoadChunkTx = async (
   tx: ExclusiveCitationGraphTransaction<Transaction>,
   { key, fromRecord }: { key: BulkLoadShardKey; fromRecord: number },
 ): Promise<void> => {
+  const ofPart = alias(caseLawBulkLoadShards, "of_part");
   const [row] = await tx
-    .select({ nextRecord: caseLawBulkLoadShards.nextRecord })
+    .select({
+      nextRecord: caseLawBulkLoadShards.nextRecord,
+      // The whole part: a restore marks the shards opened before it, and a
+      // load still running may open the next one after it.
+      isPartRestored: exists(
+        tx
+          .select({ shardId: ofPart.shardId })
+          .from(ofPart)
+          .where(
+            and(
+              eq(ofPart.sourceId, caseLawBulkLoadShards.sourceId),
+              eq(ofPart.runId, caseLawBulkLoadShards.runId),
+              eq(ofPart.extract, caseLawBulkLoadShards.extract),
+              eq(ofPart.part, caseLawBulkLoadShards.part),
+              sql`${ofPart.finalization} ->> 'outcome' = 'restored'`,
+            ),
+          ),
+      ).mapWith(Boolean),
+    })
     .from(caseLawBulkLoadShards)
     .where(shardWhere(key));
   if (row === undefined) {
     panic(`Shard ${key.shardId} of run ${key.runId} was never opened`);
+  }
+  if (row.isPartRestored) {
+    abortTransaction(
+      new BulkLoadRefusedError({
+        message: `The part of shard ${key.shardId} of run ${key.runId} was restored; the run loads nothing more`,
+        refusal: { type: "ledger-mismatch" },
+      }),
+    );
   }
   if (row.nextRecord !== fromRecord) {
     abortTransaction(ledgerMoved(key, fromRecord));
