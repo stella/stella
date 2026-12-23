@@ -85,6 +85,22 @@ export const closeInspectorTabsForMatters = (
   applyClosedTabs((state) => closeTabsForMatters(state, workspaceIds));
 };
 
+/** Shows what the restored tabs of these matters saved. */
+export const confirmInspectorMatters = (
+  workspaceIds: readonly string[],
+): void => {
+  const { uncheckedMatterIds } = useInspectorTabsStore.getState();
+  if (!workspaceIds.some((id) => uncheckedMatterIds.has(id))) {
+    return;
+  }
+  const confirmed = new Set(workspaceIds);
+  useInspectorTabsStore.setState({
+    uncheckedMatterIds: new Set(
+      [...uncheckedMatterIds].filter((id) => !confirmed.has(id)),
+    ),
+  });
+};
+
 const applyClosedTabs = (
   close: (
     state: InspectorTabsStore,
