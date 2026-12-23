@@ -10,6 +10,7 @@ const tags = {
   invoiceCorrection: "@core-invoice-correction",
   expenseToInvoice: "@core-expense-to-invoice",
   rateApplies: "@core-rate-applies",
+  invoiceExport: "@core-invoice-export",
 } as const;
 
 const expenseList = v.object({ items: v.array(v.object({ id: v.string() })) });
@@ -63,6 +64,17 @@ export const moneyArea = {
       "log-time",
       "navigation",
       "time-entry",
+    ],
+    [tags.invoiceExport]: [
+      "export-invoice-pdf",
+      "export-invoice",
+      "download",
+      "export-invoice",
+      "download",
+      "navigation",
+      "export-month",
+      "download",
+      "invoice",
     ],
   },
   writes: {
@@ -149,7 +161,18 @@ export const moneyArea = {
       domain: "rates",
     },
   },
-  asks: {},
+  asks: {
+    "export-invoice-pdf": {
+      pattern:
+        /^POST \/v1\/invoices\/(?<workspaceId>[^/]+)\/(?<invoiceId>[^/]+)\/pdf$/u,
+    },
+    "export-invoice": {
+      pattern: /^POST \/v1\/invoices\/(?<workspaceId>[^/]+)\/export$/u,
+    },
+    "export-month": {
+      pattern: /^POST \/v1\/invoice-reports\/monthly\/export$/u,
+    },
+  },
   reads: {
     "time-entry": {
       pattern:
