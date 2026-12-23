@@ -53,6 +53,8 @@
     "appNameOnlyApps": "Aplicaciones que registran solo el nombre",
     "batchCreated": "{count, plural, one {# borrador creado} other {# borradores creados}}",
     "batchFailed": "No se pudieron crear los borradores. Inténtelo de nuevo.",
+    "batchMissingRate": "No hay una tarifa vigente para este asunto, esta persona y esta fecha. Añada una tarifa o registre el tiempo como no facturable.",
+    "batchMissingRateAskAdministrator": "No hay ninguna tarifa establecida para este asunto, esta persona y esta fecha. Pida a un administrador que establezca una o registre el tiempo como no facturable.",
     "billingDraftsForgetPreference": "Olvidar la preferencia",
     "billingDraftsGranted": "Redacta las descripciones de tus registros de tiempo.",
     "billingDraftsManaged": "Tu organización ha desactivado los borradores de stella IA en este ordenador.",

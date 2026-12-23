@@ -53,6 +53,8 @@
     "appNameOnlyApps": "Apps mit Aufzeichnung nur des Namens",
     "batchCreated": "{count, plural, one {# Entwurf erstellt} other {# Entwürfe erstellt}}",
     "batchFailed": "Entwürfe konnten nicht erstellt werden. Versuchen Sie es erneut.",
+    "batchMissingRate": "Für diese Akte, diese Person und dieses Datum ist kein gültiger Stundensatz hinterlegt. Fügen Sie einen Stundensatz hinzu oder erfassen Sie die Zeit als nicht abrechenbar.",
+    "batchMissingRateAskAdministrator": "Für diese Akte, diese Person und dieses Datum ist kein Stundensatz hinterlegt. Bitten Sie einen Administrator, einen Stundensatz zu hinterlegen, oder erfassen Sie die Zeit als nicht abrechenbar.",
     "billingDraftsForgetPreference": "Vorgabe vergessen",
     "billingDraftsGranted": "Entwirft die Beschreibungen Ihrer Zeiteinträge.",
     "billingDraftsManaged": "Ihre Organisation hat Entwürfe von stella KI auf diesem Computer deaktiviert.",

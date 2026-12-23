@@ -35,3 +35,7 @@ export type ChatLocalRunRefusal =
   (typeof CHAT_LOCAL_RUN_REFUSAL)[keyof typeof CHAT_LOCAL_RUN_REFUSAL];
 
 export const TIME_ENTRY_RATE_REQUIRED_CODE = "time_entry_rate_required";
+/** The same refusal for a member who cannot add the missing rate. Only the
+ * desktop batch answers it: that client does not know the member's role. */
+export const TIME_ENTRY_RATE_ADMIN_REQUIRED_CODE =
+  "time_entry_rate_admin_required";

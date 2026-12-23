@@ -53,6 +53,8 @@
     "appNameOnlyApps": "Aplikace se záznamem pouze názvu",
     "batchCreated": "{count, plural, one {Vytvořen # koncept} few {Vytvořeny # koncepty} other {Vytvořeno # konceptů}}",
     "batchFailed": "Koncepty se nepodařilo vytvořit. Zkuste to znovu.",
+    "batchMissingRate": "Pro tento spis, osobu a datum není nastavena platná sazba. Přidejte sazbu nebo zaznamenejte čas jako nefakturovatelný.",
+    "batchMissingRateAskAdministrator": "Pro tento spis, osobu a datum není nastavena sazba. Požádejte správce o její nastavení, nebo zaznamenejte čas jako nefakturovatelný.",
     "billingDraftsForgetPreference": "Zapomenout preferenci",
     "billingDraftsGranted": "Navrhuje popisy vašich časových záznamů.",
     "billingDraftsManaged": "Vaše organizace v tomto počítači vypnula návrhy od služby stella AI.",
