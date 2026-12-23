@@ -10,10 +10,10 @@ import {
   expenses,
   invoiceLines,
   invoices,
-  sellerProfiles,
   timeEntries,
   vatRates,
 } from "@/api/db/schema";
+import { markRlsDatabase } from "@/api/db/scoped";
 import type addEntries from "@/api/handlers/invoices/entries/add";
 import readInvoiceById from "@/api/handlers/invoices/get";
 import { AUDIT_ACTION } from "@/api/lib/audit-log";
@@ -27,6 +27,7 @@ import { createTestHandlerContext } from "@/api/tests/helpers/handler-context";
 import {
   ISSUABLE_BUYER_PARTICULARS,
   ISSUABLE_SELLER_PARTICULARS,
+  seedSellerProfile,
 } from "@/api/tests/helpers/issuing-seller";
 
 const INVOICE_DATE = "2026-02-02";
@@ -109,27 +110,18 @@ const EARLIER_LINE = lineState("Earlier work", STORED_NET, {
 });
 
 const seedSeller = async (
-  { organizationId, scopedRead }: BillingWorkflow,
+  { db, organizationId }: BillingWorkflow,
   seller: AddedWorkScenario["seller"],
-) => {
-  if (seller === null) {
-    return null;
-  }
-  const id = createSafeId<"sellerProfile">();
-  // Seller profiles enforce RLS even on the table owner.
-  await scopedRead(async (tx) => {
-    await tx.insert(sellerProfiles).values({
-      id,
-      organizationId,
-      legalName: "Example Legal",
-      ...ISSUABLE_SELLER_PARTICULARS,
-      ...seller,
-      defaultCurrency: "USD",
-      isDefault: false,
-    });
-  });
-  return id;
-};
+) =>
+  seller === null
+    ? null
+    : await seedSellerProfile(markRlsDatabase(db), organizationId, {
+        legalName: "Example Legal",
+        ...ISSUABLE_SELLER_PARTICULARS,
+        ...seller,
+        defaultCurrency: "USD",
+        isDefault: false,
+      });
 
 type SeedDraftOptions = {
   scenario: AddedWorkScenario;

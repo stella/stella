@@ -10,7 +10,6 @@ import {
   expenses,
   featureEnrolments,
   invoices,
-  sellerProfiles,
   workspaceMembers,
   workspaces,
 } from "@/api/db/schema";
@@ -24,7 +23,7 @@ import {
   mintAuthProviderId,
   mintAuthProviderIdValue,
 } from "@/api/tests/helpers/auth-provider-id";
-import { ISSUABLE_SELLER_PARTICULARS } from "@/api/tests/helpers/issuing-seller";
+import { seedIssuingSeller } from "@/api/tests/helpers/issuing-seller";
 import { deleteOrganizationsForTest } from "@/api/tests/helpers/organization-deletion";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 
@@ -118,15 +117,10 @@ if (!databaseUrl || !runPostgresTests) {
               description: "Filing",
               status: BILLING_STATUS.APPROVED,
             });
-            const sellerProfileId = createSafeId<"sellerProfile">();
-            await setup.db.insert(sellerProfiles).values({
-              id: sellerProfileId,
+            const sellerProfileId = await seedIssuingSeller(
+              markRlsDatabase(setup.db),
               organizationId,
-              legalName: "Billing",
-              ...ISSUABLE_SELLER_PARTICULARS,
-              country: "DE",
-              defaultCurrency: "USD",
-            });
+            );
             await setup.db.insert(invoices).values({
               id: invoiceId,
               organizationId,
