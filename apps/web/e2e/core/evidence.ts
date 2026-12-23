@@ -62,7 +62,8 @@ const reads = {
 type RouteWriteKind = keyof typeof writes;
 type AskKind = keyof typeof asks;
 type RouteReadKind = keyof typeof reads;
-type BrowserWriteKind = RouteWriteKind | "send-second-thread";
+type BrowserWriteKind =
+  RouteWriteKind | "send-second-thread" | "upload-version";
 
 const isRouteWrite = (kind: string): kind is RouteWriteKind =>
   Object.hasOwn(writes, kind);
@@ -75,11 +76,21 @@ const routeAsks = Object.keys(asks).filter(isAsk);
 const routeReads = Object.keys(reads).filter(isRouteRead);
 
 export const isBrowserWrite = (kind: string): kind is BrowserWriteKind =>
-  kind === "send-second-thread" || isRouteWrite(kind);
+  kind === "send-second-thread" ||
+  kind === "upload-version" ||
+  isRouteWrite(kind);
+
+/** The kinds that share a request with a registered one, by that kind. */
+const routeWriteOf = (kind: BrowserWriteKind): RouteWriteKind => {
+  if (kind === "send-second-thread") {
+    return "send";
+  }
+  return kind === "upload-version" ? "upload" : kind;
+};
 
 /** The capability domain a write saves in, or null when it has none. */
 export const writeDomain = (kind: BrowserWriteKind) =>
-  writes[kind === "send-second-thread" ? "send" : kind].domain;
+  writes[routeWriteOf(kind)].domain;
 
 type IndependentRead =
   | RouteReadKind
@@ -91,7 +102,7 @@ type IndependentRead =
 type PageEvent = "navigation" | "matter-list";
 // One `keyof`, so an area map without a kind adds no `never` to the union.
 type BrowserActionKind =
-  keyof (typeof writes & typeof asks) | "send-second-thread";
+  keyof (typeof writes & typeof asks) | "send-second-thread" | "upload-version";
 type WorkflowEvidence = BrowserActionKind | IndependentRead | PageEvent;
 
 // Every registered sequence must end in an independent read after the last
@@ -185,19 +196,32 @@ const inOrder = (owner: EvidenceOwner, apply: () => void) => {
   }
 };
 
-const withIdentity = (
+const withIdentity = <T extends string | readonly string[]>(
   owner: EvidenceOwner,
-  identity: Promise<string | undefined>,
-  bind: (id: string) => void,
+  identity: Promise<T | undefined>,
+  bind: (id: T) => void,
 ) => {
   owner.pending = Promise.all([owner.pending, identity]).then(([, id]) => {
-    if (id) {
+    if (id !== undefined && id.length > 0) {
       bind(id);
     }
     return undefined;
   });
 };
 
+// One request finalizes a new document and a new version; its reply tells them
+// apart and names the document.
+const storedUpload = v.pipe(
+  v.object({
+    finalizedResult: v.object({
+      type: v.picklist(["entity_create", "entity_version"]),
+      entityId: identifier,
+    }),
+  }),
+  v.transform(
+    ({ finalizedResult: { type, entityId } }) => [type, entityId] as const,
+  ),
+);
 const uploadedTree = v.object({
   items: v.array(v.object({ entityId: v.string() })),
 });
@@ -432,9 +456,26 @@ const openedSession = responseId(
   >,
 );
 
-const responseIdentity = async (
+const batchOutcome = v.object({
+  results: v.array(v.object({ id: v.string(), status: v.string() })),
+});
+
+const batchIdentities = async (response: BrowserResponse, status: string) => {
+  const decoded = await Result.tryPromise(async () => await response.json?.());
+  if (Result.isError(decoded)) {
+    return undefined;
+  }
+  const parsed = v.safeParse(batchOutcome, decoded.value);
+  return parsed.success
+    ? parsed.output.results
+        .filter((result) => result.status === status)
+        .map(({ id }) => id)
+    : undefined;
+};
+
+const responseIdentity = async <T>(
   response: BrowserResponse,
-  id: v.GenericSchema<unknown, string>,
+  id: v.GenericSchema<unknown, T>,
 ) => {
   const decoded = await Result.tryPromise(async () => await response.json?.());
   if (Result.isError(decoded)) {
@@ -517,12 +558,33 @@ const observeBrowserResponse = (
       observeSend(owner, request);
       return kind;
     }
-    const { creates } = write;
+    const { creates, moves } = write;
     const target = writeTarget(write.body, request, match);
     if (!target) {
       return kind;
     }
-    if (creates) {
+    if (kind === "upload") {
+      withIdentity(
+        owner,
+        responseIdentity(response, storedUpload),
+        ([type, entityId]) =>
+          bindWrite(
+            owner,
+            type === "entity_version" ? "upload-version" : kind,
+            {
+              ...target,
+              entityId,
+            },
+          ),
+      );
+    } else if (moves) {
+      withIdentity(owner, batchIdentities(response, moves.status), (moved) => {
+        const id = owner.targets.get(moves.target);
+        if (id !== undefined && moved.includes(id)) {
+          bindWrite(owner, kind, { ...target, [moves.target]: id });
+        }
+      });
+    } else if (creates) {
       withIdentity(owner, responseIdentity(response, creates.id), (id) => {
         bindWrite(owner, kind, { ...target, [creates.target]: id });
       });
