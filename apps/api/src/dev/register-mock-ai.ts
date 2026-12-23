@@ -213,12 +213,13 @@ async function* consultPartialFailureChunks({
 }
 
 const EMPTY_COMPLETION_DELAY_MS = 1500;
-const CITE_PASSAGE_STREAM_DELAY_MS = 2000;
+const CITE_PASSAGE_FLUSH_CHUNKS = 30;
 const SIMPLE_DOCX_PASSAGE = "Stella E2E test document.";
 
 type JourneyChunksOptions = {
   latestUserText: string;
   systemText: string;
+  signal: AbortSignal | undefined;
   messageId: string;
   model: string;
   runId: string;
@@ -229,6 +230,7 @@ type JourneyChunksOptions = {
 async function* journeyReplyChunks({
   latestUserText,
   systemText,
+  signal,
   messageId,
   model,
   runId,
@@ -269,7 +271,7 @@ async function* journeyReplyChunks({
     const entityRef =
       /(?:#stella-entity-ref=|SERVER-VERIFIED MENTIONS[^:]*:\s*)(ent_\d+)/u.exec(
         latestUserText,
-      )?.[1] ?? "ent_1";
+      )?.[1];
     yield {
       type: EventType.TEXT_MESSAGE_START,
       messageId,
@@ -277,21 +279,59 @@ async function* journeyReplyChunks({
       model,
       timestamp,
     } satisfies AdapterYieldChunk;
-    yield {
-      type: EventType.TEXT_MESSAGE_CONTENT,
-      messageId,
-      delta: "The attached agreement states the key provision in ",
-      model,
-      timestamp,
-    } satisfies AdapterYieldChunk;
-    await Bun.sleep(CITE_PASSAGE_STREAM_DELAY_MS);
-    yield {
-      type: EventType.TEXT_MESSAGE_CONTENT,
-      messageId,
-      delta: `[the governing passage](#stella-entity-ref=${entityRef} "${SIMPLE_DOCX_PASSAGE}").`,
-      model,
-      timestamp,
-    } satisfies AdapterYieldChunk;
+    if (entityRef === undefined) {
+      yield {
+        type: EventType.TEXT_MESSAGE_CONTENT,
+        messageId,
+        delta: "Missing document reference in request.",
+        model,
+        timestamp,
+      } satisfies AdapterYieldChunk;
+      yield {
+        type: EventType.TEXT_MESSAGE_END,
+        messageId,
+        model,
+        timestamp,
+      } satisfies AdapterYieldChunk;
+      yield {
+        type: EventType.RUN_FINISHED,
+        runId,
+        threadId,
+        model,
+        timestamp,
+        finishReason: "stop",
+        usage: mockUsage,
+      } satisfies AdapterYieldChunk;
+      return true;
+    }
+    const citedAnswer = `The attached agreement states the key provision in [the governing passage](#stella-entity-ref=${entityRef} "${SIMPLE_DOCX_PASSAGE}").`;
+    // Flush the full cited answer in one SDK batch, then park on the run's
+    // abort signal so a reload always rejoins a live turn until Stop settles it.
+    for (let index = 0; index < CITE_PASSAGE_FLUSH_CHUNKS; index += 1) {
+      signal?.throwIfAborted();
+      yield {
+        type: EventType.TEXT_MESSAGE_CONTENT,
+        messageId,
+        delta: citedAnswer.slice(
+          Math.floor((index * citedAnswer.length) / CITE_PASSAGE_FLUSH_CHUNKS),
+          Math.floor(
+            ((index + 1) * citedAnswer.length) / CITE_PASSAGE_FLUSH_CHUNKS,
+          ),
+        ),
+        model,
+        timestamp,
+      } satisfies AdapterYieldChunk;
+    }
+    if (signal !== undefined) {
+      await new Promise<void>((resolve) => {
+        if (signal.aborted) {
+          resolve();
+          return;
+        }
+        signal.addEventListener("abort", () => resolve(), { once: true });
+      });
+      signal.throwIfAborted();
+    }
     yield {
       type: EventType.TEXT_MESSAGE_END,
       messageId,
@@ -1045,6 +1085,7 @@ async function* mockTextChatStream(
     yield* journeyReplyChunks({
       latestUserText,
       systemText: extractSystemText(options.systemPrompts),
+      signal: mockAiCancellationSignal(options),
       messageId,
       model,
       runId: resolvedRunId,

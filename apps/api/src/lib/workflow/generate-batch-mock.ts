@@ -61,11 +61,6 @@ const randomElements = <T>(values: readonly T[]): T[] => {
 
 const SCRIPTED_BATCH_ANSWERS = [
   {
-    marker: "[journey:playbook-review]",
-    answer:
-      "Governed by the laws of Germany with liability capped at annual fees.",
-  },
-  {
     marker: "[journey:table-review]",
     answer: "Thirty days written notice required.",
   },
