@@ -191,18 +191,29 @@ test(
   async () => {
     await assertProperty(
       "client responses validate generated missing, null and wrong nested field types",
-      fc.asyncProperty(entity, async (raw) => {
+      fc.asyncProperty(entity, async (generated) => {
+        const query = "1234567-1";
+        const raw = {
+          ...generated,
+          businessId: { ...generated.businessId, value: query },
+        };
+        if (generated.businessId.value !== query) {
+          const mismatch = await expectRegistryResponse(
+            { totalResults: 1, companies: [generated] },
+            async () => lookupByBusinessId(query, { observer: "unobserved" }),
+          );
+          expect(mismatch).toBeUndefined();
+        }
         const baseline = await expectRegistryResponse(
           { totalResults: 1, companies: [raw] },
-          async () =>
-            lookupByBusinessId("0112038-9", { observer: "unobserved" }),
+          async () => lookupByBusinessId(query, { observer: "unobserved" }),
         );
         expect(baseline?.businessId).toBe(raw.businessId.value);
         await forEachRegistryMutation(
           { totalResults: 1, companies: [raw] },
           async (mutated) => {
             const parsed = await expectRegistryResponse(mutated, async () =>
-              lookupByBusinessId("0112038-9", { observer: "unobserved" }),
+              lookupByBusinessId(query, { observer: "unobserved" }),
             );
             if (parsed === undefined) {
               return;

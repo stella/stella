@@ -98,7 +98,14 @@ testPostgresWriteWorkflow(
             },
           },
           retry: input(JSON.stringify(payload), compete),
-          success: { created: 1, skipped: 1, errors: [], clauseWarnings: [] },
+          success: {
+            created: 1,
+            skipped: 1,
+            errors: [
+              `Clause "${title}": imported without a category because the category limit would be exceeded.`,
+            ],
+            clauseWarnings: [],
+          },
           after: {
             ...initial,
             count: before.rows.size + 1,

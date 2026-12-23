@@ -184,6 +184,7 @@ const JSON_COLUMNS_WITHOUT_MEMBER_REFERENCES = [
   "entities.recurrence",
   "entities.external_data",
   "entities.metadata",
+  "entity_versions.email_filing_refusal",
   "entity_versions.source",
   "entity_views.layout",
   "eu_completion_approvals.reviewed_counts",

@@ -83,6 +83,7 @@ type CreatedResponse = {
   readStoredRows?: (
     id: string,
   ) => Promise<Record<string, Record<string, unknown>>>;
+  readStoredFileId?: (entityId: string) => Promise<string>;
   readStoredFieldId?: (entityId: string) => Promise<string>;
   /** The size of the generated file, whose bytes differ per run. */
   readStoredSizeBytes?: (id: string) => Promise<number>;
@@ -229,6 +230,18 @@ const withStoredFields = async ({
       "expected a distinct persisted field ID",
     );
     response = { ...response, fieldId };
+  }
+  if (createdResponse.readStoredFileId) {
+    ok(
+      isRecord(response) && !("fileId" in response),
+      "omit the generated file ID",
+    );
+    const fileId = await createdResponse.readStoredFileId(id);
+    ok(
+      isUuid(fileId) && fileId !== id && fileId !== response["fieldId"],
+      "expected a distinct persisted file ID",
+    );
+    response = { ...response, fileId };
   }
   if (createdResponse.readStoredSizeBytes) {
     ok(
