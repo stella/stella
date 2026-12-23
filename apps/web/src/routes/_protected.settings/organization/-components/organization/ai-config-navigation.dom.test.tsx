@@ -1866,7 +1866,9 @@ test("provider removal is staged until Save and preserves remaining credentials"
   }
   fireEvent.click(remove);
   fireEvent.click(
-    await screen.findByRole("button", { name: messages.common.confirm }),
+    within(await screen.findByRole("alertdialog")).getByRole("button", {
+      name: messages.organization.aiConfig.removeProvider,
+    }),
   );
   await waitFor(() =>
     expect(screen.queryByText("sk-or-v1****5678") === null).toBe(true),
@@ -1903,7 +1905,9 @@ test("removing the last provider stages a delete and keeps the leave prompt unti
     }),
   );
   fireEvent.click(
-    await screen.findByRole("button", { name: messages.common.confirm }),
+    within(await screen.findByRole("alertdialog")).getByRole("button", {
+      name: messages.organization.aiConfig.removeProvider,
+    }),
   );
   await waitFor(() =>
     expect(screen.queryByText("AIza****1234") === null).toBe(true),
