@@ -192,6 +192,7 @@ mod tests {
   impl Program {
     /// Starts the program and returns once its text is announced.
     fn start() -> Self {
+      // kit-allow: the clipboard is lent between programs, so the owner is a real one
       let mut process = Command::new(std::env::current_exe().unwrap())
         .args([PROGRAM, "--exact", "--ignored", "--nocapture"])
         .env(PROGRAM_ROLE, "1")
