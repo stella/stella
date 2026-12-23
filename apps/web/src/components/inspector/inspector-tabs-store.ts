@@ -10,6 +10,7 @@ import type { InspectorTabsStore } from "@/components/inspector/inspector-store-
 import {
   buildSkillResourceTabId,
   closeTabsForDeletedEntities,
+  closeTabsForMatters,
   createInspectorTabsSlice,
   isGenericInspectorTab,
 } from "@/components/inspector/inspector-tabs-slice";
@@ -74,8 +75,23 @@ export const initializeInspectorTabBroadcast = (
 
 /** Close file and task tabs whose backing entities were deleted. */
 export const closeInspectorTabsForEntities = (entityIds: string[]): void => {
+  applyClosedTabs((state) => closeTabsForDeletedEntities(state, entityIds));
+};
+
+/** Close every tab that shows something of these matters. */
+export const closeInspectorTabsForMatters = (
+  workspaceIds: readonly string[],
+): void => {
+  applyClosedTabs((state) => closeTabsForMatters(state, workspaceIds));
+};
+
+const applyClosedTabs = (
+  close: (
+    state: InspectorTabsStore,
+  ) => ReturnType<typeof closeTabsForDeletedEntities>,
+): void => {
   const state = useInspectorTabsStore.getState();
-  const next = closeTabsForDeletedEntities(state, entityIds);
+  const next = close(state);
   if (
     next.tabs.length === state.tabs.length &&
     next.reviveSuggestion === state.reviveSuggestion

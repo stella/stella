@@ -196,6 +196,7 @@ import {
 } from "@/lib/search";
 import type { SearchAISummaryParams } from "@/lib/search";
 import {
+  forgetRecentFilesOfMatters,
   isSearchRecentsScopeCurrent,
   readRecentFiles,
   readRecentSearches,
@@ -213,6 +214,7 @@ import {
   shouldShowSearchPreview,
 } from "@/lib/search.logic";
 import { useQueryViewError } from "@/lib/use-query-view";
+import { useMatterAccess } from "@/lib/workspaces/use-matter-access";
 import { useCurrentWorkspaceView } from "@/lib/workspaces/use-workspace-view-params";
 
 type SearchSummaryCitation = {
@@ -904,9 +906,26 @@ export const SearchDialog = ({
       read: readSearches,
       getDefaultValue: emptyRecentSearches,
     });
-  const { value: recentFiles, setValue: setRecentFiles } = useOwnerScopedState({
-    read: readFiles,
-    getDefaultValue: emptyRecentFiles,
+  const { value: storedRecentFiles, setValue: setRecentFiles } =
+    useOwnerScopedState({
+      read: readFiles,
+      getDefaultValue: emptyRecentFiles,
+    });
+  const openMatterNames = useMatterAccess({
+    caller: {
+      organizationId: searchRecentsScope.organizationId,
+      userId: searchRecentsScope.userId,
+    },
+    workspaceIds: storedRecentFiles.map(({ workspaceId }) => workspaceId),
+    onEnded: (workspaceIds) => {
+      setRecentFiles(
+        forgetRecentFilesOfMatters(workspaceIds, searchRecentsScope),
+      );
+    },
+  });
+  const recentFiles = storedRecentFiles.flatMap((file) => {
+    const workspaceName = openMatterNames.get(file.workspaceId);
+    return workspaceName === undefined ? [] : [{ ...file, workspaceName }];
   });
   const [recentPreviewFile, setRecentPreviewFile] =
     useState<RecentFileWithIdentity | null>(null);
@@ -1137,7 +1156,12 @@ export const SearchDialog = ({
     query,
   });
   const displayedRecentFile =
-    showPreview && !hasVisibleSearch ? recentPreviewFile : null;
+    showPreview &&
+    !hasVisibleSearch &&
+    recentPreviewFile !== null &&
+    openMatterNames.has(recentPreviewFile.workspaceId)
+      ? recentPreviewFile
+      : null;
 
   // Facets and total count arrive from the parallel aggregations request so
   // ranked hits paint immediately; ignore them while the query is empty or
