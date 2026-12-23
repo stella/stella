@@ -254,6 +254,11 @@ export type InspectorTabsState = {
    * a visitor's inspector, or a member's before their saved state is in.
    */
   attachedScopeKey: string | null;
+  /**
+   * Matters of restored tabs whose access has not been read since the restore.
+   * What those tabs saved is not shown until it is.
+   */
+  uncheckedMatterIds: ReadonlySet<string>;
 };
 
 type InspectorCommandState = {

@@ -19,8 +19,10 @@ const {
   inspectorRestorePendingEntry,
   inspectorStateEntry,
 } = await import("@/components/inspector/inspector-storage-keys");
-const { useInspectorTabsStore } =
+const { confirmInspectorMatters, useInspectorTabsStore } =
   await import("@/components/inspector/inspector-tabs-store");
+const { isUncheckedMatterTab } =
+  await import("@/components/inspector/inspector-tabs-slice");
 const { useInspectorTabPersistence } =
   await import("@/components/inspector/use-inspector-tab-persistence");
 const { assignUserStorage, releaseUserStorage } =
@@ -50,6 +52,7 @@ afterEach(() => {
     activeId: null,
     minimized: false,
     reviveSuggestion: null,
+    uncheckedMatterIds: new Set(),
   });
 });
 
@@ -146,4 +149,35 @@ describe("reserving the inspector pane while tabs restore", () => {
     expect(result.current).toBe(false);
     expect(loadingFrameReservesPane()).toBe(false);
   });
+});
+
+test("a restored matter tab stays unnamed until its matter is confirmed", () => {
+  const tabs = ["matter-1", "matter-2"].map((workspaceId) => ({
+    color: null,
+    id: `matter:${workspaceId}`,
+    label: `Name of ${workspaceId}`,
+    type: "matter",
+    workspaceId,
+  }));
+  writePersistedState(inspectorStateEntry, scope, {
+    activeId: "matter:matter-1",
+    collapsedGroupIds: [],
+    groupAssignments: {},
+    groups: [],
+    tabs,
+  }).unwrap();
+  act(() => {
+    assignUserStorage(scope.userId);
+  });
+  renderHook(() => useInspectorTabPersistence(scope));
+
+  const uncheckedTabs = () => {
+    const state = useInspectorTabsStore.getState();
+    return state.tabs
+      .filter((tab) => isUncheckedMatterTab(state, tab))
+      .map(({ id }) => id);
+  };
+  expect(uncheckedTabs()).toEqual(tabs.map(({ id }) => id));
+  confirmInspectorMatters(["matter-1"]);
+  expect(uncheckedTabs()).toEqual(["matter:matter-2"]);
 });
