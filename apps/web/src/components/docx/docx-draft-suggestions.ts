@@ -43,11 +43,50 @@ type Draft = {
   saved: ReadonlySet<string>;
   /** Saves that ended without storing the draft. */
   failedSaves: number;
+  /** Acceptances the server refused because the edit session is over. */
+  endedReports: number;
 };
 
 type State = { drafts: Readonly<Record<string, Draft>> };
 
 export const useDocxDraftStore = create<State>()(() => ({ drafts: {} }));
+
+/**
+ * The person's own edits of one draft, as opposed to the ones the review list
+ * makes for them. Counted outside the store: it moves with every keystroke.
+ */
+type OwnEdits = {
+  made: number;
+  /** `made` when the last save started reading the document. */
+  captured: number;
+  /** `made` in the copy the server confirmed. */
+  stored: number;
+  /** The review list is editing the document right now. */
+  byReview: boolean;
+};
+
+const ownEdits = new Map<string, OwnEdits>();
+
+export const noteOwnEdit = (sessionId: string | null) => {
+  const edits = sessionId === null ? undefined : ownEdits.get(sessionId);
+  if (edits !== undefined && !edits.byReview) {
+    edits.made += 1;
+  }
+};
+
+/** The server confirmed the save whose reading began last. */
+export const noteOwnEditsStored = (sessionId: string) => {
+  const edits = ownEdits.get(sessionId);
+  if (edits !== undefined) {
+    edits.stored = edits.captured;
+  }
+};
+
+/** Whether the document may hold text of the person's own the server lacks. */
+export const hasUnstoredOwnEdits = (sessionId: string): boolean => {
+  const edits = ownEdits.get(sessionId);
+  return edits === undefined || edits.made > edits.stored;
+};
 
 const changeEntries = (
   sessionId: string,
@@ -132,6 +171,20 @@ export const noteDraftSaveFailed = (entityId: string) =>
     ),
   }));
 
+/** An acceptance came back refused because its edit session is over. */
+export const reportSessionEnded = (sessionId: string) =>
+  useDocxDraftStore.setState((state) => {
+    const draft = state.drafts[sessionId];
+    return draft === undefined
+      ? state
+      : {
+          drafts: {
+            ...state.drafts,
+            [sessionId]: { ...draft, endedReports: draft.endedReports + 1 },
+          },
+        };
+  });
+
 /** The longest a decision waits for a save that may never start. */
 const LEAVE_SAVED_DRAFT_WAIT_MS = 15_000;
 
@@ -196,6 +249,10 @@ export const readDraftSuggestions = (
  */
 export const captureDraftSuggestions = (sessionId: string) => {
   const before = readDraftSuggestions(sessionId);
+  const edits = ownEdits.get(sessionId);
+  if (edits !== undefined) {
+    edits.captured = edits.made;
+  }
   return (): readonly DraftSuggestion[] => {
     const after = new Map(
       readDraftSuggestions(sessionId).map((item) => [item.id, item]),
@@ -225,8 +282,9 @@ const releaseDraftRows = ({
 }: ReleaseDraftRowsOptions) => {
   const drafted = new Set<string>();
   const { drafts } = useDocxDraftStore.getState();
-  for (const draft of Object.values(drafts)) {
+  for (const [sessionId, draft] of Object.entries(drafts)) {
     if (draft.entityId === entityId) {
+      ownEdits.delete(sessionId);
       for (const id of draft.entries.keys()) {
         drafted.add(id);
       }
@@ -313,6 +371,12 @@ export const openDocxDraft = ({
           resumedFromDraft: true,
         };
   });
+  ownEdits.set(sessionId, {
+    made: 0,
+    captured: 0,
+    stored: 0,
+    byReview: false,
+  });
   useDocxDraftStore.setState((state) => ({
     drafts: {
       ...state.drafts,
@@ -322,6 +386,7 @@ export const openDocxDraft = ({
         revision: 0,
         saved: new Set(entries.keys()),
         failedSaves: 0,
+        endedReports: 0,
       },
     },
   }));
@@ -407,6 +472,28 @@ type EditorHistory = {
 /** The undo history behind each editor view. */
 const editorHistories = new WeakMap<object, EditorHistory>();
 
+/**
+ * Runs an edit the review list makes. It is not the person's own text: the
+ * suggestion still offers it once the draft is gone.
+ */
+export const asReviewEdit = <T>(
+  editor: Pick<DocxEditorRef, "getEditorRef"> | null,
+  edit: () => T,
+): T => {
+  const view = editor?.getEditorRef()?.getView();
+  const sessionId = (view && editorHistories.get(view))?.readSession() ?? null;
+  const edits = sessionId === null ? undefined : ownEdits.get(sessionId);
+  if (edits === undefined || edits.byReview) {
+    return edit();
+  }
+  edits.byReview = true;
+  try {
+    return edit();
+  } finally {
+    edits.byReview = false;
+  }
+};
+
 /** Notes the accept the editor just ran, when it belongs to an edit session. */
 export const noteDraftApply = (
   editor: Pick<DocxEditorRef, "getEditorRef"> | null,
@@ -469,6 +556,7 @@ export const createDraftHistoryFollower = (
       },
     }),
     onCanonicalHistory: (effect: HistoryEffect) => {
+      noteOwnEdit(readSession());
       const undone = history.follow(effect);
       if (undone.length > 0) {
         reopenUndone(undone);

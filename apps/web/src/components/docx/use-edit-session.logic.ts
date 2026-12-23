@@ -92,12 +92,20 @@ export type EditSessionState =
       reason: "takenOver";
       hasUnsavedChanges: boolean;
     }
+  /**
+   * The session ran out or was finished elsewhere, and the server has all of
+   * the person's text. Reopening starts from its copy.
+   */
+  | { status: "released"; reason: "ended" }
   | {
       status: "error";
       reason: EditSessionErrorReason;
       source: EditSessionErrorSource;
       detail?: string | undefined;
     };
+
+export const activeEditSessionId = (state: EditSessionState) =>
+  state.status === "editing" ? state.sessionId : null;
 
 export type EditSessionErrorReason =
   "authRequired" | "permissionDenied" | "downloadFailed" | "unknown";

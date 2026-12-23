@@ -20,6 +20,7 @@ import { useLatestCallback, useMountEffect } from "@stll/ui/effects";
 import { stellaToast } from "@stll/ui/toast";
 
 import { refetchDocxSuggestionsList } from "@/components/ai-suggestions/docx-suggestion-cache";
+import { settleReviewSessionWrites } from "@/components/ai-suggestions/review-session-writes";
 import { useUnsavedWork } from "@/hooks/use-unsaved-work";
 import { getTranslator } from "@/i18n/translator";
 import { getAnalytics } from "@/lib/analytics/provider";
@@ -36,9 +37,11 @@ import { invalidateChangedEntities } from "@/lib/workspaces/queries/entity-refre
 import {
   closeDocxDraft,
   type DraftSuggestion,
+  hasUnstoredOwnEdits,
   noteDraftSaved,
   noteDraftSaveFailed,
   noteDraftSent,
+  noteOwnEditsStored,
   openDocxDraft,
   removeDraftSuggestions,
 } from "./docx-draft-suggestions";
@@ -433,6 +436,7 @@ export const useEditSession = ({
     if (outcome.type !== "stored") {
       return outcome;
     }
+    noteOwnEditsStored(session.sessionId);
     latestDraft.current = docxBuffer;
     hasDraft.current = true;
     unsaved.current = false;
@@ -516,6 +520,32 @@ export const useEditSession = ({
     unsaved.current = true;
     setIsDirty(true);
   });
+
+  /**
+   * The server says the session is over. False when the document still holds
+   * text only this tab has: leaving then offers it as a download first.
+   */
+  const releaseEnded = async (sessionId: string): Promise<boolean> => {
+    // The refused acceptance is taken back first, and a save on its way may
+    // still store or refuse the rest.
+    await settleReviewSessionWrites(entityId);
+    await checkpointQueueRef.current;
+    const session = sessionRef.current;
+    if (!isMounted() || session?.sessionId !== sessionId || finishing.current) {
+      return true;
+    }
+    if (hasUnstoredOwnEdits(sessionId)) {
+      return false;
+    }
+    localOnly.current = null;
+    unanswered.current = null;
+    endDraft(session, "no_changes");
+    sessionRef.current = null;
+    unsaved.current = false;
+    setIsDirty(false);
+    setState({ status: "released", reason: "ended" });
+    return true;
+  };
 
   const finishWithConflictDecision = async (
     session: SessionCredentials & { fileName: string },
@@ -664,6 +694,8 @@ export const useEditSession = ({
     saveCheckpoint,
     /** Finalize: flush checkpoint, create new version, release lock. */
     finalize,
+    /** Leave a session the server ended, unless text would be lost. */
+    releaseEnded,
     /** Return to preview after a recoverable open/download failure. */
     resetError,
   };

@@ -24,6 +24,7 @@ import {
 } from "./checkpoint-protocol";
 import {
   captureDraftSuggestions,
+  noteOwnEdit,
   useDocxDraftStore,
 } from "./docx-draft-suggestions";
 import {
@@ -450,6 +451,11 @@ export const useDocxCheckpointAutosave = (
       await finishAfterCheckpoints(finish, clearQueuedChangeCheckpoint),
     flushPendingChanges,
     handleChange,
+    /** The editor's undo history, which counts every other edit, has no comments. */
+    handleCommentChange: () => {
+      noteOwnEdit(sessionId);
+      handleChange();
+    },
     isClosing,
   };
 };

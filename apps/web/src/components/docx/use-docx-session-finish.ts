@@ -144,7 +144,7 @@ export type UseDocxSessionFinishOptions = {
     | "isCollaborativeEditing"
     | "publishCollaborationVersion"
   >;
-  editSession: Pick<EditSession, "finalize" | "isDirty">;
+  editSession: Pick<EditSession, "finalize" | "isDirty" | "state">;
   editorRef: RefObject<Pick<
     DocxEditorRef,
     "save" | "hasPendingChanges"
@@ -187,7 +187,7 @@ export const useDocxSessionFinish = ({
     isCollaborativeEditing,
     publishCollaborationVersion,
   } = collaboration;
-  const { finalize: finalizeActiveSession, isDirty } = editSession;
+  const { finalize: finalizeActiveSession, isDirty, state } = editSession;
   const t = useTranslations();
 
   // The server owns the no-change decision. A resumed checkpoint can
@@ -305,6 +305,11 @@ export const useDocxSessionFinish = ({
 
   return {
     handleFinalize: async () => {
+      if (state.status === "released" && state.reason === "ended") {
+        // The server has the person's text, and there is no session to finish.
+        onClose();
+        return true;
+      }
       // An acceptance still on its way to the server would miss the last
       // save, and be offered again although the version holds its text.
       await Promise.race([

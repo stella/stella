@@ -28,7 +28,6 @@ import { Button } from "@stll/ui/button";
 import { CheckCircle2Icon, EyeIcon, PenLineIcon, XIcon } from "@stll/ui/icons";
 import { Loader } from "@stll/ui/loader";
 import { ReviewOutOfDateNotice } from "@stll/ui/review-out-of-date-notice";
-import type { ReviewOutOfDateReason } from "@stll/ui/review-out-of-date-notice";
 import {
   Select as StSelect,
   SelectItem as StSelectItem,
@@ -105,7 +104,9 @@ import {
 } from "./use-docx-session-finish";
 import { useDocxUnlockTransition } from "./use-docx-unlock-transition";
 import { useDraftHistory } from "./use-draft-history";
+import { activeEditSessionId } from "./use-edit-session.logic";
 import type { EditSessionState } from "./use-edit-session.logic";
+import { useEndedSession } from "./use-ended-session";
 import { useEvidenceReferenceInsertion } from "./use-evidence-reference-insertion";
 import type {
   EvidenceReferenceInsertion,
@@ -157,9 +158,6 @@ type DocxBrowserEditorContentProps = DocxBrowserEditorProps & {
   ) => void;
   sharepoint: SharepointPublishSync;
 };
-
-const activeEditSessionId = (state: EditSessionState) =>
-  state.status === "editing" ? state.sessionId : null;
 
 export const DocxBrowserEditor = (props: DocxBrowserEditorProps) => {
   const { entityId, errorFallback, fieldId, onError, workspaceId } = props;
@@ -346,7 +344,7 @@ const DocxBrowserEditorContent = (props: DocxBrowserEditorContentProps) => {
     setAutosaveStatus,
     timingSurface: DOCX_TIMING_SURFACE[surface],
   });
-  const comments = useDocxComments(autosave.handleChange);
+  const comments = useDocxComments(autosave.handleCommentChange);
 
   const { handleFinalize } = useDocxSessionFinish({
     finishAfterCheckpoints: autosave.finishAfterCheckpoints,
@@ -366,6 +364,7 @@ const DocxBrowserEditorContent = (props: DocxBrowserEditorContentProps) => {
   });
 
   useDocxSessionEvents(state, handleFinalize);
+  useEndedSession(editSession, handleFinalize);
   useDocxBrowserEditorActions({
     hostActionsRef: props.hostActionsRef,
     actionsKey,
@@ -1093,7 +1092,7 @@ const DocxEditorNotices = ({
   <>
     {editSession.status === "released" && (
       <EditSessionReleasedNotice
-        hasUnsavedChanges={editSession.hasUnsavedChanges}
+        reasons={releasedReasons(editSession)}
         onReopen={onReopen}
       />
     )}
@@ -1105,37 +1104,53 @@ const DocxEditorNotices = ({
   </>
 );
 
+const releasedReasons = (
+  state: Extract<EditSessionState, { status: "released" }>,
+): readonly (keyof typeof RELEASED_REASON_LABELS)[] => {
+  switch (state.reason) {
+    case "takenOver":
+      return state.hasUnsavedChanges
+        ? ["released", "unsavedChanges"]
+        : ["released"];
+    case "ended":
+      return ["notApplied"];
+    default:
+      state satisfies never;
+      return panic("Unhandled release reason");
+  }
+};
+
+const RELEASED_REASON_LABELS = {
+  released: "folio.editSessionReleased",
+  unsavedChanges: "folio.editSessionReleasedUnsaved",
+  // What showed the person that the session was over.
+  notApplied: "docxReview.notApplied",
+} as const;
+
 type EditSessionReleasedNoticeProps = {
-  hasUnsavedChanges: boolean;
+  reasons: ReturnType<typeof releasedReasons>;
   onReopen: () => void;
 };
 
 /**
- * The session moved to another tab, window or device. Losing the lock is not a
- * failure the user has to clear: the document stays open read-only, so this
- * states what happened and offers the way back.
+ * The session is over, or moved to another tab, window or device. Losing the
+ * lock is not a failure the user has to clear: the document stays open
+ * read-only, so this states what happened and offers the way back.
  */
 const EditSessionReleasedNotice = ({
-  hasUnsavedChanges,
+  reasons,
   onReopen,
 }: EditSessionReleasedNoticeProps) => {
   const t = useTranslations();
-  const reasons: ReviewOutOfDateReason[] = [
-    { id: "released", label: t("folio.editSessionReleased") },
-  ];
-  if (hasUnsavedChanges) {
-    reasons.push({
-      id: "unsavedChanges",
-      label: t("folio.editSessionReleasedUnsaved"),
-    });
-  }
-
   return (
     <div aria-live="polite" className="shrink-0 px-3 pt-3" role="status">
       <ReviewOutOfDateNotice
         actionLabel={t("folio.editSessionReopen")}
         onAction={onReopen}
-        reasons={reasons}
+        reasons={reasons.map((id) => ({
+          id,
+          label: t(RELEASED_REASON_LABELS[id]),
+        }))}
         tone="muted"
       />
     </div>

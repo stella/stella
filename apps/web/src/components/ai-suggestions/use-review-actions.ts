@@ -54,6 +54,7 @@ import {
 import type {
   DocxWriteResult,
   MemberResolution,
+  SkippedApplyFeedback,
 } from "@/components/ai-suggestions/review-change-resolution.logic";
 import { findFolioReviewDecoration } from "@/components/ai-suggestions/review-folio-decorations";
 import {
@@ -77,6 +78,7 @@ import type {
 } from "@/components/docx/docx-browser-editor.logic";
 import {
   addDraftSuggestion,
+  asReviewEdit,
   noteDraftApply,
   removeDraftSuggestions,
 } from "@/components/docx/docx-draft-suggestions";
@@ -169,8 +171,7 @@ export type ReviewActions = {
   navigateTo: (change: ReviewChange) => void;
 };
 
-type ReviewFeedback =
-  DocxWriteResult | Awaited<ReturnType<typeof settleSkippedApplies>>;
+type ReviewFeedback = DocxWriteResult | SkippedApplyFeedback;
 
 /** One toast for a batch: the one with the lowest rank. */
 type ReviewNotice = { rank: number; show: () => void };
@@ -416,6 +417,9 @@ export const useReviewActions = ({
     });
   };
 
+  const applyByReview = (...change: Parameters<typeof applyMembers>) =>
+    asReviewEdit(docxEditorRef.current, () => applyMembers(...change));
+
   const recordOutcomes = (outcomes: MemberApplyOutcomes) => {
     // Keep `pendingOperation` even after a successful accept so a later
     // "Revert" can put the suggestion back into review without losing
@@ -577,9 +581,12 @@ export const useReviewActions = ({
     outcomes: MemberApplyOutcomes,
     readEditor: ReturnType<typeof captureReviewEditor>,
   ) => {
-    undoAcceptedMembers(
-      readEditor(),
-      outcomes.map(({ outcome }) => outcome),
+    const editor = readEditor();
+    asReviewEdit(editor, () =>
+      undoAcceptedMembers(
+        editor,
+        outcomes.map(({ outcome }) => outcome),
+      ),
     );
     for (const { member } of outcomes) {
       updateSuggestion(entityId, member.id, {
@@ -655,12 +662,12 @@ export const useReviewActions = ({
           });
           if (Result.isError(result)) {
             captureResolveFailure("reject");
-            return "failed";
+            return { type: "failed" };
           }
-          return "synced";
+          return { type: "answered", refused: result.value.refused };
         },
       });
-      persisting.push(settlement.then((result) => [result]));
+      persisting.push(settlement);
     }
     surfaceBatchResolveToast((await Promise.all(persisting)).flat());
   };
@@ -706,7 +713,7 @@ export const useReviewActions = ({
           releaseClaim(live ?? change.members, "applying");
           return;
         }
-        const outcomes = applyMembers(live);
+        const outcomes = applyByReview(live);
         detached(
           trackReviewSessionWrite(
             entityId,
@@ -754,7 +761,7 @@ export const useReviewActions = ({
         if (claimed === null) {
           continue;
         }
-        applied.push(applyMembers(claimed));
+        applied.push(applyByReview(claimed));
       }
       if (applied.length === 0) {
         return;
@@ -798,7 +805,7 @@ export const useReviewActions = ({
     }
     const unstaged = claimed.map((member) => ({
       member,
-      rejected: rejectStagedSuggestion(member),
+      rejected: asReviewEdit(editor, () => rejectStagedSuggestion(member)),
     }));
     if (unstaged.some(({ rejected }) => rejected.status === "failed")) {
       // The staging bridge re-stages any member already taken out of
@@ -888,7 +895,7 @@ export const useReviewActions = ({
             member.readAppliedEditor !== undefined &&
             member.readAppliedEditor() !== editor,
         ) ||
-        !undoAcceptedMembers(editor, members)
+        !asReviewEdit(editor, () => undoAcceptedMembers(editor, members))
       ) {
         notifyUserProblem("docx-review", t("errors.actionFailed"));
         return;
@@ -959,7 +966,7 @@ export const useReviewActions = ({
                 return;
               }
               if (status === "accepted" && readEditor() !== null) {
-                const outcomes = applyMembers(
+                const outcomes = applyByReview(
                   live,
                   members[0].applyMode ?? undefined,
                 );
