@@ -154,10 +154,16 @@ const REPLACEMENTS: Record<
   },
 };
 
+/** The library's types leave out that an endpoint only the server calls has no path. */
+type AuthEndpoint = {
+  path?: string;
+  options: { method: string | readonly string[] };
+};
+
 /** Every mounted endpoint, read from the server itself. SCIM takes no cookies. */
 const mountedEndpoints = () => {
   const endpoints: { path: string; method: string }[] = [];
-  for (const endpoint of Object.values(getAuth().api)) {
+  for (const endpoint of Object.values<AuthEndpoint>(getAuth().api)) {
     const { path, options } = endpoint;
     if (path === undefined || path.startsWith("/scim/")) {
       continue;
