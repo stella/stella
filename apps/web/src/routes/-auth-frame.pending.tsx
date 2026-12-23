@@ -1,14 +1,19 @@
 import type { ComponentType, ReactNode, SVGProps } from "react";
 
 import { publicSiteUrl } from "@stll/api-contract/public-site";
+import { BRAND_CLAIM } from "@stll/brand/claim";
 import { sanitizeHref } from "@stll/decision-reader/sanitize-href";
 import { GlobeIcon, MonitorIcon } from "@stll/ui/icons";
 import { ScrollArea } from "@stll/ui/scroll-area";
 import { StellaWordmarkLatin } from "@stll/ui/stella-wordmark";
 
-import { ClaimText } from "@/components/claim-text.pending";
-import { PendingText } from "@/components/pending-text";
+import {
+  PendingText,
+  PendingTextBar,
+  useIntlMounted,
+} from "@/components/pending-text";
 import { PickerTriggerPending } from "@/components/picker-trigger.pending";
+import { useMessageLocale } from "@/i18n/message-locale";
 
 export const AuthPickersPending = () => (
   <>
@@ -16,6 +21,12 @@ export const AuthPickersPending = () => (
     <PickerTriggerPending icon={GlobeIcon} />
   </>
 );
+
+const Claim = () => BRAND_CLAIM[useMessageLocale()];
+
+/** The claim in the reader's language, and a bar until that is known. */
+const ClaimText = () =>
+  useIntlMounted() ? <Claim /> : <PendingTextBar className="w-72" />;
 
 /**
  * The sign-in frame. From the `lg` breakpoint it is two columns that fill the
