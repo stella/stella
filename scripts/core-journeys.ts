@@ -1,9 +1,9 @@
-// bun scripts/core-journeys.ts --verdict <file> [--second-run <file>]
+// bun scripts/core-journeys.ts --verdict <file> --parts <file> [--second-run <file>]
 //
 // The one verdict of a core journeys run, from the merged first run of every
 // part. The second run of a failed journey only names it flaky: it never turns
 // a failure into a pass. A missing or incomplete verdict fails.
-import { panic } from "better-result";
+import { panic, Result } from "better-result";
 import { appendFileSync, existsSync, readFileSync } from "node:fs";
 import nodePath from "node:path";
 import { parseArgs } from "node:util";
@@ -16,6 +16,7 @@ import {
   WORKFLOW_OUTCOME,
   type WorkflowTag,
 } from "../apps/web/e2e/core/workflows";
+import { type JourneyPart, partsSchema } from "./core-journeys-parts";
 import { writeCapabilities } from "./workflow-evidence";
 
 /** The alert finds the journey names by this annotation title. */
@@ -38,6 +39,23 @@ const verdictSchema = v.object({
 
 type FirstRun = v.InferOutput<typeof verdictSchema>;
 
+type JsonFile =
+  | { status: "missing" }
+  | { status: "unreadable" }
+  | { status: "read"; value: unknown };
+
+const readJson = (file: string): JsonFile => {
+  if (!existsSync(file)) {
+    return { status: "missing" };
+  }
+  const parsed = Result.try((): unknown =>
+    JSON.parse(readFileSync(file, "utf-8")),
+  );
+  return parsed.isErr()
+    ? { status: "unreadable" }
+    : { status: "read", value: parsed.value };
+};
+
 // Playwright's JSON report. Tags carry no "@" there.
 type ReportSuite = {
   specs: { ok: boolean; tags: string[] }[];
@@ -54,14 +72,25 @@ const specsOf = (suite: ReportSuite): ReportSuite["specs"] => [
   ...(suite.suites ?? []).flatMap(specsOf),
 ];
 
-/** The journeys that passed in a Playwright JSON report. */
-export const passedAgain = (report: unknown) => {
-  const passed = v
-    .parse(reportSchema, report)
-    .suites.flatMap(specsOf)
+type SecondRun =
+  | { status: "none" }
+  | { status: "unreadable" }
+  | { status: "read"; passed: ReadonlySet<string> };
+
+/** The journeys that passed in the second run's Playwright JSON report. */
+const parseSecondRun = (file: JsonFile): SecondRun => {
+  if (file.status !== "read") {
+    return { status: file.status === "missing" ? "none" : "unreadable" };
+  }
+  const report = v.safeParse(reportSchema, file.value);
+  if (!report.success) {
+    return { status: "unreadable" };
+  }
+  const passed = report.output.suites
+    .flatMap(specsOf)
     .filter(({ ok }) => ok)
     .flatMap((spec) => spec.tags.map((tag) => `@${tag.replace(/^@/u, "")}`));
-  return new Set(passed);
+  return { status: "read", passed: new Set(passed) };
 };
 
 export const parseFirstRun = (value: unknown) => {
@@ -97,16 +126,18 @@ export const uncoveredDomains = (
 
 type JourneyReportOptions = {
   firstRun: FirstRun | undefined;
-  secondRunPassed: ReadonlySet<string>;
+  parts: readonly JourneyPart[] | undefined;
+  secondRun: SecondRun;
   writes: readonly string[];
 };
 
 export const journeyReport = ({
   firstRun,
-  secondRunPassed,
+  parts,
+  secondRun,
   writes,
 }: JourneyReportOptions) => {
-  if (!firstRun) {
+  if (!firstRun || !parts) {
     const headline = "No complete result: no journey is proven";
     return {
       passed: false,
@@ -117,7 +148,9 @@ export const journeyReport = ({
   const rows = firstRun.verdicts.map(({ tag, outcome, failures }) => ({
     tag,
     result:
-      outcome === WORKFLOW_OUTCOME.failed && secondRunPassed.has(tag)
+      outcome === WORKFLOW_OUTCOME.failed &&
+      secondRun.status === "read" &&
+      secondRun.passed.has(tag)
         ? "flaky"
         : outcome,
     failures,
@@ -135,6 +168,12 @@ export const journeyReport = ({
     ...(firstRun.unregistered.length === 0
       ? []
       : [`Unregistered tests: ${String(firstRun.unregistered.length)}`]),
+    ...parts
+      .filter(({ report }) => report === "missing")
+      .map(
+        ({ part, attempt }) =>
+          `Part ${String(part)} left no report in attempt ${String(attempt)}`,
+      ),
   ];
   // An error outside a journey, such as in teardown, still fails the run.
   if (problems.length === 0 && firstRun.status !== "passed") {
@@ -153,6 +192,18 @@ export const journeyReport = ({
     "",
     headline,
     "",
+    `Reports: ${parts
+      .map(
+        ({ part, attempt }) =>
+          `part ${String(part)} from attempt ${String(attempt)}`,
+      )
+      .join(", ")}`,
+    "",
+    ...(secondRun.status === "unreadable"
+      ? ["The second run could not be read, so no journey is named flaky.", ""]
+      : []),
+    ...firstRun.unregistered.map((test) => `- ${test}`),
+    "",
     "| Journey | Result | Reason |",
     "| --- | --- | --- |",
     ...rows.map(
@@ -170,24 +221,36 @@ export const journeyReport = ({
   return { passed: problems.length === 0, headline, summary };
 };
 
-const readJson = (file: string): unknown =>
-  existsSync(file) ? JSON.parse(readFileSync(file, "utf-8")) : undefined;
+const valueOf = (file: JsonFile) =>
+  file.status === "read" ? file.value : undefined;
+
+export const parseParts = (value: unknown) => {
+  const parsed = v.safeParse(partsSchema, value);
+  return parsed.success && parsed.output.length > 0 ? parsed.output : undefined;
+};
 
 if (import.meta.main) {
   const { values } = parseArgs({
     options: {
       verdict: { type: "string" },
+      parts: { type: "string" },
       "second-run": { type: "string" },
     },
   });
   const second = values["second-run"];
-  const secondReport = second === undefined ? undefined : readJson(second);
   const report = journeyReport({
     firstRun: parseFirstRun(
-      readJson(values.verdict ?? panic("--verdict <file> is required")),
+      valueOf(
+        readJson(values.verdict ?? panic("--verdict <file> is required")),
+      ),
     ),
-    secondRunPassed:
-      secondReport === undefined ? new Set() : passedAgain(secondReport),
+    parts: parseParts(
+      valueOf(readJson(values.parts ?? panic("--parts <file> is required"))),
+    ),
+    secondRun:
+      second === undefined
+        ? { status: "none" }
+        : parseSecondRun(readJson(second)),
     writes: writeCapabilities(
       readFileSync(nodePath.join(root, "docs/capability-coverage.md"), "utf-8"),
     ),

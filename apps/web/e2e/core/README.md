@@ -46,6 +46,10 @@ A failed journey runs a second time. If it passes, the report calls it flaky
 and the night still fails. The flaky-test quarantine admits Bun tests only, so
 it cannot excuse a journey.
 
+Every test in this folder runs, tagged or not, and one without exactly one
+registered tag fails the run. After a re-run of the failed jobs, each part
+counts with the newest attempt it ran in; the report names that attempt.
+
 With the seeded browser stack configured, run
 `bun --filter @stll/web test:e2e:core` for the whole inventory.
 For diagnosis only, use `--grep @core-docx --reporter=list` to select the

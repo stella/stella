@@ -134,7 +134,7 @@ jobs:
         if: ${{ !cancelled() && steps.first-run.outcome != 'skipped' }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: core-journeys-part-${{ matrix.part }}
+          name: core-journeys-part-${{ matrix.part }}-attempt-${{ github.run_attempt }}
           path: apps/web/blob-report/
           if-no-files-found: error
           retention-days: 14
@@ -161,16 +161,16 @@ jobs:
         if: ${{ !cancelled() && steps.second-run.outcome != 'skipped' }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: core-journeys-second-run-${{ matrix.part }}
+          name: core-journeys-part-${{ matrix.part }}-attempt-${{ github.run_attempt }}-second-run
           path: apps/web/blob-report/second-run-${{ matrix.part }}.zip
           if-no-files-found: warn
           retention-days: 14
 
       - name: Upload server logs
-        if: ${{ !cancelled() && steps.e2e-stack.outcome != 'skipped' }}
+        if: ${{ failure() && steps.e2e-stack.outcome != 'skipped' }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: core-journeys-server-logs-${{ matrix.part }}
+          name: core-journeys-server-logs-${{ matrix.part }}-attempt-${{ github.run_attempt }}
           path: |
             /tmp/api.log
             /tmp/web-core-journeys.log
@@ -209,6 +209,7 @@ jobs:
         env:
           NPM_TOKEN: ""
 
+      # First and second runs of every attempt, each under its own name.
       - name: Download the journey reports
         id: first-reports
         timeout-minutes: 6
@@ -217,35 +218,40 @@ jobs:
         run: >-
           bash scripts/download-run-artifact.sh
           --pattern 'core-journeys-part-*'
-          --merge
-          --path .cache/core-journeys/first-run
+          --path .cache/core-journeys/artifacts
+
+      - name: List the jobs of every attempt
+        timeout-minutes: 5
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p .cache/core-journeys/jobs
+          for ((attempt = 1; attempt <= GITHUB_RUN_ATTEMPT; attempt++)); do
+            bash scripts/gh-retry.sh api \
+              "repos/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}/attempts/${attempt}/jobs?per_page=100" \
+              > ".cache/core-journeys/jobs/${attempt}.json"
+          done
+
+      - name: Take each part's newest attempt
+        run: >-
+          bun scripts/core-journeys-parts.ts
+          --jobs .cache/core-journeys/jobs
+          --artifacts .cache/core-journeys/artifacts
+          --out .cache/core-journeys/reports
 
       # Playwright's merge exits 0 whatever the journeys did, so the verdict is
       # the report step's alone.
       - name: Merge the journey reports
         working-directory: apps/web
-        run: bun run report:e2e:core "$GITHUB_WORKSPACE/.cache/core-journeys/first-run"
-
-      - name: Download the second run's reports
-        id: second-reports
-        continue-on-error: true
-        timeout-minutes: 6
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: >-
-          bash scripts/download-run-artifact.sh
-          --pattern 'core-journeys-second-run-*'
-          --merge
-          --path .cache/core-journeys/second-run
+        run: bun run report:e2e:core "$GITHUB_WORKSPACE/.cache/core-journeys/reports/first-run"
 
       - name: Merge the second run's reports
-        if: steps.second-reports.outcome == 'success'
         continue-on-error: true
         working-directory: apps/web
         env:
           PLAYWRIGHT_JSON_OUTPUT_FILE: ${{ env.SECOND_RUN_FILE }}
         run: |
-          reports="$GITHUB_WORKSPACE/.cache/core-journeys/second-run"
+          reports="$GITHUB_WORKSPACE/.cache/core-journeys/reports/second-run"
           if ! compgen -G "$reports/*.zip" > /dev/null; then
             echo "No journey ran a second time."
             exit 0
@@ -255,19 +261,17 @@ jobs:
       - name: Report the verdict
         id: verdict
         if: ${{ !cancelled() && steps.first-reports.outcome == 'success' }}
-        env:
-          SECOND_REPORTS: ${{ steps.second-reports.outcome }}
-        run: |
-          if [[ "$SECOND_REPORTS" != success ]]; then
-            echo "No second run to compare with."
-          fi
-          bun scripts/core-journeys.ts --verdict "$CORE_VERDICT_FILE" --second-run "$SECOND_RUN_FILE"
+        run: >-
+          bun scripts/core-journeys.ts
+          --verdict "$CORE_VERDICT_FILE"
+          --parts .cache/core-journeys/reports/parts.json
+          --second-run "$SECOND_RUN_FILE"
 
       - name: Upload the merged report
         if: ${{ !cancelled() && steps.verdict.outcome == 'failure' }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: core-journeys-report
+          name: core-journeys-report-attempt-${{ github.run_attempt }}
           path: apps/web/playwright-report/
           if-no-files-found: warn
           retention-days: 14

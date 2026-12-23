@@ -218,6 +218,7 @@ const evidenceFailures = (
 };
 
 type WorkflowRun = {
+  title?: string | undefined;
   tags: readonly string[];
   expectedStatus: string;
   results: readonly {
@@ -290,7 +291,7 @@ export const unregisteredWorkflows = (runs: readonly WorkflowRun[]) => {
       !Object.values(CORE_WORKFLOW).some((tag) => tags.includes(tag))
     ) {
       failures.push(
-        `Expected one registered workflow per test, received ${tags.join(", ")}`,
+        `Expected one registered workflow for "${run.title ?? "an unnamed test"}", received ${tags.join(", ") || "none"}`,
       );
     }
   }

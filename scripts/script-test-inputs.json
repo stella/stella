@@ -236,6 +236,8 @@
     "scripts/core-journeys.test.ts": [
       ".github/workflows/core-journeys.yml",
       "apps/web/e2e/core/**",
+      "apps/web/e2e/playwright.config.ts",
+      "apps/web/e2e/playwright.core.config.ts",
       "apps/web/package.json",
       "docs/capability-coverage.md"
     ],
