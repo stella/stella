@@ -5,7 +5,7 @@
  * REST chat endpoint can share the same prompt logic.
  */
 import { panic, Result } from "better-result";
-import { and, asc, count, eq, isNull, or, sql } from "drizzle-orm";
+import { and, asc, count, desc, eq, isNull, or, sql } from "drizzle-orm";
 import * as v from "valibot";
 
 import {
@@ -83,6 +83,7 @@ import {
   workspaces,
 } from "@/api/db/schema";
 import type { PracticeJurisdiction } from "@/api/db/schema";
+import type { Transaction } from "@/api/db/types";
 import { corpusStorageMode, envBase } from "@/api/env-base";
 import type { ActiveChatSkillContext } from "@/api/handlers/chat/active-skill-context";
 import { selectStatuteProvisions } from "@/api/handlers/chat/active-statute-selection.logic";
