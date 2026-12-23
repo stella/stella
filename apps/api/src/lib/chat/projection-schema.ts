@@ -225,6 +225,15 @@ export const strippedField = () =>
     v.metadata({ [CHAT_PROJECTION_METADATA_KEY]: { role: "strip" } }),
   );
 
+/** `strippedField` for an object whose parts are known: no other part passes. */
+export const strippedObject = <TEntries extends v.ObjectEntries>(
+  entries: TEntries,
+) =>
+  v.pipe(
+    v.strictObject(entries),
+    v.metadata({ [CHAT_PROJECTION_METADATA_KEY]: { role: "strip" } }),
+  );
+
 /**
  * A free-form JSON subtree the schema cannot enumerate by path: public-source
  * jsonb (`decision.metadata`), an external API envelope (BOE sections,
