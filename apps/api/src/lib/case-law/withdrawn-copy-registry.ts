@@ -406,7 +406,7 @@ export const WITHDRAWN_COPY_REGISTRY = {
     fields: { content: { kind: "generated", projection: "marker" } },
   },
   // The cited words come from the tenant's own document. Resolution adds
-  // a target identity and reader path without copying the decision's text.
+  // a target identity without copying the decision's text or storing links.
   documentCitations: {
     metadata: [
       "entityFeatureGate",
@@ -426,7 +426,6 @@ export const WITHDRAWN_COPY_REGISTRY = {
       "reference",
       "eli",
       "anchor",
-      "readerPath",
       "resolution",
       "decisionId",
       "legislationDocumentId",

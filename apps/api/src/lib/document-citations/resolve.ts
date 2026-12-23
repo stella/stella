@@ -29,25 +29,45 @@ export const CITATION_BATCH_SIZE = 200;
 
 type Decision = Extract<DocumentCitationOccurrence, { kind: "decision" }>;
 type Provision = Extract<DocumentCitationOccurrence, { kind: "provision" }>;
-type NoTarget = {
-  resolution: "unresolved" | "ambiguous" | "not_checked";
-  decisionId: null;
-  legislationDocumentId: null;
-};
-type DecisionTarget = {
-  resolution: "resolved";
-  decisionId: SafeId<"caseLawDecision">;
-  legislationDocumentId: null;
-};
-type ProvisionTarget = {
-  resolution: "resolved";
-  decisionId: null;
-  legislationDocumentId: SafeId<"legislationDocument">;
-};
+
+type DecisionResolution =
+  | {
+      resolution: "resolved";
+      decisionId: SafeId<"caseLawDecision">;
+      legislationDocumentId: null;
+    }
+  | {
+      resolution: "unresolved" | "ambiguous" | "not_checked";
+      decisionId: null;
+      legislationDocumentId: null;
+    };
+
+type ProvisionResolution =
+  | {
+      resolution: "resolved";
+      eli: string;
+      anchor: string;
+      decisionId: null;
+      legislationDocumentId: SafeId<"legislationDocument">;
+    }
+  | {
+      resolution: "unresolved" | "not_checked";
+      eli: string;
+      anchor: string;
+      decisionId: null;
+      legislationDocumentId: null;
+    }
+  | {
+      resolution: "ambiguous";
+      eli: string | null;
+      anchor: string | null;
+      decisionId: null;
+      legislationDocumentId: null;
+    };
 
 export type ResolvedDocumentCitation =
-  | (Decision & (DecisionTarget | NoTarget))
-  | (Provision & (ProvisionTarget | NoTarget));
+  | (Decision & DecisionResolution)
+  | (Omit<Provision, "eli" | "anchor"> & ProvisionResolution);
 
 export const UNRESOLVED = {
   resolution: "unresolved",
@@ -64,6 +84,31 @@ export const NOT_CHECKED = {
   decisionId: null,
   legislationDocumentId: null,
 } as const;
+
+/**
+ * Fallback outcome when corpus lookup fails or is short-circuited: an
+ * occurrence already known to be ambiguous without a corpus read stays
+ * `ambiguous` (preserving `document_citations_reference_check`), while
+ * checkable occurrences become `not_checked`.
+ */
+export const fallbackUncheckedCitation = (
+  item: DocumentCitationOccurrence,
+): ResolvedDocumentCitation => {
+  if (item.kind === "decision") {
+    return item.jurisdiction === null
+      ? { ...item, ...AMBIGUOUS }
+      : { ...item, ...NOT_CHECKED };
+  }
+  if (item.jurisdiction === null || item.eli === null || item.anchor === null) {
+    return { ...item, ...AMBIGUOUS };
+  }
+  return {
+    ...item,
+    eli: item.eli,
+    anchor: item.anchor,
+    ...NOT_CHECKED,
+  };
+};
 
 // A marked court names its own holding, including the historical cut-off.
 // A bare docket without a jurisdiction cannot safely name a court system.
@@ -95,7 +140,7 @@ const decisionProbe = ({
 
 const toDecisionTarget = (
   outcome: PublishedDecisionReferenceOutcome,
-): DecisionTarget | NoTarget => {
+): DecisionResolution => {
   if (outcome.status === "resolved") {
     return {
       resolution: "resolved",
@@ -110,7 +155,7 @@ const decisionTargets = async (
   decisions: readonly Decision[],
   db: CaseLawPublicReadDb,
 ) => {
-  const targets = new Map<Decision, DecisionTarget | NoTarget>();
+  const targets = new Map<Decision, DecisionResolution>();
   const groups = new Map<
     string,
     {
@@ -169,10 +214,11 @@ const provisionTargets = async (
   db: LegislationReadDb,
   asOf: string | undefined,
 ) => {
-  const targets = new Map<Provision, ProvisionTarget | NoTarget>();
+  const targets = new Map<Provision, ProvisionResolution>();
   const resolvable: {
     occurrence: Provision;
     eli: string;
+    anchor: string;
     citedOn: string;
   }[] = [];
   for (const occurrence of provisions) {
@@ -181,12 +227,17 @@ const provisionTargets = async (
       occurrence.eli === null ||
       occurrence.anchor === null
     ) {
-      targets.set(occurrence, AMBIGUOUS);
+      targets.set(occurrence, {
+        ...AMBIGUOUS,
+        eli: occurrence.eli,
+        anchor: occurrence.anchor,
+      });
       continue;
     }
     resolvable.push({
       occurrence,
       eli: occurrence.eli,
+      anchor: occurrence.anchor,
       citedOn: asOf ?? legalToday(occurrence.jurisdiction),
     });
   }
@@ -197,13 +248,21 @@ const provisionTargets = async (
     resolvable.map(({ eli, citedOn }) => ({ eli, citedOn })),
     db,
   );
-  for (const { occurrence, eli, citedOn } of resolvable) {
+  for (const { occurrence, eli, anchor, citedOn } of resolvable) {
     const link = links.get(citedActKey({ eli, citedOn }));
     if (link !== undefined) {
       targets.set(occurrence, {
         resolution: "resolved",
+        eli,
+        anchor,
         decisionId: null,
         legislationDocumentId: link.documentId,
+      });
+    } else {
+      targets.set(occurrence, {
+        ...UNRESOLVED,
+        eli,
+        anchor,
       });
     }
   }
@@ -240,10 +299,17 @@ export const resolveDocumentCitations = async (
       legislationDb,
       asOf,
     );
-    return citations.map((item): ResolvedDocumentCitation =>
-      item.kind === "decision"
-        ? { ...item, ...(decisions.get(item) ?? UNRESOLVED) }
-        : { ...item, ...(provisions.get(item) ?? UNRESOLVED) },
-    );
+    return citations.map((item): ResolvedDocumentCitation => {
+      if (item.kind === "decision") {
+        return { ...item, ...(decisions.get(item) ?? UNRESOLVED) };
+      }
+      const target = provisions.get(item);
+      if (target !== undefined) {
+        return { ...item, ...target };
+      }
+      return item.eli === null || item.anchor === null
+        ? { ...item, ...AMBIGUOUS }
+        : { ...item, eli: item.eli, anchor: item.anchor, ...UNRESOLVED };
+    });
   });
 };

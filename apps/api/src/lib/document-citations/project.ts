@@ -15,7 +15,8 @@ import { handlerErrorContext } from "@/api/lib/observability/exception-context";
 import { extractDocumentCitations, MAX_DOCUMENT_CITATIONS } from "./extract";
 import {
   CITATION_BATCH_SIZE,
-  NOT_CHECKED,
+  fallbackUncheckedCitation,
+  type ResolvedDocumentCitation,
   resolveDocumentCitations,
 } from "./resolve";
 
@@ -93,15 +94,9 @@ export const prepareDocumentCitations = async (
     offset += CITATION_BATCH_SIZE
   ) {
     const chunk = occurrences.slice(offset, offset + CITATION_BATCH_SIZE);
-    let items: Awaited<
-      ReturnType<typeof resolveDocumentCitations>
-    > extends infer R
-      ? R extends { status: "ok"; value: infer V }
-        ? V
-        : never
-      : never;
+    let items: ResolvedDocumentCitation[];
     if (lookupFailed) {
-      items = chunk.map((item) => ({ ...item, ...NOT_CHECKED }));
+      items = chunk.map(fallbackUncheckedCitation);
     } else {
       const batch = await resolveDocumentCitations(chunk, {
         ...(caseLawDb === undefined ? {} : { caseLawDb }),
@@ -115,7 +110,7 @@ export const prepareDocumentCitations = async (
             entityId: source.entityId,
           }),
         );
-        items = chunk.map((item) => ({ ...item, ...NOT_CHECKED }));
+        items = chunk.map(fallbackUncheckedCitation);
       } else {
         items = batch.value;
       }

@@ -79,7 +79,7 @@ type BuiltSearchDocument = Omit<
   extractedContentSource: ExtractedContentSource | null;
   searchableText: string;
   citationText: string;
-  ocr: boolean;
+  paged: boolean;
   semanticUpdatedAtToken: TimestampCasToken;
   versionSetToken: string;
   sourceVersionId: SafeId<"entityVersion">;

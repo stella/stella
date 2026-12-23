@@ -230,3 +230,35 @@ test("failed corpus lookup marks citations not_checked, short-circuits further l
   expect(stored).toHaveLength(210);
   expect(stored.every((row) => row.resolution === "not_checked")).toBe(true);
 });
+
+test("ambiguous provision plus failed lookup keeps ambiguous row valid and leaves document searchable", async () => {
+  const mixed = "Podle § 10 OZ a rozsudku ECLI:EU:C:2022:97";
+  await replaceText(mixed, "2026-03-01T10:00:00.000004Z");
+
+  await index({
+    prepareCitations: async (jurisdictions, source, token) =>
+      await prepareDocumentCitations(jurisdictions, source, token, {
+        caseLawDb: asTestRaw(async () => {
+          throw new Error("corpus offline");
+        }),
+      }),
+  });
+
+  expect(await readText()).toContain("Podle § 10 OZ");
+  expect(await readCitationsStatus()).toBe("failed");
+  const stored = await readMentions();
+  expect(stored).toMatchObject([
+    {
+      kind: "provision",
+      rawText: "§ 10",
+      eli: null,
+      anchor: null,
+      resolution: "ambiguous",
+    },
+    {
+      kind: "decision",
+      rawText: "ECLI:EU:C:2022:97",
+      resolution: "not_checked",
+    },
+  ]);
+});
