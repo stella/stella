@@ -119,32 +119,26 @@ const numberOf = (
     if (left === undefined || right === undefined) {
       return undefined;
     }
-    switch (node.operator) {
-      case "*":
-        return left * right;
-      case "+":
-        return left + right;
-      default:
-        return undefined;
+    if (node.operator === "*") {
+      return left * right;
     }
+    return node.operator === "+" ? left + right : undefined;
   }
   return undefined;
 };
 
 /** `test`, `it` and their forms: `test.only`, `test.each(rows)`, … */
 const isTestCallee = (callee: Node): boolean => {
-  switch (callee.type) {
-    case "Identifier":
-      return callee.name === "test" || callee.name === "it";
-    case "MemberExpression":
-      return isTestCallee(callee.object);
-    case "CallExpression":
-      return isTestCallee(callee.callee);
-    case "TaggedTemplateExpression":
-      return isTestCallee(callee.tag);
-    default:
-      return false;
+  if (callee.type === "Identifier") {
+    return callee.name === "test" || callee.name === "it";
   }
+  if (callee.type === "MemberExpression") {
+    return isTestCallee(callee.object);
+  }
+  if (callee.type === "CallExpression") {
+    return isTestCallee(callee.callee);
+  }
+  return callee.type === "TaggedTemplateExpression" && isTestCallee(callee.tag);
 };
 
 const DEFAULT_LIMIT_SETTERS = new Set(["setDefaultTimeout", "setTimeout"]);
