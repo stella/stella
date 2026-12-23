@@ -11,7 +11,11 @@ import {
 } from "@/api/mcp/template-field-input";
 import {
   defineTextFieldSpec,
+  listTextUnits,
   nestTextFieldSpecs,
+  type TextUnit,
+  textUnit,
+  textUnitTextFieldSpec,
 } from "@/api/mcp/text-field-spec";
 import type { McpTextFieldSpec } from "@/api/mcp/tool-types";
 
@@ -183,6 +187,135 @@ const templateFieldFormatItems = (
     field.source.type === "lookup" ? arrayOrEmpty(field.source.formats) : [],
   );
 
+/** The path an entry is known by: the author's own word for a field. */
+const pathTextUnits = (entries: readonly { path: string }[]): TextUnit[] =>
+  entries.map((entry) =>
+    textUnit(
+      () => entry.path,
+      (value) => {
+        entry.path = value;
+      },
+    ),
+  );
+
+/** How the author named and wired the fields: paths, conditions, formulas. */
+const buildTemplateStructureTextFieldSpecs = (
+  organizationId: string,
+): readonly McpTextFieldSpec<TemplateDetailPayload>[] => [
+  textUnitTextFieldSpec({
+    path: "fields[].path",
+    scopeId: organizationId,
+    units: ({ fields }: TemplateDetailPayload) => pathTextUnits(fields),
+  }),
+  defineTextFieldSpec({
+    path: "fields[].visible_when",
+    items: (payload: TemplateDetailPayload) => payload.fields,
+    scope: () => organizationId,
+    read: (field: TemplateDetailField) => field.visible_when,
+    apply: (field: TemplateDetailField, value) => {
+      field.visible_when = value;
+    },
+  }),
+  defineTextFieldSpec({
+    path: "fields[].options_from",
+    items: (payload: TemplateDetailPayload) => payload.fields,
+    scope: () => organizationId,
+    read: (field: TemplateDetailField) => field.options_from,
+    apply: (field: TemplateDetailField, value) => {
+      field.options_from = value;
+    },
+  }),
+  defineTextFieldSpec({
+    path: "fields[].validation.pattern",
+    items: (payload: TemplateDetailPayload) =>
+      payload.fields.flatMap(({ validation }) =>
+        validation === undefined ? [] : [validation],
+      ),
+    scope: () => organizationId,
+    read: (validation) => validation.pattern,
+    apply: (validation, value) => {
+      validation.pattern = value;
+    },
+  }),
+  defineTextFieldSpec({
+    path: "fields[].source.expression",
+    items: (payload: TemplateDetailPayload) =>
+      payload.fields.flatMap(({ source }) =>
+        source.type === "formula" || source.type === "condition"
+          ? [source]
+          : [],
+      ),
+    scope: () => organizationId,
+    read: (source) => source.expression,
+    apply: (source, value) => {
+      source.expression = value;
+    },
+  }),
+  defineTextFieldSpec({
+    path: "fields[].source.formats[].key",
+    items: templateFieldFormatItems,
+    scope: () => organizationId,
+    read: (format) => format.key,
+    apply: (format, value) => {
+      format.key = value;
+    },
+  }),
+  textUnitTextFieldSpec({
+    path: "configure.fields[].path",
+    scopeId: organizationId,
+    units: ({ configure }: TemplateDetailPayload) =>
+      pathTextUnits(configure.fields),
+  }),
+  textUnitTextFieldSpec({
+    path: "conditions[].path",
+    scopeId: organizationId,
+    units: ({ conditions }: TemplateDetailPayload) => pathTextUnits(conditions),
+  }),
+  defineTextFieldSpec({
+    path: "conditions[].condition",
+    items: (payload: TemplateDetailPayload) => payload.conditions,
+    scope: () => organizationId,
+    read: (condition: TemplateDetailCondition) =>
+      condition.kind === "rule" ? condition.condition : undefined,
+    apply: (condition: TemplateDetailCondition, value) => {
+      if (condition.kind === "rule") {
+        condition.condition = value;
+      }
+    },
+  }),
+  textUnitTextFieldSpec({
+    path: "computed[].path",
+    scopeId: organizationId,
+    units: ({ computed }: TemplateDetailPayload) => pathTextUnits(computed),
+  }),
+  defineTextFieldSpec({
+    path: "computed[].formula",
+    items: (payload: TemplateDetailPayload) => payload.computed,
+    scope: () => organizationId,
+    read: (entry) => entry.formula,
+    apply: (entry, value) => {
+      entry.formula = value;
+    },
+  }),
+  textUnitTextFieldSpec({
+    path: "arrays[].path",
+    scopeId: organizationId,
+    units: ({ arrays }: TemplateDetailPayload) => pathTextUnits(arrays),
+  }),
+  textUnitTextFieldSpec({
+    path: "arrays[].itemFieldPaths[]",
+    scopeId: organizationId,
+    units: ({ arrays }: TemplateDetailPayload) =>
+      arrays.flatMap(({ itemFieldPaths }) => listTextUnits(itemFieldPaths)),
+  }),
+  textUnitTextFieldSpec({
+    path: "arrays[].itemAliases[]",
+    scopeId: organizationId,
+    units: ({ arrays }: TemplateDetailPayload) =>
+      arrays.flatMap(({ itemAliases }) => listTextUnits(itemAliases)),
+  }),
+];
+
 const buildTemplateDetailTextFieldSpecs = (
   organizationId: string,
 ): readonly McpTextFieldSpec<TemplateDetailPayload>[] => [
@@ -256,6 +389,7 @@ const buildTemplateDetailTextFieldSpecs = (
       }
     },
   }),
+  ...buildTemplateStructureTextFieldSpecs(organizationId),
   defineTextFieldSpec({
     path: "warnings[].path",
     items: (payload: TemplateDetailPayload) => arrayOrEmpty(payload.warnings),
@@ -286,9 +420,8 @@ const buildTemplateDetailTextFieldSpecs = (
 ];
 
 /**
- * The one tenant-authored string a condition preview carries: each condition's
- * label, which is the field's label as the template's author wrote it. Paths,
- * booleans and probabilities are structural.
+ * What a condition preview carries of the author's words: each condition's
+ * path and label. Booleans and probabilities are structural.
  */
 type PreviewConditionsPayload = {
   conditions: readonly TemplateConditionDecisionOutput[];
@@ -297,6 +430,12 @@ type PreviewConditionsPayload = {
 export const buildPreviewConditionsTextFieldSpecs = (
   organizationId: string,
 ): readonly McpTextFieldSpec<PreviewConditionsPayload>[] => [
+  textUnitTextFieldSpec({
+    path: "conditions[].path",
+    scopeId: organizationId,
+    units: ({ conditions }: PreviewConditionsPayload) =>
+      pathTextUnits(conditions),
+  }),
   defineTextFieldSpec({
     path: "conditions[].label",
     items: (payload: PreviewConditionsPayload) => payload.conditions,

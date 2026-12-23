@@ -1032,20 +1032,10 @@ describe("MCP template tools", () => {
         },
       ],
     } satisfies DescribeTemplateResult);
-    anonymizeTextFieldsMock.mockResolvedValue(
+    anonymizeTextFieldsMock.mockImplementation(async ({ fields }) =>
       Result.ok({
-        entityCount: 7,
-        fields: [
-          // The listed row's own name comes first, then the record's text.
-          "[PERSON_1] template",
-          "[PERSON_1] POA",
-          "[PERSON_1] role",
-          "[PERSON_1] director",
-          "[company name], [PERSON_1] registry",
-          "{{[PERSON_1].name}}",
-          "{{[PERSON_1].name}} is split across runs.",
-          "Retype {{[PERSON_1].name}} in one run.",
-        ],
+        entityCount: fields.length,
+        fields: fields.map((field) => field.replaceAll("Smith", "[PERSON_1]")),
       }),
     );
 
