@@ -21,6 +21,7 @@ export const canonicalDecisionIdSql = (
     FROM ${caseLawDecisionAliases}
     WHERE ${caseLawDecisionAliases.retiredDecisionId} = ${id}), ${id})`;
 
+// parser-output-unchanged: [case-law-citations] Only removals read the retired ids; the citation producer does not call this.
 /**
  * A canonical decision and every id retired into it: what was stored or
  * recorded under one of them before the merge still names that one. Whatever
