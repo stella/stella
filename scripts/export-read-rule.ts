@@ -31,11 +31,10 @@ const PARTIAL_READS: ReadonlySet<string> = new Set([
   "readLeading",
 ]);
 
+const PAGED_READ = "readAllPages";
+
 /** The only makers of a complete set; the limit inside them is theirs. */
-const COMPLETE_READS: ReadonlySet<string> = new Set([
-  "boundedAll",
-  "readAllPages",
-]);
+const COMPLETE_READS: ReadonlySet<string> = new Set(["boundedAll", PAGED_READ]);
 
 /** Shared by every route and not part of what one download carries. */
 const OUTSIDE_EXPORT_RE =
@@ -279,67 +278,103 @@ const deliveringNames = ({
   );
 };
 
-type FindExportReadsOptions = ModuleSource & { files: readonly string[] };
+type ExportFilesOptions = ModuleSource & { files: readonly string[] };
 
-/** Every read a download reaches that can leave rows out. */
-export const findExportReads = ({
-  files,
-  read,
-}: FindExportReadsOptions): ExportRead[] => {
+const createModuleReader = ({ read }: ModuleSource) => {
   const modules = new Map<string, ExportModule | undefined>();
-  const moduleOf = (file: string) => {
+  return (file: string) => {
     if (!modules.has(file)) {
       modules.set(file, parseModule(file, { read }));
     }
     return modules.get(file);
   };
-  const found: ExportRead[] = [];
-  const visited = new Set<string>();
-  for (const route of files) {
-    const source = read(route);
-    if (
-      source === undefined ||
-      !(AUDITED_DELIVERY_RE.test(source) || isExportRoute(route, source))
-    ) {
+};
+
+const exportRoutes = ({ files, read }: ExportFilesOptions): string[] =>
+  files.filter((file) => {
+    const source = read(file);
+    return (
+      source !== undefined &&
+      (AUDITED_DELIVERY_RE.test(source) || isExportRoute(file, source))
+    );
+  });
+
+type ExportCode = {
+  owner: ExportModule;
+  name: string;
+  reads: DeclarationReads;
+};
+
+type ExportCodeOptions = {
+  route: string;
+  moduleOf: (file: string) => ExportModule | undefined;
+  /** Declarations already followed; they are not returned again. */
+  visited: Set<string>;
+};
+
+/** Every declaration the download of `route` runs through. */
+const exportCode = ({
+  route,
+  moduleOf,
+  visited,
+}: ExportCodeOptions): ExportCode[] => {
+  const code: ExportCode[] = [];
+  const routeModule = moduleOf(route) ?? panic("An export route has a source");
+  const pending = deliveringNames(routeModule).map((name) => ({
+    file: route,
+    name,
+  }));
+  for (let next = pending.pop(); next !== undefined; next = pending.pop()) {
+    const key = `${next.file}::${next.name}`;
+    const owner = moduleOf(next.file);
+    const declaration = owner?.declarations.get(next.name);
+    if (visited.has(key) || owner === undefined || !declaration) {
       continue;
     }
-    const routeModule =
-      moduleOf(route) ?? panic("An export route has a source");
-    const pending = deliveringNames(routeModule).map((name) => ({
-      file: route,
-      name,
-    }));
-    for (let next = pending.pop(); next !== undefined; next = pending.pop()) {
-      const key = `${next.file}::${next.name}`;
-      const owner = moduleOf(next.file);
-      const declaration = owner?.declarations.get(next.name);
-      if (visited.has(key) || owner === undefined || !declaration) {
-        continue;
-      }
-      visited.add(key);
-      const { partial, references } = readsOf(declaration);
-      for (const { read: kind, node } of partial) {
-        found.push({
-          file: next.file,
-          function: next.name,
-          read: kind,
-          line: owner.lineOf(node),
-          route,
-        });
-      }
-      for (const name of new Set(references)) {
-        const imported = owner.imports.get(name);
-        if (imported !== undefined) {
-          if (!OUTSIDE_EXPORT_RE.test(imported.file)) {
-            pending.push(imported);
-          }
-        } else if (owner.declarations.has(name)) {
-          pending.push({ file: next.file, name });
+    visited.add(key);
+    const reads = readsOf(declaration);
+    code.push({ owner, name: next.name, reads });
+    for (const name of new Set(reads.references)) {
+      const imported = owner.imports.get(name);
+      if (imported !== undefined) {
+        if (!OUTSIDE_EXPORT_RE.test(imported.file)) {
+          pending.push(imported);
         }
+      } else if (owner.declarations.has(name)) {
+        pending.push({ file: next.file, name });
       }
     }
   }
-  return found;
+  return code;
+};
+
+/** Every read a download reaches that can leave rows out. */
+export const findExportReads = (options: ExportFilesOptions): ExportRead[] => {
+  const moduleOf = createModuleReader(options);
+  const visited = new Set<string>();
+  return exportRoutes(options).flatMap((route) =>
+    exportCode({ route, moduleOf, visited }).flatMap(({ owner, name, reads }) =>
+      reads.partial.map(({ read, node }) => ({
+        file: owner.file,
+        function: name,
+        read,
+        line: owner.lineOf(node),
+        route,
+      })),
+    ),
+  );
+};
+
+/** The exports that read page by page, so a page border can lose a row. */
+export const pagedExportRoutes = (options: ExportFilesOptions): string[] => {
+  const moduleOf = createModuleReader(options);
+  return exportRoutes(options)
+    .filter((route) =>
+      exportCode({ route, moduleOf, visited: new Set() }).some(({ reads }) =>
+        reads.references.includes(PAGED_READ),
+      ),
+    )
+    .toSorted();
 };
 
 export type ExportReadWaiver = {
