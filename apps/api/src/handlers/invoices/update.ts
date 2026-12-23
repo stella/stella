@@ -573,9 +573,10 @@ const updateInvoice = createSafeHandler(
           });
           const locked =
             issued ??
-            (body.recalculateVat === true &&
-              invoiceContentMutationRefusal(existing));
-          if (locked) {
+            (body.recalculateVat === true
+              ? invoiceContentMutationRefusal(existing)
+              : undefined);
+          if (locked !== undefined) {
             return Result.err(locked);
           }
           const pinned = await creditedLinesPinDocument(tx, existing, {
