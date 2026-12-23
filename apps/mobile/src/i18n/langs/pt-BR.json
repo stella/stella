@@ -122,6 +122,7 @@
       "title": "Editar mensagem"
     },
     "elsewhereBrowser": "Esta etapa roda no navegador do seu computador, pela extensão da stella. Abra esta conversa na stella lá para concluí-la.",
+    "elsewhereComputer": "Esta etapa veio de uma execução no seu computador que já terminou, por isso não pode mais ser respondida. Pare-a e envie uma nova mensagem.",
     "elsewhereConnector": "Esta etapa conecta um app. Por segurança, apps são conectados na stella no seu computador, não no app.",
     "elsewhereReview": "Revise as alterações propostas no editor de documentos. Depois, volte aqui e atualize a conversa.",
     "elsewhereSecret": "Esta etapa precisa de uma chave. Por segurança, chaves são adicionadas na stella no seu computador, não no app.",
@@ -441,6 +442,7 @@
     },
     "stepCount": "{count, plural, one {# etapa} other {# etapas} many {# etapas}}",
     "stop": "Parar",
+    "stopFailed": "Não foi possível parar a resposta. Tente de novo.",
     "submitAnswers": "Enviar respostas",
     "takePhoto": "Tirar uma foto",
     "threadLoadFailed": "Não foi possível carregar esta conversa.",

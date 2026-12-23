@@ -122,6 +122,7 @@
       "title": "Edytuj wiadomość"
     },
     "elsewhereBrowser": "Ten krok działa w Twojej przeglądarce na komputerze, przez rozszerzenie stella. Otwórz tam tę rozmowę w aplikacji stella, aby go dokończyć.",
+    "elsewhereComputer": "Ten krok pochodzi z uruchomienia na Twoim komputerze, które już się zakończyło, więc nie można na niego odpowiedzieć. Zatrzymaj go, a potem wyślij nową wiadomość.",
     "elsewhereConnector": "Ten krok łączy aplikację. Ze względów bezpieczeństwa aplikacje łączy się w aplikacji stella na komputerze, nie w aplikacji mobilnej.",
     "elsewhereReview": "Sprawdź proponowane zmiany w edytorze dokumentów. Następnie wróć tutaj i odśwież czat.",
     "elsewhereSecret": "Ten krok wymaga klucza. Ze względów bezpieczeństwa klucze dodaje się w aplikacji stella na komputerze, nie w aplikacji mobilnej.",
@@ -441,6 +442,7 @@
     },
     "stepCount": "{count, plural, one {# krok} few {# kroki} many {# kroków} other {# kroku}}",
     "stop": "Zatrzymaj",
+    "stopFailed": "Nie udało się zatrzymać odpowiedzi. Spróbuj ponownie.",
     "submitAnswers": "Wyślij odpowiedzi",
     "takePhoto": "Zrób zdjęcie",
     "threadLoadFailed": "Nie udało się wczytać tej rozmowy.",

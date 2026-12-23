@@ -122,6 +122,7 @@
       "title": "Rediģēt ziņu"
     },
     "elsewhereBrowser": "Šis solis darbojas jūsu datora pārlūkā, ar stella paplašinājumu. Lai to pabeigtu, atveriet šo sarunu tur, stella.",
+    "elsewhereComputer": "Šī darbība ir no izpildes jūsu datorā, kas jau ir beigusies, tāpēc uz to nevar atbildēt. Apturiet to un nosūtiet jaunu ziņojumu.",
     "elsewhereConnector": "Šis solis pievieno lietotni. Drošības dēļ lietotnes pievieno stella datorā, nevis lietotnē.",
     "elsewhereReview": "Pārskatiet ierosinātās izmaiņas dokumentu redaktorā. Pēc tam atgriezieties šeit un atsvaidziniet sarunu.",
     "elsewhereSecret": "Šim solim nepieciešama atslēga. Drošības dēļ atslēgas pievieno stella datorā, nevis lietotnē.",
@@ -441,6 +442,7 @@
     },
     "stepCount": "{count, plural, zero {# soļu} one {# solis} other {# soļi}}",
     "stop": "Apturēt",
+    "stopFailed": "Atbildi neizdevās apturēt. Mēģiniet vēlreiz.",
     "submitAnswers": "Iesniegt atbildes",
     "takePhoto": "Uzņemt fotoattēlu",
     "threadLoadFailed": "Šo sarunu neizdevās ielādēt.",

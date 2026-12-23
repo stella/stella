@@ -29,6 +29,7 @@ import {
 import { CHAT_RESPONSE_HEADER } from "@stll/api-contract/chat-response-headers";
 import {
   CHAT_LOCAL_RUN_STEER_EVENT,
+  type ChatCloudRunTarget,
   chatLocalRunSteerEventSchema,
   type ChatLocalRunSteerOutcome,
   chatLocalRunSteerOutcomeSchema,
@@ -64,7 +65,6 @@ import type { ReadyFile } from "@/state/chat-attachments";
 import { streamedTurnFailure } from "@/state/chat-failure";
 import { contextNoticeIn, shownLocalRunNotices } from "@/state/chat-messages";
 import type { ChatEntry, ChatRetry } from "@/state/chat-messages";
-import type { AnswerRunTarget } from "@/state/chat-pending-input";
 import { storedToolInput } from "@/state/chat-tool-input";
 
 /** One server-sent event: the id it carried, if any, and its data lines joined. */
@@ -695,7 +695,7 @@ export const chatContinueBody = ({
   readonly continuation: ChatContinuation;
   readonly matterId: string | undefined;
   readonly runId: string;
-  readonly runTarget: AnswerRunTarget | undefined;
+  readonly runTarget: ChatCloudRunTarget | undefined;
   readonly threadId: string;
 }) => {
   // Snapshot-less cloud replies use the API's assistant message form.
@@ -1220,7 +1220,7 @@ export const continueChatTurn = async ({
   readonly onEvent: (event: ChatEvent) => void;
   readonly onTurn: (turnId: string) => void;
   readonly runId: string;
-  readonly runTarget: AnswerRunTarget | undefined;
+  readonly runTarget: ChatCloudRunTarget | undefined;
   readonly signal: AbortSignal;
   readonly source: AccessTokenSource;
   readonly threadId: string;

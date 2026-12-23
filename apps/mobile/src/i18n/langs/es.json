@@ -122,6 +122,7 @@
       "title": "Editar mensaje"
     },
     "elsewhereBrowser": "Este paso se ejecuta en tu navegador del ordenador, mediante la extensión de stella. Abre esta conversación allí en stella para terminarlo.",
+    "elsewhereComputer": "Este paso viene de una ejecución en tu ordenador que ya ha terminado, así que no se puede responder. Detenlo y envía un mensaje nuevo.",
     "elsewhereConnector": "Este paso conecta una app. Por seguridad, las apps se conectan en stella en tu ordenador, no en la app.",
     "elsewhereReview": "Revisa los cambios propuestos en el editor de documentos. Luego vuelve aquí y actualiza el chat.",
     "elsewhereSecret": "Este paso necesita una clave. Por seguridad, las claves se añaden en stella en tu ordenador, no en la app.",
@@ -441,6 +442,7 @@
     },
     "stepCount": "{count, plural, one {# paso} other {# pasos} many {# pasos}}",
     "stop": "Detener",
+    "stopFailed": "No se pudo detener la respuesta. Vuelve a intentarlo.",
     "submitAnswers": "Enviar respuestas",
     "takePhoto": "Hacer una foto",
     "threadLoadFailed": "No se pudo cargar esta conversación.",

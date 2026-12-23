@@ -122,6 +122,7 @@
       "title": "Muuda sõnumit"
     },
     "elsewhereBrowser": "See samm töötab teie arvuti brauseris, stella laienduse kaudu. Lõpetamiseks avage see vestlus seal rakenduses stella.",
+    "elsewhereComputer": "See samm pärineb teie arvutis toimunud käivitusest, mis on juba lõppenud, seega ei saa sellele vastata. Peatage see ja saatke uus sõnum.",
     "elsewhereConnector": "See samm ühendab rakenduse. Turvalisuse huvides ühendatakse rakendused arvutis rakenduses stella, mitte mobiilirakenduses.",
     "elsewhereReview": "Vaadake pakutud muudatused dokumendiredaktoris üle. Seejärel tulge siia tagasi ja värskendage vestlust.",
     "elsewhereSecret": "See samm vajab võtit. Turvalisuse huvides lisatakse võtmed arvutis rakenduses stella, mitte mobiilirakenduses.",
@@ -441,6 +442,7 @@
     },
     "stepCount": "{count, plural, one {# samm} other {# sammu}}",
     "stop": "Peata",
+    "stopFailed": "Vastust ei õnnestunud peatada. Proovige uuesti.",
     "submitAnswers": "Esita vastused",
     "takePhoto": "Tee foto",
     "threadLoadFailed": "Seda vestlust ei õnnestunud laadida.",

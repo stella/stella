@@ -122,6 +122,7 @@
       "title": "Upraviť správu"
     },
     "elsewhereBrowser": "Tento krok beží vo vašom prehliadači na počítači, cez rozšírenie stella. Dokončite ho tam, v aplikácii stella otvorte túto konverzáciu.",
+    "elsewhereComputer": "Tento krok patrí k behu na vašom počítači, ktorý sa už skončil, takže naň nemožno odpovedať. Zastavte ho a pošlite novú správu.",
     "elsewhereConnector": "Tento krok pripája aplikáciu. Z bezpečnostných dôvodov sa aplikácie pripájajú v aplikácii stella na počítači, nie v mobilnej aplikácii.",
     "elsewhereReview": "Skontrolujte navrhované zmeny v editore dokumentov. Potom sa sem vráťte a obnovte chat.",
     "elsewhereSecret": "Tento krok potrebuje kľúč. Z bezpečnostných dôvodov sa kľúče pridávajú v aplikácii stella na počítači, nie v mobilnej aplikácii.",
@@ -441,6 +442,7 @@
     },
     "stepCount": "{count, plural, one {# krok} few {# kroky} many {# kroku} other {# krokov}}",
     "stop": "Zastaviť",
+    "stopFailed": "Odpoveď sa nepodarilo zastaviť. Skúste to znova.",
     "submitAnswers": "Odoslať odpovede",
     "takePhoto": "Odfotiť",
     "threadLoadFailed": "Túto konverzáciu sa nepodarilo načítať.",

@@ -122,6 +122,7 @@
       "title": "Üzenet szerkesztése"
     },
     "elsewhereBrowser": "Ez a lépés a számítógépe böngészőjében fut, a stella bővítményen keresztül. A befejezéshez nyissa meg ott ezt a beszélgetést a stella alkalmazásban.",
+    "elsewhereComputer": "Ez a lépés egy olyan futtatásból származik a számítógépén, amely már véget ért, ezért nem lehet rá válaszolni. Állítsa le, majd küldjön új üzenetet.",
     "elsewhereConnector": "Ez a lépés egy alkalmazást kapcsol össze. Biztonsági okból az alkalmazásokat a számítógépen, a stella alkalmazásban lehet összekapcsolni, nem a mobilalkalmazásban.",
     "elsewhereReview": "Ellenőrizze a javasolt módosításokat a dokumentumszerkesztőben. Ezután térjen vissza ide, és frissítse a beszélgetést.",
     "elsewhereSecret": "Ehhez a lépéshez kulcs kell. Biztonsági okból a kulcsokat a számítógépen, a stella alkalmazásban lehet hozzáadni, nem a mobilalkalmazásban.",
@@ -441,6 +442,7 @@
     },
     "stepCount": "{count, plural, one {# lépés} other {# lépés}}",
     "stop": "Leállítás",
+    "stopFailed": "A választ nem sikerült leállítani. Próbálja újra.",
     "submitAnswers": "Válaszok elküldése",
     "takePhoto": "Fénykép készítése",
     "threadLoadFailed": "Ezt a beszélgetést nem sikerült betölteni.",
