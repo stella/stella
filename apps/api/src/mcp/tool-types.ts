@@ -190,6 +190,7 @@ export type McpToolAccessBranch =
   | {
       access: "read";
       readClass: McpReadClass | McpReadClassResolver;
+      memberApproval?: never;
       annotations: McpToolAnnotations & { readOnlyHint: true };
       /**
        * The member authority required before a permission-gated read can reach
@@ -213,6 +214,14 @@ export type McpToolAccessBranch =
        * admits it); discovery and dispatch read it through the same owner.
        */
       accountAccess: AccountAccess;
+      /**
+       * Set where the member approves each call on a card that shows it. A
+       * cloud chat's approval policy asks; a call of a run on their computer
+       * runs only with the approval the server recorded for it, unless the
+       * run's level asks for none (`agent-run-calls.ts`). A client from
+       * outside stella has no such card, so no surface lists it the tool.
+       */
+      memberApproval?: "required";
     };
 
 type McpToolDestructiveBehavior =

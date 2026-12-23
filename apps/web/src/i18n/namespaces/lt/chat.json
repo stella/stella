@@ -197,6 +197,10 @@
       "externalMcpDescription": "Bus išsiųsta tik šiam įrankio iškvietimui reikalinga informacija.",
       "externalMcpQuestion": "Ar stella gali siųsti šią užklausą teikėjui {provider}?",
       "externalMcpToolQuestion": "Ar stella gali paleisti įrankį „{tool}“ teikėjo {provider} sistemoje?",
+      "memory": {
+        "replaces": "Pakeičia",
+        "savedIn": "Išsaugoma skiltyje"
+      },
       "searchAllPastChatsDescription": "Bus ieškoma ir jūsų pokalbiuose apie kitas bylas.",
       "searchAllPastChatsQuestion": "Ieškoti visuose jūsų pokalbiuose?",
       "uploadedDocumentPlaceholder": "(įkeltas dokumentas)"

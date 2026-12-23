@@ -197,6 +197,10 @@
       "externalMcpDescription": "Csak az ehhez az eszközhíváshoz szükséges információ kerül elküldésre.",
       "externalMcpQuestion": "Elküldheti a stella ezt a kérést a következőnek: {provider}?",
       "externalMcpToolQuestion": "Futtathatja a stella a(z) „{tool}” eszközt itt: {provider}?",
+      "memory": {
+        "replaces": "Ezt váltja fel",
+        "savedIn": "Mentés helye"
+      },
       "searchAllPastChatsDescription": "Ez a keresés az Ön más ügyekhez tartozó csevegéseire is kiterjed.",
       "searchAllPastChatsQuestion": "Keresés az összes csevegésében?",
       "uploadedDocumentPlaceholder": "(feltöltött dokumentum)"

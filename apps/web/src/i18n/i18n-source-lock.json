@@ -1704,6 +1704,8 @@
   "chat.approval.externalMcpDescription": "Only the information needed for this tool call will be sent.",
   "chat.approval.externalMcpQuestion": "Can stella send this request to {provider}?",
   "chat.approval.externalMcpToolQuestion": "Can stella run “{tool}” in {provider}?",
+  "chat.approval.memory.replaces": "Replaces",
+  "chat.approval.memory.savedIn": "Saved in",
   "chat.approval.searchAllPastChatsDescription": "This search also covers your chats about other matters.",
   "chat.approval.searchAllPastChatsQuestion": "Search all your chats?",
   "chat.approval.uploadedDocumentPlaceholder": "(uploaded document)",

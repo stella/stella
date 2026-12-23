@@ -26,6 +26,7 @@ import {
 import { KNOWLEDGE_TOOL_HANDLERS } from "@/api/mcp/knowledge-tools";
 import { matterRequiredResult } from "@/api/mcp/matter-requirement";
 import { MATTER_TOOL_HANDLERS } from "@/api/mcp/matter-tools";
+import { MEMORY_TOOL_HANDLERS } from "@/api/mcp/memory-tools";
 import { READER_ANNOTATION_TOOL_HANDLERS } from "@/api/mcp/reader-annotation-tools";
 import { RESEARCH_ADMIN_TOOL_HANDLERS } from "@/api/mcp/research-admin-tools";
 import { SITE_NOTES_TOOL_HANDLERS } from "@/api/mcp/site-notes-tools";
@@ -118,6 +119,7 @@ export const REGISTRY_WRITE_TOOL_HANDLERS = {
   // Non-projectable: chat keeps website notes through its own tool beside
   // the browser tool.
   save_site_notes: SITE_NOTES_TOOL_HANDLERS.save_site_notes,
+  remember: MEMORY_TOOL_HANDLERS.remember,
   // Account-level creation is intentionally excluded from chat projection.
   create_organization: RESEARCH_ADMIN_TOOL_HANDLERS.create_organization,
 } satisfies Record<RegistryWriteToolName, McpToolHandler>;

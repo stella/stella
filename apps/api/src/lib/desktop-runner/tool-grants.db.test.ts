@@ -157,7 +157,7 @@ const call = async (
 ) =>
   (
     await control.admitRunCall({ owner: member, runId, toolName, args })
-  ).unwrap();
+  ).unwrap().type;
 
 const approvedRun = async () => {
   const runId = await seedRun();

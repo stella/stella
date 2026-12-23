@@ -882,6 +882,43 @@ test("says that the agent decides what it remembers, under its own name for it",
   expect(once.queryByText(approvalAgentRemembers)).toBeNull();
 });
 
+test("a memory's card names its text, kind, place and what it replaces", () => {
+  const content = "Prefers short memos.\nWith a conclusion first.";
+  const replaces = "00000000-0000-4000-8000-0000000000b1";
+  const { kinds, tabs } = messages.memory;
+  const own = renderRunAsk({
+    tool: { name: "remember", input: { content } },
+  }).view;
+  expect(own.container.textContent).toContain(content);
+  expect(own.getByText(kinds.preference)).toBeTruthy();
+  expect(own.getByText(tabs.mine)).toBeTruthy();
+  expect(own.queryByText(messages.chat.approval.memory.replaces)).toBeNull();
+  cleanup();
+  const matters = renderRunAsk({
+    tool: {
+      name: "remember",
+      input: { content, kind: "decision", scope: "matter", replaces },
+    },
+  }).view;
+  expect(matters.getByText(kinds.decision)).toBeTruthy();
+  expect(matters.getByText(tabs.matter)).toBeTruthy();
+  expect(
+    matters.getByText(messages.chat.approval.memory.replaces),
+  ).toBeTruthy();
+  expect(matters.getByText(replaces)).toBeTruthy();
+});
+
+test("a memory's card shows arguments it does not know as they came", () => {
+  const { view } = renderRunAsk({
+    tool: {
+      name: "remember",
+      input: { content: "Prefers short memos.", audience: "everyone" },
+    },
+  });
+  expect(view.getByText("everyone")).toBeTruthy();
+  expect(view.getByText("Prefers short memos.")).toBeTruthy();
+});
+
 test("an answer that did not go out leaves the card asking", async () => {
   const deliveries: ChatAnswerDelivery[] = ["not_sent", "sent"];
   const { answered, view } = renderRunAsk({

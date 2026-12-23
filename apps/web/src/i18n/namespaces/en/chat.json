@@ -197,6 +197,10 @@
       "externalMcpDescription": "Only the information needed for this tool call will be sent.",
       "externalMcpQuestion": "Can stella send this request to {provider}?",
       "externalMcpToolQuestion": "Can stella run “{tool}” in {provider}?",
+      "memory": {
+        "replaces": "Replaces",
+        "savedIn": "Saved in"
+      },
       "searchAllPastChatsDescription": "This search also covers your chats about other matters.",
       "searchAllPastChatsQuestion": "Search all your chats?",
       "uploadedDocumentPlaceholder": "(uploaded document)"

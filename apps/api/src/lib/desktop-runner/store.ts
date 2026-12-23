@@ -107,6 +107,7 @@ import {
   brandPersistedChatThreadId,
   brandPersistedWorkspaceId,
 } from "@/api/lib/safe-id-boundaries";
+import type { AgentRunKind } from "@/api/mcp/agent-run-token";
 
 /**
  * The gateway's persistence. Postgres is the truth for what a desktop holds:
@@ -246,10 +247,15 @@ type ClaimSessionOptions = {
   limits: Pick<DesktopRunnerLimits, "maxRunnersPerAccount">;
 };
 
+/** Only a run a chat turn started has a chat; a second opinion has none. */
+const tokenKindOf = (chatThreadId: string | null): AgentRunKind =>
+  chatThreadId === null ? "standalone" : "desktop_chat";
+
 type HeldRun = {
   readonly runId: string;
   readonly state: DesktopRunnerRunState;
   readonly ackSeq: number;
+  readonly tokenKind: AgentRunKind;
   readonly workspaceIds: readonly SafeId<"workspace">[];
 };
 
@@ -555,6 +561,7 @@ export const claimRunnerSession = async (
           runId: runs.runId,
           state: runs.state,
           ackSeq: runs.ackSeq,
+          chatThreadId: runs.chatThreadId,
           workspaceIds: runs.workspaceIds,
         })
         .from(runs)
@@ -582,8 +589,9 @@ export const claimRunnerSession = async (
           ? null
           : { sessionId: existing.sessionId, instanceId: existing.instanceId },
       retired,
-      held: held.map((row) => ({
+      held: held.map(({ chatThreadId, ...row }) => ({
         ...row,
+        tokenKind: tokenKindOf(chatThreadId),
         workspaceIds: row.workspaceIds.map(brandPersistedWorkspaceId),
       })),
       clearedBackgroundTasks: existing?.heldBackgroundTasks === true,
@@ -1703,6 +1711,7 @@ export type PendingCommand = {
   readonly runId: string;
   readonly kind: DesktopRunnerCommandKind;
   readonly payload: unknown;
+  readonly tokenKind: AgentRunKind;
   readonly workspaceIds: readonly SafeId<"workspace">[];
 };
 
@@ -1737,6 +1746,7 @@ export const readPendingCommands = async (
       runId: desktopRunnerCommands.runId,
       kind: desktopRunnerCommands.kind,
       payload: desktopRunnerCommands.payload,
+      chatThreadId: runs.chatThreadId,
       workspaceIds: runs.workspaceIds,
     })
     .from(desktopRunnerCommands)
@@ -1765,8 +1775,9 @@ export const readPendingCommands = async (
   }
   return {
     type: "current",
-    commands: rows.map(({ workspaceIds, ...row }) => ({
+    commands: rows.map(({ chatThreadId, workspaceIds, ...row }) => ({
       ...row,
+      tokenKind: tokenKindOf(chatThreadId),
       workspaceIds: workspaceIds.map(brandPersistedWorkspaceId),
     })),
   };

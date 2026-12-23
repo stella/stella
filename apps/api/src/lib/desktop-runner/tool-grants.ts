@@ -24,13 +24,16 @@ import {
 } from "@stll/api-contract/desktop-runner";
 
 import {
+  chatTurns,
   desktopRunnerCommands,
   desktopRunnerRuns,
   desktopRunnerToolGrants,
 } from "@/api/db/schema";
+import type { SafeId } from "@/api/lib/branded-types";
 import { appCallArgumentsHash } from "@/api/lib/desktop-runner/app-calls";
 import { DESKTOP_RUNNER_OPEN_RUN_STATES } from "@/api/lib/desktop-runner/states";
 import type { DesktopRunnerDb, RunOwner } from "@/api/lib/desktop-runner/store";
+import { brandPersistedWorkspaceId } from "@/api/lib/safe-id-boundaries";
 
 /**
  * The member's approval of one stella call of a run on their computer, as the
@@ -104,6 +107,14 @@ type AdmitRunCallOptions = {
   args: Record<string, unknown>;
 };
 
+/** The run a call its member decides on was let through for. */
+export type AdmittedRunCall = {
+  /** The matters the run's token reaches. */
+  workspaceIds: readonly SafeId<"workspace">[];
+  /** The member's message the run answers; `null` once its turn is gone. */
+  sourceMessageId: SafeId<"chatMessage"> | null;
+};
+
 /**
  * Whether the run may make a call its member decides on: `approved` used up
  * their approval of exactly this call, `unasked` is a run whose level asks
@@ -111,7 +122,8 @@ type AdmitRunCallOptions = {
  * run of the member is going, or it was told to stop (`run_unavailable`).
  */
 export type RunCallAdmission =
-  "approved" | "unasked" | "not_approved" | "run_unavailable";
+  | { type: "approved" | "unasked"; run: AdmittedRunCall }
+  | { type: "not_approved" | "run_unavailable" };
 
 /**
  * How the run's level treats a write. A start that does not read, or of a
@@ -157,8 +169,14 @@ export const admitRunCall = async (
   );
   const run = (
     await db
-      .select({ harness: runs.harness, start: commands.payload })
+      .select({
+        harness: runs.harness,
+        start: commands.payload,
+        workspaceIds: runs.workspaceIds,
+        sourceMessageId: chatTurns.userMessageId,
+      })
       .from(runs)
+      .leftJoin(chatTurns, eq(chatTurns.id, runs.chatTurnId))
       .innerJoin(
         commands,
         and(
@@ -170,10 +188,14 @@ export const admitRunCall = async (
       .limit(1)
   ).at(0);
   if (run === undefined) {
-    return "run_unavailable";
+    return { type: "run_unavailable" };
   }
+  const admitted: AdmittedRunCall = {
+    workspaceIds: run.workspaceIds.map(brandPersistedWorkspaceId),
+    sourceMessageId: run.sourceMessageId,
+  };
   if (stellaWritesOf(run) === CHAT_LOCAL_RUN_STELLA_WRITES.unasked) {
-    return "unasked";
+    return { type: "unasked", run: admitted };
   }
   const free = and(
     eq(grants.runId, runId),
@@ -193,7 +215,7 @@ export const admitRunCall = async (
         .limit(1)
     ).at(0);
     if (grant === undefined) {
-      return "not_approved";
+      return { type: "not_approved" };
     }
     // audit: skip - run bookkeeping; the MCP server audits the member's call
     const used = await db
@@ -202,7 +224,7 @@ export const admitRunCall = async (
       .where(and(free, eq(grants.requestId, grant.requestId)))
       .returning({ requestId: grants.requestId });
     if (used.length > 0) {
-      return "approved";
+      return { type: "approved", run: admitted };
     }
     // A call made at the same moment used that grant: look for another.
   }

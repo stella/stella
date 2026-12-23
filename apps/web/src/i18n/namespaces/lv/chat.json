@@ -197,6 +197,10 @@
       "externalMcpDescription": "Tiks nosūtīta tikai šim rīka izsaukumam nepieciešamā informācija.",
       "externalMcpQuestion": "Vai stella drīkst nosūtīt šo pieprasījumu uz {provider}?",
       "externalMcpToolQuestion": "Vai stella drīkst palaist rīku “{tool}” pakalpojumā {provider}?",
+      "memory": {
+        "replaces": "Aizstāj",
+        "savedIn": "Saglabāšanas vieta"
+      },
       "searchAllPastChatsDescription": "Tiks meklēts arī jūsu tērzēšanās par citām lietām.",
       "searchAllPastChatsQuestion": "Meklēt visās jūsu tērzēšanās?",
       "uploadedDocumentPlaceholder": "(augšupielādēts dokuments)"

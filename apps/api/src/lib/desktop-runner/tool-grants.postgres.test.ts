@@ -124,11 +124,11 @@ if (postgresTestGate !== "true" || databaseUrl === undefined) {
             ),
           ),
         );
-        expect(admitted.filter((result) => result === "approved").length).toBe(
+        expect(admitted.filter(({ type }) => type === "approved").length).toBe(
           2,
         );
         expect(
-          admitted.filter((result) => result === "not_approved").length,
+          admitted.filter(({ type }) => type === "not_approved").length,
         ).toBe(CALLS_PER_INSTANCE * instances.length - 2);
         const used = await db
           .select({ usedAt: desktopRunnerToolGrants.usedAt })

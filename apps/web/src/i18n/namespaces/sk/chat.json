@@ -197,6 +197,10 @@
       "externalMcpDescription": "Odošlú sa iba informácie potrebné pre tento dotaz.",
       "externalMcpQuestion": "Môže stella odoslať tento dotaz do {provider}?",
       "externalMcpToolQuestion": "Môže stella spustiť nástroj „{tool}“ v {provider}?",
+      "memory": {
+        "replaces": "Nahrádza",
+        "savedIn": "Uloží sa do"
+      },
       "searchAllPastChatsDescription": "Prehľadajú sa aj vaše chaty k iným spisom.",
       "searchAllPastChatsQuestion": "Prehľadať všetky vaše chaty?",
       "uploadedDocumentPlaceholder": "(nahraný dokument)"
