@@ -364,6 +364,70 @@ describe("the act a bare provision reference is linked to", () => {
     );
   });
 
+  test("library reference directly before an act number is that act's", async () => {
+    await assertProperty(
+      "library reference directly before an act number is that act's",
+      fc.asyncProperty(
+        locale.chain((chosen) =>
+          fc.record({
+            chosen: fc.constant(chosen),
+            before: fc.oneof(
+              chain(chosen),
+              fc
+                .tuple(chain(chosen), otherAct(chosen))
+                .map((of) => of.join(" ")),
+              otherAct(chosen),
+            ),
+            joint: fc.constantFrom(" a ", ", ", ". ", "; ", " (srov. "),
+            cited: reference(chosen),
+            head: fc.constantFrom(...chosen.heads),
+            // Never one of the acts the text before it names.
+            number: fc.integer({ min: 401, max: 999 }),
+            between: fc.constantFrom(" ", ", ", " mění ", " a "),
+            close: closing,
+          }),
+        ),
+        async ({
+          chosen,
+          before,
+          joint,
+          cited,
+          head,
+          number,
+          between,
+          close,
+        }) => {
+          const collection = chosen.jurisdiction === "CZE" ? "Sb." : "Z. z.";
+          const act = `${head} č. ${String(number)}/2090 ${collection}`;
+          const open = `Podle ${before}${joint}`;
+          const text = `${open}${cited}${between}${act}${close}`;
+          const [alone] = await extract({
+            locale: chosen,
+            text: `${cited} ${act}`,
+          });
+          const found = await extract({ locale: chosen, text });
+          const provisions = found
+            .filter(({ targetEli }) => targetEli === alone?.targetEli)
+            .filter(({ targetProvisionAnchor: anchor }) => anchor !== null);
+
+          expect(alone?.targetProvisionAnchor).toBeString();
+          if (between === " ") {
+            expect(provisions).toMatchObject([
+              {
+                startOffset: open.length,
+                rawText: `${cited} ${act}`,
+                targetProvisionAnchor: alone?.targetProvisionAnchor,
+              },
+            ]);
+          } else if (before.includes("§")) {
+            // Among several references, only a direct one is told apart.
+            expect(provisions).toEqual([]);
+          }
+        },
+      ),
+    );
+  });
+
   test("library reference recognised is kept", async () => {
     await assertProperty(
       "library reference recognised is kept",
