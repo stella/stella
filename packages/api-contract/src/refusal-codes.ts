@@ -458,6 +458,7 @@ export type StructuralApiRefusalCode =
   | "invalid_time_zone"
   | "invalid_vocabulary"
   | "invoice_changed"
+  | "invoice_client_address_changes_vat"
   | "invoice_correction_required"
   | "invoice_e_invoice_unavailable"
   | "invoice_email_failed"

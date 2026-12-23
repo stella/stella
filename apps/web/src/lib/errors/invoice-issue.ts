@@ -1,10 +1,16 @@
+import { INVOICE_CLIENT_ADDRESS_CHANGES_VAT_CODE } from "@stll/api-contract/billing";
 import type { InvoiceIssueBlockerCode } from "@stll/api-contract/billing";
 
 import type { TranslationKey } from "@/i18n/types";
 
+/** Why an invoice is not issued: a blocker, which the composer knows ahead, or
+ *  what only issuing a stored draft finds. */
+export type InvoiceIssueRefusalCode =
+  InvoiceIssueBlockerCode | typeof INVOICE_CLIENT_ADDRESS_CHANGES_VAT_CODE;
+
 /**
- * What each issue blocker tells a person. The refusal toast and the composer
- * read the same entry; total over the blocker codes, so a new requirement
+ * What each refusal to issue tells a person. The refusal toast and the composer
+ * read the same entry; total over the codes, so a new requirement
  * cannot ship without its message.
  */
 export const INVOICE_ISSUE_ERROR_KEYS = {
@@ -27,11 +33,13 @@ export const INVOICE_ISSUE_ERROR_KEYS = {
   invoice_line_vat_outdated: "errors.apiCodes.invoiceLineVatOutdated",
   invoice_exemption_reason_missing:
     "errors.apiCodes.invoiceExemptionReasonMissing",
-} as const satisfies Record<InvoiceIssueBlockerCode, TranslationKey>;
+  [INVOICE_CLIENT_ADDRESS_CHANGES_VAT_CODE]:
+    "errors.apiCodes.invoiceClientAddressChangesVat",
+} as const satisfies Record<InvoiceIssueRefusalCode, TranslationKey>;
 
-export const isInvoiceIssueBlockerCode = (
+export const isInvoiceIssueRefusalCode = (
   code: string | undefined,
-): code is InvoiceIssueBlockerCode =>
+): code is InvoiceIssueRefusalCode =>
   code !== undefined && Object.hasOwn(INVOICE_ISSUE_ERROR_KEYS, code);
 
 /**
@@ -64,14 +72,19 @@ const BUYER_FIX = {
   labelKey: "contacts.editContact",
 } as const satisfies InvoiceIssueFix;
 
+const ADDRESS_FIX = {
+  type: "client_address",
+  labelKey: "contacts.communication.addAddress",
+} as const satisfies InvoiceIssueFix;
+
 const INVOICE_FIX = {
   type: "invoice_field",
   labelKey: "common.details",
 } as const satisfies InvoiceIssueFix;
 
-/** Total over the blocker codes, so a new one cannot ship without its fix. */
+/** Total over the codes, so a new one cannot ship without its fix. */
 export const INVOICE_ISSUE_FIXES: Record<
-  InvoiceIssueBlockerCode,
+  InvoiceIssueRefusalCode,
   InvoiceIssueFix
 > = {
   invoice_seller_profile_missing: {
@@ -91,10 +104,8 @@ export const INVOICE_ISSUE_FIXES: Record<
   invoice_seller_vat_id_missing: SELLER_FIX,
   invoice_seller_register_entry_missing: SELLER_FIX,
   invoice_buyer_name_missing: BUYER_FIX,
-  invoice_buyer_address_missing: {
-    type: "client_address",
-    labelKey: "contacts.communication.addAddress",
-  },
+  invoice_buyer_address_missing: ADDRESS_FIX,
+  [INVOICE_CLIENT_ADDRESS_CHANGES_VAT_CODE]: ADDRESS_FIX,
   invoice_buyer_vat_id_missing: BUYER_FIX,
   invoice_taxable_supply_date_missing: INVOICE_FIX,
   invoice_original_missing: INVOICE_FIX,

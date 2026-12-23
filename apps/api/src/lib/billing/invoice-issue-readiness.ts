@@ -279,7 +279,7 @@ const BLOCKER_TEXT = {
   },
   invoice_buyer_address_missing: {
     message: "The invoice has no complete buyer address",
-    hint: "Set buyerAddressLine1, buyerCity and buyerCountry with invoices.update, then finalize again.",
+    hint: "Set the client's billing_address with contacts.update, which a draft without any address takes when it is finalized, or buyerAddressLine1, buyerCity and buyerCountry with invoices.update; then finalize again.",
   },
   invoice_buyer_vat_id_missing: {
     message: "The invoice has a reverse-charge line but no buyer VAT ID",

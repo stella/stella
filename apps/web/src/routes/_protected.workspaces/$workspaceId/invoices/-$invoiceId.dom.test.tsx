@@ -1,5 +1,6 @@
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { afterAll, afterEach, expect, spyOn, test } from "bun:test";
+import * as v from "valibot";
 
 import { cents } from "@stll/money";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
@@ -257,7 +258,10 @@ const mountInvoice = async (
       if (pathname.startsWith("/api/auth/")) {
         return Response.json(null);
       }
-      if (statusServer !== undefined && pathname.includes(INVOICE_ID)) {
+      if (
+        statusServer !== undefined &&
+        (pathname.includes(INVOICE_ID) || pathname.includes("/contacts/"))
+      ) {
         return await statusServer.answer(request);
       }
       if (request.method === "PATCH" && pathname.endsWith(INVOICE_ID)) {
@@ -660,7 +664,9 @@ const pressAction = async (
     await page.press(label);
     target = within(await page.view.findByRole("alertdialog")).getByRole(
       "button",
-      { name: messages.common.confirm },
+      {
+        name: messages.common.confirm,
+      },
     );
   }
   await act(async () => {
@@ -1248,6 +1254,283 @@ test("a draft refused for its VAT shows the new total after a recalculation and 
     expect(page.view.getByText(/121\.00/u)).toBeDefined();
     const finalize = await page.findButton(messages.billing.invoices.finalize);
     expect(finalize.getAttribute("aria-disabled")).not.toBe("true");
+  } finally {
+    page.close();
+  }
+});
+
+const CLIENT_ID = "019a0000-0000-7000-8000-000000000009";
+const NO_ADDRESS = {
+  buyerAddressLine1: null,
+  buyerAddressLine2: null,
+  buyerCity: null,
+  buyerPostalCode: null,
+  buyerCountry: null,
+};
+
+/** A draft whose client has no address, issued by the rule of the API. */
+class DraftServer extends InvoiceStatusServer {
+  clientAddress: unknown = null;
+  readonly writes: { path: string; body: unknown }[] = [];
+  refusalCode = "invoice_buyer_address_missing";
+  draft: Invoice;
+
+  constructor(draft: Invoice) {
+    super("draft");
+    this.draft = draft;
+  }
+
+  override async answer(request: Request): Promise<Response> {
+    const { pathname } = new URL(request.url);
+    if (pathname.includes("/contacts/")) {
+      if (request.method === "GET") {
+        return Response.json({
+          id: CLIENT_ID,
+          organizationId: invoice.organizationId,
+          type: "organization",
+          displayName: "Northwind Shipping",
+          prefix: null,
+          firstName: null,
+          middleName: null,
+          lastName: null,
+          suffix: null,
+          organizationName: "Northwind Shipping",
+          notes: null,
+          emails: [],
+          phones: [],
+          addresses: null,
+          tags: null,
+          metadata: { version: 1, dataBoxes: [], customFields: [] },
+          color: null,
+          registrationNumber: null,
+          taxId: null,
+          vatId: null,
+          vatPayer: null,
+          invoiceLanguage: null,
+          timeBillingFormat: "categories",
+          bankAccounts: null,
+          billingAddress: this.clientAddress,
+          defaultHourlyRate: null,
+          currency: null,
+          paymentTermDays: null,
+          originatingAttorneyId: null,
+          responsibleAttorneyId: null,
+          originatingAttorney: null,
+          responsibleAttorney: null,
+          dateOfBirth: null,
+          nationalityCodes: [],
+          sanctionsMonitoringMode: "included",
+          externalSource: null,
+          externalId: null,
+          externalChangeKey: null,
+          importedAt: null,
+          createdBy: null,
+          createdAt: "2026-01-01T00:00:00Z",
+          updatedAt: "2026-01-01T00:00:00Z",
+          clientMatterCount: 0,
+          clientMatters: [],
+          partyCount: 0,
+          partyMatters: [],
+        });
+      }
+      const body: unknown = await request.json();
+      this.writes.push({ path: "contact", body });
+      this.clientAddress =
+        typeof body === "object" && body !== null && "billingAddress" in body
+          ? body.billingAddress
+          : panic("The dialog sends the address");
+      return Response.json({ id: CLIENT_ID });
+    }
+    if (request.method === "GET") {
+      return Response.json({ ...this.draft, status: this.status });
+    }
+    if (request.method === "PATCH") {
+      const body = v.parse(
+        v.object({ buyerCity: v.string(), buyerCountry: v.string() }),
+        await request.clone().json(),
+      );
+      this.writes.push({ path: "invoice", body: await request.json() });
+      this.draft = { ...this.draft, ...body };
+      return Response.json({ id: INVOICE_ID });
+    }
+    // Only an address of its own gives a draft other VAT.
+    const readsClient =
+      this.refusalCode !== "invoice_client_address_changes_vat";
+    if (
+      this.draft.buyerCity === null &&
+      !(readsClient && this.clientAddress !== null)
+    ) {
+      this.actions.push("finalize");
+      return Response.json(
+        { code: this.refusalCode, message: "Refused" },
+        { status: 409 },
+      );
+    }
+    return await super.answer(request);
+  }
+}
+
+const mountDraft = async (fields: Partial<Invoice>) => {
+  const toast = spyOn(stellaToast, "add").mockImplementation(() => "toast");
+  const draft = { ...draftInvoice, ...NO_ADDRESS, ...fields };
+  const server = new DraftServer(draft);
+  const { client, view } = await mountInvoice(
+    "member",
+    true,
+    true,
+    [],
+    draft,
+    server,
+  );
+  return {
+    server,
+    view,
+    press: async (name: string) => {
+      const target = await view.findByRole("button", { name });
+      await act(async () => {
+        fireEvent.click(target);
+      });
+    },
+    type: (name: string, value: string) =>
+      fireEvent.change(view.getByRole("textbox", { name }), {
+        target: { value },
+      }),
+    close: () => {
+      view.unmount();
+      client.clear();
+      toast.mockRestore();
+    },
+  };
+};
+
+const { billingAddressLine1, billingAddressCity } = messages.contacts.fields;
+const ADDRESS_MISSING = messages.errors.apiCodes.invoiceBuyerAddressMissing;
+
+test("a draft refused for its client's address asks for it there and can then be issued", async () => {
+  const page = await mountDraft({
+    clientId: toSafeId<"contact">(CLIENT_ID),
+    buyerName: "Northwind Shipping",
+  });
+  try {
+    await page.press(messages.billing.invoices.finalize);
+    expect(await page.view.findByText(ADDRESS_MISSING)).toBeDefined();
+
+    await page.press(messages.contacts.communication.addAddress);
+    await page.view.findByRole("textbox", { name: billingAddressLine1 });
+    page.type(billingAddressLine1, "Dlouhá 14");
+    page.type(billingAddressCity, "Brno");
+    page.type(messages.common.country, "CZ");
+    await page.press(messages.common.save);
+
+    await waitFor(() =>
+      expect(page.view.queryByText(ADDRESS_MISSING) === null).toBe(true),
+    );
+    expect(page.server.writes).toEqual([
+      {
+        path: "contact",
+        body: expect.objectContaining({
+          billingAddress: { line1: "Dlouhá 14", city: "Brno", country: "CZ" },
+        }),
+      },
+    ]);
+
+    await page.press(messages.billing.invoices.finalize);
+    expect(
+      await page.view.findByRole("button", {
+        name: messages.billing.invoices.markSent,
+      }),
+    ).toBeDefined();
+  } finally {
+    page.close();
+  }
+});
+
+for (const { name, fields } of [
+  { name: "a part of an address", fields: { buyerCountry: "CZ" } },
+  { name: "another buyer", fields: { buyerName: "Modrá řeka s.r.o." } },
+]) {
+  test(`a draft with ${name} is completed on the draft itself`, async () => {
+    const page = await mountDraft({
+      clientId: toSafeId<"contact">(CLIENT_ID),
+      buyerName: "Northwind Shipping",
+      ...fields,
+    });
+    try {
+      await page.press(messages.billing.invoices.finalize);
+      await waitFor(() =>
+        expect(
+          requests.some((path) => path.endsWith(`/contacts/${CLIENT_ID}`)),
+        ).toBe(true),
+      );
+      await page.press(messages.contacts.communication.addAddress);
+      await page.view.findByRole("textbox", { name: billingAddressLine1 });
+      page.type(billingAddressLine1, "Dlouhá 14");
+      page.type(billingAddressCity, "Brno");
+      page.type(messages.common.country, "CZ");
+      await page.press(messages.common.save);
+
+      await waitFor(() =>
+        expect(page.view.queryByText(ADDRESS_MISSING) === null).toBe(true),
+      );
+      expect(page.server.writes).toEqual([
+        {
+          path: "invoice",
+          body: {
+            buyerAddressLine1: "Dlouhá 14",
+            buyerAddressLine2: null,
+            buyerCity: "Brno",
+            buyerPostalCode: null,
+            buyerCountry: "CZ",
+          },
+        },
+      ]);
+    } finally {
+      page.close();
+    }
+  });
+}
+
+test("a draft whose client's address calls for other VAT takes it on itself", async () => {
+  const page = await mountDraft({
+    clientId: toSafeId<"contact">(CLIENT_ID),
+    buyerName: "Northwind Shipping",
+  });
+  page.server.refusalCode = "invoice_client_address_changes_vat";
+  page.server.clientAddress = {
+    line1: "Beispielweg 1",
+    city: "Berlin",
+    country: "DE",
+  };
+  try {
+    await page.press(messages.billing.invoices.finalize);
+    await page.view.findByText(
+      messages.errors.apiCodes.invoiceClientAddressChangesVat,
+    );
+    await page.press(messages.contacts.communication.addAddress);
+    // The client's address is filled in; the draft stores its own copy.
+    await waitFor(() =>
+      expect(
+        page.view
+          .getByRole("textbox", { name: billingAddressCity })
+          .getAttribute("value"),
+      ).toBe("Berlin"),
+    );
+    await page.press(messages.common.save);
+    await waitFor(() =>
+      expect(page.view.queryAllByRole("alert").length).toBe(0),
+    );
+    expect(page.server.writes).toEqual([
+      {
+        path: "invoice",
+        body: {
+          buyerAddressLine1: "Beispielweg 1",
+          buyerAddressLine2: null,
+          buyerCity: "Berlin",
+          buyerPostalCode: null,
+          buyerCountry: "DE",
+        },
+      },
+    ]);
   } finally {
     page.close();
   }

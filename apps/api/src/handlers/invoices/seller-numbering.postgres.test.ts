@@ -4,6 +4,7 @@ import { eq, inArray } from "drizzle-orm";
 
 import { member, organization, user } from "@/api/db/auth-schema";
 import {
+  contacts,
   featureEnrolments,
   INVOICE_STATUS,
   invoices,
@@ -194,10 +195,11 @@ if (!databaseUrl || !runPostgres) {
     type SeedInvoiceOptions = {
       sellerProfileId: SafeId<"sellerProfile">;
       documentType?: "invoice" | "advance";
+      client?: { id: SafeId<"contact">; displayName: string };
     };
     const seedInvoice = async (
       scenario: Scenario,
-      { sellerProfileId, documentType = "invoice" }: SeedInvoiceOptions,
+      { sellerProfileId, documentType = "invoice", client }: SeedInvoiceOptions,
     ) => {
       const { orgId, wsId } = scenario;
       const id = createSafeId<"invoice">();
@@ -210,6 +212,8 @@ if (!databaseUrl || !runPostgres) {
         invoiceNumber: null,
         invoiceDate: "2026-10-02",
         currency: "EUR",
+        clientId: client?.id ?? null,
+        buyerName: client?.displayName ?? null,
       });
       return id;
     };
@@ -242,7 +246,9 @@ if (!databaseUrl || !runPostgres) {
           session: { activeOrganizationId: orgId },
           request: new Request(
             `https://example.test/v1/invoices/${wsId}/${invoiceId}/transition`,
-            { method: "POST" },
+            {
+              method: "POST",
+            },
           ),
           route:
             "/v1/invoices/:workspaceId/:invoiceId/transition" satisfies ApiRoutePath,
@@ -378,6 +384,69 @@ if (!databaseUrl || !runPostgres) {
       expect(
         finalizeEvents.map(({ invoiceNumber }) => invoiceNumber).toSorted(),
       ).toEqual(numbers.toSorted());
+    });
+
+    test("competing finalizations copy one version of the client's address once", async () => {
+      const scenario = await seedScenario();
+      const before = { line1: "Dlouhá 14", city: "Brno", country: "CZ" };
+      const after = { line1: "Krátká 3", city: "Olomouc", country: "CZ" };
+      const client = {
+        id: createSafeId<"contact">(),
+        displayName: "Zelená louka a.s.",
+      };
+      await db.insert(contacts).values({
+        ...client,
+        organizationId: scenario.orgId,
+        type: "organization",
+        billingAddress: before,
+      });
+      const invoiceId = await seedInvoice(scenario, {
+        sellerProfileId: scenario.sellerA,
+        client,
+      });
+      const events: AuditEvent[] = [];
+      const outcomes = await withGatedTestClients(
+        databaseUrl,
+        async ({ openClient }) => {
+          const [first, second, editor] = [
+            openClient().db,
+            openClient().db,
+            openClient().db,
+          ];
+          const [one, two] = await Promise.all([
+            finalize({ scenario, db: first, invoiceId, events }),
+            finalize({ scenario, db: second, invoiceId, events }),
+            editor
+              .update(contacts)
+              .set({ billingAddress: after })
+              .where(eq(contacts.id, client.id)),
+          ]);
+          return [one, two];
+        },
+      );
+      expect(outcomes.filter((outcome) => "id" in outcome)).toEqual([
+        { id: invoiceId },
+      ]);
+      const row = await db.query.invoices.findFirst({
+        where: { id: { eq: invoiceId } },
+        columns: {
+          buyerAddressLine1: true,
+          buyerCity: true,
+          buyerCountry: true,
+          status: true,
+        },
+      });
+      // Whichever address the client had then, all of it is on the invoice.
+      const used = row?.buyerCity === before.city ? before : after;
+      expect(row).toEqual({
+        buyerAddressLine1: used.line1,
+        buyerCity: used.city,
+        buyerCountry: used.country,
+        status: INVOICE_STATUS.FINALIZED,
+      });
+      expect(
+        events.filter((event) => event.metadata?.["source"] === "client"),
+      ).toHaveLength(1);
     });
 
     test("competing finalizations of one invoice allocate only once", async () => {

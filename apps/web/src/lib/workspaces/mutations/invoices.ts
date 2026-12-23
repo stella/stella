@@ -9,14 +9,14 @@ import { Result } from "better-result";
 import { useTranslations } from "use-intl";
 
 import type { InvoiceStatus } from "@stll/api-contract";
-import type { InvoiceIssueBlockerCode } from "@stll/api-contract/billing";
 import type { ApiRefusalCode } from "@stll/api-contract/refusal-codes";
 
 import { api } from "@/lib/api";
 import { invokeCapability } from "@/lib/capabilities/capability-request";
 import { detached } from "@/lib/detached";
 import { APIError, unwrapApiResponse } from "@/lib/errors/api";
-import { isInvoiceIssueBlockerCode } from "@/lib/errors/invoice-issue";
+import { isInvoiceIssueRefusalCode } from "@/lib/errors/invoice-issue";
+import type { InvoiceIssueRefusalCode } from "@/lib/errors/invoice-issue";
 import { queryResultWithExpectedRefusal } from "@/lib/errors/query-result";
 import {
   notifyUserError,
@@ -313,7 +313,7 @@ export type InvoiceTransition = {
   state: InvoiceTransitionState;
   run: (action: InvoiceTransitionAction) => void;
   /** Why the invoice was last refused to be issued, until the next action. */
-  issueRefusal: { code: InvoiceIssueBlockerCode; clear: () => void } | null;
+  issueRefusal: { code: InvoiceIssueRefusalCode; clear: () => void } | null;
   check: { pending: boolean; run: () => void };
 };
 
@@ -344,8 +344,8 @@ type UseInvoiceTransitionOptions = {
   issueRefusals: "in_place" | "toast";
 };
 
-const issueBlockerCodeOf = (error: unknown): InvoiceIssueBlockerCode | null =>
-  APIError.is(error) && isInvoiceIssueBlockerCode(error.code)
+const issueRefusalCodeOf = (error: unknown): InvoiceIssueRefusalCode | null =>
+  APIError.is(error) && isInvoiceIssueRefusalCode(error.code)
     ? error.code
     : null;
 
@@ -368,7 +368,7 @@ export const useInvoiceTransition = ({
   const notifyFailed = (error: unknown) => {
     notifyUserError(error, t("common.somethingWentWrong"), {
       showInPlace: () =>
-        issueRefusals === "in_place" && issueBlockerCodeOf(error) !== null,
+        issueRefusals === "in_place" && issueRefusalCodeOf(error) !== null,
     });
   };
   const changeStatus = resourceMutation({
@@ -412,7 +412,7 @@ export const useInvoiceTransition = ({
 
   const own =
     mutation.variables?.invoiceId === invoiceId ? mutation : undefined;
-  const refusedCode = issueBlockerCodeOf(own?.error);
+  const refusedCode = issueRefusalCodeOf(own?.error);
   const unread = unreadStateOf(lastOutcome, read.dataUpdatedAt);
   let state: InvoiceTransitionState = unread ?? { type: "idle" };
   if (isRunning) {

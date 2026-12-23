@@ -700,6 +700,169 @@ describe("invoice prefill issue readiness", () => {
       buyerCity: "Brno",
       buyerCountry: "CZ",
     });
+
+    // The draft refused before takes the address when it is issued.
+    expect(await readInvoice(refused)).toMatchObject({
+      status: "draft",
+      buyerAddressLine1: null,
+      buyerCity: null,
+      buyerCountry: null,
+    });
+    expect(await finalize(refused)).toEqual({ id: refused });
+    const issued = await readInvoice(refused);
+    expect(issued).toMatchObject({
+      status: "finalized",
+      invoiceNumber: "AD-002",
+      buyerAddressLine1: "Dlouhá 14",
+      buyerCity: "Brno",
+      buyerCountry: "CZ",
+    });
+
+    // What was issued stays, whatever the client's address becomes.
+    await saveAddress({ line1: "Krátká 3", city: "Olomouc", country: "CZ" });
+    expect(await readInvoice(refused)).toEqual(issued);
+  });
+
+  const seedIssuing = async (pattern: string) => {
+    await seedSeller("CZ12345678");
+    await seedVatRates();
+    const seriesId = createSafeId<"numberSeries">();
+    seriesIds.push(seriesId);
+    await db.insert(numberSeries).values({
+      id: seriesId,
+      organizationId: ids.orgA,
+      documentType: "invoice",
+      name: "Invoices",
+      pattern,
+      padding: 3,
+      isDefault: true,
+    });
+  };
+  const clearClientAddress = async () => {
+    await db
+      .update(contacts)
+      .set({ billingAddress: null })
+      .where(eq(contacts.id, ids.contactA2));
+  };
+
+  test("a draft that says where its buyer is keeps it when the client moves", async () => {
+    await seedIssuing("KP-{SEQ}");
+    await setClient({ taxId: "87654321" });
+    const id = createdId(
+      await create({ timeEntryIds: [await seedEntry("2026-09-10")] }),
+    );
+    await db
+      .update(contacts)
+      .set({
+        billingAddress: { line1: "Krátká 3", city: "Olomouc", country: "CZ" },
+      })
+      .where(eq(contacts.id, ids.contactA2));
+
+    expect(await finalize(id)).toEqual({ id });
+    expect(await readInvoice(id)).toMatchObject({
+      buyerAddressLine1: "Na Příkopě 1",
+      buyerCity: "Praha",
+      buyerPostalCode: "110 00",
+      buyerCountry: "CZ",
+    });
+  });
+
+  test("a part of an address, or another buyer, is not completed from the client", async () => {
+    await seedIssuing("OB-{SEQ}");
+    await setClient({ taxId: "87654321" });
+    await clearClientAddress();
+    const partial = createdId(
+      await create({ timeEntryIds: [await seedEntry("2026-09-10")] }),
+    );
+    const other = createdId(
+      await create({ timeEntryIds: [await seedEntry("2026-09-11")] }),
+    );
+    await db
+      .update(invoices)
+      .set({ buyerCity: "Plzeň" })
+      .where(eq(invoices.id, partial));
+    await db
+      .update(invoices)
+      .set({ buyerName: "Modrá řeka s.r.o.", buyerRegistrationId: null })
+      .where(eq(invoices.id, other));
+    await setClient({ taxId: "87654321" });
+
+    for (const id of [partial, other]) {
+      expect(await finalize(id)).toMatchObject({
+        code: 409,
+        response: { code: "invoice_buyer_address_missing" },
+      });
+      expect(await readInvoice(id)).toMatchObject({
+        status: "draft",
+        buyerAddressLine1: null,
+        buyerCountry: null,
+      });
+    }
+  });
+
+  test("a refused issue leaves the draft without the client's address", async () => {
+    await seedSeller("CZ12345678");
+    await seedVatRates();
+    await setClient({ taxId: "87654321" });
+    await clearClientAddress();
+    const id = createdId(
+      await create({ timeEntryIds: [await seedEntry("2026-09-10")] }),
+    );
+    const draft = await readInvoice(id);
+    await setClient({ taxId: "87654321" });
+
+    expect(await finalize(id)).toMatchObject({
+      code: 409,
+      response: { code: "invoice_number_series_missing" },
+    });
+    expect(await readInvoice(id)).toEqual(draft);
+  });
+
+  test("a client's address that calls for other VAT is never put on lines without it", async () => {
+    await seedIssuing("VT-{SEQ}");
+    await setClient({ taxId: "298765432", vatId: "DE298765432" });
+    await clearClientAddress();
+    const id = createdId(
+      await create({ timeEntryIds: [await seedEntry("2026-09-10")] }),
+    );
+    const draft = await readInvoice(id);
+    expect(draft.lines.at(0)).toMatchObject({
+      vatTreatment: "domestic_vat",
+      vatRateBps: 2100,
+    });
+    await setClient({
+      taxId: "298765432",
+      vatId: "DE298765432",
+      country: "DE",
+    });
+
+    expect(await finalize(id)).toMatchObject({
+      code: 409,
+      response: { code: "invoice_client_address_changes_vat" },
+    });
+    expect(await readInvoice(id)).toEqual(draft);
+
+    // Once the draft holds the address, its VAT follows and it can be issued.
+    expect(
+      await updateInvoice.handler(
+        context(
+          updateInvoice.handler,
+          {
+            buyerAddressLine1: "Beispielweg 1",
+            buyerCity: "Berlin",
+            buyerCountry: "DE",
+          },
+          { params: { invoiceId: id } },
+        ),
+      ),
+    ).toEqual({ id });
+    expect(await finalize(id)).toEqual({ id });
+    expect(await readInvoice(id)).toMatchObject({
+      status: "finalized",
+      buyerCity: "Berlin",
+      vatAmount: 0,
+      lines: [{ vatTreatment: "reverse_charge", vatRateBps: 0 }],
+    });
   });
 });
 
@@ -748,10 +911,16 @@ describe("invoice create with expenses and billed-time changes", () => {
     ]);
     expect(
       await db.query.timeEntries.findFirst({ where: { id: { eq: written } } }),
-    ).toMatchObject({ billedMinutes: 60, durationMinutes: 120 });
+    ).toMatchObject({
+      billedMinutes: 60,
+      durationMinutes: 120,
+    });
     expect(
       await db.query.expenses.findFirst({ where: { id: { eq: fee } } }),
-    ).toMatchObject({ status: "billed", invoiceId: id });
+    ).toMatchObject({
+      status: "billed",
+      invoiceId: id,
+    });
 
     const issued = await transitionInvoice.handler(
       context(
@@ -843,7 +1012,10 @@ describe("invoice create with expenses and billed-time changes", () => {
     });
     expect(
       await db.query.timeEntries.findFirst({ where: { id: { eq: early } } }),
-    ).toMatchObject({ status: "approved", invoiceId: null });
+    ).toMatchObject({
+      status: "approved",
+      invoiceId: null,
+    });
 
     const id = createdId(
       await create({
@@ -898,7 +1070,10 @@ describe("invoice create with expenses and billed-time changes", () => {
     });
     expect(
       await db.query.timeEntries.findFirst({ where: { id: { eq: entry } } }),
-    ).toMatchObject({ status: "approved", invoiceId: null });
+    ).toMatchObject({
+      status: "approved",
+      invoiceId: null,
+    });
   });
 
   for (const { name, sellerVatId, client, vat } of [
@@ -1024,7 +1199,10 @@ describe("invoice create with expenses and billed-time changes", () => {
     ).toMatchObject({ code: 409, response: { code: "vat_rate_missing" } });
     expect(
       await db.query.timeEntries.findFirst({ where: { id: { eq: entry } } }),
-    ).toMatchObject({ status: "approved", invoiceId: null });
+    ).toMatchObject({
+      status: "approved",
+      invoiceId: null,
+    });
   });
 });
 

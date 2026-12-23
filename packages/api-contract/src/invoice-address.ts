@@ -65,3 +65,39 @@ export const invoiceAddressOf = (
   contact: ContactAddresses,
 ): ContactBillingAddress | undefined =>
   billingAddressOf(contact) ?? otherInvoiceAddressOf(contact);
+
+/** The address columns an invoice copies from its buyer. */
+export const INVOICE_BUYER_ADDRESS_FIELDS = [
+  "buyerAddressLine1",
+  "buyerAddressLine2",
+  "buyerCity",
+  "buyerPostalCode",
+  "buyerCountry",
+] as const;
+export type InvoiceBuyerAddressField =
+  (typeof INVOICE_BUYER_ADDRESS_FIELDS)[number];
+
+type InvoiceBuyerParty = {
+  buyerName: string | null;
+  buyerRegistrationId: string | null;
+};
+
+type TakesClientAddressOptions = {
+  invoice: InvoiceBuyerParty & Record<InvoiceBuyerAddressField, string | null>;
+  /** The client as an invoice made out to it now would name it. */
+  client: InvoiceBuyerParty;
+};
+
+/**
+ * Whether issuing a draft copies its client's address: only when the draft has
+ * no part of one, and still names that client. A draft made out to somebody
+ * else, or with an address of its own, keeps what it says.
+ */
+export const invoiceTakesClientAddress = ({
+  invoice,
+  client,
+}: TakesClientAddressOptions): boolean =>
+  INVOICE_BUYER_ADDRESS_FIELDS.every((field) => !invoice[field]?.trim()) &&
+  (invoice.buyerName === client.buyerName ||
+    (invoice.buyerRegistrationId !== null &&
+      invoice.buyerRegistrationId === client.buyerRegistrationId));

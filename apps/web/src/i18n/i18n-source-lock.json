@@ -3763,6 +3763,7 @@
   "errors.apiCodes.invoiceBuyerAddressMissing": "The client needs a full address: street, city and country.",
   "errors.apiCodes.invoiceBuyerNameMissing": "The client's name is missing.",
   "errors.apiCodes.invoiceBuyerVatIdMissing": "A reverse-charge invoice needs the client's VAT ID.",
+  "errors.apiCodes.invoiceClientAddressChangesVat": "With the client's address, this invoice needs different VAT. Delete the draft and create the invoice again.",
   "errors.apiCodes.invoiceExemptionReasonMissing": "Every exempt line needs the legal basis of its exemption.",
   "errors.apiCodes.invoiceLineVatOutdated": "The VAT of some lines no longer matches the invoice's seller, client and date. Recalculate it, check the new total, then issue the invoice.",
   "errors.apiCodes.invoiceNumberSeriesMissing": "Set up a default invoice number series under Number series in organization settings, then issue the invoice.",

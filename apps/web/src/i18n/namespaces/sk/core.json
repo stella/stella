@@ -603,6 +603,7 @@
       "invoiceBuyerAddressMissing": "Klient potrebuje úplnú adresu: ulicu, mesto a krajinu.",
       "invoiceBuyerNameMissing": "Chýba názov klienta.",
       "invoiceBuyerVatIdMissing": "Faktúra s prenesením daňovej povinnosti vyžaduje IČ DPH klienta.",
+      "invoiceClientAddressChangesVat": "S adresou klienta patrí na faktúru iná DPH. Doplňte adresu na faktúru, skontrolujte novú sumu a vystavte ju znova.",
       "invoiceExemptionReasonMissing": "Každá položka oslobodená od dane potrebuje právny dôvod oslobodenia.",
       "invoiceLineVatOutdated": "DPH pri niektorých položkách už nezodpovedá dodávateľovi, klientovi a dátumu faktúry. Prepočítajte ju, skontrolujte novú celkovú sumu a potom faktúru vystavte.",
       "invoiceNumberSeriesMissing": "Nastavte predvolený číselný rad pre faktúry v nastaveniach organizácie v časti Číselné rady a potom faktúru vystavte.",

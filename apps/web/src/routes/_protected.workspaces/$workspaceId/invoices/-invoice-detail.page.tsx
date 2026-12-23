@@ -348,7 +348,7 @@ const InvoiceDetail = ({
       <InvoiceTransitionNotice transition={transition} />
       {transition.issueRefusal !== null && (
         <InvoiceIssueRefusal
-          invoiceId={invoiceId}
+          invoice={invoice}
           refusal={transition.issueRefusal}
           workspaceId={workspaceId}
         />

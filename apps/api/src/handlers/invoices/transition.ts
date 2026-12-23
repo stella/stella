@@ -2,7 +2,10 @@ import { panic, Result } from "better-result";
 import { and, eq, inArray, isNull, ne } from "drizzle-orm";
 import * as v from "valibot";
 
-import { INVOICE_ISSUE_BLOCKERS } from "@stll/api-contract/billing";
+import {
+  INVOICE_CLIENT_ADDRESS_CHANGES_VAT_CODE,
+  INVOICE_ISSUE_BLOCKERS,
+} from "@stll/api-contract/billing";
 import {
   INVOICE_COUNTRY_PROFILES,
   invoiceCountryOf,
@@ -58,6 +61,10 @@ import {
   settleCreditedInvoice,
   settleSentInvoice,
 } from "@/api/lib/billing/invoice-payments";
+import {
+  type CopyClientAddressResult,
+  copyClientAddressToDraft,
+} from "@/api/lib/billing/invoice-prefill";
 import { invoiceInMatter } from "@/api/lib/billing/invoice-scope";
 import {
   allocateNumber,
@@ -689,6 +696,16 @@ const issueRecord = (
   finalizedAt: existing.finalizedAt ?? now,
 });
 
+/** The client's address, which the draft lacks, calls for other VAT. */
+const clientAddressChangesVat = () =>
+  new HandlerError({
+    status: 409,
+    code: INVOICE_CLIENT_ADDRESS_CHANGES_VAT_CODE,
+    message:
+      "The client's address calls for different VAT than this draft was made with",
+    hint: "Set the buyer address with invoices.update; the VAT follows it. Check the new total, then finalize again.",
+  });
+
 type InvoiceFields = Partial<
   Omit<typeof invoices.$inferInsert, "id" | "status">
 >;
@@ -709,7 +726,16 @@ const prepareIssue = async (
   { existing, matterLocks, options }: PrepareIssueOptions,
 ): Promise<Result<InvoiceFields, HandlerError>> => {
   const firstIssue = existing.finalizedAt === null;
+  let clientAddress: CopyClientAddressResult = "kept";
   if (firstIssue) {
+    clientAddress = await copyClientAddressToDraft(tx, {
+      organizationId: options.organizationId,
+      invoiceId: existing.id,
+      documentType: existing.documentType,
+      sellerProfileId: existing.sellerProfileId,
+      now: options.now,
+      recordAuditEvent: options.recordAuditEvent,
+    });
     const amounts = await refreshDraftInvoiceAmounts(tx, {
       scope: {
         invoiceId: existing.id,
@@ -729,7 +755,12 @@ const prepareIssue = async (
     workspaceId: options.workspaceId,
   });
   if (clearance.isErr()) {
-    return Result.err(clearance.error);
+    return Result.err(
+      clientAddress === "changes_vat" &&
+        clearance.error.code === "invoice_buyer_address_missing"
+        ? clientAddressChangesVat()
+        : clearance.error,
+    );
   }
   const set: InvoiceFields = issueRecord(
     clearance.value,
@@ -1013,7 +1044,7 @@ const transitionInvoiceHandler = (rateSource: VatRateSource) =>
         "Finalize requires a seller profile on the invoice, the particulars the seller " +
         "country's law requires of the seller, the buyer and the invoice (identifiers, " +
         "addresses, register entry, taxable supply date, a reverse-charge buyer's VAT ID, " +
-        "a credit note's original), and assigns an omitted number from the document " +
+        "a credit note's original; a draft without any buyer address takes its client's), and assigns an omitted number from the document " +
         "type's default series, using the issue date. Otherwise it is refused with 409: " +
         "code is the first blocker, issues[] lists every one by path (party.field) and " +
         "code, and hint names the call that fixes it; invoices.prefill reports the same " +

@@ -603,6 +603,7 @@
       "invoiceBuyerAddressMissing": "Klientam vajadzīga pilna adrese: iela, pilsēta un valsts.",
       "invoiceBuyerNameMissing": "Nav norādīts klienta nosaukums.",
       "invoiceBuyerVatIdMissing": "Rēķinam ar apgriezto maksāšanu vajadzīgs klienta PVN numurs.",
+      "invoiceClientAddressChangesVat": "Atbilstoši klienta adresei šim rēķinam piemērojams cits PVN. Pievienojiet adresi rēķinam, pārbaudiet jauno summu un izrakstiet to vēlreiz.",
       "invoiceExemptionReasonMissing": "Katrai ar nodokli neapliekamai rindai vajadzīgs atbrīvojuma juridiskais pamats.",
       "invoiceLineVatOutdated": "Dažu rindu PVN vairs neatbilst rēķina pārdevējam, klientam un datumam. Pārrēķiniet to, pārbaudiet jauno kopsummu un tad izrakstiet rēķinu.",
       "invoiceNumberSeriesMissing": "Iestatiet rēķinu noklusējuma numuru sēriju organizācijas iestatījumu sadaļā Numuru sērijas un pēc tam izrakstiet rēķinu.",

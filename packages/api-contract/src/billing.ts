@@ -249,6 +249,11 @@ export const INVOICE_ISSUE_BLOCKERS = {
 
 export type InvoiceIssueBlockerCode = keyof typeof INVOICE_ISSUE_BLOCKERS;
 
+/** Issuing refuses a draft whose client's address, which the draft lacks,
+ *  calls for other VAT than its lines carry. */
+export const INVOICE_CLIENT_ADDRESS_CHANGES_VAT_CODE =
+  "invoice_client_address_changes_vat";
+
 /**
  * The provisions that require an invoice particular. The citation each names
  * lives beside the country profiles in `@stll/invoicing`.

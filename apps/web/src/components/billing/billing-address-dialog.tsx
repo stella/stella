@@ -1,7 +1,11 @@
+import type { ReactNode } from "react";
+
 import { useQuery } from "@tanstack/react-query";
 import { Result } from "better-result";
 import { useTranslations } from "use-intl";
 
+import type { ContactBillingAddress } from "@stll/api-contract/contact-write";
+import type { InvoiceBuyerAddressField } from "@stll/api-contract/invoice-address";
 import { UserText } from "@stll/ui/bidi-text";
 import { Button } from "@stll/ui/button";
 import {
@@ -21,21 +25,28 @@ import {
   BillingAddressFields,
   billingAddressKey,
   billingAddressPayload,
+  EMPTY_BILLING_ADDRESS,
   OtherInvoiceAddress,
+  useCanEditAddress,
 } from "@/components/billing/billing-address-fields";
+import type { BillingAddressDraft } from "@/components/billing/billing-address-fields";
 import {
   BlockingFields,
   useBlockingSubmission,
 } from "@/components/blocking-form";
 import { ContactReadError } from "@/components/contact-read-error";
 import { DraftConflictNotice } from "@/components/draft-conflict-notice";
-import { useCanEditContact } from "@/hooks/use-can-edit-contact";
 import { useDetailDraft } from "@/hooks/use-detail-draft";
+import { api } from "@/lib/api";
 import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
+import { invokeCapability } from "@/lib/capabilities/capability-request";
 import { useUpdateContact } from "@/lib/contacts/mutations";
 import { contactOptions } from "@/lib/contacts/queries";
 import { detached } from "@/lib/detached";
+import { unwrapApiResponse } from "@/lib/errors/api";
+import { notifyUserError } from "@/lib/errors/user-toast";
 import { toSafeId } from "@/lib/safe-id";
+import type { InvoiceDetail } from "@/lib/workspaces/mutations/invoices";
 
 type BillingAddressDialogProps = {
   contactId: string;
@@ -54,59 +65,197 @@ export const BillingAddressDialog = ({
 }: BillingAddressDialogProps) => (
   <Dialog onOpenChange={onOpenChange} open={open}>
     <DialogPopup>
-      <BillingAddressForm {...form} onClose={() => onOpenChange(false)} />
+      <ClientAddressForm {...form} onClose={() => onOpenChange(false)} />
     </DialogPopup>
   </Dialog>
 );
 
-type BillingAddressFormProps = Pick<
+type ClientAddressFormProps = Pick<
   BillingAddressDialogProps,
   "contactId" | "onSaved"
 > & { onClose: () => void };
 
-const BillingAddressForm = ({
+const ClientAddressForm = ({
   contactId,
   onSaved,
   onClose,
-}: BillingAddressFormProps) => {
-  const t = useTranslations();
-  const title = t("contacts.fields.billingAddress");
+}: ClientAddressFormProps) => {
   const { activeOrganizationId } = useAuthenticatedUser();
   const contact = useQuery(contactOptions(activeOrganizationId, contactId));
   const updateContact = useUpdateContact();
-  const canEditContact = useCanEditContact();
-  const loaded = contact.data !== undefined;
+  return (
+    <AddressForm
+      name={contact.data?.displayName ?? null}
+      note={
+        contact.data !== undefined && (
+          <OtherInvoiceAddress contact={contact.data} />
+        )
+      }
+      onClose={onClose}
+      onSave={async (address) => {
+        const saved = await Result.tryPromise(
+          async () =>
+            await updateContact.mutateAsync({
+              organizationId: toSafeId<"organization">(activeOrganizationId),
+              contactId: toSafeId<"contact">(contactId),
+              billingAddress: billingAddressPayload(address),
+            }),
+        );
+        // useUpdateContact says why it was refused. The typed address stays.
+        if (saved.isErr()) {
+          return "refused";
+        }
+        await onSaved();
+        return "saved";
+      }}
+      purpose="issuing"
+      readFailure={
+        contact.isError
+          ? {
+              error: contact.error,
+              onRetry: () =>
+                detached(contact.refetch(), "billing-address-dialog.refetch"),
+            }
+          : null
+      }
+      stored={
+        contact.data === undefined ? null : billingAddressDraft(contact.data)
+      }
+    />
+  );
+};
+
+type InvoiceAddressDialogProps = {
+  workspaceId: string;
+  invoice: Pick<InvoiceDetail, "id" | "buyerName" | InvoiceBuyerAddressField>;
+  /** The address to start from in place of the draft's own. */
+  suggested: ContactBillingAddress | undefined;
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  onSaved: () => Promise<void>;
+};
+
+/** The buyer's address of one draft, for a draft that says something other than
+ *  its client's contact. It is stored on the draft alone. */
+export const InvoiceAddressDialog = ({
+  open,
+  onOpenChange,
+  ...form
+}: InvoiceAddressDialogProps) => (
+  <Dialog onOpenChange={onOpenChange} open={open}>
+    <DialogPopup>
+      <InvoiceAddressForm {...form} onClose={() => onOpenChange(false)} />
+    </DialogPopup>
+  </Dialog>
+);
+
+type InvoiceAddressFormProps = Pick<
+  InvoiceAddressDialogProps,
+  "workspaceId" | "invoice" | "onSaved" | "suggested"
+> & { onClose: () => void };
+
+const InvoiceAddressForm = ({
+  workspaceId,
+  invoice,
+  suggested,
+  onSaved,
+  onClose,
+}: InvoiceAddressFormProps) => {
+  const t = useTranslations();
+  return (
+    <AddressForm
+      name={invoice.buyerName}
+      note={null}
+      onClose={onClose}
+      onSave={async (address) => {
+        const saved = await Result.tryPromise(
+          async () =>
+            await invokeCapability("invoices.update", async (request) =>
+              unwrapApiResponse(
+                await api
+                  .invoices({
+                    workspaceId: toSafeId<"workspace">(workspaceId),
+                  })({ invoiceId: toSafeId<"invoice">(invoice.id) })
+                  .patch(
+                    {
+                      buyerAddressLine1: address.line1.trim() || null,
+                      buyerAddressLine2: address.line2.trim() || null,
+                      buyerCity: address.city.trim() || null,
+                      buyerPostalCode: address.postalCode.trim() || null,
+                      buyerCountry: address.country.trim() || null,
+                    },
+                    request,
+                  ),
+              ),
+            ),
+        );
+        if (saved.isErr()) {
+          notifyUserError(saved.error.cause, t("billing.failedToSave"));
+          return "refused";
+        }
+        await onSaved();
+        return "saved";
+      }}
+      purpose="invoice"
+      readFailure={null}
+      stored={{
+        line1: suggested?.line1 ?? invoice.buyerAddressLine1 ?? "",
+        line2: suggested?.line2 ?? invoice.buyerAddressLine2 ?? "",
+        city: suggested?.city ?? invoice.buyerCity ?? "",
+        postalCode: suggested?.postalCode ?? invoice.buyerPostalCode ?? "",
+        state: "",
+        country: suggested?.country ?? invoice.buyerCountry ?? "",
+      }}
+    />
+  );
+};
+
+type AddressFormProps = {
+  /** Whose address it is. */
+  name: string | null;
+  note: ReactNode;
+  /** The address as stored; null until it is read. */
+  stored: BillingAddressDraft | null;
+  readFailure: { error: unknown; onRetry: () => void } | null;
+  purpose: "issuing" | "invoice";
+  /** Stores the address, and says so itself when that is refused. */
+  onSave: (address: BillingAddressDraft) => Promise<"saved" | "refused">;
+  onClose: () => void;
+};
+
+const AddressForm = ({
+  name,
+  note,
+  stored,
+  readFailure,
+  purpose,
+  onSave,
+  onClose,
+}: AddressFormProps) => {
+  const t = useTranslations();
+  const title = t("contacts.fields.billingAddress");
+  const loaded = stored !== null;
+  const canEdit = useCanEditAddress(purpose);
   const address = useDetailDraft(
-    billingAddressDraft(contact.data ?? { billingAddress: null }),
+    stored ?? EMPTY_BILLING_ADDRESS,
     billingAddressKey,
   );
   const submission = useBlockingSubmission({
     // The fields say what they lack.
-    validate: () => loaded && canEditContact && !address.conflict,
+    validate: () => loaded && canEdit && !address.conflict,
     onSubmit: async () => {
-      const saved = await Result.tryPromise(
-        async () =>
-          await updateContact.mutateAsync({
-            organizationId: toSafeId<"organization">(activeOrganizationId),
-            contactId: toSafeId<"contact">(contactId),
-            billingAddress: billingAddressPayload(address.value),
-          }),
-      );
-      // useUpdateContact says why it was refused. The typed address stays.
-      if (saved.isErr()) {
-        return;
+      if ((await onSave(address.value)) === "saved") {
+        onClose();
       }
-      await onSaved();
-      onClose();
     },
   });
 
   let disabledReason = t("common.loading");
-  if (!canEditContact) {
+  if (!canEdit) {
     disabledReason = t("contacts.billing.askAdministrator");
   } else if (address.conflict) {
     disabledReason = t("errors.apiCodes.versionConflict");
-  } else if (contact.isError) {
+  } else if (readFailure !== null) {
     disabledReason = t("common.somethingWentWrong");
   }
 
@@ -117,14 +266,14 @@ const BillingAddressForm = ({
       ))}
     </div>
   );
-  if (contact.data !== undefined) {
+  if (loaded) {
     content = (
       <>
-        <OtherInvoiceAddress contact={contact.data} />
+        {note}
         <BillingAddressFields
           draft={address.value}
           onChange={address.change}
-          purpose="issuing"
+          purpose={purpose}
         />
         {/* The address saved from here arrives before the dialog closes. */}
         <DraftConflictNotice
@@ -136,15 +285,8 @@ const BillingAddressForm = ({
         />
       </>
     );
-  } else if (contact.isError) {
-    content = (
-      <ContactReadError
-        error={contact.error}
-        onRetry={() =>
-          detached(contact.refetch(), "billing-address-dialog.refetch")
-        }
-      />
-    );
+  } else if (readFailure !== null) {
+    content = <ContactReadError {...readFailure} />;
   }
 
   return (
@@ -157,9 +299,7 @@ const BillingAddressForm = ({
       <DialogHeader>
         <DialogTitle>{title}</DialogTitle>
         <DialogDescription>
-          {contact.data !== undefined && (
-            <UserText>{contact.data.displayName}</UserText>
-          )}
+          {name !== null && <UserText>{name}</UserText>}
         </DialogDescription>
       </DialogHeader>
       <BlockingFields pending={submission.pending}>
@@ -169,7 +309,7 @@ const BillingAddressForm = ({
             {t("common.cancel")}
           </Button>
           <Button
-            disabled={!loaded || !canEditContact || address.conflict}
+            disabled={!loaded || !canEdit || address.conflict}
             disabledReason={disabledReason}
             loading={submission.pending}
             type="submit"

@@ -1,21 +1,36 @@
 import { and, eq, inArray, isNull } from "drizzle-orm";
 
+import {
+  INVOICE_BUYER_ADDRESS_FIELDS,
+  invoiceTakesClientAddress,
+} from "@stll/api-contract/invoice-address";
 import { invoiceSellerCountryOf, standardVatRateOn } from "@stll/invoicing";
+import type { InvoiceDocumentType } from "@stll/invoicing";
 
 import {
   contacts,
+  invoiceLines,
+  invoices,
   organizationSettings,
   sellerProfiles,
   workspaces,
 } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
+import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
+import type { AuditRecorder } from "@/api/lib/audit-log";
 import { ISSUE_SELLER_COLUMNS } from "@/api/lib/billing/invoice-issue-readiness";
-import { readSellerVatRatePeriods } from "@/api/lib/billing/invoice-line-vat";
+import {
+  draftVatDate,
+  lineVatDecisionState,
+  readDraftVatDecision,
+  readSellerVatRatePeriods,
+} from "@/api/lib/billing/invoice-line-vat";
 import type { SafeId } from "@/api/lib/branded-types";
 
 import { invoiceLanguageForCountry } from "./invoice-language";
 import {
   buyerSnapshotFromContact,
+  buyerSnapshotOf,
   decideInvoiceVat,
   EMPTY_BUYER_SNAPSHOT,
   invoiceDueDays,
@@ -197,3 +212,129 @@ export const resolveInvoicePrefill = async (
     }),
     { workspaceId, supplyDate },
   );
+
+type CopyClientAddressOptions = {
+  organizationId: SafeId<"organization">;
+  invoiceId: SafeId<"invoice">;
+  documentType: InvoiceDocumentType;
+  sellerProfileId: SafeId<"sellerProfile"> | null;
+  now: Date;
+  recordAuditEvent: AuditRecorder;
+};
+
+/**
+ * - `kept`: the draft says where its buyer is, or its client has no address.
+ * - `copied`: the draft now carries its client's address.
+ * - `changes_vat`: the client's address calls for other VAT than the draft's
+ *   lines carry, so it was not copied.
+ */
+export type CopyClientAddressResult = "kept" | "copied" | "changes_vat";
+
+/**
+ * Copies the client's address onto a draft without one, as a new invoice for
+ * that client would start. The caller holds the draft's row lock and is about
+ * to issue it for the first time.
+ */
+export const copyClientAddressToDraft = async (
+  tx: Transaction,
+  {
+    organizationId,
+    invoiceId,
+    documentType,
+    sellerProfileId,
+    now,
+    recordAuditEvent,
+  }: CopyClientAddressOptions,
+): Promise<CopyClientAddressResult> => {
+  const [draft] = await tx
+    .select({
+      buyerName: invoices.buyerName,
+      buyerRegistrationId: invoices.buyerRegistrationId,
+      buyerTaxId: invoices.buyerTaxId,
+      buyerVatId: invoices.buyerVatId,
+      buyerAddressLine1: invoices.buyerAddressLine1,
+      buyerAddressLine2: invoices.buyerAddressLine2,
+      buyerCity: invoices.buyerCity,
+      buyerPostalCode: invoices.buyerPostalCode,
+      buyerCountry: invoices.buyerCountry,
+      invoiceDate: invoices.invoiceDate,
+      taxableSupplyDate: invoices.taxableSupplyDate,
+      displayName: contacts.displayName,
+      registrationNumber: contacts.registrationNumber,
+      taxId: contacts.taxId,
+      vatId: contacts.vatId,
+      vatPayer: contacts.vatPayer,
+      billingAddress: contacts.billingAddress,
+      addresses: contacts.addresses,
+    })
+    .from(invoices)
+    .innerJoin(
+      contacts,
+      and(
+        eq(contacts.id, invoices.clientId),
+        eq(contacts.organizationId, invoices.organizationId),
+      ),
+    )
+    .where(
+      and(
+        eq(invoices.id, invoiceId),
+        eq(invoices.organizationId, organizationId),
+      ),
+    )
+    .limit(1);
+  if (draft === undefined) {
+    return "kept";
+  }
+  const client = buyerSnapshotFromContact(draft);
+  if (
+    INVOICE_BUYER_ADDRESS_FIELDS.every((field) => client[field] === null) ||
+    !invoiceTakesClientAddress({ invoice: buyerSnapshotOf(draft), client })
+  ) {
+    return "kept";
+  }
+  // A credit note repeats the VAT of the invoice it corrects.
+  if (sellerProfileId !== null && documentType !== "credit_note") {
+    const decide = await readDraftVatDecision(tx, {
+      organizationId,
+      sellerProfileId,
+      buyerVatId: draft.buyerVatId,
+      vatDate: draftVatDate(draft),
+    });
+    const next = decide(client.buyerCountry);
+    const lines = await tx
+      .selectDistinct({
+        vatTreatment: invoiceLines.vatTreatment,
+        vatRateBps: invoiceLines.vatRateBps,
+        vatBasis: invoiceLines.vatBasis,
+      })
+      .from(invoiceLines)
+      .where(eq(invoiceLines.invoiceId, invoiceId));
+    if (lines.some((line) => lineVatDecisionState(line, next) === "outdated")) {
+      return "changes_vat";
+    }
+  }
+  await tx
+    .update(invoices)
+    .set({
+      buyerAddressLine1: client.buyerAddressLine1,
+      buyerAddressLine2: client.buyerAddressLine2,
+      buyerCity: client.buyerCity,
+      buyerPostalCode: client.buyerPostalCode,
+      buyerCountry: client.buyerCountry,
+      updatedAt: now,
+    })
+    .where(eq(invoices.id, invoiceId));
+  await recordAuditEvent(tx, {
+    action: AUDIT_ACTION.UPDATE,
+    resourceType: AUDIT_RESOURCE_TYPE.INVOICE,
+    resourceId: invoiceId,
+    // Buyer details are personal data: record which changed, not values.
+    metadata: {
+      changedBuyerFields: INVOICE_BUYER_ADDRESS_FIELDS.filter(
+        (field) => client[field] !== null,
+      ),
+      source: "client",
+    },
+  });
+  return "copied";
+};

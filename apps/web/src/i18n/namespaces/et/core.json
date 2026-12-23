@@ -603,6 +603,7 @@
       "invoiceBuyerAddressMissing": "Klient vajab täielikku aadressi: tänav, linn ja riik.",
       "invoiceBuyerNameMissing": "Kliendi nimi puudub.",
       "invoiceBuyerVatIdMissing": "Pöördmaksustatud arve vajab kliendi käibemaksukohustuslase numbrit.",
+      "invoiceClientAddressChangesVat": "Kliendi aadressi järgi kehtib sellele arvele teistsugune käibemaks. Lisage aadress arvele, kontrollige uut summat ja väljastage arve uuesti.",
       "invoiceExemptionReasonMissing": "Iga maksuvaba rida vajab maksuvabastuse õiguslikku alust.",
       "invoiceLineVatOutdated": "Mõne rea käibemaks ei vasta enam arve väljastajale, kliendile ja kuupäevale. Arvutage see uuesti, kontrollige uut kogusummat ja seejärel väljastage arve.",
       "invoiceNumberSeriesMissing": "Seadistage organisatsiooni seadete jaotises Numbriseeriad arvete vaikimisi numbriseeria ja väljastage seejärel arve.",

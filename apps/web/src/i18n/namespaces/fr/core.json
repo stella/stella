@@ -603,6 +603,7 @@
       "invoiceBuyerAddressMissing": "Le client doit avoir une adresse complète (rue, ville et pays).",
       "invoiceBuyerNameMissing": "Le nom du client est manquant.",
       "invoiceBuyerVatIdMissing": "Une facture en autoliquidation exige le numéro de TVA du client.",
+      "invoiceClientAddressChangesVat": "Avec l’adresse du client, cette facture relève d’une autre TVA. Ajoutez l’adresse à la facture, vérifiez le nouveau total, puis émettez-la de nouveau.",
       "invoiceExemptionReasonMissing": "Chaque ligne exonérée doit indiquer la base légale de l’exonération.",
       "invoiceLineVatOutdated": "La TVA de certaines lignes ne correspond plus à l’émetteur, au client et à la date de la facture. Recalculez-la, vérifiez le nouveau total, puis émettez la facture.",
       "invoiceNumberSeriesMissing": "Configurez une série de numérotation par défaut pour les factures dans Séries de numérotation, dans les paramètres de l’organisation, puis émettez la facture.",

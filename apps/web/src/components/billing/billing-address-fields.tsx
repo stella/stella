@@ -17,6 +17,7 @@ import { Field, FieldError, FieldLabel } from "@stll/ui/field";
 import { Input } from "@stll/ui/input";
 
 import { useCanEditContact } from "@/hooks/use-can-edit-contact";
+import { usePermissions } from "@/hooks/use-permissions";
 import type { TranslationKey } from "@/i18n/types";
 import { INVOICE_ISSUE_ERROR_KEYS } from "@/lib/errors/invoice-issue";
 
@@ -45,20 +46,22 @@ const REQUIRED_FIELDS: ReadonlySet<BillingAddressField> = new Set(
 
 export type BillingAddressDraft = Record<BillingAddressField, string>;
 
+export const EMPTY_BILLING_ADDRESS: BillingAddressDraft = {
+  line1: "",
+  line2: "",
+  city: "",
+  postalCode: "",
+  state: "",
+  country: "",
+};
+
 /** The contact's own billing address, ready to edit. */
 export const billingAddressDraft = (
   contact: Parameters<typeof billingAddressOf>[0],
-): BillingAddressDraft => {
-  const address = billingAddressOf(contact);
-  return {
-    line1: address?.line1 ?? "",
-    line2: address?.line2 ?? "",
-    city: address?.city ?? "",
-    postalCode: address?.postalCode ?? "",
-    state: address?.state ?? "",
-    country: address?.country ?? "",
-  };
-};
+): BillingAddressDraft => ({
+  ...EMPTY_BILLING_ADDRESS,
+  ...billingAddressOf(contact),
+});
 
 export const billingAddressKey = (draft: BillingAddressDraft) =>
   JSON.stringify(BILLING_ADDRESS_FIELDS.map((field) => draft[field].trim()));
@@ -115,13 +118,27 @@ export const OtherInvoiceAddress = ({ contact }: OtherInvoiceAddressProps) => {
   );
 };
 
+type AddressPurpose = "contact" | "issuing" | "invoice";
+
+/** Whether the member may change the record an address is stored on. */
+export const useCanEditAddress = (purpose: AddressPurpose) => {
+  const canEditContact = useCanEditContact();
+  const canEditInvoice = usePermissions({ invoice: ["update"] });
+  return purpose === "invoice" ? canEditInvoice : canEditContact;
+};
+
 type BillingAddressFieldsProps = {
   draft: BillingAddressDraft;
   onChange: (draft: BillingAddressDraft) => void;
-  /** `issuing` marks what an invoice cannot do without; elsewhere a part may
-   *  stay empty and a line says what an invoice still needs. */
-  purpose: "contact" | "issuing";
+  /** `issuing` and `invoice` mark what an invoice cannot do without; on a
+   *  contact a part may stay empty and a line says what an invoice still
+   *  needs. An `invoice` stores no state or region. */
+  purpose: AddressPurpose;
 };
+
+const INVOICE_STORED_FIELDS = BILLING_ADDRESS_FIELDS.filter(
+  (field) => field !== "state",
+);
 
 export const BillingAddressFields = ({
   draft,
@@ -131,16 +148,18 @@ export const BillingAddressFields = ({
   const t = useTranslations();
   const id = useId();
   // Decided here, so every place that shows these fields respects it.
-  const canEditContact = useCanEditContact();
+  const canEdit = useCanEditAddress(purpose);
+  const fields =
+    purpose === "invoice" ? INVOICE_STORED_FIELDS : BILLING_ADDRESS_FIELDS;
   const isRequired = (field: BillingAddressField) =>
-    purpose === "issuing" && REQUIRED_FIELDS.has(field);
+    purpose !== "contact" && REQUIRED_FIELDS.has(field);
   const incomplete =
     !isEmptyBillingAddress(draft) &&
     missingInvoiceAddressFields(draft).length > 0;
   return (
-    <fieldset className="flex flex-col gap-3" disabled={!canEditContact}>
+    <fieldset className="flex flex-col gap-3" disabled={!canEdit}>
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-        {BILLING_ADDRESS_FIELDS.map((field) => (
+        {fields.map((field) => (
           <Field
             key={field}
             // `required` alone takes spaces for an answer.
