@@ -1,19 +1,21 @@
 import { cn } from "../lib/utils";
+import { flutedGlassImageUrl } from "./fluted-glass.shared";
 
 /** How much of the glass shows. */
 const VARIANTS = {
   /** Quiet rays at the edges, clear in the middle where content sits. */
   calm: {
-    dark: "opacity-[0.18]",
-    light: "opacity-25",
+    opacity: "opacity-25",
     mask: "linear-gradient(to right, var(--foreground) 0%, var(--foreground) 14%, transparent 43%, transparent 62%, var(--foreground) 88%, var(--foreground) 100%)",
   },
   /** The rays across the whole surface, for a screen that opens or closes
    *  a flow. */
-  heavy: { dark: "opacity-40", light: "opacity-64", mask: "none" },
+  heavy: { mask: "none", opacity: "opacity-64 dark:opacity-50" },
 } as const;
 
 export type FlutedGlassVariant = keyof typeof VARIANTS;
+
+const RAYS_URL = flutedGlassImageUrl();
 
 /** The rays where the homepage hero draws them. */
 const HOME = "translate(0%, 0%) scale(1, 1)";
@@ -39,10 +41,6 @@ const placementTransform = (placement: number) => {
 };
 
 type FlutedGlassProps = {
-  /** The homepage hero's rays, `hero-dark.svg`. */
-  darkSrc: string;
-  /** The homepage hero's rays, `hero-light.svg`. */
-  lightSrc: string;
   /** Which arrangement of the rays to show: 0 is the homepage's, and any
    *  other number its own. A change glides from one to the next. */
   placement?: number;
@@ -50,20 +48,15 @@ type FlutedGlassProps = {
 };
 
 /**
- * The brand's fluted blue glass behind a preview, from the homepage hero's
- * rays. Setup on the web and on the desktop share it; each app serves its
- * own copy of the rays. Fills its positioned parent, which holds `bg-muted`.
+ * The brand's fluted blue glass behind a preview. It takes no artwork, so no
+ * screen can show another glass. Fills its positioned parent, which holds
+ * `bg-muted`.
  */
 export const FlutedGlass = ({
-  darkSrc,
-  lightSrc,
   placement = 0,
   variant = "calm",
 }: FlutedGlassProps) => {
-  const { dark, light, mask } = VARIANTS[variant];
-  const transform = placementTransform(placement);
-  const rays =
-    "absolute inset-0 size-full transition-[transform,opacity] duration-1000 ease-out motion-reduce:transition-none";
+  const { mask, opacity } = VARIANTS[variant];
   return (
     <div
       aria-hidden="true"
@@ -72,15 +65,12 @@ export const FlutedGlass = ({
     >
       <img
         alt=""
-        className={cn(rays, "dark:hidden", light)}
-        src={lightSrc}
-        style={{ transform }}
-      />
-      <img
-        alt=""
-        className={cn(rays, "hidden dark:block", dark)}
-        src={darkSrc}
-        style={{ transform }}
+        className={cn(
+          "absolute inset-0 size-full transition-[transform,opacity] duration-1000 ease-out motion-reduce:transition-none",
+          opacity,
+        )}
+        src={RAYS_URL}
+        style={{ transform: placementTransform(placement) }}
       />
     </div>
   );

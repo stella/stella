@@ -23,6 +23,18 @@ describe.serial(RULE_NAME, () => {
     expect(await lint(source)).toEqual([1, 2, 3, 4, 5, 6, 7]);
   });
 
+  test("reports a gradient drawn as an element", async () => {
+    const source = [
+      `export const _a = () => <linearGradient id="rays" />;`,
+      `export const _b = () => <radialGradient id="glow" />;`,
+      `export const _c = () => <LinearGradient colors={["red"]} />;`,
+      `export const _d = () => <GradientLegend />;`,
+      "",
+    ].join("\n");
+
+    expect(await lint(source)).toEqual([1, 2, 3]);
+  });
+
   test("accepts fades into the surface, masks and coloured text", async () => {
     const source = [
       `export const _a = "from-background via-background/90 bg-linear-to-t to-transparent";`,

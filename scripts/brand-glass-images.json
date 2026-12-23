@@ -1,0 +1,9 @@
+{
+  "artwork": "728eadb0f37a7e673dff56e74cb81f5b45cf85a966a54e52afb9431b5cec22cb",
+  "images": {
+    "apps/mobile/modules/device-privacy/ios/Resources/fluted-glass.png": "fce6d1349a5f87b2ae9c1f9a1f750d328648a4b15b46f302075615c9573eef6f",
+    "apps/desktop/dmg/background.png": "d2eb1107eadb0218ce887cf361fe53066e16edfb7a3899e948fb4537377ffeb8",
+    "apps/desktop/dmg/background@2x.png": "81046210a23e1e7991fcd9c188b76d15f6ec44f09633c7b8477c4b74e2caef5d",
+    "apps/desktop/nsis/sidebar.bmp": "f27fb3742f710a6afc3efbe3b3682101b168d53b0fdd72d22ece9f5125797358"
+  }
+}

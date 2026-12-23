@@ -1,9 +1,9 @@
 // Colour behind the product comes from one place: `FlutedGlass`.
 //
-// Setup, sign-in and previews sit on the brand's fluted glass
-// (`@stll/ui/fluted-glass`, with its `calm`, `heavy` and `random` variants).
-// A gradient of a screen's own reads as another product, and is the
-// first thing a generated screen reaches for. A gradient that only fades a
+// Setup and previews sit on the brand's fluted glass (`@stll/ui/fluted-glass`,
+// `calm` or `heavy`), which takes no artwork, so there is one glass. A
+// gradient of a screen's own, in CSS or drawn as an SVG, reads as another
+// product, and is the first thing a generated screen reaches for. A gradient that only fades a
 // surface into itself (a scroll edge, a mask, a skeleton's shine) carries no
 // colour and stays free.
 //
@@ -12,6 +12,7 @@
 //   <div className="from-primary/20 bg-radial to-transparent" />
 //   <div className="bg-[linear-gradient(120deg,#cae1fb,transparent)]" />
 //   style={{ backgroundImage: "linear-gradient(var(--option-blue), white)" }}
+//   <linearGradient id="rays">, <LinearGradient colors={…} />
 // Allowed:
 //   <FlutedGlass variant="calm" />
 //   "from-background bg-linear-to-t to-transparent"
@@ -64,6 +65,9 @@ const gradientFunctions = (value: string): string[] =>
     return value.slice(index);
   });
 
+/** An SVG's gradients, and the native view of the same name. */
+const GRADIENT_ELEMENT = /^(?:linear|radial)gradient$/iu;
+
 const paintsColour = (value: string): boolean => {
   if (gradientFunctions(value).some((text) => COLOURED_VALUE.test(text))) {
     return true;
@@ -92,6 +96,14 @@ export default {
       },
       createOnce(context) {
         return {
+          JSXOpeningElement(node) {
+            if (
+              node.name.type === "JSXIdentifier" &&
+              GRADIENT_ELEMENT.test(node.name.name)
+            ) {
+              context.report({ node, messageId: "colouredGradient" });
+            }
+          },
           Literal(node) {
             if (typeof node.value === "string" && paintsColour(node.value)) {
               context.report({ node, messageId: "colouredGradient" });
