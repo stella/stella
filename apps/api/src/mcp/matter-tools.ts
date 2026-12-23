@@ -3024,9 +3024,9 @@ const MATTER_TOOL_DEFINITIONS = [
       openWorldHint: false,
     },
     description:
-      "List tasks. Pass matter_id to list one matter's tasks, or omit it to " +
-      "list tasks across every matter you can read; filter by status, due " +
-      "date, or assignee. Soonest due first, undated last. " +
+      "List one matter's tasks (matter_id), or those of every matter you can " +
+      "read; filter by status, due date, or assignee. Soonest due first, " +
+      "undated last. " +
       'detail "full" adds the task\'s ' +
       "fields, assignees, and linked entities.",
     inputSchema: listTasksArgsSchema,
