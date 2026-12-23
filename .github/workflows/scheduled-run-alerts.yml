@@ -5,6 +5,11 @@ defaults:
     shell: bash
 
 on:
+  # Names the scheduled workflows whose last due run never started, after the
+  # nightly ones are due. It runs on a schedule itself, so it says nothing
+  # when GitHub starts no scheduled run at all, or drops this one.
+  schedule:
+    - cron: "37 8 * * *"
   # Deliberate delivery test after configuring or rotating webhook credentials.
   workflow_dispatch:
   workflow_run:
@@ -92,6 +97,7 @@ jobs:
     # this repository, started by this repository's own events.
     if: >-
       github.event_name == 'workflow_dispatch'
+      || github.event_name == 'schedule'
       || ((contains(fromJSON('["failure", "startup_failure", "timed_out"]'), github.event.workflow_run.conclusion)
       || (github.event.workflow_run.conclusion == 'cancelled'
       && contains(fromJSON('[".github/workflows/publish-npm.yml", ".github/workflows/release-tag.yml", ".github/workflows/release.yml", ".github/workflows/release-health.yml", ".github/workflows/release-desktop.yml"]'), github.event.workflow_run.path)))
@@ -114,9 +120,11 @@ jobs:
           path: .gh-retry
           persist-credentials: false
           sparse-checkout: |
+            .github/workflows
             package.json
             scripts/gh-retry.sh
             scripts/main-heavy-alert-kind.mjs
+            scripts/missed-schedules.ts
           sparse-checkout-cone-mode: false
 
       - name: Preserve GitHub API tooling across source checkouts
@@ -272,11 +280,12 @@ jobs:
             *) echo "send=true" >> "$GITHUB_OUTPUT" ;;
           esac
 
-      - name: Setup Bun for the failure classification
+      - name: Setup Bun for the alert scripts
         continue-on-error: true
         if: >-
-          github.event_name == 'workflow_run'
-          && github.event.workflow_run.path == '.github/workflows/main-heavy.yml'
+          github.event_name == 'schedule'
+          || (github.event_name == 'workflow_run'
+          && github.event.workflow_run.path == '.github/workflows/main-heavy.yml')
         uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         timeout-minutes: 2
         with:
@@ -322,6 +331,14 @@ jobs:
             jq -er '[.[] | select(.title == "Core journeys") | .message] | first | gsub("[\r\n]+"; " ")')
           echo "detail=$detail" >> "$GITHUB_OUTPUT"
 
+      - name: Find scheduled runs that never started
+        id: schedules
+        if: github.event_name == 'schedule'
+        timeout-minutes: 2
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bun .gh-retry/scripts/missed-schedules.ts .gh-retry/.github/workflows
+
       - name: Send failure alert
         timeout-minutes: 2
         # A failed decision pages instead of staying silent.
@@ -329,18 +346,19 @@ jobs:
           !cancelled()
           && (github.event_name == 'workflow_dispatch'
           || steps.outage.outputs.send == 'true'
+          || steps.schedules.outputs.send == 'true'
           || failure())
         env:
           WEBHOOK_URL: ${{ secrets.SCHEDULED_ALERTS_WEBHOOK_URL }}
           WEBHOOK_TOKEN: ${{ secrets.SCHEDULED_ALERTS_WEBHOOK_TOKEN }}
           WEBHOOK_HEADERS: ${{ secrets.SCHEDULED_ALERTS_WEBHOOK_HEADERS }}
-          ALERT_KIND: ${{ github.event_name == 'workflow_dispatch' && 'Alert delivery test' || github.event.workflow_run.conclusion == 'cancelled' && 'Cancelled release run' || steps.classification.outputs.kind || 'Failed workflow' }}
+          ALERT_KIND: ${{ github.event_name == 'workflow_dispatch' && 'Alert delivery test' || steps.schedules.outputs.send == 'true' && 'Schedule check' || github.event_name == 'schedule' && 'Failed schedule check' || github.event.workflow_run.conclusion == 'cancelled' && 'Cancelled release run' || steps.classification.outputs.kind || 'Failed workflow' }}
           WORKFLOW_NAME: ${{ github.event.workflow_run.name || github.workflow }}
           RUN_URL: ${{ github.event.workflow_run.html_url || format('{0}/{1}/actions/runs/{2}', github.server_url, github.repository, github.run_id) }}
           HEAD_BRANCH: ${{ github.event.workflow_run.head_branch || github.ref_name }}
           HEAD_SHA: ${{ github.event.workflow_run.head_sha || github.sha }}
           RUN_EVENT: ${{ github.event.workflow_run.event || github.event_name }}
-          DETAIL: ${{ steps.journeys.outputs.detail }}
+          DETAIL: ${{ steps.journeys.outputs.detail || steps.schedules.outputs.detail }}
         run: |
           if [ -z "$WEBHOOK_URL" ]; then
             echo "::error::scheduled-run alert webhook URL is not configured"
