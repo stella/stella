@@ -49,13 +49,10 @@ export type StellaToolsResult = Result<StellaTools, StellaToolsError>;
  * The names of the tools the run's stella MCP server lists. The server lists
  * every tool at once; one it left for a later page would ask.
  */
-export const listStellaTools = async ({
-  url,
-  token,
-}: Pick<
-  StellaSandboxMcpBinding,
-  "url" | "token"
->): Promise<StellaToolsResult> =>
+export const listStellaTools = async (
+  { url, token }: Pick<StellaSandboxMcpBinding, "url" | "token">,
+  { timeoutMs = LIST_TIMEOUT_MS }: { timeoutMs?: number } = {},
+): Promise<StellaToolsResult> =>
   await Result.tryPromise({
     try: async () => {
       const response = await fetchWithTimeout(url, {
@@ -66,10 +63,11 @@ export const listStellaTools = async ({
           "Content-Type": "application/json",
         },
         body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list" }),
-        timeout: { type: "headers", ms: LIST_TIMEOUT_MS },
+        // One deadline for headers and body: the turn cannot start before it.
+        timeout: { type: "total", ms: timeoutMs },
       });
       const body = await readBodyJsonWithIdleDeadline(response, {
-        idleMs: LIST_TIMEOUT_MS,
+        idleMs: timeoutMs,
         maxBytes: MAX_LIST_BYTES,
       });
       const { tools } = v.parse(ToolsListSchema, body).result;
