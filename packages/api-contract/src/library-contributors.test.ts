@@ -4,8 +4,10 @@ import * as v from "valibot";
 import {
   authorNamesOf,
   contributorsOfAuthorNames,
+  libraryAuthorNamesSchema,
   libraryContributorSchema,
   libraryContributorsSchema,
+  readableAuthorNames,
 } from "./library-contributors.ts";
 import { LIBRARY_WORK_AUTHOR_MAX_LENGTH } from "./library.ts";
 
@@ -45,4 +47,35 @@ test("a name needs a surname and stays within the length of an author", () => {
   expect(accepts(" ", "Jana")).toBe(false);
   expect(accepts(half, half.slice(1))).toBe(true);
   expect(accepts(half, half)).toBe(false);
+});
+
+test("a name is kept without directional controls, and is none without words", () => {
+  const person = (family: string, given: string) =>
+    v.safeParse(libraryContributorSchema, {
+      role: "author",
+      name: { type: "person", family, given },
+    });
+  expect(person("Smy\u202Ešlená\u202C", "\u2066Jana\u2069").output).toEqual({
+    role: "author",
+    name: { type: "person", family: "Smyšlená", given: "Jana" },
+  });
+  expect(person("\u202E \u202C", "Jana").success).toBe(false);
+  expect(person("Smyšlená", "\u202E").success).toBe(true);
+  for (const type of ["organization", "unsplit"]) {
+    expect(
+      v.is(libraryContributorSchema, {
+        role: "author",
+        name: { type, name: "\u2066\u2069" },
+      }),
+    ).toBe(false);
+  }
+  // The bound is the stored name's: controls do not count.
+  const longest = "a".repeat(LIBRARY_WORK_AUTHOR_MAX_LENGTH);
+  expect(v.parse(libraryAuthorNamesSchema, [`\u202E${longest}`])).toEqual([
+    longest,
+  ]);
+  expect(v.is(libraryAuthorNamesSchema, ["\u202E"])).toBe(false);
+  expect(
+    readableAuthorNames(["\u202EGaius ", "\u202E", `${longest}a`]),
+  ).toEqual(["Gaius"]);
 });

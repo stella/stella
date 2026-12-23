@@ -14,15 +14,16 @@ import {
   LIBRARY_PUBLICATION_YEAR_MIN,
   LIBRARY_PUBLISHER_MAX_LENGTH,
   LIBRARY_UNFILED,
-  LIBRARY_WORK_AUTHOR_MAX_LENGTH,
-  LIBRARY_WORK_AUTHORS_MAX_COUNT,
   LIBRARY_WORK_KINDS,
   LIBRARY_WORK_SEARCH_MAX_LENGTH,
   LIBRARY_WORK_SHELVES,
   LIBRARY_WORK_SORTS,
   LIBRARY_WORK_TITLE_MAX_LENGTH,
 } from "@stll/api-contract/library";
-import { libraryContributorsSchema } from "@stll/api-contract/library-contributors";
+import {
+  libraryAuthorNamesSchema,
+  libraryContributorsSchema,
+} from "@stll/api-contract/library-contributors";
 
 import {
   displayNameSchema,
@@ -120,12 +121,7 @@ export const searchLibraryEditionQuerySchema = v.strictObject({
 export const createLibraryWorkBodySchema = v.pipe(
   v.strictObject({
     title: trimmedString(LIBRARY_WORK_TITLE_MAX_LENGTH),
-    authors: v.exactOptional(
-      v.pipe(
-        v.array(trimmedString(LIBRARY_WORK_AUTHOR_MAX_LENGTH)),
-        v.maxLength(LIBRARY_WORK_AUTHORS_MAX_COUNT),
-      ),
-    ),
+    authors: v.exactOptional(libraryAuthorNamesSchema),
     contributors: v.exactOptional(libraryContributorsSchema),
     workKind: v.exactOptional(v.picklist(LIBRARY_WORK_KINDS)),
     language: v.exactOptional(nullableTrimmedString(16)),
@@ -140,12 +136,7 @@ export const createLibraryWorkBodySchema = v.pipe(
 export const updateLibraryWorkBodySchema = v.pipe(
   v.strictObject({
     title: v.exactOptional(trimmedString(LIBRARY_WORK_TITLE_MAX_LENGTH)),
-    authors: v.exactOptional(
-      v.pipe(
-        v.array(trimmedString(LIBRARY_WORK_AUTHOR_MAX_LENGTH)),
-        v.maxLength(LIBRARY_WORK_AUTHORS_MAX_COUNT),
-      ),
-    ),
+    authors: v.exactOptional(libraryAuthorNamesSchema),
     contributors: v.exactOptional(libraryContributorsSchema),
     workKind: v.exactOptional(v.picklist(LIBRARY_WORK_KINDS)),
     language: v.exactOptional(nullableTrimmedString(16)),

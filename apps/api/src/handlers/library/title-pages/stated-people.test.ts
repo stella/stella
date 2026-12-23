@@ -76,3 +76,18 @@ test("nothing the pages do not say is proposed", () => {
     ),
   ).toEqual({ contributors: [], publicationPlace: null });
 });
+
+test("a name read from the pages is proposed without directional controls", () => {
+  const family = "Smyšlená\u202E";
+  expect(
+    statedOnTitlePage(
+      { people: [person(family, "Jana")], placeOfPublication: null },
+      PAGES,
+    ).contributors,
+  ).toEqual([
+    {
+      role: "author",
+      name: { type: "person", family: "Smyšlená", given: "Jana" },
+    },
+  ]);
+});

@@ -14,13 +14,14 @@ import {
   LIBRARY_PUBLICATION_YEAR_MIN,
   LIBRARY_PUBLISHER_MAX_LENGTH,
   LIBRARY_SOURCE_EMPTY_CODE,
-  LIBRARY_WORK_AUTHOR_MAX_LENGTH,
-  LIBRARY_WORK_AUTHORS_MAX_COUNT,
   LIBRARY_WORK_KINDS,
   LIBRARY_WORK_NOT_FOUND_CODE,
   LIBRARY_WORK_TITLE_MAX_LENGTH,
 } from "@stll/api-contract/library";
-import { libraryContributorsSchema } from "@stll/api-contract/library-contributors";
+import {
+  libraryAuthorNamesSchema,
+  libraryContributorsSchema,
+} from "@stll/api-contract/library-contributors";
 import { LIBRARY_IMPORT_MAX_FILES } from "@stll/api-contract/library-markdown";
 import { Temporal } from "@stll/time";
 
@@ -103,12 +104,7 @@ export const importCommitManifestSchema = v.pipe(
     workId: v.optional(resourceIdSchema("libraryWork")),
     editionId: v.optional(resourceIdSchema("libraryEdition")),
     title: v.optional(trimmedString(LIBRARY_WORK_TITLE_MAX_LENGTH)),
-    authors: v.optional(
-      v.pipe(
-        v.array(trimmedString(LIBRARY_WORK_AUTHOR_MAX_LENGTH)),
-        v.maxLength(LIBRARY_WORK_AUTHORS_MAX_COUNT),
-      ),
-    ),
+    authors: v.optional(libraryAuthorNamesSchema),
     contributors: v.optional(libraryContributorsSchema),
     workKind: v.optional(v.picklist(LIBRARY_WORK_KINDS)),
     editionLabel: v.optional(trimmedString(LIBRARY_EDITION_LABEL_MAX_LENGTH)),

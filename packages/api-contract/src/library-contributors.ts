@@ -1,5 +1,6 @@
 import * as v from "valibot";
 
+import { displayNameSchema } from "./display-name.ts";
 import {
   LIBRARY_WORK_AUTHOR_MAX_LENGTH,
   LIBRARY_WORK_AUTHORS_MAX_COUNT,
@@ -34,11 +35,26 @@ export const libraryContributorDisplayName = (
     : name.name;
 
 const nameTextSchema = v.pipe(
-  v.string(),
-  v.maxLength(LIBRARY_WORK_AUTHOR_MAX_LENGTH),
+  displayNameSchema({
+    maxLength: LIBRARY_WORK_AUTHOR_MAX_LENGTH,
+    allowEmpty: true,
+  }),
   v.trim(),
 );
+/** A whole name, also one given as a plain string. */
 const requiredNameTextSchema = v.pipe(nameTextSchema, v.minLength(1));
+
+export const libraryAuthorNamesSchema = v.pipe(
+  v.array(requiredNameTextSchema),
+  v.maxLength(LIBRARY_WORK_AUTHORS_MAX_COUNT),
+);
+
+/** The names a file states that a book can carry, as they would be stored. */
+export const readableAuthorNames = (names: readonly string[]): string[] =>
+  names.flatMap((name) => {
+    const parsed = v.safeParse(requiredNameTextSchema, name);
+    return parsed.success ? [parsed.output] : [];
+  });
 
 export const libraryContributorSchema = v.strictObject({
   role: v.picklist(LIBRARY_CONTRIBUTOR_ROLES),

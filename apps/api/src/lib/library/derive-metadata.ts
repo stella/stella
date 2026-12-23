@@ -2,6 +2,7 @@ import { panic, Result } from "better-result";
 import { inflateRawSync } from "node:zlib";
 
 import { parseIntegerToken } from "@stll/agent-input/numeric-token";
+import { readableAuthorNames } from "@stll/api-contract/library-contributors";
 import { compareCodeUnit } from "@stll/collation";
 import { maxOf } from "@stll/collections";
 import { locateEuInstrumentReferences } from "@stll/legal-atlas/eu-provision-citations";
@@ -912,13 +913,18 @@ export const deriveLibraryFileMetadata = ({
     ? { value: act.jurisdiction, ...actOrigin }
     : null;
 
+  const authors = readableAuthorNames(formatMeta.authors?.value ?? []);
+
   return {
     filename,
     format,
     sha256Hex,
     byteSize,
     title,
-    authors: formatMeta.authors,
+    authors:
+      authors.length === 0 || formatMeta.authors === null
+        ? null
+        : { ...formatMeta.authors, value: authors },
     editionLabel,
     publicationYear,
     publisher,
