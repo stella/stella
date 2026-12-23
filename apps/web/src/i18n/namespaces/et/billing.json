@@ -452,6 +452,7 @@
     },
     "rates": {
       "addRate": "Lisa määr",
+      "askForRate": "Selle toimiku, isiku ja kuupäeva jaoks pole tunnihinda määratud. Paluge administraatoril see määrata või registreerige aeg mittearveldatavana.",
       "createRateCard": "Loo hinnakiri",
       "createRateTable": "Loo määratabel",
       "defaultRate": "Vaikemäär",

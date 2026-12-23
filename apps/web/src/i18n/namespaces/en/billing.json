@@ -452,6 +452,7 @@
     },
     "rates": {
       "addRate": "Add rate",
+      "askForRate": "No rate is set for this matter, person and date. Ask an administrator to set one, or log this time as non-billable.",
       "createRateCard": "Create rate card",
       "createRateTable": "Create rate table",
       "defaultRate": "Default rate",

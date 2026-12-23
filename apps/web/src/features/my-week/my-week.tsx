@@ -16,7 +16,6 @@ import {
   type ManualTimeEntryValues,
 } from "@/components/billing/manual-time-entry-form";
 import { emptyTimeEntryValues } from "@/components/billing/manual-time-entry.logic";
-import { isTimeEntryRateRequired } from "@/components/billing/time-entry-rate-error.logic";
 import { useTimeEntryDates } from "@/components/billing/use-time-entry-dates";
 import { weekOf } from "@/components/billing/work-week.logic";
 import { QueryViewFeedback } from "@/components/query-view-feedback";
@@ -49,6 +48,7 @@ import { notifyUserError } from "@/lib/errors/user-toast";
 import { queryView, queryViewError } from "@/lib/query-view.logic";
 import { myTimeEntriesInfiniteOptions } from "@/lib/workspaces/queries/my-time-entries";
 import { myTimeSuggestionsOptions } from "@/lib/workspaces/queries/my-time-suggestions";
+import { isTimeEntryRateRequired } from "@/lib/workspaces/time-entry-rate-error.logic";
 
 type MyWeekProps = {
   organizationId: string;
