@@ -171,6 +171,7 @@ export const ReportLayout = ({
             label={t(REPORT_LABELS.from)}
           >
             <DatePickerPopover
+              day="personal"
               labelledBy="report-from"
               value={filter.from}
               maxDate={filter.to}
@@ -187,6 +188,7 @@ export const ReportLayout = ({
           </ReportControlField>
           <ReportControlField labelId="report-to" label={t(REPORT_LABELS.to)}>
             <DatePickerPopover
+              day="personal"
               labelledBy="report-to"
               value={filter.to}
               minDate={filter.from}

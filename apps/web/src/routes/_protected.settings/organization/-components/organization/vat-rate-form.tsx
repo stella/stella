@@ -155,8 +155,8 @@ export const VatRateForm = ({
                   {t("billing.vatRates.validFrom")}
                 </FieldLabel>
                 <DatePickerPopover
+                  day="organization"
                   disabled={disabled}
-                  getToday={() => today}
                   id={`${id}-from`}
                   labelledBy={`${id}-from-label`}
                   onChange={(date) => {
@@ -177,8 +177,8 @@ export const VatRateForm = ({
                   {t("billing.vatRates.validTo")}
                 </FieldLabel>
                 <DatePickerPopover
+                  day="organization"
                   disabled={disabled}
-                  getToday={() => today}
                   id={`${id}-to`}
                   labelledBy={`${id}-to-label`}
                   onChange={(date) => {

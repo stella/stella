@@ -22,6 +22,8 @@ const { IntlProvider } = await import("use-intl");
 const { FormattingProvider } = await import("@/i18n/formatting-context");
 const { AuthenticatedUserProvider } =
   await import("@/lib/authenticated-user-context");
+const { organizationSettingsKeys } =
+  await import("@/queries/organization-settings-keys.logic");
 const { MEMBER_SESSION } =
   await import("@/lib/account/auth-session.test-fixtures");
 const { sessionOptions } = await import("@/lib/auth-queries");
@@ -78,6 +80,18 @@ const signedInClient = () => {
     defaultOptions: { queries: { retry: false, staleTime: Infinity } },
   });
   clients.push(client);
+  client.setQueryData(
+    organizationSettingsKeys.byCaller({
+      organizationId: ORGANIZATION,
+      userId: USER,
+    }),
+    {
+      timeZone: "UTC",
+      declaredFeatureIds: [],
+      deploymentFeatures: { legalLists: false, invoiceLinks: false },
+      capabilities: {},
+    },
+  );
   client.setQueryData(sessionOptions.queryKey, {
     ...MEMBER_SESSION,
     user: { ...MEMBER_SESSION.user, id: USER },

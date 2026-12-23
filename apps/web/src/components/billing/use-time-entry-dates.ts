@@ -125,6 +125,7 @@ export const useTimeEntryDates = ({
     storedRefusal === null ? null : explainStored(storedRefusal);
 
   return {
+    timezoneId,
     today,
     earliestDate: floor?.earliestDate,
     /** What limits past days; null when nothing known does. */

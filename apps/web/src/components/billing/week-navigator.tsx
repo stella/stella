@@ -50,6 +50,7 @@ export const WeekNavigator = ({
       }
       range={
         <DatePickerPopover
+          day="personal"
           hideClear
           onChange={(value) => {
             if (value !== null) {

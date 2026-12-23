@@ -412,29 +412,38 @@ test("a picked payment date stays when the day changes", async () => {
   expect(sent.map(({ paidOn }) => paidOn)).toEqual(["2026-01-05"]);
 });
 
-test("an unconfirmed payment keeps its day and key when retried after midnight", async () => {
-  const toast = spyOn(stellaToast, "add").mockReturnValue("failure");
-  try {
-    let lost = true;
-    const { changes, save, sent } = paymentAcrossMidnight(() => {
-      if (lost) {
-        lost = false;
-        throw new TypeError("Payment committed but response lost");
+test.each([
+  { retry: "same form", reopened: false },
+  { retry: "reopened form", reopened: true },
+])(
+  "an unconfirmed payment keeps its day and key when retried after midnight ($retry)",
+  async ({ reopened }) => {
+    const toast = spyOn(stellaToast, "add").mockReturnValue("failure");
+    try {
+      let lost = true;
+      const { changes, reopen, save, sent } = paymentAcrossMidnight(() => {
+        if (lost) {
+          lost = false;
+          throw new TypeError("Payment committed but response lost");
+        }
+        return Response.json({ id: "payment-1" });
+      });
+      await save();
+      await waitFor(() => expect(toast).toHaveBeenCalled());
+      wake(AFTER_MIDNIGHT);
+      if (reopened) {
+        reopen();
       }
-      return Response.json({ id: "payment-1" });
-    });
-    await save();
-    await waitFor(() => expect(toast).toHaveBeenCalled());
-    wake(AFTER_MIDNIGHT);
-    await save();
-    await waitFor(() => expect(changes).toEqual([false]));
-    expect(sent).toHaveLength(2);
-    expect(sent.at(0)?.paidOn).toBe("2026-01-05");
-    expect(sent.at(1)).toEqual(sent.at(0));
-  } finally {
-    toast.mockRestore();
-  }
-});
+      await save();
+      await waitFor(() => expect(changes).toEqual([false]));
+      expect(sent).toHaveLength(2);
+      expect(sent.at(0)?.paidOn).toBe("2026-01-05");
+      expect(sent.at(1)).toEqual(sent.at(0));
+    } finally {
+      toast.mockRestore();
+    }
+  },
+);
 
 const checkPaymentCorrection = async (reply: "received" | "lost") => {
   type Detail = Parameters<typeof InvoicePaymentsSection>[0]["invoice"];

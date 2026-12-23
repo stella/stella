@@ -168,7 +168,7 @@ const NumberSeriesCardBody = ({
           </Label>
           {today.type === "items" ? (
             <DatePickerPopover
-              getToday={() => today.items}
+              day="organization"
               id="number-series-issue-date"
               value={date}
               onChange={(next) => {

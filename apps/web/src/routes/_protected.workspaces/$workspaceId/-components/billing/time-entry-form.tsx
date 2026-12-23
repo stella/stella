@@ -208,6 +208,7 @@ export const TimeEntryForm = ({
           <form.Field name="dateWorked">
             {(field) => (
               <DatePickerPopover
+                day="personal"
                 onChange={(value) => field.handleChange(value ?? "")}
                 value={field.state.value}
               />

@@ -22,6 +22,10 @@ const { createRootRoute, createRouter, createMemoryHistory, RouterProvider } =
 const { IntlProvider } = await import("use-intl");
 const { ToastProvider, stellaToast } = await import("@stll/ui/toast");
 const { FormattingProvider } = await import("@/i18n/formatting-context");
+const { AuthenticatedUserProvider } =
+  await import("@/lib/authenticated-user-context");
+const { organizationSettingsKeys } =
+  await import("@/queries/organization-settings-keys.logic");
 const { resetUserErrorReportDedupeForTests } =
   await import("@/lib/errors/user-toast");
 const { toSafeId } = await import("@/lib/safe-id");
@@ -231,11 +235,29 @@ afterAll(async () => {
   await unregisterDomEnvironment();
 });
 
+const MEMBER = {
+  id: "billing-member",
+  activeOrganizationId: "organization-1",
+  email: "member@example.test",
+  image: null,
+  name: "Member",
+  preferredName: null,
+  timezoneId: "UTC",
+  wordEditShortcut: null,
+};
+
 const mountAtDetailsStep = async (issueBlockers: InvoiceIssueBlocker[]) => {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
   });
   clients.push(client);
+  client.setQueryData(
+    organizationSettingsKeys.byCaller({
+      organizationId: MEMBER.activeOrganizationId,
+      userId: MEMBER.id,
+    }),
+    { timeZone: "UTC" },
+  );
   const root = createRootRoute({
     component: () => (
       <InvoiceComposer
@@ -255,9 +277,11 @@ const mountAtDetailsStep = async (issueBlockers: InvoiceIssueBlocker[]) => {
     <QueryClientProvider client={client}>
       <IntlProvider locale="en" messages={messages} timeZone="UTC">
         <FormattingProvider locale="en" timeZone="UTC">
-          <ToastProvider closeLabel="Close notification">
-            <RouterProvider router={router} />
-          </ToastProvider>
+          <AuthenticatedUserProvider user={MEMBER}>
+            <ToastProvider closeLabel="Close notification">
+              <RouterProvider router={router} />
+            </ToastProvider>
+          </AuthenticatedUserProvider>
         </FormattingProvider>
       </IntlProvider>
     </QueryClientProvider>,

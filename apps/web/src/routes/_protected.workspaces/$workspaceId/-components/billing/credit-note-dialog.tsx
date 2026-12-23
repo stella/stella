@@ -162,13 +162,17 @@ const CreditNoteForm = ({
       workspaceId: string;
       creditLines: readonly CreditLineInput[];
     }): Promise<CreatedInvoice> => {
+      const operation = `invoices.${workspaceId}.credit.${invoice.id}`;
+      const invoiceDate =
+        submit.sentDay(operation) ??
+        (await readOrganizationToday(queryClient, {
+          organizationId: user.activeOrganizationId,
+          userId: user.id,
+        }));
       const body = {
         documentType: "credit_note",
         originalInvoiceId: toSafeId<"invoice">(invoice.id),
-        invoiceDate: await readOrganizationToday(queryClient, {
-          organizationId: user.activeOrganizationId,
-          userId: user.id,
-        }),
+        invoiceDate,
         currency: invoice.currency,
         timeEntryIds: [],
         creditLines: variables.creditLines.map((line) => ({
@@ -178,7 +182,8 @@ const CreditNoteForm = ({
       } satisfies CreateInvoiceBody;
       return unwrapApiResponse(
         await submit.run({
-          operation: `invoices.${workspaceId}.credit.${invoice.id}`,
+          operation,
+          day: invoiceDate,
           body,
           send: async (payload, replay) =>
             await invokeCapability("invoices.create", async (request) =>

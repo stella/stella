@@ -104,6 +104,11 @@ const FolioOutlineRail = ({
   });
 };
 
+// A date in a document belongs to the person writing it.
+const FolioDatePicker = (
+  props: ComponentProps<FolioUIComponents["DatePickerPopover"]>,
+) => createElement(DatePickerPopover, { ...props, day: "personal" });
+
 type FolioButtonProps = ComponentProps<FolioUIComponents["Button"]>;
 
 // A reason-gated folio Button is aria-disabled but keeps its presses: the
@@ -154,7 +159,7 @@ export const folioUIComponents: FolioUIComponents = {
   Checkbox,
   Input: FolioInput,
   ColorPicker: LocalizedColorPicker,
-  DatePickerPopover,
+  DatePickerPopover: FolioDatePicker,
   OutlineRail: FolioOutlineRail,
   Dialog: {
     Root: Dialog,

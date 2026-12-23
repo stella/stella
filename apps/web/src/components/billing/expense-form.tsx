@@ -247,6 +247,7 @@ export const ExpenseForm = ({
             <form.Field name="dateIncurred">
               {(field) => (
                 <DatePickerPopover
+                  day="personal"
                   {...submission.picker(field.name)}
                   id={`${fieldId}-date`}
                   labelledBy={`${fieldId}-date-label`}

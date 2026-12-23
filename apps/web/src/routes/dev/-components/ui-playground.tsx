@@ -762,6 +762,7 @@ export function UiPlayground() {
 
                 <div className="flex flex-wrap items-center gap-2">
                   <DatePickerPopover
+                    day="personal"
                     onChange={setDateValue}
                     value={dateValue}
                   />

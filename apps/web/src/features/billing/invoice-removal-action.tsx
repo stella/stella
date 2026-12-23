@@ -395,6 +395,7 @@ const CorrectInvoiceAction = ({
 }: InvoiceRemovalProps) => {
   const t = useTranslations();
   const [open, setOpen] = useState(false);
+  const submit = useIdempotentSubmit();
   const canCreate = usePermissions({ invoice: ["create"] });
   if (!canCreate) {
     return null;
@@ -414,6 +415,7 @@ const CorrectInvoiceAction = ({
             <CorrectInvoiceForm
               invoice={invoice}
               onClose={() => setOpen(false)}
+              submit={submit}
               workspaceId={workspaceId}
             />
           )}
@@ -426,29 +428,37 @@ const CorrectInvoiceAction = ({
 const CorrectInvoiceForm = ({
   invoice,
   workspaceId,
+  submit,
   onClose,
-}: InvoiceRemovalProps & { onClose: () => void }) => {
+}: {
+  invoice: RemovableInvoice;
+  workspaceId: string;
+  submit: ReturnType<typeof useIdempotentSubmit>;
+  onClose: () => void;
+}) => {
   const t = useTranslations();
   const navigate = useNavigate();
   const user = useAuthenticatedUser();
   const queryClient = useQueryClient();
   const isMounted = useIsMounted();
-  const submit = useIdempotentSubmit();
   const number = invoice.invoiceNumber ?? "";
 
   const correctInvoice = resourceMutation({
     mutation: "correctInvoice",
     queryClient,
-    mutationFn: async (variables: { workspaceId: string }) =>
-      unwrapApiResponse(
+    mutationFn: async (variables: { workspaceId: string }) => {
+      const operation = `invoices.${variables.workspaceId}.correct.${invoice.id}`;
+      const creditNoteDate =
+        submit.sentDay(operation) ??
+        (await readOrganizationToday(queryClient, {
+          organizationId: user.activeOrganizationId,
+          userId: user.id,
+        }));
+      return unwrapApiResponse(
         await submit.run({
-          operation: `invoices.${variables.workspaceId}.correct.${invoice.id}`,
-          body: {
-            creditNoteDate: await readOrganizationToday(queryClient, {
-              organizationId: user.activeOrganizationId,
-              userId: user.id,
-            }),
-          },
+          operation,
+          day: creditNoteDate,
+          body: { creditNoteDate },
           send: async (payload, replay) =>
             await invokeCapability(
               "invoices.corrections.create",
@@ -466,7 +476,8 @@ const CorrectInvoiceForm = ({
                   }),
             ),
         }),
-      ),
+      );
+    },
   });
   const correct = useMutation({
     mutationFn: correctInvoice,

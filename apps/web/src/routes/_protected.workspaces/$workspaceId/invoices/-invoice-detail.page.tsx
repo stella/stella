@@ -1245,6 +1245,7 @@ const EditInvoiceForm = ({
             <Field name={field.name}>
               <Label>{t("billing.invoices.invoiceDate")}</Label>
               <DatePickerPopover
+                day="organization"
                 onChange={(val) => field.handleChange(val ?? "")}
                 value={field.state.value}
               />
@@ -1257,6 +1258,7 @@ const EditInvoiceForm = ({
             <Field name={field.name}>
               <Label>{t("billing.invoices.dueDate")}</Label>
               <DatePickerPopover
+                day="organization"
                 onChange={(val) => field.handleChange(val ?? "")}
                 value={field.state.value}
               />

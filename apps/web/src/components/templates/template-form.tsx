@@ -882,6 +882,7 @@ const FieldRenderer = ({
           required={required}
         />
         <DatePickerPopover
+          day="personal"
           locale={locale}
           onChange={(v) => onChange(field.path, v ?? "")}
           value={typeof value === "string" ? value : ""}

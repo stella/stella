@@ -319,6 +319,9 @@ type RecordPaymentDialogProps = {
   onOpenChange: (open: boolean) => void;
 };
 
+const paymentOperation = (workspaceId: string, invoiceId: string) =>
+  `invoices.${workspaceId}.${invoiceId}.payments.create`;
+
 export const RecordPaymentDialog = ({
   open,
   onOpenChange,
@@ -349,7 +352,11 @@ export const RecordPaymentDialog = ({
                 ])}
                 invoice={form}
                 submit={submit}
-                today={today}
+                today={
+                  submit.sentDay(
+                    paymentOperation(form.workspaceId, form.invoiceId),
+                  ) ?? today
+                }
                 onClose={() => onOpenChange(false)}
               />
             )}
@@ -443,12 +450,11 @@ const RecordPaymentForm = ({
         method: DEFAULT_PAYMENT_METHOD,
         reference: "",
       },
-      onSubmit: async ({ formApi, value }) => {
+      onSubmit: async ({ value }) => {
         setUnconfirmedAmount(value.amount);
-        // Sent once, the day stays: a retry after midnight is the same payment.
-        formApi.setFieldValue("paidOn", value.paidOn);
         const response = await submit.run({
-          operation: `invoices.${workspaceId}.${invoiceId}.payments.create`,
+          operation: paymentOperation(workspaceId, invoiceId),
+          day: today,
           body: {
             amount: value.amount,
             paidOn: value.paidOn,
@@ -571,8 +577,8 @@ const RecordPaymentForm = ({
                     )}
                   </FieldLabel>
                   <DatePickerPopover
+                    day="organization"
                     {...submission.picker(field.name)}
-                    getToday={() => today}
                     labelledBy={paidOnLabelId}
                     onChange={(value) => {
                       if (!submission.pending) {
