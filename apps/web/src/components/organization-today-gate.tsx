@@ -16,7 +16,7 @@ export const OrganizationTodayGate = ({
 }: OrganizationTodayGateProps) => {
   const today = useOrganizationToday();
   return today.type === "items" ? (
-    children(today.items)
+    <>{children(today.items)}</>
   ) : (
     <div className="p-4">
       <QueryViewFeedback view={today} />
