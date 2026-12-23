@@ -1,6 +1,6 @@
-import type { StatuteSource } from "./citation-source";
+import type { CitableStatute } from "./citation-source";
 
-type NationalStatuteInput = Pick<StatuteSource, "eli" | "title"> & {
+type NationalStatuteInput = Pick<CitableStatute, "eli" | "title"> & {
   /** The provision a quotation sits in; null outside any provision. */
   provision: string | null;
   /** The day the consolidation quoted came into force, ISO 8601. */

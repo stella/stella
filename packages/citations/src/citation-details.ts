@@ -2,9 +2,9 @@ import { panic } from "better-result";
 
 import type {
   BookDetails,
+  CitableStatute,
   DecisionSource,
   LiteratureSource,
-  StatuteSource,
 } from "./citation-source";
 
 /** The details a rule asks for that a source may not state. */
@@ -125,8 +125,8 @@ export const decisionDetails = (
 });
 
 export const statuteDetails = (
-  source: StatuteSource,
-): Details<StatuteSource> => ({
+  source: CitableStatute,
+): Details<CitableStatute> => ({
   ...source,
   asOf: stated("asOf", source.asOf),
   gazette: stated("gazette", source.gazette),

@@ -9,10 +9,10 @@ import type { Detail, Details } from "./citation-details";
 import type {
   ArticleSource,
   BookDetails,
+  CitableStatute,
   CitationForm,
   Cited,
   DecisionSource,
-  StatuteSource,
 } from "./citation-source";
 import { CITATION_STYLE_IDS } from "./citation-style";
 import { citationText, closedCitation } from "./citation-text";
@@ -311,7 +311,7 @@ const STATUTE_DETAILS = {
   gazette: null,
   kind: null,
   number: null,
-} as const satisfies Record<DetailField<StatuteSource>, null>;
+} as const satisfies Record<DetailField<CitableStatute>, null>;
 
 type Removal = { field: string; cited: Cited };
 
@@ -379,7 +379,7 @@ const DOUBLED_RE =
 describe("every source, style and form", () => {
   test("gives a citation or a named gap", () => {
     assertProperty(
-      "citations: a citation or a named gap",
+      "gives a citation or a named gap",
       fc.property(requestArb, (request) => {
         const result = formatCitation(request);
         switch (result.type) {
@@ -403,7 +403,7 @@ describe("every source, style and form", () => {
 
   test("a detail taken away leaves a gap or a form its rule allows", () => {
     assertProperty(
-      "citations: a removed detail is a gap or a documented omission",
+      "a detail taken away leaves a gap or a form its rule allows",
       fc.property(
         citedArb,
         formArb,
@@ -436,7 +436,7 @@ describe("every source, style and form", () => {
 
   test("says the same in plain text and in HTML", () => {
     assertProperty(
-      "citations: plain text equals the text of the HTML",
+      "says the same in plain text and in HTML",
       fc.property(requestArb, (request) => {
         const citation = citationOf(formatCitation(request));
         fc.pre(citation !== null);
@@ -448,7 +448,7 @@ describe("every source, style and form", () => {
 
   test("doubles no punctuation, closed or open", () => {
     assertProperty(
-      "citations: no doubled punctuation",
+      "doubles no punctuation, closed or open",
       fc.property(requestArb, (request) => {
         const citation = citationOf(formatCitation(request));
         fc.pre(citation !== null);
@@ -462,7 +462,7 @@ describe("every source, style and form", () => {
 
   test("never names a page of a PDF file as a printed page", () => {
     assertProperty(
-      "citations: a PDF page says so",
+      "never names a page of a PDF file as a printed page",
       fc.property(requestArb, (request) => {
         fc.pre(request.pinpoint?.type === "pdf-page");
         const { form, pinpoint } = request;

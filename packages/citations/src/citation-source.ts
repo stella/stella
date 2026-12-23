@@ -60,7 +60,7 @@ export type OfficialJournalReference = {
     | { type: "act"; number: string };
 };
 
-export type StatuteSource = {
+export type CitableStatute = {
   country: string;
   eli: string;
   kind: StatuteKind | null;
@@ -141,7 +141,7 @@ export type Cited =
     }
   | {
       type: "statute";
-      source: StatuteSource;
+      source: CitableStatute;
       pinpoint: ProvisionPinpoint | null;
     };
 

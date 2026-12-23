@@ -24,7 +24,7 @@ import type {
   NotePosition,
 } from "./citation-source";
 import type { CitationStyleId } from "./citation-style";
-import { italic, joined } from "./citation-text";
+import { italic, joinPresent } from "./citation-text";
 import type { CitationPart } from "./citation-text";
 import { abbreviatedCaseName, laterCaseName } from "./indigo-case-name";
 import {
@@ -328,7 +328,7 @@ const czechEcthrDecision = (citation: DecisionCitation): CitationPart[] => {
   const kind = ecthrKind(citation);
   const date = gaps.require(source.decisionDate, "date");
   return [
-    joined(
+    joinPresent(
       [
         kind === null
           ? "Evropský soud"
@@ -715,7 +715,7 @@ const usLaterDecision = (citation: DecisionCitation): CitationPart[] => {
 const usCourtAndYear = (citation: DecisionCitation): string => {
   const { gaps, source } = citation;
   const year = gaps.require(source.decisionDate, "date")?.year;
-  return joined(
+  return joinPresent(
     [usCourtOf(citation), year === undefined ? null : String(year)],
     " ",
   );
@@ -743,7 +743,7 @@ const besideNeutralCitation = (citation: DecisionCitation): string | null => {
   const court = indigoCourt(source.court);
   if (court?.startsWith(LOUISIANA_COURT_PREFIX)) {
     const date = gaps.require(source.decisionDate, "date");
-    return joined(
+    return joinPresent(
       [
         court,
         date === null
@@ -788,7 +788,7 @@ const usEcthrDecision = (citation: DecisionCitation): CitationPart[] => {
     return stated;
   }
   const date = gaps.require(source.decisionDate, "date");
-  const court = joined(
+  const court = joinPresent(
     ["Eur. Ct. H.R.", date === null ? null : americanDate(date)],
     " ",
   );
@@ -835,7 +835,7 @@ const usDecision = (citation: DecisionCitation): CitationPart[] => {
   }
   if (source.caseNumberType === DECISION_IDENTIFIER_TYPES.CASE_NUMBER) {
     const date = gaps.require(source.decisionDate, "date");
-    const decided = joined(
+    const decided = joinPresent(
       [
         usCourtOf(citation) ?? source.court,
         date === null ? null : americanDate(date),

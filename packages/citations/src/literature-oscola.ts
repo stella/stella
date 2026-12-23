@@ -24,7 +24,7 @@ import type {
   LiteraturePinpoint,
   LiteratureSource,
 } from "./citation-source";
-import { italic, joined } from "./citation-text";
+import { italic, joinPresent } from "./citation-text";
 import type { CitationPart } from "./citation-text";
 
 /** 3.1.1. */
@@ -107,14 +107,14 @@ const publication = (
       : `${englishOrdinal(edition.number)} edn`;
   })();
   const year = gaps.require(book.year, "year");
-  const published = joined(
+  const published = joinPresent(
     [
       gaps.require(book.publisher, "publisher"),
       year === null ? null : String(year),
     ],
     " ",
   );
-  const details = joined([editorOf, editionText, published], ", ");
+  const details = joinPresent([editorOf, editionText, published], ", ");
   return details === "" ? "" : ` (${details})`;
 };
 
@@ -137,7 +137,7 @@ const articleReport = (article: Details<ArticleSource>, gaps: Gaps): string => {
   );
   const pages = gaps.require(article.pages, "first-page");
   const dated = volume === null ? `[${String(year)}]` : `(${String(year)})`;
-  return joined(
+  return joinPresent(
     [
       year === null ? null : dated,
       volume,
@@ -161,7 +161,7 @@ const partOfBook = (
 ): CitationPart[] => {
   const people = gaps.allow(book.editors, UNEDITED) ?? [];
   return [
-    joined([writers, quoted(title)], ", "),
+    joinPresent([writers, quoted(title)], ", "),
     " in ",
     people.length === 0 ? null : `${editors(people, written)}, `,
     italic(book.title),
@@ -179,7 +179,7 @@ const fullParts = (
     case "article": {
       const authors = gaps.allow(source.authors, UNSIGNED) ?? [];
       return [
-        joined([names(authors, written), quoted(source.title)], ", "),
+        joinPresent([names(authors, written), quoted(source.title)], ", "),
         ` ${articleReport(source, gaps)}`,
       ];
     }

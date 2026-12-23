@@ -22,7 +22,7 @@ import type {
   LiteraturePinpoint,
   LiteratureSource,
 } from "./citation-source";
-import { italic, joined } from "./citation-text";
+import { italic, joinPresent } from "./citation-text";
 import type { CitationPart } from "./citation-text";
 
 /*
@@ -62,7 +62,10 @@ const invertedName = (name: ContributorName, gaps: Gaps): string => {
   const initials = initialsOf(name.given).map(
     (initial) => `${initial.replace("-", ".-")}.`,
   );
-  return joined([surname.toLocaleUpperCase("cs"), initials.join(" ")], ", ");
+  return joinPresent(
+    [surname.toLocaleUpperCase("cs"), initials.join(" ")],
+    ", ",
+  );
 };
 
 const LISTED_AUTHORS = 3;
@@ -162,8 +165,11 @@ const bookParts = (book: Details<BookDetails>, gaps: Gaps): CitationPart[] => {
   const place = gaps.require(book.place, "place");
   const publisher = gaps.require(book.publisher, "publisher");
   const year = gaps.require(book.year, "year");
-  const imprint = joined(
-    [joined([place, publisher], ": "), year === null ? null : String(year)],
+  const imprint = joinPresent(
+    [
+      joinPresent([place, publisher], ": "),
+      year === null ? null : String(year),
+    ],
     ", ",
   );
   return [
@@ -219,7 +225,7 @@ const articleParts = (
     article.title,
     ". ",
     italic(article.journal),
-    joined(
+    joinPresent(
       [
         year === null ? null : `, ${String(year)}`,
         volume === null || terms === null

@@ -6,13 +6,13 @@ import { Temporal } from "@stll/time";
 import type {
   ArticleSource,
   BookDetails,
+  CitableStatute,
   Cited,
   ContributorName,
   DecisionSource,
   LiteratureSource,
   NotePosition,
   Pinpoint,
-  StatuteSource,
 } from "./citation-source";
 import type { CitationStyleId } from "./citation-style";
 import { formatCitation } from "./format-citation";
@@ -140,7 +140,7 @@ const decision = (
 ): Cited => ({ type: "decision", source, pinpoint });
 
 const statute = (
-  source: Partial<StatuteSource> & Pick<StatuteSource, "country" | "title">,
+  source: Partial<CitableStatute> & Pick<CitableStatute, "country" | "title">,
   label: string,
 ): Cited => ({
   type: "statute",
@@ -160,7 +160,7 @@ const CZECH_ACT = {
   title: "občanský zákoník",
   number: "89/2012 Sb.",
   kind: "act",
-} as const satisfies Partial<StatuteSource>;
+} as const satisfies Partial<CitableStatute>;
 
 describe("Czech style, ISO 690 as law faculties print it", () => {
   const book = {
@@ -406,7 +406,7 @@ describe("The Indigo Book, 2nd edition", () => {
   });
 
   test("R16.1.5: an unofficial code names its publisher, a year only if known", () => {
-    const annotated = (number: string, asOf: StatuteSource["asOf"] = null) =>
+    const annotated = (number: string, asOf: CitableStatute["asOf"] = null) =>
       statute({ country: "USA", title: "", number, asOf }, "§ 572");
     expect(note("us-indigo", annotated("5 U.S.C.A."))).toBe(
       "5 U.S.C.A. § 572 (West)",
@@ -694,7 +694,7 @@ test("a Czech note names a volume after the title", () => {
 });
 
 describe("an EU act and the Official Journal", () => {
-  const act = (gazette: StatuteSource["gazette"]) =>
+  const act = (gazette: CitableStatute["gazette"]) =>
     statute(
       { country: "EU", title: "Regulation (EU) 2016/679", gazette },
       "Article 5",

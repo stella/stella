@@ -21,7 +21,7 @@ import type {
   LiteraturePinpoint,
   LiteratureSource,
 } from "./citation-source";
-import { italic, joined } from "./citation-text";
+import { italic, joinPresent } from "./citation-text";
 import type { CitationPart } from "./citation-text";
 
 /*
@@ -104,11 +104,11 @@ const publication = (book: Details<BookDetails>, gaps: Gaps): string => {
     people === null
       ? null
       : `${writers(people)} ${people.length === 1 ? "ed." : "eds."}`;
-  const dated = joined(
+  const dated = joinPresent(
     [editionOf(book, gaps), year === null ? null : String(year)],
     " ",
   );
-  const details = joined([editors, dated], ", ");
+  const details = joinPresent([editors, dated], ", ");
   return details === "" ? "" : ` (${details})`;
 };
 
@@ -167,7 +167,7 @@ const articleParts = (
     by(gaps.allow(article.authors, UNSIGNED)),
     italic(article.title),
     ", ",
-    joined([volume, journalOf(article, gaps), pages?.first ?? null], " "),
+    joinPresent([volume, journalOf(article, gaps), pages?.first ?? null], " "),
     place === null ? null : `, ${place.text}`,
     year === null ? null : ` (${String(year)})`,
   ];

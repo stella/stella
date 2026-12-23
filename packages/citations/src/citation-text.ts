@@ -105,7 +105,7 @@ export const closedCitation = ({ runs }: CitationText): CitationText =>
   citationText([...runs, "."]);
 
 /** `parts` with `separator` between those the source has. */
-export const joined = (
+export const joinPresent = (
   parts: readonly (string | null)[],
   separator: string,
 ): string =>

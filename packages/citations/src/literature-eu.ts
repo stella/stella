@@ -22,7 +22,7 @@ import type {
   LiteraturePinpoint,
   LiteratureSource,
 } from "./citation-source";
-import { italic, joined } from "./citation-text";
+import { italic, joinPresent } from "./citation-text";
 import type { CitationPart } from "./citation-text";
 
 /* EU Interinstitutional Style Guide, section 5.9.4, in its English edition. */
@@ -58,7 +58,7 @@ const invertedName = (name: ContributorName, gaps: Gaps): string => {
   const initials = initialsOf(name.given).map(
     (initial) => `${initial.replace("-", ".-")}.`,
   );
-  return joined([surname, initials.join(" ")], ", ");
+  return joinPresent([surname, initials.join(" ")], ", ");
 };
 
 const writers = (names: readonly ContributorName[], gaps: Gaps): string =>
@@ -90,7 +90,7 @@ const editionOf = (book: Details<BookDetails>, gaps: Gaps): string | null => {
 const bookParts = (book: Details<BookDetails>, gaps: Gaps): CitationPart[] => {
   const year = gaps.require(book.year, "year");
   const volume = gaps.allow(book.volume, "only a work in volumes");
-  const details = joined(
+  const details = joinPresent(
     [
       volume === null ? null : `Vol. ${volume}`,
       editionOf(book, gaps),
@@ -117,7 +117,7 @@ const partOfBook = (
 ): CitationPart[] => {
   const editors = gaps.allow(book.editors, UNEDITED);
   return [
-    joined([writers(authors, gaps), `‘${title}’`], ", "),
+    joinPresent([writers(authors, gaps), `‘${title}’`], ", "),
     ", in ",
     editors === null ? null : `${editorsOf(editors, gaps)}, `,
     ...bookParts(book, gaps),
@@ -135,10 +135,10 @@ const articleParts = (
   const issue = gaps.allow(article.issue, NUMBERING);
   const year = gaps.require(article.year, "year");
   return [
-    joined([writers(authors, gaps), `‘${article.title}’`], ", "),
+    joinPresent([writers(authors, gaps), `‘${article.title}’`], ", "),
     ", ",
     italic(article.journal),
-    joined(
+    joinPresent(
       [
         volume === null ? null : `, Vol. ${volume}`,
         issue === null ? null : `, No ${issue}`,

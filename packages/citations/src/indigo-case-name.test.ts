@@ -229,7 +229,7 @@ test("a party not marked as an institution is only truncated", () => {
     .array(fc.constantFrom(...PLAIN_WORDS), { minLength: 1, maxLength: 4 })
     .map((words) => words.join(" "));
   assertProperty(
-    "citations: only an institution's name is abbreviated",
+    "a party not marked as an institution is only truncated",
     fc.property(partyArb, partyArb, (first, second) => {
       const name = `${first} v. ${second}`;
       expect(abbreviatedCaseName(name, null)).toBe(

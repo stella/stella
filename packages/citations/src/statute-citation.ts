@@ -7,14 +7,14 @@ import type { Details, Gaps } from "./citation-details";
 import { draftOf, repetitionOf } from "./citation-draft";
 import type { CitationDraft } from "./citation-draft";
 import type {
+  CitableStatute,
   NotePosition,
   OfficialJournalReference,
   ProvisionPinpoint,
   StatuteKind,
-  StatuteSource,
 } from "./citation-source";
 import type { CitationStyleId } from "./citation-style";
-import { italic, joined } from "./citation-text";
+import { italic, joinPresent } from "./citation-text";
 import type { CitationPart } from "./citation-text";
 import { czechDate, englishDate } from "./decision-citation";
 import { formatNationalStatute } from "./national-statute";
@@ -26,7 +26,7 @@ type StatuteCitation = {
   gaps: Gaps;
   note: NotePosition;
   pinpoint: ProvisionPinpoint | null;
-  source: Details<StatuteSource>;
+  source: Details<CitableStatute>;
   style: CitationStyleId;
 };
 
@@ -54,7 +54,7 @@ const czechStatute = ({
   const kind = gaps.require(source.kind, "act-kind");
   const number = gaps.require(source.number, "act-number");
   const kinds = pinpoint === null ? CZECH_KINDS : CZECH_KINDS_GENITIVE;
-  const act = joined(
+  const act = joinPresent(
     [
       pinpoint?.label ?? null,
       kind === null ? null : kinds[kind],
@@ -67,7 +67,7 @@ const czechStatute = ({
   const day = gaps.allow(source.asOf, UNDATED);
   const asOf =
     day === null ? null : `ve znění účinném ke dni ${czechDate(day)}`;
-  return joined([act, title, asOf], ", ");
+  return joinPresent([act, title, asOf], ", ");
 };
 
 /** OSCOLA 2.4: short title and year, then the part after a comma. */
@@ -76,7 +76,7 @@ const britishStatute = ({
   pinpoint,
   source,
 }: StatuteCitation): string => {
-  const cited = joined([source.title, pinpoint?.label ?? null], ", ");
+  const cited = joinPresent([source.title, pinpoint?.label ?? null], ", ");
   const day = gaps.allow(source.asOf, UNDATED);
   return day === null ? cited : `${cited} (as at ${englishDate(day)})`;
 };
@@ -103,7 +103,10 @@ const americanStatute = ({
   // OSCOLA 2.6.2: foreign legislation without full stops.
   const code =
     style === "oscola" ? (number?.replaceAll(".", "") ?? null) : number;
-  const cited = joined([code ?? source.title, pinpoint?.label ?? null], " ");
+  const cited = joinPresent(
+    [code ?? source.title, pinpoint?.label ?? null],
+    " ",
+  );
   if (code !== null && CONSTITUTION_RE.test(code)) {
     if (gaps.allow(source.asOf, "R23.1: current text has no date") !== null) {
       gaps.miss("code-year");
@@ -113,7 +116,7 @@ const americanStatute = ({
   const named =
     code === null || note.type !== "first"
       ? cited
-      : joined([source.title, cited], ", ");
+      : joinPresent([source.title, cited], ", ");
   const annotated = ANNOTATED_CODES.find((known) =>
     known.code.test(code ?? ""),
   );
@@ -122,7 +125,7 @@ const americanStatute = ({
       source.asOf,
       "R16.1.5: the current code has no year",
     );
-    const edition = joined(
+    const edition = joinPresent(
       [annotated.publisher, day === null ? null : String(day.year)],
       " ",
     );
@@ -189,15 +192,15 @@ const euAct = ({
   switch (style) {
     case "oscola":
       // OSCOLA 4.4.1: title, Official Journal, then the article.
-      return joined(
+      return joinPresent(
         [
-          joined([source.title, requiredJournal()], " "),
+          joinPresent([source.title, requiredJournal()], " "),
           label === null ? null : oscolaArticle(label),
         ],
         ", ",
       );
     case "us-indigo":
-      return joined([source.title, label, requiredJournal()], ", ");
+      return joinPresent([source.title, label, requiredJournal()], ", ");
     case "eu": {
       const act = label === null ? source.title : `${label} of ${source.title}`;
       // 3.2.1 and 3.2.2: the first footnote adds the Official Journal, later
@@ -212,7 +215,7 @@ const euAct = ({
       return day === null ? cited : `${cited} (version of ${englishDate(day)})`;
     }
     case "cz": {
-      const cited = joined([label, source.title], " ");
+      const cited = joinPresent([label, source.title], " ");
       const day = gaps.allow(source.asOf, UNDATED);
       return day === null
         ? cited
@@ -264,7 +267,7 @@ const repeatedStatute = ({
     repetition === "same-place" || pinpoint === null ? null : pinpoint.label;
   switch (style) {
     case "cz":
-      return [joined(["Tamtéž", place], ", ")];
+      return [joinPresent(["Tamtéž", place], ", ")];
     case "us-indigo":
       // R23.4: a constitution is cited in full unless the provision repeats.
       return place !== null &&
@@ -287,7 +290,7 @@ export const statuteDraft = ({
   source,
   ...details
 }: Omit<StatuteCitation, "gaps" | "source"> & {
-  source: StatuteSource;
+  source: CitableStatute;
 }): CitationDraft => {
   const gaps = createGaps();
   const citation = { ...details, gaps, source: statuteDetails(source) };

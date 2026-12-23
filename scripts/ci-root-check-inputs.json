@@ -952,6 +952,7 @@
       "@stll/case-law-ingestion-core",
       "@stll/case-law-parsers",
       "@stll/chat-limits",
+      "@stll/citations",
       "@stll/collab",
       "@stll/conditions",
       "@stll/country-codes",
