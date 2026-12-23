@@ -558,7 +558,11 @@ if (!databaseUrl || !runPostgresTests) {
               mimeType,
               bytes,
               scopedDbForUploader,
-              scopedDbForSource,
+              scopedDbForSource: () => async () => {
+                throw new Error(
+                  "A successful replay must clear the notice inside the filing transaction",
+                );
+              },
             });
             expect(replay.isOk() && replay.value.status).toBe("duplicate");
             const versions = await fixtureScopedDb(

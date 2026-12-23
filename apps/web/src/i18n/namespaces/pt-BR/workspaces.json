@@ -145,7 +145,7 @@
     "filingInvalid": "O e-mail não foi adicionado à correspondência porque não foi possível lê-lo.",
     "filingLimit": "O e-mail excede o limite de tamanho ou de destinatários da correspondência.",
     "filingNoSender": "O e-mail não foi adicionado à correspondência porque não tem remetente.",
-    "filingUnauthorized": "O e-mail não foi adicionado à correspondência porque não foi possível confirmar as permissões de quem o enviou.",
+    "filingUnauthorized": "O e-mail não foi adicionado à correspondência porque não foi possível confirmar as permissões de quem fez o upload do arquivo.",
     "from": "Remetente",
     "hideQuotedHistory": "Ocultar mensagens anteriores",
     "hideSignature": "Ocultar assinatura",

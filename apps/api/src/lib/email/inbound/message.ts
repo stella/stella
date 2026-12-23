@@ -457,6 +457,7 @@ const checkedAttachments = (
   if (storeEach && stated.length > INBOUND_MAIL_LIMITS.attachmentCount) {
     return fail("tooManyAttachments");
   }
+  let remainingBytes = FILE_SIZE_LIMIT_BYTES.document;
   const attachments: InboundAttachment[] = [];
   for (const attachment of stated) {
     const mimeType =
@@ -474,6 +475,12 @@ const checkedAttachments = (
       typeof attachment.content === "string"
         ? new TextEncoder().encode(attachment.content)
         : new Uint8Array(attachment.content);
+    if (!storeEach) {
+      remainingBytes -= bytes.byteLength;
+      if (remainingBytes < 0) {
+        return fail("rawTooLarge");
+      }
+    }
     if (storeEach && bytes.byteLength > INBOUND_MAIL_LIMITS.attachmentBytes) {
       return fail("attachmentTooLarge");
     }
@@ -878,7 +885,7 @@ const parseOutlookFile = (
     return fail("rawTooLarge");
   }
   const parsed = Result.try({
-    try: () => parseOutlookMsg(bytes),
+    try: () => parseOutlookMsg(bytes, bytes.byteLength),
     catch: () =>
       new InboundMessageError({
         reason: "invalidMime",

@@ -27,6 +27,8 @@ import {
 } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
 import {
+  AUDIT_ACTION,
+  AUDIT_RESOURCE_TYPE,
   type AuditRecorder,
   createBackgroundAuditRecorder,
 } from "@/api/lib/audit-log";
@@ -277,6 +279,25 @@ type RetireUploadedMailVersionOptions = {
   scopedDbForSource: NonNullable<FileUploadedMailOptions["scopedDbForSource"]>;
 };
 
+const sourceAuditOptions = (
+  scope: UploadedMailScope,
+): Parameters<typeof createBackgroundAuditRecorder>[0] => {
+  const actor = TENANT_SYSTEM_ACTOR.uploadedMail;
+  return {
+    organizationId: scope.organizationId,
+    workspaceId: scope.workspaceId,
+    userId: actor,
+    execution: {
+      performer: {
+        type: "service",
+        id: actor,
+        name: "Uploaded correspondence",
+      },
+      trigger: { type: "system", source: actor, sourceId: scope.entityId },
+    },
+  };
+};
+
 const retireUploadedMailVersion = async ({
   scope,
   expectedSourceVersionId,
@@ -284,26 +305,13 @@ const retireUploadedMailVersion = async ({
 }: RetireUploadedMailVersionOptions): Promise<
   Result<UploadedMailOutcome, UploadedMailUnavailableError>
 > => {
-  const actor = TENANT_SYSTEM_ACTOR.uploadedMail;
   const retired = await retireCorrespondenceSource({
     safeDb: safeDbFromScoped(scopedDbForSource(scope)),
     organizationId: scope.organizationId,
     workspaceId: scope.workspaceId,
     sourceEntityId: scope.entityId,
     expectedSourceVersionId,
-    recordAuditEvent: createBackgroundAuditRecorder({
-      organizationId: scope.organizationId,
-      workspaceId: scope.workspaceId,
-      userId: actor,
-      execution: {
-        performer: {
-          type: "service",
-          id: actor,
-          name: "Uploaded correspondence",
-        },
-        trigger: { type: "system", source: actor, sourceId: scope.entityId },
-      },
-    }),
+    recordAuditEvent: createBackgroundAuditRecorder(sourceAuditOptions(scope)),
   });
   switch (retired.type) {
     case "ok":
@@ -572,6 +580,7 @@ const fileUploadedDataBoxMessage = async ({
  */
 const attemptUploadedMail = async ({
   bytes,
+  sourceFileId,
   mimeType,
   scope,
   scopedDbForUploader = scopedDbForUploaderDefault,
@@ -696,8 +705,18 @@ const attemptUploadedMail = async ({
           },
     attachments: [],
     expectedSourceVersionId: file.currentVersionId,
+    uploadedEmailFileId: sourceFileId,
     recordAuditEvent,
   });
+  if (created.type === "ok" && created.clearedVersionId) {
+    broadcastWorkspaceResourceUpdated(
+      scope.workspaceId,
+      resourceRef({
+        type: RESOURCE_TYPE.ENTITY_VERSION,
+        id: created.clearedVersionId,
+      }),
+    );
+  }
   return filingOutcome(created);
 };
 
@@ -723,7 +742,7 @@ const filingRefusal = (
 };
 
 // Store only the reason on the matching file, never a sender, parser error or
-// message text. Replays can clear an earlier refusal without touching siblings.
+// message text. Successful replays clear it in the filing transaction.
 const reconcileFilingNotice = async (
   {
     scope,
@@ -735,31 +754,42 @@ const reconcileFilingNotice = async (
 ) => {
   const reason = filingRefusal(outcome);
   const refusal = reason === null ? null : { sourceFileId, reason };
-  const updated = await scopedDbForSource(scope)(
-    async (tx) =>
-      // audit: skip - Derived processing status only. Filing and retirement record the correspondence audit.
-      await tx
-        .update(entityVersions)
-        .set({ emailFilingRefusal: refusal })
-        .where(
-          and(
-            eq(entityVersions.id, versionId),
-            eq(entityVersions.entityId, scope.entityId),
-            eq(entityVersions.workspaceId, scope.workspaceId),
-            isNull(entityVersions.deletedAt),
-            reason === null
-              ? sql`${entityVersions.emailFilingRefusal}->>'sourceFileId' = ${sourceFileId}`
-              : sql`${entityVersions.emailFilingRefusal} IS DISTINCT FROM ${JSON.stringify(refusal)}::text::jsonb`,
-            sql`EXISTS (
+  const updated = await scopedDbForSource(scope)(async (tx) => {
+    const recordAuditEvent = createBackgroundAuditRecorder(
+      sourceAuditOptions(scope),
+    );
+    const rows = await tx
+      .update(entityVersions)
+      .set({ emailFilingRefusal: refusal })
+      .where(
+        and(
+          eq(entityVersions.id, versionId),
+          eq(entityVersions.entityId, scope.entityId),
+          eq(entityVersions.workspaceId, scope.workspaceId),
+          isNull(entityVersions.deletedAt),
+          reason === null
+            ? sql`${entityVersions.emailFilingRefusal}->>'sourceFileId' = ${sourceFileId}`
+            : sql`${entityVersions.emailFilingRefusal} IS DISTINCT FROM ${JSON.stringify(refusal)}::text::jsonb`,
+          sql`EXISTS (
             SELECT 1 FROM ${entities}
             WHERE ${entities.id} = ${scope.entityId}
               AND ${entities.workspaceId} = ${scope.workspaceId}
               AND ${entities.currentVersionId} = ${versionId}
           )`,
-          ),
-        )
-        .returning({ id: entityVersions.id }),
-  );
+        ),
+      )
+      .returning({ id: entityVersions.id });
+    for (const { id } of rows) {
+      await recordAuditEvent(tx, {
+        action: AUDIT_ACTION.UPDATE,
+        resourceType: AUDIT_RESOURCE_TYPE.ENTITY_VERSION,
+        resourceId: id,
+        workspaceId: scope.workspaceId,
+        metadata: { entityId: scope.entityId, emailFilingRefusal: reason },
+      });
+    }
+    return rows;
+  });
   for (const { id } of updated) {
     broadcastWorkspaceResourceUpdated(
       scope.workspaceId,
@@ -789,20 +819,21 @@ export const fileUploadedMail = async (
     return outcome;
   }
   const result = outcome.value;
-  if (result.status === "skipped") {
-    // Refusals, including access denial, retire under the captured version token.
-    const retired = await retireUploadedMailVersion({
-      scope: options.scope,
-      expectedSourceVersionId: file.currentVersionId,
-      scopedDbForSource: options.scopedDbForSource ?? scopedDbForSourceDefault,
-    });
-    if (
-      retired.isErr() ||
-      (retired.value.status === "skipped" &&
-        retired.value.reason === "source_changed")
-    ) {
-      return retired;
-    }
+  if (result.status !== "skipped") {
+    return outcome;
+  }
+  // Refusals, including access denial, retire under the captured version token.
+  const retired = await retireUploadedMailVersion({
+    scope: options.scope,
+    expectedSourceVersionId: file.currentVersionId,
+    scopedDbForSource: options.scopedDbForSource ?? scopedDbForSourceDefault,
+  });
+  if (
+    retired.isErr() ||
+    (retired.value.status === "skipped" &&
+      retired.value.reason === "source_changed")
+  ) {
+    return retired;
   }
   const versionId = file.currentVersionId;
   if (

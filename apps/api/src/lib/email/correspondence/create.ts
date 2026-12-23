@@ -1,5 +1,5 @@
 import { panic, Result } from "better-result";
-import { and, eq } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 
 import type {
   CorrespondenceScanVerdict,
@@ -18,6 +18,7 @@ import {
   correspondenceFilers,
   correspondenceSources,
   entities,
+  entityVersions,
 } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
 import type { AuditRecorder } from "@/api/lib/audit-log";
@@ -220,6 +221,7 @@ type CorrespondenceFiling =
   | {
       parsed: Extract<ParsedCorrespondence, { source: "upload" }>;
       expectedSourceVersionId: SafeId<"entityVersion"> | null;
+      uploadedEmailFileId?: string;
     };
 
 type CreateCorrespondenceOptions = CorrespondenceFiling & {
@@ -432,9 +434,44 @@ export const createCorrespondence = async (
         metadata: { subject: parsed.subject, sourceAdded: sources.length > 0 },
       });
     }
+    // A committed filing (including a duplicate) must never leave a
+    // refusal on the same file. The source version is locked above.
+    let clearedVersionId: SafeId<"entityVersion"> | undefined;
+    if (
+      isUploadFiling(options) &&
+      options.expectedSourceVersionId !== null &&
+      options.uploadedEmailFileId !== undefined
+    ) {
+      const [cleared] = await tx
+        .update(entityVersions)
+        .set({ emailFilingRefusal: null })
+        .where(
+          and(
+            eq(entityVersions.workspaceId, workspaceId),
+            eq(entityVersions.entityId, options.parsed.sourceEntityId),
+            eq(entityVersions.id, options.expectedSourceVersionId),
+            sql`${entityVersions.emailFilingRefusal}->>'sourceFileId' = ${options.uploadedEmailFileId}`,
+          ),
+        )
+        .returning({ id: entityVersions.id });
+      clearedVersionId = cleared?.id;
+      if (clearedVersionId) {
+        await recordAuditEvent(tx, {
+          action: AUDIT_ACTION.UPDATE,
+          resourceType: AUDIT_RESOURCE_TYPE.ENTITY_VERSION,
+          resourceId: clearedVersionId,
+          workspaceId,
+          metadata: {
+            entityId: options.parsed.sourceEntityId,
+            emailFilingRefusal: null,
+          },
+        });
+      }
+    }
     return Result.ok({
       type: "ok" as const,
       id: correspondenceId,
+      ...(clearedVersionId ? { clearedVersionId } : {}),
       contentHash: persisted.value.contentHash,
       created,
       filerAdded: filers.length > 0,
