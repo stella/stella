@@ -1,0 +1,44 @@
+[
+  {
+    "tag": "@core-invoice-payment",
+    "file": "apps/api/src/lib/idempotency/request-receipts.ts",
+    "search": "          idempotencyKey: key,\n",
+    "replace": "          idempotencyKey: id,\n",
+    "expect": "the repeated payment is stored once"
+  },
+  {
+    "tag": "@core-invoice-correction",
+    "file": "apps/api/src/lib/billing/invoice-removal.ts",
+    "search": "        type: \"amount\" as const,\n        lineId: line.id,\n        netAmountMinor: line.netAmount,\n",
+    "replace": "        type: \"full\" as const,\n        lineId: line.id,\n",
+    "expect": "the credited original keeps its lines and time"
+  },
+  {
+    "tag": "@core-expense-to-invoice",
+    "file": "apps/api/src/lib/billing/expense-authorization.ts",
+    "search": "  if (staysDraft || canApproveExpenses(memberRole)) {",
+    "replace": "  if (from === BILLING_STATUS.DRAFT || canApproveExpenses(memberRole)) {",
+    "expect": "recording an expense gives no right to approve it"
+  },
+  {
+    "tag": "@core-rate-applies",
+    "file": "apps/api/src/handlers/rates/entries/create.ts",
+    "search": "    if (overlap) {",
+    "replace": "    if (overlap && body.effectiveTo) {",
+    "expect": "a day already priced takes no second rate"
+  },
+  {
+    "tag": "@core-invoice-export",
+    "file": "packages/invoicing/src/exports/ledes.ts",
+    "search": "      amount(record.totals.netAmountMinor),",
+    "replace": "      amount(record.totals.grossAmountMinor),",
+    "expect": "LEDES states the invoice without VAT"
+  },
+  {
+    "tag": "@core-invoice-client-link",
+    "file": "apps/api/src/lib/billing/invoice-send-revocation.ts",
+    "search": "      AND ${invoiceSends.revokedAt} IS NULL\n",
+    "replace": "      AND ${invoiceSends.revokedAt} IS NULL\n      AND ${invoiceSends.firstViewedAt} IS NULL\n",
+    "expect": "an opened link can still be revoked"
+  }
+]

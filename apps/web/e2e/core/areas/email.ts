@@ -8,4 +8,4 @@ export const emailArea = {
   writes: {},
   asks: {},
   reads: {},
-} as const satisfies WorkflowArea;
+} as const satisfies WorkflowArea<typeof tags>;

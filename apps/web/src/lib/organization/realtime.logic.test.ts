@@ -1,3 +1,4 @@
+import { panic } from "better-result";
 import { describe, expect, test } from "bun:test";
 
 import {
@@ -9,6 +10,7 @@ import { contactsKeys } from "@/lib/contacts/queries";
 import { sellerProfilesKeys } from "@/lib/organization/seller-profiles";
 import { billingCodesOptions } from "@/lib/workspaces/queries/billing-codes";
 import { RATE_OWNER_SCOPE } from "@/lib/workspaces/queries/rate-owner";
+import { rateReadGrantFor } from "@/lib/workspaces/queries/rate-read-grant";
 import { resolvedRateOptions } from "@/lib/workspaces/queries/rates";
 
 import { organizationEventQueryKeys } from "./realtime.logic";
@@ -53,6 +55,9 @@ describe("organizationEventQueryKeys", () => {
       );
       for (const workspaceId of ["matter-one", "matter-two"]) {
         const resolved = resolvedRateOptions({
+          grant:
+            rateReadGrantFor({ role: "owner", billingAccess: false }) ??
+            panic("An owner reads rates"),
           workspaceId,
           userId: "user-one",
           date: "2026-11-02",

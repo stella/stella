@@ -70,6 +70,12 @@ test("no area replaces a name, a tag or a request that another area registers", 
   );
 
   const registered = Object.values(areas);
+  // The type cannot refuse a stray key in an area without journeys.
+  for (const { tags: own, required } of registered) {
+    expect(Object.keys(required).toSorted()).toEqual(
+      Object.values(own).toSorted(),
+    );
+  }
   // The browser may ask for what the test also reads for itself.
   const requests = registered.flatMap(({ writes, reads }) =>
     [...Object.values(writes), ...Object.values(reads)].map(({ pattern }) =>

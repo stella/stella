@@ -534,6 +534,9 @@ const observeBrowserResponse = (
     }
     const { creates, moves } = write;
     const target = writeTarget(write.body, request, match);
+    if (!target) {
+      return kind;
+    }
     if (moves) {
       withIdentity(owner, batchIdentities(response, moves.status), (moved) => {
         const id = owner.targets.get(moves.target);
@@ -541,11 +544,11 @@ const observeBrowserResponse = (
           bindWrite(owner, kind, { ...target, [moves.target]: id });
         }
       });
-    } else if (target && creates) {
+    } else if (creates) {
       withIdentity(owner, responseIdentity(response, creates.id), (id) => {
         bindWrite(owner, kind, { ...target, [creates.target]: id });
       });
-    } else if (target) {
+    } else {
       inOrder(owner, () => bindWrite(owner, kind, target));
     }
     return kind;

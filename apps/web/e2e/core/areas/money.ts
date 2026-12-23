@@ -197,6 +197,7 @@ export const moneyArea = {
       pattern: /^POST \/v1\/invoice-reports\/monthly\/export$/u,
     },
   },
+  asks: {},
   reads: {
     "time-entry": {
       pattern:
@@ -224,4 +225,4 @@ export const moneyArea = {
       pattern: /^GET \/v1\/rate-cards\/(?<rateTableId>[^/]+)\/entries$/u,
     },
   },
-} as const satisfies WorkflowArea;
+} as const satisfies WorkflowArea<typeof tags>;
