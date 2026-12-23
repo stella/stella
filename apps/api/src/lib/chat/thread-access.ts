@@ -357,8 +357,8 @@ type ReadChatThreadScopeOptions = {
 };
 
 /**
- * The matters a thread is about and its context mode as they stand; `null`
- * for a thread the reader cannot read.
+ * The matters a thread is about, those it has read and its context mode as
+ * they stand; `null` for a thread the reader cannot read.
  */
 export const readChatThreadScopeOnTx = async ({
   reader,
@@ -369,6 +369,7 @@ export const readChatThreadScopeOnTx = async ({
     await tx
       .select({
         contextMatterIds: chatThreads.contextMatterIds,
+        dataWorkspaceIds: chatThreads.dataWorkspaceIds,
         shared: chatThreadSharedColumn(),
         workspaceId: chatThreads.workspaceId,
       })

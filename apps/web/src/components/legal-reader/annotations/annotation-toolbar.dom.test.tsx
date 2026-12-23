@@ -76,6 +76,8 @@ const openCopyMenu = async (top: number) => {
             country: "CZ",
             eli: "https://example.test/statute",
             provisionByAnchorId: new Map(),
+            documentType: null,
+            officialTitle: "Statute",
             title: "Statute",
             versionValidFrom: null,
           }}
@@ -126,7 +128,9 @@ const openCopyMenu = async (top: number) => {
     throw new TypeError("Missing selection toolbar");
   }
   bar.getBoundingClientRect = () => new DOMRect(200, top, 300, 36);
-  fireEvent.click(trigger);
+  fireEvent.click(
+    view.getByRole("button", { name: messages.legalReader.copyFormats }),
+  );
   return { bar, onClearActiveCalls, view };
 };
 
@@ -196,6 +200,8 @@ test("the bar acts on the document's text, not on words selected in the reader's
             country: "CZ",
             eli: "https://example.test/statute",
             provisionByAnchorId: new Map(),
+            documentType: null,
+            officialTitle: "Statute",
             title: "Statute",
             versionValidFrom: null,
           }}

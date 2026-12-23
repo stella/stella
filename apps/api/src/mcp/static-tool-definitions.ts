@@ -506,6 +506,11 @@ export const LAW_MCP_TOOL_DEFINITIONS = scopeDefinitionsToSurface([
   ),
 ]) satisfies readonly McpToolDefinition[];
 
+/** A tool whose every call the member approves is offered only where stella asks them. */
+const isOfferedToOutsideClients = ({
+  memberApproval,
+}: McpToolDefinition): boolean => memberApproval === undefined;
+
 /** The default surface as one session is served it. */
 const defaultSurfaceDefinitions = (
   session: McpToolSession,
@@ -514,7 +519,8 @@ const defaultSurfaceDefinitions = (
     DEFAULT_MCP_TOOL_DEFINITIONS.filter((tool: McpToolDefinition) =>
       isToolServed(
         {
-          listed: isPurposeBuiltMcpTool(tool),
+          listed:
+            isPurposeBuiltMcpTool(tool) && isOfferedToOutsideClients(tool),
           agentRunSurface: tool.agentRunSurface,
         },
         { mode: "default", session },
@@ -530,7 +536,7 @@ const defaultSurfaceDefinitions = (
 const MCP_TOOL_DEFINITIONS_BY_MODE: Readonly<
   Record<McpMode, readonly McpToolDefinition[]>
 > = {
-  advanced: DEFAULT_MCP_TOOL_DEFINITIONS,
+  advanced: DEFAULT_MCP_TOOL_DEFINITIONS.filter(isOfferedToOutsideClients),
   default: defaultSurfaceDefinitions({}),
   anonymized: ANONYMIZED_MCP_TOOL_DEFINITIONS,
   documents: DOCUMENTS_MCP_TOOL_DEFINITIONS,
@@ -550,6 +556,11 @@ const toToolDefinitionMap = (definitions: readonly McpToolDefinition[]) =>
   new Map<string, McpToolDefinition>(
     definitions.map((tool) => [tool.name, tool]),
   );
+
+/** Every registered tool, whichever surface lists it. */
+const REGISTERED_MCP_TOOL_DEFINITION_MAP = toToolDefinitionMap(
+  DEFAULT_MCP_TOOL_DEFINITIONS,
+);
 
 const MCP_TOOL_DEFINITION_MAPS: Readonly<
   Record<McpMode, ReadonlyMap<string, McpToolDefinition>>
@@ -638,7 +649,7 @@ export type UncheckedMcpToolName = string & {
 };
 
 const isRegisteredMcpToolName = (name: string): name is RegisteredMcpToolName =>
-  MCP_TOOL_DEFINITION_MAPS.advanced.has(name);
+  REGISTERED_MCP_TOOL_DEFINITION_MAP.has(name);
 
 /** Marks a name as passed on unchecked; the brand is type-only. */
 const markUncheckedMcpToolName: (
@@ -691,7 +702,7 @@ export const getStaticMcpToolDefinition = (
 
 /** Chat chooses its tools through its own projection and permission checks. */
 export const getChatRegistryToolDefinition = (name: string) =>
-  MCP_TOOL_DEFINITION_MAPS.advanced.get(name);
+  REGISTERED_MCP_TOOL_DEFINITION_MAP.get(name);
 
 export const getStaticMcpToolOutputContract = (
   toolName: string,

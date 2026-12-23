@@ -620,6 +620,7 @@
       "legalSourceEntityLimitReached": "Ce dossier a atteint la limite d’éléments, le document n’a donc pas pu être créé.",
       "legalSourceFilePropertyMissing": "Il manque une propriété de fichier dans ce dossier, le document n’a donc pas pu être créé.",
       "letterheadNotApplied": "Impossible d’ajouter le papier à en-tête. Vérifiez les en-têtes et les pieds de page ou désactivez le papier à en-tête, puis réessayez.",
+      "libraryTitlePageUnreadable": "Les premières pages de ce fichier ne contiennent aucun texte lisible. Saisissez les personnes vous-même.",
       "localRunAnonymizedRefusal": "L’agent de code de votre ordinateur lit vos documents tels quels : un message qui lui est destiné ne peut donc pas être anonymisé. Envoyez-le sans anonymisation.",
       "matterContactCapacityExceeded": "Ce dossier contient plus de contacts qu’il n’est possible d’afficher. Retirez des liens visibles vers des contacts pour afficher les contacts restants.",
       "matterContactCapacityReached": "Ce dossier a atteint la limite de contacts. Retirez un lien vers un contact avant d’en ajouter un autre.",

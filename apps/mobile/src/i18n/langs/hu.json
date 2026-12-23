@@ -1258,7 +1258,6 @@
       "failed": "A bejelentkezés nem fejeződött be. Próbálja újra.",
       "unreachable": "Ezen a címen nem válaszolt stella szerver."
     },
-    "headline": "Tisztán látás minden ügyben.",
     "options": "Bejelentkezési beállítások",
     "serverDescription": "Az alkalmazás a stella szolgáltatásba jelentkezik be. Másik szervert csak akkor adjon meg, ha a szervezete sajátot üzemeltet.",
     "serverLabel": "Szervercím",

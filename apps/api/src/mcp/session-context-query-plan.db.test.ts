@@ -344,6 +344,7 @@ describe("MCP request authentication and session context run a fixed query plan"
       await postJson("/api-keys/personal", owner, { name: "Laptop" }),
     ).key;
     const agentRun = await mintAgentRunToken({
+      kind: "standalone",
       userId: toSafeId<"user">(owner.userId),
       organizationId: toSafeId<"organization">(organization.id),
       runId: Bun.randomUUIDv7(),

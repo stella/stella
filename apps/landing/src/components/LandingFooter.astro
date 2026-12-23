@@ -1,4 +1,6 @@
 ---
+import { BRAND_CLAIM } from "@stll/brand/claim";
+
 import {
   connectLinks,
   isExternal,
@@ -103,7 +105,7 @@ const legalLinks = [
         ))}
       </nav>
       <p class="font-display text-base font-medium" style="color: var(--foreground)">
-        {t("footer.clarity")}
+        {BRAND_CLAIM[locale]}
       </p>
     </div>
   </div>

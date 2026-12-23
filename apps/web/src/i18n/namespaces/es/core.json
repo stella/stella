@@ -620,6 +620,7 @@
       "legalSourceEntityLimitReached": "Este asunto ha alcanzado el límite de elementos, por lo que no se pudo crear el documento.",
       "legalSourceFilePropertyMissing": "A este asunto le falta una propiedad de archivo, por lo que no se pudo crear el documento.",
       "letterheadNotApplied": "No se pudo añadir el membrete. Revisa los encabezados y pies de página o desactiva el membrete y vuelve a intentarlo.",
+      "libraryTitlePageUnreadable": "Las primeras páginas de este archivo no tienen texto legible. Introduce las personas a mano.",
       "localRunAnonymizedRefusal": "El agente de programación de tu ordenador lee tus documentos tal como están, así que un mensaje para él no se puede anonimizar. Envíalo sin anonimización.",
       "matterContactCapacityExceeded": "Este asunto contiene más contactos de los que se pueden mostrar. Elimine vínculos visibles con contactos para mostrar los contactos restantes.",
       "matterContactCapacityReached": "Este asunto ha alcanzado el límite de contactos. Elimine un vínculo con un contacto antes de añadir otro.",

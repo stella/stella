@@ -178,7 +178,10 @@ test("the copy menu's preview stays inside the menu", async ({
   await page.mouse.up();
   const messages = locale === "ar" ? ar : en;
   await selectionBar(page)
-    .getByRole("button", { name: messages.common.copy, exact: true })
+    .getByRole("button", {
+      name: messages.legalReader.copyFormats,
+      exact: true,
+    })
     .click();
   const layout = page.locator('[data-slot="menu-preview-layout"]');
   const options = layout.getByRole("button");

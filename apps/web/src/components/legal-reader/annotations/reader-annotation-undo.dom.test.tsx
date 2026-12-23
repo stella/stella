@@ -120,6 +120,8 @@ const Reader = ({ writes }: { writes: ReaderAnnotationWrites }) => {
           country: "CZ",
           eli: "https://example.test/statute",
           provisionByAnchorId: new Map(),
+          documentType: null,
+          officialTitle: "Statute",
           title: "Statute",
           versionValidFrom: null,
         }}

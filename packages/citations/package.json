@@ -13,6 +13,7 @@
     "./format-citation": "./src/format-citation.ts",
     "./national-decision": "./src/national-decision.ts",
     "./national-statute": "./src/national-statute.ts",
+    "./primary-citation": "./src/primary-citation.ts",
     "./quotation": "./src/quotation.ts",
     "./quoted-copy": "./src/quoted-copy.ts"
   },

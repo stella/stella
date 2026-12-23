@@ -528,4 +528,54 @@ describe("updateOrganizationSettingsHandler", () => {
     expect(updateSet).toMatchObject({ promptCachingEnabled: false });
     expect(updateSet).not.toHaveProperty("documentProcessingMode");
   });
+
+  test("records a chosen citation style and its return to the jurisdiction", async () => {
+    let insertCount = 0;
+    let updateSet: Record<string, unknown> | undefined;
+    const tx = transactionDouble({
+      select: settingsSelectFixture(() =>
+        [
+          {
+            citationStyle: "oscola" as const,
+          },
+        ].map((row) => ({ organizationId, ...row })),
+      ),
+      insert: () => ({
+        values: () => {
+          insertCount += 1;
+          return insertCount === 1
+            ? { onConflictDoNothing: async () => {} }
+            : {
+                onConflictDoUpdate: async ({
+                  set,
+                }: {
+                  set: Record<string, unknown>;
+                }) => {
+                  updateSet = set;
+                },
+              };
+        },
+      }),
+    });
+    const safeDb: SafeDb = async (operation) => Result.ok(await operation(tx));
+    const audited: unknown[] = [];
+    const recordAuditEvent: AuditRecorder = async (_tx, event) => {
+      audited.push(event);
+    };
+
+    const result = await Result.gen(() =>
+      updateOrganizationSettingsHandler({
+        body: { citationStyle: null },
+        organizationId,
+        recordAuditEvent,
+        safeDb,
+      }),
+    );
+
+    expect(result).toEqual(Result.ok({ citationStyle: null }));
+    expect(updateSet).toMatchObject({ citationStyle: null });
+    expect(audited).toMatchObject([
+      { changes: { citationStyle: { old: "oscola", new: null } } },
+    ]);
+  });
 });

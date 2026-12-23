@@ -5,6 +5,7 @@ import type { ApiRoutePath } from "@/api/http/api-route-types";
 import { toSafeId } from "@/api/lib/branded-types";
 import { encodeEntitiesWindowCursor } from "@/api/lib/entities/window-cursor";
 import { sessionMemberRole } from "@/api/lib/permission-authorization";
+import { unreachableSafeDb } from "@/api/tests/helpers/intercept-safe-db";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 
 import readEntities from "../list";
@@ -203,12 +204,6 @@ describe("entity read handlers", () => {
   });
 
   test("window query rejects malformed date cursor values before querying", async () => {
-    const safeDb: Parameters<
-      typeof readEntitiesWindow.handler
-    >[0]["safeDb"] = async () => {
-      throw new Error("safeDb should not be called");
-    };
-
     const result = await readEntitiesWindow.handler(
       createContext({
         body: {
@@ -219,7 +214,7 @@ describe("entity read handlers", () => {
           fieldMode: "visible",
           fieldIds: [],
         },
-        safeDb,
+        safeDb: unreachableSafeDb,
       }),
     );
 
@@ -230,12 +225,6 @@ describe("entity read handlers", () => {
   });
 
   test("window query rejects malformed timestamp cursor values before querying", async () => {
-    const safeDb: Parameters<
-      typeof readEntitiesWindow.handler
-    >[0]["safeDb"] = async () => {
-      throw new Error("safeDb should not be called");
-    };
-
     const result = await readEntitiesWindow.handler(
       createContext({
         body: {
@@ -249,7 +238,7 @@ describe("entity read handlers", () => {
           fieldMode: "visible",
           fieldIds: [],
         },
-        safeDb,
+        safeDb: unreachableSafeDb,
       }),
     );
 

@@ -308,16 +308,22 @@ describe("sk-courts document retention projection", () => {
       ];
       expect(
         withoutPageHeaders(lines, evidence([headerFor(2), headerFor(3)])),
-      ).toEqual([first, second, headerFor(3).text, first]);
-      expect(withoutPageHeaders(lines, evidence([]))).toEqual(lines);
+      ).toEqual({
+        lines: [first, second, headerFor(3).text, first],
+        unaccountedHeaders: 0,
+      });
+      expect(withoutPageHeaders(lines, evidence([]))).toEqual({
+        lines,
+        unaccountedHeaders: 0,
+      });
     });
 
     test("a header read as two lines leaves whole", () => {
       const lines = [first, "2", stored.caseNumber, second];
-      expect(withoutPageHeaders(lines, evidence([headerFor(2)]))).toEqual([
-        first,
-        second,
-      ]);
+      expect(withoutPageHeaders(lines, evidence([headerFor(2)]))).toEqual({
+        lines: [first, second],
+        unaccountedHeaders: 0,
+      });
     });
 
     test("another senate's docket that begins with the page number stays", () => {
@@ -327,10 +333,10 @@ describe("sk-courts document retention projection", () => {
           [glued, first, headerFor(2).text, second],
           evidence([headerFor(2)]),
         ),
-      ).toEqual([glued, first, second]);
+      ).toEqual({ lines: [glued, first, second], unaccountedHeaders: 0 });
       expect(
         withoutPageHeaders([glued, first], evidence([headerFor(2)])),
-      ).toEqual([glued, first]);
+      ).toEqual({ lines: [glued, first], unaccountedHeaders: 1 });
     });
 
     test("a reported line that is no header of the stored docket stays", () => {
@@ -343,7 +349,10 @@ describe("sk-courts document retention projection", () => {
       ];
       const lines = reported.map(({ text }) => text);
       for (const header of reported) {
-        expect(withoutPageHeaders(lines, evidence([header]))).toEqual(lines);
+        expect(withoutPageHeaders(lines, evidence([header]))).toEqual({
+          lines,
+          unaccountedHeaders: 1,
+        });
       }
     });
 
@@ -351,10 +360,10 @@ describe("sk-courts document retention projection", () => {
       const lines = [headerFor(2).text, headerFor(2).text, headerFor(3).text];
       expect(
         withoutPageHeaders(lines, evidence([headerFor(2), headerFor(2)])),
-      ).toEqual(lines.slice(1));
+      ).toEqual({ lines: lines.slice(1), unaccountedHeaders: 1 });
       expect(
         withoutPageHeaders(lines, evidence([headerFor(3), headerFor(2)])),
-      ).toEqual(lines.slice(0, 2));
+      ).toEqual({ lines: lines.slice(0, 2), unaccountedHeaders: 1 });
     });
 
     test("a paragraph lost beside a header still reads as lost text", async () => {

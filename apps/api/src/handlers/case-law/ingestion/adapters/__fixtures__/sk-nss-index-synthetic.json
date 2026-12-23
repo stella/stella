@@ -1,0 +1,170 @@
+{
+  "synthetic": true,
+  "row": {
+    "ecli": "ECLI:SK:NSSSR:2024:9600000001.1",
+    "spis": "7Ssk/1/2024",
+    "spis1stupna": "1S/1/2023",
+    "ics": "9600000001",
+    "senat": "7Ssk",
+    "datumrozhodnutia": "2024-02-29T00:00:00+00:00",
+    "sud1stupna": "Court A",
+    "forma": "Rozsudok",
+    "sposobvybavenia": "Result A",
+    "rsos": "N",
+    "votum_anonymizovane": "Separate opinion marker A",
+    "pravna_veta": "Own sentence A.",
+    "ZR_pravna_veta": "Collection sentence A.",
+    "ZR_znacka": "7/2024",
+    "ZR": "A",
+    "pdf_size_bytes": 1,
+    "pdf_zr_size_bytes": 1,
+    "us_zmienka": false,
+    "us_spis": null,
+    "hesla_pre_evidenciu": [
+      "keyword a",
+      "keyword b"
+    ],
+    "keywords_clean": [
+      "keyword a",
+      "keyword b"
+    ],
+    "rozhodnutie_vydane_podla": "Provision A",
+    "dotknute_hmotnopravne_ustanovenia": "Provision B",
+    "dotknute_procesnopravne_ustanovenia": "Provision C",
+    "is_special_senat": false,
+    "is_zbierkove": true,
+    "has_pravna_veta": true,
+    "is_preskumane_us": false,
+    "has_rsos": false,
+    "score": null,
+    "highlights": [],
+    "case_law_citations": [
+      {
+        "text_section": "reasoning",
+        "identifier_type": "eu_case_number",
+        "identifier_value": "C-1/00",
+        "normalized_value": "C-1/00"
+      }
+    ]
+  },
+  "pdfPages": [
+    [
+      {
+        "text": "ECLI:SK:NSSSR:2024:9600000001.1",
+        "indent": 280
+      },
+      {
+        "bold": "7Ssk/1/2024",
+        "indent": 380
+      },
+      {
+        "text": "IČS: 9600000001",
+        "indent": 365
+      },
+      {
+        "bold": "ROZSUDOK",
+        "indent": 190
+      },
+      {
+        "bold": "V MENE SLOVENSKEJ REPUBLIKY",
+        "indent": 140
+      },
+      {
+        "text": "Najvyšší správny súd Slovenskej republiky v senáte v právnej veci žalobcu proti",
+        "indent": 24
+      },
+      {
+        "text": "žalovanému správnemu orgánu, konajúc o kasačnej sťažnosti žalovaného proti rozsudku"
+      },
+      {
+        "text": "krajského súdu, takto"
+      },
+      {
+        "bold": "rozhodol:",
+        "indent": 195
+      },
+      {
+        "text": "Najvyšší správny súd Slovenskej republiky rozsudok krajského súdu zrušuje a vec mu",
+        "indent": 24
+      },
+      {
+        "text": "vracia na ďalšie konanie."
+      },
+      {
+        "bold": "Odôvodnenie",
+        "indent": 190
+      },
+      {
+        "bold": "I. Priebeh administratívneho konania",
+        "indent": 120
+      },
+      {
+        "bold": "1.",
+        "text": "Prvostupňový orgán vydal povolenie na predčasné užívanie stavby pred odovzdaním"
+      },
+      {
+        "text": "a prevzatím všetkých dodávok stavby."
+      },
+      {
+        "bold": "2.",
+        "text": "Proti rozhodnutiu prvostupňového orgánu podal žalobca odvolanie, ktoré žalovaný"
+      },
+      {
+        "text": "zamietol a rozhodnutie prvostupňového orgánu potvrdil. Uviedol, že žalobca nebol"
+      }
+    ],
+    [
+      {
+        "text": "2",
+        "indent": 220,
+        "right": "7Ssk/1/2024"
+      },
+      {
+        "text": "účastníkom predmetného konania a stavebný úrad nemal povinnosť sa s jeho námietkami"
+      },
+      {
+        "text": "vysporiadať."
+      },
+      {
+        "bold": "II. Priebeh konania pred správnym súdom",
+        "indent": 110
+      },
+      {
+        "bold": "3.",
+        "text": "Žalobca podal proti rozhodnutiu žalovaného správnu žalobu, ktorou žiadal, aby"
+      },
+      {
+        "text": "správny súd toto rozhodnutie zrušil a vec vrátil na ďalšie konanie."
+      },
+      {
+        "bold": "4.",
+        "text": "Správny súd dospel k záveru, že okruh účastníkov kolaudačného konania nemožno"
+      },
+      {
+        "text": "vymedziť len podľa stavebného zákona, a žalobe vyhovel."
+      },
+      {
+        "bold": "III. Posúdenie kasačného súdu",
+        "indent": 140
+      },
+      {
+        "bold": "5.",
+        "text": "Podľa kasačného súdu správny súd svoj záver o povahe kolaudačného konania bližšie"
+      },
+      {
+        "text": "neodôvodnil, a preto jeho rozsudok nemožno preskúmať."
+      },
+      {
+        "bold": "6.",
+        "text": "V ďalšom konaní správny súd rozhodne aj o nároku na náhradu trov kasačného konania."
+      },
+      {
+        "bold": "Poučenie:",
+        "text": "Proti tomuto rozsudku nie je prípustný opravný prostriedok."
+      },
+      {
+        "text": "V Bratislave dňa 29. februára 2024"
+      }
+    ]
+  ]
+}

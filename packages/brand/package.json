@@ -2,12 +2,13 @@
   "name": "@stll/brand",
   "version": "0.0.0",
   "private": true,
-  "description": "The brand palette: typed hex values and the sRGB triples derived from them.",
+  "description": "The brand's claim in every language, and its palette: typed hex values and the sRGB triples derived from them.",
   "license": "Apache-2.0",
   "type": "module",
   "sideEffects": false,
   "exports": {
-    ".": "./src/index.ts"
+    ".": "./src/index.ts",
+    "./claim": "./src/claim.ts"
   },
   "scripts": {
     "clean": "git clean -xdf .cache .turbo node_modules",
@@ -17,6 +18,7 @@
     "lint:fix": "cd ../.. && bun scripts/lint.ts --fix packages/brand"
   },
   "dependencies": {
+    "@stll/locales": "workspace:*",
     "better-result": "catalog:"
   },
   "devDependencies": {

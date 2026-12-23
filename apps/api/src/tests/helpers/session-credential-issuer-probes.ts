@@ -147,6 +147,7 @@ export const refusedCredentialIssuerProbes = {
   agentRun: async ({ userId, organizationId }) => {
     await expectRefusal(async () =>
       mintAgentRunToken({
+        kind: "standalone",
         userId,
         organizationId,
         runId: "run_credential_issuer",

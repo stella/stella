@@ -192,9 +192,12 @@ type SessionPhase =
     }
   | { type: "closed" };
 
+/** What a run's token is minted from. */
+type TokenRun = Pick<PendingCommand, "runId" | "tokenKind" | "workspaceIds">;
+
 type TrackedToken = {
   readonly expiresAt: number;
-  readonly workspaceIds: readonly SafeId<"workspace">[];
+  readonly run: TokenRun;
 };
 
 /** Count-only answer to a `folder.diff` request over a runner socket. */
@@ -381,10 +384,10 @@ const step = async (
 
 const mint = async (
   state: SessionState,
-  runId: string,
-  workspaceIds: TrackedToken["workspaceIds"],
+  { runId, tokenKind, workspaceIds }: TokenRun,
 ) => {
   const minted = await state.context.mintRunToken({
+    kind: tokenKind,
     userId: state.binding.userId,
     organizationId: state.binding.organizationId,
     runId,
@@ -392,20 +395,16 @@ const mint = async (
   });
   state.tokens.set(runId, {
     expiresAt: minted.expiresAt.getTime(),
-    workspaceIds,
+    run: { runId, tokenKind, workspaceIds },
   });
   return { token: minted.token, expiresAt: minted.expiresAt.toISOString() };
 };
 
-const sendToken = async (
-  state: SessionState,
-  runId: string,
-  workspaceIds: TrackedToken["workspaceIds"],
-) => {
-  const { token, expiresAt } = await mint(state, runId, workspaceIds);
+const sendToken = async (state: SessionState, run: TokenRun) => {
+  const { token, expiresAt } = await mint(state, run);
   send(state, {
     type: DESKTOP_RUNNER_SERVER_MESSAGE.runToken,
-    runId,
+    runId: run.runId,
     token,
     expiresAt,
   });
@@ -442,7 +441,7 @@ const compose = async (
     if (!stored.success) {
       return { type: "unreadable", reason: "its MCP server does not read" };
     }
-    const token = await mint(state, command.runId, command.workspaceIds);
+    const token = await mint(state, command);
     const attachments = await Promise.all(
       stored.output.attachments.map(async ({ path, s3Key }) => ({
         path,
@@ -786,7 +785,7 @@ const renew = async (state: SessionState) => {
       tracked.expiresAt - now.getTime() <
         state.context.timing.tokenRefreshMarginMs
     ) {
-      await sendToken(state, runId, tracked.workspaceIds);
+      await sendToken(state, tracked.run);
     }
   }
 };
@@ -891,7 +890,7 @@ const onHello = async (
       return;
     }
     if (run.state === "running") {
-      await sendToken(state, run.runId, run.workspaceIds);
+      await sendToken(state, run);
     }
   }
   await deliverPending(state, { resendSent: true });

@@ -17,6 +17,7 @@ import { extractProcuracaoOutputSchema } from "@/api/handlers/contacts/extract-p
 import { recordingCleanupModelOutputSchema } from "@/api/handlers/dictation/recording-cleanup-model";
 import { proposedPositionsSchema } from "@/api/handlers/document-reviews/reference-position-normalizer";
 import { suggestionsAIOutputSchema } from "@/api/handlers/entities/placements/suggest";
+import { titlePageOutputSchema } from "@/api/handlers/library/title-pages/stated-people";
 import { deriveAskSchema } from "@/api/handlers/playbooks/derive-ask";
 import {
   refineSearchOutputSchema,
@@ -238,6 +239,13 @@ export const STRUCTURED_OUTPUT_ROLE_FIXTURES: readonly StructuredOutputRoleFixtu
       schema: rewriteOutputSchema,
       answer:
         '{"paragraphs":[{"index":0,"text":"Either party may terminate this Agreement by giving {{notice_period}} written notice to the other party."},{"index":2,"text":"Termination does not affect any rights that accrued before the termination date."}]}',
+    },
+    {
+      file: "handlers/library/title-pages/extract.ts",
+      outputSchema: "titlePageOutputSchema",
+      schema: titlePageOutputSchema,
+      answer:
+        '{"people":[{"kind":"person","role":"author","surnameOrName":"Vzorová","givenName":"Jana"}],"placeOfPublication":"Praha"}',
     },
     {
       file: "handlers/contacts/extract-procuracao.ts",

@@ -33,6 +33,7 @@ import {
 import type { DecisionRowWrite } from "@/api/handlers/case-law/ingestion/pipeline/decision-row-context";
 import {
   clearIngestionFailureEvidenceTx,
+  FAILURE_EVIDENCE_RETENTION,
   type IngestionFailureEvidenceError,
   parkIngestionFailureTx,
 } from "@/api/handlers/case-law/ingestion/pipeline/failure-evidence-persistence";
@@ -93,7 +94,7 @@ import {
   isIsirProceedingWithdrawal,
 } from "@/api/lib/legal-search/cz-isir-proceeding-store";
 import { payloadCarriesDocument } from "@/api/lib/legal-search/decision-body-state";
-import { HELD_DECISION_ATTACHMENTS } from "@/api/lib/legal-search/held-decision-attachment";
+import { HELD_DECISION_COPY_ADAPTER_KEYS } from "@/api/lib/legal-search/held-decision-attachment";
 import type { HeldDecisionAttachment } from "@/api/lib/legal-search/held-decision-attachment";
 import {
   HELD_DECISION_AMBIGUOUS_CANDIDATES_MAX,
@@ -148,6 +149,8 @@ type HeldDecisionAttachmentDisposition =
   /** Already attached in this version, or a later observation is stored. */
   | { type: "unchanged"; hostDecisionId: SafeId<"caseLawDecision"> }
   | { type: "stale" }
+  /** A companion record whose decision no source holds yet; it is parked. */
+  | { type: "unmatched" }
   | {
       type: "review";
       review: HeldDecisionReview;
@@ -286,9 +289,9 @@ type HostMatchOptions = Pick<
 /**
  * The held decisions the record names: by its stated ECLI where any host
  * decision carries it as an identifier, otherwise by court, docket and
- * decision date. A redacted host still matches: the takedown covers the
- * record too, which is the caller's to settle. Without the graph held, a
- * concurrent writer may insert a row this read misses, so only
+ * decision date; a companion record by its ECLI alone. A redacted host still
+ * matches: the takedown covers the record too, which is the caller's to
+ * settle. Without the graph held, a concurrent writer may insert a row this read misses, so only
  * `matchHostDecisionsTx` (graph exclusive) and `readHostMatch` (read-only)
  * reach it.
  */
@@ -314,7 +317,7 @@ const hostMatchTx = async (
     court: observed.court,
     courtId: observed.courtId,
     sourceId,
-    collectionAdapterKeys: Object.keys(HELD_DECISION_ATTACHMENTS),
+    collectionAdapterKeys: HELD_DECISION_COPY_ADAPTER_KEYS,
   };
   const readPaths = async (role: "host" | "collection") => ({
     ecli:
@@ -330,6 +333,7 @@ const hostMatchTx = async (
             },
           }),
     courtDocketDate:
+      declaration.recordKind === "companion" ||
       persistedDecisionDate === null ||
       persistedDecisionDate === undefined ||
       observed.caseNumber.length === 0
@@ -404,6 +408,7 @@ const hostMatchTx = async (
   }
   if (
     observed.caseNumber.length === 0 ||
+    declaration.recordKind === "companion" ||
     declaration.docketHeldUnderOtherDate === "own-row"
   ) {
     return { type: "none" };
@@ -889,7 +894,11 @@ const settleAttachmentConflictTx = async (
     );
   const associationConflict =
     previousHost !== undefined &&
-    (match.type !== "one" || match.host.id !== previousHost.id);
+    (match.type !== "one" ||
+      // A companion record's ECLI is its whole identity: the one decision
+      // that carries it now is its host, whatever row held it before.
+      (match.host.id !== previousHost.id &&
+        options.declaration.recordKind !== "companion"));
   if (ownershipConflict || associationConflict || match.type === "review") {
     await clearUnbackedSourceIdentitiesTx(tx, {
       sourceId,
@@ -985,6 +994,19 @@ const planAttachmentTx = async (
         await tx
           .delete(caseLawHeldDecisionAttachments)
           .where(attachmentKey(sourceId, sourceDocumentId));
+      }
+      if (options.declaration.recordKind === "companion") {
+        const parked = await parkIngestionFailureTx(tx, {
+          sourceId,
+          input: observation.observed,
+          observation: { order: observationOrder, observedAt },
+          errorType: INGESTION_PARK_KIND.HELD_UNMATCHED,
+          errorMessage: "No held decision carries the record's ECLI",
+          evidenceRetention: FAILURE_EVIDENCE_RETENTION.LATEST,
+        });
+        return Result.isError(parked)
+          ? { type: "refused", error: parked.error }
+          : { type: "settled", step: settled({ type: "unmatched" }) };
       }
       return { type: "settled", step: { type: "own-row" } };
     }
@@ -1716,7 +1738,12 @@ export const attachToHeldDecision = async (
     );
   }
   const declared = declaredIdentifiersOf(declaration, observed);
+  // A record that moved to another host is written there, unchanged or not.
+  const staysOnHost =
+    declaration.recordKind !== "companion" ||
+    stored?.hostDecisionId === host.id;
   if (
+    staysOnHost &&
     sameAttachmentVersion({
       stored,
       rawHash: observed.rawHash,

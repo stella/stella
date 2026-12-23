@@ -215,7 +215,7 @@ test("each copy format writes the passage with the document's citation", async (
 
   for (const [option, text] of Object.entries(expected)) {
     await select(textNode(view, LINE_ONE), textNode(view, LINE_TWO));
-    fireEvent.click(await view.findByRole("button", { name: "Copy" }));
+    fireEvent.click(await view.findByRole("button", { name: "Copy formats" }));
     await act(async () => {
       fireEvent.click(view.getByRole("button", { name: option }));
     });
@@ -228,7 +228,7 @@ test("a passage across pages cites the page range", async () => {
   const view = mountViewer(PDF_SELECTION_CHAT.fileChat);
 
   await select(textNode(view, LINE_TWO), textNode(view, PAGE_TWO_TEXT));
-  fireEvent.click(await view.findByRole("button", { name: "Copy" }));
+  fireEvent.click(await view.findByRole("button", { name: "Copy formats" }));
   await act(async () => {
     fireEvent.click(view.getByRole("button", { name: "Citation only" }));
   });
@@ -287,6 +287,12 @@ test("a viewer without the document's chat offers copy but no AI action", async 
   expect(view.queryByRole("button", { name: "Explain" })).toBeNull();
 });
 
+/** What the Copy button announces; its name stays Copy. */
+const announcedCopy = (view: ReturnType<typeof mountViewer>) =>
+  view
+    .queryByRole("button", { name: "Copy" })
+    ?.querySelector("[aria-live='polite']")?.textContent;
+
 const nativeCopy = async () => {
   await act(async () => {
     document.dispatchEvent(new Event("copy", { bubbles: true }));
@@ -300,7 +306,7 @@ test("the reader's own copy of the selected words confirms Copy", async () => {
 
   await nativeCopy();
 
-  expect(view.getByRole("button", { name: "Copied" })).toBeTruthy();
+  expect(announcedCopy(view)).toBe("Copied");
 });
 
 test("a native copy of words outside the document leaves Copy unconfirmed", async () => {
@@ -317,23 +323,23 @@ test("a native copy of words outside the document leaves Copy unconfirmed", asyn
 
   await nativeCopy();
   outside.remove();
-  expect(view.queryByRole("button", { name: "Copied" })).toBeNull();
+  expect(announcedCopy(view)).not.toBe("Copied");
 
   // Back on the document's words, the bar carries no confirmation over.
   await select(textNode(view, LINE_ONE), textNode(view, LINE_TWO));
 
   expect(await view.findByRole("button", { name: "Copy" })).toBeTruthy();
-  expect(view.queryByRole("button", { name: "Copied" })).toBeNull();
+  expect(announcedCopy(view)).not.toBe("Copied");
 });
 
 test("a new selection clears a native copy's confirmation", async () => {
   const view = mountViewer(PDF_SELECTION_CHAT.fileChat);
   await select(textNode(view, LINE_ONE), textNode(view, LINE_TWO));
   await nativeCopy();
-  expect(view.getByRole("button", { name: "Copied" })).toBeTruthy();
+  expect(announcedCopy(view)).toBe("Copied");
 
   await select(textNode(view, LINE_TWO), textNode(view, LINE_TWO));
 
   expect(view.getByRole("button", { name: "Copy" })).toBeTruthy();
-  expect(view.queryByRole("button", { name: "Copied" })).toBeNull();
+  expect(announcedCopy(view)).not.toBe("Copied");
 });

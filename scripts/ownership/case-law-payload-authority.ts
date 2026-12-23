@@ -26,6 +26,7 @@ const selectingPaths = [
   "apps/api/src/lib/case-law/decision-analysis-ast.ts",
   "apps/api/src/lib/case-law/decision-ast-cache.ts",
   "apps/api/src/lib/case-law/payload-read-admission.test.ts",
+  "apps/api/src/handlers/case-law/ingestion/portal-document-check.ts",
   "apps/api/src/lib/case-law/research-answer-runner.ts",
   "apps/api/src/lib/legal-search/case-law-raw-layout.ts",
   "apps/api/src/lib/legal-search/corpus-index-projection-materials.ts",

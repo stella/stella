@@ -103,6 +103,7 @@ import {
 } from "@stll/api-contract/desktop-runner";
 import { unscannedContentReasons } from "@stll/api-contract/file-scan-warnings";
 import type { LocalRunNetworkPolicy } from "@stll/api-contract/local-run-network";
+import { STELLA_MCP_TOOL_NAMES } from "@stll/api-contract/mcp-tool-names";
 import type {
   StellaMcpAppCall,
   StellaMcpAppPart,
@@ -143,6 +144,7 @@ import type {
   RunOwner,
   SequencedRunMessage,
 } from "@/api/lib/desktop-runner/store";
+import type { ShownCall } from "@/api/lib/desktop-runner/tool-grants";
 import type { DatabaseError } from "@/api/lib/errors/tagged-errors";
 import { toolNameOnMcpServer } from "@/api/lib/mcp-upstream/namespace";
 import { failureSink } from "@/api/lib/observability/failure";
@@ -176,6 +178,7 @@ type LocalRunControl = Pick<
   | "readRunInputText"
   | "readRunOutputFile"
   | "readChatTurnSteering"
+  | "recordAskedCall"
   | "recordChatReadSeq"
   | "startRun"
 >;
@@ -1023,6 +1026,83 @@ const requestEventOf = (
   return parsed.success ? parsed.output : "malformed";
 };
 
+const STELLA_TOOLS: ReadonlySet<string> = new Set(STELLA_MCP_TOOL_NAMES);
+
+/**
+ * The stella call a request's card shows, read from the request the card is
+ * drawn from, so the member's approval stands for what they saw. `null` when
+ * the card names no tool of the run's own stella server.
+ */
+const shownStellaCall = (
+  { ask }: ChatLocalRunRequest,
+  serverName: string,
+): ShownCall | null => {
+  if (
+    ask.kind !== "approval" ||
+    !("toolName" in ask) ||
+    ask.approvalKind !== "mcp_tool" ||
+    ask.toolName === null
+  ) {
+    return null;
+  }
+  const toolName = toolNameOnMcpServer(ask.toolName, { serverName });
+  return STELLA_TOOLS.has(toolName)
+    ? { toolName, shownArguments: ask.input }
+    : null;
+};
+
+/**
+ * `request` with the answers its card may offer: a stella call is approved
+ * one at a time, whatever the harness would take.
+ */
+const withStellaAnswers = (
+  request: ChatLocalRunRequest,
+  serverName: string,
+): ChatLocalRunRequest =>
+  request.status === "pending" &&
+  request.ask.kind === "approval" &&
+  shownStellaCall(request, serverName) !== null
+    ? {
+        ...request,
+        ask: {
+          ...request.ask,
+          decisions: request.ask.decisions.filter(
+            (decision) => decision !== "approve_for_session",
+          ),
+        },
+      }
+    : request;
+
+const ASKED_CALL_SINK = failureSink({
+  event: "chat.local_run_asked_call_failed",
+  expected: [],
+});
+
+/**
+ * Record the stella calls that cards are about to show. A call that could not
+ * be recorded is still asked about; the MCP server then refuses it.
+ */
+const recordAskedCalls = async (
+  { control, mcp }: LocalRunContext,
+  runId: string,
+  requests: readonly ChatLocalRunRequest[],
+) => {
+  for (const request of requests) {
+    const call = shownStellaCall(request, mcp.serverName);
+    if (call === null) {
+      continue;
+    }
+    const recorded = await control.recordAskedCall({
+      runId,
+      requestId: request.requestId,
+      call,
+    });
+    if (Result.isError(recorded)) {
+      observeFailure(recorded.error, { sink: ASKED_CALL_SINK });
+    }
+  }
+};
+
 /**
  * What the run asks the member, as one read of it knows: each approval and
  * blocking question its interrupts announced, in their latest state. A
@@ -1031,7 +1111,10 @@ const requestEventOf = (
  * the member. Each change restates the whole list on the answer's metadata
  * (`CHAT_LOCAL_RUN_REQUESTS_METADATA_KEY`), which the stored answer keeps.
  */
-const createRunRequests = (rewrite: RewriteContext) => {
+const createRunRequests = (
+  context: LocalRunContext,
+  rewrite: RewriteContext,
+) => {
   const requests = new Map<string, ChatLocalRunRequest>();
   /** The approvals the run asked that the answer cannot show. */
   const unshown = new Set<string>();
@@ -1076,7 +1159,7 @@ const createRunRequests = (rewrite: RewriteContext) => {
       });
       return null;
     }
-    return parsed.output;
+    return withStellaAnswers(parsed.output, context.mcp.serverName);
   };
   /** A question is checked when its event is stored: only an approval can fail. */
   const leaveUnshown = (interrupt: ChatInterrupt) => {
@@ -1090,9 +1173,12 @@ const createRunRequests = (rewrite: RewriteContext) => {
   const tracker = {
     /** Whether the run asked `requestId` and no card can show it. */
     isUnshown: (requestId: string): boolean => unshown.has(requestId),
-    /** Open what a pause's interrupts ask; chunks only when one is new. */
-    open: (interrupts: readonly ChatInterrupt[]): PublicStreamChunk[] => {
-      let opened = false;
+    /**
+     * Open what a pause's interrupts ask, with the stella calls their cards
+     * show recorded; whether any is new.
+     */
+    open: async (interrupts: readonly ChatInterrupt[]): Promise<boolean> => {
+      const opened: ChatLocalRunRequest[] = [];
       for (const interrupt of interrupts) {
         const request = requestOf(interrupt);
         if (request === null) {
@@ -1120,9 +1206,22 @@ const createRunRequests = (rewrite: RewriteContext) => {
           requests.delete(retired.requestId);
         }
         requests.set(request.requestId, request);
-        opened = true;
+        opened.push(request);
       }
-      return opened ? restated() : [];
+      await recordAskedCalls(context, rewrite.runnerRunId, opened);
+      return opened.length > 0;
+    },
+    /**
+     * Open what a pause's interrupts ask and show it.
+     *
+     * @yields The restated list when a request is new.
+     */
+    async *show(
+      interrupts: readonly ChatInterrupt[],
+    ): AsyncGenerator<PublicStreamChunk> {
+      if (await tracker.open(interrupts)) {
+        yield* restated();
+      }
     },
     /** Close one request as its run reported; chunks only when it was open. */
     close: (
@@ -1917,7 +2016,7 @@ const foldAdoptedRead = async ({
     harnessError: null,
     runReports: createRunReports(context, rewrite),
     runApps: createRunApps(context, runnerRunId),
-    runRequests: createRunRequests(rewrite),
+    runRequests: createRunRequests(context, rewrite),
     runNotices: createRunNotices(rewrite),
   };
   let after = 0;
@@ -1976,7 +2075,7 @@ const foldAdoptedRead = async ({
         continue;
       }
       if (chunk.outcome?.type === "interrupt") {
-        read.runRequests.open(chunk.outcome.interrupts);
+        await read.runRequests.open(chunk.outcome.interrupts);
         if (unshownOf(read.runRequests, chunk.outcome.interrupts).length > 0) {
           read.runNotices.add(APPROVAL_NOT_SHOWN);
         }
@@ -2090,7 +2189,7 @@ const readStartOf = (
         harnessError: null,
         runReports: createRunReports(context, rewrite),
         runApps: createRunApps(context, rewrite.runnerRunId),
-        runRequests: createRunRequests(rewrite),
+        runRequests: createRunRequests(context, rewrite),
         runNotices: createRunNotices(rewrite),
         told: "connected",
       }
@@ -2517,7 +2616,7 @@ async function* readRunChunks({
               // its final answer reach the member while the request waits.
               // The answer comes beside the turn (`answer-request.ts`).
               gate.asked(chunk.outcome.interrupts);
-              yield* runRequests.open(chunk.outcome.interrupts);
+              yield* runRequests.show(chunk.outcome.interrupts);
               yield* unshown.decline(chunk.outcome.interrupts);
               continue;
             }

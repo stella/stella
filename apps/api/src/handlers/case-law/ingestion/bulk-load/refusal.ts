@@ -53,6 +53,31 @@ export type BulkLoadRefusal =
   /** The store did not answer for a stored document; read it again. */
   | { type: "stored-unread"; decisions: number };
 
+/** Whether the same call can pass later, with nothing corrected first. */
+const RERUN_MAY_PASS = {
+  "part-unloadable": false,
+  "source-mismatch": false,
+  "identity-unsupported": false,
+  "storage-unread": true,
+  "storage-short": true,
+  "whole-generation-upserts": true,
+  "generation-unknown": false,
+  "chunk-invalid": false,
+  "ledger-mismatch": false,
+  "ledger-moved": true,
+  "raw-unpackable": false,
+  "payloads-unstaged": true,
+  "upload-held": true,
+  "identity-raced": true,
+  "stored-moved": true,
+  "prior-unsaved": true,
+  "prior-refused": false,
+  "stored-unread": true,
+} as const satisfies Record<BulkLoadRefusal["type"], boolean>;
+
+export const rerunMayPass = ({ type }: BulkLoadRefusal): boolean =>
+  RERUN_MAY_PASS[type];
+
 export class BulkLoadRefusedError extends TaggedError("BulkLoadRefusedError")<{
   message: string;
   refusal: BulkLoadRefusal;

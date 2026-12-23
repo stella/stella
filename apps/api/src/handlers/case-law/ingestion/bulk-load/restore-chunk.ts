@@ -13,6 +13,7 @@ import {
   type ChunkGrant,
   measuredMs,
 } from "@/api/handlers/case-law/ingestion/bulk-load/chunk-governor";
+import { markBulkPartRestoredTx } from "@/api/handlers/case-law/ingestion/bulk-load/ledger";
 import type { PriorDecision } from "@/api/handlers/case-law/ingestion/bulk-load/prior-save";
 import { BulkLoadRefusedError } from "@/api/handlers/case-law/ingestion/bulk-load/refusal";
 import {
@@ -339,6 +340,8 @@ type RestoreChunkOptions = {
   scopedDb: ScopedDb;
   sourceId: SafeId<"caseLawSource">;
   jurisdiction: string;
+  /** The load whose replacement is undone, as its ledger names it. */
+  load: { runId: string; extract: string; part: string };
   /** Each decision's newest save of the run, one per decision. */
   saves: readonly PriorDecision[];
   grant: ChunkGrant;
@@ -600,8 +603,9 @@ export const surveyRestoreChunk = async (
 
 /**
  * Write the saved state of a chunk's decisions back, all in one exclusive
- * graph transaction or not at all. A decision anyone wrote since its
- * replacement is left alone and named, as is one that was taken down.
+ * graph transaction or not at all, and mark the load restored with them. A
+ * decision anyone wrote since its replacement is left alone and named, as is
+ * one that was taken down.
  *
  * Outside any lock: the comparison, and every file the saved states name,
  * read whole. Their addresses are asked about before they are read and again
@@ -611,7 +615,7 @@ export const surveyRestoreChunk = async (
 export const restoreBulkChunk = async (
   options: RestoreChunkOptions,
 ): Promise<Result<RestoredChunk, BulkLoadRefusedError>> => {
-  const { scopedDb, sourceId, saves, grant, clock, signal } = options;
+  const { scopedDb, sourceId, load, saves, grant, clock, signal } = options;
   const plan = await scopedDb(
     async (tx) => await planRestoreTx(tx, { sourceId, saves, grant }),
   );
@@ -690,6 +694,7 @@ export const restoreBulkChunk = async (
             unheld,
             order,
           });
+          await markBulkPartRestoredTx(tx, { sourceId, ...load });
         },
       ),
     catch: (cause: unknown) => cause,

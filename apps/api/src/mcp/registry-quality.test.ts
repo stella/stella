@@ -39,11 +39,14 @@ import {
   getDynamicMcpToolOutputContract,
 } from "@/api/mcp/gateway/dynamic-tool-policy";
 import { toMcpTools } from "@/api/mcp/gateway/list-tools";
+import { AGENT_RUN_SURFACE } from "@/api/mcp/gateway/mode-policy";
 import { MCP_CASING_RULE, MCP_INSTRUCTIONS } from "@/api/mcp/instructions";
 import {
   ANONYMIZED_MCP_TOOL_DEFINITIONS,
   DEFAULT_MCP_TOOL_DEFINITIONS,
   DEFAULT_MCP_TOOL_SETS,
+  getServedMcpToolDefinition,
+  getStaticMcpToolDefinition,
   getStaticMcpToolOutputContract,
   listStaticMcpToolDefinitions,
 } from "@/api/mcp/static-tool-definitions";
@@ -965,6 +968,29 @@ describe("projected chat write approvals", () => {
     );
     for (const [name, policy] of accountControlPolicies) {
       expect(policy, name).toBe("approve-once");
+    }
+  });
+
+  test("a tool the member approves call by call asks each time, wherever stella can ask", () => {
+    const approved = DEFAULT_MCP_TOOL_DEFINITIONS.filter(
+      ({ memberApproval }: McpToolDefinition) => memberApproval !== undefined,
+    );
+    expect(approved.map(({ name }) => name)).toEqual(["remember"]);
+    const chatPolicies = new Map<string, string>(
+      Object.entries(MCP_CHAT_TOOL_GRANT_POLICIES),
+    );
+    for (const { name } of approved) {
+      expect(chatPolicies.get(name), name).toBe("approve-once");
+      expect(
+        getServedMcpToolDefinition(name, {
+          mode: AGENT_RUN_SURFACE,
+          session: { sessionCredentialType: "agent_run" },
+        }),
+        name,
+      ).toBeDefined();
+      for (const mode of MCP_MODES) {
+        expect(getStaticMcpToolDefinition(name, mode), name).toBeUndefined();
+      }
     }
   });
 

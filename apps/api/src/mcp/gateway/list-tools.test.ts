@@ -539,7 +539,7 @@ describe("a tool served to agent runs beyond the published surface", () => {
         }
       }
     }
-    expect([...runOnly]).toEqual(["search_memory"]);
+    expect([...runOnly].toSorted()).toEqual(["remember", "search_memory"]);
   });
 });
 

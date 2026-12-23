@@ -341,6 +341,17 @@ test("placement states each kind of source row the same way on every page", () =
     country: "USA",
     edition: { type: "snapshot", snapshotDate: "2026-10-31" },
   });
+  // A country's second listing joins it once its first load has finished.
+  expect(
+    caseLawSourcePlacement({
+      adapterKey: IMPORT_SOURCE_KEYS.SK_NSS_INDEX,
+      importSnapshotDate: "2026-12-22",
+    }),
+  ).toMatchObject({
+    type: "placed",
+    country: "SVK",
+    edition: { type: "snapshot", snapshotDate: "2026-12-22" },
+  });
   expect(
     caseLawSourcePlacement({
       adapterKey: "cz-ostrava",
