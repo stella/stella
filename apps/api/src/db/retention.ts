@@ -303,6 +303,10 @@ export const TABLE_RETENTION = {
   usage_seat_assignments: {
     boundedBy: "Organization-owned seat configuration and deletion.",
   },
+  citation_style_user_choices: {
+    boundedBy:
+      "Authenticated account-owned formatting preferences and deletion.",
+  },
   template_lookup_format_user_defaults: {
     boundedBy:
       "Authenticated account-owned formatting preferences and deletion.",

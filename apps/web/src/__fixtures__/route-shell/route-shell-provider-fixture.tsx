@@ -300,6 +300,8 @@ const installFixtureNetwork = () => {
     documentProcessingMode: "off",
     matterNumberPattern: "{year}/{number}",
     documentNamePattern: null,
+    citationStyle: null,
+    myCitationStyle: null,
     matterNumberPadding: 3,
     matterNumberingEnabled: true,
     notificationDetailsHidden: false,

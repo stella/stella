@@ -861,6 +861,17 @@
         "ledes": "Elektroniskie norēķini (LEDES)",
         "title": "AI norēķinu melnraksti"
       },
+      "citationStyle": {
+        "description": "Stils, kādā tiek kopētas atsauces.",
+        "example": "Piemērs:",
+        "styles": {
+          "cz": "Čehu stils (ISO 690)",
+          "eu": "ES iestāžu stils",
+          "national": "Nacionālais stils",
+          "oscola": "Britu stils (OSCOLA)"
+        },
+        "title": "Citēšanas stils"
+      },
       "connections": {
         "noneOffered": "SharePoint un OneDrive šajā instalācijā nav iestatīti. Lūdziet instalācijas uzturētājam tos iestatīt."
       },
