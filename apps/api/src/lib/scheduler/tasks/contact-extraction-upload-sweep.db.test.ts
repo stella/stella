@@ -344,6 +344,33 @@ test("a legal hold on a matter does not reach the organization's uploads", async
   expect(await remaining()).toEqual([]);
 });
 
+test("an object that cannot be deleted does not hold up the pages behind it", async () => {
+  const uploads = Array.from(
+    { length: CONTACT_EXTRACTION_SWEEP_PAGE_SIZE + 1 },
+    (_, index) => uploadRow(CUTOFF_MS - 1000 + index),
+  );
+  const stuck = uploads.at(0) ?? panic("The fixture has uploads");
+  await testDb.insert(contactExtractionUploads).values(uploads);
+  const refuse = (key: string) => {
+    if (key === keyOf(stuck.id)) {
+      throw new TypeError("storage unavailable");
+    }
+    return undefined;
+  };
+
+  const first = await sweep(refuse);
+  expect(first.outcome).toMatchObject({
+    status: "error",
+    error: { nextRun: "continuation" },
+  });
+  expect(first.continuations).toHaveLength(1);
+
+  const second = await sweep(refuse);
+  expect(second.outcome).toEqual(Result.ok(undefined));
+  expect(second.continuations).toEqual([]);
+  expect(await remaining()).toEqual([stuck.id]);
+});
+
 test("an object that cannot be deleted keeps its row and fails the run", async () => {
   const stuck = uploadRow(CUTOFF_MS - 1);
   const free = uploadRow(CUTOFF_MS);

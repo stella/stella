@@ -9,7 +9,6 @@ import { recordSystemAudit } from "@/api/lib/system-audit/record";
 
 /** The key of a job's payload that holds where its next run starts. */
 const WALK_CURSOR_KEY = "walkCursor";
-const CONTINUATION_DELAY_MS = 1000;
 
 /**
  * Why a run of a walk stopped: `drained` after the last due row, the others
@@ -26,6 +25,7 @@ type WalkContext = Pick<
   | "payload"
   | "runId"
   | "scheduleContinuation"
+  | "signal"
 >;
 
 type WalkDueRowsOptions<Row, Cursor> = {
@@ -107,6 +107,8 @@ export const walkDueRows = async <Row, Cursor>({
 }: WalkDueRowsOptions<Row, Cursor>): Promise<DueRowWalkEnd> => {
   const { after, isStored } = readStoredCursor(context, decodeCursor);
   const { items, nextCursor } = await readPage(after);
+  // A stopped run must not move the cursor past a page it will not work on.
+  context.signal.throwIfAborted();
   if (nextCursor !== null && decodeCursor(nextCursor) === null) {
     return panic("A due row walk cannot read the cursor of its own page");
   }
@@ -120,8 +122,7 @@ export const walkDueRows = async <Row, Cursor>({
   if (nextCursor === null) {
     return "drained";
   }
-  context.scheduleContinuation(
-    new Date(context.dueAt.claimedAtDate().getTime() + CONTINUATION_DELAY_MS),
-  );
+  // The claim instant is already past, so the continuation is due at once.
+  context.scheduleContinuation(context.dueAt.claimedAtDate());
   return "continued";
 };

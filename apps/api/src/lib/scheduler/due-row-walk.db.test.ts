@@ -58,6 +58,7 @@ type WalkOptions = {
   /** The lease the run holds; the job row's own when omitted. */
   lockedBy?: string;
   onPage?: (rows: number[]) => Promise<void>;
+  signal?: AbortSignal;
 };
 
 /** One run over ascending numbers, none of which the work removes. */
@@ -65,6 +66,7 @@ const walk = async ({
   rows,
   lockedBy,
   onPage = async () => await Promise.resolve(),
+  signal = new AbortController().signal,
 }: WalkOptions) => {
   const stored = await storedJob();
   const job = { ...stored, lockedBy: lockedBy ?? stored.lockedBy };
@@ -81,6 +83,7 @@ const walk = async ({
       scheduleContinuation: (nextRunAt: Date) => {
         continuations.push(nextRunAt);
       },
+      signal,
     }),
     decodeCursor: (text) => (/^\d+$/u.test(text) ? Number(text) : null),
     readPage: async (after) => {
@@ -163,6 +166,20 @@ test("a lap of one page stores nothing", async () => {
   const { run } = await walk({ rows: [1, 2] });
 
   expect(await run).toBe("drained");
+  expect((await storedJob()).payload).toEqual({ setting: "kept" });
+});
+
+test("a stopped run leaves its page to the next run", async () => {
+  const stopped = new AbortController();
+  stopped.abort();
+  const { continuations, run, seen } = await walk({
+    rows: [1, 2, 3],
+    signal: stopped.signal,
+  });
+
+  await rejectionOf(run);
+  expect(seen).toEqual([]);
+  expect(continuations).toEqual([]);
   expect((await storedJob()).payload).toEqual({ setting: "kept" });
 });
 

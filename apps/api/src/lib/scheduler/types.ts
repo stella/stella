@@ -37,10 +37,16 @@ export type SchedulerTaskContext = {
  * A task's failed run. The runner grades and fingerprints this failure with
  * its cause chain, so the cause is always an error that names what failed:
  * a bare value (ids, counts, a settled record) would grade as unclassified.
+ *
+ * A failure drops the continuation the task asked for: the job waits for its
+ * schedule. With `nextRun: "continuation"` the continuation counts, for items
+ * that failed on their own and hold up none of the rest. A statement timeout
+ * backs off either way.
  */
 export class SchedulerTaskFailure extends TaggedError("SchedulerTaskFailure")<{
   message: string;
   cause: Error;
+  nextRun?: "continuation";
 }> {}
 
 /**

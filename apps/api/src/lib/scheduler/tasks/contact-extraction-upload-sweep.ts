@@ -179,6 +179,7 @@ export const createSweepContactExtractionUploadsTask =
           new SchedulerTaskFailure({
             cause: firstFailure,
             message: "Expired contact extraction uploads could not be deleted",
+            nextRun: "continuation",
           }),
         );
   };
