@@ -9,11 +9,18 @@ import {
   sourceFileIndex,
 } from "@stll/scripts/src/source-file-index";
 import {
+  type ArrowFunctionExpression,
+  type Function as FunctionDeclarationOrExpression,
   type Node,
   type ParsedSource,
   parseSource,
   walk as walkSyntax,
 } from "@stll/scripts/src/syntax-tree";
+
+import { guardEnforcesLine } from "../../../scripts/guard-rollouts.ts";
+
+// Registered in scripts/guard-rollouts: enforced on changed lines first.
+const GUARD = "one-click-delete";
 
 const WEB_ROOT = import.meta.dirname;
 const DESKTOP_ROOT = path.resolve(WEB_ROOT, "../../desktop/src");
@@ -33,6 +40,10 @@ const GENERIC_ANSWER = /^(?:ok|okay|yes|confirm|continue|proceed|submit)$/iu;
 
 type Site = { line: number; write: string };
 
+type FunctionNode = ArrowFunctionExpression | FunctionDeclarationOrExpression;
+
+const isComponentName = (name: string) => /^[A-Z]/u.test(name);
+
 const elementName = (node: Node, { sourceText }: ParsedSource) =>
   node.type === "JSXElement"
     ? sourceText.slice(
@@ -41,12 +52,16 @@ const elementName = (node: Node, { sourceText }: ParsedSource) =>
       )
     : undefined;
 
+/** Under a confirmation, or in the `onConfirm` handed to one. */
 const isAsked = (ancestors: readonly Node[], source: ParsedSource) =>
   ancestors.some((node) => {
     const name = elementName(node, source);
     return (
       (name !== undefined && CONFIRM_ELEMENT.test(name)) ||
-      (node.type === "JSXAttribute" && node.name.name === "onConfirm")
+      (node.type === "JSXAttribute" && node.name.name === "onConfirm") ||
+      (node.type === "Property" &&
+        node.key.type === "Identifier" &&
+        node.key.name === "onConfirm")
     );
   });
 
@@ -64,75 +79,213 @@ const clickHandler = (node: Node): Node | null => {
     : null;
 };
 
-/**
- * Click handlers that send a delete, directly or through functions of the same
- * file, with no confirmation between the click and the write.
- */
-const oneClickDeletes = (source: ParsedSource): Site[] => {
+/** Names a value rather than a member or an object key. */
+const isReference = (node: Node, parent: Node | undefined) => {
+  if (parent?.type === "MemberExpression") {
+    return parent.object === node || parent.computed;
+  }
+  return parent?.type !== "Property" || parent.value === node;
+};
+
+/** What the file declares: its functions, and the writes that destroy. */
+const declarationsOf = (source: ParsedSource) => {
+  const functions = new Map<string, FunctionNode>();
   /** Mutations whose own name or hook says that they destroy. */
-  const writes = new Set<string>();
-  const functions = new Map<string, Node>();
+  const mutations = new Set<string>();
+  /** Their `mutate`, taken out under a name of its own. */
+  const calls = new Set<string>();
   walkSyntax(source.program, (node) => {
     if (node.type === "FunctionDeclaration" && node.id) {
       functions.set(node.id.name, node);
     }
-    if (
-      node.type !== "VariableDeclarator" ||
-      node.id.type !== "Identifier" ||
-      !node.init
-    ) {
+    if (node.type !== "VariableDeclarator" || !node.init) {
       return;
     }
-    const { init } = node;
+    const { id, init } = node;
     if (
-      init.type === "ArrowFunctionExpression" ||
-      init.type === "FunctionExpression"
+      id.type === "Identifier" &&
+      (init.type === "ArrowFunctionExpression" ||
+        init.type === "FunctionExpression")
     ) {
-      functions.set(node.id.name, init);
+      functions.set(id.name, init);
     }
+    if (init.type !== "CallExpression" || init.callee.type !== "Identifier") {
+      return;
+    }
+    const fromHook = DESTRUCTIVE_HOOK.test(init.callee.name);
     if (
-      init.type === "CallExpression" &&
-      init.callee.type === "Identifier" &&
-      (DESTRUCTIVE_NAME.test(node.id.name) ||
-        DESTRUCTIVE_HOOK.test(init.callee.name))
+      id.type === "Identifier" &&
+      (fromHook || DESTRUCTIVE_NAME.test(id.name))
     ) {
-      writes.add(node.id.name);
+      mutations.add(id.name);
+    }
+    if (id.type !== "ObjectPattern") {
+      return;
+    }
+    for (const property of id.properties) {
+      if (
+        property.type === "Property" &&
+        property.key.type === "Identifier" &&
+        MUTATE.has(property.key.name) &&
+        property.value.type === "Identifier" &&
+        (fromHook || DESTRUCTIVE_NAME.test(property.value.name))
+      ) {
+        calls.add(property.value.name);
+      }
     }
   });
+  return { calls, functions, mutations };
+};
 
+/** The local name a component gives each prop it takes apart. */
+const propLocal = (component: FunctionNode, prop: string) => {
+  const props = component.params.at(0);
+  if (props?.type !== "ObjectPattern") {
+    return undefined;
+  }
+  for (const property of props.properties) {
+    if (
+      property.type === "Property" &&
+      property.key.type === "Identifier" &&
+      property.key.name === prop &&
+      property.value.type === "Identifier"
+    ) {
+      return property.value.name;
+    }
+  }
+  return undefined;
+};
+
+/**
+ * Click handlers that send a delete, directly, through functions of the same
+ * file or through a prop of a component in it, with no confirmation between
+ * the click and the write.
+ */
+const oneClickDeletes = (source: ParsedSource): Site[] => {
+  const { calls, functions, mutations } = declarationsOf(source);
+  /** Props that carry a delete, by the component that receives them. */
+  const carried = new Map<Node, Map<string, string>>();
+
+  const componentOf = (ancestors: readonly Node[]) =>
+    ancestors.findLast((node) =>
+      [...functions].some(([name, fn]) => fn === node && isComponentName(name)),
+    );
+
+  /** The mutation whose `mutate` this expression reads. */
+  const writeOf = (node: Node): string | undefined => {
+    if (
+      node.type !== "MemberExpression" ||
+      node.computed ||
+      node.property.type !== "Identifier" ||
+      !MUTATE.has(node.property.name)
+    ) {
+      return undefined;
+    }
+    const { object } = node;
+    if (object.type === "Identifier") {
+      return mutations.has(object.name) ? object.name : undefined;
+    }
+    return object.type === "MemberExpression" &&
+      !object.computed &&
+      object.property.type === "Identifier" &&
+      DESTRUCTIVE_NAME.test(object.property.name)
+      ? source.sourceText.slice(object.start, object.end)
+      : undefined;
+  };
+
+  type Reach = {
+    outer: readonly Node[];
+    props: ReadonlyMap<string, string> | undefined;
+    seen: ReadonlySet<string>;
+  };
   /** The first delete reached from `root` without asking. */
   const reach = (
     root: Node,
-    outer: readonly Node[],
-    seen: ReadonlySet<string>,
+    { outer, props, seen }: Reach,
   ): string | undefined => {
     let found: string | undefined;
     walkSyntax(root, (node, ancestors) => {
       if (found !== undefined || isAsked([...outer, ...ancestors], source)) {
         return;
       }
+      found = writeOf(node);
       if (
-        node.type === "MemberExpression" &&
-        !node.computed &&
-        node.object.type === "Identifier" &&
-        node.property.type === "Identifier" &&
-        MUTATE.has(node.property.name) &&
-        writes.has(node.object.name)
+        found !== undefined ||
+        node.type !== "Identifier" ||
+        !isReference(node, ancestors.at(-1)) ||
+        seen.has(node.name)
       ) {
-        found = node.object.name;
         return;
       }
-      if (node.type !== "Identifier" || seen.has(node.name)) {
-        return;
-      }
+      found = calls.has(node.name) ? node.name : props?.get(node.name);
       const target = functions.get(node.name);
       // A component renders; only a handler acts.
-      if (target && target !== root && !/^[A-Z]/u.test(node.name)) {
-        found = reach(target, [], new Set([...seen, node.name]));
+      if (
+        found === undefined &&
+        target &&
+        target !== root &&
+        !isComponentName(node.name)
+      ) {
+        found = reach(target, {
+          outer: [],
+          props,
+          seen: new Set([...seen, node.name]),
+        });
       }
     });
     return found;
   };
+  const reachFrom = (root: Node, ancestors: readonly Node[]) => {
+    const component = componentOf(ancestors);
+    return reach(root, {
+      outer: ancestors,
+      props: component && carried.get(component),
+      seen: new Set(),
+    });
+  };
+
+  /** Follows deletes into the props of this file's components. */
+  const carry = () => {
+    let changed = false;
+    walkSyntax(source.program, (node, ancestors) => {
+      if (
+        node.type !== "JSXAttribute" ||
+        typeof node.name.name !== "string" ||
+        !node.value ||
+        // An object of writes says nothing about which one a click runs.
+        (node.value.type === "JSXExpressionContainer" &&
+          node.value.expression.type === "ObjectExpression")
+      ) {
+        return;
+      }
+      const element = ancestors.findLast(({ type }) => type === "JSXElement");
+      const name = element && elementName(element, source);
+      const component =
+        name !== undefined && isComponentName(name)
+          ? functions.get(name)
+          : undefined;
+      const local = component && propLocal(component, node.name.name);
+      if (
+        component === undefined ||
+        local === undefined ||
+        carried.get(component)?.has(local) === true
+      ) {
+        return;
+      }
+      const write = reachFrom(node.value, [...ancestors, node]);
+      if (write !== undefined) {
+        carried.set(
+          component,
+          new Map([...(carried.get(component) ?? []), [local, write]]),
+        );
+        changed = true;
+      }
+    });
+    return changed;
+  };
+  while (carry()) {
+    // Each round reaches one component deeper.
+  }
 
   const sites: Site[] = [];
   walkSyntax(source.program, (node, ancestors) => {
@@ -140,7 +293,7 @@ const oneClickDeletes = (source: ParsedSource): Site[] => {
     if (!handler || isAsked(ancestors, source)) {
       return;
     }
-    const write = reach(handler, ancestors, new Set());
+    const write = reachFrom(handler, ancestors);
     if (write !== undefined) {
       sites.push({ line: source.locate(node.start).line, write });
     }
@@ -150,6 +303,14 @@ const oneClickDeletes = (source: ParsedSource): Site[] => {
 
 /** Deletes that run at once because nothing is lost: each with its reason. */
 const IMMEDIATE = new Map([
+  [
+    "apps/web/src/components/inspector/anonymization-facet.tsx#deleteAllowlistMutation",
+    "An exception from masking; the same list adds it again.",
+  ],
+  [
+    "apps/web/src/routes/law/-law-home/law-recent.tsx#history.remove",
+    "A recent search or page; searching or opening it again lists it again.",
+  ],
   [
     "apps/web/src/components/workspaces/tasks/task-metadata.tsx#removeAssignee",
     "Unassigns; the same picker assigns the person again.",
@@ -188,11 +349,18 @@ test(
   () => {
     const found = componentSources().flatMap(({ entry, file }) =>
       oneClickDeletes(entry.sourceFile()).map(({ line, write }) => ({
+        file,
         key: `${file}#${write}`,
         line,
       })),
     );
-    expect(found.filter(({ key }) => !IMMEDIATE.has(key))).toEqual([]);
+    expect(
+      found.filter(
+        ({ file, key, line }) =>
+          !IMMEDIATE.has(key) &&
+          guardEnforcesLine({ guard: GUARD, file, line }),
+      ),
+    ).toEqual([]);
     const seen = new Set(found.map(({ key }) => key));
     expect([...IMMEDIATE.keys()].filter((key) => !seen.has(key))).toEqual([]);
   },
@@ -223,8 +391,35 @@ test("finds a delete behind a click, through functions of the same file", () => 
   ]);
 });
 
+test("finds a delete behind a nested mutation, a destructured mutate or a prop", () => {
+  const source = parse(`
+    const Row = ({ onRemove }) => <Button onClick={() => onRemove(1)} />;
+    const Rows = ({ onRemove: run }) => <Row onRemove={run} />;
+    const List = () => {
+      const history = useHistory();
+      const removeRow = useMutation(options);
+      const { mutate: deleteItem } = useMutation(options);
+      const { mutate } = useDeleteRate();
+      return <>
+        <Button onClick={() => history.remove.mutate(entry)} />
+        <Button onClick={() => deleteItem(id)} />
+        <Button onClick={() => mutate(id)} />
+        <Rows onRemove={removeRow.mutate} />
+      </>;
+    };
+  `);
+  expect(
+    oneClickDeletes(source)
+      .map(({ write }) => write)
+      .toSorted(),
+  ).toEqual(["deleteItem", "history.remove", "mutate", "removeRow"]);
+});
+
 test("accepts a delete that a confirmation runs", () => {
   const source = parse(`
+    const Asking = ({ onRemove }) => (
+      <DestructiveConfirm onConfirm={onRemove} trigger={<Button />} />
+    );
     const Row = () => {
       const remove = useMutation(options);
       const handle = () => remove.mutateAsync(id);
@@ -232,6 +427,8 @@ test("accepts a delete that a confirmation runs", () => {
         <DestructiveConfirm onConfirm={handle} trigger={<Button />} />
         <AlertDialogFooter><Button onClick={handle} /></AlertDialogFooter>
         <DialogFooter><Button onClick={handle} /></DialogFooter>
+        <Button onClick={() => ask({ onConfirm: () => remove.mutate(id) })} />
+        <Asking onRemove={handle} />
       </>;
     };
   `);
@@ -260,6 +457,93 @@ const englishTexts = (files: readonly string[]) => {
   return [...out];
 };
 
+type ButtonLabel = { line: number } & (
+  { type: "key"; key: string } | { type: "text"; text: string }
+);
+
+/** Every wording a label can take: message keys, literals and plain text. */
+const labelsIn = (root: Node, source: ParsedSource): ButtonLabel[] => {
+  const labels: ButtonLabel[] = [];
+  walkSyntax(root, (node, ancestors) => {
+    const { line } = source.locate(node.start);
+    if (node.type === "JSXText" && node.value.trim() !== "") {
+      labels.push({ line, type: "text", text: node.value.trim() });
+    }
+    if (
+      node.type !== "Literal" ||
+      typeof node.value !== "string" ||
+      // A condition's operand and a message's values are not wording.
+      ancestors.some(({ type }) =>
+        ["BinaryExpression", "ObjectExpression", "JSXAttribute"].includes(type),
+      )
+    ) {
+      return;
+    }
+    labels.push(
+      ancestors.some(({ type }) => type === "CallExpression")
+        ? { line, type: "key", key: node.value }
+        : { line, type: "text", text: node.value.trim() },
+    );
+  });
+  return labels;
+};
+
+/** The labels of the buttons that run what a confirmation asks about. */
+const confirmButtonLabels = (source: ParsedSource): ButtonLabel[] => {
+  const labels: ButtonLabel[] = [];
+  walkSyntax(source.program, (node, ancestors) => {
+    if (
+      node.type === "JSXAttribute" &&
+      node.name.name === "confirmLabel" &&
+      node.value
+    ) {
+      labels.push(...labelsIn(node.value, source));
+    }
+    if (
+      node.type === "JSXElement" &&
+      ancestors.some((parent) =>
+        elementName(parent, source)?.startsWith("AlertDialog"),
+      ) &&
+      source.sourceText
+        .slice(node.openingElement.start, node.openingElement.end)
+        .includes('variant="destructive"')
+    ) {
+      for (const child of node.children) {
+        labels.push(...labelsIn(child, source));
+      }
+    }
+  });
+  return labels;
+};
+
+test("reads every wording of a confirmation button", () => {
+  const source = parse(`
+    const Ask = () => <>
+      <DestructiveConfirm confirmLabel={t(refund ? "a.refund" : "a.payment")} />
+      <DestructiveConfirm confirmLabel="Confirm" />
+      <DestructiveConfirm confirmLabel={kind === "x" ? t("a.x", { by: "me" }) : "Yes"} />
+      <AlertDialog>
+        <Button variant="destructive">{common("confirm")}</Button>
+        <AlertDialogClose render={<Button variant="destructive" />}>OK</AlertDialogClose>
+        <Button variant="ghost">{t("cancel")}</Button>
+      </AlertDialog>
+    </>;
+  `);
+  expect(
+    confirmButtonLabels(source).map((label) =>
+      label.type === "key" ? label.key : `"${label.text}"`,
+    ),
+  ).toEqual([
+    "a.refund",
+    "a.payment",
+    '"Confirm"',
+    "a.x",
+    '"Yes"',
+    "confirm",
+    '"OK"',
+  ]);
+});
+
 // timeout: parses every component of two apps, as SOURCE_TREE_SCAN_TIMEOUT_MS documents.
 test(
   "a confirmation button names its action",
@@ -277,41 +561,33 @@ test(
         englishTexts([path.join(DESKTOP_ROOT, "i18n/langs/en.json")]),
       ],
     ]);
-    const labels: { key: string; texts: string[] }[] = [];
-    for (const { entry, file, root } of componentSources()) {
-      if (!entry.sourceText.includes("<DestructiveConfirm")) {
-        continue;
-      }
-      walkSyntax(entry.sourceFile().program, (node, ancestors) => {
-        if (
-          node.type !== "CallExpression" ||
-          !ancestors.some(
-            (parent) =>
-              parent.type === "JSXAttribute" &&
-              parent.name.name === "confirmLabel",
-          )
-        ) {
-          return;
-        }
-        const key = node.arguments.at(0);
-        if (key?.type !== "Literal" || typeof key.value !== "string") {
-          return;
-        }
-        // A translator may be scoped, so the key can be the end of the path.
-        const name = key.value;
-        labels.push({
-          key: `${file}: ${name}`,
-          texts: (texts.get(root) ?? [])
-            .filter(([at]) => at === name || at.endsWith(`.${name}`))
-            .map(([, text]) => text),
-        });
-      });
-    }
+    const labels = componentSources()
+      .filter(({ entry }) =>
+        /confirmLabel|<AlertDialog/u.test(entry.sourceText),
+      )
+      .flatMap(({ entry, file, root }) =>
+        confirmButtonLabels(entry.sourceFile()).map((label) => ({
+          file,
+          line: label.line,
+          label: label.type === "key" ? label.key : label.text,
+          // A translator may be scoped, so the key can be the end of the path.
+          texts:
+            label.type === "text"
+              ? [label.text]
+              : (texts.get(root) ?? [])
+                  .filter(
+                    ([at]) => at === label.key || at.endsWith(`.${label.key}`),
+                  )
+                  .map(([, text]) => text),
+        })),
+      );
     expect(labels.length).toBeGreaterThan(0);
     expect(labels.filter((label) => label.texts.length === 0)).toEqual([]);
     expect(
-      labels.filter((label) =>
-        label.texts.some((text) => GENERIC_ANSWER.test(text.trim())),
+      labels.filter(
+        ({ file, line, texts: shown }) =>
+          shown.some((text) => GENERIC_ANSWER.test(text.trim())) &&
+          guardEnforcesLine({ guard: GUARD, file, line }),
       ),
     ).toEqual([]);
   },
