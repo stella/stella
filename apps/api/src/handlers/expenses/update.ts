@@ -9,16 +9,22 @@ import { toMajorUnits, tryToMinorUnits } from "@stll/money";
 
 import { expenseCategorySchema } from "@/api/db/billing-validators";
 import { resultTx } from "@/api/db/safe-db";
-import { BILLING_STATUS, expenses } from "@/api/db/schema";
+import { BILLING_STATUS, expenses, workspaces } from "@/api/db/schema";
+import type { Transaction } from "@/api/db/types";
 import { expenseRealtimeUpdates } from "@/api/handlers/realtime-resource-sets";
 import { ACCOUNT_ACCESS, createSafeHandler } from "@/api/lib/api-handlers";
 import type { WorkspaceHandlerConfig } from "@/api/lib/api-handlers";
 import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
-import { expenseUpdateRefusal } from "@/api/lib/billing/expense-authorization";
+import {
+  canApproveExpenses,
+  expenseUpdateRefusal,
+} from "@/api/lib/billing/expense-authorization";
+import type { SafeId } from "@/api/lib/branded-types";
 import {
   minorUnitAmountSchema,
   resourceIdSchema,
 } from "@/api/lib/custom-schema";
+import { lockMatterAccessWorkspaceRows } from "@/api/lib/db/aggregate-lock";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { cents } from "@/api/lib/money";
 import { pickDefined } from "@/api/lib/pick-defined";
@@ -61,8 +67,8 @@ const config = {
     "currency, category, description, invoice description, billable flag, " +
     "markup, work item, or status (draft or approved). Approving an expense " +
     "or returning it to draft needs expense approval access or being the " +
-    "matter lead; editing one that stays approved needs expense approval " +
-    "access. A billed or written-off expense is refused; use " +
+    "matter lead; changing any other detail of an approved expense needs " +
+    "expense approval access. A billed or written-off expense is refused; use " +
     "expenses.delete to write off an unbilled one.",
   permissions: { expense: ["update"] },
   accountAccess: ACCOUNT_ACCESS.sandbox,
@@ -72,12 +78,42 @@ const config = {
   body: updateExpenseBodySchema,
 } satisfies WorkspaceHandlerConfig;
 
+type HoldMatterLeadOptions = {
+  tx: Transaction;
+  organizationId: SafeId<"organization">;
+  workspaceId: SafeId<"workspace">;
+};
+
+/** The matter's lead, who stays its lead until `tx` ends. */
+const holdMatterLead = async ({
+  tx,
+  organizationId,
+  workspaceId,
+}: HoldMatterLeadOptions): Promise<string | null> => {
+  const held = await lockMatterAccessWorkspaceRows({
+    tx,
+    organizationId,
+    workspaceIds: [workspaceId],
+    mode: "share",
+  });
+  if (held.length === 0) {
+    return null;
+  }
+  const [matter] = await tx
+    .select({ leadUserId: workspaces.leadUserId })
+    .from(workspaces)
+    .where(eq(workspaces.id, workspaceId))
+    .limit(1);
+  return matter?.leadUserId ?? null;
+};
+
 const updateExpense = createSafeHandler(
   config,
   async function* ({
     safeDb,
     workspaceId,
     memberRole,
+    session,
     user,
     body,
     recordAuditEvent,
@@ -88,6 +124,17 @@ const updateExpense = createSafeHandler(
     );
     const result = yield* Result.await(
       resultTx(safeDb, async (tx) => {
+        // Invoice writers lock the matter row before its expenses, so take it
+        // first here too.
+        const matterLeadUserId =
+          status === undefined || canApproveExpenses(memberRole)
+            ? null
+            : await holdMatterLead({
+                tx,
+                organizationId: session.activeOrganizationId,
+                workspaceId,
+              });
+
         const [existing] = await tx
           .select()
           .from(expenses)
@@ -118,19 +165,13 @@ const updateExpense = createSafeHandler(
           );
         }
 
-        const refusal = await expenseUpdateRefusal({
+        const refusal = expenseUpdateRefusal({
           memberRole,
           currentUserId: user.id,
           from: existing.status,
           to: status ?? existing.status,
           editsFields,
-          readMatterLeadUserId: async () => {
-            const workspace = await tx.query.workspaces.findFirst({
-              where: { id: { eq: workspaceId } },
-              columns: { leadUserId: true },
-            });
-            return workspace?.leadUserId ?? null;
-          },
+          matterLeadUserId,
         });
         if (refusal) {
           return Result.err(refusal);

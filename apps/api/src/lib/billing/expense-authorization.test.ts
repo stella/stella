@@ -3,9 +3,13 @@ import { describe, expect, test } from "bun:test";
 import { BILLING_STATUS } from "@/api/db/schema";
 import {
   canApproveExpenses,
+  canManageExpense,
   expenseUpdateRefusal,
 } from "@/api/lib/billing/expense-authorization";
-import { canApproveTimeEntries } from "@/api/lib/billing/time-entry-authorization";
+import {
+  canApproveTimeEntries,
+  canManageTimeEntry,
+} from "@/api/lib/billing/time-entry-authorization";
 import { toSafeId } from "@/api/lib/branded-types";
 import {
   authorizedMemberRole,
@@ -22,25 +26,19 @@ const UPDATES = [DRAFT, APPROVED].flatMap((from) =>
   ),
 );
 
-const allowedUpdates = async (
+const allowedUpdates = (
   memberRole: ReturnType<typeof sessionMemberRole>,
   matterLeadUserId: string | null,
-) => {
-  const outcomes = await Promise.all(
-    UPDATES.map(async (update) => ({
-      update,
-      refusal: await expenseUpdateRefusal({
+) =>
+  UPDATES.filter(
+    (update) =>
+      expenseUpdateRefusal({
         ...update,
         memberRole,
         currentUserId: ACTOR,
-        readMatterLeadUserId: async () => matterLeadUserId,
-      }),
-    })),
+        matterLeadUserId,
+      }) === null,
   );
-  return outcomes.flatMap(({ update, refusal }) =>
-    refusal === null ? [update] : [],
-  );
-};
 
 describe("expense authorization", () => {
   test("the roles that approve time approve expenses", () => {
@@ -58,25 +56,36 @@ describe("expense authorization", () => {
     }
   });
 
-  test("an approver makes every update", async () => {
-    expect(await allowedUpdates(sessionMemberRole("admin"), null)).toEqual(
-      UPDATES,
-    );
+  test("the people who delete a time entry delete a draft expense", () => {
+    for (const role of ["owner", "admin", "member", "intern"] as const) {
+      for (const recordedBy of [ACTOR, OTHER, null]) {
+        const actor = {
+          memberRole: sessionMemberRole(role),
+          currentUserId: ACTOR,
+        };
+        expect(canManageExpense({ ...actor, expenseUserId: recordedBy })).toBe(
+          canManageTimeEntry({ ...actor, entryUserId: recordedBy }),
+        );
+      }
+    }
   });
 
-  test("anyone else only edits a draft that stays a draft", async () => {
+  test("an approver makes every update", () => {
+    expect(allowedUpdates(sessionMemberRole("admin"), null)).toEqual(UPDATES);
+  });
+
+  test("anyone else only edits a draft that stays a draft", () => {
     for (const role of ["member", "intern"] as const) {
-      expect(await allowedUpdates(sessionMemberRole(role), OTHER)).toEqual(
+      expect(allowedUpdates(sessionMemberRole(role), OTHER)).toEqual(
         UPDATES.filter(({ from, to }) => from === DRAFT && to === DRAFT),
       );
     }
   });
 
-  test("the matter lead reviews, but does not edit an expense that stays approved", async () => {
-    expect(await allowedUpdates(sessionMemberRole("member"), ACTOR)).toEqual(
+  test("the matter lead reviews, but does not change the details of an approved expense", () => {
+    expect(allowedUpdates(sessionMemberRole("member"), ACTOR)).toEqual(
       UPDATES.filter(
-        ({ from, to, editsFields }) =>
-          !(from === APPROVED && to === APPROVED && editsFields),
+        ({ from, editsFields }) => !(from === APPROVED && editsFields),
       ),
     );
   });

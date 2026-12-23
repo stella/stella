@@ -175,6 +175,7 @@ testPostgresWriteWorkflow(
         await accepts("member", approved, { audited: null });
         await refuses("member", { amount: 2500 });
         await refuses("member", { amount: 2500, ...approved });
+        await refuses("member", { amount: 2500, ...returned });
         await accepts("member", returned, { audited: memberId });
       },
     );

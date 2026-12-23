@@ -96,9 +96,17 @@ const seedExpenses = async ({
       .set({ status: BILLING_STATUS.APPROVED })
       .where(eq(expenses.id, id));
   };
+  const recordAsMember = async () => {
+    const id = createSafeId<"expense">();
+    await db
+      .insert(expenses)
+      .values({ ...draft, id, userId: memberId, workspaceId, organizationId });
+    return id;
+  };
   return {
     context,
     read,
+    recordAsMember,
     expenseId,
     neighborId,
     userId,

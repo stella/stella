@@ -314,6 +314,7 @@ const { invoicePrefillOptions } =
 const { timeEntriesOptions } =
   await import("@/lib/workspaces/queries/time-entries");
 const { expensesOptions } = await import("@/lib/workspaces/queries/expenses");
+const { workspaceOptions } = await import("@/lib/workspaces/queries");
 const { MatterApprovalView } = await import("./matter-approval-view");
 const { InvoiceComposer } =
   await import("@/components/billing/invoice-composer");
@@ -525,6 +526,61 @@ describe("matter approval view", () => {
     expect(testing.screen.queryByRole("checkbox")).toBeNull();
     expect(server.listReads).toBe(0);
   });
+
+  const seedLead =
+    ({ billingAccess, lead }: { billingAccess: boolean; lead: string }) =>
+    (client: Client) => {
+      client.setQueryData<unknown>(rootKeys.activeMember, {
+        role: "member",
+        billingAccess,
+      });
+      client.setQueryData<unknown>(workspaceOptions(WORKSPACE).queryKey, {
+        leadUserId: lead,
+      });
+    };
+
+  test("the matter lead with billing access approves its expenses, not its time", async () => {
+    resetServer([entry("entry-a")], [expense("expense-a")]);
+    await mount(
+      "member",
+      approvalPage,
+      seedLead({ billingAccess: true, lead: USER }),
+    );
+    await testing.screen.findByText(/Expense expense-a/u);
+    expect(testing.screen.queryByText("Narrative entry-a")).toBeNull();
+    expect(server.listReads).toBe(0);
+
+    await testing.act(async () => {
+      testing.fireEvent.click(
+        testing.screen.getByRole("button", { name: messages.billing.approve }),
+      );
+    });
+    await testing.waitFor(() =>
+      expect(server.expenses.get("expense-a")?.status).toBe("approved"),
+    );
+  });
+
+  for (const { name, seed } of [
+    {
+      name: "a lead without billing access",
+      seed: seedLead({ billingAccess: false, lead: USER }),
+    },
+    {
+      name: "a member with billing access who does not lead the matter",
+      seed: seedLead({ billingAccess: true, lead: "lead-1" }),
+    },
+  ]) {
+    test(`${name} is offered no expense to approve`, async () => {
+      resetServer([], [expense("expense-a")]);
+      await mount("member", approvalPage, seed);
+      await testing.waitFor(() => expect(server.prefillReads).toBe(1));
+
+      expect(testing.screen.queryByText(/Expense expense-a/u)).toBeNull();
+      expect(
+        server.listRequests.filter(({ list }) => list === "expenses"),
+      ).toEqual([]);
+    });
+  }
 
   test("a refused unpriced entry shows the reason on that entry only", async () => {
     resetServer([

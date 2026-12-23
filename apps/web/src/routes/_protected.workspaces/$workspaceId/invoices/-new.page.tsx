@@ -31,7 +31,7 @@ export function NewInvoicePage() {
   // Only someone who can approve is sent to the approval queue; the API
   // lists every timekeeper's submitted time to them alone.
   const canApprove = usePermissions({ timeEntry: ["approve"] });
-  const canApproveExpenses = usePermissions({ expense: ["update"] });
+  const canApproveExpenses = usePermissions({ expense: ["approve"] });
   // The count is a hint; a failed read reports itself and shows no count.
   const pendingTime = queryView(
     useQuery({

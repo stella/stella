@@ -34,17 +34,23 @@ import {
   MatterTimeApprovalLayout,
   MatterTimeApprovalRows,
 } from "./matter-approval-view.pending";
+import { useReviewsMatterExpenses } from "./matter-expense-review-access";
 
 type Props = { workspaceId: string };
 
 /**
  * The matter's submitted time and draft expenses from every timekeeper, for
- * someone who may approve them; invoices bill only approved work. Nothing
- * renders for anyone else, mirroring the API's `timeEntry:approve` check.
+ * someone who may approve them; invoices bill only approved work. A matter
+ * lead without the approve grant gets the expenses alone, as the API lists
+ * them only their own time here. Nothing renders for anyone else.
  */
 export const MatterApprovalView = ({ workspaceId }: Props) => {
-  const canApprove = usePermissions({ timeEntry: ["approve"] });
-  return canApprove ? <ApprovalLists workspaceId={workspaceId} /> : null;
+  const canApproveTime = usePermissions({ timeEntry: ["approve"] });
+  const reviewsExpenses = useReviewsMatterExpenses(workspaceId);
+  if (canApproveTime) {
+    return <ApprovalLists workspaceId={workspaceId} />;
+  }
+  return reviewsExpenses ? <LeadExpenses workspaceId={workspaceId} /> : null;
 };
 
 const useWorkDate = () => {
@@ -64,8 +70,31 @@ const ItemError = ({ message }: { message: string | undefined }) =>
     </p>
   );
 
-const ApprovalLists = ({ workspaceId }: Props) => {
+const NothingToApprove = () => {
   const t = useTranslations();
+  return (
+    <p className="text-muted-foreground text-sm">
+      {t("billing.approval.empty")}
+    </p>
+  );
+};
+
+const LeadExpenses = ({ workspaceId }: Props) => {
+  const [{ data: draft }, { data: approved }] = useSuspenseQueries({
+    queries: [
+      draftMatterExpensesOptions(workspaceId),
+      approvedMatterExpensesOptions(workspaceId),
+    ],
+  });
+  const expenses = [...draft, ...approved];
+  return expenses.length === 0 ? (
+    <NothingToApprove />
+  ) : (
+    <ExpenseApprovals expenses={expenses} workspaceId={workspaceId} />
+  );
+};
+
+const ApprovalLists = ({ workspaceId }: Props) => {
   const canApproveExpenses = usePermissions({ expense: ["approve"] });
   const userId = useRouteContext({
     from: "/_protected",
@@ -93,11 +122,7 @@ const ApprovalLists = ({ workspaceId }: Props) => {
     approvedEntries.length === 0 &&
     expenses.length === 0
   ) {
-    return (
-      <p className="text-muted-foreground text-sm">
-        {t("billing.approval.empty")}
-      </p>
-    );
+    return <NothingToApprove />;
   }
   return (
     <div className="flex flex-col gap-6">

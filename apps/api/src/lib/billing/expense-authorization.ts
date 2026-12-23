@@ -25,6 +25,18 @@ const canReviewMatterExpense = ({
   (matterLeadUserId === currentUserId &&
     hasMemberPermission(memberRole, { expense: ["update"] }));
 
+/** Deleting a draft follows time entries: its creator or an approver. */
+export const canManageExpense = ({
+  memberRole,
+  currentUserId,
+  expenseUserId,
+}: {
+  memberRole: AuthorizedMemberRole;
+  currentUserId: SafeId<"user">;
+  expenseUserId: string | null;
+}): boolean =>
+  expenseUserId === currentUserId || canApproveExpenses(memberRole);
+
 export const expenseApprovalRequired = () =>
   new HandlerError({
     status: 403,
@@ -40,38 +52,35 @@ type ExpenseUpdateRefusalOptions = {
   from: string;
   to: string;
   editsFields: boolean;
-  /** Read only when the role alone does not settle the update. */
-  readMatterLeadUserId: () => Promise<string | null>;
+  matterLeadUserId: string | null;
 };
 
 /**
  * Why the actor cannot make this update, if they cannot. Anyone who edits
- * expenses edits a draft that stays a draft. Approving, returning to draft
- * and any other change to an approved expense are review decisions; changing
- * the fields of an expense that stays approved takes the approve grant
- * itself, as it does for time entries.
+ * expenses edits a draft that stays a draft. Approving and returning to draft
+ * are review decisions; changing the fields of an approved expense takes the
+ * approve grant itself, as it does for time entries, even in the request that
+ * returns it to draft.
  */
-export const expenseUpdateRefusal = async ({
+export const expenseUpdateRefusal = ({
   memberRole,
   currentUserId,
   from,
   to,
   editsFields,
-  readMatterLeadUserId,
-}: ExpenseUpdateRefusalOptions): Promise<HandlerError | null> => {
+  matterLeadUserId,
+}: ExpenseUpdateRefusalOptions): HandlerError | null => {
   const staysDraft = from === BILLING_STATUS.DRAFT && to === from;
   if (staysDraft || canApproveExpenses(memberRole)) {
     return null;
   }
-  const editsApproved =
-    editsFields && from !== BILLING_STATUS.DRAFT && to !== BILLING_STATUS.DRAFT;
-  if (editsApproved) {
+  if (editsFields && from !== BILLING_STATUS.DRAFT) {
     return expenseApprovalRequired();
   }
   return canReviewMatterExpense({
     memberRole,
     currentUserId,
-    matterLeadUserId: await readMatterLeadUserId(),
+    matterLeadUserId,
   })
     ? null
     : expenseApprovalRequired();

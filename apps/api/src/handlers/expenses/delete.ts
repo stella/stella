@@ -10,6 +10,7 @@ import type { WorkspaceHandlerConfig } from "@/api/lib/api-handlers";
 import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
 import {
   canApproveExpenses,
+  canManageExpense,
   expenseApprovalRequired,
 } from "@/api/lib/billing/expense-authorization";
 import { resourceIdSchema } from "@/api/lib/custom-schema";
@@ -21,9 +22,10 @@ const config = {
   effect: "write",
   contract: "patch",
   description:
-    "Delete an expense: a draft expense is permanently deleted, and any other " +
-    "unbilled expense is written off instead (kept for the audit trail, " +
-    "excluded from billing), which needs expense approval access. A billed " +
+    "Delete an expense: a draft expense is permanently deleted, by whoever " +
+    "recorded it or with expense approval access, and any other unbilled " +
+    "expense is written off instead (kept for the audit trail, excluded from " +
+    "billing), which needs expense approval access. A billed " +
     "expense is refused until its invoice is reverted; the return value says " +
     "which of the two happened.",
   permissions: { expense: ["delete"] },
@@ -40,6 +42,7 @@ const deleteExpense = createSafeHandler(
     safeDb,
     workspaceId,
     memberRole,
+    user,
     body,
     recordAuditEvent,
   }) {
@@ -77,11 +80,20 @@ const deleteExpense = createSafeHandler(
 
         // Past draft, removing it from billing is a reviewer's decision, as it
         // is for time entries.
-        if (
-          existing.status !== BILLING_STATUS.DRAFT &&
-          !canApproveExpenses(memberRole)
-        ) {
+        const mayDelete =
+          existing.status === BILLING_STATUS.DRAFT
+            ? canManageExpense({
+                memberRole,
+                currentUserId: user.id,
+                expenseUserId: existing.userId,
+              })
+            : canApproveExpenses(memberRole);
+        if (!mayDelete) {
           return Result.err(expenseApprovalRequired());
+        }
+
+        if (existing.status === BILLING_STATUS.WRITTEN_OFF) {
+          return Result.ok({ deleted: false });
         }
 
         const target = and(
