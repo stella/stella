@@ -24,7 +24,12 @@ const tags = {
   upload: "@core-file-drop",
   organizeFiles: "@core-file-organize",
   rename: "@core-file-rename",
+  searchDocument: "@core-document-search",
 } as const;
+
+const foundDocuments = v.object({
+  hits: v.array(v.looseObject({ entityId: v.optional(identifier) })),
+});
 
 const published = ["finalize", "versions", "download", "navigation"] as const;
 const display = [...published, "versions"] as const;
@@ -135,6 +140,17 @@ export const documentsArea = {
     ],
     [tags.upload]: ["upload", "tree", "entity", "download", "navigation"],
     [tags.rename]: ["rename-file", "navigation", "entity"],
+    [tags.searchDocument]: [
+      "upload",
+      "tree",
+      "rename-file",
+      "entity",
+      "search",
+      "navigation",
+      "delete-file",
+      "tree",
+      "navigation",
+    ],
   },
   writes: {
     propose: {
@@ -218,6 +234,18 @@ export const documentsArea = {
     },
     tree: {
       pattern: /^POST \/v1\/entities\/(?<workspaceId>[^/]+)\/filesystem-tree$/u,
+    },
+    search: {
+      pattern: /^POST \/v1\/search$/u,
+      accepts: ({ value, targets }) => {
+        const found = v.safeParse(foundDocuments, value);
+        const entityId = targets.get("entityId");
+        return (
+          found.success &&
+          entityId !== undefined &&
+          found.output.hits.some((hit) => hit.entityId === entityId)
+        );
+      },
     },
   },
 } as const satisfies WorkflowArea<typeof tags>;
