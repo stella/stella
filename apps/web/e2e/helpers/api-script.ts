@@ -1,0 +1,24 @@
+import { execFile } from "node:child_process";
+import path from "node:path";
+import { promisify } from "node:util";
+
+const API_ROOT = path.resolve(import.meta.dirname, "../../../api");
+
+/** Runs a program of `apps/api/scripts` and returns what it printed. */
+export const runApiScript = async (
+  script: string,
+  args: readonly string[],
+  { timeoutMs }: { timeoutMs: number },
+) => {
+  const { stdout } = await promisify(execFile)(
+    "bun",
+    [`scripts/${script}`, ...args],
+    {
+      cwd: API_ROOT,
+      // These programs run only with local development access open.
+      env: { ...process.env, NODE_ENV: "development", STELLA_LOCAL_DEV: "1" },
+      timeout: timeoutMs,
+    },
+  );
+  return stdout;
+};
