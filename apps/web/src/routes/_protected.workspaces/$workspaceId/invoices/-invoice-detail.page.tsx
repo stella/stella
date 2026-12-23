@@ -445,7 +445,10 @@ const InvoiceDetail = ({
 
       {/* Edit dialog */}
       <Dialog onOpenChange={setEditOpen} open={editOpen}>
-        <DialogPopup className="max-w-md">
+        <DialogPopup
+          aria-label={t("billing.invoices.editInvoice")}
+          className="max-w-md"
+        >
           <div className="p-4">
             <EditInvoiceForm
               currency={invoice.currency}
@@ -925,7 +928,14 @@ function InvoiceLinkControls({
         }}
         open={admission !== undefined && sendDialog.type === "open"}
       >
-        <DialogPopup className="max-w-md">
+        <DialogPopup
+          aria-label={
+            invoiceNumber === null
+              ? undefined
+              : t("billing.invoices.sending.title", { number: invoiceNumber })
+          }
+          className="max-w-md"
+        >
           {admission !== undefined &&
           sendDialog.type === "open" &&
           invoiceNumber !== null ? (
