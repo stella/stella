@@ -1,5 +1,11 @@
 # @stll/cli
 
+## 9.18.0
+
+### Minor Changes
+
+- [#12395](https://github.com/stella/stella/pull/12395) [`7c4e900`](https://github.com/stella/stella/commit/7c4e90091cf8b25f8988dc546e323b4b00211b98) Thanks [@jan-kubica](https://github.com/jan-kubica)! - `stella capability organization-settings anonymization-blacklist-update` and `stella capability matters anonymization-terms-create` accept the entity labels their input schema lists.
+
 ## 9.17.1
 
 ### Patch Changes

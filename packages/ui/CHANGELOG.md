@@ -1,5 +1,11 @@
 # @stll/ui
 
+## 0.130.0
+
+### Minor Changes
+
+- [#12404](https://github.com/stella/stella/pull/12404) [`c332cb9`](https://github.com/stella/stella/commit/c332cb947aa4cf87b115c91d54d1e12d221e4c04) Thanks [@jan-kubica](https://github.com/jan-kubica)! - `DialogPopup`, `AlertDialogPopup`, `SheetPopup` and `CommandDialogPopup` report an error when they open without a name: a title component inside, or an `aria-label`. `DialogTitle` takes `size="sm"` for a dialog whose form starts right under its title.
+
 ## 0.129.0
 
 ### Minor Changes
