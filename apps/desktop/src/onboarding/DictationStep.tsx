@@ -30,7 +30,6 @@ export const DictationStep = ({ onBack, onContinue, snapshot }: StepProps) => {
           primary={actions.primary}
           screens={actions.screens}
           secondary={actions.secondary}
-          snapshot={snapshot}
         />
       )}
       skipLabel={t("skip")}

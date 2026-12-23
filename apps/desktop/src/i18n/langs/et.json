@@ -122,10 +122,11 @@
       "billed": "Arveldatav {duration}",
       "entered": "Sisestatud {duration}",
       "label": "Päev võrrelduna tööajatabeliga",
+      "left": "veel sisestada",
       "missing": "Lüngad {duration}",
+      "nothingLeft": "Kõik on sisestatud",
       "recorded": "Salvestatud {duration}",
-      "unassigned": "Sisestamata {duration}",
-      "unassignedWithSkipped": "Sisestamata {duration} (vahele jäetud {skipped})",
+      "skipped": "Vahele jäetud {duration}",
       "unknown": "teadmata"
     },
     "dayNavigation": "Päev",
@@ -157,7 +158,6 @@
       },
       "aiDraftProvider": "teie büroo kasutatavale AI-teenuse pakkujale või stella AI pakkujale",
       "control": "Midagi ei salvestata enne, kui vajutate nuppu Alusta salvestamist. Peatage, välistage rakendusi või kustutage mis tahes päev, millal soovite.",
-      "detailsStay": "Akende pealkirjad, dokumentide nimed ja saitide domeenid jäävad sellesse arvutisse, kui need ei ole teie loodud ajakandes ja te ei küsi stella AI-lt mustandit",
       "never": {
         "audio": "Mikrofoni heli",
         "keystrokes": "Klahvivajutused või sisestatud tekst",
@@ -330,7 +330,6 @@
       "emptyPastDay": "Sel päeval tegevust ei salvestatud.",
       "entryBilled": "{worked} · arveldatakse {billed}",
       "entryNotBilled": "{worked} · ei arveldata",
-      "job": "Muutke salvestatud töö ajakanneteks.",
       "makeEntry": "Loo ajakanne",
       "mattersUnavailable": "Toimikud pole saadaval",
       "noMatches": "Otsingule ei vasta ükski töö.",
@@ -763,7 +762,7 @@
     "organizationName": "Organisatsioon",
     "pdfSignAppearance": "Allkiri",
     "pdfSignCertificate": "Allkirjastamissertifikaat",
-    "pdfSignDocument": "Dokument",
+    "pdfSignDetails": "Üksikasjad",
     "pdfSignDownloadDriver": "Laadi draiver alla",
     "pdfSignDriverMissing": "Kaardilugejas oleva kaardi jaoks on vaja draiverit {vendor}, mis pole paigaldatud. Selle kaardiga allkirjastamiseks paigaldage see.",
     "pdfSignDriverNeedsUpdate": "Paigaldatud {vendor} draiver ei tööta selle Maci protsessoril. Selle kaardiga allkirjastamiseks paigaldage draiveri uusim versioon.",
@@ -813,7 +812,6 @@
     "pdfSignExpires": "Kehtib kuni",
     "pdfSignInvisible": "Nähtamatu",
     "pdfSignIssuer": "Väljastaja",
-    "pdfSignMatter": "Toimik",
     "pdfSignNoIdentities": "Teie võtmehoidlas pole ühtegi allkirjastamissertifikaati. Ühendage kiipkaart või turvavõti või lisage oma sertifikaat võtmehoidlasse.",
     "pdfSignNoIdentitiesCertificateStore": "Teie sertifikaadisalves pole ühtegi allkirjastamissertifikaati. Ühendage kiipkaart või turvavõti või lisage oma sertifikaat salve.",
     "pdfSignOnToken": "Asukoht: {tokenLabel}",
@@ -861,7 +859,8 @@
     "cleanup": {
       "description": "Parandab tuvastusvead ja dikteeritud vormingu, näiteks „uus rida“ või „paks“, ning sobitab teksti rakendusega, näiteks e-postiga.",
       "descriptionCloud": "stella AI parandab ka tuvastusvead ja dikteeritud vormingu, näiteks „uus rida“ või „paks“, ning sobitab teksti rakendusega, näiteks e-postiga.",
-      "title": "Paranda tehisintellektiga"
+      "title": "Paranda tehisintellektiga",
+      "toldAppKind": "Talle öeldakse rakenduse liik, näiteks e-post, vestlus või dokument, mitte rakenduse nimi."
     },
     "cleanupInstructions": {
       "description": "Kuidas soovite oma teksti kirjutatuna näha, näiteks õigekirja varianti või sõnu, mida vältida. Parandamine järgib neid seal, kus selle reeglid lubavad, ega muuda kunagi seda, mida ütlesite.",
@@ -1011,7 +1010,7 @@
     },
     "failureKeptInHistory": "Tekst on lõikelaua ajaloos.",
     "fix": {
-      "description": "Valige mis tahes rakenduses sõnad, mille dikteerimine valesti kirjutas, ja vajutage {shortcut}, et kirjutada nende õige kuju. stella loeb valikut ainult siis, kui kiirklahvi vajutate.",
+      "description": "Valige mis tahes rakenduses valed sõnad ja vajutage nende parandamiseks {shortcut}.",
       "taken": "Teine rakendus kasutab kiirklahvi {shortcut}. stella ikooni menüü Dikteerimine pakub sama.",
       "title": "Kiirklahv dikteerimise parandamiseks"
     },
@@ -1041,10 +1040,10 @@
       "transcription": "Transkribeerimine"
     },
     "holdKey": {
-      "description": "Hoidke ainult seda all, et dikteerida. Lühike vajutus või seda kasutav otsetee ei tee midagi.",
+      "description": "Muud seda klahvi kasutavad kiirklahvid töötavad endiselt.",
       "openKeyboardSettings": "Ava klaviatuuriseaded",
       "right": "Parem {key}",
-      "systemResponds": "Ka macOS reageerib klahvile {shortcut}, näiteks avab emotikonide valija. Valige klaviatuuriseadetes (Keyboard) selle klahvi jaoks „Do Nothing“.",
+      "systemResponds": "macOS kasutab samuti klahvi {shortcut}, näiteks emotikonide jaoks. Valige klaviatuuriseadetes „Do Nothing“.",
       "title": "Allhoitav klahv",
       "unavailable": "stella ei saa selles arvutis klahvi {shortcut} jälgida. Valige teine klahv.",
       "waiting": "stella märkab klahvi {shortcut}, kui tal on hõlbustusfunktsioonide juurdepääs."
@@ -1060,8 +1059,8 @@
         "hold": "Väljas",
         "holdOrLock": "Kaks korda vajutades"
       },
-      "description": "Vajutage kiiresti kaks korda {shortcut}, et dikteerida ilma klahvi all hoidmata. Lõpetamiseks vajutage uuesti {shortcut}, tühistamiseks Esc.",
-      "descriptionSpace": "Vajutage kiiresti kaks korda {shortcut} või hoidke seda all ja vajutage tühikut, et dikteerida ilma klahvi all hoidmata. Lõpetamiseks vajutage uuesti {shortcut}, tühistamiseks Esc.",
+      "description": "Vajutage kaks korda {shortcut} ja rääkige. Lõpetamiseks vajutage seda uuesti, tühistamiseks Esc.",
+      "descriptionSpace": "Vajutage kaks korda {shortcut} või hoidke seda all ja vajutage tühikut, seejärel rääkige. Lõpetamiseks vajutage seda uuesti, tühistamiseks Esc.",
       "title": "Käed vabad"
     },
     "language": {
@@ -1101,6 +1100,7 @@
       "systemDefault": "Süsteemi vaikimisi",
       "systemDefaultNamed": "Süsteemi vaikimisi ({name})",
       "test": "Testi mikrofoni",
+      "testShort": "Testi",
       "title": "Mikrofon"
     },
     "modelAttribution": "Speech model: Parakeet Ultra by Moondream, based on NVIDIA Parakeet TDT 0.6B v3, converted to GGUF by handy-computer. CC BY 4.0.",
@@ -1172,14 +1172,14 @@
     "removeFailed": "Kõnemudelit ei õnnestunud eemaldada. Proovige uuesti.",
     "removeModel": "Eemalda",
     "retype": {
-      "description": "Vajutage {shortcut}, et sisestada viimane dikteering uuesti kursori kohale. Seda hoitakse ainult mälus, kuni see on lõikelaua ajaloos.",
+      "description": "{shortcut} sisestab selle uuesti kursori kohale.",
       "taken": "Teine rakendus kasutab kiirklahvi {shortcut}. stella ikooni menüü Dikteerimine pakub sama.",
       "title": "Viimase dikteeringu kiirklahv"
     },
     "settingsUnread": "Teie seadeid ei saanud laadida.",
     "shortcutTaken": "{shortcut} on teise rakenduse kasutuses.",
     "sounds": {
-      "description": "Esita lühike vaikne heli, kui salvestamine algab ja kui see lõpeb.",
+      "description": "Lühike vaikne heli salvestamise alguses ja lõpus.",
       "title": "Helid"
     },
     "speechBackend": {
@@ -1191,13 +1191,13 @@
     },
     "speechModel": "Kõnemudel",
     "stopPhrases": {
-      "description": "Käed-vabad dikteerimisel öelge lõpetamiseks üks neist fraasidest ja tehke paus. Fraasi ei kirjutata.",
+      "description": "Lõpetamiseks öelge üks neist. Fraasi ei kirjutata.",
       "phrases": "Dikteerimise lõpetavad fraasid",
       "title": "Lõpetamine häälega"
     },
     "title": "Dikteerimine",
     "transcribeRecording": {
-      "description": "Muudab kuni 4 tunni pikkuse diktofonifaili, häälmärkme või koosoleku salvestise tekstiks.",
+      "description": "Muudab häälmärkme või kuni 4 tunni pikkuse koosoleku tekstiks.",
       "failed": "Akent ei õnnestunud avada. Proovige uuesti.",
       "open": "Ava",
       "title": "Salvestise transkribeerimine"
@@ -1336,136 +1336,94 @@
     "takenOverTitle": "Muutmine teisaldatud teise seadmesse"
   },
   "onboarding": {
-    "activityBody": "Vaadake, kuhu tööpäev kulus, ja tehke sellest ajakannete mustandid. Teie otsustate, mida salvestatakse ja mida saadetakse.",
+    "activityBody": "Tehke oma tööpäevast ajakannete mustandid.",
+    "activityDisclosureTitle": "Mida salvestatakse ja saadetakse",
+    "activityEssentials": "Salvestab, millist rakendust kasutate, krüpteeritult selles arvutis. Mitte kunagi ekraanipilte ega klahvivajutusi.",
     "activitySetup": {
-      "aiDrafts": {
-        "allow": "Koosta kirjeldused stella AI abil",
-        "body": "stella AI saab koostada iga ajakande kirjelduse. Lubage see kohe või siis, kui vaatate esimest korda päeva üle.",
-        "withdraw": "Nõusoleku saate igal ajal seadetes tagasi võtta."
-      },
-      "calls": {
-        "body": "Arvestage kõnedele kulunud aega.",
-        "title": "Kõned"
-      },
       "details": {
-        "body": "Valige, mida Tegevused salvestavad. Akende pealkirjad ja dokumentide nimed aitavad päeva üle vaadates toimikuid eristada.",
-        "browsers": "Brauserid salvestavad vahekaartide pealkirju alles siis, kui te seda lubate. Tegevused küsivad iga brauseri kohta, kui seda esimest korda näevad.",
+        "accessibility": "Akende pealkirjade lugemiseks",
+        "body": "Nii on toimikuid lihtsam eristada. Need jäävad sellesse arvutisse, kuni kasutate neid ajakandes või tehisintellekti mustandis.",
+        "browsers": "Tegevused küsivad iga brauseri kohta eraldi.",
+        "choiceNotes": {
+          "appNamesOnly": "Näiteks Microsoft Word",
+          "withDetails": "Näiteks Üürilepingu pikendamine.docx; Macis ka dokumendi kaust"
+        },
         "choices": {
-          "appNamesOnly": "Salvesta ainult rakenduste nimed",
-          "withDetails": "Salvesta ka akende pealkirjad ja dokumentide nimed"
+          "appNamesOnly": "Ainult rakenduste nimed",
+          "withDetails": "Rakenduste nimed ja akende pealkirjad"
         },
         "choose": "Jätkamiseks valige üks variant.",
-        "title": "Akende pealkirjad ja dokumendid"
+        "title": "Kas salvestada ka akende pealkirjad?"
       },
       "screens": {
-        "aiDrafts": "AI kavandid",
-        "calls": "Kõned",
         "details": "Üksikasjad",
         "recording": "Ülevaade"
       },
       "starting": "Salvestamise alustamine…"
     },
     "activityStoryDraft": "Mustand",
-    "activityStoryRecordTitle": "Salvestatud",
-    "activityStoryReviewCaption": "Vaatate päeva üle ja valite toimiku",
-    "activityStoryReviewTitle": "Teie vaatate üle",
-    "activityStorySendCaption": "Teie valite, mis sellest arvutist lahkub",
-    "activityStorySendTitle": "Teie saadate",
-    "activityTitle": "Tegevused lühidalt",
     "back": "Tagasi",
-    "connectBody": "Sisselogimine avaneb brauseris. stella desktop hoiab selles arvutis ainult seadmevõtit.",
+    "connectBody": "Sisselogimine avaneb brauseris.",
     "connectConnected": "Ühendatud",
     "connectFailed": "stella desktop ei saanud brauserit avada. Proovige uuesti.",
     "connectNotConnected": "Pole ühendatud",
     "connectSignIn": "Logi sisse",
     "connectTitle": "Ühendage oma stella konto",
     "connectWaiting": "Lõpetage sisselogimine brauseris. See aken värskendub ise.",
+    "connectWhy": "Näete siin oma toimikuid ja salvestate dokumendid otse neisse tagasi.",
     "continue": "Jätka",
-    "dictationAccessibility": "Nii kirjutab stella öeldu rakendusse, mida praegu kasutate.",
+    "dictationAccessibility": "Et kirjutada, mida ütlete",
     "dictationDownloadContinues": "Võite jätkata. Allalaadimine jätkub taustal.",
     "dictationFailed": "stella desktop ei saanud dikteerimist sisse lülitada. Proovige uuesti.",
-    "dictationMicrophone": "Nii kuuleb stella teid, kuni hoiate kiirklahvi all.",
+    "dictationMicrophone": "Et teid kuulda",
     "dictationSetup": {
-      "app": {
-        "body": "Tehisintellekti parandus oskab kirjutada rakenduse jaoks, kuhu dikteerite: e-kiri kõlab nagu e-kiri ja vestlussõnum nagu vestlussõnum.",
-        "instruction": "Et muuta, kuidas üks dikteerimine kirjutatakse, öelge selle lõpus „{phrase}“ ja seejärel kuidas, näiteks „ametlikumalt“.",
-        "notStored": "stella ei salvesta sellest midagi.",
-        "off": "Ilma paranduseta sisestatakse tekst nii, nagu see transkribeeriti, ja midagi ei lähe tehisintellekti parandusse.",
-        "sentAppKind": "Talle öeldakse rakenduse liik, näiteks e-post, vestlus või dokument, mitte rakenduse nimi.",
-        "title": "Rakendusele sobiv tekst"
-      },
-      "context": {
-        "body": "Valikuline ja välja lülitatud, kuni selle sisse lülitate. Loetakse ainult dikteerimise alustamisel ja läheb ainult tehisintellekti parandusse. stella ei salvesta sellest midagi.",
-        "title": "Rohkem konteksti parandusele"
-      },
-      "learning": {
-        "body": "Kui parandate dikteeritud sõna kaks korda ühtmoodi, saab stella seda edaspidi kirjutada nii, nagu teie soovite. See jääb välja lülitatuks, kuni selle siin sisse lülitate, ja saate selle igal ajal seadetes välja lülitada.",
-        "title": "Õppimine sellest, kuidas parandate"
+      "cleanup": {
+        "cloud": "Parandab vead ja vorminduse. Teie tekst saadetakse teie organisatsiooni tehisintellekti teenusepakkujale.",
+        "computer": "Parandab vead ja vorminduse teie enda Claude’i kontoga, või kui Claude pole saadaval, teie organisatsiooni tehisintellekti teenusepakkuja kaudu."
       },
       "microphone": {
-        "body": "Hoidke all {shortcut} ja rääkige, tekst ilmub sinna, kuhu kirjutate. Kõigepealt lubage mikrofon, et stella teid kuuleks.",
-        "bodyMac": "Hoidke all {shortcut} ja rääkige, tekst ilmub sinna, kuhu kirjutate. Kõigepealt lubage mikrofon, et stella teid kuuleks, ja Juurdepääsetavus, et ta saaks teksti sisestada.",
-        "choose": "Dikteerimise mikrofon",
-        "handsFree": "Pika dikteerimise jaoks vajutage kiiresti kaks korda {shortcut} ja rääkige ilma klahvi all hoidmata. Lõpetamiseks vajutage seda uuesti.",
-        "stopPhrase": "Või öelge „{phrase}“ ja tehke paus.",
-        "title": "Laske rakendusel stella end kuulda"
+        "body": "Hoidke all {shortcut}, rääkige ja laske lahti. Tekst ilmub sinna, kuhu kirjutate.",
+        "title": "Rääkige tippimise asemel"
       },
       "screens": {
-        "app": "Parandus",
-        "context": "Kontekst",
-        "learning": "Muudatused",
         "microphone": "Mikrofon",
-        "transcription": "Transkribeerimine",
-        "words": "Sõnad"
+        "transcription": "Transkribeerimine"
       },
       "transcription": {
         "body": "Saate seda hiljem seadetes muuta.",
         "bodyLocal": "Kõnemudel töötab siin, nii et dikteerimine töötab ka võrguühenduseta.",
-        "cloudBody": "Midagi pole vaja alla laadida. Teie heli saadetakse rakendusele stella ja stella tehisintellekti teenusepakkuja kaudu valitud mudeli pakkujale. stella seda ei salvesta.",
+        "cloudBody": "Parem kvaliteet. Heli saadetakse tehisintellekti teenusepakkujale; stella seda ei salvesta.",
         "cloudTitle": "stella AI",
-        "localBody": "Töötab võrguühenduseta. Teie heli ei lahku kunagi sellest arvutist.",
+        "localBody": "Töötab võrguühenduseta. Heli ei lahku kunagi sellest arvutist.",
         "localModel": "Vajab kõnemudelit ({size} MB), mis laaditakse alla üks kord.",
         "localTitle": "Selles arvutis",
-        "title": "Kus teie kõnet transkribeerida?",
+        "title": "Kus teie kõne tekstiks muudetakse?",
         "titleLocal": "Teie kõnet transkribeeritakse selles arvutis"
-      },
-      "words": {
-        "body": "Lisage nimed ja terminid, mida stella peaks kirjutama teie moodi, näiteks teie büroo, teie kliendid või teise keele terminid. Teie loend on alguses tühi.",
-        "examples": {
-          "client": "Kliendi nimi",
-          "firm": "Teie büroo nimi",
-          "term": "Termin, mida kasutate"
-        },
-        "examplesLabel": "Ideed:",
-        "title": "Õpetage rakendusele stella oma sõnu"
       }
     },
     "done": "Valmis",
     "doneBodyMac": "stella desktop asub menüüribal.",
     "doneBodyOther": "stella desktop asub teavitusalal.",
-    "doneBodyWindows": "stella desktop asub teavitusalal. Windows võib uued ikoonid peita ^ alla; lohistage stella desktop tegumiribale, et see nähtavale jääks.",
+    "doneBodyWindows": "stella desktop asub teavitusalal. Kui ikoon on peidus ^ all, lohistage see tegumiribale.",
     "doneTitle": "Kõik on valmis",
     "enablingDictation": "Dikteerimise sisselülitamine…",
     "errorLoad": "stella desktop ei saanud seadistust laadida.",
     "fixBody": "stella desktop vajab seda millegi jaoks, mille seadistasite. Lülitage see uuesti sisse või valige Mitte praegu, et enam ei küsitaks.",
     "fixTitle": "Üks õigus lülitati välja",
-    "getStarted": "Alusta",
     "guideAllowed": "stella desktop on lubatud",
     "guideWaiting": "Lülitage ülal loendis sisse stella desktop, et lubada juurdepääsetavus.",
     "howActivity": "Tegevused",
-    "howActivityBody": "Vaadake, kuhu teie päev läks, ja tehke sellest ajakannete mustandid. Väljas, kuni selle käivitate.",
+    "howActivityBody": "Tehke oma päevast ajakannete mustandid.",
     "howBody": "Midagi ei salvestata ega laadita üles enne, kui funktsiooni kasutate.",
     "howClipboard": "Lõikelaud",
-    "howClipboardBody": "Kopeerige nagu tavaliselt ja vajutage {shortcut}, et kopeeritu hulgast valida.",
+    "howClipboardBody": "Vajutage {shortcut}, et kleepida ükskõik mida varem kopeeritut.",
     "howDictation": "Dikteerimine",
-    "howDictationBody": "Hoidke otseteed all ja rääkige ning tekst ilmub rakendusse, mida kasutate. Saate selle sisse lülitada ühes järgmistest sammudest.",
+    "howDictationBody": "Hoidke kiirklahvi all ja rääkige tippimise asemel.",
     "howDocuments": "Ava dokumendirakenduses",
-    "howDocumentsBody": "Valige rakenduses stella dokumendi juures Ava. Salvestamisel jõuab muudatus rakendusse stella tagasi uue versioonina.",
+    "howDocumentsBody": "Iga salvestamine loob rakenduses stella uue versiooni.",
     "howDocumentsNamed": "Ava rakenduses {app}",
     "howSigning": "PDF-ide allkirjastamine",
-    "howSigningBodyMac": "Valige rakenduses stella PDF-i juures „Allkirjasta stella desktopiga“. Sertifikaat jääb teie võtmehoidjasse või kiipkaardile ning allkirjastatud PDF naaseb rakendusse stella uue versioonina.",
-    "howSigningBodyPc": "Valige rakenduses stella PDF-i juures „Allkirjasta stella desktopiga“. Sertifikaat jääb teie sertifikaadihoidlasse või kiipkaardile ning allkirjastatud PDF naaseb rakendusse stella uue versioonina.",
-    "howTitle": "Kuidas stella desktop töötab",
+    "howSigningBody": "Allkirjastage oma sertifikaadiga.",
     "introduceActivityBody": "Tegevused on nüüd teie kontol saadaval: vaadake, kuhu tööpäev kulus, ja tehke sellest ajakannete mustandid.",
     "introduceActivityTitle": "Uus: tegevuste ajajoon",
     "introduceDictationTitle": "Uus: dikteerimine",
@@ -1482,26 +1440,48 @@
     "notNow": "Mitte praegu",
     "openActivity": "Ava tegevused",
     "openSettings": "Ava seaded",
-    "permissionsBody": "Iga õigus on teie valik. Saate neid hiljem seadetes muuta.",
-    "permissionsTitleMac": "Seadistage see Mac",
-    "permissionsTitlePc": "Seadistage see arvuti",
     "progress": "Samm {current}/{total}",
+    "ready": {
+      "activity": "Vaadake oma päeva ja kannete mustandeid.",
+      "clipboard": "Kasutage kopeeritut uuesti.",
+      "dictation": "Hoidke all, rääkige ja laske lahti.",
+      "notifications": "Kui dokument on valmis",
+      "openAtLogin": "Et kiirklahvid töötaksid alati"
+    },
+    "scenes": {
+      "clauseRepairs": "Üürnik teatab üürileandjale viivitamata igast kahjustusest.",
+      "clauseTerm": "Üürileping kehtib viis aastat alates üleandmise kuupäevast.",
+      "clip": "Üürileandja tagastab tagatisraha 30 päeva jooksul.",
+      "draftReady": "Ajakanne on ülevaatamiseks valmis",
+      "entry": "Vaadatud üle üürilepingu projekt ja tehtud ettepanekud tagatisraha punkti muutmiseks.",
+      "heard": "ee noh palun saatke mulle see see allkirjastatud üürileping reedeks reedeks",
+      "matterEmployment": "Töövaidlus",
+      "matterShares": "Osaluse ost",
+      "matterTrademark": "Kaubamärgi registreerimine",
+      "sidebar": {
+        "chat": "Vestlus",
+        "library": "Raamatukogu",
+        "matters": "Toimikud",
+        "organization": "Teie organisatsioon",
+        "search": "Otsing"
+      },
+      "typed": "Palun saatke mulle allkirjastatud üürileping reedeks.",
+      "versionSaved": "Versioon 4 salvestatud"
+    },
+    "setByOrganization": "Määranud teie organisatsioon",
     "skip": "Jäta vahele",
     "skipRest": "Jäta ülejäänu vahele",
-    "staysLocalMac": "Jääb sellesse Maci",
-    "staysLocalPc": "Jääb sellesse arvutisse",
     "tryAgain": "Proovi uuesti",
-    "tryBody": "Kopeerige mis tahes tekst ja vajutage {shortcut}, et avada lõikelaua ajalugu.",
+    "tryBody": "Kopeerige mõni tekst ja vajutage {shortcut}. Sealt saate uuesti kleepida ka varem kopeeritu.",
     "tryChange": "Muuda otseteed",
     "tryExtraModifier": "See on {pressed}. Kasutage otseteed {shortcut}.",
     "tryKeepGoing": "Jätkake…",
     "tryMissingModifiers": "Hoidke kõigepealt all {modifiers} ja vajutage siis {key}.",
-    "tryTitle": "Proovige lõikelaua ajalugu",
+    "tryTitle": "Kõik kopeeritu käepärast",
     "tryUnfocused": "Klõpsake kõigepealt siia. stella desktop näeb klahve ainult siis, kui see aken on ees.",
     "tryWaiting": "Ootan otseteed",
     "tryWrongKey": "See on {pressed}. Hoidke all {modifiers} ja vajutage {key}.",
-    "welcomeBodyMac": "Muutke dokumente oma rakendustes ja hoidke kopeeritu käepärast. Kõik algab menüüribalt.",
-    "welcomeBodyOther": "Muutke dokumente oma rakendustes ja hoidke kopeeritu käepärast. Kõik algab teavitusalalt.",
+    "welcomeBody": "Teie töö rakenduses stella, igast arvuti rakendusest.",
     "welcomeTitle": "Tere tulemast stella desktopi"
   },
   "settings": {
@@ -1525,6 +1505,8 @@
     "copyDiagnostics": "Kopeeri diagnostika",
     "desktopBenefit": "Office’i failid ja kohalik lõikelaua ajalugu",
     "developmentBuild": "Arendusversioon",
+    "diagnostics": "Midagi ei tööta?",
+    "diagnosticsDescription": "Kleepige diagnostikaandmed kasutajatoele saadetavasse sõnumisse.",
     "disconnect": "Katkesta ühendus",
     "disconnectConfirmation": "Selles arvutis selle konto jaoks hoitavad transkriptsioonid ja õpitud dikteerimisparandused kustutatakse. Veebirakendusest stella ei kustutata midagi.",
     "disconnectTitle": "Kas katkestada selle arvuti ühendus?",
@@ -1670,9 +1652,19 @@
     "waiting": "Ootan klahve…",
     "windowsKeyReserved": "Windows hoiab Windowsi klahviga otseteed endale. Kasutage Ctrl- või Alt-klahvi."
   },
+  "signingCertificates": {
+    "expired": "Aegunud",
+    "issuedBy": "Väljastaja: {issuer}, kehtib kuni {date}",
+    "lookAgain": "Otsi uuesti",
+    "looking": "Sertifikaatide otsimine…",
+    "title": "Teie sertifikaadid",
+    "unreadable": "Teie sertifikaate ei õnnestunud lugeda. Otsige uuesti.",
+    "validUntil": "Kehtib kuni {date}"
+  },
   "signingDriver": {
     "choose": "Vali draiverifail",
-    "description": "Kui stella desktop ei leia teie kiipkaardi või turvavõtme draiverit ise üles, valige oma kaardi pakkujalt saadud draiverifail (PKCS #11). Seda kasutatakse ainult PDF-ide allkirjastamiseks.",
+    "chosenTitle": "Kaardi draiver",
+    "description": "Valige oma kaardi pakkujalt saadud draiverifail.",
     "notice": {
       "action_failed": "See ei õnnestunud. Proovige uuesti.",
       "missing": "Seda faili enam pole. Valige draiverifail uuesti.",
@@ -1680,7 +1672,7 @@
       "not_a_library": "See fail ei ole kaardidraiver. Valige oma kaardi pakkujalt saadud PKCS #11 fail."
     },
     "remove": "Eemalda",
-    "title": "Kiipkaardi draiver"
+    "title": "Kas teie kaarti või turvavõtit pole loendis?"
   },
   "transcribe": {
     "cleaned": {
@@ -1726,8 +1718,9 @@
     },
     "drop": {
       "choose": "Vali fail",
-      "description": "Diktofonifailid, häälmärkmed, häälsõnumid, koosolekute salvestised või video heli.",
+      "description": "Diktaat, häälmärge, koosolek või video. Saate puhta teksti, mida kopeerida või salvestada.",
       "formats": "WAV, MP3, M4A, AAC, FLAC, Ogg, Opus, AIFF, WMA, AMR ning MP4- või MOV-video. Kuni 4 tundi.",
+      "formatsLabel": "Millised failid sobivad?",
       "formatsMac": "WAV, MP3, M4A, AAC, FLAC, Ogg, Opus, AIFF, AMR ning MP4- või MOV-video. Kuni 4 tundi.",
       "record": "Salvesta",
       "release": "Laske lahti, et transkribeerida",

@@ -1,7 +1,8 @@
 import type { ReactNode } from "react";
 
+import { StepProgress } from "@stll/ui/step-progress";
+
 import { PendingText } from "@/components/pending-text";
-import { StepProgress } from "@/components/step-progress";
 
 import { ONBOARDING_PROGRESS_LABELS } from "./onboarding-steps.logic";
 

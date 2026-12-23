@@ -19,6 +19,11 @@ pub use activity_window::{
 mod browser_page;
 
 #[cfg(target_os = "macos")]
+mod system_icon;
+#[cfg(target_os = "macos")]
+pub use system_icon::{SystemIcon, system_icon_png};
+
+#[cfg(target_os = "macos")]
 mod focused_window;
 #[cfg(target_os = "macos")]
 #[doc(hidden)]

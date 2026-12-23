@@ -944,6 +944,7 @@ export const ROUTE_LATENCY_CLASSES = {
   "POST /v1/organizations": "crud",
   "POST /v1/pdf-signing-sessions/:sessionId/cancel": "crud",
   "POST /v1/pdf-signing-sessions/:sessionId/certificate": "crud",
+  "POST /v1/pdf-signing-sessions/:sessionId/preview": "crud",
   "POST /v1/pdf-signing-sessions/:sessionId/signature": "crud",
   "POST /v1/playbooks": "crud",
   "POST /v1/playbooks/:playbookId/approve": "crud",

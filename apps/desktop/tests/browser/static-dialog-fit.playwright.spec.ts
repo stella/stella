@@ -8,6 +8,10 @@ const locales = readdirSync(localeRoot).filter((name) =>
   name.endsWith(".json"),
 );
 
+/** The window has no title bar of its own: its content starts under the
+ *  window controls the system draws over it. */
+const TITLE_BAR_CLEARANCE = 40;
+
 const flattenStrings = (
   value: unknown,
   prefix = "",
@@ -40,9 +44,10 @@ for (const file of locales) {
     throw new TypeError("Missing dialog catalogue");
   }
   const strings = flattenStrings(catalog.dialog);
-  for (const kind of ["selfhost-connect", "pdf-sign"] as const) {
+  for (const kind of ["selfhost-connect", "pdf-sign", "takeover"] as const) {
     test(`${locale} ${kind} fits its localized content`, async ({ page }) => {
-      await page.setViewportSize({ width: 420, height: 320 });
+      // Shorter than any dialog, so only its own fit can give it room.
+      await page.setViewportSize({ width: 420, height: 100 });
       await page.exposeFunction(
         "resizeDialog",
         async ({ width, height }: { width: number; height: number }) => {
@@ -74,6 +79,8 @@ for (const file of locales) {
         strings: JSON.stringify(strings),
         webOrigin: "https://matters.example.test",
         apiBaseUrl: "https://api.matters.example.test",
+        requester: "Aleksandra Wiśniewska-Kowalczyk",
+        fileName: "Commercial lease renewal — Riverside office premises.docx",
         documentName:
           "Commercial lease renewal — Riverside office premises.pdf",
         workspaceName: "Riverside office lease renewal",
@@ -101,22 +108,47 @@ for (const file of locales) {
             return (
               rect.bottom <= innerHeight &&
               rect.width <= innerWidth &&
-              innerHeight > 320
+              innerHeight !== 100
             );
           }),
         )
         .toBe(true);
-      expect(
-        await page.evaluate(() => ({
-          scrolling: document.documentElement.scrollHeight > innerHeight,
-          firstContentTop: document
-            .querySelector(".mark")
-            ?.getBoundingClientRect().top,
-        })),
-      ).toMatchObject({ scrolling: false, firstContentTop: 56 });
+      const layout = await page.evaluate(() => ({
+        scrolling: document.documentElement.scrollHeight > innerHeight,
+        firstContentTop:
+          document
+            .querySelector(".mark, .document-mark")
+            ?.getBoundingClientRect().top ?? 0,
+      }));
+      expect(layout.scrolling).toBe(false);
+      // The takeover request keeps the system's own title bar.
+      if (kind !== "takeover") {
+        expect(layout.firstContentTop).toBeGreaterThanOrEqual(
+          TITLE_BAR_CLEARANCE,
+        );
+      }
       await expect(page.getByRole("button").last()).toBeInViewport({
         ratio: 1,
       });
+      // The answer the window exists for is its widest button.
+      expect(
+        await page.evaluate(() => {
+          const width = (button: Element) =>
+            button.getBoundingClientRect().width;
+          const buttons = [
+            ...document.querySelectorAll<HTMLElement>(".actions button"),
+          ];
+          const answer = buttons.find(
+            (button) => button.dataset["variant"] === "primary",
+          );
+          return (
+            answer !== undefined &&
+            buttons.every(
+              (button) => button === answer || width(button) < width(answer),
+            )
+          );
+        }),
+      ).toBe(true);
       // A value starts where its label starts, whichever way it reads.
       expect(
         await page.evaluate(() =>

@@ -6,7 +6,7 @@ const source = readFileSync(
   "utf-8",
 );
 
-test("waiting for browser sign-in does not disable another attempt", () => {
-  expect(source).not.toMatch(/<Button\s+disabled=\{waiting\}/u);
+test("waiting for browser sign-in does not hold back another attempt", () => {
   expect(source).toContain("setWaiting(true)");
+  expect(source).not.toContain("waitingFor");
 });

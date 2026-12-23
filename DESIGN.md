@@ -408,6 +408,7 @@ it, and add it here in the same change that adds it to `packages/ui`.
 - `Field`, `FieldFace` `layout`: `inline`, `stack`
 - `Form`, `FormFace` `density`: `compact`, `default`, `snug`
 - `Form`, `FormFace` `layout`: `inline`, `sections`, `stack`
+- `FlutedGlass` `variant`: `calm`, `heavy`
 - `FormFace` `role`: `search`
 - `FrameTitle`, `ListGroupTitle`, `SettingsSection` `tone`: `default`, `destructive`
 - `HighlightedTextarea` `dir`: `ltr`, `rtl`
@@ -426,6 +427,7 @@ it, and add it here in the same change that adds it to `packages/ui`.
 - `LandingItemText` `iconTone`: `matter`, `muted`
 - `LandingRowIcon` `tone`: `matter`, `muted`
 - `ListItem` `layout`: `inline`, `wrap`
+- `ListItem` `surface`: `chosen`, `current`, `plain`, `pressable`
 - `ListItemDescription` `variant`: `code`, `paragraph`, `text`
 - `ListItemMedia` `variant`: `icon`, `initial`
 - `ListItemSkeleton` `trailing`: `text`
@@ -461,6 +463,7 @@ it, and add it here in the same change that adds it to `packages/ui`.
 - `SearchFieldFace`, `TabsFace`, `TabsList` `size`: `default`, `sm`
 - `SelectRow` `presentation`: `menu`, `segmented`
 - `SelectTrigger` `align`: `center`, `start`
+- `SelectTrigger` `variant`: `field`, `text`
 - `SettingsPanel` `inset`: `flush`, `padded`
 - `SettingsRow` `depth`: `nested`, `top`
 - `SettingsRow` `interaction`: `label`, `none`
@@ -471,6 +474,7 @@ it, and add it here in the same change that adds it to `packages/ui`.
 - `SidebarMenuButton` `size`: `default`, `lg`, `rail`, `sm`
 - `SidebarMenuButton` `variant`: `default`, `outline`
 - `SidebarMenuSubButton`, `SplitButton`, `SplitButtonFace` `size`: `md`, `sm`
+- `SidebarPreviewFrame` `active`: `chat`, `matters`
 - `SortDirectionIcon` `direction`: `asc`, `desc`
 - `SortableHead`, `SortableHeadFace` `sortDirection`: `asc`, `desc`
 - `SplitButton` `surface`: `hosted`, `menu`, `popover`

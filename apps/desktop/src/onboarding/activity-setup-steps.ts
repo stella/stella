@@ -8,24 +8,12 @@
 import { panic } from "better-result";
 
 import type { ActivityDetailsAccess } from "../activity/activity-types";
-import type { AiDraftsChoice } from "../activity/billing-draft-logic";
 import type { Permission } from "../shared/permissions";
 import type { DesktopPlatform } from "../shared/shortcut-keys";
 
-export const ACTIVITY_SETUP_SCREENS = [
-  "recording",
-  "details",
-  "calls",
-  "aiDrafts",
-] as const;
+export const ACTIVITY_SETUP_SCREENS = ["recording", "details"] as const;
 
 export type ActivitySetupScreen = (typeof ACTIVITY_SETUP_SCREENS)[number];
-
-/** The parts of the live state that decide which screens apply. */
-export type ActivitySetupState = {
-  aiDrafts: AiDraftsChoice;
-  detailsAccess: ActivityDetailsAccess;
-};
 
 /** Whether the user chooses window details: not where this computer cannot
  *  read them, nor where managed policy keeps them off. */
@@ -46,21 +34,17 @@ const detailsChoiceApplies = (access: ActivityDetailsAccess) => {
 
 /**
  * The screens that apply now, in order. Window details are left out where
- * this computer cannot read them or managed policy keeps them off; stella AI
- * drafts where the account cannot choose them.
+ * this computer cannot read them or managed policy keeps them off.
  */
 export const activitySetupScreens = (
-  state: ActivitySetupState,
+  detailsAccess: ActivityDetailsAccess,
 ): ActivitySetupScreen[] =>
   ACTIVITY_SETUP_SCREENS.filter((screen) => {
     switch (screen) {
       case "recording":
-      case "calls":
         return true;
       case "details":
-        return detailsChoiceApplies(state.detailsAccess);
-      case "aiDrafts":
-        return state.aiDrafts === "offered";
+        return detailsChoiceApplies(detailsAccess);
       default:
         screen satisfies never;
         return panic("Unknown activity setup screen.");
