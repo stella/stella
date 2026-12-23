@@ -68,6 +68,18 @@ const evidenceFailures = (
     : [`${tag} missing ordered evidence: ${missing.join(", ")}`];
 };
 
+/** What a journey that just ran did not show, for the test to report itself. */
+export const missingEvidence = ({
+  tags,
+  annotations,
+}: {
+  tags: readonly string[];
+  annotations: readonly WorkflowAnnotation[];
+}) =>
+  Object.values(CORE_WORKFLOW)
+    .filter((tag) => tags.includes(tag))
+    .flatMap((tag) => evidenceFailures(tag, annotations));
+
 type WorkflowRun = {
   title?: string | undefined;
   tags: readonly string[];

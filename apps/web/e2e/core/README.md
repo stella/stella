@@ -45,6 +45,9 @@ page, for a journey that begins with one. It covers no domain.
 
 `watchColleague` adds a second person's browser to the evidence.
 
+A journey whose steps pass still fails when its evidence is incomplete, in
+every suite that runs it. Change its registration together with its steps.
+
 ## Execution
 
 The regular browser suite includes the inspector close and full-view exit

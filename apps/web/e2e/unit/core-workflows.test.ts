@@ -33,6 +33,7 @@ import {
 } from "../core/evidence";
 import {
   CORE_WORKFLOW,
+  missingEvidence,
   REQUIRED_EVIDENCE,
   workflowFailures,
 } from "../core/workflows";
@@ -99,6 +100,17 @@ test("no area replaces a name, a tag or a request that another area registers", 
       names.filter((name, index) => names.indexOf(name) !== index),
     ).toEqual([]);
   }
+});
+
+test("a journey names the evidence its own run did not show", () => {
+  for (const { tags, results } of passing) {
+    const annotations = results[0]?.annotations ?? panic("Missing annotations");
+    expect(missingEvidence({ tags, annotations })).toEqual([]);
+    expect(missingEvidence({ tags, annotations: [] })).toEqual([
+      expect.stringContaining(tags[0] ?? panic("Missing tag")),
+    ]);
+  }
+  expect(missingEvidence({ tags: ["@visual"], annotations: [] })).toEqual([]);
 });
 
 test("each workflow needs its own first-attempt success", () => {
@@ -338,21 +350,19 @@ test("skill evidence requires one access for the edited skill after the turn and
   };
   const path = `audit-logs?${new URLSearchParams(access)}`;
   const page = { items: [access], nextCursor: null };
-  for (const body of [
-    { name: "Review" },
-    { description: "Check terms" },
-    { enabled: true },
-  ]) {
+  const write = (method: "PATCH" | "POST", route: string) =>
     workflow.response({
       ok,
       request: () => ({
-        method: () => "PATCH",
-        url: () => "http://localhost/v1/skills/one",
-        postDataJSON: () => body,
+        method: () => method,
+        url: () => `http://localhost/v1/skills/${route}`,
       }),
       serverAddr: async () => ({ ipAddress: "127.0.0.1", port: 3001 }),
     });
-  }
+  write("PATCH", "one");
+  write("PATCH", "one");
+  write("POST", "other/publish");
+  write("POST", "one/publish");
   await read("skills/one", saved);
   reload();
   await read(path, page);

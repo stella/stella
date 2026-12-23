@@ -48,7 +48,7 @@ export const chatArea = {
     [tags.teamSkill]: [
       "update-skill",
       "update-skill",
-      "update-skill",
+      "publish-skill",
       "skill",
       "navigation",
       "send",
@@ -75,6 +75,10 @@ export const chatArea = {
   writes: {
     "update-skill": {
       pattern: /^PATCH \/v1\/skills\/(?<skillId>[^/]+)$/u,
+      domain: "skills",
+    },
+    "publish-skill": {
+      pattern: /^POST \/v1\/skills\/(?<skillId>[^/]+)\/publish$/u,
       domain: "skills",
     },
     send: { pattern: /^POST \/v1\/chat$/u, domain: "chat" },
