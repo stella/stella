@@ -342,6 +342,8 @@ export const createRedactionTombstoneBackfill =
   }: SchedulerTaskContext): Promise<Result<void, SchedulerTaskFailure>> => {
     signal.throwIfAborted();
     const startedAt = clock();
+    // stored-cursor: the payload also names the parked and carried decisions,
+    // which a new lap would forget
     const progress = v.parse(progressSchema, job.payload ?? {});
     const lease = {
       jobId: job.id,
