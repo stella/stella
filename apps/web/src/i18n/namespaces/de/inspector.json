@@ -694,6 +694,7 @@
     "review": {
       "acceptChange": "Änderung annehmen",
       "acceptedInDraft": "In einem Entwurf angenommen, noch nicht abgeschlossen",
+      "continueDraft": "Entwurf fortsetzen",
       "acceptFinding": "Ergebnis annehmen",
       "addNote": "Kommentar für die Gegenpartei hinzufügen",
       "addNotePlaceholder": "Was die Gegenpartei sehen soll",

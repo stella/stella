@@ -694,6 +694,7 @@
     "review": {
       "acceptChange": "Accetta modifica",
       "acceptedInDraft": "Accettato in una bozza, non ancora completata",
+      "continueDraft": "Continua la bozza",
       "acceptFinding": "Accetta rilievo",
       "addNote": "Aggiungi commento per la controparte",
       "addNotePlaceholder": "Ciò che la controparte deve vedere",

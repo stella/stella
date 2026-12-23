@@ -1,10 +1,17 @@
-import { describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, test } from "bun:test";
 
-import type { DocxResolveResult } from "./docx-suggestion-persistence";
+import type {
+  DocxResolveResult,
+  DocxSuggestionRefusal,
+} from "./docx-suggestion-persistence";
 import type { ReviewChangeUndoEditor } from "./review-change-apply.logic";
-import { replayResolvedSuggestions } from "./review-change-resolution.logic";
+import {
+  replayResolvedSuggestions,
+  settleRefusedSuggestions,
+} from "./review-change-resolution.logic";
 import type { ReplayRow } from "./review-change-resolution.logic";
-import type { ReviewSuggestion } from "./review-store";
+import { useReviewStore } from "./review-store";
+import type { ReviewSuggestion, ReviewSuggestionStatus } from "./review-store";
 
 const ACCEPT_BATCH = { id: "undo-1", type: "documentOperationUndo" } as const;
 const OTHER_ACCEPT_BATCH = {
@@ -136,7 +143,7 @@ describe("replaying resolutions made before the rows were persisted", () => {
         acceptedDeletion("heading", ACCEPT_BATCH),
         acceptedDeletion("body", ACCEPT_BATCH),
       ],
-      resolveResults: { body: "stale" },
+      resolveResults: { body: "decided" },
     });
 
     await harness.replay();
@@ -146,4 +153,36 @@ describe("replaying resolutions made before the rows were persisted", () => {
     expect(harness.statusOf("body")).toBe("accepted");
     expect(harness.reverted).toEqual([]);
   });
+});
+
+describe("a refused decision", () => {
+  const entityId = "refused-decision";
+  afterEach(() => useReviewStore.getState().resetSession(entityId));
+
+  test.each([
+    { reason: "applied_by_other", status: "accepted-by-other" },
+    { reason: "held_in_draft", status: "accepted" },
+    { reason: "session_ended", status: "pending" },
+    { reason: "already_open", status: "pending" },
+    { reason: "decided", status: undefined },
+    { reason: "not_found", status: undefined },
+  ] as const satisfies readonly {
+    reason: DocxSuggestionRefusal;
+    status: ReviewSuggestionStatus | undefined;
+  }[])(
+    "$reason leaves the card where the server has the suggestion",
+    ({ reason, status }) => {
+      const row = {
+        ...acceptedDeletion("term", ACCEPT_BATCH),
+        status: "pending" as const,
+      };
+      useReviewStore.getState().hydrateSuggestions(entityId, [row]);
+      settleRefusedSuggestions(entityId, [{ id: row.id, reason }]);
+      const settled = useReviewStore.getState().sessions[entityId]?.at(0);
+      expect(settled?.status).toBe(status);
+      expect(settled?.resumedFromDraft).toBe(
+        reason === "held_in_draft" ? true : undefined,
+      );
+    },
+  );
 });

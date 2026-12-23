@@ -7,11 +7,13 @@ import {
   unregisterDomEnvironment,
 } from "@stll/property-testing/dom-environment";
 
+import type { ReviewSuggestionStatus } from "@/components/ai-suggestions/review-store";
 import { toSafeId } from "@/lib/safe-id";
 
 registerDomEnvironment({ url: "http://localhost:3000/document" });
 
-const { act, cleanup, renderHook } = await import("@testing-library/react");
+const { act, cleanup, renderHook, waitFor } =
+  await import("@testing-library/react");
 const { QueryClient, QueryClientProvider } =
   await import("@tanstack/react-query");
 const { createFolioAIEditSnapshot } = await import("@stll/folio-core/ai-edits");
@@ -32,12 +34,12 @@ afterAll(async () => {
   await unregisterDomEnvironment();
 });
 
-test("another person's draft shows on the suggestion until it ends or is published", () => {
+test("a draft shows on the suggestion until it ends or is published", async () => {
   const options = docxSuggestionsOptions(target);
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false, staleTime: Infinity } },
   });
-  const listed = (draftHolder: "other" | null) => ({
+  const listed = (draftHolder: "self" | "other" | null) => ({
     items: [
       {
         id: toSafeId<"docxSuggestion">("suggestion"),
@@ -59,13 +61,20 @@ test("another person's draft shows on the suggestion until it ends or is publish
       },
     ],
   });
-  const read = (list: { items: ReturnType<typeof listed>["items"] }) => {
-    act(() => {
+  const expectStatuses = async (
+    list: { items: ReturnType<typeof listed>["items"] },
+    expected: ReviewSuggestionStatus[],
+  ) => {
+    await act(async () => {
       client.setQueryData(options.queryKey, list);
     });
-    return useReviewStore
-      .getState()
-      .sessions[target.entityId]?.map(({ status }) => status);
+    await waitFor(() =>
+      expect(
+        useReviewStore
+          .getState()
+          .sessions[target.entityId]?.map(({ status }) => status),
+      ).toEqual(expected),
+    );
   };
   const snapshot = createFolioAIEditSnapshot(
     schema.node("doc", undefined, [
@@ -81,11 +90,14 @@ test("another person's draft shows on the suggestion until it ends or is publish
     ),
   });
 
-  expect(read(listed(null))).toEqual(["pending"]);
-  expect(read(listed("other"))).toEqual(["accepted-by-other"]);
-  expect(read(listed(null))).toEqual(["pending"]);
-  expect(read(listed("other"))).toEqual(["accepted-by-other"]);
+  await expectStatuses(listed(null), ["pending"]);
+  await expectStatuses(listed("other"), ["accepted-by-other"]);
+  await expectStatuses(listed(null), ["pending"]);
+  // Saved by the reader in another tab, then taken out of that draft again.
+  await expectStatuses(listed("self"), ["accepted"]);
+  await expectStatuses(listed(null), ["pending"]);
+  await expectStatuses(listed("other"), ["accepted-by-other"]);
   // Published: the last open suggestion is decided, so the list is empty.
-  expect(read({ items: [] })).toEqual([]);
+  await expectStatuses({ items: [] }, []);
   client.clear();
 });

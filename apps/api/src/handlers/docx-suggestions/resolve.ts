@@ -9,7 +9,12 @@ import {
   findOwnBrowserEditSession,
   lockSuggestionStates,
 } from "@/api/lib/docx/suggestion-draft";
-import { moveSuggestion } from "@/api/lib/docx/suggestion-state";
+import {
+  moveSuggestion,
+  refuseDecision,
+  SUGGESTION_REFUSAL,
+} from "@/api/lib/docx/suggestion-state";
+import type { SuggestionDecision } from "@/api/lib/docx/suggestion-state";
 import { noResourceSetUpdates } from "@/api/lib/resource-set-realtime";
 
 import { tResolveDocxSuggestionBody } from "./schemas";
@@ -19,8 +24,8 @@ import { tResolveDocxSuggestionBody } from "./schemas";
  * resolved it and when (the audit trail). `entity update` permission.
  *
  * The row is locked before its state is read, so two concurrent resolves
- * cannot both win and an already-resolved row is a no-op `{ updated: false }`
- * rather than a silent double-write.
+ * cannot both win and an already-resolved row is refused with its reason
+ * rather than silently written twice.
  *
  * An acceptance made in an open browser edit session only links the row to
  * that session: it becomes `accepted` with the version that holds its text.
@@ -42,10 +47,12 @@ const resolveDocxSuggestion = createSafeHandler(
       "decision only and does not edit the document file, so accept a " +
       "suggestion only once its change is in the document. While the caller " +
       "is editing the document in the browser, an acceptance stays pending " +
-      "until that edit is finished with the change in it. A suggestion that " +
-      "is no longer pending, that someone else is applying, or whose change is " +
-      "saved in the caller's unfinished edit answers { updated: false } and is left as it is; " +
-      "a linked document-review finding takes the same decision.",
+      "until that edit is finished with the change in it. A suggestion left as " +
+      "it is answers { updated: false } with the reason: not_found, decided " +
+      "(no longer pending), applied_by_other (someone else is applying it), " +
+      "held_in_draft (its change is saved in the caller's unfinished edit; " +
+      "continue that edit to take it out) or session_ended. A linked " +
+      "document-review finding takes the same decision.",
     permissions: { entity: ["update"] },
     accountAccess: ACCOUNT_ACCESS.sandbox,
     mcp: {
@@ -75,8 +82,8 @@ const resolveDocxSuggestion = createSafeHandler(
     // discriminated body); a rejection stores none.
     const appliedMode = body.status === "accepted" ? body.appliedMode : null;
 
-    const updated = yield* Result.await(
-      safeDb(async (tx) => {
+    const decision = yield* Result.await(
+      safeDb(async (tx): Promise<SuggestionDecision> => {
         const now = new Date();
         const editSessionId =
           body.status === "accepted"
@@ -86,6 +93,7 @@ const resolveDocxSuggestion = createSafeHandler(
                 entityId: params.entityId,
                 userId: user.id,
                 editSessionId: body.editSessionId,
+                now,
               })
             : undefined;
         if (
@@ -93,7 +101,7 @@ const resolveDocxSuggestion = createSafeHandler(
           body.editSessionId !== undefined &&
           editSessionId === undefined
         ) {
-          return false;
+          return refuseDecision(SUGGESTION_REFUSAL.sessionEnded);
         }
         const row = (
           await lockSuggestionStates({
@@ -108,7 +116,7 @@ const resolveDocxSuggestion = createSafeHandler(
           })
         ).at(0);
         if (row === undefined) {
-          return false;
+          return refuseDecision(SUGGESTION_REFUSAL.notFound);
         }
         const move = moveSuggestion(
           row.state,
@@ -116,8 +124,11 @@ const resolveDocxSuggestion = createSafeHandler(
             ? { type: "accept", userId: user.id, sessionId: editSessionId }
             : { type: "reject", userId: user.id },
         );
-        if (move.type === "refused" || move.type === "kept") {
-          return move.type === "kept";
+        if (move.type === "refused") {
+          return refuseDecision(move.reason);
+        }
+        if (move.type === "kept") {
+          return { updated: true };
         }
 
         // audit: skip — the audit trail is the row itself: this write records
@@ -143,7 +154,7 @@ const resolveDocxSuggestion = createSafeHandler(
           )
           .where(eq(docxSuggestions.id, row.id));
         if (move.type !== "decided") {
-          return true;
+          return { updated: true };
         }
 
         await syncReviewFindingsForSuggestions({
@@ -157,11 +168,11 @@ const resolveDocxSuggestion = createSafeHandler(
           userId: user.id,
           recordAuditEvent,
         });
-        return true;
+        return { updated: true };
       }),
     );
 
-    return Result.ok({ updated });
+    return Result.ok(decision);
   },
 );
 

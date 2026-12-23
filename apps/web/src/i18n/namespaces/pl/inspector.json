@@ -694,6 +694,7 @@
     "review": {
       "acceptChange": "Akceptuj zmianę",
       "acceptedInDraft": "Zaakceptowano w wersji roboczej, jeszcze nie ukończono",
+      "continueDraft": "Kontynuuj wersję roboczą",
       "acceptFinding": "Akceptuj ustalenie",
       "addNote": "Dodaj komentarz dla kontrahenta",
       "addNotePlaceholder": "Co ma zobaczyć kontrahent",

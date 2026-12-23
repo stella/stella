@@ -694,6 +694,7 @@
     "review": {
       "acceptChange": "Aceptar el cambio",
       "acceptedInDraft": "Aceptado en un borrador, aún sin finalizar",
+      "continueDraft": "Continuar con el borrador",
       "acceptFinding": "Aceptar el hallazgo",
       "addNote": "Añadir comentario para la contraparte",
       "addNotePlaceholder": "Lo que la contraparte debe ver",

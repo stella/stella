@@ -233,19 +233,23 @@ export const isAcceptedInDraft = ({
   (status === "accepted" &&
     (draftApply !== undefined || resumedFromDraft === true));
 
+/** Accepted in a draft only the server knows about, not by this list. */
+const isReadFromDraft = ({ status, resumedFromDraft }: ReviewSuggestion) =>
+  status === "accepted-by-other" || resumedFromDraft === true;
+
 /**
  * What a newer read says about a row this list already shows. Local decisions
- * stand; only another person's draft moves here. Null when that draft was
- * published: the row is decided and its text is in the document.
+ * stand; only a row in a draft read from the server moves here. Null when that
+ * draft was published: the row is decided and its text is in the document.
  */
-const withOtherDraft = (
+const withReadDraft = (
   row: ReviewSuggestion,
   read: ReviewSuggestion | undefined,
 ): ReviewSuggestion | null => {
-  if (row.status === "accepted-by-other") {
+  if (isReadFromDraft(row)) {
     return read ?? null;
   }
-  return row.status === "pending" && read?.status === "accepted-by-other"
+  return row.status === "pending" && read !== undefined && isReadFromDraft(read)
     ? read
     : row;
 };
@@ -477,7 +481,7 @@ export const useReviewStore = create<ReviewState & ReviewActions>()((set) => ({
     set((state) => {
       const read = new Map(items.map((item) => [item.id, item]));
       const known = withReplacedRows(state, entityId, (row) =>
-        withOtherDraft(row, read.get(row.id)),
+        withReadDraft(row, read.get(row.id)),
       );
       const existing = known.sessions[entityId];
       const existingIds = new Set(existing?.map((s) => s.id));

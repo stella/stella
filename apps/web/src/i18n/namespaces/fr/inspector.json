@@ -694,6 +694,7 @@
     "review": {
       "acceptChange": "Accepter la modification",
       "acceptedInDraft": "Accepté dans un brouillon, pas encore finalisé",
+      "continueDraft": "Reprendre le brouillon",
       "acceptFinding": "Accepter le constat",
       "addNote": "Ajouter un commentaire pour la contrepartie",
       "addNotePlaceholder": "Ce que la contrepartie doit voir",

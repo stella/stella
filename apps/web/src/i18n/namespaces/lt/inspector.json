@@ -694,6 +694,7 @@
     "review": {
       "acceptChange": "Priimti pakeitimą",
       "acceptedInDraft": "Priimta juodraštyje, dar nebaigta",
+      "continueDraft": "Tęsti juodraštį",
       "acceptFinding": "Priimti išvadą",
       "addNote": "Pridėti komentarą priešingai šaliai",
       "addNotePlaceholder": "Ką turėtų matyti priešinga šalis",

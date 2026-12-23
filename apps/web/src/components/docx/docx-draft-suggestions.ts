@@ -41,6 +41,8 @@ type Draft = {
   revision: number;
   /** What the server's copy of the draft may hold. */
   saved: ReadonlySet<string>;
+  /** Saves that ended without storing the draft. */
+  failedSaves: number;
 };
 
 type State = { drafts: Readonly<Record<string, Draft>> };
@@ -117,27 +119,63 @@ export const noteDraftSent = (sessionId: string, ids: readonly string[]) =>
 export const noteDraftSaved = (sessionId: string, ids: readonly string[]) =>
   setSaved(sessionId, () => new Set(ids));
 
+/** A save ended without storing the draft: refused, unanswered or offline. */
+export const noteDraftSaveFailed = (entityId: string) =>
+  useDocxDraftStore.setState((state) => ({
+    drafts: Object.fromEntries(
+      Object.entries(state.drafts).map(([sessionId, draft]) => [
+        sessionId,
+        draft.entityId === entityId
+          ? { ...draft, failedSaves: draft.failedSaves + 1 }
+          : draft,
+      ]),
+    ),
+  }));
+
+/** The longest a decision waits for a save that may never start. */
+const LEAVE_SAVED_DRAFT_WAIT_MS = 15_000;
+
 /**
- * Settles once no saved draft holds these suggestions, or the draft has ended.
- * Until then the server refuses any other decision on them: publishing the
- * draft as it is stored would publish their text.
+ * Whether the saved drafts let go of these suggestions. Until they do, the
+ * server refuses any other decision: publishing the draft as it is stored
+ * would publish their text. Waits for the save that leaves them out or for the
+ * draft's end; false once a save fails instead, or none comes.
  */
 export const leftSavedDrafts = async (
   ids: readonly string[],
-): Promise<void> => {
-  const areHeld = ({ drafts }: State) =>
-    Object.values(drafts).some(({ saved }) => ids.some((id) => saved.has(id)));
-  if (!areHeld(useDocxDraftStore.getState())) {
-    return;
+): Promise<boolean> => {
+  const holding = ({ drafts }: State) =>
+    Object.values(drafts).filter(({ saved }) =>
+      ids.some((id) => saved.has(id)),
+    );
+  const failures = (state: State) =>
+    holding(state).reduce((sum, { failedSaves }) => sum + failedSaves, 0);
+  const start = useDocxDraftStore.getState();
+  if (holding(start).length === 0) {
+    return true;
   }
-  const { promise, resolve } = Promise.withResolvers<undefined>();
+  const failedBefore = failures(start);
+  const { promise, resolve } = Promise.withResolvers<boolean>();
   const unsubscribe = useDocxDraftStore.subscribe((state) => {
-    if (!areHeld(state)) {
-      resolve(undefined);
+    if (holding(state).length === 0) {
+      resolve(true);
+    } else if (failures(state) > failedBefore) {
+      resolve(false);
     }
   });
-  await promise;
+  const timeout = setTimeout(() => resolve(false), LEAVE_SAVED_DRAFT_WAIT_MS);
+  const left = await promise;
+  clearTimeout(timeout);
   unsubscribe();
+  return left;
+};
+
+/** What this tab's open draft of the document contains; null without one. */
+export const readOpenDraft = (entityId: string): ReadonlySet<string> | null => {
+  const draft = Object.values(useDocxDraftStore.getState().drafts).find(
+    (candidate) => candidate.entityId === entityId,
+  );
+  return draft === undefined ? null : new Set(draft.entries.keys());
 };
 
 export const readDraftSuggestions = (
@@ -272,6 +310,7 @@ export const openDocxDraft = ({
           revisionIds: null,
           undoHandle: null,
           readAppliedEditor: undefined,
+          resumedFromDraft: true,
         };
   });
   useDocxDraftStore.setState((state) => ({
@@ -282,6 +321,7 @@ export const openDocxDraft = ({
         entries,
         revision: 0,
         saved: new Set(entries.keys()),
+        failedSaves: 0,
       },
     },
   }));
