@@ -54,7 +54,7 @@ const CONFIGURATION_FAILURES = {
       "Billing guidelines must be files of published team skills in this organization",
   },
   // The other direction, taking a guideline's skill away from everyone, is
-  // refused by removeSkillAccess.
+  // refused by changeSkillAccess.
   restricted_files: {
     status: 409,
     code: BILLING_GUIDELINE_RESTRICTED_SKILL_CODE,

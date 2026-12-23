@@ -2,7 +2,7 @@ import { Result } from "better-result";
 
 import { resultTx } from "@/api/db/safe-db";
 import { skillRealtimeUpdates } from "@/api/handlers/realtime-resource-sets";
-import { setSkillAccess } from "@/api/lib/agent-skills/grant-store";
+import { changeSkillAccess } from "@/api/lib/agent-skills/grant-store";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 
 import { setAccessBody } from "./common";
@@ -40,7 +40,7 @@ const updateAccess = createSafeRootHandler(
       resultTx(
         safeDb,
         async (tx) =>
-          await setSkillAccess(
+          await changeSkillAccess(
             tx,
             {
               organizationId: session.activeOrganizationId,

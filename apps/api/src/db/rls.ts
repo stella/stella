@@ -2334,7 +2334,7 @@ export const agentSkillGrantPolicies = () => [
     withCheck: skillGrantWriteCheck,
   }),
   // From this policy on a missing default grant is somebody's decision: the
-  // repair in `skill-grant-backfill.ts` reads it and stops adding defaults.
+  // repair that adds the defaults reads this policy and stops.
   p.pgPolicy("skill_grant_delete", {
     for: "delete",
     to: stella,
