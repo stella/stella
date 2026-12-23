@@ -1,0 +1,44 @@
+[
+  {
+    "tag": "@core-matter-lifecycle",
+    "file": "apps/api/src/handlers/workspaces/unarchive.ts",
+    "search": "      await reopenArchivedMatter({",
+    "replace": "      if (workspaceId === \"\") await reopenArchivedMatter({",
+    "expect": "unarchived matter returns to active status"
+  },
+  {
+    "tag": "@core-task-inbox",
+    "file": "apps/api/src/handlers/tasks/assignees/add.ts",
+    "search": "  fileNotifications(notifications);",
+    "replace": "  if (notifications.length < 0) fileNotifications(notifications);",
+    "expect": "colleague receives task_assigned notification"
+  },
+  {
+    "tag": "@core-deadline",
+    "file": "apps/api/src/lib/workspaces/deadlines/compute.ts",
+    "search": "    computedDate: end.toString(),",
+    "replace": "    computedDate: nominalEnd.toString(),",
+    "expect": "statutory deadline moves past public holiday"
+  },
+  {
+    "tag": "@core-matter-report",
+    "file": "apps/api/src/handlers/reports/build-report-data.ts",
+    "search": "  const contracts: ReportContract[] = entities.map((entity, entityIndex) => {",
+    "replace": "  const contracts: ReportContract[] = entities.slice(0, 0).map((entity, entityIndex) => {",
+    "expect": "exported report DOCX contains the first view row"
+  },
+  {
+    "tag": "@core-firm-setup",
+    "file": "apps/api/src/lib/matter-reference.ts",
+    "search": "        reference: renderMatterReference({\n          pattern,\n          now,\n          seq: sequence,\n          padding,\n        }),",
+    "replace": "        reference: renderMatterReference({\n          pattern: \"{SEQ}\",\n          now,\n          seq: sequence,\n          padding,\n        }),",
+    "expect": "next matter reference uses the configured year-month pattern"
+  },
+  {
+    "tag": "@core-styles-applied",
+    "file": "apps/api/src/handlers/entities/create-blank-document-service.ts",
+    "search": "    styleSetId: style.kind === \"style_set\" ? style.id : null,",
+    "replace": "    styleSetId: null,",
+    "expect": "downloaded DOCX includes the imported custom style"
+  }
+]
