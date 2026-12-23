@@ -49,7 +49,7 @@ export const ClipboardCardPreview = ({
   const rendersHtml =
     item.type === "formattedText" && format === "original" && !query;
   const previewClassName = cn(
-    "text-foreground text-sm leading-5 text-pretty wrap-break-word",
+    "clipboard-card-text text-foreground text-sm leading-5 text-pretty wrap-break-word",
     // HTML collapses its source whitespace; only plain text (and <pre>) keeps it.
     rendersHtml
       ? "clipboard-html [&_blockquote]:border-s-2 [&_blockquote]:ps-3 [&_code]:font-mono [&_li]:ms-4 [&_ol]:list-decimal [&_pre]:whitespace-pre-wrap [&_strong]:font-semibold [&_ul]:list-disc"

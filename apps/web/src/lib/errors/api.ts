@@ -11,6 +11,7 @@ import {
 import {
   SKILL_FROM_CHAT_REFUSAL_CODE,
   SKILL_PROPOSAL_NOT_FOUND_CODE,
+  SKILL_RESOURCE_REFUSAL_CODE,
   SKILL_SOURCE_UNREACHABLE_CODE,
 } from "@stll/api-contract/agent-skills";
 import { CHAT_QUEUE_ERROR_CODE } from "@stll/api-contract/chat-queue";
@@ -34,6 +35,7 @@ import {
   CLAUSE_LIMIT_ERROR_CODE,
   CLAUSE_VERSION_LIMIT_ERROR_CODE,
   ENCRYPTED_CONTENT_ERROR_CODE,
+  FLOW_REVIEW_STEP_CHANGED_CODE,
   IDEMPOTENCY_IN_PROGRESS_CODE,
   IDEMPOTENCY_KEY_REUSED_CODE,
   MEMBER_REMOVAL_BUSY_CODE,
@@ -230,8 +232,32 @@ export function unwrapApiResponse<T>(response: ApiResponse<T>): T {
   return response.data;
 }
 
+/**
+ * Runs a delete. An answer that the item itself is gone is the outcome the
+ * person asked for: someone else, or an earlier attempt whose reply was lost,
+ * already removed it. Any other not-found, such as a feature the person can no
+ * longer use, stays a failure, so the caller names the item's own code.
+ */
+export const deletedOrGone = async <T>(
+  goneCode: Extract<ApiRefusalCode, `${string}_not_found`>,
+  run: () => Promise<T>,
+): Promise<T | null> =>
+  await run().catch((error: unknown) => {
+    if (APIError.is(error) && error.code === goneCode) {
+      return null;
+    }
+    throw error;
+  });
+
+/** The status a proxy refused with, when its answer was not the API's own. */
+const protocolRefusalStatus = (cause: unknown): number | undefined =>
+  ApiProtocolFailure.is(cause) && cause.httpStatus >= CLIENT_ERROR_STATUS
+    ? cause.httpStatus
+    : undefined;
+
 export const toAPIError = (error: ToAPIErrorProps): APIError => {
   if (error.kind !== undefined) {
+    const refusalStatus = protocolRefusalStatus(error.cause);
     const t = getCoreTranslator();
     let message: string;
     switch (error.kind) {
@@ -242,7 +268,10 @@ export const toAPIError = (error: ToAPIErrorProps): APIError => {
         message = t("transportErrors.timeout");
         break;
       case "protocol":
-        message = t("errors.api.unknown");
+        message =
+          refusalStatus === undefined
+            ? t("errors.api.unknown")
+            : localizeAPIError({ status: refusalStatus });
         break;
       case "aborted":
         message = "Request aborted";
@@ -252,7 +281,7 @@ export const toAPIError = (error: ToAPIErrorProps): APIError => {
         panic("Unknown API transport kind", error.kind);
     }
     return new APIError({
-      status: error.status,
+      status: refusalStatus ?? error.status,
       transportKind: error.kind,
       cause: error.cause,
       message,
@@ -555,6 +584,7 @@ export const CHAT_TRANSPORT_ERROR_KEYS = {
 
 const CODE_ERROR_KEYS = {
   [TIME_ENTRY_RATE_REQUIRED_CODE]: "billing.rates.effectiveRateRequired",
+  [FLOW_REVIEW_STEP_CHANGED_CODE]: "errors.apiCodes.flowReviewStepChanged",
   [IDEMPOTENCY_IN_PROGRESS_CODE]: "errors.apiCodes.idempotencyInProgress",
   [IDEMPOTENCY_KEY_REUSED_CODE]: "errors.apiCodes.idempotencyKeyReused",
   ...AI_FAILURE_ERROR_KEYS,
@@ -615,6 +645,9 @@ const CODE_ERROR_KEYS = {
   ai_config_provider_unavailable: "errors.apiCodes.aiConfigProviderUnavailable",
   ai_config_provider_validation_failed:
     "errors.apiCodes.aiConfigProviderValidationFailed",
+  anonymization_term_conflict: "errors.apiCodes.anonymizationTermConflict",
+  anonymization_term_limit_reached:
+    "errors.apiCodes.anonymizationTermLimitReached",
   deepl_key_rejected: "errors.apiCodes.deeplKeyRejected",
   deepl_quota_exceeded: "errors.apiCodes.deeplQuotaExceeded",
   [ENCRYPTED_CONTENT_ERROR_CODE]: "errors.apiCodes.encryptedContent",
@@ -645,6 +678,11 @@ const CODE_ERROR_KEYS = {
   mcp_oauth_registration_refused: "errors.apiCodes.mcpOAuthRegistrationRefused",
   mcp_oauth_registration_unusable:
     "errors.apiCodes.mcpOAuthRegistrationAnswerUnusable",
+  memory_already_everywhere: "memory.everywhere.alreadySaved",
+  memory_content_changed: "memory.everywhere.changed",
+  memory_not_in_use: "memory.everywhere.changed",
+  practice_jurisdiction_limit_reached:
+    "errors.apiCodes.practiceJurisdictionLimitReached",
   provider_key_rejected: "errors.apiCodes.providerKeyRejected",
   provider_rate_limited: "errors.apiCodes.providerRateLimited",
   [SKILL_FROM_CHAT_REFUSAL_CODE.anonymizedThread]:
@@ -658,6 +696,8 @@ const CODE_ERROR_KEYS = {
   [SKILL_FROM_CHAT_REFUSAL_CODE.withdrawn]:
     "errors.apiCodes.skillFromChatWithdrawn",
   [SKILL_PROPOSAL_NOT_FOUND_CODE]: "errors.apiCodes.skillProposalNotFound",
+  [SKILL_RESOURCE_REFUSAL_CODE.linksTooLarge]:
+    "errors.apiCodes.skillResourceLinksTooLarge",
   [SKILL_SOURCE_UNREACHABLE_CODE]: "errors.apiCodes.skillSourceUnreachable",
   [SSO_SIGN_IN_REQUIRED_CODE]: "session.sso.signInRequiredDescription",
   usage_limit_exceeded: "errors.apiCodes.usageLimitExceeded",

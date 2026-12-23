@@ -22,11 +22,9 @@ import {
   guardModelToolSchemas,
   redactModelSystemPrompt,
 } from "@/api/lib/chat/model-ingress-guard";
+import { runFinishedOutcomeOf } from "@/api/lib/chat/run-finished-outcome";
 import { createStreamMessageCapture } from "@/api/lib/chat/stream-message-capture";
-import {
-  finishReasonOf,
-  runFinishedOutcomeOf,
-} from "@/api/lib/chat/tanstack-chat-runtime";
+import { finishReasonOf } from "@/api/lib/chat/tanstack-chat-runtime";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { failureSink } from "@/api/lib/observability/failure";
 import { observeFailure } from "@/api/lib/observability/observe-failure";

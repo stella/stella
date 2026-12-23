@@ -1,5 +1,5 @@
+// parser-output-unchanged: the process entry point registers the publisher request gate; parsed output is unchanged.
 // parser-output-unchanged: The same NALUS transport now owns status evidence in the shared package.
-import "./publisher-request-gate";
 import "@/api/lib/case-law/ingestion-user-agent";
 
 export {

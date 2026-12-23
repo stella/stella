@@ -3,9 +3,10 @@ import * as v from "valibot";
 
 import { TIME_ENTRY_ACTIVITY_GROUP } from "@stll/api-contract";
 
+import { timerCompletionRealtimeUpdates } from "@/api/handlers/realtime-resource-sets";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import { timerParams } from "@/api/lib/billing/time-timers";
-import { scheduleTimerActivityUpdates } from "@/api/lib/push/timer-activity-queue";
+import { announceTimerChange } from "@/api/lib/billing/timer-changes";
 
 import { finalizeTimer } from "./finalize";
 
@@ -18,6 +19,7 @@ const confirmTimer = createSafeRootHandler(
     permissions: { timeEntry: ["create"] },
     accountAccess: ACCOUNT_ACCESS.sandbox,
     featureAccess: { featureId: "time-billing", type: "required" },
+    realtime: timerCompletionRealtimeUpdates,
     mcp: {
       type: "capability",
       reason: "billing_admin",
@@ -66,7 +68,7 @@ const confirmTimer = createSafeRootHandler(
       ),
     );
     if (outcome.isOk()) {
-      scheduleTimerActivityUpdates([owner]);
+      announceTimerChange(owner);
     }
     return Result.ok(yield* outcome);
   },

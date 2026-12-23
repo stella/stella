@@ -12,6 +12,7 @@ import {
   CHAT_SEND_INTENT,
   CHAT_TURN_STEERING,
   chatSendIntent,
+  type ChatSendWait,
   type ChatThreadSendState,
   type ChatTurnSteering,
 } from "@stll/api-contract/chat-send-intent";
@@ -28,7 +29,7 @@ import { Text } from "@stll/ui/text";
 import { useChangeListener } from "@/components/changes";
 import { ChatComposer } from "@/components/chat-composer";
 import { ChatDraftDocuments } from "@/components/chat-draft-document";
-import { ChatInputCard } from "@/components/chat-input-card";
+import { ChatInputCard, compiledDocuments } from "@/components/chat-input-card";
 import type {
   AnswerPendingInput,
   InputNotice,
@@ -66,7 +67,7 @@ import type { AccessTokenSource } from "@/connection/session";
 import { useSession } from "@/connection/session-provider";
 import { ArrowDownIcon } from "@/icons.gen";
 import type { Load } from "@/state/api-request";
-import { waitSendRoute } from "@/state/chat-attachments";
+import { steersDraft, waitSendRoute } from "@/state/chat-attachments";
 import type { ChatDraft, DraftSendMode } from "@/state/chat-attachments";
 import { shownBeforeEdit } from "@/state/chat-edit";
 import { CHAT_FAILURE_KEYS, chatFailureStepsKey } from "@/state/chat-failure";
@@ -78,14 +79,24 @@ import {
 } from "@/state/chat-messages";
 import type { ChatEntry, ChatMessagesPage } from "@/state/chat-messages";
 import {
+  askedQuestionsOf,
   declinedForSteer,
   isSamePendingInput,
+  liveQuestionOf,
+  messageWaitOf,
+  pendingAnswerOfReply,
+  replyPlaceholderKey,
+  replyToLiveQuestion,
   showsPendingInput,
 } from "@/state/chat-pending-input";
 import type { PendingInput } from "@/state/chat-pending-input";
 import { answerEntry } from "@/state/chat-stream";
 import { OWN_PRIVATE_ACCESS } from "@/state/chat-thread-shares";
-import type { ReturnDraft } from "@/state/composer-drafts";
+import {
+  DRAFT_TAKEN,
+  type DraftTake,
+  type ReturnDraft,
+} from "@/state/composer-drafts";
 import { createUserFileLinks } from "@/state/user-file-image";
 import { useAppColors } from "@/theme";
 
@@ -101,7 +112,7 @@ const EMPTY_PAGE: ChatMessagesPage = {
   localRunTarget: undefined,
   // A chat this phone just started is the person's own, shared with no one.
   access: OWN_PRIVATE_ACCESS,
-  authorship: { type: "private" },
+  authorship: { type: "owner" },
 };
 
 /**
@@ -320,6 +331,8 @@ const ThreadEnd = ({
         <LocalRunRequestCard
           onAnswer={turn.answerRequest}
           requests={live.answer.localRunRequests}
+          source={source}
+          threadId={threadId}
         />
       ) : null}
       {answerable &&
@@ -553,8 +566,10 @@ const ThreadMessages = ({
     void refreshPending();
   };
 
-  const { send, steerOffered } = sendRoutingOf({
+  const { placeholderKey, queue, send, steer, steerOffered } = sendRoutingOf({
     anonymized,
+    answerable: actsOn(pausedEntryOf(entries, pending)),
+    documentFailed: t("documentFailed"),
     answerRefused,
     pending,
     setInputNotice,
@@ -666,11 +681,14 @@ const ThreadMessages = ({
         editForm={edits.form}
         markFailure={markFailure}
         matterId={matterId}
+        onQueue={queue}
         onSend={send}
+        onSteer={steer}
         onSentByServer={followServerTurn}
         queuedRightsOf={queuedRightsOf}
         seat={seat}
         personOf={personOf}
+        questionPlaceholder={placeholderKey && t(placeholderKey)}
         self={self}
         shared={shared}
         source={source}
@@ -693,9 +711,12 @@ const ThreadBottom = ({
   editForm,
   markFailure,
   matterId,
+  onQueue,
   onSend,
+  onSteer,
   onSentByServer,
   queuedRightsOf,
+  questionPlaceholder,
   seat,
   personOf,
   self,
@@ -709,9 +730,13 @@ const ThreadBottom = ({
   editForm: ReactNode;
   markFailure: ReturnType<typeof useMarkChatReadWhileOpen>;
   matterId: string | undefined;
+  onQueue: ReturnType<typeof sendRoutingOf>["queue"];
   onSend: ReturnType<typeof sendRoutingOf>["send"];
+  onSteer: ReturnType<typeof sendRoutingOf>["steer"];
   onSentByServer: () => void;
   queuedRightsOf: (senderUserId: string) => QueuedMessageRights;
+  /** What the box asks for while a message answers a question. */
+  questionPlaceholder: string | undefined;
   seat: ChatThreadSeat;
   personOf: ((userId: string) => ChatThreadPerson | undefined) | undefined;
   self: ChatThreadPerson | undefined;
@@ -773,16 +798,16 @@ const ThreadBottom = ({
         <ChatComposer
           busy={turn.busy}
           canStop={turn.canStop}
-          onQueue={turn.queue}
+          onQueue={onQueue}
           onSend={onSend}
-          onSteer={steerOffered ? turn.steer : undefined}
+          onSteer={onSteer}
           onStop={turn.stop}
           // A co-worker writes to everyone in the chat, not to stella alone.
           placeholder={
-            seat.type === "cowork" ? tShare("coworkPlaceholder") : undefined
+            questionPlaceholder ??
+            (seat.type === "cowork" ? tShare("coworkPlaceholder") : undefined)
           }
           sendError={turn.sendError}
-          steerRefusal={turn.steerRefusal}
         />
       </View>
     </View>
@@ -875,19 +900,26 @@ const queueThreadOf = ({
 /**
  * Where a plain send goes, from whether the turn takes a message as the
  * server says (`chatSendIntent`): into the working turn (`steerOffered`), or
- * through `send`, which declines the coding agent's approval a waiting turn
- * shows and steers the resumed turn with the draft. A wait takes a message
- * only there, and only text sent raw is steered.
+ * through `send`, which answers the question a waiting turn shows, or
+ * declines the coding agent's approval it shows and steers the resumed turn
+ * with the draft. Any other wait takes no message, and only text sent raw
+ * answers or is steered.
  */
 const sendRoutingOf = ({
   anonymized,
+  answerable: mayAnswer,
   answerRefused,
+  documentFailed,
   pending,
   setInputNotice,
   setPending,
   turn,
 }: {
   anonymized: boolean;
+  /** What the turn waits for is this person's to answer. */
+  answerable: boolean;
+  /** What a draft the phone could not compile says. */
+  documentFailed: string;
   answerRefused: (asked: Exclude<PendingInput, { type: "elsewhere" }>) => void;
   pending: PendingInput | null;
   setInputNotice: (notice: InputNotice | undefined) => void;
@@ -898,23 +930,68 @@ const sendRoutingOf = ({
     pending === null || pending.type === "elsewhere" ? null : pending;
   const decline =
     answerable === null || anonymized ? null : declinedForSteer(answerable);
-  const steers =
-    chatSendIntent(
-      sendStateOf({
-        busy: turn.busy,
-        steering: turn.steering,
-        waiting: pending !== null,
-        declinable: decline !== null,
-      }),
-      CHAT_MEMBER_SEND_ACTION.send,
-    ) === CHAT_SEND_INTENT.steer;
+  const intent = chatSendIntent(
+    sendStateOf({
+      busy: turn.busy,
+      steering: turn.steering,
+      wait:
+        pending === null
+          ? null
+          : messageWaitOf({ anonymized, mayAnswer, pending }),
+      declinable: decline !== null,
+    }),
+    CHAT_MEMBER_SEND_ACTION.send,
+  );
+  const steers = intent === CHAT_SEND_INTENT.steer;
+  const answersQuestion = intent === CHAT_SEND_INTENT.answerQuestion;
+  /**
+   * Sends the draft as the answer to the question shown; `null` when it
+   * answers none, so it goes the ordinary way.
+   */
+  const reply = (
+    draft: ChatDraft,
+    onRefused: ReturnDraft,
+  ): DraftTake | null => {
+    if (!answersQuestion || answerable === null || !steersDraft(draft)) {
+      return null;
+    }
+    const answer = pendingAnswerOfReply(
+      answerable,
+      draft.text,
+      answerable.type === "steps"
+        ? compiledDocuments(answerable.documents, documentFailed)
+        : {},
+    );
+    if (answer === null) {
+      return "reply-too-long";
+    }
+    setInputNotice(undefined);
+    const isAnswering = turn.answer(answerable, answer, {
+      onAccepted: () => {
+        setPending(null);
+      },
+      // Whatever became of the question, the words are not lost.
+      onNotTaken: onRefused,
+      onRefused: () => {
+        answerRefused(answerable);
+      },
+    });
+    return isAnswering ? DRAFT_TAKEN : null;
+  };
   const declineOffered =
     !turn.busy && steers && answerable !== null && decline !== null;
   const send = (
     draft: ChatDraft,
     onRefused: ReturnDraft,
     mode: DraftSendMode,
-  ): boolean => {
+  ): DraftTake => {
+    if (intent === CHAT_SEND_INTENT.enterInCard) {
+      return "reply-secret-in-card";
+    }
+    const replied = reply(draft, onRefused);
+    if (replied !== null) {
+      return replied;
+    }
     // Only text declines and steers; a draft with files goes the ordinary
     // way, which the server queues behind the wait the member still answers.
     if (
@@ -935,7 +1012,57 @@ const sendRoutingOf = ({
       onRefused,
     });
   };
-  return { send, steerOffered: turn.busy && steers };
+  const steerOffered = turn.busy && steers;
+  const live = liveReplyOf(turn, anonymized);
+  const answering =
+    live?.answering ??
+    (answersQuestion && pending !== null ? askedQuestionsOf(pending) : null);
+  return {
+    /** What the box asks for while a message sent plainly answers a question. */
+    placeholderKey:
+      answering === null ? undefined : replyPlaceholderKey(answering),
+    queue: live?.queue ?? turn.queue,
+    send,
+    steer: live?.reply ?? (steerOffered ? turn.steer : undefined),
+    steerOffered,
+  };
+};
+
+/**
+ * What a draft does with the question the run asks beside its running turn;
+ * `null` while it asks none that concerns a message. A secret asked for keeps
+ * every draft in the box, also one the queue would take.
+ */
+const liveReplyOf = (
+  turn: ReturnType<typeof useChatTurn>,
+  anonymized: boolean,
+) => {
+  const question =
+    turn.live?.answer.status === "streaming"
+      ? liveQuestionOf(turn.live.answer.localRunRequests, turn.steering)
+      : null;
+  const asksSecret = question?.intent === CHAT_SEND_INTENT.enterInCard;
+  // Only raw words answer.
+  if (question === null || (anonymized && !asksSecret)) {
+    return null;
+  }
+  const reply = (draft: ChatDraft, onRefused: ReturnDraft): DraftTake =>
+    // The composer hands a running turn text only.
+    asksSecret || steersDraft(draft)
+      ? replyToLiveQuestion({
+          answer: turn.answerRequest,
+          onRefused,
+          question,
+          steer: () => turn.steer(draft, onRefused),
+          words: draft.text,
+        })
+      : "failed";
+  return {
+    /** The questions a message answers; `null` when it answers none. */
+    answering: asksSecret ? null : question.pause.questions,
+    queue: asksSecret ? reply : undefined,
+    reply,
+  };
 };
 
 /**
@@ -947,19 +1074,21 @@ const sendStateOf = ({
   busy,
   declinable,
   steering,
-  waiting,
+  wait,
 }: {
   busy: boolean;
   declinable: boolean;
   steering: ChatTurnSteering;
-  waiting: boolean;
+  /** What the turn waits for, or `null` when it does not. */
+  wait: ChatSendWait | null;
 }): ChatThreadSendState => {
   if (busy) {
     return { type: "working", steering };
   }
-  if (waiting) {
+  if (wait !== null) {
     return {
       type: "waiting_on_member",
+      wait,
       steering: declinable ? steering : CHAT_TURN_STEERING.notSteerable,
     };
   }
@@ -1063,7 +1192,6 @@ const EmptyThreadLanding = ({
           onSteer={undefined}
           onStop={turn.stop}
           sendError={turn.sendError}
-          steerRefusal={undefined}
         />
       </View>
     </View>

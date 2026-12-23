@@ -4,225 +4,229 @@
 
 One line per column: `table.column  builder  flags  file:line  first sentence of its comment`.
 
-## library_works · `libraryWorks` · library.ts:84 · rls
+## library_works · `libraryWorks` · library.ts:87 · rls
 
 Organization-owned reference work (statutory commentary, monograph, textbook, or manual) in Knowledge → Library.
 
 ```text
-library_works.id               pUuid               pk,not null       library.ts:87
-library_works.organization_id  safeOrganizationId  fk,not null       library.ts:88
-library_works.title            varchar             not null          library.ts:92   Display title of the reference work.
-library_works.authors          jsonb               default,not null  library.ts:94   Ordered author names for bibliographic display and citation.
-library_works.work_kind        text                default,not null  library.ts:96   Classification of the work; commentaries carry a primary statutory act.
-library_works.language         varchar             null              library.ts:101  BCP-47 / ISO-639 language tag of the work's body text.
-library_works.jurisdiction     varchar             null              library.ts:103  Primary legal jurisdiction code (e.g. cz, sk, eu).
-library_works.primary_act_eli  varchar             null              library.ts:105  Logical ELI of the statute this work primarily comments on; no cross-DB FK.
-library_works.created_by       text                fk,not null       library.ts:106
-library_works.updated_by       text                fk,null           library.ts:110
-library_works.created_at       timestamptz         default,not null  library.ts:113
-library_works.updated_at       timestamptz         default,not null  library.ts:114
+library_works.id               pUuid               pk,not null       library.ts:90
+library_works.organization_id  safeOrganizationId  fk,not null       library.ts:91
+library_works.title            varchar             not null          library.ts:95   Display title of the reference work.
+library_works.authors          jsonb               default,not null  library.ts:97   Ordered author names for bibliographic display and citation.
+library_works.work_kind        text                default,not null  library.ts:99   Classification of the work; commentaries carry a primary statutory act.
+library_works.language         varchar             null              library.ts:104  BCP-47 / ISO-639 language tag of the work's body text.
+library_works.jurisdiction     varchar             null              library.ts:106  Primary legal jurisdiction code (e.g. cz, sk, eu).
+library_works.primary_act_eli  varchar             null              library.ts:108  Logical ELI of the statute this work primarily comments on; no cross-DB FK.
+library_works.created_by       text                fk,not null       library.ts:109
+library_works.updated_by       text                fk,null           library.ts:113
+library_works.created_at       timestamptz         default,not null  library.ts:116
+library_works.updated_at       timestamptz         default,not null  library.ts:117
 ```
 
-## library_editions · `libraryEditions` · library.ts:136 · rls
+## library_editions · `libraryEditions` · library.ts:139 · rls
 
 One immutable uploaded edition of a library work, owning its scanned source bytes and pointing at its currently active processing revision.
 
 ```text
-library_editions.id                        pUuid                pk,not null       library.ts:139
-library_editions.organization_id           safeOrganizationId   fk,not null       library.ts:140
-library_editions.work_id                   safeUuid             fk,not null       library.ts:143
-library_editions.edition_label             varchar              null              library.ts:145  Edition label the book states (e.g. "2nd edition, 2025"); null when unknown.
-library_editions.publication_year          integer              null              library.ts:146
-library_editions.publisher                 varchar              null              library.ts:147
-library_editions.isbn                      varchar              null              library.ts:148
-library_editions.primary_act_eli_override  varchar              null              library.ts:150  Optional edition-level override for the commented statute ELI.
-library_editions.editorial_cutoff_date     date                 null              library.ts:154  Editorial legal-state cutoff date used for temporal provision matching.
-library_editions.source_object_key         varchar              not null          library.ts:156  S3 object key storing the immutable uploaded source bytes.
-library_editions.scanState                 storedFileScanState  null              library.ts:157
-library_editions.source_sha256_hex         varchar              not null          library.ts:159  Lowercase hex SHA-256 of the immutable source bytes.
-library_editions.source_mime               varchar              not null          library.ts:160
-library_editions.source_filename           varchar              not null          library.ts:161
-library_editions.source_byte_size          integer              not null          library.ts:162
-library_editions.active_revision_id        safeUuid             null              library.ts:164  Active published revision for readers and search; null until first ready revision.
-library_editions.created_by                text                 fk,not null       library.ts:165
-library_editions.updated_by                text                 fk,null           library.ts:169
-library_editions.created_at                timestamptz          default,not null  library.ts:172
-library_editions.updated_at                timestamptz          default,not null  library.ts:173
+library_editions.id                        pUuid                pk,not null       library.ts:142
+library_editions.organization_id           safeOrganizationId   fk,not null       library.ts:143
+library_editions.work_id                   safeUuid             fk,not null       library.ts:146
+library_editions.edition_label             varchar              null              library.ts:148  Edition label the book states (e.g. "2nd edition, 2025"); null when unknown.
+library_editions.publication_year          integer              null              library.ts:149
+library_editions.publisher                 varchar              null              library.ts:150
+library_editions.isbn                      varchar              null              library.ts:151
+library_editions.primary_act_eli_override  varchar              null              library.ts:153  Optional edition-level override for the commented statute ELI.
+library_editions.editorial_cutoff_date     date                 null              library.ts:157  Editorial legal-state cutoff date used for temporal provision matching.
+library_editions.source_object_key         varchar              not null          library.ts:159  S3 object key storing the immutable uploaded source bytes.
+library_editions.scanState                 storedFileScanState  null              library.ts:160
+library_editions.source_sha256_hex         varchar              not null          library.ts:162  Lowercase hex SHA-256 of the immutable source bytes.
+library_editions.source_mime               varchar              not null          library.ts:163
+library_editions.source_filename           varchar              not null          library.ts:164
+library_editions.source_byte_size          integer              not null          library.ts:165
+library_editions.active_revision_id        safeUuid             null              library.ts:167  Active published revision for readers and search; null until first ready revision.
+library_editions.created_by                text                 fk,not null       library.ts:168
+library_editions.updated_by                text                 fk,null           library.ts:172
+library_editions.created_at                timestamptz          default,not null  library.ts:175
+library_editions.updated_at                timestamptz          default,not null  library.ts:176
 ```
 
-## library_revisions · `libraryRevisions` · library.ts:212 · rls
+## library_revisions · `libraryRevisions` · library.ts:215 · rls
 
 One immutable processing snapshot of an edition, tracking parse completeness and citation extraction readiness independently.
 
 ```text
-library_revisions.id                     pUuid               pk,not null       library.ts:215
-library_revisions.organization_id        safeOrganizationId  fk,not null       library.ts:216
-library_revisions.edition_id             safeUuid            fk,not null       library.ts:219
-library_revisions.revision_number        integer             not null          library.ts:220
-library_revisions.processor_version      integer             default,not null  library.ts:221
-library_revisions.extractor_version      integer             null              library.ts:222
-library_revisions.parse_status           text                default,not null  library.ts:223
-library_revisions.citation_status        text                default,not null  library.ts:227
-library_revisions.completeness_manifest  jsonb               null              library.ts:231
-library_revisions.toc                    jsonb               default,not null  library.ts:234
-library_revisions.error_code             varchar             null              library.ts:235
-library_revisions.error_message          text                null              library.ts:236
-library_revisions.created_at             timestamptz         default,not null  library.ts:237
-library_revisions.updated_at             timestamptz         default,not null  library.ts:238
+library_revisions.id                     pUuid               pk,not null       library.ts:218
+library_revisions.organization_id        safeOrganizationId  fk,not null       library.ts:219
+library_revisions.edition_id             safeUuid            fk,not null       library.ts:222
+library_revisions.revision_number        integer             not null          library.ts:223
+library_revisions.processor_version      integer             default,not null  library.ts:224
+library_revisions.extractor_version      integer             null              library.ts:225
+library_revisions.parse_status           text                default,not null  library.ts:226
+library_revisions.citation_status        text                default,not null  library.ts:230
+library_revisions.completeness_manifest  jsonb               null              library.ts:234
+library_revisions.toc                    jsonb               default,not null  library.ts:237
+library_revisions.error_code             varchar             null              library.ts:238
+library_revisions.error_message          text                null              library.ts:239
+library_revisions.created_at             timestamptz         default,not null  library.ts:240
+library_revisions.updated_at             timestamptz         default,not null  library.ts:241
 ```
 
-## library_source_files · `librarySourceFiles` · library.ts:294 · rls
+## library_source_files · `librarySourceFiles` · library.ts:297 · rls
 
 Immutable scanned source file belonging to an organization's internal library.
 
 ```text
-library_source_files.id                pUuid                pk,not null       library.ts:297
-library_source_files.organization_id   safeOrganizationId   fk,not null       library.ts:298
-library_source_files.object_key        varchar              not null          library.ts:301
-library_source_files.scanState         storedFileScanState  null              library.ts:305
-library_source_files.sha256_hex        varchar              not null          library.ts:306
-library_source_files.mime              varchar              not null          library.ts:307
-library_source_files.filename          varchar              not null          library.ts:308
-library_source_files.byte_size         integer              not null          library.ts:309
-library_source_files.derived_metadata  jsonb                null              library.ts:310
-library_source_files.created_by        text                 fk,not null       library.ts:313
-library_source_files.created_at        timestamptz          default,not null  library.ts:317
+library_source_files.id                pUuid                pk,not null       library.ts:300
+library_source_files.organization_id   safeOrganizationId   fk,not null       library.ts:301
+library_source_files.object_key        varchar              not null          library.ts:304
+library_source_files.scanState         storedFileScanState  null              library.ts:308
+library_source_files.sha256_hex        varchar              not null          library.ts:309
+library_source_files.mime              varchar              not null          library.ts:310
+library_source_files.filename          varchar              not null          library.ts:311
+library_source_files.byte_size         integer              not null          library.ts:312
+library_source_files.derived_metadata  jsonb                null              library.ts:313
+library_source_files.created_by        text                 fk,not null       library.ts:316
+library_source_files.created_at        timestamptz          default,not null  library.ts:320
 ```
 
-## library_revision_parts · `libraryRevisionParts` · library.ts:348 · rls
+## library_revision_parts · `libraryRevisionParts` · library.ts:351 · rls
 
 Revision-owned ordered part manifest joining a `library_revisions` snapshot to one or more immutable `library_source_files`.
 
 ```text
-library_revision_parts.id               pUuid               pk,not null       library.ts:351
-library_revision_parts.organization_id  safeOrganizationId  fk,not null       library.ts:352
-library_revision_parts.edition_id       safeUuid            fk,not null       library.ts:355
-library_revision_parts.revision_id      safeUuid            fk,not null       library.ts:356
-library_revision_parts.source_file_id   safeUuid            fk,not null       library.ts:357
-library_revision_parts.logical_part_id  varchar             not null          library.ts:359  Stable logical part identifier preserved across partial re-uploads (e.g. "p-001").
-library_revision_parts.ordinal          integer             not null          library.ts:360
-library_revision_parts.part_label       varchar             not null          library.ts:361
-library_revision_parts.volume_label     varchar             null              library.ts:362
-library_revision_parts.created_at       timestamptz         default,not null  library.ts:363
+library_revision_parts.id               pUuid               pk,not null       library.ts:354
+library_revision_parts.organization_id  safeOrganizationId  fk,not null       library.ts:355
+library_revision_parts.edition_id       safeUuid            fk,not null       library.ts:358
+library_revision_parts.revision_id      safeUuid            fk,not null       library.ts:359
+library_revision_parts.source_file_id   safeUuid            fk,not null       library.ts:360
+library_revision_parts.logical_part_id  varchar             not null          library.ts:362  Stable logical part identifier preserved across partial re-uploads (e.g. "p-001").
+library_revision_parts.ordinal          integer             not null          library.ts:363
+library_revision_parts.part_label       varchar             not null          library.ts:364
+library_revision_parts.volume_label     varchar             null              library.ts:365
+library_revision_parts.created_at       timestamptz         default,not null  library.ts:366
 ```
 
-## library_ingestion_jobs · `libraryIngestionJobs` · library.ts:408 · rls
+## library_ingestion_jobs · `libraryIngestionJobs` · library.ts:411 · rls
 
 Durable worker queue entry for parsing or extracting citations from one library revision, independent of matter-bound document processing runs.
 
 ```text
-library_ingestion_jobs.id                  pUuid               pk,not null       library.ts:411
-library_ingestion_jobs.organization_id     safeOrganizationId  fk,not null       library.ts:412
-library_ingestion_jobs.edition_id          safeUuid            fk,not null       library.ts:415
-library_ingestion_jobs.revision_id         safeUuid            fk,not null       library.ts:416
-library_ingestion_jobs.stage               text                not null          library.ts:417
-library_ingestion_jobs.status              text                default,not null  library.ts:418
-library_ingestion_jobs.attempt_count       integer             default,not null  library.ts:422
-library_ingestion_jobs.lease_token         uuid                null              library.ts:423
-library_ingestion_jobs.lease_expires_at    timestamptz         null              library.ts:424
-library_ingestion_jobs.next_attempt_at     timestamptz         null              library.ts:425
-library_ingestion_jobs.last_error_code     varchar             null              library.ts:426
-library_ingestion_jobs.last_error_message  text                null              library.ts:427
-library_ingestion_jobs.created_at          timestamptz         default,not null  library.ts:428
-library_ingestion_jobs.updated_at          timestamptz         default,not null  library.ts:429
+library_ingestion_jobs.id                  pUuid               pk,not null       library.ts:414
+library_ingestion_jobs.organization_id     safeOrganizationId  fk,not null       library.ts:415
+library_ingestion_jobs.edition_id          safeUuid            fk,not null       library.ts:418
+library_ingestion_jobs.revision_id         safeUuid            fk,not null       library.ts:419
+library_ingestion_jobs.stage               text                not null          library.ts:420
+library_ingestion_jobs.status              text                default,not null  library.ts:421
+library_ingestion_jobs.attempt_count       integer             default,not null  library.ts:425
+library_ingestion_jobs.lease_token         uuid                null              library.ts:426
+library_ingestion_jobs.lease_expires_at    timestamptz         null              library.ts:427
+library_ingestion_jobs.next_attempt_at     timestamptz         null              library.ts:428
+library_ingestion_jobs.last_error_code     varchar             null              library.ts:429
+library_ingestion_jobs.last_error_message  text                null              library.ts:430
+library_ingestion_jobs.created_at          timestamptz         default,not null  library.ts:431
+library_ingestion_jobs.updated_at          timestamptz         default,not null  library.ts:432
 ```
 
-## library_sections · `librarySections` · library.ts:468 · rls
+## library_sections · `librarySections` · library.ts:471 · rls
 
 One bounded semantic section shard of a processed library revision.
 
 ```text
-library_sections.id                 pUuid               pk,not null       library.ts:471
-library_sections.organization_id    safeOrganizationId  fk,not null       library.ts:472
-library_sections.edition_id         safeUuid            fk,not null       library.ts:475
-library_sections.revision_id        safeUuid            fk,not null       library.ts:476
-library_sections.section_index      integer             not null          library.ts:477
-library_sections.slug               varchar             not null          library.ts:478
-library_sections.title              varchar             not null          library.ts:479
-library_sections.heading_level      integer             default,not null  library.ts:480
-library_sections.parent_section_id  safeUuid            null              library.ts:481
-library_sections.blocks             jsonb               not null          library.ts:482
-library_sections.notes              jsonb               default,not null  library.ts:483
-library_sections.page_provenance    jsonb               default,not null  library.ts:484
-library_sections.plain_text         text                not null          library.ts:488
-library_sections.search_vector      tsvector            null              library.ts:489
-library_sections.scope_act_eli      varchar             null              library.ts:491  Optional section-level statute ELI override for implicit citation resolution.
-library_sections.source_file_id     safeUuid            null              library.ts:493  Optional provenance pointing to the immutable source file & logical part that produced this shard.
-library_sections.logical_part_id    varchar             null              library.ts:494
-library_sections.created_at         timestamptz         default,not null  library.ts:495
-library_sections.updated_at         timestamptz         default,not null  library.ts:496
+library_sections.id                 pUuid               pk,not null       library.ts:474
+library_sections.organization_id    safeOrganizationId  fk,not null       library.ts:475
+library_sections.edition_id         safeUuid            fk,not null       library.ts:478
+library_sections.revision_id        safeUuid            fk,not null       library.ts:479
+library_sections.section_index      integer             not null          library.ts:480
+library_sections.slug               varchar             not null          library.ts:481
+library_sections.title              varchar             not null          library.ts:482
+library_sections.heading_level      integer             default,not null  library.ts:483
+library_sections.parent_section_id  safeUuid            null              library.ts:484
+library_sections.blocks             jsonb               not null          library.ts:485
+library_sections.notes              jsonb               default,not null  library.ts:486
+library_sections.page_provenance    jsonb               default,not null  library.ts:487
+library_sections.plain_text         text                not null          library.ts:491
+library_sections.search_vector      tsvector            null              library.ts:492
+library_sections.scope_act_eli      varchar             null              library.ts:494  Optional section-level statute ELI override for implicit citation resolution.
+library_sections.source_file_id     safeUuid            null              library.ts:496  Optional provenance pointing to the immutable source file & logical part that produced this shard.
+library_sections.logical_part_id    varchar             null              library.ts:497
+library_sections.created_at         timestamptz         default,not null  library.ts:498
+library_sections.updated_at         timestamptz         default,not null  library.ts:499
 ```
 
-## library_editorial_coverages · `libraryEditorialCoverages` · library.ts:538 · rls
+## library_editorial_coverages · `libraryEditorialCoverages` · library.ts:541 · rls
 
 Human-reviewed section-to-provision coverage mappings, stored separately from automated citation extraction so re-extraction never overwrites editorial work.
 
 ```text
-library_editorial_coverages.id                       pUuid               pk,not null       library.ts:541
-library_editorial_coverages.organization_id          safeOrganizationId  fk,not null       library.ts:542
-library_editorial_coverages.edition_id               safeUuid            fk,not null       library.ts:545
-library_editorial_coverages.section_slug             varchar             not null          library.ts:546
-library_editorial_coverages.target_jurisdiction      varchar             not null          library.ts:547
-library_editorial_coverages.target_eli               varchar             not null          library.ts:550
-library_editorial_coverages.target_provision_anchor  varchar             not null          library.ts:551
-library_editorial_coverages.coverage_source          text                default,not null  library.ts:554
-library_editorial_coverages.range_label              varchar             null              library.ts:558
-library_editorial_coverages.reviewed_by              text                fk,not null       library.ts:559
-library_editorial_coverages.reviewed_at              timestamptz         default,not null  library.ts:563
+library_editorial_coverages.id                       pUuid               pk,not null       library.ts:544
+library_editorial_coverages.organization_id          safeOrganizationId  fk,not null       library.ts:545
+library_editorial_coverages.edition_id               safeUuid            fk,not null       library.ts:548
+library_editorial_coverages.section_slug             varchar             not null          library.ts:549
+library_editorial_coverages.target_jurisdiction      varchar             not null          library.ts:550
+library_editorial_coverages.target_eli               varchar             not null          library.ts:553
+library_editorial_coverages.target_provision_anchor  varchar             not null          library.ts:554
+library_editorial_coverages.coverage_source          text                default,not null  library.ts:557
+library_editorial_coverages.range_label              varchar             null              library.ts:561
+library_editorial_coverages.reviewed_by              text                fk,not null       library.ts:562
+library_editorial_coverages.reviewed_at              timestamptz         default,not null  library.ts:566
 ```
 
-## library_citation_occurrences · `libraryCitationOccurrences` · library.ts:603 · rls
+## library_citation_occurrences · `libraryCitationOccurrences` · library.ts:606 · rls
 
 Occurrence-level links from a library section block or note to a public statutory provision or court decision, stored with logical targets (no cross-DB FKs) an…
 
 ```text
-library_citation_occurrences.id                       pUuid               pk,not null       library.ts:606
-library_citation_occurrences.organization_id          safeOrganizationId  fk,not null       library.ts:607
-library_citation_occurrences.edition_id               safeUuid            fk,not null       library.ts:610
-library_citation_occurrences.revision_id              safeUuid            fk,not null       library.ts:611
-library_citation_occurrences.section_id               safeUuid            fk,not null       library.ts:612
-library_citation_occurrences.block_anchor_id          varchar             not null          library.ts:613
-library_citation_occurrences.note_id                  varchar             null              library.ts:614
-library_citation_occurrences.start_offset             integer             not null          library.ts:615
-library_citation_occurrences.end_offset               integer             not null          library.ts:616
-library_citation_occurrences.raw_text                 varchar             not null          library.ts:617
-library_citation_occurrences.relation                 text                not null          library.ts:618
-library_citation_occurrences.evidence                 text                not null          library.ts:621
-library_citation_occurrences.resolution_status        text                not null          library.ts:624
-library_citation_occurrences.target_kind              text                not null          library.ts:627
-library_citation_occurrences.target_jurisdiction      varchar             null              library.ts:630
-library_citation_occurrences.target_eli               varchar             null              library.ts:631
-library_citation_occurrences.target_provision_anchor  varchar             null              library.ts:632
-library_citation_occurrences.target_decision_id       uuid                null              library.ts:636  Logical decision UUID in the public-law corpus; deliberately no SQL FK.
-library_citation_occurrences.target_reference_label   varchar             null              library.ts:637
-library_citation_occurrences.act_context_basis        text                default,not null  library.ts:638
-library_citation_occurrences.temporal_basis           text                default,not null  library.ts:642
-library_citation_occurrences.created_at               timestamptz         default,not null  library.ts:646
+library_citation_occurrences.id                       pUuid               pk,not null       library.ts:609
+library_citation_occurrences.organization_id          safeOrganizationId  fk,not null       library.ts:610
+library_citation_occurrences.edition_id               safeUuid            fk,not null       library.ts:613
+library_citation_occurrences.revision_id              safeUuid            fk,not null       library.ts:614
+library_citation_occurrences.section_id               safeUuid            fk,not null       library.ts:615
+library_citation_occurrences.block_anchor_id          varchar             not null          library.ts:616
+library_citation_occurrences.note_id                  varchar             null              library.ts:617
+library_citation_occurrences.start_offset             integer             not null          library.ts:618
+library_citation_occurrences.end_offset               integer             not null          library.ts:619
+library_citation_occurrences.raw_text                 varchar             not null          library.ts:620
+library_citation_occurrences.relation                 text                not null          library.ts:621
+library_citation_occurrences.evidence                 text                not null          library.ts:624
+library_citation_occurrences.resolution_status        text                not null          library.ts:627
+library_citation_occurrences.target_kind              text                not null          library.ts:630
+library_citation_occurrences.target_jurisdiction      varchar             null              library.ts:633
+library_citation_occurrences.target_eli               varchar             null              library.ts:634
+library_citation_occurrences.target_provision_anchor  varchar             null              library.ts:635
+library_citation_occurrences.target_decision_id       uuid                null              library.ts:639  Logical decision UUID in the public-law corpus; deliberately no SQL FK.
+library_citation_occurrences.target_reference_label   varchar             null              library.ts:640
+library_citation_occurrences.act_context_basis        text                default,not null  library.ts:641
+library_citation_occurrences.temporal_basis           text                default,not null  library.ts:645
+library_citation_occurrences.origin                   text                default,not null  library.ts:649
+library_citation_occurrences.resolution_reason        text                null              library.ts:654  Why a stated target is not confirmed; null for a detected citation.
+library_citation_occurrences.stated_address           varchar             null              library.ts:658  The address the author wrote, kept as it stands in the book.
+library_citation_occurrences.applied_on               date                null              library.ts:665  The day whose wording a statute citation was read against.
+library_citation_occurrences.created_at               timestamptz         default,not null  library.ts:666
 ```
 
-## library_collections · `libraryCollections` · library.ts:723 · rls
+## library_collections · `libraryCollections` · library.ts:751 · rls
 
 Zotero-style organization-wide collection for grouping internal library works.
 
 ```text
-library_collections.id               pUuid               pk,not null       library.ts:726
-library_collections.organization_id  safeOrganizationId  fk,not null       library.ts:727
-library_collections.parent_id        safeUuid            fk,null           library.ts:731  Optional parent collection for Zotero-style nested subcollections.
-library_collections.name             varchar             not null          library.ts:736  Display name of the collection.
-library_collections.color            text                null              library.ts:738  Optional curated color token for visual grouping.
-library_collections.created_by       text                fk,not null       library.ts:739
-library_collections.created_at       timestamptz         default,not null  library.ts:743
-library_collections.updated_at       timestamptz         default,not null  library.ts:744
+library_collections.id               pUuid               pk,not null       library.ts:754
+library_collections.organization_id  safeOrganizationId  fk,not null       library.ts:755
+library_collections.parent_id        safeUuid            fk,null           library.ts:759  Optional parent collection for Zotero-style nested subcollections.
+library_collections.name             varchar             not null          library.ts:764  Display name of the collection.
+library_collections.color            text                null              library.ts:766  Optional curated color token for visual grouping.
+library_collections.created_by       text                fk,not null       library.ts:767
+library_collections.created_at       timestamptz         default,not null  library.ts:771
+library_collections.updated_at       timestamptz         default,not null  library.ts:772
 ```
 
-## library_collection_works · `libraryCollectionWorks` · library.ts:765 · rls
+## library_collection_works · `libraryCollectionWorks` · library.ts:793 · rls
 
 Many-to-many membership linking an internal library work to one or more collections.
 
 ```text
-library_collection_works.organization_id  safeOrganizationId  fk,not null       library.ts:768
-library_collection_works.collection_id    safeUuid            fk,not null       library.ts:771
-library_collection_works.work_id          safeUuid            fk,not null       library.ts:772
-library_collection_works.added_by         text                fk,not null       library.ts:773
-library_collection_works.created_at       timestamptz         default,not null  library.ts:777
+library_collection_works.organization_id  safeOrganizationId  fk,not null       library.ts:796
+library_collection_works.collection_id    safeUuid            fk,not null       library.ts:799
+library_collection_works.work_id          safeUuid            fk,not null       library.ts:800
+library_collection_works.added_by         text                fk,not null       library.ts:801
+library_collection_works.created_at       timestamptz         default,not null  library.ts:805
 ```

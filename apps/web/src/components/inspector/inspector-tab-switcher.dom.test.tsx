@@ -128,9 +128,6 @@ const RailAndSwitcher = () => {
         onActivateTab={activateTab}
         onCloseTab={(tabId) => useInspectorTabsStore.getState().closeTab(tabId)}
         onOpenChat={() => undefined}
-        onSetMinimized={(next) =>
-          useInspectorTabsStore.getState().setMinimized(next)
-        }
         tabs={tabs}
       />
       <header data-testid="phone-header">

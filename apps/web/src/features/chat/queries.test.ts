@@ -4002,7 +4002,7 @@ describe("acquireChatRuntime reconcile", () => {
     overrides: Partial<ChatThreadFetched> = {},
   ): ChatThreadFetched => ({
     access: { type: "owner", sharing: "private" },
-    authorship: { type: "private" },
+    authorship: { type: "owner" },
     activeTurnId: null,
     attachedFiles: { fileCount: 0, files: [] },
     forkProvenance: { type: "none" },

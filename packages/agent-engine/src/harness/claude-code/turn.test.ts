@@ -151,6 +151,7 @@ const eventsOf = async (
   }: { context?: boolean; skillPluginDir?: string | null } = {},
 ): Promise<HarnessEvent[]> => {
   const session = new ClaudeCodeTurnSession({
+    workspaceDir: "/tmp/chat",
     gracePeriodMs: 10,
     detached: () => undefined,
     stellaServer: "stella",
@@ -643,6 +644,7 @@ describe("a Claude Code sign-in that ends soon", () => {
 describe("auto mode unchecked tool approvals", () => {
   test("a can_use_tool request marked auto_mode_unchecked offers only one-off approval options", async () => {
     const session = new ClaudeCodeTurnSession({
+      workspaceDir: "/tmp/chat",
       gracePeriodMs: 50,
       detached: () => undefined,
       stellaServer: "stella",
@@ -684,7 +686,11 @@ describe("auto mode unchecked tool approvals", () => {
       tool_use_id: "tool-1",
       auto_mode_unchecked: true,
       permission_suggestions: [
-        { type: "addRules", rules: [{ toolName: "Bash", ruleContent: "ls" }] },
+        {
+          type: "addRules",
+          behavior: "allow",
+          rules: [{ toolName: "Bash", ruleContent: "ls" }],
+        },
       ],
     });
     const turn = session.turn();

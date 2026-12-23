@@ -10,6 +10,8 @@ import { useTranslations } from "use-intl";
 
 import { useExternalSyncEffect } from "@stll/ui/effects";
 
+import { useFormatter } from "@/i18n/formatting-context";
+
 import {
   type DragAnnouncementDestination,
   type DragAnnouncementPhase,
@@ -18,6 +20,22 @@ import {
   getDragAnnouncementSubject,
   getDropAnnouncementDestination,
 } from "./drag-and-drop-live-region.logic";
+
+type MovedItem = { name: string; index: number; total: number };
+
+/** Announce where an item stands after the keyboard moved it. */
+export const useAnnounceMovedItem = () => {
+  const t = useTranslations("common.dragAndDrop");
+  const format = useFormatter();
+  return ({ name, index, total }: MovedItem) =>
+    announce(
+      t("movedToPosition", {
+        itemName: name,
+        position: format.number(index + 1),
+        total: format.number(total),
+      }),
+    );
+};
 
 export const DragAndDropLiveRegion = () => {
   const t = useTranslations("common.dragAndDrop");

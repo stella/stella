@@ -63,10 +63,10 @@ describe("who may rewrite a message", () => {
 });
 
 describe("what a message says of its latest rewrite", () => {
-  test("reads each message's rewrite from a shared page, and none from a private one", () => {
+  test("reads each message's rewrite from a page members wrote, and none from its owner's", () => {
     const rewrite = editBy(COWORKER);
     const of = messageRewrites({
-      type: "shared",
+      type: "members",
       owner: OWNER,
       authors: [
         {
@@ -85,9 +85,7 @@ describe("what a message says of its latest rewrite", () => {
     expect(of({ id: "message-1" })).toEqual(rewrite);
     expect(of({ id: "message-2" })).toBeNull();
     expect(of({ id: "message-3" })).toBeNull();
-    expect(
-      messageRewrites({ type: "private" })({ id: "message-1" }),
-    ).toBeNull();
+    expect(messageRewrites({ type: "owner" })({ id: "message-1" })).toBeNull();
   });
 
   test("names an editor other than the author, and stays quiet when authors rewrite their own", () => {

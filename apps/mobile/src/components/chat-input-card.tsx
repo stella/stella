@@ -8,7 +8,7 @@ import { useTranslations } from "use-intl";
 import { BROWSER_CONTROL_TOOL_NAME } from "@stll/api-contract/browser-control";
 import {
   ASK_USER_SELECTION,
-  type AskUserAnswer,
+  type AskUserOutput,
   type AskUserQuestion,
   askUserSelectionOf,
 } from "@stll/api-contract/chat-ask-user";
@@ -29,6 +29,7 @@ import {
   EMPTY_LOCAL_RUN_QUESTION_DRAFT,
   localRunAnswersOf,
   localRunOptionLayout,
+  localRunPickedOptionsOf,
   type LocalRunQuestionDraft,
   type LocalRunQuestionPause,
   toggleLocalRunOption,
@@ -39,12 +40,9 @@ import {
   localRunToolView,
 } from "@stll/api-contract/chat-local-run-steps";
 import { USE_CONNECTOR_SECRET_TOOL_NAME } from "@stll/api-contract/chat-secret";
-import { chatToolLabel } from "@stll/api-contract/chat-tool-activity";
-import type { ChatToolGrantScope } from "@stll/api-contract/chat-tool-grants";
 import {
   getCompleteConnectorInputRows,
   getReadableInputRows,
-  humanizeIdentifier,
 } from "@stll/api-contract/chat-tool-input-rows";
 import { createUnsentWords } from "@stll/api-contract/chat-unsent-words";
 import { Button } from "@stll/ui/button";
@@ -52,19 +50,23 @@ import { useExternalSyncEffect, useLatestCallback } from "@stll/ui/effects";
 import { Input } from "@stll/ui/input";
 import { Text } from "@stll/ui/text";
 
-import { useLocalRunSubtitleText } from "@/components/local-run-subtitle";
+import {
+  useAskedToolTitle,
+  useLocalRunSubtitleText,
+} from "@/components/local-run-subtitle";
 import { useThreadDrafts } from "@/components/thread-drafts";
 import { ThreadMatter } from "@/components/thread-matter";
-import { writeFailure, WriteFailureNotice } from "@/components/write-failure";
-import type { WriteFailure } from "@/components/write-failure";
+import { useToolGrant } from "@/components/use-tool-grant";
+import { WriteFailureNotice } from "@/components/write-failure";
 import type { AccessTokenSource } from "@/connection/session";
-import { useSession } from "@/connection/session-provider";
 import { compileDraftDocument } from "@/state/chat-documents";
 import {
   allowedWithGrant,
+  askCardDrafts,
   draftsOfAsk,
   grantableApproval,
   pendingInputKey,
+  questionCardPicks,
   unsentStepWords,
 } from "@/state/chat-pending-input";
 import type {
@@ -76,7 +78,6 @@ import type {
   PendingInput,
 } from "@/state/chat-pending-input";
 import { chatWebUrl } from "@/state/chat-references";
-import { storeToolGrant } from "@/state/chat-tool-grants";
 
 /**
  * Sends the answer to what a turn waits for. `onNotTaken` runs when the turn
@@ -155,7 +156,9 @@ export const ChatInputCard = ({
         ) : null}
         <Text>{t(ELSEWHERE_NOTES[pending.reason])}</Text>
         <View className="flex-row flex-wrap gap-2">
-          {pending.reason === "review" || pending.reason === "other" ? (
+          {pending.reason === "review" ||
+          pending.reason === "secret-question" ||
+          pending.reason === "other" ? (
             <Button
               disabled={busy || refreshing}
               onPress={() => {
@@ -214,6 +217,7 @@ export const ChatInputCard = ({
 const ELSEWHERE_NOTES = {
   browser: "elsewhereBrowser",
   secret: "elsewhereSecret",
+  "secret-question": "elsewhereUnreadable",
   connector: "elsewhereConnector",
   other: "elsewhereUnreadable",
   review: "elsewhereReview",
@@ -257,7 +261,7 @@ const StepsCard = ({
       questions,
       draftsOfAsk(drafts, interruptId),
     );
-    return answers === null ? [] : [[interruptId, answers] as const];
+    return answers === null ? [] : [[interruptId, { answers }] as const];
   });
   const decided = approvals.every(({ interruptId }) =>
     Object.hasOwn(allowed, interruptId),
@@ -265,13 +269,24 @@ const StepsCard = ({
   const complete = decided && asked.length === asks.length;
   const loneApproval = approvals.length === 1 && asks.length === 0;
   const markSent = useKeepUnsentWords(unsentStepWords(asks, drafts));
+  // A message that answers the questions takes the options picked here too.
+  useExternalSyncEffect(() => {
+    const unshare = asks.map(({ interruptId }) =>
+      askCardDrafts.share(interruptId, draftsOfAsk(drafts, interruptId)),
+    );
+    return () => {
+      for (const stop of unshare) {
+        stop();
+      }
+    };
+  }, [asks, drafts]);
 
   const send = (decisions: Readonly<Record<string, boolean>>) => {
     onAnswer(
       {
         type: "steps",
         allowed: decisions,
-        asked: Object.fromEntries<readonly AskUserAnswer[]>(asked),
+        asked: Object.fromEntries<AskUserOutput>(asked),
         documents: compiledDocuments(documents, t("documentFailed")),
       },
       markSent(),
@@ -383,7 +398,7 @@ const StepsCard = ({
 };
 
 /** Each draft compiled as the web compiles it, by its interrupt. */
-const compiledDocuments = (
+export const compiledDocuments = (
   documents: readonly PendingDocument[],
   failedMessage: string,
 ): Record<string, unknown> =>
@@ -518,10 +533,13 @@ const ApprovalRow = ({
   threadId: string;
 }) => {
   const t = useTranslations("chat");
+  const askedToolTitle = useAskedToolTitle();
   const localRunSubtitleText = useLocalRunSubtitleText();
-  const { end } = useSession();
-  const [granting, setGranting] = useState<ChatToolGrantScope>();
-  const [failure, setFailure] = useState<WriteFailure | null>(null);
+  const { failure, grant, granting } = useToolGrant({
+    onGranted,
+    source,
+    threadId,
+  });
   const rowOptions = {
     emptyLabel: t("inputEmpty"),
     input: approval.input,
@@ -541,14 +559,10 @@ const ApprovalRow = ({
           name: approval.toolName,
           input: approval.input,
         }) ?? localRunSubtitleText(local.subtitle));
-  const title = (() => {
-    if (local === null) {
-      return humanizeIdentifier(approval.toolName);
-    }
-    return local.titleKind === null
-      ? t(`tool.${chatToolLabel(approval.toolName)}`)
-      : t(`localRun.title.${local.titleKind}`);
-  })();
+  const title = askedToolTitle({
+    name: approval.toolName,
+    input: approval.input,
+  });
   // A credential-backed call sends exactly these arguments once approved, so
   // the phone shows every one in full, as the web does. A coding agent's
   // step that names what it is about needs no rows; one that names nothing
@@ -562,28 +576,6 @@ const ApprovalRow = ({
       : getReadableInputRows(rowOptions);
   })();
   const held = busy || granting !== undefined;
-
-  const grant = async (scope: ChatToolGrantScope) => {
-    setGranting(scope);
-    setFailure(null);
-    const stored = await storeToolGrant({
-      fetch,
-      scope,
-      source,
-      threadId,
-      toolName: approval.toolName,
-    });
-    setGranting(undefined);
-    if (Result.isOk(stored)) {
-      onGranted();
-      return;
-    }
-    if (stored.error._tag === "SignedOutError") {
-      end(source);
-      return;
-    }
-    setFailure(writeFailure(stored.error));
-  };
 
   return (
     <View className="gap-2">
@@ -621,7 +613,7 @@ const ApprovalRow = ({
               disabled={held}
               loading={granting === "conversation"}
               onPress={() => {
-                void grant("conversation");
+                void grant(approval.toolName, "conversation");
               }}
               size="sm"
               variant="outline"
@@ -632,7 +624,7 @@ const ApprovalRow = ({
               disabled={held}
               loading={granting === "always"}
               onPress={() => {
-                void grant("always");
+                void grant(approval.toolName, "always");
               }}
               size="sm"
               variant="outline"
@@ -702,6 +694,15 @@ export const QuestionCard = ({
   >({});
   const { questions } = pause;
   const markSent = useKeepUnsentWords(unsentOwnWords(questions, drafts));
+  // A message that answers the question takes the options picked here too.
+  useExternalSyncEffect(
+    () =>
+      questionCardPicks.share(
+        pause.interruptId,
+        localRunPickedOptionsOf(questions, drafts),
+      ),
+    [drafts, pause.interruptId, questions],
+  );
   const send = (answers: Record<string, string[]> | null) => {
     onAnswer({ type: "question", answers }, markSent());
   };

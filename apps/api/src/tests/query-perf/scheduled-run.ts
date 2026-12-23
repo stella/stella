@@ -6,6 +6,7 @@ import {
   TransactionRollbackError,
 } from "drizzle-orm";
 
+import { getPublisherRequestGate } from "@stll/case-law-ingestion-core/publisher-request-gate-hook";
 import type { Verdict } from "@stll/db-load-gate/health";
 
 import { createScriptBackfillRuntime } from "@/api/db/backfill-runtime";
@@ -31,6 +32,10 @@ import {
   BACKFILL_CASE_LAW_PROVISION_STATE_TASK,
   createCaseLawProvisionStateBackfillTask,
 } from "@/api/lib/scheduler/tasks/case-law-provision-state-backfill";
+import {
+  createReconcileClaimedErasuresTask,
+  createReconcilePublisherRemovalsTask,
+} from "@/api/lib/scheduler/tasks/case-law-publisher-removals";
 import type { DataExportMaintenanceDependencies } from "@/api/lib/scheduler/tasks/data-export-maintenance";
 import { createLegislationExpressionIdBackfill } from "@/api/lib/scheduler/tasks/legislation-expression-id-backfill";
 import type { SchedulerTaskContext } from "@/api/lib/scheduler/types";
@@ -787,21 +792,29 @@ export const measureScheduledJobRun = async ({
   }
   const task =
     createSchedulerTaskRegistry(
-      noopTask,
-      createCaseLawCoverageRefreshTask({
-        storedAnswerReadable: storedCoverageAnswerReadable,
-        compute: computeCaseLawCoverageAnswer,
-        // The measured run reads every part: a run its own deadline cut short
-        // on a slow machine would measure less work than the code does, so
-        // its clock stands still.
-        clock: () => 0,
-        createRuntime: (options) =>
-          createScriptBackfillRuntime({
-            ...options,
-            readVerdict: async () => await Promise.resolve(admission),
-          }),
-      }),
-      noopTask,
+      {
+        reapOwnerlessChatTurns: noopTask,
+        refreshCaseLawCoverage: createCaseLawCoverageRefreshTask({
+          storedAnswerReadable: storedCoverageAnswerReadable,
+          compute: computeCaseLawCoverageAnswer,
+          // The measured run reads every part: a run its own deadline cut short
+          // on a slow machine would measure less work than the code does, so
+          // its clock stands still.
+          clock: () => 0,
+          createRuntime: (options) =>
+            createScriptBackfillRuntime({
+              ...options,
+              readVerdict: async () => await Promise.resolve(admission),
+            }),
+        }),
+        syncSoftLaw: noopTask,
+        reconcilePublisherRemovals: createReconcilePublisherRemovalsTask({
+          publisherGate: getPublisherRequestGate(),
+        }),
+        reconcileClaimedErasures: createReconcileClaimedErasuresTask({
+          publisherGate: getPublisherRequestGate(),
+        }),
+      },
       {
         // Likewise, the sweep's clock does not advance while it is measured.
         requestReceiptRetention: { elapsedMs: () => 0 },

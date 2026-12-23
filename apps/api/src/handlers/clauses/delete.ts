@@ -4,6 +4,7 @@ import * as v from "valibot";
 
 import type { SafeDb } from "@/api/db/safe-db-types";
 import { clauses } from "@/api/db/schema";
+import { clauseDeleteRealtimeUpdates } from "@/api/handlers/realtime-resource-sets";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
 import type { AuditRecorder } from "@/api/lib/audit-log";
@@ -65,7 +66,11 @@ export const deleteClauseHandler = async function* ({
   );
   if (!deleted) {
     return Result.err(
-      new HandlerError({ status: 404, message: "Clause not found" }),
+      new HandlerError({
+        status: 404,
+        code: "clause_not_found",
+        message: "Clause not found",
+      }),
     );
   }
   return Result.ok({});
@@ -79,6 +84,7 @@ const config = {
     "organization's clause library. This is irreversible.",
   permissions: { clause: ["delete"] },
   accountAccess: ACCOUNT_ACCESS.sandbox,
+  realtime: clauseDeleteRealtimeUpdates,
   mcp: { type: "tool", name: "delete_clause" },
   params: deleteClauseParamsSchema,
 } satisfies HandlerConfig;

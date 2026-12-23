@@ -311,10 +311,13 @@ test("the first message of a new chat, refused before it is stored, goes back in
   server.allowed = true;
   let outcome: unknown;
   await act(async () => {
-    outcome = await page.session().sendMessage({
-      content: REFUSED_TEXT,
-      id: toSafeId<"chatMessage">(REFUSED_ID),
-    });
+    outcome = await page.session().sendMessage(
+      {
+        content: REFUSED_TEXT,
+        id: toSafeId<"chatMessage">(REFUSED_ID),
+      },
+      page.session().sendDestinationOf("send"),
+    );
   });
   expect(outcome).toEqual(CHAT_SEND_SENT);
   await waitFor(() => {
@@ -339,10 +342,13 @@ test("a send refused before it is stored leaves the page for the composer, and i
   const send = async () => {
     let outcome: unknown;
     await act(async () => {
-      outcome = await live.session().sendMessage({
-        content: REFUSED_TEXT,
-        id: toSafeId<"chatMessage">(REFUSED_ID),
-      });
+      outcome = await live.session().sendMessage(
+        {
+          content: REFUSED_TEXT,
+          id: toSafeId<"chatMessage">(REFUSED_ID),
+        },
+        live.session().sendDestinationOf("send"),
+      );
     });
     return outcome;
   };
@@ -391,10 +397,13 @@ test("a send the page's client was still too busy to start is queued, not failed
   ).mockImplementationOnce(async () => await Promise.resolve());
   let outcome: unknown;
   await act(async () => {
-    outcome = await live.session().sendMessage({
-      content: REFUSED_TEXT,
-      id: toSafeId<"chatMessage">(REFUSED_ID),
-    });
+    outcome = await live.session().sendMessage(
+      {
+        content: REFUSED_TEXT,
+        id: toSafeId<"chatMessage">(REFUSED_ID),
+      },
+      live.session().sendDestinationOf("send"),
+    );
   });
   expect(dropped).toHaveBeenCalledTimes(1);
 

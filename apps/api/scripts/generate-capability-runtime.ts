@@ -11,6 +11,8 @@ import {
 import { withGeneratedOutputCache } from "../../../packages/scripts/src/generated-output-cache";
 import { hasPreparedGeneratedSources } from "../../../packages/scripts/src/prepared-generated-sources";
 import { buildCapabilityCatalog } from "./export-capability-catalog";
+import { generatedStoreDir } from "./lib/generated-output-store";
+import { openModuleSummaryStore } from "./lib/module-summary-store";
 import {
   writeCapabilityCatalogRuntime,
   writeCapabilityRuntime,
@@ -45,7 +47,12 @@ if (
     inputs: [...CAPABILITY_RUNTIME_INPUTS, ...CAPABILITY_CACHE_EXCLUSIONS],
     outputs: ["apps/api/src/mcp/generated/**/*.ts"],
     generate: async () => {
-      await generateCapabilityRuntime();
+      const summaries = openModuleSummaryStore({
+        directory: generatedStoreDir("module-summaries"),
+      });
+      const catalog = await buildCapabilityCatalog(summaries);
+      await generateCapabilityRuntime(undefined, catalog);
+      summaries.save();
     },
   });
   process.exit(0);

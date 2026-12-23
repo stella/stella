@@ -35,6 +35,10 @@ export const MEMBER_RUN_QUEUES = [
     module: "apps/api/src/handlers/reports/report-export-queue.ts",
   },
   {
+    queue: "skill-blind-tests",
+    module: "apps/api/src/lib/skill-blind-tests/run-queue.ts",
+  },
+  {
     queue: "organization-data-exports",
     module: "apps/api/src/handlers/data-exports/data-export-worker.ts",
   },
@@ -169,6 +173,13 @@ export const QUEUE_AUTHORITY = {
     revocationTest:
       "apps/api/src/lib/document-review/run-worker-inputs.integration.test.ts",
     reason: "A review the requesting member started.",
+  },
+  "skill-blind-tests": {
+    authority: "member-run",
+    worker: "apps/api/src/lib/skill-blind-tests/run-queue.ts",
+    revocationTest:
+      "apps/api/src/lib/skill-blind-tests/run-queue.integration.test.ts",
+    reason: "A blind test the skill's author started.",
   },
   "document-translation-runs": {
     authority: "member-run",

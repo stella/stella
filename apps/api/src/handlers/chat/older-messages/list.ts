@@ -12,11 +12,11 @@ import {
   loadChatMessagePage,
 } from "@/api/handlers/chat/message-page";
 import { refreshSkillLawNotices } from "@/api/handlers/chat/skill-law-notices";
-import { readableChatThreadPredicate } from "@/api/handlers/chat/thread-shares/access";
-import { readChatThreadAuthorshipOnTx } from "@/api/handlers/chat/thread-shares/authorship";
+import { readPageAuthorshipOnTx } from "@/api/handlers/chat/thread-shares/authorship";
 import { callerVisibleMessages } from "@/api/handlers/chat/thread-shares/reader-view";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
+import { readableChatThreadPredicate } from "@/api/lib/chat/thread-access";
 import { resourceIdSchema } from "@/api/lib/custom-schema";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { brandPersistedUserId } from "@/api/lib/safe-id-boundaries";
@@ -126,26 +126,24 @@ const getOlderMessages = createSafeRootHandler(
         before: cursor,
       }),
     );
-    // Decided by the page's own snapshot: a thread first shared after the
-    // thread read may hold a new co-worker's message on this page. A private
-    // thread names no one, so its page pays for no lookup.
-    const authorship = page.shared
-      ? yield* Result.await(
-          safeDb(
-            async (tx) =>
-              await readChatThreadAuthorshipOnTx({
-                tx,
-                organizationId: session.activeOrganizationId,
-                threadId,
-                ownerUserId,
-                messageIds: page.messages.map((message) => message.id),
-              }),
-          ),
-        )
-      : ({ type: "private" } as const);
+    const authorship =
+      page.writers === "owner"
+        ? ({ type: "owner" } as const)
+        : yield* Result.await(
+            safeDb(
+              async (tx) =>
+                await readPageAuthorshipOnTx({
+                  tx,
+                  organizationId: session.activeOrganizationId,
+                  threadId,
+                  ownerUserId,
+                  page,
+                }),
+            ),
+          );
 
     return Result.ok({
-      /** Who wrote the page, for a shared thread (`ChatThreadAuthorship`). */
+      /** Who wrote the page, unless its owner alone did (`ChatThreadAuthorship`). */
       authorship,
       messages: await refreshSkillLawNotices(
         { scopedDb, memberRole, organizationId: session.activeOrganizationId },

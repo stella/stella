@@ -210,14 +210,6 @@
     "reason": "Write outside handlers that predates the audit scope; triage whether it needs its own audit event."
   },
   {
-    "id": "apps/api/src/lib/anonymization-blacklist.ts::replaceOrganizationAnonymizationBlacklist",
-    "writes": {
-      "delete:anonymizationBlacklistEntries": 1,
-      "insert:anonymizationBlacklistEntries": 1
-    },
-    "reason": "Write outside handlers that predates the audit scope; triage whether it needs its own audit event."
-  },
-  {
     "id": "apps/api/src/lib/auth-artifacts.ts::agentDelegation",
     "writes": {
       "delete:agentDelegation": 1
@@ -1413,13 +1405,6 @@
     "id": "apps/api/src/lib/scheduler/tasks/infosoud.ts::markTrackedCaseSynced",
     "writes": {
       "update:infoSoudTrackedCases": 1
-    },
-    "reason": "Scheduled system job bookkeeping with no member actor; audit when the job changes member-visible state."
-  },
-  {
-    "id": "apps/api/src/lib/scheduler/tasks/memory-curator.ts::sweepLifecyclePhase.transitionBatch",
-    "writes": {
-      "update:aiMemories": 1
     },
     "reason": "Scheduled system job bookkeeping with no member actor; audit when the job changes member-visible state."
   },

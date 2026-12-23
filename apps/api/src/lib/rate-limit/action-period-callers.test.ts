@@ -198,6 +198,8 @@ describe("period identity coverage", () => {
       "handlers/recording-transcriptions/runs/create.ts",
       "handlers/search/refine.ts",
       "handlers/search/summarize.ts",
+      "handlers/skill-blind-tests/create.ts",
+      "handlers/skill-blind-tests/run-again.ts",
       "handlers/skills/drafts/generate.ts",
       "handlers/skills/from-chat/draft.ts",
       "handlers/skills/proposals/from-comments/create.ts",

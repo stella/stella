@@ -6,6 +6,7 @@ import type { TemplatePackCatalogue } from "@stll/template-packs";
 import { TEMPLATE_PACK_SLUG_PATTERN } from "@stll/template-packs/schema";
 
 import type { SafeDb } from "@/api/db/safe-db-types";
+import { templateRealtimeUpdates } from "@/api/handlers/realtime-resource-sets";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type {
   HandlerConfig,
@@ -60,6 +61,7 @@ const config = {
     "and admins only.",
   permissions: TEMPLATE_PACK_INSTALL_PERMISSIONS,
   accountAccess: ACCOUNT_ACCESS.sandbox,
+  realtime: templateRealtimeUpdates,
   mcp: {
     type: "capability",
     reason: "template_authoring_ui",

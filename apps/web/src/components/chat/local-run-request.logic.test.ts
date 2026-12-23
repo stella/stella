@@ -5,12 +5,16 @@ import {
   CHAT_LOCAL_RUN_REQUEST_STATUSES,
   CHAT_LOCAL_RUN_REQUESTS_METADATA_KEY,
   type ChatLocalRunRequest,
+  type ChatLocalRunRequestAsk,
   type ChatLocalRunRequestExpiry,
   type ChatLocalRunRequestStatus,
+  closedLocalRunRequest,
+  firstLocalRunRequest,
   unansweredLocalRunRequest,
 } from "@stll/api-contract/chat-local-run-request";
 
 import {
+  askedLocalRunCall,
   awaitedLocalRunApproval,
   localRunRequestOfCall,
 } from "@/components/chat/local-run-request.logic";
@@ -21,8 +25,17 @@ const REQUEST_ID = "00000000-0000-7000-8000-0000000000a1";
 const approvalAsk = {
   kind: "approval",
   message: "Run the formatter over the draft",
+  scope: {
+    type: "known",
+    paths: [],
+    command: null,
+    fields: [],
+    grants: [],
+    lasting: null,
+  },
   reason: null,
   toolName: "command_execution",
+  toolNamedBy: "harness",
   input: { command: "format draft.txt" },
   approvalKind: null,
   decisions: ["approve", "deny"],
@@ -56,14 +69,15 @@ const commandCall = {
   state: "input-complete",
 } as const;
 
-const pending = (
-  ask: ChatLocalRunRequest["ask"] = approvalAsk,
-): ChatLocalRunRequest => ({
+const pending = (ask: ChatLocalRunRequestAsk = approvalAsk) => ({
   requestId: REQUEST_ID,
   toolCallId: CALL_ID,
   ask,
-  status: "pending",
+  status: "pending" as const,
 });
+
+/** What an approval's request keeps of its ask once it closed. */
+const closedAsk = { kind: "approval", approvalKind: null } as const;
 
 /** Every state a request can be in: each status, and each expiry. */
 const EVERY_REQUEST_STATE: readonly ChatLocalRunRequest[] =
@@ -75,15 +89,16 @@ const EVERY_REQUEST_STATE: readonly ChatLocalRunRequest[] =
           return CHAT_LOCAL_RUN_REQUEST_EXPIRY.map(
             (expiry: ChatLocalRunRequestExpiry) => ({
               ...base,
-              ask: approvalAsk,
+              ask: closedAsk,
               status,
               expiry,
             }),
           );
         case "pending":
+          return [{ ...base, ask: approvalAsk, status }];
         case "resolved":
         case "cancelled":
-          return [{ ...base, ask: approvalAsk, status }];
+          return [{ ...base, ask: closedAsk, status }];
         default:
           status satisfies never;
           return [];
@@ -97,10 +112,7 @@ const metadataOf = (requests: readonly ChatLocalRunRequest[]) => ({
 
 describe("a call's local run request", () => {
   test("is the latest state the answer's metadata names for that call", () => {
-    const resolved: ChatLocalRunRequest = {
-      ...pending(),
-      status: "resolved",
-    };
+    const resolved = closedLocalRunRequest(pending(), { status: "resolved" });
     const other: ChatLocalRunRequest = {
       ...pending(),
       requestId: "00000000-0000-7000-8000-0000000000a2",
@@ -118,6 +130,38 @@ describe("a call's local run request", () => {
     expect(
       localRunRequestOfCall(metadataOf([resolved, other]), CALL_ID),
     ).toEqual(resolved);
+  });
+
+  test("is the one the run still waits on, whatever closed after it", () => {
+    const first = pending();
+    const second = {
+      ...pending(),
+      requestId: "00000000-0000-7000-8000-0000000000a3",
+    };
+    expect(localRunRequestOfCall(metadataOf([first, second]), CALL_ID)).toEqual(
+      second,
+    );
+    const answered = closedLocalRunRequest(second, { status: "resolved" });
+    expect(
+      localRunRequestOfCall(metadataOf([first, answered]), CALL_ID),
+    ).toEqual(first);
+  });
+
+  test("asked first is the one its longest waiting call waits on", () => {
+    const first = pending();
+    const other: ChatLocalRunRequest = {
+      ...pending(),
+      requestId: "00000000-0000-7000-8000-0000000000a2",
+      toolCallId: "local:run-1:item_other",
+    };
+    const again = {
+      ...pending(),
+      requestId: "00000000-0000-7000-8000-0000000000a3",
+    };
+    expect(firstLocalRunRequest([first, other, again])).toEqual(again);
+    const closed = closedLocalRunRequest(first, { status: "resolved" });
+    expect(firstLocalRunRequest([closed, other, again])).toEqual(other);
+    expect(firstLocalRunRequest([closed])).toBeNull();
   });
 
   test("is none for a call no request names, or metadata that does not read", () => {
@@ -151,6 +195,32 @@ describe("a step the run waits on the member's approval for", () => {
     });
     // The fixture differs from what the card would draw without it.
     expect(commandCall).not.toHaveProperty("approval");
+  });
+
+  test("is the call as the request names it while it asks, and as the step opened once answered", () => {
+    const input = { changes: [{ path: "/elsewhere/a.md", kind: "update" }] };
+    const scope = {
+      type: "known" as const,
+      paths: ["/elsewhere/a.md"],
+      command: null,
+      fields: [],
+      grants: [],
+      lasting: null,
+    };
+    const ask = { ...approvalAsk, toolName: "file_change", input, scope };
+    const request = pending(ask);
+    expect(awaitedLocalRunApproval(commandCall, request, true)).toMatchObject({
+      id: CALL_ID,
+      name: "file_change",
+      input,
+    });
+    expect(askedLocalRunCall(commandCall, request).asked).toEqual(ask);
+    expect(
+      askedLocalRunCall(
+        commandCall,
+        closedLocalRunRequest(request, { status: "resolved" }),
+      ),
+    ).toEqual({ part: commandCall, asked: null });
   });
 
   test("is not asked in a turn that no longer runs", () => {

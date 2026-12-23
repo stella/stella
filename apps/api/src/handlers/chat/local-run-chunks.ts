@@ -35,8 +35,11 @@ import {
 import {
   CHAT_LOCAL_RUN_MAX_REQUESTS,
   CHAT_LOCAL_RUN_REQUESTS_METADATA_KEY,
+  CHAT_LOCAL_RUN_TOOL_NAMED_BY,
   type ChatLocalRunRequest,
+  type ChatLocalRunRequestEnd,
   chatLocalRunRequestSchema,
+  closedLocalRunRequest,
   DESKTOP_RUNNER_REQUEST_EVENT,
   type DesktopRunnerRequestEvent,
   desktopRunnerRequestEventSchema,
@@ -141,6 +144,7 @@ import type {
   SequencedRunMessage,
 } from "@/api/lib/desktop-runner/store";
 import type { DatabaseError } from "@/api/lib/errors/tagged-errors";
+import { toolNameOnMcpServer } from "@/api/lib/mcp-upstream/namespace";
 import { failureSink } from "@/api/lib/observability/failure";
 import { logger } from "@/api/lib/observability/logger";
 import { observeFailure } from "@/api/lib/observability/observe-failure";
@@ -161,6 +165,7 @@ import { toUserFileUrl } from "@/api/lib/user-files/types";
 /** What the chunk source reads and commands through. */
 type LocalRunControl = Pick<
   DesktopRunnerControl,
+  | "answerApproval"
   | "interruptRun"
   | "pairAppCall"
   | "pickDesktop"
@@ -722,13 +727,21 @@ const APPROVAL_DECISIONS: ReadonlySet<unknown> = new Set(
   DESKTOP_RUNNER_APPROVAL_DECISIONS,
 );
 
+const TOOL_NAMED_BY: ReadonlySet<unknown> = new Set(
+  CHAT_LOCAL_RUN_TOOL_NAMED_BY,
+);
+
 const approvalInterrupt = (
   { id, toolCallId }: { id: string; toolCallId: string },
   metadata: Readonly<Record<string, unknown>>,
   calls: LocalRunToolCalls,
   callId: CallId,
 ): ChatInterrupt => {
-  const name = calls.get(toolCallId)?.name ?? null;
+  // The step keeps the name it opened with; an approval names the call as it
+  // was when the harness asked, which its input belongs to.
+  const opened = calls.get(toolCallId)?.name ?? null;
+  const asked = metadata["toolName"];
+  const name = opened !== null && typeof asked === "string" ? asked : opened;
   const input = approvalInput(name, metadata["input"]);
   const reason = chatLocalRunApprovalReason(metadata["reason"]);
   const approvalKind = metadata["approvalKind"];
@@ -742,7 +755,11 @@ const approvalInterrupt = (
       kind: "approval",
       reason,
       ...(name === null ? {} : { toolName: name }),
+      ...(TOOL_NAMED_BY.has(metadata["toolNamedBy"])
+        ? { toolNamedBy: metadata["toolNamedBy"] }
+        : {}),
       input,
+      scope: metadata["scope"],
       ...(APPROVAL_KINDS.has(approvalKind) ? { approvalKind } : {}),
       decisions: Array.isArray(decisions)
         ? decisions.filter((decision) => APPROVAL_DECISIONS.has(decision))
@@ -966,11 +983,6 @@ type HarnessError = {
 };
 
 /** How a request's end reads, beside its id. */
-type RequestClosed = DistributiveOmit<DesktopRunnerRequestEvent, "requestId">;
-type DistributiveOmit<T, K extends PropertyKey> = T extends unknown
-  ? Omit<T, K>
-  : never;
-
 /**
  * How a finished run closes a request its computer left open: the computer
  * closes every request at its run's end (`harnessEventsToChunks`), so this
@@ -983,10 +995,19 @@ const REQUEST_CLOSED_BY_OUTCOME = {
   failed: { status: "expired", expiry: "run_failed" },
   limit_reached: { status: "expired", expiry: "run_failed" },
   needs_login: { status: "expired", expiry: "run_failed" },
-} as const satisfies Record<StoredOutcome, RequestClosed>;
+} as const satisfies Record<StoredOutcome, ChatLocalRunRequestEnd>;
 
 /** A request still open when the API ends the read on its own. */
-const REQUEST_LOST: RequestClosed = { status: "expired", expiry: "run_lost" };
+const REQUEST_LOST: ChatLocalRunRequestEnd = {
+  status: "expired",
+  expiry: "run_lost",
+};
+
+/** How a reported request ended, without the request's own id. */
+const endOf = ({
+  requestId: _requestId,
+  ...end
+}: DesktopRunnerRequestEvent): ChatLocalRunRequestEnd => end;
 
 /** The end of a request a stored chunk reports, if that is what it is. */
 const requestEventOf = (
@@ -1012,6 +1033,8 @@ const requestEventOf = (
  */
 const createRunRequests = (rewrite: RewriteContext) => {
   const requests = new Map<string, ChatLocalRunRequest>();
+  /** The approvals the run asked that the answer cannot show. */
+  const unshown = new Set<string>();
   const restated = (): PublicStreamChunk[] => [
     {
       type: EventType.TEXT_MESSAGE_START,
@@ -1033,7 +1056,9 @@ const createRunRequests = (rewrite: RewriteContext) => {
             message: interrupt.message ?? "",
             reason: metadata["reason"] ?? null,
             toolName: metadata["toolName"] ?? null,
+            toolNamedBy: metadata["toolNamedBy"],
             input: metadata["input"],
+            scope: metadata["scope"],
             approvalKind: metadata["approvalKind"] ?? null,
             decisions: metadata["decisions"],
           }
@@ -1044,15 +1069,37 @@ const createRunRequests = (rewrite: RewriteContext) => {
       status: "pending",
       ask,
     });
-    return parsed.success ? parsed.output : null;
+    if (!parsed.success) {
+      logger.warn("chat.local_run.request_unreadable", {
+        runId: rewrite.runnerRunId,
+        requestId: interrupt.id,
+      });
+      return null;
+    }
+    return parsed.output;
+  };
+  /** A question is checked when its event is stored: only an approval can fail. */
+  const leaveUnshown = (interrupt: ChatInterrupt) => {
+    if (
+      isRecord(interrupt.metadata) &&
+      interrupt.metadata["kind"] === "approval"
+    ) {
+      unshown.add(interrupt.id);
+    }
   };
   const tracker = {
+    /** Whether the run asked `requestId` and no card can show it. */
+    isUnshown: (requestId: string): boolean => unshown.has(requestId),
     /** Open what a pause's interrupts ask; chunks only when one is new. */
     open: (interrupts: readonly ChatInterrupt[]): PublicStreamChunk[] => {
       let opened = false;
       for (const interrupt of interrupts) {
         const request = requestOf(interrupt);
-        if (request === null || requests.has(request.requestId)) {
+        if (request === null) {
+          leaveUnshown(interrupt);
+          continue;
+        }
+        if (requests.has(request.requestId)) {
           continue;
         }
         // The list stays within its bound by retiring the oldest closed
@@ -1067,6 +1114,7 @@ const createRunRequests = (rewrite: RewriteContext) => {
             logger.warn("chat.local_run.requests_full", {
               runId: rewrite.runnerRunId,
             });
+            leaveUnshown(interrupt);
             continue;
           }
           requests.delete(retired.requestId);
@@ -1077,12 +1125,15 @@ const createRunRequests = (rewrite: RewriteContext) => {
       return opened ? restated() : [];
     },
     /** Close one request as its run reported; chunks only when it was open. */
-    close: (requestId: string, closed: RequestClosed): PublicStreamChunk[] => {
+    close: (
+      requestId: string,
+      closed: ChatLocalRunRequestEnd,
+    ): PublicStreamChunk[] => {
       const request = requests.get(requestId);
       if (request?.status !== "pending") {
         return [];
       }
-      requests.set(requestId, { ...request, ...closed });
+      requests.set(requestId, closedLocalRunRequest(request, closed));
       return restated();
     },
     /**
@@ -1096,15 +1147,15 @@ const createRunRequests = (rewrite: RewriteContext) => {
       }
       return closed === "malformed"
         ? []
-        : tracker.close(closed.requestId, closed);
+        : tracker.close(closed.requestId, endOf(closed));
     },
     /** Close every request still open, the run's end being `closed`. */
-    closeAll: (closed: RequestClosed): PublicStreamChunk[] => {
+    closeAll: (closed: ChatLocalRunRequestEnd): PublicStreamChunk[] => {
       const open = [...requests.values()].filter(
-        ({ status }) => status === "pending",
+        (request) => request.status === "pending",
       );
       for (const request of open) {
-        requests.set(request.requestId, { ...request, ...closed });
+        requests.set(request.requestId, closedLocalRunRequest(request, closed));
       }
       return open.length === 0 ? [] : restated();
     },
@@ -1141,6 +1192,9 @@ const createRunNotices = (rewrite: RewriteContext) => {
     ];
   };
   return {
+    /** Say `notice` for the run. */
+    add: (notice: ChatLocalRunNotice): PublicStreamChunk[] =>
+      restated(withChatLocalRunNotice(notices, notice)),
     /**
      * What the run reported, if `chunk` is a notice: the restated list
      * (empty when nothing changed or the notice does not read), else `null`.
@@ -1221,7 +1275,7 @@ const finishedRunChunks = ({
 };
 
 /** Telling a turn's agent where the member's files go, on local runs only. */
-export const LOCAL_RUN_OUTPUTS_INSTRUCTIONS = `Files meant for the member go in the outputs/ folder of your working folder, as ${RUN_OUTPUT_FILE_EXTENSIONS.join(", ")}: when your turn ends, the chat shows what you wrote there. Everything else in the working folder, scratch files and caches included, stays on this computer.`;
+export const LOCAL_RUN_OUTPUTS_INSTRUCTIONS = `Files meant for the member go in the outputs/ folder of your working folder, as ${RUN_OUTPUT_FILE_EXTENSIONS.join(", ")}: when your turn ends, the chat shows what you wrote there. Everything else in the working folder, scratch files and caches included, stays on this computer. Create scratch files by path in the folder $TMPDIR names, as in mktemp "$TMPDIR/draft.XXXXXX"; plain mktemp and /tmp may not be writable. On macOS, redirect what textutil converts, as in textutil -convert docx -stdout letter.txt > outputs/letter.docx, instead of letting it save the file.`;
 
 /**
  * Why a lost run ended the turn: its computer was linked again under a new
@@ -1692,8 +1746,7 @@ const isPlainArgs = (value: unknown): value is Record<string, unknown> =>
  * stella server.
  */
 const presentedTool = (name: string, serverName: string): string | null => {
-  const prefix = `mcp__${serverName}__`;
-  const tool = name.startsWith(prefix) ? name.slice(prefix.length) : name;
+  const tool = toolNameOnMcpServer(name, { serverName });
   return chatMcpAppForTool(tool) === undefined ? null : tool;
 };
 
@@ -1808,6 +1861,18 @@ const createRunApps = (context: LocalRunContext, runnerRunId: string) => {
   };
 };
 
+/** The notice of an approval declined because no card can show it. */
+const APPROVAL_NOT_SHOWN = {
+  kind: "approval_not_shown",
+} as const satisfies ChatLocalRunNotice;
+
+/** The ids of the asks in `interrupts` that no card can show. */
+const unshownOf = (
+  runRequests: RunRequests,
+  interrupts: readonly ChatInterrupt[],
+): string[] =>
+  interrupts.flatMap(({ id }) => (runRequests.isUnshown(id) ? [id] : []));
+
 /**
  * What a read of a run had built when it stopped at a position: the calls it
  * saw open, whether the harness finished and with which error, the files and
@@ -1912,6 +1977,9 @@ const foldAdoptedRead = async ({
       }
       if (chunk.outcome?.type === "interrupt") {
         read.runRequests.open(chunk.outcome.interrupts);
+        if (unshownOf(read.runRequests, chunk.outcome.interrupts).length > 0) {
+          read.runNotices.add(APPROVAL_NOT_SHOWN);
+        }
         continue;
       }
       read.finished = true;
@@ -2253,6 +2321,53 @@ const lostRunChunks = (
   ...runNotices.end(),
 ];
 
+/**
+ * Declines the approvals no card can show, so the run goes on. A run that
+ * cannot be told so is stopped, since it would wait for nobody.
+ */
+const unshownApprovals = (
+  { control, owner }: LocalRunContext,
+  runnerRunId: string,
+  { runNotices, runRequests }: Pick<AdoptedRead, "runNotices" | "runRequests">,
+  stopRun: () => Promise<unknown>,
+) => {
+  const deny = async (requestId: string) => {
+    const denied = await control.answerApproval({
+      owner,
+      runId: runnerRunId,
+      requestId,
+      decision: "deny",
+    });
+    if (denied.isErr()) {
+      observeFailure(denied.error, { sink: LOCAL_RUN_STORE_SINK });
+      await stopRun();
+      return;
+    }
+    if (denied.value.type === "command_limit") {
+      await stopRun();
+    }
+  };
+  return {
+    async *decline(
+      interrupts: readonly ChatInterrupt[],
+    ): AsyncGenerator<PublicStreamChunk> {
+      for (const requestId of unshownOf(runRequests, interrupts)) {
+        yield* runNotices.add(APPROVAL_NOT_SHOWN);
+        await deny(requestId);
+      }
+    },
+    /**
+     * The run named the request it asked for. An answer is taken only from
+     * then on, and the ask itself may have come before.
+     */
+    named: async (requestId: string) => {
+      if (runRequests.isUnshown(requestId)) {
+        await deny(requestId);
+      }
+    },
+  };
+};
+
 async function* readRunChunks({
   context,
   runnerRunId,
@@ -2299,6 +2414,7 @@ async function* readRunChunks({
     });
   const held = holdRun(context, runnerRunId, abortSignal);
   const stopRun = held.stop;
+  const unshown = unshownApprovals(context, runnerRunId, initial, stopRun);
   const releaseRun = held.release;
   const gate = releaseGate(handOverSignal);
   const release = () =>
@@ -2402,6 +2518,7 @@ async function* readRunChunks({
               // The answer comes beside the turn (`answer-request.ts`).
               gate.asked(chunk.outcome.interrupts);
               yield* runRequests.open(chunk.outcome.interrupts);
+              yield* unshown.decline(chunk.outcome.interrupts);
               continue;
             }
             // The harness finished its turn: nothing is left to interrupt,
@@ -2413,6 +2530,7 @@ async function* readRunChunks({
           }
           case DESKTOP_RUNNER_DESKTOP_MESSAGE.runApprovalRequest:
             // The chunk stream carries the interrupt the member answers.
+            await unshown.named(message.requestId);
             continue;
           case DESKTOP_RUNNER_DESKTOP_MESSAGE.runFinished:
             releaseRun();

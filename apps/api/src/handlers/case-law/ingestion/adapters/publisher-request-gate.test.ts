@@ -1,11 +1,19 @@
 import { expect, test } from "bun:test";
 
 import { LIMITER_STORE_UNAVAILABLE } from "@stll/api-contract/action-admission";
+import { fetchPublisher } from "@stll/case-law-adapters/retry";
+import { ADAPTER_KEYS } from "@stll/case-law-ingestion-core/case-law-consts";
+import { registerPublisherRequestGate } from "@stll/case-law-ingestion-core/publisher-request-gate-hook";
+import { UNPACED_PUBLISHER_GATE } from "@stll/case-law-ingestion-core/test-fixtures/unpaced-publisher-gate";
 import { TimeoutError } from "@stll/concurrency/with-timeout";
 import { rejectionOf } from "@stll/property-testing/rejection";
 
 import { ActionAdmissionError } from "@/api/lib/errors/action-admission-error";
+import { AdapterFetchError } from "@/api/lib/errors/tagged-errors";
 import { LimiterStoreUnavailableError } from "@/api/lib/rate-limit/store-unavailable";
+import { createTestFetch } from "@/api/tests/helpers/test-fetch";
+import { asFetchMock } from "@/api/tests/helpers/test-tool-set";
+import { HAPPY_PATH_TIMEOUT_MS } from "@/api/tests/test-timeouts";
 
 import { createPublisherRequestSlot } from "./publisher-request-gate";
 
@@ -16,6 +24,8 @@ const CONFIG = {
   publisher: "test",
   cooldown: "shared",
 } as const;
+
+const testFetch = createTestFetch();
 
 for (const failure of ["connect", "command", "timeout", "reply"] as const) {
   test(`publisher ${failure} failures retain the shared unavailable outcome`, async () => {
@@ -61,6 +71,46 @@ for (const failure of ["connect", "command", "timeout", "reply"] as const) {
     }
   });
 }
+
+test.each([{}, { retryPolicy: "publisher-backoff" }] as const)(
+  "a request whose store does not answer is never sent, with %j",
+  async (retries) => {
+    const sent: string[] = [];
+    testFetch.set(
+      asFetchMock(async (input: string | URL | Request) => {
+        sent.push(input instanceof Request ? input.url : String(input));
+        return await Promise.resolve(new Response("served"));
+      }),
+    );
+    registerPublisherRequestGate({
+      createPublisherRequestSlot: (config) =>
+        createPublisherRequestSlot(config, {
+          redis: () => {
+            throw new TypeError("Store unavailable");
+          },
+          sleep: async () => {},
+        }),
+      publisherGateReserves: () => true,
+      openPublisherConnection: UNPACED_PUBLISHER_GATE.openPublisherConnection,
+    });
+    try {
+      const error = await rejectionOf(
+        fetchPublisher("https://publications.europa.eu/resource/x", {
+          ...retries,
+          adapterKey: ADAPTER_KEYS.EU_ECJ,
+          fetchStage: "document",
+          timeoutMs: HAPPY_PATH_TIMEOUT_MS,
+        }),
+      );
+      // The retrying sender reports every failure as the adapter's own.
+      const cause = AdapterFetchError.is(error) ? error.cause : error;
+      expect(cause).toBeInstanceOf(LimiterStoreUnavailableError);
+      expect(sent).toEqual([]);
+    } finally {
+      registerPublisherRequestGate(UNPACED_PUBLISHER_GATE);
+    }
+  },
+);
 
 test("publisher configuration refusals preserve their identity", async () => {
   const cause = new ActionAdmissionError({

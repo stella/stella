@@ -24,6 +24,7 @@ import {
   META_URL_DIAGNOSTICS,
 } from "@stll/case-law-ingestion-core/metadata-urls";
 import { plainTextIngestionResult } from "@stll/case-law-ingestion-core/plain-text-assembly";
+import { getPublisherRequestGate } from "@stll/case-law-ingestion-core/publisher-request-gate-hook";
 import { toMetadataUrl } from "@stll/case-law-parsers/sanitize-url";
 import { compareCodeUnit } from "@stll/collation";
 import { DECISION_IDENTIFIER_TYPES } from "@stll/legal-ast/decision-identifier";
@@ -751,6 +752,7 @@ const crawlCaller: Caller = {
     const run = await Result.tryPromise({
       try: async () =>
         await runIngestionPipeline({
+          publisherGate: getPublisherRequestGate(),
           checkPublisherProceedings: undefined,
           source: sourceLease.source,
           sourceLease,
@@ -837,6 +839,7 @@ describe("crawl cancellation", () => {
           const sourceLease = await leaseFor(sourceId);
           try {
             const result = await runIngestionPipeline({
+              publisherGate: getPublisherRequestGate(),
               checkPublisherProceedings: undefined,
               source: sourceLease.source,
               sourceLease,
@@ -911,6 +914,7 @@ describe("crawl cancellation", () => {
         });
       try {
         const result = await runIngestionPipeline({
+          publisherGate: getPublisherRequestGate(),
           checkPublisherProceedings: undefined,
           source: sourceLease.source,
           sourceLease,
@@ -974,6 +978,7 @@ describe("crawl cancellation", () => {
       });
     try {
       const paused = await runIngestionPipeline({
+        publisherGate: getPublisherRequestGate(),
         checkPublisherProceedings: undefined,
         source: sourceLease.source,
         sourceLease,
@@ -993,6 +998,7 @@ describe("crawl cancellation", () => {
       expect(await sourceCursor(sourceId)).toBe(sourceLease.source.syncCursor);
       expect(await ledgerRows(sourceId)).toEqual([]);
       const resumed = await runIngestionPipeline({
+        publisherGate: getPublisherRequestGate(),
         checkPublisherProceedings: undefined,
         source: sourceLease.source,
         sourceLease,
@@ -1024,6 +1030,7 @@ describe("crawl cancellation", () => {
       });
     try {
       const result = await runIngestionPipeline({
+        publisherGate: getPublisherRequestGate(),
         checkPublisherProceedings: undefined,
         source: sourceLease.source,
         sourceLease,
@@ -1055,6 +1062,7 @@ describe("crawl cancellation", () => {
     let batches = 0;
     try {
       const result = await runIngestionPipeline({
+        publisherGate: getPublisherRequestGate(),
         checkPublisherProceedings: undefined,
         source: sourceLease.source,
         sourceLease,
@@ -1093,6 +1101,7 @@ describe("crawl cancellation", () => {
       });
     try {
       const result = await runIngestionPipeline({
+        publisherGate: getPublisherRequestGate(),
         checkPublisherProceedings: undefined,
         source: sourceLease.source,
         sourceLease,

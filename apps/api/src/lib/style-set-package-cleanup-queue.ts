@@ -317,6 +317,18 @@ export const reconcilePendingStyleSetPackageCleanups = async ({
   return Result.ok(summary);
 };
 
+/** Erase one package object. The caller has established that no row names it. */
+export const eraseStyleSetPackage = async (s3Key: string) => {
+  if (isDeploymentFeatureEnabled("FEATURE_FILE_USAGE_LIMITS")) {
+    return await deleteOrganizationFileWithSignal(
+      s3Key,
+      AbortSignal.timeout(10_000),
+    );
+  }
+  await getS3().delete(s3Key);
+  return Result.ok(undefined);
+};
+
 /**
  * Delete a package object unless a style set still serves it.
  *
@@ -344,17 +356,10 @@ export const deleteUnreferencedStyleSetPackage = async (
     });
     return PACKAGE_CLEANUP_OUTCOME.liveReference;
   }
-  if (isDeploymentFeatureEnabled("FEATURE_FILE_USAGE_LIMITS")) {
-    const deleted = await deleteOrganizationFileWithSignal(
-      s3Key,
-      AbortSignal.timeout(10_000),
-    );
-    deleted.unwrap(
-      "Unreferenced style set package deletion must succeed before clearing its cleanup key",
-    );
-  } else {
-    await getS3().delete(s3Key);
-  }
+  const erased = await eraseStyleSetPackage(s3Key);
+  erased.unwrap(
+    "Unreferenced style set package deletion must succeed before clearing its cleanup key",
+  );
   // audit: skip — cleanup metadata on the already-audited style set.
   // last-editor: none - storage cleanup bookkeeping after a package was replaced
   await db

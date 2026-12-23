@@ -38,6 +38,7 @@ import { parseScannedDocx } from "@/api/lib/file-scan/document-parsers";
 import type { ScannedFile } from "@/api/lib/file-scan/scanned-file";
 
 import { claimSectionSlug } from "./section-slug";
+import { nothingStated, type SectionStatements } from "./section-statements";
 
 export const DEFAULT_MAX_BLOCKS_PER_SHARD = 1000;
 export const DEFAULT_MAX_BYTES_PER_SHARD = 1024 * 1024;
@@ -67,6 +68,7 @@ export type IngestedLibrarySection = {
   pageStart?: number | null;
   pageEnd?: number | null;
   pageProvenance?: LibraryPageProvenanceEntry[];
+  stated: SectionStatements;
 };
 
 export type IngestedLibraryBook = {
@@ -263,6 +265,7 @@ const finalizeRawSections = ({
       parentSectionIndex: null,
       blocks: raw.blocks,
       notes: shardNotes,
+      stated: nothingStated(),
       plainText: collectPlainText(raw.blocks, shardNotes),
     });
   }

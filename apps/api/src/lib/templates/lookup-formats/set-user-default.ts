@@ -69,7 +69,11 @@ export const setLookupFormatUserDefault = async ({
     .limit(1);
   if (target.length === 0) {
     return Result.err(
-      new HandlerError({ status: 404, message: "Saved format not found" }),
+      new HandlerError({
+        status: 404,
+        code: "template_lookup_format_not_found",
+        message: "Saved format not found",
+      }),
     );
   }
   await tx

@@ -36,6 +36,11 @@ export const PROVIDER_SETUP_ERROR_CATALOGUE = {
     field: "apiKey",
     url: "https://console.anthropic.com/settings/organization",
   },
+  [PROVIDER_SETUP_ERROR_CODE.anthropicRetentionRequired]: {
+    provider: "anthropic",
+    field: "apiKey",
+    url: "https://platform.claude.com/data-controls/retention",
+  },
   [PROVIDER_SETUP_ERROR_CODE.openaiProjectOrganizationMismatch]: {
     provider: "openai",
     field: "apiKey",

@@ -1,8 +1,9 @@
 import type { MouseEvent as ReactMouseEvent, RefObject } from "react";
 import { useCallback, useMemo, useRef, useState } from "react";
 
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import type { EditorView } from "@tiptap/pm/view";
+import { Result } from "better-result";
 import { useTranslations } from "use-intl";
 
 import type {
@@ -30,16 +31,10 @@ import { TruncatedText } from "@stll/ui/truncated-text";
 import { containedEventHandler } from "@stll/ui/use-contained-handler";
 
 import type { TranslationKey } from "@/i18n/types";
-import { api } from "@/lib/api";
 import { detached } from "@/lib/detached";
-import { toAPIError } from "@/lib/errors/api";
-import { userErrorMessage } from "@/lib/errors/user-safe";
+import { userErrorFromThrown } from "@/lib/errors/user-safe";
 import { notifyUserError } from "@/lib/errors/user-toast";
-import { useIdempotentSubmit } from "@/lib/idempotency/use-idempotent-submit";
-import {
-  clausesOptions as clauseLibraryOptions,
-  invalidateTemplateClauseSources,
-} from "@/lib/knowledge/queries";
+import { clausesOptions as clauseLibraryOptions } from "@/lib/knowledge/queries";
 import { queryView } from "@/lib/query-view.logic";
 import { toSafeId } from "@/lib/safe-id";
 import { useQueryViewError } from "@/lib/use-query-view";
@@ -60,6 +55,7 @@ import {
   type StudioField,
   useTemplateStudioStore,
 } from "@/routes/knowledge/-components/template-studio-store";
+import { useLinkTemplateClause } from "@/routes/knowledge/-components/use-link-template-clause";
 
 import { type StudioChange, studioDirectives } from "./template-studio-edits";
 
@@ -240,9 +236,8 @@ export const useTemplateStudioSlashMenu = ({
   write,
   upsertField,
 }: UseTemplateStudioSlashMenuOptions) => {
-  const idempotentSubmit = useIdempotentSubmit();
+  const linkClause = useLinkTemplateClause(templateId);
   const t = useTranslations();
-  const queryClient = useQueryClient();
   const [slash, setSlashState] = useState<SlashMenu | null>(null);
   const [slashView, setSlashViewState] = useState<SlashView>("root");
   const [slashHighlight, setSlashHighlightState] = useState(0);
@@ -493,27 +488,18 @@ export const useTemplateStudioSlashMenu = ({
   };
 
   const linkClauseToSlot = async (clauseId: string, slotName: string) => {
-    const response = await idempotentSubmit.run({
-      operation: `templates.${templateId}.clauses.create`,
-      body: { clauseId: toSafeId<"clause">(clauseId), slotName },
-      send: async (body) =>
-        api
-          .templates({ templateId: toSafeId<"template">(templateId) })
-          .clauses.put(body),
-    });
-    if (response.error) {
-      notifyUserError(toAPIError(response.error), t("clauses.linkFailed"), {
-        description: userErrorMessage(
-          response.error,
+    const linked = await Result.tryPromise(
+      async () =>
+        await linkClause({ clauseId: toSafeId<"clause">(clauseId), slotName }),
+    );
+    if (linked.isErr()) {
+      notifyUserError(linked.error.cause, t("clauses.linkFailed"), {
+        description: userErrorFromThrown(
+          linked.error,
           t("common.unexpectedError"),
         ),
       });
-      return;
     }
-    detached(
-      invalidateTemplateClauseSources(queryClient, activeOrganizationId),
-      "template-studio-slash-menu.invalidate",
-    );
   };
 
   const activateSlashClause = (clause: { id: string; title: string }) => {

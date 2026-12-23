@@ -137,6 +137,8 @@ export const AUDIT_RESOURCE_PROJECTIONS = {
     "settings.organization.auditResourceKinds.bilingual_translation_run",
   [AUDIT_RESOURCE_TYPE.DOCUMENT_TRANSLATION_RUN]:
     "settings.organization.auditResourceKinds.document_translation_run",
+  [AUDIT_RESOURCE_TYPE.SKILL_BLIND_TEST]:
+    "settings.organization.auditResourceKinds.skill_blind_test",
   [AUDIT_RESOURCE_TYPE.DOCUMENT_REVIEW_RUN]:
     "settings.organization.auditResourceKinds.document_review_run",
   [AUDIT_RESOURCE_TYPE.ENTITY]:

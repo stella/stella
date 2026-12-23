@@ -1,5 +1,6 @@
 import { useState } from "react";
 
+import { useQueryClient } from "@tanstack/react-query";
 import { useTranslations } from "use-intl";
 
 import { Button } from "@stll/ui/button";
@@ -17,13 +18,17 @@ import { TruncatedText } from "@stll/ui/truncated-text";
 import { usePermissions } from "@/hooks/use-permissions";
 import { useFormatter } from "@/i18n/formatting-context";
 import { api } from "@/lib/api";
-import { invokeAppOnlyWrite } from "@/lib/capabilities/capability-request";
+import {
+  invokeAppOnlyWrite,
+  invokeCapability,
+} from "@/lib/capabilities/capability-request";
 import { detached } from "@/lib/detached";
-import { toAPIError } from "@/lib/errors/api";
+import { deletedOrGone, toAPIError, unwrapApiResponse } from "@/lib/errors/api";
 import { userErrorMessage } from "@/lib/errors/user-safe";
 import { notifyUserError } from "@/lib/errors/user-toast";
 import { exportBlob } from "@/lib/files/export-blob";
 import { downloadFile } from "@/lib/utils";
+import { resourceMutation } from "@/lib/workspace-realtime";
 import {
   CategoryFormDialog,
   CategoryMobileFilterBar,
@@ -67,9 +72,7 @@ type ClauseListProps = {
   onClauseSelect: (clause: ClauseItem) => void;
   onNewClause: () => void;
   onLoadMore: () => void;
-  onCategoriesChanged: () => void;
   onSearch: (q: string) => void;
-  onRefresh: () => void;
   loading: boolean;
 };
 
@@ -84,9 +87,7 @@ export const ClauseList = ({
   onClauseSelect,
   onNewClause,
   onLoadMore,
-  onCategoriesChanged,
   onSearch,
-  onRefresh,
   loading,
 }: ClauseListProps) => {
   const t = useTranslations();
@@ -217,7 +218,6 @@ export const ClauseList = ({
         <ClauseCategorySidebar
           categories={categories}
           labels={categoryLabels}
-          onCategoriesChanged={onCategoriesChanged}
           onSelect={onCategorySelect}
           ops={categoryOps}
           selectedId={selectedCategoryId}
@@ -226,17 +226,12 @@ export const ClauseList = ({
     >
       <CategoryFormDialog
         labels={categoryLabels}
-        onChanged={onCategoriesChanged}
         onOpenChange={setCreateCategoryOpen}
         open={createCategoryOpen}
         ops={categoryOps}
       />
 
-      <ClauseImportDialog
-        onImported={onRefresh}
-        onOpenChange={setImportOpen}
-        open={importOpen}
-      />
+      <ClauseImportDialog onOpenChange={setImportOpen} open={importOpen} />
 
       <div className="flex-1 overflow-y-auto" data-slot="clause-list-body">
         {clauses.length === 0 && !loading && (
@@ -332,7 +327,6 @@ type ClauseCategorySidebarProps = {
   categories: CategoryItem[];
   selectedId: string | null;
   onSelect: (id: string | null) => void;
-  onCategoriesChanged: () => void;
   labels: CategoryLabels;
   ops: CategoryOps;
 };
@@ -344,7 +338,6 @@ const ClauseCategorySidebar = ({
   categories,
   selectedId,
   onSelect,
-  onCategoriesChanged,
   labels,
   ops,
 }: ClauseCategorySidebarProps) => {
@@ -356,7 +349,6 @@ const ClauseCategorySidebar = ({
     <CategorySidebar
       categories={categories}
       labels={labels}
-      onChanged={onCategoriesChanged}
       onSelect={onSelect}
       ops={ops}
       permissions={{ canCreate, canUpdate, canDelete }}
@@ -365,28 +357,53 @@ const ClauseCategorySidebar = ({
   );
 };
 
+const clauseCategories = api["clause-categories"];
+
 /** Clause-categories CRUD wired to the API client. Each op surfaces its own
  *  error toast and resolves to the shared `CategoryOps` contract. */
 const useClauseCategoryOps = (): CategoryOps => {
   const t = useTranslations();
+  const queryClient = useQueryClient();
+  const createCategory = resourceMutation({
+    mutation: "createClauseCategory",
+    queryClient,
+    scope: { type: "organization" },
+    mutationFn: async (name: string) =>
+      unwrapApiResponse(
+        await invokeCapability("clauses.categories.create", async (request) =>
+          clauseCategories.put({ name }, request),
+        ),
+      ),
+  });
+  const renameCategory = resourceMutation({
+    mutation: "renameClauseCategory",
+    queryClient,
+    scope: { type: "organization" },
+    mutationFn: async ({ id, name }: { id: string; name: string }) =>
+      unwrapApiResponse(
+        await invokeCapability("clauses.categories.update", async (request) =>
+          clauseCategories({ categoryId: id }).post({ name }, request),
+        ),
+      ),
+  });
+  const deleteCategory = resourceMutation({
+    mutation: "deleteClauseCategory",
+    queryClient,
+    scope: { type: "organization" },
+    mutationFn: async (id: string) =>
+      await deletedOrGone("category_not_found", async () =>
+        unwrapApiResponse(
+          await invokeCapability("clauses.categories.delete", async (request) =>
+            clauseCategories({ categoryId: id }).delete(undefined, request),
+          ),
+        ),
+      ),
+  });
 
   return useCategoryOps({
-    create: async (name) => {
-      const { data, error } = await api["clause-categories"].put({ name });
-      return { data, error };
-    },
-    rename: async (id, name) => {
-      const { data, error } = await api["clause-categories"]({
-        categoryId: id,
-      }).post({ name });
-      return { data, error };
-    },
-    remove: async (id) => {
-      const { data, error } = await api["clause-categories"]({
-        categoryId: id,
-      }).delete();
-      return { data, error };
-    },
+    create: async (name) => await createCategory(name),
+    rename: renameCategory,
+    remove: deleteCategory,
     saveFailedTitle: t("clauses.saveFailed"),
     deleteFailedTitle: t("clauses.deleteFailed"),
   });

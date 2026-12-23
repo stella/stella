@@ -1,4 +1,3 @@
-import "@/api/handlers/case-law/ingestion/adapters/publisher-request-gate";
 import { Result } from "better-result";
 /**
  * hu-bhgy against payloads eakta.birosag.hu actually served.
@@ -38,6 +37,7 @@ import {
   parseHuStatuteReferences,
   readHuBhgySearch,
 } from "@/api/handlers/case-law/ingestion/adapters/hu-bhgy";
+import { registerSharedPublisherGate } from "@/api/handlers/case-law/ingestion/adapters/publisher-request-gate";
 import { toPlainText } from "@/api/lib/case-law/plain-text";
 import { AdapterFetchError } from "@/api/lib/errors/tagged-errors";
 import { isRecord } from "@/api/lib/type-guards";
@@ -48,6 +48,8 @@ import {
 import { installRecordingLogger } from "@/api/tests/helpers/recording-telemetry";
 import { createTestFetch } from "@/api/tests/helpers/test-fetch";
 import { asFetchMock } from "@/api/tests/helpers/test-tool-set";
+
+registerSharedPublisherGate();
 
 const testFetchState = createTestFetch();
 

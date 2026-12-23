@@ -33,6 +33,12 @@ import {
   mockExtractedClaims,
 } from "@/api/dev/mock-ai-list-verification";
 import {
+  mockBlindTestCauses,
+  mockBlindTestMatching,
+  mockBlindTestPoints,
+  mockBlindTestTurn,
+} from "@/api/dev/mock-ai-skill-blind-tests";
+import {
   mockAiStreamKindChunks,
   mockAiStreamKindOf,
 } from "@/api/dev/mock-ai-stream-kinds";
@@ -719,6 +725,44 @@ const documentToolCall = (
   };
 };
 
+function* requestSecretReplyChunks({
+  messageId,
+  model,
+  runId,
+  threadId,
+  timestamp,
+}: RequestSecretCallChunksOptions): Generator<AdapterYieldChunk> {
+  yield {
+    type: EventType.TEXT_MESSAGE_START,
+    messageId,
+    role: "assistant",
+    model,
+    timestamp,
+  } satisfies AdapterYieldChunk;
+  yield {
+    type: EventType.TEXT_MESSAGE_CONTENT,
+    messageId,
+    delta: "Done.",
+    model,
+    timestamp,
+  } satisfies AdapterYieldChunk;
+  yield {
+    type: EventType.TEXT_MESSAGE_END,
+    messageId,
+    model,
+    timestamp,
+  } satisfies AdapterYieldChunk;
+  yield {
+    type: EventType.RUN_FINISHED,
+    runId,
+    threadId,
+    model,
+    timestamp,
+    finishReason: "stop",
+    usage: mockUsage,
+  } satisfies AdapterYieldChunk;
+}
+
 async function* mockTextChatStream(
   options: Parameters<AnyTextAdapter["chatStream"]>[0],
 ): AsyncGenerator<AdapterYieldChunk> {
@@ -764,6 +808,26 @@ async function* mockTextChatStream(
     return;
   }
 
+  const blindTurn = mockBlindTestTurn({
+    messages,
+    request: latestUserText,
+    system: extractSystemText(options.systemPrompts),
+  });
+  if (blindTurn?.type === "tool") {
+    yield* documentCallChunks({
+      toolCallId: `mock-${blindTurn.name}`,
+      toolCallName: blindTurn.name,
+      serialized: JSON.stringify(blindTurn.input),
+      streamedArguments: false,
+      messageId,
+      model,
+      runId: resolvedRunId,
+      threadId: resolvedThreadId,
+      timestamp,
+    });
+    return;
+  }
+
   const editDocument =
     messages.at(-1)?.role === "tool"
       ? undefined
@@ -792,35 +856,13 @@ async function* mockTextChatStream(
   }
 
   if (requestSecretPhase === "reply") {
-    yield {
-      type: EventType.TEXT_MESSAGE_START,
-      messageId,
-      role: "assistant",
-      model,
-      timestamp,
-    } satisfies AdapterYieldChunk;
-    yield {
-      type: EventType.TEXT_MESSAGE_CONTENT,
-      messageId,
-      delta: "Done.",
-      model,
-      timestamp,
-    } satisfies AdapterYieldChunk;
-    yield {
-      type: EventType.TEXT_MESSAGE_END,
+    yield* requestSecretReplyChunks({
       messageId,
       model,
-      timestamp,
-    } satisfies AdapterYieldChunk;
-    yield {
-      type: EventType.RUN_FINISHED,
       runId: resolvedRunId,
       threadId: resolvedThreadId,
-      model,
       timestamp,
-      finishReason: "stop",
-      usage: mockUsage,
-    } satisfies AdapterYieldChunk;
+    });
     return;
   }
 
@@ -903,13 +945,14 @@ async function* mockTextChatStream(
       } satisfies AdapterYieldChunk;
     }
   } else {
+    const reply =
+      createDocumentPhase === "reply"
+        ? E2E_CREATE_DOCUMENT_REPLY
+        : MOCK_CHAT_REPLY;
     yield {
       type: EventType.TEXT_MESSAGE_CONTENT,
       messageId,
-      delta:
-        createDocumentPhase === "reply"
-          ? E2E_CREATE_DOCUMENT_REPLY
-          : MOCK_CHAT_REPLY,
+      delta: blindTurn?.text ?? reply,
       model,
       timestamp,
     } satisfies AdapterYieldChunk;
@@ -1275,6 +1318,22 @@ export const mockStructuredData = (
     JSON.stringify(properties["grades"]).includes("qualifiers")
   ) {
     return { grades: mockClaimGrades(getLatestUserText([...messages])) };
+  }
+
+  // The three structured steps of a blind test of a skill — answered from the
+  // request (apps/api/src/dev/mock-ai-skill-blind-tests.ts).
+  if ("points" in properties) {
+    const request = getLatestUserText([...messages]);
+    const points = JSON.stringify(properties["points"]);
+    if ("extras" in properties) {
+      return mockBlindTestMatching(request);
+    }
+    if (points.includes('"needed"')) {
+      return { points: mockBlindTestCauses(request) };
+    }
+    if (points.includes('"deadline"')) {
+      return { points: mockBlindTestPoints(request) };
+    }
   }
 
   // playbook.verdict — tier-match. Return a plain "deviation" with no `matched`

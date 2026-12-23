@@ -1,4 +1,3 @@
-import "@/api/lib/rate-limit/publisher-request-gate";
 import { panic, Result, TaggedError } from "better-result";
 
 import { readPublisherCooldown } from "@stll/case-law-adapters/publisher-policy";

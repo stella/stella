@@ -200,6 +200,11 @@ describe("a local turn another task adopted", () => {
           requestId: REQUEST_ID,
           kind: "command",
           toolCall,
+          paths: [],
+          fields: [],
+          grants: [],
+          lasting: null,
+          toolNamedBy: "harness",
           reason: "Run the test suite",
           options: [
             { id: "accept", decision: "approve" },
@@ -235,7 +240,7 @@ describe("a local turn another task adopted", () => {
       {
         requestId: REQUEST_ID,
         status: "resolved",
-        ask: { kind: "approval", decisions: ["approve", "deny"] },
+        ask: { kind: "approval", approvalKind: "command" },
       },
     ]);
     // Together they read as one uninterrupted read.

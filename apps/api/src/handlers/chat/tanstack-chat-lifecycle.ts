@@ -12,7 +12,7 @@ import { panic } from "better-result";
 
 import { ownEntry } from "@stll/api-contract/own-key";
 
-import { runFinishedOutcomeOf } from "@/api/lib/chat/tanstack-chat-runtime";
+import { runFinishedOutcomeOf } from "@/api/lib/chat/run-finished-outcome";
 
 export type TanStackChatTerminalEvent =
   | { type: "completed"; context: ChatMiddlewareContext; info: FinishInfo }

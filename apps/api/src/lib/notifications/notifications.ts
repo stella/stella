@@ -8,6 +8,7 @@ import {
 } from "@stll/api-contract/notification-preferences";
 import type { NotificationChannel } from "@stll/api-contract/notification-preferences";
 import type {
+  NOTIFICATION_ENTITY_TYPE,
   NOTIFICATION_KIND,
   NotificationEntityType,
   NotificationKind,
@@ -59,8 +60,12 @@ type TotalEntityRefMap<
  * the matter the producer already validated, never a value off a request body.
  */
 type NotificationEntityRefByKind = TotalEntityRefMap<{
+  // A comment on a list item points at the item, one on a document at the
+  // document; each opens on its own surface.
   [NOTIFICATION_KIND.MENTION]: {
-    entityType: "entity";
+    entityType:
+      | typeof NOTIFICATION_ENTITY_TYPE.DOCUMENT
+      | typeof NOTIFICATION_ENTITY_TYPE.ENTITY;
     entityId: SafeId<"entity">;
     workspaceId: SafeId<"workspace">;
   };

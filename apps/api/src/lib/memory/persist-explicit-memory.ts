@@ -716,7 +716,6 @@ export const persistExplicitMemory = async ({
       status: "active",
       archivedAt: null,
       supersededById: null,
-      lastUsedAt: new Date(),
       ...metadataSet,
     })
     .where(eq(aiMemories.id, existing.id));

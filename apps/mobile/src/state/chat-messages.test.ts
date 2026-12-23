@@ -3,6 +3,7 @@ import { describe, expect, test } from "bun:test";
 import {
   CHAT_LOCAL_RUN_REQUESTS_METADATA_KEY,
   type ChatLocalRunRequest,
+  closedLocalRunRequest,
 } from "@stll/api-contract/chat-local-run-request";
 
 import type { Fetch } from "@/connection/http";
@@ -333,8 +334,17 @@ describe("what a thread shows of a stored message", () => {
       ask: {
         kind: "approval",
         message: "Run the formatter over the draft",
+        scope: {
+          type: "known",
+          paths: [],
+          command: null,
+          fields: [],
+          grants: [],
+          lasting: null,
+        },
         reason: null,
         toolName: "command_execution",
+        toolNamedBy: "harness",
         input: { command: "format draft.txt" },
         approvalKind: null,
         decisions: ["approve", "deny"],
@@ -349,32 +359,27 @@ describe("what a thread shows of a stored message", () => {
         metadata: { [CHAT_LOCAL_RUN_REQUESTS_METADATA_KEY]: requests },
       })?.unansweredRequests;
     const finished = (requestId: string) =>
-      ({
-        ...pending,
-        requestId,
-        status: "expired",
-        expiry: "run_finished",
-      }) as const satisfies ChatLocalRunRequest;
+      closedLocalRunRequest(
+        { ...pending, requestId },
+        { status: "expired", expiry: "run_finished" },
+      );
     expect(
       answer([
         finished("00000000-0000-7000-8000-0000000000b2"),
         finished("00000000-0000-7000-8000-0000000000b3"),
-        {
-          ...pending,
-          requestId: "00000000-0000-7000-8000-0000000000b4",
-          status: "cancelled",
-        },
+        closedLocalRunRequest(
+          { ...pending, requestId: "00000000-0000-7000-8000-0000000000b4" },
+          { status: "cancelled" },
+        ),
       ]),
     ).toEqual(["runFinished", "cancelled"]);
     expect(
       answer([
         pending,
-        {
-          ...pending,
-          requestId: "00000000-0000-7000-8000-0000000000b5",
-          status: "resolved",
-          decision: "approve",
-        },
+        closedLocalRunRequest(
+          { ...pending, requestId: "00000000-0000-7000-8000-0000000000b5" },
+          { status: "resolved", decision: "approve" },
+        ),
       ]),
     ).toBeUndefined();
   });
@@ -402,7 +407,7 @@ describe("what a thread shows of a stored message", () => {
 /** A thread of the reader's own that no one else reads. */
 const OWN_THREAD: { access: unknown; authorship: unknown } = {
   access: { type: "owner", sharing: "private" },
-  authorship: { type: "private" },
+  authorship: { type: "owner" },
 };
 
 describe("reading a thread", () => {
@@ -455,7 +460,7 @@ describe("reading a thread", () => {
     ).toEqual(["m0"]);
     // It says who wrote it, so the thread knows those people too.
     expect(older.isOk() ? older.value.authorship : null).toEqual({
-      type: "private",
+      type: "owner",
     });
     expect(calls).toEqual([
       "https://stella.example.com/v1/chat/threads/t%201/messages?workspaceId=matter%201",
@@ -495,7 +500,7 @@ describe("reading a thread", () => {
         },
         // The page names the messages it holds; a2 is not named yet.
         authorship: {
-          type: "shared",
+          type: "members",
           owner,
           authors: [
             { messageId: "q1", author: owner, edit: null, rewrite: null },

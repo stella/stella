@@ -223,6 +223,7 @@ import {
 import { ResumedAnswers } from "@/api/handlers/chat/resumed-answers";
 import {
   compactMessagesForContext,
+  historyForStepCompaction,
   markChatCompactionDue,
   selectMessagesForContextInput,
 } from "@/api/handlers/chat/send-message-compaction";
@@ -258,10 +259,6 @@ import {
   createChatThirdPartyBoundary,
   storedRestorationsOf,
 } from "@/api/handlers/chat/third-party-boundary";
-import {
-  refuseComputerWhileCoworking,
-  sharedScopeRefusalOf,
-} from "@/api/handlers/chat/thread-shares/access";
 import {
   createToolReadScopeRecorder,
   recordToolReadScope,
@@ -406,6 +403,10 @@ import {
   storedChatRunTarget,
   turnRunTarget,
 } from "@/api/lib/chat/run-target";
+import {
+  refuseComputerWhileCoworking,
+  sharedScopeRefusalOf,
+} from "@/api/lib/chat/thread-access";
 import { personalContextAllowed } from "@/api/lib/chat/thread-context-mode";
 import {
   type ChatThreadNamesRead,
@@ -2116,7 +2117,6 @@ type LoadStoredHistoryOptions = {
   rewrittenOnAcceptance: readonly SafeId<"chatMessage">[];
   safeDb: SafeDb;
   threadId: SafeId<"chatThread">;
-  userId: SafeId<"user">;
 };
 
 /** What the client is shown of a run's history as stored, read the way the
@@ -2126,10 +2126,9 @@ const loadStoredHistory = async ({
   rewrittenOnAcceptance,
   safeDb,
   threadId,
-  userId,
 }: LoadStoredHistoryOptions): Promise<Result<StoredHistory, SafeDbError>> => {
   const loadServed = async (messageIds: readonly SafeId<"chatMessage">[]) =>
-    await loadClientMessages({ messageIds, safeDb, threadId, userId });
+    await loadClientMessages({ messageIds, safeDb, threadId });
   const rewritten = await loadServed(rewrittenOnAcceptance);
   if (Result.isError(rewritten)) {
     return Result.err(rewritten.error);
@@ -3725,8 +3724,10 @@ export const createSendMessage = (
 
         // Never fails the turn: a failed compaction carries the newest history
         // that fits instead (`compactChatMessages`).
-        const messagesForContext = await dependencies.compactMessagesForContext(
-          {
+        const messagesForContext = await compactBeforeResponse({
+          body,
+          compact: dependencies.compactMessagesForContext,
+          input: {
             abortSignal: createMeteredAIAbortSignal(),
             admission: modelAdmission,
             boundary: thirdPartyBoundary,
@@ -3742,7 +3743,7 @@ export const createSendMessage = (
             userId: user.id,
             workspaceId,
           },
-        );
+        });
         if (isClientConnectionAborted()) {
           yield* Result.await(lifecycle.interruptCurrentTurn());
           return Result.err(
@@ -4178,7 +4179,6 @@ export const createSendMessage = (
           rewrittenOnAcceptance,
           safeDb,
           threadId: body.threadId,
-          userId: user.id,
         });
         if (Result.isError(storedHistory)) {
           await lifecycle.failCurrentTurn("internal", true);
@@ -4647,6 +4647,32 @@ const turnRunModeOf = (
 ): ChatSendRequest["runMode"] =>
   body.runTarget?.kind === "local" ? CHAT_RUN_MODE.agent : body.runMode;
 
+type CompactBeforeResponseOptions = {
+  body: Pick<ChatSendRequest, "consult" | "runMode" | "runTarget">;
+  compact: SendMessageDependencies["compactMessagesForContext"];
+  input: Parameters<SendMessageDependencies["compactMessagesForContext"]>[0];
+};
+
+/**
+ * A harness and a consult's participants read the history as the send hands it
+ * over, and an anonymized turn masks all of it, so these turns compact it
+ * before the response starts. Every other turn brings it within budget at its
+ * own model steps, the first included, inside the open response, where a
+ * summary has the time it needs.
+ */
+const compactBeforeResponse = async ({
+  body,
+  compact,
+  input,
+}: CompactBeforeResponseOptions): ReturnType<
+  SendMessageDependencies["compactMessagesForContext"]
+> =>
+  turnRunModeOf(body) === CHAT_RUN_MODE.agent ||
+  body.consult !== undefined ||
+  input.boundary.type !== "raw"
+    ? await compact(input)
+    : historyForStepCompaction(input);
+
 type PrepareChatContextProps = {
   /** What the turn may draw on that is one person's own. */
   contextMode: ChatThreadContextMode;
@@ -4727,19 +4753,17 @@ const auditedLocalRunAttachments = async ({
   messages,
   recordAuditEvent,
   safeDb,
-  userId,
   workspaceId,
 }: {
   binaryOnly?: boolean | undefined;
   messages: ChatMessage[];
   recordAuditEvent: AuditRecorder;
   safeDb: SafeDb;
-  userId: SafeId<"user">;
   workspaceId: SafeId<"workspace"> | null;
 }) =>
   await Result.gen(async function* () {
     const attachments = yield* Result.await(
-      localRunAttachmentsOf({ binaryOnly, messages, safeDb, userId }),
+      localRunAttachmentsOf({ binaryOnly, messages, safeDb }),
     );
     if (attachments.length > 0) {
       yield* Result.await(
@@ -4875,7 +4899,6 @@ const prepareChatContext = async ({
               messages: messageWindow,
               recordAuditEvent,
               safeDb,
-              userId,
               workspaceId,
             }),
           )

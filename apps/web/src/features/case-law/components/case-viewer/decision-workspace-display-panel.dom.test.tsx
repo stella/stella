@@ -171,6 +171,7 @@ const renderReader = async () => {
         </header>
         <DecisionWorkspace
           aiMode="gated"
+          onRequestAnalysis={() => {}}
           decision={decision}
           rest={DOCUMENT_REST_COMPLETE}
           decisionId={decision.id}

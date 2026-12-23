@@ -27,6 +27,7 @@ export const BULLMQ_QUEUE_HOSTS = {
   "push-notifications": "api",
   "recording-transcriptions": "api",
   "report-exports": "api",
+  "skill-blind-tests": "api",
   "style-set-package-cleanup": "api",
   "timer-activity-updates": "api",
   "uploaded-mail-correspondence": "api",

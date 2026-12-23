@@ -178,6 +178,3 @@ export const DESKTOP_RUNNER_REASONING_EFFORTS = [
 ] as const;
 export type DesktopRunnerReasoningEffort =
   (typeof DESKTOP_RUNNER_REASONING_EFFORTS)[number];
-
-/** Longest message one `run.input` steers a running turn with. */
-export const DESKTOP_RUNNER_MAX_INPUT_TEXT_LENGTH = 65_536;

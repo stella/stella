@@ -4,6 +4,7 @@ import { appendFile } from "node:fs/promises";
 
 import { withPublisherRequestRateLimit } from "@stll/case-law-adapters/publisher-policy";
 import { ADAPTER_KEYS } from "@stll/case-law-ingestion-core/case-law-consts";
+import type { RegisteredPublisherGate } from "@stll/case-law-ingestion-core/publisher-request-gate-hook";
 import { chunk as chunkItems } from "@stll/concurrency/chunk";
 import { initialBatchState } from "@stll/db-load-gate/health";
 import { Temporal } from "@stll/time";
@@ -271,6 +272,7 @@ const heldIdentitiesIn =
   };
 
 type VariantIngestOptions = {
+  publisherGate: RegisteredPublisherGate;
   ingestionDb: CaseLawIngestionHandle;
   sourceId: SafeId<"caseLawSource">;
   /** Null in a plan run, which never ingests. */
@@ -305,6 +307,7 @@ export const classifyVariantWrite = (
 
 /** Fetch one variant through the adapter and write it through the pipeline. */
 const ingestVariantWith = ({
+  publisherGate,
   ingestionDb,
   sourceId,
   sourceLease,
@@ -326,6 +329,7 @@ const ingestVariantWith = ({
             sourceId,
             async () =>
               await readDecisionsByCelex({
+                publisherGate,
                 celexNumbers: [celex],
                 languages: [language],
                 signal: AbortSignal.any([
@@ -375,10 +379,11 @@ const journalTo =
   };
 
 const listMonthWith =
-  (signal: AbortSignal) =>
+  (signal: AbortSignal, publisherGate: RegisteredPublisherGate) =>
   async (month: EcjBackfillMonth): Promise<readonly EcjCelexVariant[]> => {
     const [year = 0, index = 0] = month.split("-").map(Number);
     return await listEcjMonthVariants({
+      publisherGate,
       year,
       month: index,
       signal: AbortSignal.any([
@@ -389,6 +394,7 @@ const listMonthWith =
   };
 
 type BackfillSessionOptions = {
+  publisherGate: RegisteredPublisherGate;
   flags: BackfillFlags;
   rootDb: CaseLawRootHandle;
   ingestionDb: CaseLawIngestionHandle;
@@ -397,6 +403,7 @@ type BackfillSessionOptions = {
 };
 
 const runBackfillSession = async ({
+  publisherGate,
   flags,
   rootDb,
   ingestionDb,
@@ -411,6 +418,7 @@ const runBackfillSession = async ({
   process.once("SIGINT", () => interruption.abort());
   process.once("SIGTERM", () => interruption.abort());
   const ingest = ingestVariantWith({
+    publisherGate,
     ingestionDb,
     sourceId,
     sourceLease,
@@ -427,7 +435,7 @@ const runBackfillSession = async ({
         maxMonths: flags.maxMonths,
         maxIngests: flags.maxIngests,
         signal: interruption.signal,
-        listMonth: listMonthWith(interruption.signal),
+        listMonth: listMonthWith(interruption.signal, publisherGate),
         identityOf: ({ celex, language }) =>
           ecjSourceDocumentId(celex, language.toLowerCase()),
         heldIdentities: heldIdentitiesIn(ingestionDb, sourceId),
@@ -447,6 +455,7 @@ const runBackfillSession = async ({
 
 export const runEuEcjLanguageBackfill = async (
   argv: readonly string[],
+  publisherGate: RegisteredPublisherGate,
 ): Promise<number> => {
   if (argv.includes("--help") || argv.includes("-h")) {
     console.log(USAGE);
@@ -478,6 +487,7 @@ export const runEuEcjLanguageBackfill = async (
         await refreshCorpusS3();
       }
       return await runBackfillSession({
+        publisherGate,
         flags,
         rootDb,
         ingestionDb,

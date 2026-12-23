@@ -1778,6 +1778,7 @@ describe("PostHog browser analytics adapter", () => {
       expect(
         redactTelemetryStack({
           errorType: "RangeError",
+          header: { name: "RangeError", message: "Privileged document name" },
           runtime: BROWSER_RUNTIME,
           stack,
           syntax: _syntax === "callsite" ? "callsite" : "v8",
@@ -1790,6 +1791,7 @@ describe("PostHog browser analytics adapter", () => {
     expect(
       redactTelemetryStack({
         errorType: "Error",
+        header: { name: "Error", message: "Privileged document name" },
         runtime: BROWSER_RUNTIME,
         stack: [
           "Privileged document name",
@@ -1808,6 +1810,10 @@ describe("PostHog browser analytics adapter", () => {
       expect(
         redactTelemetryStack({
           errorType: "TypeError",
+          header: {
+            name: "TypeError",
+            message: "notify jane@https://my.stll.app/matters/Client-Smith:1:2",
+          },
           runtime: BROWSER_RUNTIME,
           stack:
             "TypeError: notify jane@https://my.stll.app/matters/Client-Smith:1:2",
@@ -1822,6 +1828,7 @@ describe("PostHog browser analytics adapter", () => {
     expect(
       redactTelemetryStack({
         errorType: "SyntaxError",
+        header: { name: "SyntaxError", message: "Privileged document name" },
         runtime: BROWSER_RUNTIME,
         stack: ["parse@[native code]", frame].join("\n"),
         syntax: "callsite",
@@ -1866,6 +1873,7 @@ describe("PostHog browser analytics adapter", () => {
       expect(
         redactTelemetryStack({
           errorType: "Error",
+          header: { name: "Error", message: "" },
           runtime: BROWSER_RUNTIME,
           stack: frame,
           syntax: frame.startsWith("    at ") ? "v8" : "callsite",
@@ -1890,6 +1898,7 @@ describe("PostHog browser analytics adapter", () => {
       expect(
         redactTelemetryStack({
           errorType: "Error",
+          header: { name: "Error", message: "" },
           runtime: BROWSER_RUNTIME,
           stack: frame,
           syntax: frame.startsWith("    at ") ? "v8" : "callsite",
@@ -1946,6 +1955,7 @@ describe("PostHog browser analytics adapter", () => {
       expect(
         redactTelemetryStack({
           errorType: "Panic",
+          header: { name: "Panic", message: "Privileged document name" },
           runtime: SERVER_RUNTIME,
           stack,
           syntax: "v8",
@@ -1954,6 +1964,7 @@ describe("PostHog browser analytics adapter", () => {
       expect(
         redactTelemetryStack({
           errorType: "Panic",
+          header: { name: "Panic", message: "Privileged document name" },
           runtime: BROWSER_RUNTIME,
           stack,
           syntax: "v8",
@@ -2008,6 +2019,10 @@ describe("PostHog browser analytics adapter", () => {
           expect(
             redactTelemetryStack({
               errorType: "TypeError",
+              header: {
+                name: "TypeError",
+                message: "Privileged document name",
+              },
               runtime: SERVER_RUNTIME,
               stack,
               syntax,
@@ -2016,6 +2031,10 @@ describe("PostHog browser analytics adapter", () => {
           expect(
             redactTelemetryStack({
               errorType: "TypeError",
+              header: {
+                name: "TypeError",
+                message: "Privileged document name",
+              },
               runtime: BROWSER_RUNTIME,
               stack,
               syntax,
@@ -2030,6 +2049,7 @@ describe("PostHog browser analytics adapter", () => {
     expect(
       redactTelemetryStack({
         errorType: "Error",
+        header: { name: "Error", message: "Privileged document name" },
         runtime: SERVER_RUNTIME,
         stack: [
           "Error: Privileged document name",
@@ -2039,6 +2059,32 @@ describe("PostHog browser analytics adapter", () => {
         syntax: "v8",
       }),
     ).toBeUndefined();
+  });
+
+  test("a frame-shaped message line and a computed function name stay out", () => {
+    const message =
+      "Privileged\n    at Jane (https://stella.test/assets/private.js:20:5)";
+    expect(
+      redactTelemetryStack({
+        errorType: "TypeError",
+        header: { name: "TypeError", message },
+        runtime: BROWSER_RUNTIME,
+        stack: [
+          `TypeError: ${message}`,
+          "    at Bearer secret (https://stella.test/assets/index.js:10:15)",
+          "    at async https://stella.test/assets/index.js:11:2",
+          "    at new Matter.load (https://stella.test/assets/index.js:12:3)",
+        ].join("\n"),
+        syntax: "v8",
+      }),
+    ).toBe(
+      [
+        "TypeError:",
+        "    at <anonymous> (https://stella.test/assets/index.js:10:15)",
+        "    at async https://stella.test/assets/index.js:11:2",
+        "    at new Matter.load (https://stella.test/assets/index.js:12:3)",
+      ].join("\n"),
+    );
   });
 
   test("captureError cannot treat a multiline message as a stack frame", () => {
@@ -2065,7 +2111,7 @@ describe("PostHog browser analytics adapter", () => {
     expect(captured.stack).toBe(["Error:", actualFrame].join("\n"));
   });
 
-  test("captureError ignores a serialized header after error fields change", () => {
+  test("captureError drops a stack whose header no longer matches the error", () => {
     const { analytics } = createPostHogAnalytics({
       host: "https://posthog.test",
       key: "phc_test",
@@ -2088,9 +2134,7 @@ describe("PostHog browser analytics adapter", () => {
     if (!(captured instanceof Error)) {
       throw new TypeError("Expected a redacted Error");
     }
-    expect(captured.stack).toBe(
-      ["ClientTelemetryError:", actualFrame].join("\n"),
-    );
+    expect(captured.stack).toBeUndefined();
   });
 
   test("captureError cannot partially remove a stale serialized header", () => {

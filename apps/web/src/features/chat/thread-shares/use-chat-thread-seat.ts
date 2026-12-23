@@ -7,7 +7,10 @@ import {
   canSendInThread,
   type ChatThreadReaderAccess,
   type ChatThreadSeat,
+  isThreadShared,
+  messageAuthors,
   threadSeatOf,
+  viewerActsOnTurn,
 } from "@stll/api-contract/chat-thread-seat";
 import type {
   ChatThreadAccess,
@@ -43,9 +46,14 @@ export type ChatThreadSeatView = {
   ) => ReactElement | null;
   /** A viewer's transcript, which no card waits on. */
   readOnly: boolean;
-  /** Set in a shared thread: who looks at it, for what is theirs in it. */
-  viewer: ChatThreadViewer | undefined;
-  /** Whether the thread is shared, so no answer draws on personal context. */
+  /** Whether the member may answer what the turn of an answer asks. */
+  actsOnTurnOf: (messageId: string) => boolean;
+  /**
+   * Who looks at a thread that is shared or whose loaded pages others wrote,
+   * for what is theirs in it; undefined where it is the member's alone.
+   */
+  viewerOf: (loaded: ChatThreadAuthorship) => ChatThreadViewer | undefined;
+  /** Whether the thread is shared now, so no answer draws on personal context. */
   shared: boolean;
   /** A co-worker's own name, which their messages go in as; null otherwise. */
   sendsAs: string | null;
@@ -66,7 +74,9 @@ export const useChatThreadSeat = ({
   const t = useTranslations();
   const user = useAuthenticatedUser();
   const seat = threadSeatOf(access);
-  const shared = authorship.type === "shared";
+  const shared = isThreadShared(access);
+  const othersWrote = (loaded: ChatThreadAuthorship) =>
+    loaded.type === "members";
   // A shared thread's queue names each sender by id; the organization's
   // member list, already read across the app, gives their face.
   // Until it loads, or when it cannot be read, a sender shows as a face
@@ -74,11 +84,19 @@ export const useChatThreadSeat = ({
   const membersView = queryView(
     useQuery({
       ...organizationOptions(user.activeOrganizationId),
-      enabled: shared,
+      enabled: shared || othersWrote(authorship),
     }),
   );
   const members = membersView.type === "items" ? membersView.items.members : [];
   const writes = canSendInThread(seat);
+  const actsOnTurnOf = (messageId: string) =>
+    viewerActsOnTurn({
+      authorOf: messageAuthors(authorship)({
+        id: messageId,
+        role: "assistant",
+      }),
+      viewerUserId: user.id,
+    });
   return {
     seat,
     ownerOnly: (value) => (seat.type === "owner" ? value : undefined),
@@ -87,19 +105,21 @@ export const useChatThreadSeat = ({
     participantOnly: (view) =>
       seat.type === "owner" ? null : view(seat.access),
     readOnly: seat.type === "view",
-    viewer: shared
-      ? {
-          userId: user.id,
-          self: {
-            type: "member",
-            id: user.id,
-            name: user.name ?? user.email,
-            image: user.image ?? null,
-          },
-          seat,
-          senderOf: (userId) => queueSenderOf(members, userId),
-        }
-      : undefined,
+    actsOnTurnOf,
+    viewerOf: (loaded) =>
+      shared || othersWrote(loaded)
+        ? {
+            userId: user.id,
+            self: {
+              type: "member",
+              id: user.id,
+              name: user.name ?? user.email,
+              image: user.image ?? null,
+            },
+            seat,
+            senderOf: (userId) => queueSenderOf(members, userId),
+          }
+        : undefined,
     shared,
     sendsAs: seat.type === "cowork" ? (user.name ?? user.email) : null,
     composerPlaceholder:

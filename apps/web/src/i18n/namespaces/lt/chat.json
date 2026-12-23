@@ -196,6 +196,7 @@
       "deny": "Atmesti",
       "externalMcpDescription": "Bus išsiųsta tik šiam įrankio iškvietimui reikalinga informacija.",
       "externalMcpQuestion": "Ar stella gali siųsti šią užklausą teikėjui {provider}?",
+      "externalMcpToolQuestion": "Ar stella gali paleisti įrankį „{tool}“ teikėjo {provider} sistemoje?",
       "searchAllPastChatsDescription": "Bus ieškoma ir jūsų pokalbiuose apie kitas bylas.",
       "searchAllPastChatsQuestion": "Ieškoti visuose jūsų pokalbiuose?",
       "uploadedDocumentPlaceholder": "(įkeltas dokumentas)"
@@ -209,6 +210,7 @@
       "noAnswer": "Atsakymo nėra",
       "noOptionsSelected": "Nėra pasirinktų parinkčių, kurias būtų galima atžymėti.",
       "placeholder": "Jūsų atsakymas",
+      "replyPlaceholder": "Atsakykite arba pasirinkite variantą viršuje",
       "rerun": "Vykdyti iš naujo nuo čia",
       "submit": "Pateikti atsakymus",
       "waitsForOthers": "Laukiama kitų jūsų atsakymų"
@@ -508,6 +510,23 @@
       "sendKeepFiles": "Siųsti, palikti failus"
     },
     "localRun": {
+      "approvalAgentRemembers": "Ką įsiminti iš šio atsakymo, sprendžia jūsų kompiuteryje veikiantis agentas.",
+      "approvalAlsoAllows": "Leisdami taip pat leidžiate:",
+      "approvalAlsoAllowsInConversation": "Leisdami šiame pokalbyje taip pat be papildomo klausimo leidžiate:",
+      "approvalChangeAdd": "Sukurti failą",
+      "approvalChangeMove": "Perkelti failą",
+      "approvalChangeUpdate": "Redaguoti failą",
+      "approvalCommand": "Visa komanda",
+      "approvalCommandShortened": "Rodoma tik komandos pradžia.",
+      "approvalCommandShow": "Rodyti visą komandą",
+      "approvalContentShow": "Rodyti turinį",
+      "approvalGrantFolder": "Viską aplanke",
+      "approvalGrantRule": "Kiekvieną taisyklę atitinkantį veiksmą",
+      "approvalGrantTool": "Kiekvieną įrankio naudojimą",
+      "approvalLinesNotShown": "{count, plural, one {# eilutė nerodoma.} few {# eilutės nerodomos.} many {# eilutės nerodoma.} other {# eilučių nerodoma.}}",
+      "approvalMorePaths": "{count, plural, one {ir dar # failas} few {ir dar # failai} many {ir dar # failo} other {ir dar # failų}}",
+      "approvalPaths": "Failai ir aplankai",
+      "approvalScopeUnknown": "Nežinoma, kuriuos failus tai paliečia ir ką dar leidžia.",
       "backgroundTasks": "{count, plural, one {Fone vykdoma # užduotis} few {Fone vykdomos # užduotys} many {Fone vykdoma # užduoties} other {Fone vykdoma # užduočių}}",
       "desktopSettingsSteps": "Savo kompiuteryje programoje stella desktop atidarykite skiltį Nustatymai › Bendra › DI prenumeratos.",
       "errorActionsUnchecked": "Programavimo agentas jūsų kompiuteryje negalėjo patikrinti kai kurių savo veiksmų, todėl jie nebuvo atlikti. Pasirinkite kitą parinktį meniu Leidimai, kad agentas jūsų apie juos paklaustų, ir išsiųskite dar kartą.",
@@ -540,6 +559,8 @@
       "limitResumeScheduled": "Automatiškai tęsis po {time}.",
       "notices": {
         "agentNotice": "Programavimo agentas jūsų kompiuteryje pranešė apie problemą ir tęsė darbą. Jei atsakymas atrodo ne taip, patikrinkite agentą tame kompiuteryje arba išsiųskite žinutę dar kartą.",
+        "approvalChanged": "Programavimo agentas jūsų kompiuteryje pakeitė veiksmą po to, kai paprašė leidimo, todėl jūsų patvirtinimas nebuvo panaudotas, o veiksmas atmestas. Jei jo vis dar norite, paprašykite dar kartą.",
+        "approvalNotShown": "Programavimo agentas jūsų kompiuteryje prašė leisti veiksmą, kurio nebuvo galima parodyti viso, todėl jis buvo atmestas. Paprašykite darbo mažesniais žingsniais.",
         "browserUnavailable": "Šiai žinutei nepavyko paleisti naršyklės, todėl agentas dirbo be jos.",
         "configWarning": "Programavimo agentas jūsų kompiuteryje įspėjo apie savo nustatymus ir tęsė darbą. Jei kas nors atrodo ne taip, patikrinkite jo nustatymus tame kompiuteryje.",
         "recovered": "Modelis vėl atsakė, kai programavimo agentas jūsų kompiuteryje pabandė dar kartą.",
@@ -638,7 +659,7 @@
     "memoryAttribution": {
       "forget": "Pamiršti",
       "referenced": "Panaudota",
-      "title": "Šiame atsakyme naudota atmintis",
+      "title": "Šiam atsakymui rasta arba išsaugota atmintis",
       "trigger": "Atmintis ({count})",
       "unavailable": "Ši atmintis nebėra pasiekiama."
     },
@@ -769,6 +790,16 @@
     "removeSuggestion": "(pašalinti)",
     "renameThread": "Pervadinti pokalbį",
     "renameUnavailableEmptyThread": "Pirmiausia išsiųskite žinutę, tada pokalbį bus galima pervadinti.",
+    "replyKept": {
+      "answerUnconfirmed": "Jūsų atsakymas galėjo būti gautas. Prieš siųsdami dar kartą peržiūrėkite pokalbį.",
+      "messageRefused": "Jūsų pasirinkimai išsiųsti, bet žinutė – ne",
+      "messageUnconfirmed": "Agentas galėjo negauti jūsų žinutės. Prieš siųsdami dar kartą peržiūrėkite jo atsakymą.",
+      "notSent": "Jūsų atsakymas neišsiųstas. Bandykite dar kartą.",
+      "partialNotTaken": "Ši „stella desktop“ versija priima tik atsakymus į visus klausimus iš karto. Atnaujinkite „stella desktop“ arba atsakykite į kiekvieną kortelės klausimą.",
+      "questionClosed": "Šis klausimas nebeatviras, todėl jūsų atsakymas neišsiųstas.",
+      "secretInCard": "Kortelėje prašoma slaptos informacijos. Įveskite ją kortelėje; jūsų žinutė neišsiųsta.",
+      "tooLong": "Jūsų žinutė per ilga atsakyti į šį klausimą. Sutrumpinkite ją ir išsiųskite dar kartą."
+    },
     "requestSecret": {
       "checkingTarget": "Tikrinama jungties informacija…",
       "confirmReceiptOnly": "Patvirtinkite, kad jungtis turi gauti tik patvirtinimą.",
@@ -1241,6 +1272,14 @@
     "deletedToast": "Atmintis ištrinta",
     "empty": "Atmintyje kol kas nieko nėra.",
     "enterMemory": "Įveskite tekstą, kurį norite išsaugoti atmintyje.",
+    "everywhere": {
+      "action": "Naudoti visose mano bylose",
+      "alreadySaved": "Ta pati pastaba jau išsaugota visoms jūsų byloms. Ištrinkite šią kopiją arba atkurkite kitą, jei ji suarchyvuota.",
+      "changed": "Ši pastaba tuo metu pasikeitė. Patikrinkite ją ir bandykite dar kartą.",
+      "description": "Asistentas galės naudoti šią pastabą kiekvienoje byloje, su kuria dirbate. Ją matote tik jūs. Patikrinkite, ar joje nėra konfidencialios vienos bylos informacijos.",
+      "doneToast": "Pastaba dabar taikoma visose jūsų bylose",
+      "title": "Naudoti šią pastabą visose jūsų bylose?"
+    },
     "kinds": {
       "decision": "Sprendimas",
       "instruction": "Nurodymas",
@@ -1252,6 +1291,7 @@
     },
     "pageTitle": "Atmintis",
     "provenance": "{source} · {date}",
+    "provenanceConfined": "{source} · {date} · Galioja tik čia: {matters}",
     "restoredToast": "Atmintis atkurta",
     "searchEmpty": "Atmintyje nėra nieko, kas atitiktų „{query}“.",
     "searchPlaceholder": "Ieškoti atmintyje…",
@@ -1271,7 +1311,7 @@
       "mine": "Mano pastabos"
     },
     "useInAnswers": "Naudoti atmintį atsakymuose",
-    "useInAnswersDescription": "Asistentas remiasi išsaugota atmintimi ir gali išsaugoti ar pasiūlyti naujų įrašų. Išjungus nedaro nė vieno iš jų.",
+    "useInAnswersDescription": "Asistentas remiasi išsaugota atmintimi ir gali išsaugoti ar pasiūlyti naujų įrašų. Išjungus nedaro nė vieno iš jų, bet toliau laikosi jūsų kontoros nurodymų.",
     "views": {
       "archived": "Archyvuoti"
     }

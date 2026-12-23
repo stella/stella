@@ -51,7 +51,11 @@ type TemplateStudioSession = {
  *  name the step renames away from: until the flush lands, the server row
  *  (first step) or the replay sequence (intermediate steps) still claims it,
  *  so new-slot pickers must treat both names as reserved. */
-type PendingSlotRename = { linkId: string; slotName: string; fromSlot: string };
+export type PendingSlotRename = {
+  linkId: string;
+  slotName: string;
+  fromSlot: string;
+};
 
 /** Document actions the page owns; the inspector tab renders the buttons. */
 export type StudioActions = {

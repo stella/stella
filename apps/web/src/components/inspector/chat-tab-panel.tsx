@@ -76,6 +76,7 @@ import {
 } from "@/components/chat/docked-composer";
 import { PromptSuggestions } from "@/components/chat/prompt-suggestions";
 import { useChatComposerModels } from "@/components/chat/use-chat-composer-models";
+import { useQuestionPlaceholder } from "@/components/chat/use-question-placeholder";
 import { useUserMessageEditActions } from "@/components/chat/user-message-edit";
 import {
   boundLegalDocumentLabel,
@@ -93,6 +94,7 @@ import type { ChatTab } from "@/components/inspector/inspector-tabs-store";
 import { useInspectorTabsStore } from "@/components/inspector/inspector-tabs-store";
 import { buildMaximizeTabAction } from "@/components/inspector/maximize-tab";
 import { dockNewChatArgs } from "@/components/inspector/new-chat-scope";
+import { useDockedComposerFocus } from "@/components/inspector/use-docked-composer-focus";
 import { useRouteWorkspaceId } from "@/components/inspector/use-route-workspace-id";
 import {
   AIUnavailableDialogTrigger,
@@ -100,6 +102,11 @@ import {
 } from "@/components/require-ai-key";
 import { StellaMark } from "@/components/stella-mark";
 import Tooltip from "@/components/tooltip";
+import {
+  type ChatSendDestination,
+  THREAD_MESSAGE,
+} from "@/features/chat/chat-question-reply";
+import { useChatThreadAnonymization } from "@/features/chat/chat-runtime-registry";
 import { chatToolGrantsOptions } from "@/features/chat/chat-tool-grants";
 import { ChatActiveSkillIntro } from "@/features/chat/components/chat-active-skill-intro";
 import { ChatTitleSuggestButton } from "@/features/chat/components/chat-title-rename";
@@ -309,6 +316,7 @@ export const ChatTabPanel = ({
     data,
     key: threadRef,
   });
+  const threadAnonymization = useChatThreadAnonymization(chat, data);
 
   const {
     activitySession,
@@ -325,7 +333,7 @@ export const ChatTabPanel = ({
     continuePausedTurn,
     resendLatestMessage,
     sendMessage,
-    sendIntentOf,
+    sendDestinationOf,
     queue,
     stop,
     stopPending,
@@ -347,6 +355,7 @@ export const ChatTabPanel = ({
     resolveSecretTarget,
     secretAvailabilityKey,
     handleAskUserSubmit,
+    messageAnswers,
     handleAskUserEditAndRerun,
     startUserMessageEdit,
     holdQueueForMessageEdit,
@@ -382,9 +391,11 @@ export const ChatTabPanel = ({
   });
   const handlePromptSubmit = useLatestCallback(
     async ({
+      destination,
       prompt,
       files,
     }: {
+      destination: ChatSendDestination;
       prompt: string;
       files: ChatDraftAttachment[];
     }): Promise<ChatSendOutcome> => {
@@ -405,7 +416,7 @@ export const ChatTabPanel = ({
           notifyUserError(message.error, t("chat.sendErrorMessageEmpty"));
           return CHAT_SEND_KEPT;
         }
-        return await sendMessage(message.value);
+        return await sendMessage(message.value, destination);
       } catch (submitError) {
         // Reported here, so the composer only takes the draft back.
         capturePromptSubmitError(submitError);
@@ -428,11 +439,20 @@ export const ChatTabPanel = ({
   // attachments come from the same provider as the right-panel
   // chat. Thread ref is shared with `chatThreadOptions` above so
   // drafts persist across tab close/open.
+  const { placeholder } = useQuestionPlaceholder(
+    threadRef,
+    messageAnswers,
+    composerPlaceholder,
+  );
   const editorController = useChatEditor({
-    placeholder: composerPlaceholder,
+    placeholder,
     threadRef,
   });
-  const focusComposer = editorController.focus;
+  useDockedComposerFocus({
+    controller: editorController,
+    conversation: messages.length > 0 || isGenerating ? "started" : "empty",
+    tabId: tab.id,
+  });
   const handleContinuePausedTurn = useLatestCallback(async () => {
     await continuePausedTurnWhenReady({
       ensureAIAvailable,
@@ -443,20 +463,6 @@ export const ChatTabPanel = ({
   const sendWithoutAnonymization = useLatestCallback(async () => {
     await resendLatestMessage({ sendMode: CHAT_SEND_MODE.rawOverride });
   });
-
-  useExternalSyncEffect(() => {
-    if (messages.length > 0 || isGenerating) {
-      return undefined;
-    }
-
-    const timer = window.setTimeout(() => {
-      focusComposer();
-    }, 0);
-
-    return () => {
-      window.clearTimeout(timer);
-    };
-  }, [focusComposer, isGenerating, messages.length, tab.id]);
 
   const suggestedSkills = offeredSuggestedSkills(useSuggestedSkills());
   // A chat about a decision opens on the questions a judgment answers. The
@@ -632,6 +638,7 @@ export const ChatTabPanel = ({
         return;
       }
       const outcome = await handlePromptSubmit({
+        destination: THREAD_MESSAGE,
         prompt: queuedHtml,
         files: [],
       });
@@ -668,7 +675,11 @@ export const ChatTabPanel = ({
             return;
           }
           leave();
-          resetChatTabId(tab.id, createChatThreadId());
+          const freshThreadId = createChatThreadId();
+          resetChatTabId(tab.id, freshThreadId);
+          useInspectorCommandStore
+            .getState()
+            .requestComposerFocus(freshThreadId);
           editorController.setContent(composerText(""));
         },
         "rename-chat": (args) => {
@@ -702,10 +713,9 @@ export const ChatTabPanel = ({
       // their computer opens stella desktop when none is connected. A queued
       // question sent on mount is no gesture, so it never opens it.
       if (!handledReserved) {
-        composerModels.openDesktopForSend(
-          sendIntentOf(CHAT_MEMBER_SEND_ACTION.send),
-        );
-        return await handlePromptSubmit({ prompt, files });
+        const destination = sendDestinationOf(CHAT_MEMBER_SEND_ACTION.send);
+        composerModels.openDesktopForSend(destination.intent);
+        return await handlePromptSubmit({ destination, prompt, files });
       }
 
       const newThreadMessage = newThreadMessages.at(0);
@@ -870,9 +880,10 @@ export const ChatTabPanel = ({
                       );
                       detached(
                         editorController.submit(async (draft) => {
-                          composerModels.openDesktopForSend(
-                            sendIntentOf(CHAT_MEMBER_SEND_ACTION.send),
+                          const destination = sendDestinationOf(
+                            CHAT_MEMBER_SEND_ACTION.send,
                           );
+                          composerModels.openDesktopForSend(destination.intent);
                           if (!(await ensureAIAvailable())) {
                             return CHAT_SEND_KEPT;
                           }
@@ -884,7 +895,7 @@ export const ChatTabPanel = ({
                             );
                             return CHAT_SEND_KEPT;
                           }
-                          return await sendMessage(message.value);
+                          return await sendMessage(message.value, destination);
                         }),
                         "chat-tab-panel.submit",
                       );
@@ -896,6 +907,7 @@ export const ChatTabPanel = ({
                   answerRewriteAvailability={
                     data.usedAnonymization ? "anonymized" : "available"
                   }
+                  threadAnonymization={threadAnonymization}
                   branchSource={{
                     contextMatterIds: tab.contextMatterIds,
                     threadRef,
@@ -948,7 +960,7 @@ export const ChatTabPanel = ({
             editorController={editorController}
             emptyPlaceholder={
               <PromptBarPlaceholderContent>
-                {composerPlaceholder}
+                {placeholder}
               </PromptBarPlaceholderContent>
             }
             layout="standalone"

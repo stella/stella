@@ -275,10 +275,6 @@ const EXCEPTIONS = new Map([
     "Deletes generated account-export archives, not the retained matter sources from which they were generated.",
   ],
   [
-    "handlers/style-sets/storage.ts",
-    "Style package rollback and replacement delegate to the guarded organization-file deletion owner.",
-  ],
-  [
     "lib/billing/seller-logo/storage.ts",
     "Prunes an issuer profile's replaced or removed logo images: organization settings, not matter content a hold retains.",
   ],
@@ -1076,7 +1072,9 @@ describe("legal hold deletion path census", () => {
       aiMemoryHeld: "aiMemories",
       chatSubagentRunHeld: "chatSubagentRuns",
       chatThreadHeld: "chatThreads",
+      matterHeld: "workspaces",
       pdfSigningSessionHeld: "pdfSigningSessions",
+      skillBlindTestHeld: "skillBlindTests",
     });
   });
 

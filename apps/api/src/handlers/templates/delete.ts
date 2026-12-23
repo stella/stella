@@ -4,6 +4,7 @@ import * as v from "valibot";
 
 import type { SafeDb } from "@/api/db/safe-db-types";
 import { templateDeletionCleanupRequests, templates } from "@/api/db/schema";
+import { templateRealtimeUpdates } from "@/api/handlers/realtime-resource-sets";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
 import type { AuditRecorder } from "@/api/lib/audit-log";
@@ -105,7 +106,11 @@ export const deleteTemplateHandler = async function* ({
 
   if (outcome.status === "not-found") {
     return Result.err(
-      new HandlerError({ status: 404, message: "Template not found" }),
+      new HandlerError({
+        status: 404,
+        code: "template_not_found",
+        message: "Template not found",
+      }),
     );
   }
 
@@ -122,6 +127,7 @@ const config = {
     "recovered.",
   permissions: { template: ["delete"] },
   accountAccess: ACCOUNT_ACCESS.sandbox,
+  realtime: templateRealtimeUpdates,
   mcp: {
     type: "capability",
     reason: "template_authoring_ui",

@@ -140,7 +140,12 @@ const renderAnswer = async (
     parts: [{ type: "text", content: markdown }],
   } satisfies ChatUIMessage;
   const view = mount(
-    <ChatAnswerDecisionProvider isAwaitingUser={false} message={message}>
+    <ChatAnswerDecisionProvider
+      threadAnonymization={{ status: "unknown" }}
+      turnStatus="finished"
+      isAwaitingUser={false}
+      message={message}
+    >
       <MessageResponseImpl components={LINK_COMPONENTS} sourceOffsets>
         {markdown}
       </MessageResponseImpl>

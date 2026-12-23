@@ -33,6 +33,7 @@ import {
 } from "@/api/lib/library/process-revision";
 
 import { bindBookSections } from "./bind-book-sections";
+import type { LawReaders } from "./stated-law-before-saving";
 
 export type MultiPartRevisionInput = {
   sourceFileId: SafeId<"librarySourceFile">;
@@ -140,6 +141,7 @@ export const assembleMultiPartLibraryRevision = async ({
   revisionId,
   parts,
   processingMode,
+  lawReaders,
   caseLawExtractor,
   recordAuditEvent,
 }: {
@@ -149,6 +151,8 @@ export const assembleMultiPartLibraryRevision = async ({
   revisionId: SafeId<"libraryRevision">;
   parts: readonly MultiPartRevisionInput[];
   processingMode: DocumentProcessingMode;
+  /** What was read of the law before the revision was stored. */
+  lawReaders: LawReaders;
   caseLawExtractor?: LibraryCaseLawCitationExtractor;
   recordAuditEvent: AuditRecorder;
 }): Promise<
@@ -290,7 +294,7 @@ export const assembleMultiPartLibraryRevision = async ({
     return committed;
   }
 
-  await extractAndPersistCitations({
+  const citations = await extractAndPersistCitations({
     safeDb,
     organizationId,
     editionId,
@@ -302,8 +306,9 @@ export const assembleMultiPartLibraryRevision = async ({
       title: item.shard.title,
       blocks: item.shard.blocks,
       notes: item.shard.notes,
-      scopeActEli: null,
+      stated: item.shard.stated,
     })),
+    ...lawReaders,
     ...(caseLawExtractor === undefined ? {} : { caseLawExtractor }),
     recordAuditEvent,
   });
@@ -313,5 +318,6 @@ export const assembleMultiPartLibraryRevision = async ({
     parseStatus,
     sectionCount: completenessManifest.sectionCount,
     blockCount: completenessManifest.blockCount,
+    citations,
   });
 };

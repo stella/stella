@@ -719,9 +719,8 @@ test("learned fixes that are on or off are listed with a switch, and all can be 
     ],
   };
   const calls: [string, unknown][] = [];
-  const { findByLabelText, getByText, queryByLabelText } = await renderSetting(
-    ENABLED_SNAPSHOT,
-    (called, payload) => {
+  const { findByLabelText, findByRole, getByText, queryByLabelText } =
+    await renderSetting(ENABLED_SNAPSHOT, (called, payload) => {
       if (called === "dictation_learned_get") {
         return learned;
       }
@@ -734,8 +733,7 @@ test("learned fixes that are on or off are listed with a switch, and all can be 
         return { fixes: [] };
       }
       return undefined;
-    },
-  );
+    });
   const toggle = await findByLabelText("najem → Nájem");
   expect(toggle.getAttribute("role")).toBe("switch");
   // A fix still being learned is not listed.
@@ -751,6 +749,16 @@ test("learned fixes that are on or off are listed with a switch, and all can be 
 
   await act(async () => {
     fireEvent.click(getByText(defaultMessages.dictation.learned.delete));
+  });
+  // Nothing is deleted until the question is answered.
+  const question = await findByRole("dialog");
+  expect(calls).toHaveLength(1);
+  await act(async () => {
+    fireEvent.click(
+      within(question).getByRole("button", {
+        name: defaultMessages.activity.delete,
+      }),
+    );
   });
   await waitFor(() => {
     expect(queryByLabelText("najem → Nájem")).toBeNull();

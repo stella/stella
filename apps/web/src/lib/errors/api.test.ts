@@ -153,14 +153,16 @@ describe("transport failures", () => {
 });
 
 test.each([
-  ["GET", 200, false],
-  ["GET", 503, true],
-  ["GET", 429, true],
-  ["POST", 503, false],
-  ["POST", 200, false],
+  ["GET", 200, false, 0, messages.errors.api.unknown],
+  ["GET", 401, false, 401, messages.errors.api.unauthorized],
+  ["GET", 503, true, 503, messages.errors.api.serviceUnavailable],
+  ["GET", 504, true, 504, messages.errors.api.serviceUnavailable],
+  ["GET", 429, true, 429, messages.errors.api.rateLimited],
+  ["POST", 503, false, 503, messages.errors.api.serviceUnavailable],
+  ["POST", 200, false, 0, messages.errors.api.unknown],
 ] as const)(
-  "a protocol failure on %s with HTTP %i has bounded retry behavior",
-  (method, httpStatus, retry) => {
+  "a protocol failure on %s with HTTP %i keeps its status and has bounded retry behavior",
+  (method, httpStatus, retry, status, message) => {
     const cause = new ApiProtocolFailure({
       reason: "media",
       method,
@@ -174,7 +176,8 @@ test.each([
       value: null,
       cause,
     });
-    expect(error.message).toBe(messages.errors.api.unknown);
+    expect(error.message).toBe(message);
+    expect(error.status).toBe(status);
     expect(isUnconfirmedWriteError(error)).toBe(false);
     expect(shouldRetryAPIRequest(0, error)).toBe(retry);
     expect(shouldRetryAPIRequest(10, error)).toBe(false);
@@ -281,10 +284,13 @@ describe("organization run caps", () => {
   });
 });
 
-test("category refusals tell the user how to retry", () => {
+test("clause, category and memory refusals tell the user what to do next", () => {
   for (const [status, code, message] of [
     [400, CLAUSE_LIMIT_ERROR_CODE, messages.clauses.limitReached],
     [400, CATEGORY_LIMIT_REACHED_CODE, messages.templates.categoryLimitReached],
+    [409, "memory_already_everywhere", messages.memory.everywhere.alreadySaved],
+    [409, "memory_content_changed", messages.memory.everywhere.changed],
+    [409, "memory_not_in_use", messages.memory.everywhere.changed],
     [404, CATEGORY_NOT_FOUND_ERROR_CODE, messages.templates.categoryMissing],
   ] as const) {
     expect(

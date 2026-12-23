@@ -59,7 +59,7 @@ import type {
 import { memoryMattersOptions } from "@/routes/_protected.settings/-queries/memory-matters";
 
 type MemoryTab = (typeof MEMORY_TABS)[number]["key"];
-type MemoryView = "active" | "stale" | "archived";
+type MemoryView = "active" | "archived";
 
 /** How long typing rests before the search asks the server. */
 const MEMORY_SEARCH_DEBOUNCE_MS = 250;
@@ -335,14 +335,6 @@ const MemoryList = ({
                 variant={view === "active" ? "secondary" : "ghost"}
               >
                 {commonT("active")}
-              </Button>
-              <Button
-                aria-pressed={view === "stale"}
-                onClick={() => setView("stale")}
-                size="sm"
-                variant={view === "stale" ? "secondary" : "ghost"}
-              >
-                {commonT("stale")}
               </Button>
               <Button
                 aria-pressed={view === "archived"}

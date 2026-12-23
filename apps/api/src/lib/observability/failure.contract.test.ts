@@ -63,6 +63,7 @@ import type {
 import {
   causeChainAttributes,
   errorFields,
+  failureLabel,
   failureSink,
   gradeFailure,
   identityFields,
@@ -871,6 +872,39 @@ describe("failure grading", () => {
       if (resolved === null) {
         expect(grading.rule).not.toBe("handler_status");
       }
+    }
+  });
+});
+
+describe("the label of a failure", () => {
+  const CONTENT = "Novak against Larkfield, 500 a day";
+  const named = Object.assign(new Error(CONTENT), {
+    name: CONTENT,
+    code: CONTENT,
+  });
+
+  test.each([
+    { failure: "a native error", thrown: named },
+    { failure: "a caused error", thrown: new Error("x", { cause: named }) },
+    {
+      failure: "a database error",
+      thrown: new DrizzleQueryError(CONTENT, [CONTENT], named),
+    },
+    {
+      failure: "a tagged error",
+      thrown: new UnhandledException({ cause: named }),
+    },
+    { failure: "a panic", thrown: new Panic({ message: CONTENT }) },
+    {
+      failure: "a tagged error with a foreign code",
+      thrown: Object.assign(new Panic({ message: CONTENT }), { code: CONTENT }),
+    },
+    { failure: "text", thrown: CONTENT },
+    { failure: "an object", thrown: { message: CONTENT, code: CONTENT } },
+  ])("holds no text of $failure", ({ thrown }) => {
+    const label = JSON.stringify(failureLabel(readEvidence(thrown)));
+    for (const word of CONTENT.split(/[ ,]+/u).filter((w) => w.length > 2)) {
+      expect(label).not.toContain(word);
     }
   });
 });

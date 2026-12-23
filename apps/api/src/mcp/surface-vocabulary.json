@@ -24,7 +24,6 @@
       "entity-views.rows.list.body.search": "the route's earlier name for query, renamed with the route",
       "matters.members.remove.body.reassign_to": "the one snake_case capability input, renamed with the route",
       "organization-settings.dictation-vocabulary.list.query.search": "the route's earlier name for query, renamed with the route",
-      "organization-settings.practice-jurisdictions.update.body.practiceJurisdictions.countryCode": "the route's earlier name for country, renamed with the route",
       "sharepoint.sites.list.query.search": "the route's earlier name for query, renamed with the route",
       "time-entries.approval-queue.list.query.from": "the route's earlier name for dateFrom, renamed with the route",
       "time-entries.approval-queue.list.query.to": "the route's earlier name for dateTo, renamed with the route",
@@ -356,7 +355,6 @@
       "number-series.list": 1,
       "number-series.preview": 2,
       "number-series.update": 2,
-      "organization-settings.anonymization-blacklist.update": 2,
       "organization-settings.billing-drafts.get": 1,
       "organization-settings.correspondence.allowed-senders.create": 1,
       "organization-settings.correspondence.allowed-senders.delete": 1,
@@ -366,7 +364,6 @@
       "organization-settings.correspondence.data-boxes.create": 1,
       "organization-settings.correspondence.data-boxes.delete": 1,
       "organization-settings.dictation-vocabulary.list": 1,
-      "organization-settings.practice-jurisdictions.update": 2,
       "organization-settings.preview": 1,
       "organization-settings.sanctions-monitoring.update": 1,
       "organization-settings.update": 1,
@@ -455,8 +452,8 @@
       "skills.proposals.suggest-improvements.create": 2,
       "skills.proposals.update": 2,
       "skills.resources.create": 2,
-      "skills.resources.delete": 2,
-      "skills.resources.rename": 2,
+      "skills.resources.delete": 1,
+      "skills.resources.rename": 1,
       "skills.resources.rewrite": 2,
       "skills.resources.update": 2,
       "skills.resources.upload": 2,
@@ -770,7 +767,9 @@
     }
   },
   "vocabulary": {
-    "awaitingFirstUse": {},
+    "awaitingFirstUse": {
+      "outputIdNames.memoryId": "the saved memory search"
+    },
     "capabilityNonCalendarDateInputs": {
       "audit-logs.list.query.from": "an audit range bound is an ISO date-time, or an ISO date that covers its whole UTC day",
       "audit-logs.list.query.to": "an audit range bound is an ISO date-time, or an ISO date that covers its whole UTC day",
@@ -973,6 +972,7 @@
       "fileFieldId": "the file property a passage was read from",
       "linkId": "one link from a task to a record",
       "memberId": "one member's place on one matter",
+      "memoryId": "one saved memory",
       "noteId": "one footnote of a decision",
       "organizationId": "the organization a call created",
       "originalInvoiceId": "the invoice a correction amends",

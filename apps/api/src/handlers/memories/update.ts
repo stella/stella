@@ -52,7 +52,7 @@ const config = {
   params: v.object({ memoryId: resourceIdSchema("aiMemory") }),
   body: v.object({
     // Accept a suggestion (-> active) or dismiss/retire it (-> archived).
-    // "suggested" and "stale" are machine-only transitions.
+    // "suggested" is a machine-only state.
     status: v.optional(v.picklist(["active", "archived"])),
     pinned: v.optional(v.boolean()),
     content: v.optional(v.pipe(v.string(), v.minLength(1), v.maxLength(4000))),
@@ -212,7 +212,7 @@ const buildMemoryUpdatePatch = ({
         }
       : {}),
     ...(archiving ? { archivedAt: new Date() } : {}),
-    ...(activating ? { archivedAt: null, lastUsedAt: new Date() } : {}),
+    ...(activating ? { archivedAt: null } : {}),
   };
 
   const changes: FieldDiffs = {

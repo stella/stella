@@ -1791,7 +1791,10 @@ export const AI_MEMORY_SCOPE_FREE_KINDS = [
   "instruction",
 ] as const satisfies readonly AiMemoryKind[];
 
-/** Curator lifecycle: suggested -> active -> stale -> archived. */
+/**
+ * suggested -> active -> archived, moved only by a person's decision. `stale`
+ * is no longer written: `memory.curator` returns such rows to `active`.
+ */
 const AI_MEMORY_STATUSES = [
   "suggested",
   "active",
@@ -1880,7 +1883,8 @@ export const aiMemories = p.pgTable(
       .notNull()
       .defaultNow()
       .$onUpdate(() => new Date()),
-    // Drives the curator lifecycle (active -> stale -> archived).
+    // No longer written or read; drop with the `stale` status once no running
+    // release uses them.
     lastUsedAt: timestamptz("last_used_at").notNull().defaultNow(),
     archivedAt: timestamptz("archived_at"),
   },

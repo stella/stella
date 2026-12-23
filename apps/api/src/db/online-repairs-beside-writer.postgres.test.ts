@@ -26,6 +26,7 @@ import {
   flowRunSteps,
   legislationAmendments,
   legislationIndexJobs,
+  libraryCitationOccurrences,
   sellerProfiles,
   templateVersions,
   workObligations,
@@ -1129,6 +1130,29 @@ const seedTeamSkill = async (client: SQL) => {
   });
 };
 
+/** A detected citation, as every row stored before the stated ones is. */
+const libraryCitationSeed = (constraint: string) =>
+  typedNoRowSeed(
+    libraryCitationOccurrences,
+    constraint,
+    {
+      id: toSafeId(ID),
+      organizationId: toSafeId("org"),
+      editionId: toSafeId(ID),
+      revisionId: toSafeId(ID),
+      sectionId: toSafeId(ID),
+      blockAnchorId: "fixture",
+      startOffset: 0,
+      endOffset: 3,
+      rawText: "§ 1",
+      relation: "cites",
+      evidence: "prose",
+      resolutionStatus: "unresolved",
+      targetKind: "statute_provision",
+    },
+    { scoped: true },
+  );
+
 const SEEDS = {
   agent_skill_proposals_status_check: proposalSeed(
     "agent_skill_proposals_status_check",
@@ -2098,6 +2122,10 @@ const SEEDS = {
       scoped: true,
     },
   ),
+  legislation_documents_binding_status_values:
+    EARLIER_NOT_VALID_ROWS.legislation_documents(
+      "legislation_documents_binding_status_values",
+    ),
   legislation_documents_expression_kind_values:
     EARLIER_NOT_VALID_ROWS.legislation_documents(
       "legislation_documents_expression_kind_values",
@@ -2473,6 +2501,12 @@ const SEEDS = {
   correspondence_certified_email_check: correspondenceSeed(
     "correspondence_certified_email_check",
     CORRESPONDENCE_PEC,
+  ),
+  library_citation_occurrences_origin_check: libraryCitationSeed(
+    "library_citation_occurrences_origin_check",
+  ),
+  library_citation_occurrences_resolution_reason_check: libraryCitationSeed(
+    "library_citation_occurrences_resolution_reason_check",
   ),
   organization_settings_desktop_ai_actions_check: noRowSeed(
     "organization_settings",

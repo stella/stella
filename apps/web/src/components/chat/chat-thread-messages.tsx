@@ -12,7 +12,15 @@ import {
   CHAT_CONSULT_ACTIVITY_TYPE,
   parseChatConsultActivityContent,
 } from "@stll/api-contract/chat-consult";
-import { unansweredLocalRunRequest } from "@stll/api-contract/chat-local-run-request";
+import {
+  CHAT_LOCAL_RUN_QUESTION_TOOL,
+  type LocalRunAnsweredQuestion,
+} from "@stll/api-contract/chat-local-run-question";
+import {
+  answeredLocalRunQuestions,
+  chatLocalRunRequestsOf,
+  unansweredLocalRunRequest,
+} from "@stll/api-contract/chat-local-run-request";
 import { localRunSubagentGroups } from "@stll/api-contract/chat-local-run-steps";
 import { chatLocalRunParentCallId } from "@stll/api-contract/chat-local-run-tool";
 import { CHAT_LOCAL_RUN_STEER_TOOL } from "@stll/api-contract/chat-run-target";
@@ -203,10 +211,14 @@ import {
 import { GeneratedFilesCard } from "@/components/chat/generated-files-card";
 import { LocalRunLimitReminder } from "@/components/chat/local-run-limit-reminder";
 import { shownLocalRunNotices } from "@/components/chat/local-run-notices.logic";
-import { LocalRunQuestionCard } from "@/components/chat/local-run-question-card";
+import {
+  LocalRunAnsweredQuestions,
+  LocalRunQuestionCard,
+} from "@/components/chat/local-run-question-card";
 import { localRunQuestionCallId } from "@/components/chat/local-run-question.logic";
 import { LocalRunRequestNotice } from "@/components/chat/local-run-request-notice";
 import {
+  askedLocalRunCall,
   awaitedLocalRunApproval,
   localRunRequestOfCall,
 } from "@/components/chat/local-run-request.logic";
@@ -277,6 +289,7 @@ import {
   type ChatActivitySession,
   hasChatErrorCode,
 } from "@/features/chat/chat-runtime";
+import type { ChatThreadAnonymization } from "@/features/chat/chat-runtime-registry";
 import type { ChatThreadRef } from "@/features/chat/chat-thread-ref-types";
 import { SuggestedFollowups } from "@/features/chat/components/suggested-followups";
 import type { SuggestedFollowupsProps } from "@/features/chat/components/suggested-followups";
@@ -320,6 +333,8 @@ type OlderMessagePagingOptions = {
 
 /** A steered message's tool call; its name is the API's, not a registered tool. */
 const isSteerToolName = (name: string) => name === CHAT_LOCAL_RUN_STEER_TOOL;
+const isLocalRunQuestionToolName = (name: string) =>
+  name === CHAT_LOCAL_RUN_QUESTION_TOOL;
 
 // Pages older messages in from a top sentinel and keeps the viewport
 // anchored when they are prepended.
@@ -502,9 +517,11 @@ const LiveTurnStatusContext = createContext<ReactNode>(null);
  */
 const endsInDrawnStepRun = (message: ChatUIMessage): boolean => {
   const entries = toAssistantPartRenderEntries(message.parts);
+  const answeredCalls = answeredLocalRunCallsOf(message);
   const last = toAssistantPartRenderGroups(
     entries,
-    drawnIntentIndex(message.parts),
+    drawnIntentIndex(message.parts, answeredCalls),
+    answeredCalls,
   ).at(-1);
   if (
     last?.kind !== "process" ||
@@ -564,7 +581,7 @@ const placeLiveTurnStatus = ({
 };
 
 /** A page that names no one: the thread is shared with nobody. */
-const PRIVATE_AUTHORSHIP: ChatThreadAuthorship = { type: "private" };
+const OWNER_AUTHORSHIP: ChatThreadAuthorship = { type: "owner" };
 
 type ChatMessageNodeProps = {
   turnConsult: ChatActivityPartProps["part"] | undefined;
@@ -601,6 +618,7 @@ type ChatMessageNodeProps = {
   rewriteNote: ChatMessageRewriteMark | null;
   shouldShowToolCalls: boolean;
   streamdownComponents: ChatThreadMessagesProps["streamdownComponents"];
+  threadAnonymization: ChatThreadMessagesProps["threadAnonymization"];
   threadRef: ChatThreadMessagesProps["threadRef"];
   turnRunning: boolean;
   userMessageEdit: UserMessageEditActions | undefined;
@@ -642,6 +660,7 @@ const ChatMessageNodeImpl = ({
   rewriteNote,
   shouldShowToolCalls,
   streamdownComponents,
+  threadAnonymization,
   threadRef,
   turnRunning,
   userMessageEdit,
@@ -684,6 +703,8 @@ const ChatMessageNodeImpl = ({
                       <ChatAnswerDecisionProvider
                         message={message}
                         isAwaitingUser={isAwaitingUser}
+                        threadAnonymization={threadAnonymization}
+                        turnStatus={turnRunning ? "running" : "finished"}
                       >
                         <AssistantMessageParts
                           turnConsult={turnConsult}
@@ -795,6 +816,7 @@ const areAssistantStatePropsEqual = (
   prev.revisionThreadId === next.revisionThreadId &&
   prev.shouldShowToolCalls === next.shouldShowToolCalls &&
   prev.streamdownComponents === next.streamdownComponents &&
+  prev.threadAnonymization === next.threadAnonymization &&
   prev.threadRef === next.threadRef &&
   prev.turnRunning === next.turnRunning &&
   prev.workspaceId === next.workspaceId;
@@ -860,6 +882,7 @@ export const ChatThreadMessages = ({
   onLoadOlder,
   onAnswerEdited,
   answerRewriteAvailability = "unknown",
+  threadAnonymization,
   scrollContainerRef,
   onResend,
   onSendWithoutAnonymization,
@@ -872,7 +895,7 @@ export const ChatThreadMessages = ({
   onOpenCreatedDocument,
   onOpenPlaybook,
   readOnly = false,
-  authorship = PRIVATE_AUTHORSHIP,
+  authorship = OWNER_AUTHORSHIP,
   viewer,
   showToolCallDetails,
   showToolCalls,
@@ -894,7 +917,7 @@ export const ChatThreadMessages = ({
   // A reader of a shared chat answers and approves nothing: no card waits on
   // them, so each shows its settled face.
   const authorOf = viewerMessageAuthors(authorship, viewer);
-  const turnActionFor = turnActionsBy({ authorOf, authorship, viewer });
+  const turnActionFor = turnActionsBy({ authorOf, viewer });
   const rewrites = transcriptRewrites({
     authorOf,
     authorship,
@@ -1001,6 +1024,7 @@ export const ChatThreadMessages = ({
         rewriteNote={isTextMessage ? rewrites.noteOf(message) : null}
         shouldShowToolCalls={shouldShowToolCalls}
         streamdownComponents={streamdownComponents}
+        threadAnonymization={threadAnonymization}
         threadRef={threadRef}
         turnRunning={activeTurnMessageIds.has(message.id)}
         userMessageEdit={rewriteAction(userMessageEdit)}
@@ -2331,6 +2355,10 @@ type ChatThreadMessagesProps = {
   onAnswerEdited?: ((messageId: string) => Promise<void>) | undefined;
   answerRewriteAvailability?:
     "available" | "anonymized" | "unknown" | undefined;
+  /** Whether what the transcript shows may hold values withheld from a model
+   *  (`useChatThreadAnonymization`), which hands every surface the thread a
+   *  citation check names. */
+  threadAnonymization: ChatThreadAnonymization;
   /** Explicit scroll container for surfaces that render outside a
    *  `Conversation`/StickToBottom provider (e.g. the file-chat overlay);
    *  falls back to the StickToBottom context when omitted. */
@@ -2422,15 +2450,15 @@ type ChatThreadMessagesProps = {
    */
   readOnly?: boolean | undefined;
   /**
-   * Who wrote each message of a shared thread, from the page's read: a
-   * member's message names its sender and an answer whom it answered. A
-   * private thread names no one and renders as it always has.
+   * Who wrote each loaded message, from the pages' reads: a member's message
+   * names its sender and an answer whom it answered. A thread its owner
+   * alone wrote names no one and renders as it always has.
    */
   authorship?: ChatThreadAuthorship | undefined;
   /**
-   * Who looks at a shared chat, for what is theirs in it: the prompts of an
-   * answer they asked for, and the queued messages they may change. Omitted
-   * where the chat is the member's alone.
+   * Who looks at a chat others read or wrote in, for what is theirs in it:
+   * the prompts of an answer they asked for, and the queued messages they may
+   * change. Omitted where the chat is the member's alone.
    */
   viewer?: ChatThreadViewer | undefined;
   /** Editing the user's sent messages; omitted, no message offers it. */
@@ -2475,18 +2503,16 @@ type TurnActionsFor = (message: {
 const turnActionsBy =
   ({
     authorOf,
-    authorship,
     viewer,
   }: {
     authorOf: (message: {
       id: string;
       role: string;
     }) => ChatThreadPerson | null;
-    authorship: ChatThreadAuthorship;
     viewer: ChatThreadViewer | undefined;
   }): TurnActionsFor =>
   (message) =>
-    turnActionOf({ author: authorOf(message), authorship, viewer });
+    turnActionOf({ author: authorOf(message), viewer });
 
 /**
  * A turn's per-turn actions (continue, an answer's edit and revision
@@ -2497,17 +2523,14 @@ const turnActionsBy =
 const turnActionOf =
   ({
     author,
-    authorship,
     viewer,
   }: {
     author: ChatThreadPerson | null;
-    authorship: ChatThreadAuthorship;
     viewer: ChatThreadViewer | undefined;
   }) =>
   <T,>(action: T): T | undefined =>
     viewer === undefined ||
     viewerActsOnTurn({
-      authorship,
       authorOf: author,
       viewerUserId: viewer.userId,
     })
@@ -3197,18 +3220,58 @@ const toAssistantPartRenderEntries = (
   return entries;
 };
 
+type AnsweredLocalRunCalls = ReadonlyMap<
+  string,
+  readonly LocalRunAnsweredQuestion[]
+>;
+
+/**
+ * What the member answered the questions a coding agent asked in `message`,
+ * by the question's call. A subagent's question stays among its steps.
+ */
+const answeredLocalRunCallsOf = (
+  message: ChatUIMessage,
+): AnsweredLocalRunCalls => {
+  const requests = chatLocalRunRequestsOf(message.metadata);
+  return new Map(
+    message.parts.flatMap((part) => {
+      if (
+        part.type !== "tool-call" ||
+        !isLocalRunQuestionToolName(part.name) ||
+        chatLocalRunParentCallId(
+          "metadata" in part ? part.metadata : undefined,
+        ) !== null
+      ) {
+        return [];
+      }
+      const answered = answeredLocalRunQuestions(requests, {
+        result: part.output,
+        toolCallId: part.id,
+      });
+      return answered === null ? [] : [[part.id, answered] as const];
+    }),
+  );
+};
+
 // "Process" parts are the low-emphasis progress rows of a turn
 // (`isProcessPart`, shared with the phone). On the web an approval card
 // reads as answer content too, so it stays outside the folded process
 // disclosure; an approval-gated call is one from its first input byte,
 // before the request arrives.
-const isProcessRenderEntry = (entry: AssistantPartRenderEntry): boolean => {
+// So does a coding agent's question once answered: the member's own words.
+const isProcessRenderEntry = (
+  entry: AssistantPartRenderEntry,
+  answeredCalls: AnsweredLocalRunCalls,
+): boolean => {
   if (entry.type !== "standard") {
     return false;
   }
   const { part } = entry;
   return (
-    isProcessPart(part) && !isApprovalPart(part) && !isPendingApprovalPart(part)
+    isProcessPart(part) &&
+    !(part.type === "tool-call" && answeredCalls.has(part.id)) &&
+    !isApprovalPart(part) &&
+    !isPendingApprovalPart(part)
   );
 };
 
@@ -3354,7 +3417,10 @@ const toLocalRunSubagentGroups = (toolCalls: readonly ToolCallRenderEntry[]) =>
  * a step (`isProcessRenderEntry`), so a text written before one stays a text
  * of its own instead of an intent with no run to sit above.
  */
-const drawnIntentIndex = (parts: readonly ChatUIPart[]): number | null => {
+const drawnIntentIndex = (
+  parts: readonly ChatUIPart[],
+  answeredCalls: AnsweredLocalRunCalls,
+): number | null => {
   const index = narratedIntentIndex(parts);
   if (index === null) {
     return null;
@@ -3368,17 +3434,20 @@ const drawnIntentIndex = (parts: readonly ChatUIPart[]): number | null => {
           entry.part.type !== "tool-result" &&
           !(entry.part.type === "text" && entry.part.content.trim() === "")),
     );
-  return next !== undefined && isProcessRenderEntry(next) ? index : null;
+  return next !== undefined && isProcessRenderEntry(next, answeredCalls)
+    ? index
+    : null;
 };
 
 const toAssistantPartRenderGroups = (
   entries: readonly AssistantPartRenderEntry[],
   intentIndex: number | null,
+  answeredCalls: AnsweredLocalRunCalls,
 ) => {
   const intent = intentIndex === null ? undefined : entries[intentIndex];
   return groupProcessParts(
     entries,
-    (entry) => entry === intent || isProcessRenderEntry(entry),
+    (entry) => entry === intent || isProcessRenderEntry(entry, answeredCalls),
   );
 };
 
@@ -3457,8 +3526,8 @@ const useLocalRunQuestionPause = (
 
 /**
  * A coding agent's own calls the member answers or wrote: its question while
- * the turn waits on it, and a message the member steered it with. `null` for
- * any other call.
+ * the turn waits on it and once answered, and a message the member steered it
+ * with. `null` for any other call.
  */
 const renderLocalRunCall = (
   part: Extract<ChatPart, { type: "tool-call" }>,
@@ -3467,6 +3536,7 @@ const renderLocalRunCall = (
     localRunQuestionPause,
     localRunQuestionCall,
   }: ReturnType<typeof useLocalRunQuestionPause>,
+  answeredCalls: AnsweredLocalRunCalls,
 ) => {
   if (
     part.id === localRunQuestionCall &&
@@ -3481,6 +3551,10 @@ const renderLocalRunCall = (
         pause={localRunQuestionPause}
       />
     );
+  }
+  const answered = answeredCalls.get(part.id);
+  if (answered !== undefined) {
+    return <LocalRunAnsweredQuestions answered={answered} key={part.id} />;
   }
   return isSteerToolName(part.name) ? (
     <ChatSteeredMessage arguments={part.arguments} key={part.id} />
@@ -3539,14 +3613,21 @@ const renderToolCallPart = (
     stepRefTargets: ReturnType<typeof stepFindsContext>["stepRefTargets"];
   },
 ): ReactElement => {
-  const approvalCard = (asked: ApprovalToolPart, awaiting: boolean) => (
+  // A reader of a shared chat answers no step a run on someone else's
+  // computer asks about.
+  const request = readOnly
+    ? null
+    : localRunRequestOfCall(message.metadata, part.id);
+  const { part: askedPart, asked } = askedLocalRunCall(part, request);
+  const approvalCard = (shown: ApprovalToolPart, awaiting: boolean) => (
     <ToolApprovalCard
       action={action}
       activeFileName={activeFileName}
       isAwaitingUser={awaiting}
       isTurnActive={isTurnActive}
       key={part.id}
-      part={asked}
+      asked={asked}
+      part={shown}
     />
   );
   const toolCallCard = (
@@ -3563,11 +3644,6 @@ const renderToolCallPart = (
       threadId={threadRef?.threadId}
     />
   );
-  // A reader of a shared chat answers no step a run on someone else's
-  // computer asks about.
-  const request = readOnly
-    ? null
-    : localRunRequestOfCall(message.metadata, part.id);
   const awaited = awaitedLocalRunApproval(part, request, isGenerating);
   if (awaited !== null) {
     return approvalCard(awaited, true);
@@ -3582,8 +3658,8 @@ const renderToolCallPart = (
       />
     );
   }
-  if (isApprovalPart(part)) {
-    return approvalCard(part, isAwaitingUser);
+  if (isApprovalPart(askedPart)) {
+    return approvalCard(askedPart, isAwaitingUser);
   }
   if (isPendingApprovalPart(part)) {
     return <PendingToolApprovalCard key={part.id} part={part} />;
@@ -3629,10 +3705,15 @@ const AssistantMessageParts = (props: AssistantMessagePartsProps) => {
     isTurnActive || isAwaitingUser || hasAnswerContent
       ? "recovered"
       : "terminal";
-  const intentIndex = drawnIntentIndex(message.parts);
+  const answeredCalls = answeredLocalRunCallsOf(message);
+  const intentIndex = drawnIntentIndex(message.parts, answeredCalls);
   const intentEntry =
     intentIndex === null ? undefined : renderEntries[intentIndex];
-  const renderGroups = toAssistantPartRenderGroups(renderEntries, intentIndex);
+  const renderGroups = toAssistantPartRenderGroups(
+    renderEntries,
+    intentIndex,
+    answeredCalls,
+  );
   // Start open while this message is actively streaming its reasoning (no
   // answer text yet), but always render the same disclosure so the user can
   // collapse it immediately. Once the stream settles it folds unless the user
@@ -3721,7 +3802,7 @@ const AssistantMessageParts = (props: AssistantMessagePartsProps) => {
 
     const localRunCall =
       part.type === "tool-call"
-        ? renderLocalRunCall(part, questionPause)
+        ? renderLocalRunCall(part, questionPause, answeredCalls)
         : null;
     if (localRunCall !== null) {
       return localRunCall;

@@ -3,6 +3,7 @@ import { panic, Result } from "better-result";
 import { and, eq, ne } from "drizzle-orm";
 import * as v from "valibot";
 
+import { isStorableSkillResourcePath } from "@stll/skills/format";
 import type { SkillMetadata } from "@stll/skills/frontmatter";
 
 import type { SafeDb, SafeDbError } from "@/api/db/safe-db-types";
@@ -13,7 +14,6 @@ import {
   rewriteSkillCitations,
 } from "@/api/lib/agent-skills/citations";
 import type { ModelOfferedSkills } from "@/api/lib/agent-skills/invocation";
-import { RESOURCE_PATH_PATTERN } from "@/api/lib/agent-skills/resource-path";
 import { windowSkillResource } from "@/api/lib/agent-skills/resource-window";
 import { SKILL_CONTENT_TOOL_NAME } from "@/api/lib/agent-skills/skill-content-tools";
 import {
@@ -723,7 +723,7 @@ const createCurrentSkillResource = async ({
   safeDb,
 }: CreateCurrentSkillResourceProps) => {
   const trimmedPath = path.trim();
-  if (!RESOURCE_PATH_PATTERN.test(trimmedPath)) {
+  if (!isStorableSkillResourcePath(trimmedPath)) {
     throw new ChatToolError({
       kind: "invalid-input",
       message: "Invalid resource path.",

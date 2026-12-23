@@ -166,6 +166,9 @@ const useRunsStream = (
     [USER_EVENT_READ.CHAT_QUEUES]: () => {
       changed("chatQueues");
     },
+    [USER_EVENT_READ.TIMERS]: () => {
+      changed("timers");
+    },
   } satisfies Record<UserEventRead, () => void>;
   const onEvent = useLatestCallback(({ type }: UserRealtimeEvent) => {
     for (const stale of USER_EVENT_READS[type]) {
@@ -175,6 +178,7 @@ const useRunsStream = (
   const onResync = useLatestCallback(reread);
   const onReopen = useLatestCallback(() => {
     changed("chats");
+    changed("timers");
   });
   const signOut = useLatestCallback((refused: AccessTokenSource) => {
     end(refused);

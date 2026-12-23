@@ -1,6 +1,4 @@
 import { panic, Result } from "better-result";
-import { realpathSync } from "node:fs";
-import path from "node:path";
 import * as v from "valibot";
 
 import { chatLocalRunToolResultContent } from "@stll/api-contract/chat-local-run-tool";
@@ -15,6 +13,17 @@ import type {
   HarnessSteerInput,
   HarnessTurn,
 } from "../adapter";
+import { changeFields, saidFields, unshownFields } from "../approval-fields";
+import {
+  type ApprovalField,
+  type AskedAbout,
+  askedAbout,
+  canShowAll,
+  followedPath,
+  isStillAsked,
+  type TouchedPath,
+  touchedPaths,
+} from "../approval-paths";
 import {
   type HarnessApprovalOption,
   type HarnessApprovalRequest,
@@ -65,6 +74,7 @@ import {
   type AcpMcpNames,
   type AcpToolCallState,
   type AcpToolEnding,
+  givenChanges,
   harnessToolCall,
   harnessToolResult,
   isFinished,
@@ -73,6 +83,8 @@ import {
   subagentStepResult,
   toolCallChanged,
   toolCallPaths,
+  unquoted,
+  withPathsIn,
 } from "./tool-calls";
 
 /** The name a plan step is shown under; ACP gives plans no tool of their own. */
@@ -106,45 +118,6 @@ const OPTION_PREFERENCE: Readonly<Record<string, number>> = {
 const preferenceOf = (kind: string) =>
   Object.hasOwn(OPTION_PREFERENCE, kind) ? (OPTION_PREFERENCE[kind] ?? 0) : 0;
 
-/**
- * `file` with every link resolved: the real path of its nearest existing
- * ancestor, then the rest as written, so a file not made yet resolves too.
- */
-const existingRealPath = (file: string): string | null => {
-  const real = Result.try(() => realpathSync.native(file));
-  return Result.isOk(real) ? real.value : null;
-};
-
-const realPathOf = (file: string): string | null => {
-  if (!path.isAbsolute(file)) {
-    return null;
-  }
-  // Each part is taken in the order the file system walks it: a link is
-  // followed before a `..` after it climbs out of where the link leads.
-  const parts = file.split(/[\\/]+/u).filter((part) => part !== "");
-  let current =
-    existingRealPath(path.parse(file).root) ?? path.parse(file).root;
-  let missing = false;
-  for (const part of parts) {
-    if (part === ".") {
-      continue;
-    }
-    if (part === "..") {
-      // Past a part that does not exist, where `..` leads is unknown.
-      if (missing) {
-        return null;
-      }
-      current = path.dirname(current);
-      continue;
-    }
-    const next = path.join(current, part);
-    const real: string | null = missing ? null : existingRealPath(next);
-    missing = real === null;
-    current = real ?? next;
-  }
-  return current;
-};
-
 /** What stella does with a permission request before the member sees it. */
 export type PermissionDisposition = "allow" | "deny" | "ask";
 
@@ -158,37 +131,31 @@ const WRITE_KINDS: ReadonlySet<string> = new Set(["edit", "delete", "move"]);
  * from the web do not ask in auto; anything else (a command, a step outside
  * the folder, an MCP tool the agent asks about) goes to the member.
  *
- * A relative path is read against `cwd`, the folder the asking session
- * works in (the run's folder for the turn's own session); with no folder
- * known, it is a path stella cannot follow.
+ * A path whose folder is unknown is one stella cannot follow.
  */
 export const permissionDisposition = ({
   call,
+  touched,
   policy,
   workspaceDir,
-  cwd,
   unreadablePaths,
   mcpNames,
 }: {
   call: AcpToolCallState;
+  /** Where the paths the call names lead (`touchedPaths`). */
+  touched: readonly TouchedPath[];
   policy: HarnessRunPolicy;
   workspaceDir: string;
-  cwd: string | null;
   unreadablePaths: readonly string[];
   mcpNames: AcpMcpNames;
 }): PermissionDisposition => {
   // Where each path really is, through any link on the way, so a link in
   // the folder to somewhere else is judged by where it leads.
-  const workspace = realPathOf(workspaceDir) ?? workspaceDir;
-  const unreadable = unreadablePaths.map((root) => realPathOf(root) ?? root);
-  const resolved = toolCallPaths(call).map((file) => {
-    if (path.isAbsolute(file)) {
-      return realPathOf(file);
-    }
-    // Joined as written: resolving `..` by name first could skip a link.
-    return cwd === null ? null : realPathOf(`${cwd}${path.sep}${file}`);
-  });
-  const files = resolved.filter((file) => file !== null);
+  const workspace = followedPath(workspaceDir) ?? workspaceDir;
+  const unreadable = unreadablePaths.map((root) => followedPath(root) ?? root);
+  const files = touched.flatMap((entry) =>
+    entry.type === "located" ? [entry.path] : [],
+  );
   if (
     files.some((file) =>
       unreadable.some(
@@ -199,7 +166,7 @@ export const permissionDisposition = ({
     return "deny";
   }
   // A path stella cannot follow is never allowed without asking.
-  if (resolved.includes(null)) {
+  if (touched.some(({ type }) => type === "unplaced")) {
     return "ask";
   }
   // An MCP tool's own kind is the agent's guess; the member decides. A
@@ -252,6 +219,18 @@ type PendingPermission = {
   jsonRpcId: AcpRequestId;
   call: TrackedCall;
   options: readonly HarnessApprovalOption[];
+  /** The option that refuses this once, or null where the agent has none. */
+  rejectOnce: string | null;
+  about: AskedAbout;
+};
+
+/** How a pending permission request closes. */
+type PermissionClose = {
+  outcome: AcpPermissionOutcome;
+  /** `withdrawn`: the member's answer was not given to a changed call. */
+  closed?: "withdrawn";
+  /** Whether the call ends with it: the agent may say no more of it. */
+  declinesCall: boolean;
 };
 
 type TrackedCall = {
@@ -1508,15 +1487,28 @@ export class AcpTurnSession {
     }
   }
 
+  /** The call as its latest update has it, as chat names it. */
+  private named(call: TrackedCall): HarnessToolCall {
+    return stepOfSubagent(
+      harnessToolCall(this.placed(call), this.options.mcpNames),
+      call.parentCallId,
+    );
+  }
+
+  /** `call.state` with its paths read against its own session's folder. */
+  private placed(call: TrackedCall): AcpToolCallState {
+    const cwd = this.cwdOf(call.session);
+    return cwd === null || cwd === this.options.workspaceDir
+      ? call.state
+      : withPathsIn(call.state, cwd, this.options.mcpNames);
+  }
+
   private open(call: TrackedCall): HarnessToolCall {
     if (call.shown !== null) {
       return call.shown;
     }
     this.flushText();
-    const shown = stepOfSubagent(
-      harnessToolCall(call.state, this.options.mcpNames),
-      call.parentCallId,
-    );
+    const shown = this.named(call);
     call.shown = shown;
     this.emit({ type: "tool.started", toolCall: shown });
     return shown;
@@ -1544,7 +1536,7 @@ export class AcpTurnSession {
     this.emit({
       type: "tool.completed",
       toolCall: shown,
-      result: harnessToolResult(call.state, shown, ending),
+      result: harnessToolResult(this.placed(call), shown, ending),
     });
   }
 
@@ -1616,6 +1608,68 @@ export class AcpTurnSession {
     });
   }
 
+  /**
+   * What the agent wrote about a call for its member: its title, unless that
+   * names the connected tool the approval names, and its content but for the
+   * diffs, which show as changes, and the ids of a terminal or a session.
+   */
+  private saidOf({ title, content }: AcpToolCallState) {
+    const named = mcpToolOfTitle(title, this.options.mcpNames) !== null;
+    return [
+      ...(named ? [] : [{ name: "title", value: unquoted(title) }]),
+      ...content.flatMap((entry) => {
+        switch (entry.type) {
+          case "content":
+            return [
+              {
+                name: "content",
+                value: acpBlockText(entry.content) ?? entry.content,
+              },
+            ];
+          case "unread":
+            return [{ name: "content", value: entry.entry }];
+          case "diff":
+          case "terminal":
+          case "session":
+            return [];
+          default:
+            entry satisfies never;
+            return panic("Unhandled ACP tool call content");
+        }
+      }),
+    ];
+  }
+
+  /** What `state`, asked about as `asked`, was given beside its paths. */
+  private givenFields(
+    asked: HarnessToolCall,
+    state: AcpToolCallState,
+    paths: readonly TouchedPath[],
+    sessionId: string,
+  ): ApprovalField[] {
+    const { workspaceDir } = this.options;
+    const changes = givenChanges(state) ?? [];
+    const place = { cwd: this.cwdOf(sessionId), workspaceDir };
+    if (asked.name !== HARNESS_TOOL_NAMES.fileChange) {
+      return [
+        ...changeFields({ changes, given: undefined, ...place }),
+        ...unshownFields({
+          toolCall: asked,
+          given: state.rawInput,
+          paths,
+          workspaceDir,
+        }),
+      ];
+    }
+    const { kind, rawInput, title } = state;
+    return changeFields({
+      changes,
+      // One that names no file has only the agent's words for what it is.
+      given: changes.length === 0 ? { kind, title, input: rawInput } : rawInput,
+      ...place,
+    });
+  }
+
   private request(id: AcpRequestId, method: string, params: unknown) {
     const client = this.lifecycle.client;
     if (client === null) {
@@ -1655,26 +1709,63 @@ export class AcpTurnSession {
       answer({ outcome: "cancelled" });
       return;
     }
-    const disposition = this.options.denyAllPermissions
+    // A relative path is read against the folder the asking session works in
+    // (the run's folder for the turn's own session).
+    const touched = touchedPaths(
+      toolCallPaths(state),
+      this.cwdOf(request.sessionId),
+    );
+    const decided = this.options.denyAllPermissions
       ? "deny"
       : permissionDisposition({
           call: state,
+          touched,
           policy: this.options.policy,
           workspaceDir: this.options.workspaceDir,
-          cwd: this.cwdOf(request.sessionId),
           unreadablePaths: this.options.unreadablePaths,
           mcpNames: this.options.mcpNames,
         });
+    const asked = this.named(call);
+    const given = this.givenFields(asked, state, touched, request.sessionId);
+    const fields = [
+      ...given,
+      ...saidFields({
+        toolCall: asked,
+        said: this.saidOf(state),
+        fields: given,
+      }),
+    ];
+    const always = request.options.find(
+      (option) => DECISION_OF_OPTION[option.kind] === "approve_for_session",
+    );
+    // ACP lets the agent decide what "always" covers.
+    const lasting =
+      always === undefined ? null : { option: always.name ?? null };
+    const showable = canShowAll(
+      { toolCall: asked, paths: touched, fields, grants: [], lasting },
+      this.options.workspaceDir,
+    );
+    // stella allows one step at a time: what only a lasting answer allows is
+    // the member's to give.
+    const wanted =
+      decided === "allow" && optionOf("allow_once") === null ? "ask" : decided;
+    if (wanted === "ask" && !showable) {
+      this.emit({ type: "notice", notice: { kind: "approval_not_shown" } });
+    }
+    const disposition = wanted === "ask" && !showable ? "deny" : wanted;
     if (disposition !== "ask") {
       const optionId =
         disposition === "allow"
-          ? (optionOf("allow_once") ?? optionOf("allow_always"))
+          ? optionOf("allow_once")
           : optionOf("reject_once");
       answer(
         optionId === null
           ? { outcome: "cancelled" }
           : { outcome: "selected", optionId },
       );
+      if (disposition === "deny") {
+        this.declined(call);
+      }
       return;
     }
     const options: HarnessApprovalOption[] = [];
@@ -1692,19 +1783,43 @@ export class AcpTurnSession {
     }
     if (options.length === 0) {
       answer({ outcome: "cancelled" });
+      this.declined(call);
       return;
     }
-    const shown = this.open(call);
+    this.open(call);
     const requestId = `acp-permission-${String(this.nextPermission)}`;
     this.nextPermission += 1;
     this.clearBackgroundSettle();
-    this.permissions.set(requestId, { jsonRpcId: id, call, options });
+    const about = askedAbout(() => ({
+      title: call.state.title,
+      kind: call.state.kind,
+      changes: call.state.content.filter(({ type }) => type === "diff"),
+      said: this.saidOf(call.state),
+      locations: call.state.locations,
+      input: call.state.rawInput,
+      paths: touchedPaths(
+        toolCallPaths(call.state),
+        this.cwdOf(request.sessionId),
+      ),
+    }));
+    this.permissions.set(requestId, {
+      jsonRpcId: id,
+      call,
+      options,
+      rejectOnce: optionOf("reject_once"),
+      about,
+    });
     this.emit({
       type: "approval.requested",
       request: {
         requestId,
-        kind: approvalKindOf(state, shown),
-        toolCall: shown,
+        kind: approvalKindOf(state, asked),
+        toolCall: asked,
+        toolNamedBy: "agent",
+        paths: touched,
+        fields,
+        grants: [],
+        lasting,
         reason: null,
         options,
       },
@@ -1730,20 +1845,48 @@ export class AcpTurnSession {
     const option = pending.options.find(
       (offered) => offered.decision === response.decision,
     );
-    if (option === undefined) {
+    if (option === undefined && response.decision !== "deny") {
       return respondError(
         "invalid_response",
         "The request did not offer this decision.",
       );
     }
-    this.closePermission(response.requestId, pending, {
-      outcome: "selected",
-      optionId: option.id,
-    });
-    if (response.decision === "deny") {
-      this.complete(pending.call, "declined");
+    if (option === undefined) {
+      // An agent that names no way to refuse is still refused.
+      this.closePermission(response.requestId, pending, {
+        outcome: { outcome: "cancelled" },
+        declinesCall: true,
+      });
+      return Result.ok();
     }
+    if (response.decision !== "deny" && !isStillAsked(pending.about)) {
+      // stella refuses here, not the member, so never for longer than once.
+      const { rejectOnce } = pending;
+      this.emit({ type: "notice", notice: { kind: "approval_changed" } });
+      this.closePermission(response.requestId, pending, {
+        outcome:
+          rejectOnce === null
+            ? { outcome: "cancelled" }
+            : { outcome: "selected", optionId: rejectOnce },
+        closed: "withdrawn",
+        declinesCall: true,
+      });
+      return Result.ok();
+    }
+    this.closePermission(response.requestId, pending, {
+      outcome: { outcome: "selected", optionId: option.id },
+      declinesCall: response.decision === "deny",
+    });
     return Result.ok();
+  }
+
+  /**
+   * A call refused without asking ends here: the agent may say no more of
+   * it, and a turn held for background work would wait on it for good.
+   */
+  private declined(call: TrackedCall) {
+    this.complete(call, "declined");
+    this.maybeSettleBackground(false);
   }
 
   /**
@@ -1761,7 +1904,10 @@ export class AcpTurnSession {
       if (pending.jsonRpcId !== parsed.output.requestId) {
         continue;
       }
-      this.closePermission(requestId, pending, { outcome: "cancelled" });
+      this.closePermission(requestId, pending, {
+        outcome: { outcome: "cancelled" },
+        declinesCall: false,
+      });
       return;
     }
   }
@@ -1775,25 +1921,35 @@ export class AcpTurnSession {
   ) {
     for (const [requestId, pending] of this.permissions) {
       if (which(pending)) {
-        this.closePermission(requestId, pending, { outcome: "cancelled" });
+        this.closePermission(requestId, pending, {
+          outcome: { outcome: "cancelled" },
+          declinesCall: false,
+        });
       }
     }
   }
 
   /**
    * The one way a pending question closes: the agent gets `outcome`, chat
-   * sees it resolved, and a turn held for background work checks again
+   * sees it resolved, a declined call ends, and only then a turn held for background work checks again
    * whether anything still holds it, since the question may have been the
    * last thing that did.
    */
   private closePermission(
     requestId: string,
     pending: PendingPermission,
-    outcome: AcpPermissionOutcome,
+    { outcome, closed, declinesCall }: PermissionClose,
   ) {
     this.permissions.delete(requestId);
     this.lifecycle.client?.respond(pending.jsonRpcId, { outcome });
-    this.emit({ type: "interaction.resolved", requestId });
+    this.emit({
+      type: "interaction.resolved",
+      requestId,
+      ...(closed === undefined ? {} : { closed }),
+    });
+    if (declinesCall) {
+      this.complete(pending.call, "declined");
+    }
     this.maybeSettleBackground(false);
   }
 

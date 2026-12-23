@@ -6,17 +6,22 @@ import { Result } from "better-result";
  * upstream APIs haven't changed. Run nightly in CI via
  * `bun run test:smoke`, the API runner that sets the gate.
  *
+ * Its requests are real, so they wait for the publisher's declared interval.
+ *
  * Skipped unless SMOKE_TEST=1 is set (to avoid hitting
  * external services on every push).
  */
-import { describe, expect, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 
 import type { IngestionResult } from "@stll/case-law-ingestion-core/ingestion-types";
+import { registerPublisherRequestGate } from "@stll/case-law-ingestion-core/publisher-request-gate-hook";
+import { UNPACED_PUBLISHER_GATE } from "@stll/case-law-ingestion-core/test-fixtures/unpaced-publisher-gate";
 
 import {
   euEcjAdapter,
   parseEcjCrawlCursor,
 } from "@/api/handlers/case-law/ingestion/adapters/eu-ecj";
+import { registerLivePublisherGate } from "@/api/tests/helpers/live-publisher-gate";
 
 const SKIP = process.env["SMOKE_TEST"] !== "1";
 
@@ -36,6 +41,13 @@ const MAX_SMOKE_PAGES = 6;
 const ECJ_SMOKE_TIMEOUT_MS = 10 * 60 * 1000;
 
 describe.skipIf(SKIP)("euEcjAdapter smoke (live)", () => {
+  beforeAll(() => {
+    registerLivePublisherGate();
+  });
+  afterAll(() => {
+    registerPublisherRequestGate(UNPACED_PUBLISHER_GATE);
+  });
+
   test(
     "reads a known date to its end, then moves to the next date",
     async () => {

@@ -2698,6 +2698,7 @@ const GENERATOR_DECLARATIONS = [
     outputKind: "committed",
     outputs: ["packages/ai-catalog/src/benchmarks.gen.ts"],
     checkInputs: [
+      "packages/ai-catalog/src/anthropic-thinking.ts",
       "packages/ai-catalog/src/benchmarks.gen.ts",
       "packages/ai-catalog/src/capabilities-overrides.ts",
       "packages/ai-catalog/src/capabilities.gen.ts",

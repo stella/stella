@@ -323,15 +323,13 @@ test("a save before the drag is drawn keeps the redaction", async ({
       new KeyboardEvent("keydown", { ctrlKey: true, key: "Enter" }),
     );
   }, IMAGE.width);
-  await expect
-    .poll(async () =>
-      (await tauriInvocations(page)).flatMap(({ command }) =>
-        command.startsWith("clipboard_save_") ? [command] : [],
-      ),
-    )
-    .toEqual(["clipboard_save_marked_up_image"]);
+  // Encoding the clip has no set duration, so wait for the clip itself.
   const { pixels } = await savedClip(page, [[200, 140]]);
   expect(pixels).toEqual([[17, 17, 17, 255]]);
+  const saves = (await tauriInvocations(page)).flatMap(({ command }) =>
+    command.startsWith("clipboard_save_") ? [command] : [],
+  );
+  expect(saves).toEqual(["clipboard_save_marked_up_image"]);
 });
 
 test("a save that ends after the editor was dismissed leaves the next clip open", async ({
@@ -466,4 +464,16 @@ test("text read without the language's accents says so", async ({ page }) => {
   await expect(page.getByRole("status")).toHaveText(
     "Text copied, but accents may be wrong.",
   );
+});
+
+test("the new group form leaves the picture its size", async ({ page }) => {
+  await openImageClip(page);
+  await page.getByRole("combobox").click();
+  await page.getByRole("option", { name: "New group…" }).click();
+  await expect(page.getByRole("group", { name: "New group" })).toBeVisible();
+  const picture = await page
+    .locator("canvas")
+    .first()
+    .evaluate((element) => element.getBoundingClientRect().height);
+  expect(picture).toBeGreaterThan(150);
 });

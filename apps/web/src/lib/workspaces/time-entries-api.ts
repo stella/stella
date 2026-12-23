@@ -18,7 +18,7 @@ import type { CentsAmount } from "@stll/money";
 import { api } from "@/lib/api";
 import type { WebApiRoutes } from "@/lib/api";
 import { invokeCapability } from "@/lib/capabilities/capability-request";
-import { toAPIError, unwrapApiResponse } from "@/lib/errors/api";
+import { deletedOrGone, toAPIError, unwrapApiResponse } from "@/lib/errors/api";
 import type { ApiResponse } from "@/lib/errors/api";
 import type { IdempotentRequest } from "@/lib/idempotency/use-idempotent-submit";
 
@@ -188,10 +188,13 @@ export const updateTimeEntry: TimeEntryWrite<
   );
 };
 
+/** Deletes an entry; one that is already gone counts as deleted. */
 export const deleteTimeEntry = async (workspaceId: string, id: string) =>
-  parseTimeEntryResponse(
-    await timeEntriesRoute(workspaceId).delete({ id }),
-    timeEntryResponseParsers.delete,
+  await deletedOrGone("time_entry_not_found", async () =>
+    parseTimeEntryResponse(
+      await timeEntriesRoute(workspaceId).delete({ id }),
+      timeEntryResponseParsers.delete,
+    ),
   );
 
 export type TimeSuggestionDecisionBody =

@@ -2,6 +2,7 @@ import { useId, useState } from "react";
 import type { PropsWithChildren } from "react";
 
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { Result } from "better-result";
 import { useTranslations } from "use-intl";
 
 import { DEFAULT_VARCHAR_MAX_LENGTH } from "@stll/api-contract/limits";
@@ -35,22 +36,25 @@ import { TruncatedText } from "@stll/ui/truncated-text";
 
 import { StyleSetEditorDialog } from "@/features/style-sets/style-set-editor-dialog";
 import type { StyleSetEditorTarget } from "@/features/style-sets/style-set-editor-types";
-import {
-  styleSetsKeys,
-  styleSetsOptions,
-} from "@/features/style-sets/style-set-queries";
+import { styleSetsOptions } from "@/features/style-sets/style-set-queries";
 import { usePermissions } from "@/hooks/use-permissions";
 import { useFormatter } from "@/i18n/formatting-context";
 import { api } from "@/lib/api";
 import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
 import { invokeCapability } from "@/lib/capabilities/capability-request";
 import { isDocxFile } from "@/lib/consts";
-import { toAPIError } from "@/lib/errors/api";
+import {
+  APIError,
+  deletedOrGone,
+  toAPIError,
+  unwrapApiResponse,
+} from "@/lib/errors/api";
 import { userErrorFromThrown, userErrorMessage } from "@/lib/errors/user-safe";
 import { notifyUserError, notifyUserProblem } from "@/lib/errors/user-toast";
 import { useIdempotentSubmit } from "@/lib/idempotency/use-idempotent-submit";
 import { openIsolatedWindow } from "@/lib/open-isolated-window";
 import { toSafeId } from "@/lib/safe-id";
+import { resourceMutation } from "@/lib/workspace-realtime";
 import { KnowledgeMemberOnly } from "@/routes/knowledge/-knowledge-member-only";
 import { DocumentDesignLibrary } from "@/routes/knowledge/-member/document-design-library";
 import {
@@ -69,6 +73,8 @@ type StyleSetListData = Exclude<
   Response
 >;
 type StyleSetItem = StyleSetListData["items"][number];
+type SourceReplacement = { styleSetId: string; file: File };
+type StyleSetRename = { styleSetId: string; name: string };
 
 const MemberStyleSetsPage = () => {
   const t = useTranslations();
@@ -92,11 +98,34 @@ const MemberStyleSetsPage = () => {
   >(null);
   const busy = pendingAction !== null;
 
-  const invalidate = async () => {
-    await queryClient.invalidateQueries({
-      queryKey: styleSetsKeys.all(organizationId),
-    });
-  };
+  const replaceSource = resourceMutation({
+    mutation: "replaceStyleSetSource",
+    queryClient,
+    scope: { type: "organization" },
+    mutationFn: async ({ styleSetId, file }: SourceReplacement) =>
+      unwrapApiResponse(
+        await invokeCapability("style-sets.replace", async (capability) =>
+          api["style-sets"]({
+            styleSetId: toSafeId<"styleSet">(styleSetId),
+          }).source.post({ styleSource: file }, capability),
+        ),
+      ),
+  });
+  const deleteStyleSet = resourceMutation({
+    mutation: "deleteStyleSet",
+    queryClient,
+    scope: { type: "organization" },
+    mutationFn: async (styleSetId: string) =>
+      await deletedOrGone("style_set_not_found", async () =>
+        unwrapApiResponse(
+          await invokeCapability("style-sets.delete", async (capability) =>
+            api["style-sets"]({
+              styleSetId: toSafeId<"styleSet">(styleSetId),
+            }).delete({}, capability),
+          ),
+        ),
+      ),
+  });
 
   const replace = async (target: StyleSetItem, file: File) => {
     if (!isDocxFile(file)) {
@@ -104,25 +133,8 @@ const MemberStyleSetsPage = () => {
       return;
     }
     setPendingAction("uploading");
-    const response = await invokeCapability(
-      "style-sets.replace",
-      async (capability) => {
-        const { error } = await api["style-sets"]({
-          styleSetId: toSafeId<"styleSet">(target.id),
-        }).source.post({ styleSource: file }, capability);
-        return { error };
-      },
-    );
+    await replaceSource({ styleSetId: target.id, file });
     setPendingAction(null);
-    if (response.error) {
-      showError(
-        t("styleSets.replaceFailed"),
-        response.error,
-        t(UNEXPECTED_ERROR_TRANSLATION_KEY),
-      );
-      return;
-    }
-    await invalidate();
     stellaToast.add({ type: "success", title: t("styleSets.replaced") });
   };
 
@@ -168,31 +180,25 @@ const MemberStyleSetsPage = () => {
       return "close";
     }
     setPendingAction("deleting");
-    const response = await invokeCapability(
-      "style-sets.delete",
-      async (capability) => {
-        const { error } = await api["style-sets"]({
-          styleSetId: toSafeId<"styleSet">(deleteTarget.id),
-        }).delete({}, capability);
-        return { error };
-      },
+    const removed = await Result.tryPromise(
+      async () => await deleteStyleSet(deleteTarget.id),
     );
     setPendingAction(null);
-    if (response.error) {
-      if (response.error.status === 409) {
+    if (removed.isErr()) {
+      const { cause } = removed.error;
+      if (APIError.is(cause) && cause.status === 409) {
         notifyUserProblem("expected", t("styleSets.compose.inUse"));
         return "keep-open";
       }
-      showError(
+      showThrownError(
         t("styleSets.deleteFailed"),
-        response.error,
+        cause,
         t(UNEXPECTED_ERROR_TRANSLATION_KEY),
       );
       // The dialog stays open for another try.
       return "keep-open";
     }
     setDeleteTarget(null);
-    await invalidate();
     return "close";
   };
 
@@ -302,20 +308,13 @@ const MemberStyleSetsPage = () => {
           ))}
         </DocumentDesignLibrary>
       </ScrollArea>
-      {importOpen && (
-        <ImportStyleSetDialog
-          onImported={invalidate}
-          onOpenChange={setImportOpen}
-          open
-        />
-      )}
+      {importOpen && <ImportStyleSetDialog onOpenChange={setImportOpen} open />}
       <RenameStyleSetDialog
         onOpenChange={(open) => {
           if (!open) {
             setRenameTarget(null);
           }
         }}
-        onRenamed={invalidate}
         styleSet={renameTarget}
       />
       <DestructiveConfirmDialog
@@ -341,7 +340,6 @@ const MemberStyleSetsPage = () => {
               setEditorTarget(null);
             }
           }}
-          onSaved={invalidate}
           target={editorTarget}
         />
       )}
@@ -370,17 +368,16 @@ const PageMessage = ({ children }: PropsWithChildren) => (
 type StyleSetDialogProps = {
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  onSaved: () => Promise<void>;
   styleSet?: StyleSetItem | undefined;
 };
 
 const StyleSetFormDialog = ({
   open,
   onOpenChange,
-  onSaved,
   styleSet,
 }: StyleSetDialogProps) => {
   const idempotentSubmit = useIdempotentSubmit();
+  const queryClient = useQueryClient();
   const t = useTranslations();
   const sourceLabelId = useId();
   const nameInputId = useId();
@@ -388,54 +385,52 @@ const StyleSetFormDialog = ({
   const [file, setFile] = useState<File | null>(null);
   const [saving, setSaving] = useState(false);
 
+  const renameStyleSet = resourceMutation({
+    mutation: "renameStyleSet",
+    queryClient,
+    scope: { type: "organization" },
+    mutationFn: async ({ styleSetId, name: next }: StyleSetRename) =>
+      unwrapApiResponse(
+        await invokeCapability("style-sets.update", async (capability) =>
+          api["style-sets"]({
+            styleSetId: toSafeId<"styleSet">(styleSetId),
+          }).post({ name: next }, capability),
+        ),
+      ),
+  });
+  const importStyleSet = resourceMutation({
+    mutation: "importStyleSet",
+    queryClient,
+    scope: { type: "organization" },
+    mutationFn: async (source: { name: string; styleSource: File }) =>
+      unwrapApiResponse(
+        await idempotentSubmit.run({
+          operation: JSON.stringify(['api["style-sets"]']),
+          body: source,
+          send: async (body) =>
+            await invokeCapability("style-sets.create", async (capability) =>
+              api["style-sets"].put(body, capability),
+            ),
+        }),
+      ),
+  });
+
   const save = async () => {
     const normalizedName = name.trim();
     if (normalizedName === "" || (!styleSet && !file)) {
       return;
     }
     setSaving(true);
-    let response;
-    if (styleSet) {
-      response = await invokeCapability(
-        "style-sets.update",
-        async (capability) => {
-          const { data, error } = await api["style-sets"]({
-            styleSetId: toSafeId<"styleSet">(styleSet.id),
-          }).post({ name: normalizedName }, capability);
-          return { data, error };
-        },
-      );
-    } else {
-      if (!file) {
-        setSaving(false);
-        return;
-      }
-      response = await idempotentSubmit.run({
-        operation: JSON.stringify(['api["style-sets"]']),
-        body: {
-          name: normalizedName,
-          styleSource: file,
-        },
-        send: async (body) =>
-          await invokeCapability("style-sets.create", async (capability) => {
-            const { data, error } = await api["style-sets"].put(
-              body,
-              capability,
-            );
-            return { data, error };
-          }),
-      });
-    }
-    setSaving(false);
-    if (response.error) {
-      showError(
-        t("styleSets.saveFailed"),
-        response.error,
-        t(UNEXPECTED_ERROR_TRANSLATION_KEY),
-      );
+    if (styleSet?.name === normalizedName) {
+      onOpenChange(false);
       return;
     }
-    await onSaved();
+    if (styleSet) {
+      await renameStyleSet({ styleSetId: styleSet.id, name: normalizedName });
+    } else if (file) {
+      await importStyleSet({ name: normalizedName, styleSource: file });
+    }
+    setSaving(false);
     onOpenChange(false);
   };
 
@@ -480,32 +475,34 @@ const StyleSetFormDialog = ({
             </DialogDescription>
           )}
         </DialogHeader>
-        <DialogPanel className="space-y-4">
-          <div className="flex flex-col gap-1.5">
-            <Label htmlFor={nameInputId}>{t("common.name")}</Label>
-            <Input
-              autoFocus
-              id={nameInputId}
-              maxLength={DEFAULT_VARCHAR_MAX_LENGTH}
-              onChange={(event) => setName(event.target.value)}
-              value={name}
-            />
-          </div>
-          {!styleSet && (
-            <div className="space-y-1.5">
-              <span className="text-sm font-medium" id={sourceLabelId}>
-                {t("styleSets.sourceDocument")}
-              </span>
-              <FileInput
-                accept=".docx"
-                aria-labelledby={sourceLabelId}
-                chooseLabel={t("common.chooseFile")}
-                emptyLabel={t("common.noFileChosen")}
-                file={file}
-                onFileChange={setFile}
+        <DialogPanel>
+          <fieldset className="min-w-0 space-y-4" disabled={saving}>
+            <div className="flex flex-col gap-1.5">
+              <Label htmlFor={nameInputId}>{t("common.name")}</Label>
+              <Input
+                autoFocus
+                id={nameInputId}
+                maxLength={DEFAULT_VARCHAR_MAX_LENGTH}
+                onChange={(event) => setName(event.target.value)}
+                value={name}
               />
             </div>
-          )}
+            {!styleSet && (
+              <div className="space-y-1.5">
+                <span className="text-sm font-medium" id={sourceLabelId}>
+                  {t("styleSets.sourceDocument")}
+                </span>
+                <FileInput
+                  accept=".docx"
+                  aria-labelledby={sourceLabelId}
+                  chooseLabel={t("common.chooseFile")}
+                  emptyLabel={t("common.noFileChosen")}
+                  file={file}
+                  onFileChange={setFile}
+                />
+              </div>
+            )}
+          </fieldset>
         </DialogPanel>
         <DialogFooter>
           <DialogClose render={<Button variant="outline" />}>
@@ -524,34 +521,21 @@ const StyleSetFormDialog = ({
   );
 };
 
-const ImportStyleSetDialog = ({
-  open,
-  onOpenChange,
-  onImported,
-}: Omit<StyleSetDialogProps, "onSaved"> & {
-  onImported: () => Promise<void>;
-}) => (
-  <StyleSetFormDialog
-    onOpenChange={onOpenChange}
-    onSaved={onImported}
-    open={open}
-  />
+const ImportStyleSetDialog = ({ open, onOpenChange }: StyleSetDialogProps) => (
+  <StyleSetFormDialog onOpenChange={onOpenChange} open={open} />
 );
 
 const renameStyleSetDialog = ({
   styleSet,
   onOpenChange,
-  onRenamed,
 }: {
   styleSet: StyleSetItem | null;
   onOpenChange: (open: boolean) => void;
-  onRenamed: () => Promise<void>;
 }) =>
   styleSet ? (
     <StyleSetFormDialog
       key={styleSet.id}
       onOpenChange={onOpenChange}
-      onSaved={onRenamed}
       open
       styleSet={styleSet}
     />

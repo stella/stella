@@ -1267,6 +1267,7 @@ export const readDecisionHandler = definePublicLawSharedQuery(
       readCourtRegistry(readRegistry),
       listPublicDecisionLanguageAlternates({
         tx,
+        decisionId,
         languageGroupKey: decision.languageGroupKey,
         countries: subject.countries,
       }),

@@ -6,7 +6,6 @@ import {
   threadSeatOf,
   viewerActsOnTurn,
 } from "@stll/api-contract/chat-thread-seat";
-import type { ChatThreadAuthorship } from "@stll/api-contract/chat-thread-shares";
 
 import { queueSenderOf } from "@/features/chat/thread-shares/thread-cowork.logic";
 
@@ -74,33 +73,15 @@ describe("queued message rights", () => {
 });
 
 describe("answer prompts", () => {
-  const shared: ChatThreadAuthorship = {
-    type: "shared",
-    owner: OWNER,
-    authors: [],
-  };
-
-  test("a private chat's prompts are always its owner's", () => {
-    expect(
-      viewerActsOnTurn({
-        authorship: { type: "private" },
-        authorOf: null,
-        viewerUserId: OWNER_ID,
-      }),
-    ).toBe(true);
-  });
-
   test("in a shared chat only whoever asked answers the prompts", () => {
     expect(
       viewerActsOnTurn({
-        authorship: shared,
         authorOf: COWORKER,
         viewerUserId: COWORKER_ID,
       }),
     ).toBe(true);
     expect(
       viewerActsOnTurn({
-        authorship: shared,
         authorOf: COWORKER,
         viewerUserId: OWNER_ID,
       }),
@@ -110,7 +91,6 @@ describe("answer prompts", () => {
   test("an answer still streaming into the member's session is theirs", () => {
     expect(
       viewerActsOnTurn({
-        authorship: shared,
         authorOf: null,
         viewerUserId: OTHER_COWORKER_ID,
       }),

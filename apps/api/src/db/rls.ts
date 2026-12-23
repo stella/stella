@@ -2382,6 +2382,49 @@ export const skillBuildPolicies = () => [
   }),
 ];
 
+const skillBlindTestOwner = sql`current_user = (SELECT pg_catalog.pg_get_userbyid(relowner) FROM pg_catalog.pg_class WHERE oid = 'public.skill_blind_tests'::regclass)`;
+/** The author alone, and only while they can open the matter. */
+const skillBlindTestCheck = sql`(${organizationCheck} AND ${userCheck} AND ${workspaceCheck})`;
+const skillBlindTestInsertCheck = sql`(
+  ${organizationCheck} AND ${userCheck} AND ${workspaceCheck}
+  AND EXISTS (
+    SELECT 1 FROM agent_skills s
+    WHERE s.id = skill_blind_tests.skill_id
+      AND s.organization_id = skill_blind_tests.organization_id
+  )
+)`;
+
+export const skillBlindTestPolicies = () => [
+  // The expiry sweep and the account deletion run as the owner.
+  p.pgPolicy("skill_blind_test_owner", {
+    for: "all",
+    to: "public",
+    using: skillBlindTestOwner,
+    withCheck: skillBlindTestOwner,
+  }),
+  p.pgPolicy("skill_blind_test_select", {
+    for: "select",
+    to: stella,
+    using: skillBlindTestCheck,
+  }),
+  p.pgPolicy("skill_blind_test_insert", {
+    for: "insert",
+    to: stella,
+    withCheck: skillBlindTestInsertCheck,
+  }),
+  p.pgPolicy("skill_blind_test_update", {
+    for: "update",
+    to: stella,
+    using: skillBlindTestCheck,
+    withCheck: skillBlindTestCheck,
+  }),
+  p.pgPolicy("skill_blind_test_delete", {
+    for: "delete",
+    to: stella,
+    using: skillBlindTestCheck,
+  }),
+];
+
 export const agentSkillPolicies = () => [
   p.pgPolicy("agent_skill_select", {
     for: "select",

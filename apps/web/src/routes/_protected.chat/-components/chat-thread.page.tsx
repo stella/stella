@@ -14,6 +14,7 @@ import { RESOURCE_TYPE, resourceRef } from "@stll/api-contract";
 import {
   CHAT_MEMBER_SEND_ACTION,
   CHAT_SEND_INTENT,
+  CHAT_SEND_WAIT,
   type ChatMemberSendAction,
   type ChatThreadSendState,
   type ChatTurnSteering,
@@ -22,7 +23,7 @@ import {
 import {
   type ChatThreadSeat,
   sharedChatEnded,
-  withOlderAuthors,
+  threadAuthorshipOf,
 } from "@stll/api-contract/chat-thread-seat";
 import { Button, buttonVariants } from "@stll/ui/button";
 import {
@@ -68,6 +69,7 @@ import { continuePausedTurnWhenReady } from "@/components/chat/continue-paused-t
 import { McpReconnectNotice } from "@/components/chat/mcp-reconnect-notice";
 import { PromptSuggestions } from "@/components/chat/prompt-suggestions";
 import { useChatComposerModels } from "@/components/chat/use-chat-composer-models";
+import { useQuestionPlaceholder } from "@/components/chat/use-question-placeholder";
 import { useUserMessageEditActions } from "@/components/chat/user-message-edit";
 import { INSPECTOR_FOCUS_INTENT } from "@/components/inspector/inspector-store-types";
 import { useInspectorTabsStore } from "@/components/inspector/inspector-tabs-store";
@@ -75,9 +77,10 @@ import { MoveToSideButton } from "@/components/inspector/move-to-side-button";
 import { RenderStormRegion } from "@/components/render-storm-canary";
 import { useAIKeyGate } from "@/components/require-ai-key";
 import { UsageFallbackNotice } from "@/components/usage/usage-fallback-notice";
-import { UsageLimitModal } from "@/components/usage/usage-limit-modal";
+import { useHasHostedEntitlement } from "@/components/usage/use-has-hosted-entitlement";
 import { useUsageLimit } from "@/components/usage/use-usage-limit";
 import { env } from "@/env";
+import { useChatThreadAnonymization } from "@/features/chat/chat-runtime-registry";
 import { ChatActiveSkillIntro } from "@/features/chat/components/chat-active-skill-intro";
 import { ChatActiveSkillLabel } from "@/features/chat/components/chat-active-skill-label";
 import { useChatSession } from "@/features/chat/hooks/use-chat-session";
@@ -145,7 +148,6 @@ import {
 import { queryView } from "@/lib/query-view.logic";
 import { runReservedChatCommand } from "@/lib/reserved-chat-commands";
 import { toSafeId } from "@/lib/safe-id";
-import { usageEntitlementOptions } from "@/lib/usage-queries";
 import { useQueryViewError } from "@/lib/use-query-view";
 import { ChatBackgroundTasks } from "@/routes/_protected.chat/-components/chat-background-tasks";
 import { ChatThreadFilesButton } from "@/routes/_protected.chat/-components/chat-file-stack";
@@ -160,6 +162,7 @@ import {
 import { ChatTurnAnnouncer } from "@/routes/_protected.chat/-components/chat-turn-announcer";
 import { ChatTurnNavigator } from "@/routes/_protected.chat/-components/chat-turn-navigator";
 import { OrganizationSetupNudge } from "@/routes/_protected.chat/-components/organization-setup-nudge";
+import { UsageLimitModal } from "@/routes/_protected.chat/-components/usage-limit-modal";
 
 // The composer block publishes its live height on this element, the
 // transcript's nearest shared ancestor (see `observeComposerBlock`).
@@ -277,7 +280,8 @@ export const ChatThreadPage = ({
     viewOnly,
     participantOnly,
     readOnly,
-    viewer,
+    actsOnTurnOf,
+    viewerOf,
     shared,
     seat,
     sendsAs,
@@ -319,24 +323,16 @@ export const ChatThreadPage = ({
     data,
     key: threadRef,
   });
+  const threadAnonymization = useChatThreadAnonymization(chat, data);
   // Surface a 402 usage-limit response from the metered
   // chat handler as a usage-state modal instead of an inline
   // stack trace. `useQuery` (not Suspense) keeps the chat shell
   // rendering while the entitlement state loads.
-  const usageEntitlementDataQuery = useQuery({
-    ...usageEntitlementOptions({ organizationId: activeOrganizationId }),
-    enabled: env.VITE_FEATURE_USAGE && canManageOrganization,
-  });
-  const usageEntitlementDataView = queryView(usageEntitlementDataQuery);
-  useQueryViewError(usageEntitlementDataView, "ChatThreadPage:query-2");
-  const usageEntitlementData =
-    usageEntitlementDataView.type === "items"
-      ? usageEntitlementDataView.items
-      : undefined;
   const usageLimit = useUsageLimit({
-    hasHostedEntitlement:
-      canManageOrganization &&
-      usageEntitlementData?.entitlement?.source === "hosted",
+    hasHostedEntitlement: useHasHostedEntitlement({
+      canManageOrganization,
+      organizationId: activeOrganizationId,
+    }),
   });
 
   const {
@@ -345,7 +341,7 @@ export const ChatThreadPage = ({
     messages,
     refreshAnswers,
     loadOlder,
-    olderAuthors,
+    olderPages,
     olderCursor,
     isLoadingOlder,
     loadOlderError,
@@ -355,8 +351,7 @@ export const ChatThreadPage = ({
     continuePausedTurn,
     resendLatestMessage,
     sendMessage,
-    queueMessage,
-    sendIntentOf,
+    sendDestinationOf,
     queue,
     stop,
     stopPending,
@@ -396,6 +391,7 @@ export const ChatThreadPage = ({
     approvalPendingMessageId,
     localRunQuestion,
     answerLocalRunQuestion,
+    messageAnswers,
     turnAwaitsMember,
   } = useChatSession({
     exceptionScope: { type: "handler", handlerId: "chat-session.thread-page" },
@@ -404,6 +400,7 @@ export const ChatThreadPage = ({
       label: t("chat.share.continueInOwnChat"),
       continueInOwnChat: continueInOwnChat.mutate,
     }),
+    actsOnTurnOf,
     chat,
     timingSurface: "chat-thread",
     conversationId: threadRef.threadId,
@@ -417,6 +414,13 @@ export const ChatThreadPage = ({
     threadRef,
     workspaceId,
   });
+  const authorship = threadAuthorshipOf([
+    ...olderPages,
+    {
+      authorship: data.authorship,
+      messageIds: data.messages.map((message) => message.id),
+    },
+  ]);
   const userMessageEdit = useUserMessageEditActions({
     editUserMessage,
     ensureAIAvailable,
@@ -493,8 +497,13 @@ export const ChatThreadPage = ({
       seedWebSearch();
     }
   };
+  const { placeholder } = useQuestionPlaceholder(
+    threadRef,
+    messageAnswers,
+    composerPlaceholder,
+  );
   const controller = useChatEditor({
-    placeholder: composerPlaceholder,
+    placeholder,
     sentMessageHistory,
     threadRef,
   });
@@ -675,10 +684,12 @@ export const ChatThreadPage = ({
       // with a message starts a new thread's turn; any other message goes
       // where this thread's send routing puts it, and one steered into or
       // queued behind a running turn opens nothing.
+      // What it answers is read here too, not once the message is ready.
+      const destination = sendDestinationOf(action);
       if (newThreadMessages.length > 0) {
         composerModels.openDesktopForSend(CHAT_SEND_INTENT.start);
       } else if (!handledReserved) {
-        composerModels.openDesktopForSend(sendIntentOf(action));
+        composerModels.openDesktopForSend(destination.intent);
       }
       if (handledReserved) {
         const newThreadMessage = newThreadMessages.at(0);
@@ -751,11 +762,7 @@ export const ChatThreadPage = ({
         notifyUserError(message.error, t("chat.sendErrorMessageEmpty"));
         return CHAT_SEND_KEPT;
       }
-      const send = {
-        [CHAT_MEMBER_SEND_ACTION.send]: sendMessage,
-        [CHAT_MEMBER_SEND_ACTION.queue]: queueMessage,
-      } satisfies Record<ChatMemberSendAction, typeof sendMessage>;
-      return await send[action](message.value);
+      return await sendMessage(message.value, destination);
     },
   );
   const handleSend = useLatestCallback(
@@ -885,16 +892,14 @@ export const ChatThreadPage = ({
                           <ChatThreadMessages
                             activeSkill={activeSkill}
                             activitySession={activitySession}
-                            authorship={withOlderAuthors(
-                              data.authorship,
-                              olderAuthors,
-                            )}
+                            authorship={authorship}
                             onAnswerEdited={writerOnly(refreshAnswers)}
                             answerRewriteAvailability={
                               data.usedAnonymization
                                 ? "anonymized"
                                 : "available"
                             }
+                            threadAnonymization={threadAnonymization}
                             branchSource={ownerOnly({
                               contextMatterIds: selectedContextMatterIds,
                               threadRef,
@@ -909,10 +914,11 @@ export const ChatThreadPage = ({
                                 );
                                 detached(
                                   controller.submit(async (draft) => {
+                                    const destination = sendDestinationOf(
+                                      CHAT_MEMBER_SEND_ACTION.send,
+                                    );
                                     composerModels.openDesktopForSend(
-                                      sendIntentOf(
-                                        CHAT_MEMBER_SEND_ACTION.send,
-                                      ),
+                                      destination.intent,
                                     );
                                     if (!(await ensureAIAvailable())) {
                                       return CHAT_SEND_KEPT;
@@ -926,7 +932,10 @@ export const ChatThreadPage = ({
                                       );
                                       return CHAT_SEND_KEPT;
                                     }
-                                    return await sendMessage(message.value);
+                                    return await sendMessage(
+                                      message.value,
+                                      destination,
+                                    );
                                   }),
                                   "chat-thread-page.submit",
                                 );
@@ -962,7 +971,7 @@ export const ChatThreadPage = ({
                             )}
                             queue={writerOnly(queue)}
                             readOnly={readOnly}
-                            viewer={viewer}
+                            viewer={viewerOf(authorship)}
                             stickyUserMessages
                             streamdownComponents={streamdownComponents}
                             computerWait={computerWait}
@@ -1182,7 +1191,8 @@ const composerSendState = ({
   steering: ChatTurnSteering;
 }): ChatThreadSendState => {
   if (turnAwaitsMember) {
-    return { type: "waiting_on_member", steering };
+    // Its caller names a steer only while the turn works.
+    return { type: "waiting_on_member", steering, wait: CHAT_SEND_WAIT.other };
   }
   return isGenerating ? { type: "working", steering } : { type: "idle" };
 };

@@ -27,10 +27,12 @@ import {
   createAtFindokAdapter,
   parseFindokManifest,
 } from "@/api/handlers/case-law/ingestion/adapters/at-findok";
-import "@/api/handlers/case-law/ingestion/adapters/publisher-request-gate";
+import { registerSharedPublisherGate } from "@/api/handlers/case-law/ingestion/adapters/publisher-request-gate";
 import { toPlainText } from "@/api/lib/case-law/plain-text";
 import { loadDocxArchive } from "@/api/lib/docx-archive";
 import { readOfResponse } from "@/api/tests/helpers/publisher-read";
+
+registerSharedPublisherGate();
 
 const storedMemberSchema = v.object({
   encoding: v.literal("percent"),

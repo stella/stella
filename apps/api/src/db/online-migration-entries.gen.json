@@ -275,6 +275,11 @@
     "type": "constraints"
   },
   {
+    "id": "constraints-legislation-binding-status-constraints",
+    "lifecycle": "pending",
+    "type": "constraints"
+  },
+  {
     "id": "constraints-legislation-matter-link-constraints",
     "lifecycle": "finalized",
     "type": "constraints"
@@ -286,6 +291,11 @@
   },
   {
     "id": "constraints-library-last-editor-constraints",
+    "lifecycle": "pending",
+    "type": "constraints"
+  },
+  {
+    "id": "constraints-library-stated-citations-constraints",
     "lifecycle": "pending",
     "type": "constraints"
   },
@@ -351,7 +361,7 @@
   },
   {
     "id": "constraints-notification-task-assigned-constraints",
-    "lifecycle": "finalized",
+    "lifecycle": "pending",
     "type": "constraints"
   },
   {
@@ -3201,6 +3211,11 @@
     "type": "repairs"
   },
   {
+    "id": "repairs-legislation-binding-status-constraint-validation",
+    "lifecycle": "pending",
+    "type": "repairs"
+  },
+  {
     "id": "repairs-legislation-matter-link-constraint-validations",
     "lifecycle": "finalized",
     "type": "repairs"
@@ -3217,6 +3232,11 @@
   },
   {
     "id": "repairs-library-last-editor-constraint-validations",
+    "lifecycle": "pending",
+    "type": "repairs"
+  },
+  {
+    "id": "repairs-library-stated-citations-constraint-validation",
     "lifecycle": "pending",
     "type": "repairs"
   },
@@ -3292,7 +3312,7 @@
   },
   {
     "id": "repairs-notification-task-assigned-constraint-validations",
-    "lifecycle": "finalized",
+    "lifecycle": "pending",
     "type": "repairs"
   },
   {

@@ -1,3 +1,5 @@
+import { useState } from "react";
+
 import { useForm, useSelector } from "@tanstack/react-form";
 import {
   useInfiniteQuery,
@@ -5,7 +7,7 @@ import {
   useQuery,
   useQueryClient,
 } from "@tanstack/react-query";
-import { panic } from "better-result";
+import { panic, Result } from "better-result";
 import { useTranslations } from "use-intl";
 
 import { INVOICE_SEND_LIMITS } from "@stll/api-contract";
@@ -36,8 +38,9 @@ import { api } from "@/lib/api";
 import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
 import { invokeCapability } from "@/lib/capabilities/capability-request";
 import { detached } from "@/lib/detached";
-import { toAPIError, unwrapApiResponse } from "@/lib/errors/api";
+import { unwrapApiResponse } from "@/lib/errors/api";
 import { notifyUserError } from "@/lib/errors/user-toast";
+import { useIdempotentSubmit } from "@/lib/idempotency/use-idempotent-submit";
 import type { FeatureAdmission } from "@/lib/organization/feature-access/access";
 import { queryView } from "@/lib/query-view.logic";
 import type { QueryView } from "@/lib/query-view.logic";
@@ -54,6 +57,7 @@ import {
 import type { InvoiceSends } from "@/lib/workspaces/queries/invoices";
 
 import {
+  failedSendOutcome,
   initialRecipientsText,
   sendInvoiceFormSchema,
 } from "./invoice-sends.logic";
@@ -102,20 +106,84 @@ export const SendInvoiceForm = ({
   );
   useQueryViewError(sends, "SendInvoiceForm:query");
 
-  const onSent = async ({
-    failedRecipients,
-  }: {
-    failedRecipients: string[];
-  }) => {
+  const createSend = resourceMutation({
+    mutation: "sendInvoice",
+    queryClient,
+    mutationFn: async ({
+      recipients: to,
+      message,
+      requestId,
+      ...invoice
+    }: InvoiceRef & {
+      requestId: string;
+      recipients: string[];
+      message: string;
+    }) =>
+      await invokeCapability("invoices.sends.create", async (request) =>
+        unwrapApiResponse(
+          await invoiceApi(invoice).sends.post(
+            {
+              requestId: toSafeId<"invoiceSend">(requestId),
+              recipients: to,
+              ...(message === "" ? {} : { message }),
+            },
+            request,
+          ),
+        ),
+      ),
+  });
+
+  // The same addresses and note keep one id until their send is answered, so
+  // a retry after a lost reply finds the first send instead of emailing again.
+  const submit = useIdempotentSubmit();
+  const [unanswered, setUnanswered] = useState<{
+    requestId: string;
+    outcome: "open" | "unknown";
+  } | null>(null);
+  const recordedSend =
+    sends.type === "items"
+      ? sends.items.items.find(({ id }) => id === unanswered?.requestId)
+      : undefined;
+
+  const send = async (values: { recipients: string[]; message: string }) => {
+    const body = { workspaceId, invoiceId, ...values };
+    const operation = "invoices.sends.create";
+    const request = submit.prepare({ body, operation });
+    const requestId = request.headers["Idempotency-Key"];
+    const sent = await Result.tryPromise({
+      try: async () =>
+        await submit.run({
+          body,
+          operation,
+          request,
+          send: async (invoiceSend) =>
+            await createSend({ ...invoiceSend, requestId }),
+        }),
+      catch: (cause: unknown): unknown => cause,
+    });
+    if (Result.isError(sent)) {
+      const outcome = failedSendOutcome(sent.error);
+      if (outcome !== "open") {
+        submit.reset();
+      }
+      setUnanswered(outcome === "finished" ? null : { requestId, outcome });
+      if (outcome === "unknown") {
+        // The form keeps this answer in view until the next send.
+        return null;
+      }
+      notifyUserError(sent.error, t("failed"));
+      return null;
+    }
+    return sent.value;
+  };
+
+  const onSent = ({ failedRecipients }: { failedRecipients: string[] }) => {
     stellaToast.add({
       type: failedRecipients.length === 0 ? "success" : "warning",
       title:
         failedRecipients.length === 0
           ? t("sent")
           : t("sentPartial", { addresses: failedRecipients.join(", ") }),
-    });
-    await queryClient.invalidateQueries({
-      queryKey: invoicesKeys.all(workspaceId),
     });
     onClose();
   };
@@ -141,24 +209,9 @@ export const SendInvoiceForm = ({
       onClose={onClose}
       onSent={onSent}
       replyTo={sends.type === "items" ? sends.items.replyTo : null}
-      send={async (values) => {
-        const response = await invokeCapability(
-          "invoices.sends.create",
-          async (request) =>
-            invoiceApi({ workspaceId, invoiceId }).sends.post(
-              {
-                recipients: values.recipients,
-                ...(values.message === "" ? {} : { message: values.message }),
-              },
-              request,
-            ),
-        );
-        if (response.error) {
-          notifyUserError(toAPIError(response.error), t("failed"));
-          return null;
-        }
-        return response.data;
-      }}
+      outcomeUnknown={unanswered?.outcome === "unknown"}
+      recordedSend={recordedSend}
+      send={send}
       title={rootT("billing.invoices.sending.title", { number: invoiceNumber })}
     />
   );
@@ -169,11 +222,15 @@ type SendInvoiceFieldsProps = {
   invoiceNumber: string;
   defaultRecipients: string;
   replyTo: string | null;
+  /** The send an unanswered request already made, once the history shows it. */
+  recordedSend: InvoiceSend | undefined;
+  /** Whether that send ended without anyone knowing if it was delivered. */
+  outcomeUnknown: boolean;
   send: (values: {
     recipients: string[];
     message: string;
   }) => Promise<{ failedRecipients: string[] } | null>;
-  onSent: (result: { failedRecipients: string[] }) => Promise<void>;
+  onSent: (result: { failedRecipients: string[] }) => void;
   onClose: () => void;
 };
 
@@ -181,6 +238,8 @@ const SendInvoiceFields = ({
   title,
   defaultRecipients,
   replyTo,
+  recordedSend,
+  outcomeUnknown,
   send,
   onSent,
   onClose,
@@ -203,7 +262,7 @@ const SendInvoiceFields = ({
       onSubmit: async ({ value }) => {
         const sent = await send(value);
         if (sent !== null) {
-          await onSent(sent);
+          onSent(sent);
         }
       },
     }),
@@ -269,6 +328,17 @@ const SendInvoiceFields = ({
           <p className="text-muted-foreground text-xs">
             {t("replyTo", { address: replyTo })}
           </p>
+        )}
+        {outcomeUnknown ? (
+          <p className="text-sm" role="alert">
+            {t("outcomeUnknown")}
+          </p>
+        ) : null}
+        {recordedSend === undefined ? null : (
+          <div className="flex flex-col gap-1" role="status">
+            <p className="text-sm font-medium">{t("historyTitle")}</p>
+            <InvoiceSendSummary send={recordedSend} />
+          </div>
         )}
         <div className="flex justify-end gap-2">
           <Button onClick={onClose} type="button" variant="ghost">
@@ -384,6 +454,55 @@ const InvoiceSendsBody = ({
   }
 };
 
+/** Who one send went to, when, and what became of its link. */
+const InvoiceSendSummary = ({ send }: { send: InvoiceSend }) => {
+  const t = useTranslations("billing.invoices.sending");
+  const format = useFormatter();
+  const when = (iso: string) =>
+    format.dateTime(
+      Temporal.Instant.from(iso).epochMilliseconds,
+      MEDIUM_DATE_SHORT_TIME_FORMAT,
+    );
+
+  return (
+    <div className="flex min-w-0 flex-col gap-1">
+      <TruncatedText className="text-sm font-medium" dir="ltr" render={<p />}>
+        {send.recipients.join(", ")}
+      </TruncatedText>
+      <p className="text-muted-foreground text-xs">
+        {send.sentBy === null
+          ? when(send.createdAt)
+          : t("sentBy", {
+              date: when(send.createdAt),
+              name: send.sentBy.name,
+            })}
+      </p>
+      <div className="flex flex-wrap items-center gap-2 text-xs">
+        <span
+          className={cn(
+            "inline-flex items-center rounded-md px-2 py-0.5 font-medium",
+            LINK_STATUS_STYLES[send.linkStatus],
+          )}
+        >
+          {t(`linkStatus.${send.linkStatus}`)}
+        </span>
+        <span className="text-muted-foreground">
+          {send.firstViewedAt === null
+            ? t("notOpened")
+            : t("opened", { date: when(send.firstViewedAt) })}
+        </span>
+      </div>
+      {send.failedRecipients.length > 0 && send.linkStatus !== "failed" ? (
+        <p className="text-xs text-[var(--option-red-fg)]" dir="ltr">
+          {t("notDelivered", {
+            addresses: send.failedRecipients.join(", "),
+          })}
+        </p>
+      ) : null}
+    </div>
+  );
+};
+
 const InvoiceSendRow = ({
   send,
   workspaceId,
@@ -392,13 +511,7 @@ const InvoiceSendRow = ({
 }: InvoiceSendsSectionProps & { send: InvoiceSend }) => {
   const t = useTranslations("billing.invoices.sending");
   const rootT = useTranslations();
-  const format = useFormatter();
   const queryClient = useQueryClient();
-  const when = (iso: string) =>
-    format.dateTime(
-      Temporal.Instant.from(iso).epochMilliseconds,
-      MEDIUM_DATE_SHORT_TIME_FORMAT,
-    );
 
   const revoke = useMutation({
     mutationFn: resourceMutation({
@@ -433,41 +546,7 @@ const InvoiceSendRow = ({
 
   return (
     <li className="flex flex-col gap-2 px-4 py-3 sm:flex-row sm:items-start sm:justify-between">
-      <div className="flex min-w-0 flex-col gap-1">
-        <TruncatedText className="text-sm font-medium" dir="ltr" render={<p />}>
-          {send.recipients.join(", ")}
-        </TruncatedText>
-        <p className="text-muted-foreground text-xs">
-          {send.sentBy === null
-            ? when(send.createdAt)
-            : t("sentBy", {
-                date: when(send.createdAt),
-                name: send.sentBy.name,
-              })}
-        </p>
-        <div className="flex flex-wrap items-center gap-2 text-xs">
-          <span
-            className={cn(
-              "inline-flex items-center rounded-md px-2 py-0.5 font-medium",
-              LINK_STATUS_STYLES[send.linkStatus],
-            )}
-          >
-            {t(`linkStatus.${send.linkStatus}`)}
-          </span>
-          <span className="text-muted-foreground">
-            {send.firstViewedAt === null
-              ? t("notOpened")
-              : t("opened", { date: when(send.firstViewedAt) })}
-          </span>
-        </div>
-        {send.failedRecipients.length > 0 && send.linkStatus !== "failed" ? (
-          <p className="text-xs text-[var(--option-red-fg)]" dir="ltr">
-            {t("notDelivered", {
-              addresses: send.failedRecipients.join(", "),
-            })}
-          </p>
-        ) : null}
-      </div>
+      <InvoiceSendSummary send={send} />
       <div className="flex shrink-0 items-center gap-2">
         {send.linkStatus === "active" ? (
           <AlertDialog>

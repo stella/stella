@@ -196,6 +196,7 @@
       "deny": "Ablehnen",
       "externalMcpDescription": "Es werden nur die für diesen Tool-Aufruf erforderlichen Informationen gesendet.",
       "externalMcpQuestion": "Darf stella diese Anfrage an {provider} senden?",
+      "externalMcpToolQuestion": "Darf stella das Tool „{tool}“ in {provider} ausführen?",
       "searchAllPastChatsDescription": "Es werden auch Ihre Chats zu anderen Akten durchsucht.",
       "searchAllPastChatsQuestion": "Alle Ihre Chats durchsuchen?",
       "uploadedDocumentPlaceholder": "(hochgeladenes Dokument)"
@@ -209,6 +210,7 @@
       "noAnswer": "Keine Antwort",
       "noOptionsSelected": "Es sind keine Optionen ausgewählt, deren Auswahl aufgehoben werden kann.",
       "placeholder": "Ihre Antwort",
+      "replyPlaceholder": "Antworten Sie oder wählen Sie oben eine Option",
       "rerun": "Ab hier neu ausführen",
       "submit": "Antworten absenden",
       "waitsForOthers": "Wartet auf Ihre weiteren Antworten"
@@ -508,6 +510,23 @@
       "sendKeepFiles": "Senden, Dateien behalten"
     },
     "localRun": {
+      "approvalAgentRemembers": "Was der Agent auf Ihrem Computer sich von dieser Antwort merkt, entscheidet er selbst.",
+      "approvalAlsoAllows": "Mit der Freigabe erlauben Sie außerdem:",
+      "approvalAlsoAllowsInConversation": "Mit der Freigabe für diese Unterhaltung erlauben Sie außerdem ohne weitere Rückfrage:",
+      "approvalChangeAdd": "Datei erstellen",
+      "approvalChangeMove": "Datei verschieben",
+      "approvalChangeUpdate": "Datei bearbeiten",
+      "approvalCommand": "Vollständiger Befehl",
+      "approvalCommandShortened": "Nur der Anfang des Befehls wird angezeigt.",
+      "approvalCommandShow": "Vollständigen Befehl anzeigen",
+      "approvalContentShow": "Inhalt anzeigen",
+      "approvalGrantFolder": "Alles im Ordner",
+      "approvalGrantRule": "Jede Aktion, die der Regel entspricht",
+      "approvalGrantTool": "Jede Verwendung des Tools",
+      "approvalLinesNotShown": "{count, plural, one {# Zeile wird nicht angezeigt.} other {# Zeilen werden nicht angezeigt.}}",
+      "approvalMorePaths": "{count, plural, one {und # weitere Datei} other {und # weitere Dateien}}",
+      "approvalPaths": "Dateien und Ordner",
+      "approvalScopeUnknown": "Es ist nicht bekannt, welche Dateien betroffen sind und was sonst noch erlaubt wird.",
       "backgroundTasks": "{count, plural, one {# Hintergrundaufgabe läuft} other {# Hintergrundaufgaben laufen}}",
       "desktopSettingsSteps": "Öffnen Sie in stella desktop auf Ihrem Computer Einstellungen › Allgemein › KI-Abonnements.",
       "errorActionsUnchecked": "Der Coding-Agent auf Ihrem Computer konnte einige seiner Aktionen nicht prüfen, daher wurden sie nicht ausgeführt. Wählen Sie unter „Berechtigungen“ eine andere Option, damit er Sie dazu fragt, und senden Sie dies erneut.",
@@ -540,6 +559,8 @@
       "limitResumeScheduled": "Wird ab {time} automatisch fortgesetzt.",
       "notices": {
         "agentNotice": "Der Coding-Agent auf Ihrem Computer hat ein Problem gemeldet und weitergearbeitet. Wenn Ihnen die Antwort seltsam vorkommt, prüfen Sie den Agenten auf diesem Computer oder senden Sie Ihre Nachricht erneut.",
+        "approvalChanged": "Der Coding-Agent auf Ihrem Computer hat eine Aktion nach der Rückfrage geändert. Ihre Freigabe wurde daher nicht verwendet und die Aktion abgelehnt. Fordern Sie sie erneut an, wenn Sie sie weiterhin wünschen.",
+        "approvalNotShown": "Der Coding-Agent auf Ihrem Computer wollte eine Aktion ausführen, die nicht vollständig angezeigt werden konnte. Sie wurde daher abgelehnt. Geben Sie die Arbeit in kleineren Schritten auf.",
         "browserUnavailable": "Der Browser konnte für diese Nachricht nicht gestartet werden. Der Agent hat daher ohne ihn gearbeitet.",
         "configWarning": "Der Coding-Agent auf Ihrem Computer hat vor seinen eigenen Einstellungen gewarnt und weitergearbeitet. Wenn Ihnen etwas seltsam vorkommt, prüfen Sie seine Einstellungen auf diesem Computer.",
         "recovered": "Das Modell hat wieder geantwortet, nachdem der Coding-Agent auf Ihrem Computer es erneut versucht hat.",
@@ -638,7 +659,7 @@
     "memoryAttribution": {
       "forget": "Vergessen",
       "referenced": "Verwendet",
-      "title": "In dieser Antwort verwendete Erinnerungen",
+      "title": "Für diese Antwort nachgeschlagene oder gespeicherte Erinnerungen",
       "trigger": "Erinnerungen ({count})",
       "unavailable": "Diese Erinnerung ist nicht mehr verfügbar."
     },
@@ -769,6 +790,16 @@
     "removeSuggestion": "(entfernen)",
     "renameThread": "Konversation umbenennen",
     "renameUnavailableEmptyThread": "Zuerst eine Nachricht senden, dann kann die Konversation umbenannt werden.",
+    "replyKept": {
+      "answerUnconfirmed": "Ihre Antwort ist möglicherweise angekommen. Prüfen Sie die Unterhaltung, bevor Sie sie erneut senden.",
+      "messageRefused": "Ihre Auswahl wurde gesendet, Ihre Nachricht aber nicht",
+      "messageUnconfirmed": "Der Agent hat Ihre Nachricht möglicherweise nicht erhalten. Prüfen Sie seine Antwort, bevor Sie sie erneut senden.",
+      "notSent": "Ihre Antwort wurde nicht gesendet. Versuchen Sie es erneut.",
+      "partialNotTaken": "Diese Version von stella desktop nimmt nur vollständige Antworten an. Aktualisieren Sie stella desktop oder beantworten Sie jede Frage auf der Karte.",
+      "questionClosed": "Diese Frage ist nicht mehr offen, daher wurde Ihre Antwort nicht gesendet.",
+      "secretInCard": "Eine Karte fragt nach einer vertraulichen Angabe. Geben Sie sie auf der Karte ein; Ihre Nachricht wurde nicht gesendet.",
+      "tooLong": "Ihre Nachricht ist zu lang, um diese Frage zu beantworten. Kürzen Sie sie und senden Sie sie erneut."
+    },
     "requestSecret": {
       "checkingTarget": "Connector-Details werden überprüft …",
       "confirmReceiptOnly": "Bestätigen Sie, dass der Connector nur eine Bestätigung erhalten soll.",
@@ -1241,6 +1272,14 @@
     "deletedToast": "Erinnerung gelöscht",
     "empty": "Noch nichts im Gedächtnis.",
     "enterMemory": "Geben Sie den Text ein, den Sie im Gedächtnis speichern möchten.",
+    "everywhere": {
+      "action": "In allen meinen Akten nutzen",
+      "alreadySaved": "Dieselbe Notiz ist bereits für alle Ihre Akten gespeichert. Löschen Sie diese Kopie oder stellen Sie die andere wieder her, falls sie archiviert ist.",
+      "changed": "Diese Notiz wurde inzwischen geändert. Prüfen Sie sie und versuchen Sie es erneut.",
+      "description": "Der Assistent kann diese Notiz dann in jeder Akte nutzen, an der Sie arbeiten. Nur Sie können sie sehen. Prüfen Sie, dass sie nichts Vertrauliches aus einer einzelnen Akte enthält.",
+      "doneToast": "Die Notiz gilt jetzt in allen Ihren Akten",
+      "title": "Diese Notiz in allen Ihren Akten nutzen?"
+    },
     "kinds": {
       "decision": "Entscheidung",
       "instruction": "Anweisung",
@@ -1252,6 +1291,7 @@
     },
     "pageTitle": "Gedächtnis",
     "provenance": "{source} · {date}",
+    "provenanceConfined": "{source} · {date} · Nur in: {matters}",
     "restoredToast": "Erinnerung wiederhergestellt",
     "searchEmpty": "Nichts im Gedächtnis passt zu „{query}“.",
     "searchPlaceholder": "Gedächtnis durchsuchen…",
@@ -1271,7 +1311,7 @@
       "mine": "Meine Notizen"
     },
     "useInAnswers": "Gedächtnis in Antworten nutzen",
-    "useInAnswersDescription": "Der Assistent stützt sich auf das gespeicherte Gedächtnis und kann Neues speichern oder vorschlagen. Ausgeschaltet tut er beides nicht.",
+    "useInAnswersDescription": "Der Assistent stützt sich auf das gespeicherte Gedächtnis und kann Neues speichern oder vorschlagen. Ausgeschaltet tut er beides nicht, befolgt aber weiterhin die Anweisungen Ihrer Kanzlei.",
     "views": {
       "archived": "Archiviert"
     }

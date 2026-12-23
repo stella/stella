@@ -73,6 +73,19 @@ const fitToolName = ({
     ? name
     : `${name.slice(0, EMITTED_TOOL_NAME_MAX_LENGTH - TOOL_NAME_HASH_LENGTH - 1)}_${shortToolNameHash(rawName)}`;
 
+/**
+ * The name a tool has on its own MCP server, from the
+ * `mcp__<server>__<tool>` name a harness reports. A tool of any other server
+ * keeps the name it came with.
+ */
+export const toolNameOnMcpServer = (
+  toolName: string,
+  { serverName }: { serverName: string },
+): string => {
+  const prefix = `${dynamicToolNamespacePrefix("external_mcp")}${serverName}${NAMESPACE_SEPARATOR}`;
+  return toolName.startsWith(prefix) ? toolName.slice(prefix.length) : toolName;
+};
+
 export const namespaceMcpToolName = ({
   connectorSlug,
   toolName,

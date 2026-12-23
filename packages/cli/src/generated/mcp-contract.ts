@@ -196,3 +196,29 @@ export const SEARCH_PAGINATION_TRUNCATED_EMPTY_PAGE = {
 } as const;
 export const SEARCH_STOPPED_HINT =
   "The search stopped before it finished, so there may be results it did not reach. Try a narrower search." as const;
+export const LIBRARY_WORK_KINDS = [
+  "commentary",
+  "monograph",
+  "textbook",
+  "manual",
+  "other",
+] as const;
+export const LIBRARY_PARSE_STATUSES = [
+  "queued",
+  "processing",
+  "ready",
+  "incomplete",
+  "failed",
+] as const;
+export const LIBRARY_PUBLICATION_YEAR_MIN = 1400;
+export const LIBRARY_PUBLICATION_YEAR_MAX = 2100;
+export const LIBRARY_IMPORT_MAX_FILES = 100;
+export const LIBRARY_MARKDOWN_MAX_MEGABYTES = 5;
+export const LIBRARY_SOURCE_MIME_BY_EXTENSION = {
+  ".docx":
+    "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+  ".pdf": "application/pdf",
+  ".epub": "application/epub+zip",
+  ".md": "text/markdown",
+  ".markdown": "text/markdown",
+} as const;

@@ -7,10 +7,41 @@ import {
   stepPublisherPace,
 } from "@stll/case-law-ingestion-core/publisher-request-gate-hook";
 
-import type { PublisherGateClient } from "@/api/lib/rate-limit/publisher-request-gate";
+import {
+  PUBLISHER_CONNECTION_SCRIPTS,
+  type PublisherGateClient,
+} from "@/api/lib/rate-limit/publisher-request-gate";
 
 const integer = (value: string | undefined): number =>
   parseDecimalToken(value ?? "", { min: 0 }).unwrap();
+
+type ConnectionLease = { token: string; expiresAt: number };
+
+/** The connection scripts' replies; undefined for any other script. */
+const runConnectionScript = (
+  args: readonly string[],
+  lease: ConnectionLease | undefined,
+  now: number,
+): { reply: 0 | 1; lease: ConnectionLease | undefined } | undefined => {
+  const script = args.at(0) ?? "";
+  const token = args.at(3) ?? "";
+  const leaseMs = args.at(4);
+  const live = lease !== undefined && lease.expiresAt > now ? lease : undefined;
+  const held = live?.token === token;
+  const taken = () => ({ token, expiresAt: now + integer(leaseMs) });
+  switch (script) {
+    case PUBLISHER_CONNECTION_SCRIPTS.acquire:
+      return live === undefined
+        ? { reply: 1, lease: taken() }
+        : { reply: 0, lease: live };
+    case PUBLISHER_CONNECTION_SCRIPTS.renew:
+      return held ? { reply: 1, lease: taken() } : { reply: 0, lease: live };
+    case PUBLISHER_CONNECTION_SCRIPTS.release:
+      return held ? { reply: 1, lease: undefined } : { reply: 0, lease: live };
+    default:
+      return undefined;
+  }
+};
 
 /** Redis EVAL replies on a manually controlled clock. The Valkey suite runs the actual scripts. */
 export const publisherGateRedisFixture = (
@@ -21,6 +52,7 @@ export const publisherGateRedisFixture = (
   const cooldowns = new Map<string, number>();
   const dispatches = new Map<string, { admittedAt: number; nextAt: number }>();
   const paces = new Map<string, PublisherPaceState>();
+  const connections = new Map<string, ConnectionLease>();
   const commands: string[][] = [];
   const bookings: string[][] = [];
   const admissions: number[] = [];
@@ -32,6 +64,15 @@ export const publisherGateRedisFixture = (
         return panic("Expected a publisher gate EVAL command");
       }
       const now = clock();
+      const connection = runConnectionScript(args, connections.get(key), now);
+      if (connection !== undefined) {
+        if (connection.lease === undefined) {
+          connections.delete(key);
+        } else {
+          connections.set(key, connection.lease);
+        }
+        return connection.reply;
+      }
       if (key.endsWith(":pace")) {
         const outcome = args[3];
         if (outcome !== "failure" && outcome !== "answer") {
@@ -50,8 +91,9 @@ export const publisherGateRedisFixture = (
       }
       if (key.endsWith(":cooldown")) {
         const previous = cooldowns.get(key) ?? 0;
-        if (args[3] === undefined) {
-          return previous > now ? previous : 0;
+        if (!script.includes("PSETEX")) {
+          const toleratedMs = args[3] === undefined ? 0 : integer(args[3]);
+          return previous - now > toleratedMs ? previous : 0;
         }
         beforeCooldown?.();
         const deadline = Math.max(previous, now + integer(args[3]));
@@ -100,8 +142,18 @@ export const publisherGateRedisFixture = (
         admit();
         return 1;
       }
+      const longestCooldown = args[4 + keys];
+      if (
+        longestCooldown !== undefined &&
+        cooldown - now > integer(longestCooldown)
+      ) {
+        return [-1, cooldown];
+      }
+      const booking = args[3 + keys];
       const bookedAt =
-        shared && args[3 + keys] !== undefined ? integer(args[3 + keys]) : null;
+        shared && booking !== undefined && booking !== ""
+          ? integer(booking)
+          : null;
       if (bookedAt !== null && cooldown <= Math.max(now, bookedAt)) {
         const eligibleAt = Math.max(bookedAt, dispatchAt);
         if (eligibleAt <= now) {

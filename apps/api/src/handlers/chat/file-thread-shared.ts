@@ -26,6 +26,8 @@ import { loadWindowedThreadMessages } from "@/api/handlers/chat/history-window";
 import type { ClientMessage } from "@/api/handlers/chat/message-page";
 import { loadChatMessagePage } from "@/api/handlers/chat/message-page";
 import { readLatestChatCompactionOnTx } from "@/api/handlers/chat/persistent-compaction";
+import { readPageAuthorshipOnTx } from "@/api/handlers/chat/thread-shares/authorship";
+import { callerVisibleMessages } from "@/api/handlers/chat/thread-shares/reader-view";
 import {
   EMPTY_CHAT_THREAD_ATTACHED_FILES,
   readChatThreadAttachedFiles,
@@ -202,6 +204,13 @@ export const loadResolvedThreadMessagePage = async ({
   const page = unwrapTxRead(
     await loadChatMessagePage({ tx, threadId, userId }),
   );
+  const authorship = await readPageAuthorshipOnTx({
+    tx,
+    organizationId,
+    threadId,
+    ownerUserId: userId,
+    page,
+  });
   const attachedFiles = await readChatThreadAttachedFiles({ threadId, tx });
 
   const checkpoint = await readLatestChatCompactionOnTx({ threadId, tx });
@@ -271,11 +280,17 @@ export const loadResolvedThreadMessagePage = async ({
   return {
     activeTurnId: page.activeTurnId,
     attachedFiles,
-    messages: page.messages,
+    messages: callerVisibleMessages({
+      authorship,
+      callerId: userId,
+      messages: page.messages,
+    }),
     olderCursor: page.olderCursor,
     contextMatterIds,
     lastActivityAt: page.lastActivityAt,
-    usedAnonymization,
+    // The flag is only ever set: a turn stored after the thread read is on the
+    // page, and only the page's own snapshot knows it was anonymized.
+    usedAnonymization: usedAnonymization || page.usedAnonymization,
     webSearchAvailable,
     webSearchEnabled,
     ...currentThreadModelSelection({ chatModel, chatReasoningEffort }),

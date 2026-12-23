@@ -11,7 +11,6 @@ import { invalidateCreatedEntities } from "@/lib/workspaces/mutations/create-fil
 import { useUpdateView } from "@/lib/workspaces/mutations/views";
 import { legalListKeys } from "@/lib/workspaces/queries/legal-lists";
 import type { AvtWorkspaceView } from "@/lib/workspaces/view-layout";
-import { mergeLayout } from "@/lib/workspaces/view-layout";
 
 export const useLoadSampleCase = ({
   view,
@@ -48,7 +47,7 @@ export const useLoadSampleCase = ({
         openList: async (listId) =>
           await updateView.mutateAsync({
             viewId: view.id,
-            layout: mergeLayout(view.layout, { listId }),
+            layout: { type: "avt", listId },
           }),
       }),
     onSettled: async () => {

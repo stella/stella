@@ -649,6 +649,7 @@ describe("harness holder over its socket", () => {
           "steer",
           "fork",
           "completion",
+          "partial_answers",
         ],
         approvalModes: ["ask", "auto", "full_auto"],
         models: [

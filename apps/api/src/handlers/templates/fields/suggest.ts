@@ -16,6 +16,7 @@ import {
   createSafeRootHandler,
 } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
+import { noResourceSetUpdates } from "@/api/lib/resource-set-realtime";
 import {
   type SuggestedTemplateField,
   suggestTemplateFields,
@@ -44,6 +45,9 @@ const config = {
   // `suggest_template_fields`; a fill-only or read-only role must not reach it.
   permissions: { template: ["create"] },
   accountAccess: ACCOUNT_ACCESS.sandbox,
+  realtime: noResourceSetUpdates(
+    "The suggestions go back to the caller and nothing is stored until one is accepted and saved.",
+  ),
   mcp: {
     type: "capability",
     reason: "template_authoring_ui",

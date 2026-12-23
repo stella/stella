@@ -196,6 +196,7 @@
       "deny": "Zamítnout",
       "externalMcpDescription": "Odešlou se jen informace potřebné pro tento dotaz.",
       "externalMcpQuestion": "Může stella odeslat tento dotaz do {provider}?",
+      "externalMcpToolQuestion": "Může stella spustit nástroj „{tool}“ v {provider}?",
       "searchAllPastChatsDescription": "Prohledají se i vaše chaty k jiným spisům.",
       "searchAllPastChatsQuestion": "Prohledat všechny vaše chaty?",
       "uploadedDocumentPlaceholder": "(nahraný dokument)"
@@ -209,6 +210,7 @@
       "noAnswer": "Bez odpovědi",
       "noOptionsSelected": "Nejsou vybrané žádné možnosti, které lze zrušit.",
       "placeholder": "Vaše odpověď",
+      "replyPlaceholder": "Odpovězte, nebo vyberte možnost výše",
       "rerun": "Spustit znovu odsud",
       "submit": "Odeslat odpovědi",
       "waitsForOthers": "Čeká na vaše další odpovědi"
@@ -508,6 +510,23 @@
       "sendKeepFiles": "Odeslat, ponechat soubory"
     },
     "localRun": {
+      "approvalAgentRemembers": "Co si z této odpovědi zapamatuje, určuje agent ve vašem počítači.",
+      "approvalAlsoAllows": "Povolením zároveň povolíte:",
+      "approvalAlsoAllowsInConversation": "Povolením v této konverzaci zároveň bez dalšího dotazu povolíte:",
+      "approvalChangeAdd": "Vytvořit soubor",
+      "approvalChangeMove": "Přesunout soubor",
+      "approvalChangeUpdate": "Upravit soubor",
+      "approvalCommand": "Celý příkaz",
+      "approvalCommandShortened": "Zobrazen je jen začátek příkazu.",
+      "approvalCommandShow": "Zobrazit celý příkaz",
+      "approvalContentShow": "Zobrazit obsah",
+      "approvalGrantFolder": "Vše ve složce",
+      "approvalGrantRule": "Každou akci odpovídající pravidlu",
+      "approvalGrantTool": "Každé použití nástroje",
+      "approvalLinesNotShown": "{count, plural, one {# řádek není zobrazen.} few {# řádky nejsou zobrazeny.} many {# řádku není zobrazeno.} other {# řádků není zobrazeno.}}",
+      "approvalMorePaths": "{count, plural, one {a # další soubor} few {a # další soubory} many {a # dalšího souboru} other {a # dalších souborů}}",
+      "approvalPaths": "Soubory a složky",
+      "approvalScopeUnknown": "Není známo, kterých souborů se akce dotkne ani co dalšího povolí.",
       "backgroundTasks": "{count, plural, one {Na pozadí běží # úloha} few {Na pozadí běží # úlohy} many {Na pozadí běží # úlohy} other {Na pozadí běží # úloh}}",
       "desktopSettingsSteps": "V aplikaci stella desktop ve svém počítači otevřete Nastavení › Obecné › Předplatné AI.",
       "errorActionsUnchecked": "Programovací agent ve vašem počítači nemohl některé své kroky zkontrolovat, takže neproběhly. Vyberte jinou možnost v nabídce Oprávnění, aby se vás na ně zeptal, a pošlete to znovu.",
@@ -540,6 +559,8 @@
       "limitResumeScheduled": "Automaticky pokračuje po {time}.",
       "notices": {
         "agentNotice": "Programovací agent ve vašem počítači nahlásil problém a pokračoval dál. Pokud vám odpověď nesedí, zkontrolujte agenta v tom počítači nebo zprávu pošlete znovu.",
+        "approvalChanged": "Programovací agent ve vašem počítači změnil akci poté, co vás o ni požádal, proto vaše schválení nebylo použito a akce byla zamítnuta. Pokud ji stále chcete, zadejte ji znovu.",
+        "approvalNotShown": "Programovací agent ve vašem počítači žádal o akci, kterou nebylo možné zobrazit celou, proto byla zamítnuta. Zadejte práci po menších krocích.",
         "browserUnavailable": "Prohlížeč se pro tuto zprávu nepodařilo spustit, agent proto pracoval bez něj.",
         "configWarning": "Programovací agent ve vašem počítači upozornil na problém ve svém nastavení a pokračoval dál. Pokud vám něco nesedí, zkontrolujte jeho nastavení v tom počítači.",
         "recovered": "Model znovu odpověděl poté, co to programovací agent ve vašem počítači zkusil znovu.",
@@ -638,7 +659,7 @@
     "memoryAttribution": {
       "forget": "Zapomenout",
       "referenced": "Použito",
-      "title": "Paměť použitá v této odpovědi",
+      "title": "Paměť vyhledaná nebo uložená pro tuto odpověď",
       "trigger": "Paměť ({count})",
       "unavailable": "Tato paměť již není dostupná."
     },
@@ -769,6 +790,16 @@
     "removeSuggestion": "(odebrat)",
     "renameThread": "Přejmenovat konverzaci",
     "renameUnavailableEmptyThread": "Nejprve odešlete zprávu, poté bude možné konverzaci přejmenovat.",
+    "replyKept": {
+      "answerUnconfirmed": "Odpověď možná dorazila. Než ji pošlete znovu, podívejte se do konverzace.",
+      "messageRefused": "Vaše volby se odeslaly, zpráva ale ne",
+      "messageUnconfirmed": "Agent možná vaši zprávu nedostal. Než ji pošlete znovu, podívejte se na jeho odpověď.",
+      "notSent": "Odpověď se neodeslala. Zkuste to znovu.",
+      "partialNotTaken": "Tato verze stella desktop přijímá jen odpovědi na všechny otázky najednou. Aktualizujte stella desktop, nebo odpovězte na každou otázku na kartě.",
+      "questionClosed": "Tato otázka už není otevřená, proto se odpověď neodeslala.",
+      "secretInCard": "Karta žádá o tajný údaj. Zadejte ho na kartě; vaše zpráva se neodeslala.",
+      "tooLong": "Zpráva je na odpověď na tuto otázku příliš dlouhá. Zkraťte ji a odešlete znovu."
+    },
     "requestSecret": {
       "checkingTarget": "Ověřují se podrobnosti konektoru…",
       "confirmReceiptOnly": "Potvrďte, že má konektor obdržet pouze potvrzení.",
@@ -1241,6 +1272,14 @@
     "deletedToast": "Paměť byla smazána",
     "empty": "Zatím žádná paměť.",
     "enterMemory": "Zadejte text, který chcete uložit do paměti.",
+    "everywhere": {
+      "action": "Používat ve všech mých spisech",
+      "alreadySaved": "Stejná poznámka už je uložená pro všechny vaše spisy. Smažte tuto kopii, nebo obnovte tu druhou, pokud je archivovaná.",
+      "changed": "Poznámka se mezitím změnila. Zkontrolujte ji a zkuste to znovu.",
+      "description": "Asistent bude moci tuto poznámku použít ve všech spisech, na kterých pracujete. Uvidíte ji jen vy. Zkontrolujte, že neobsahuje nic důvěrného z jednoho spisu.",
+      "doneToast": "Poznámka teď platí ve všech vašich spisech",
+      "title": "Používat tuto poznámku ve všech vašich spisech?"
+    },
     "kinds": {
       "decision": "Rozhodnutí",
       "instruction": "Pokyn",
@@ -1252,6 +1291,7 @@
     },
     "pageTitle": "Paměť",
     "provenance": "{source} · {date}",
+    "provenanceConfined": "{source} · {date} · Platí jen pro: {matters}",
     "restoredToast": "Paměť byla obnovena",
     "searchEmpty": "V paměti nic neodpovídá „{query}“.",
     "searchPlaceholder": "Hledat v paměti…",
@@ -1271,7 +1311,7 @@
       "mine": "Moje poznámky"
     },
     "useInAnswers": "Používat paměť v odpovědích",
-    "useInAnswersDescription": "Asistent vychází z uložené paměti a může ukládat nebo navrhovat nové položky. Po vypnutí nedělá ani jedno.",
+    "useInAnswersDescription": "Asistent vychází z uložené paměti a může ukládat nebo navrhovat nové položky. Po vypnutí nedělá ani jedno, pokyny vaší kanceláře ale dodržuje dál.",
     "views": {
       "archived": "Archivované"
     }
