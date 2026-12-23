@@ -1,6 +1,6 @@
 import * as v from "valibot";
 
-import { identifier, type WorkflowArea } from "./area";
+import { identifier, responseId, type WorkflowArea } from "./area";
 
 const tags = {
   close: "@core-docx-close",
@@ -27,6 +27,7 @@ const tags = {
   searchDocument: "@core-document-search",
   signPdf: "@core-pdf-sign",
   scanToText: "@core-scan-to-text",
+  translateDocument: "@core-document-translate",
 } as const;
 
 const foundDocuments = v.object({
@@ -174,6 +175,15 @@ export const documentsArea = {
       "versions",
       "download",
     ],
+    [tags.translateDocument]: [
+      "translate",
+      "translation",
+      "navigation",
+      "tree",
+      "versions",
+      "download",
+      "download",
+    ],
   },
   writes: {
     propose: {
@@ -228,6 +238,13 @@ export const documentsArea = {
         /^POST \/v1\/entities\/(?<workspaceId>[^/]+)\/entity\/(?<entityId>[^/]+)\/ocr$/u,
       domain: "entities",
     },
+    translate: {
+      pattern:
+        /^POST \/v1\/workspaces\/(?<workspaceId>[^/]+)\/document-translations\/runs$/u,
+      domain: "document-translations",
+      body: v.object({ entityId: identifier }),
+      creates: { target: "translationRunId", id: responseId("runId") },
+    },
     "start-signing": {
       pattern:
         /^POST \/v1\/entities\/(?<workspaceId>[^/]+)\/pdf-signing-handoffs$/u,
@@ -263,6 +280,10 @@ export const documentsArea = {
   },
   asks: {},
   reads: {
+    translation: {
+      pattern:
+        /^GET \/v1\/workspaces\/(?<workspaceId>[^/]+)\/document-translations\/runs\/(?<translationRunId>[^/]+)$/u,
+    },
     versions: {
       pattern:
         /^GET \/v1\/entities\/(?<workspaceId>[^/]+)\/entity\/(?<entityId>[^/]+)\/versions$/u,
