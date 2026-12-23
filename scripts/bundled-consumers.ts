@@ -393,6 +393,15 @@ export const BUNDLED_CONSUMERS = [
     },
   },
   {
+    file: "apps/extension/scripts/build.ts",
+    command: "Bun.build(entrypoints: [entry])",
+    bootCheck: {
+      type: "ci-job",
+      workflow: ".github/workflows/ci.yml",
+      jobId: "ci-browser",
+    },
+  },
+  {
     file: "apps/playground/package.json",
     command:
       "bun build ./index.html --production --outdir dist --external './fonts/*'",

@@ -1,5 +1,3 @@
-import { Result } from "better-result";
-
 import {
   BROWSER_CONTROL_PROTOCOL_VERSION,
   BROWSER_EXTENSION_MESSAGE_SOURCE,
@@ -93,12 +91,10 @@ const startBridge = (): void => {
 
   chrome.runtime.onMessage.addListener(onRuntimeMessage);
   ctx.onInvalidated(() => {
-    Result.try(() => {
-      const runtime = readChromeRuntime();
-      if (runtime?.id !== undefined) {
-        runtime.onMessage.removeListener(onRuntimeMessage);
-      }
-    });
+    const runtime = readChromeRuntime();
+    if (runtime?.id !== undefined) {
+      runtime.onMessage.removeListener(onRuntimeMessage);
+    }
   });
 
   announce();

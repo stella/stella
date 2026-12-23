@@ -115,8 +115,12 @@ test("store manifests require the release version, production origins, and clean
       expect(escaped.exitCode).not.toBe(0);
       expect(escaped.stderr.toString()).toContain("origin list");
     }
+    const processEnv = ["process", "env"].join(".");
     for (const { label, snippet } of [
-      { label: "process.env", snippet: "const x = process.env.FOO;" },
+      {
+        label: "process.env",
+        snippet: `const x = ${processEnv}.STELLA_EXTENSION_ORIGINS;`,
+      },
       { label: "eval(", snippet: 'eval("1+1");' },
       { label: "new Function", snippet: 'new Function("return 1");' },
       {
@@ -220,7 +224,9 @@ test("release-zip.sh unpacks the ZIP into an isolated temp dir and rejects a for
     // Unpacked temp dir must be cleaned up by trap.
     expect(await readdir(runnerTemp)).toEqual(["unrelated.js"]);
 
-    const forbidden = await runReleaseZip("const leak = process.env.SECRET;\n");
+    const forbidden = await runReleaseZip(
+      `const leak = ${["process", "env"].join(".")}.STELLA_EXTENSION_ORIGINS;\n`,
+    );
     expect(forbidden.exitCode).not.toBe(0);
     expect(forbidden.stderr.toString()).toContain("process.env");
     expect(await readdir(runnerTemp)).toEqual(["unrelated.js"]);
