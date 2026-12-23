@@ -55,6 +55,22 @@ const writes = [
   ["submit-time", /^POST \/v1\/time-entries\/me\/submissions$/u],
   ["approve-time", /^POST \/v1\/time-entries\/approve$/u],
   ["create-invoice", /^PUT \/v1\/invoices\/(?<workspaceId>[^/]+)$/u],
+  [
+    "correct-invoice",
+    /^POST \/v1\/invoices\/(?<workspaceId>[^/]+)\/[^/]+\/corrections$/u,
+  ],
+  [
+    "invoice-status",
+    /^POST \/v1\/invoices\/(?<workspaceId>[^/]+)\/(?<invoiceId>[^/]+)\/transition$/u,
+  ],
+  [
+    "record-payment",
+    /^POST \/v1\/invoices\/(?<workspaceId>[^/]+)\/(?<invoiceId>[^/]+)\/payments$/u,
+  ],
+  [
+    "void-payment",
+    /^POST \/v1\/invoices\/(?<workspaceId>[^/]+)\/(?<invoiceId>[^/]+)\/payments\/[^/]+\/void$/u,
+  ],
   ["activate", /^POST \/api\/auth\/organization\/set-active$/u],
   ["accept", /^POST \/v1\/me\/professional-use$/u],
 ] as const;
@@ -120,6 +136,10 @@ export const WRITE_DOMAIN = {
   "submit-time": "time-entries",
   "approve-time": "time-entries",
   "create-invoice": "invoices",
+  "correct-invoice": "invoices",
+  "invoice-status": "invoices",
+  "record-payment": "invoices",
+  "void-payment": "invoices",
   activate: null,
   accept: null,
 } as const satisfies Record<BrowserWriteKind, string | null>;
@@ -546,6 +566,7 @@ const identityKeys = {
   "create-task": "entityId",
   "log-time": "id",
   "create-invoice": "id",
+  "correct-invoice": "replacementInvoiceId",
 } as const satisfies {
   open: keyof ApiOk<
     "v1/entities/:workspaceId/desktop-edit-sessions/open",
@@ -555,6 +576,10 @@ const identityKeys = {
   "create-task": keyof ApiOk<"v1/tasks/:workspaceId", "put">;
   "log-time": keyof ApiOk<"v1/time-entries/:workspaceId", "put">;
   "create-invoice": keyof ApiOk<"v1/invoices/:workspaceId", "put">;
+  "correct-invoice": keyof ApiOk<
+    "v1/invoices/:workspaceId/:invoiceId/corrections",
+    "post"
+  >;
 };
 
 const createdTargets = {
@@ -562,6 +587,8 @@ const createdTargets = {
   "create-task": "taskId",
   "log-time": "timeEntryId",
   "create-invoice": "invoiceId",
+  // A correction leaves its original as it is; the replacement is the work.
+  "correct-invoice": "invoiceId",
 } as const;
 
 const createsTarget = (kind: string): kind is keyof typeof createdTargets =>

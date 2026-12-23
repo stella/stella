@@ -40,6 +40,8 @@ export const CORE_WORKFLOW = {
   sendAfterStop: "@core-chat-send-after-stop",
   timeApproval: "@core-time-approval",
   invoiceIssue: "@core-invoice-issue",
+  invoicePayment: "@core-invoice-payment",
+  invoiceCorrection: "@core-invoice-correction",
 } as const;
 
 export type WorkflowTag = (typeof CORE_WORKFLOW)[keyof typeof CORE_WORKFLOW];
@@ -203,6 +205,24 @@ export const REQUIRED_EVIDENCE = {
   [CORE_WORKFLOW.invoiceIssue]: [
     "create-invoice",
     "invoice",
+    "navigation",
+    "invoice",
+  ],
+  // The first reply to the first payment is lost, so its replay stands for it.
+  [CORE_WORKFLOW.invoicePayment]: [
+    "record-payment",
+    "invoice",
+    "void-payment",
+    "invoice",
+    "record-payment",
+    "navigation",
+    "invoice",
+  ],
+  [CORE_WORKFLOW.invoiceCorrection]: [
+    "correct-invoice",
+    "navigation",
+    "invoice",
+    "invoice-status",
     "navigation",
     "invoice",
   ],
