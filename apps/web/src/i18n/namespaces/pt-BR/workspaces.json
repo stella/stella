@@ -3,6 +3,7 @@
     "addressNotConfigured": "Configure a correspondência recebida antes de criar um endereço.",
     "addressTitle": "Endereço de e-mail do caso",
     "assertedOriginal": "Cabeçalhos originais (conforme informado por quem encaminhou)",
+    "attachmentCountMismatch": "Anexos na mensagem original: {expected, number}. Arquivados aqui: {linked, number}. Confira a mensagem original.",
     "authResults": {
       "fail": "Falhou",
       "pass": "Aprovada",

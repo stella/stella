@@ -3,6 +3,7 @@
     "addressNotConfigured": "Configura la corrispondenza in entrata prima di creare un indirizzo.",
     "addressTitle": "Indirizzo email della pratica",
     "assertedOriginal": "Intestazioni originali (come dichiarate da chi ha inoltrato)",
+    "attachmentCountMismatch": "Allegati nel messaggio originale: {expected, number}. Allegati archiviati qui: {linked, number}. Controlla il messaggio originale.",
     "authResults": {
       "fail": "Non superata",
       "pass": "Superata",

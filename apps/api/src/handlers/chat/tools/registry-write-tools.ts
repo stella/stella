@@ -6,9 +6,11 @@ import { WRITE_TOOL_REF_FIELD_MAP } from "@/api/handlers/chat/tools/registry-ada
 import { runRegistryWriteTool } from "@/api/handlers/chat/tools/registry-adapter/run-registry-write-tool";
 import {
   buildRegistryDirectTools,
+  type RegistryDirectFeatureGate,
   type RegistryDirectToolsProps,
 } from "@/api/handlers/chat/tools/registry-direct-tools";
 import type { WithToolSchemaInputs } from "@/api/lib/tanstack-ai-schema";
+import type { McpChatTurn } from "@/api/mcp/chat-facts";
 import { MODEL_VISIBLE_MCP_TOOL_DEFINITIONS } from "@/api/mcp/static-tool-definitions";
 
 /**
@@ -66,27 +68,35 @@ const projectedWriteToolNames = (): readonly RegistryWriteToolName[] => {
 };
 
 type BuildChatWriteToolsProps = RegistryDirectToolsProps & {
+  chatTurn: McpChatTurn;
+  featureGate?: RegistryDirectFeatureGate;
   pinServerValidatedWorkspaceId: NonNullable<
     RegistryDirectToolsProps["pinServerValidatedWorkspaceId"]
   >;
+  /** Tools this turn does not offer, whatever the registry's own gates say. */
+  withheldToolNames: readonly RegistryWriteToolName[];
 };
 
-export const buildChatWriteTools = (
-  props: BuildChatWriteToolsProps,
-): Partial<ChatRegistryWriteToolMap> =>
+export const buildChatWriteTools = ({
+  withheldToolNames,
+  ...props
+}: BuildChatWriteToolsProps): Partial<ChatRegistryWriteToolMap> =>
   buildRegistryDirectTools({
     ...props,
-    tools: projectedWriteToolNames().map((toolName) => {
-      const entry = WRITE_TOOL_REF_FIELD_MAP[toolName];
-      if (!entry.chatProjectable) {
-        return panic(`Chat write tool ${toolName} is not projectable`);
-      }
-      return {
-        toolName,
-        inputProjection: entry,
-        description:
-          "chatDescription" in entry ? entry.chatDescription : undefined,
-        run: async (call) => await runRegistryWriteTool({ ...call, toolName }),
-      };
-    }),
+    tools: projectedWriteToolNames()
+      .filter((toolName) => !withheldToolNames.includes(toolName))
+      .map((toolName) => {
+        const entry = WRITE_TOOL_REF_FIELD_MAP[toolName];
+        if (!entry.chatProjectable) {
+          return panic(`Chat write tool ${toolName} is not projectable`);
+        }
+        return {
+          toolName,
+          inputProjection: entry,
+          description:
+            "chatDescription" in entry ? entry.chatDescription : undefined,
+          run: async (call) =>
+            await runRegistryWriteTool({ ...call, toolName }),
+        };
+      }),
   });

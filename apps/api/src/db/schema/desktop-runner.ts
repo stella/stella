@@ -510,6 +510,43 @@ export const desktopRunnerAppCalls = p.pgTable.withRLS(
 );
 
 /**
+ * The stella tool calls a run's approval cards asked about, one row per
+ * request, written before the member can see the card. The member's approval
+ * makes a row a grant for exactly that tool and those arguments, which one
+ * call of the run uses up.
+ */
+export const desktopRunnerToolGrants = p.pgTable.withRLS(
+  "desktop_runner_tool_grants",
+  {
+    runId: p
+      .uuid("run_id")
+      .notNull()
+      .references(() => desktopRunnerRuns.runId, { onDelete: "cascade" }),
+    /** The approval request the card answers. */
+    requestId: p.uuid("request_id").notNull(),
+    toolName: p.varchar("tool_name", { length: 128 }).notNull(),
+    /** SHA-256 of the arguments as the card shows them. */
+    argumentsHash: p.varchar("arguments_hash", { length: 64 }).notNull(),
+    /** When the member approved the call; null while they have not. */
+    approvedAt: timestamptz("approved_at"),
+    /** When a call used the grant up, or the request asked something else. */
+    usedAt: timestamptz("used_at"),
+    createdAt: timestamptz("created_at").notNull().defaultNow(),
+  },
+  (table) => [
+    p.primaryKey({
+      name: "desktop_runner_tool_grants_pkey",
+      columns: [table.runId, table.requestId],
+    }),
+    p.check(
+      "desktop_runner_tool_grants_hash_check",
+      sql`${table.argumentsHash} ~ '^[0-9a-f]{64}$'`,
+    ),
+    ...ownerOnlyPolicies("desktop_runner_tool_grants"),
+  ],
+);
+
+/**
  * What the steps of a chat's local runs produced (a command's output, a
  * change's diff, a subagent's conversation, an image a step viewed), one row
  * per step of a thread, stored beside the step's call and never in it. Text

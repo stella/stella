@@ -7,6 +7,7 @@ import type {
   ReaderAnnotationColor,
   ReaderAnnotationStyle,
 } from "@stll/api-contract/legal-reader-annotations";
+import { inlineCitationText } from "@stll/citations/quoted-copy";
 import { Button } from "@stll/ui/button";
 import { useLatestCallback, useMountEffect } from "@stll/ui/effects";
 import { AddCommentIcon } from "@stll/ui/icons";
@@ -303,7 +304,7 @@ export const PdfSelectionToolbar = ({
                   label: locator,
                   source: "paste",
                   text: t("legalReader.annotations.askPassagePrompt", {
-                    citation: citation.inline,
+                    citation: inlineCitationText(citation),
                     quote: passage.quote,
                   }).trim(),
                 },
@@ -315,7 +316,7 @@ export const PdfSelectionToolbar = ({
                 delivery: FILE_CHAT_DRAFT_DELIVERY.send,
                 markdown: composerText(
                   t("workspaces.pdf.selection.explainPassagePrompt", {
-                    citation: citation.inline,
+                    citation: inlineCitationText(citation),
                     quote: passage.quote,
                   }),
                 ),

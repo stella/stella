@@ -88,6 +88,9 @@ export const createComputer = () => {
     runBell.ring(RUNNER_RUN_ID);
     return event;
   };
+  const askedCalls: Parameters<
+    LocalRunContext["control"]["recordAskedCall"]
+  >[0][] = [];
   const control: LocalRunContext["control"] = {
     pickDesktop: async () =>
       Result.ok({
@@ -145,6 +148,10 @@ export const createComputer = () => {
         harness: DESTINATION.harness,
         chatReadSeq,
       }),
+    recordAskedCall: async (asked) => {
+      askedCalls.push(asked);
+      return Result.ok(undefined);
+    },
     pairAppCall: async () => panic("No app call is reported here"),
     readRunOutputFile: async () => panic("No output file is reported here"),
     readRunInputText: async ({ inputId }) =>
@@ -175,6 +182,8 @@ export const createComputer = () => {
   };
   return {
     context,
+    /** The stella calls recorded for the approval cards. */
+    askedCalls,
     queued,
     chatReadSeq: () => chatReadSeq,
     steerSettles,

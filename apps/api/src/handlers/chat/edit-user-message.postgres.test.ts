@@ -8,7 +8,6 @@ import { CHAT_TURN_INTENT } from "@stll/api-contract/chat-turn-request";
 
 import { member, organization, user } from "@/api/db/auth-schema";
 import { safeDbFromScoped } from "@/api/db/safe-db";
-import type { SafeDb } from "@/api/db/safe-db";
 import {
   chatMessages,
   chatThreads,
@@ -17,6 +16,7 @@ import {
   organizationAccessStates,
 } from "@/api/db/schema";
 import { createSafeDb, createScopedDb, markRlsDatabase } from "@/api/db/scoped";
+import type { SnapshotSafeDb } from "@/api/db/scoped";
 import {
   chatMessageFromPersisted,
   toPersistedChatMessageContentV3,
@@ -45,6 +45,7 @@ import {
 } from "@/api/tests/helpers/auth-provider-id";
 import { createChatStreamMock } from "@/api/tests/helpers/chat-stream-mock";
 import { createTestOrgAISettingsGetter } from "@/api/tests/helpers/handler-context";
+import { interceptSafeDb } from "@/api/tests/helpers/intercept-safe-db";
 import { deleteOrganizationsForTest } from "@/api/tests/helpers/organization-deletion";
 import {
   asTestConnectorTools,
@@ -217,7 +218,7 @@ const suite = (
     ] as const;
   };
 
-  const rlsSafeDb = (requester: Member): SafeDb =>
+  const rlsSafeDb = (requester: Member): SnapshotSafeDb =>
     createSafeDb(
       markRlsDatabase(database),
       [],
@@ -506,14 +507,17 @@ const suite = (
       // see it.
       const authorizedSafeDb = rlsSafeDb(owner);
       let transactions = 0;
-      const racingSafeDb: SafeDb = async (operation, retry) => {
-        const result = await authorizedSafeDb(operation, retry);
-        transactions += 1;
-        if (transactions === 1) {
-          await seedRunningTurn(owner, threadId, second.id);
-        }
-        return result;
-      };
+      const racingSafeDb = interceptSafeDb(
+        authorizedSafeDb,
+        (run) => async (operation, retry) => {
+          const result = await run(operation, retry);
+          transactions += 1;
+          if (transactions === 1) {
+            await seedRunningTurn(owner, threadId, second.id);
+          }
+          return result;
+        },
+      );
 
       streamChatMock.mockClear();
       const result = await sendMessage.handler({

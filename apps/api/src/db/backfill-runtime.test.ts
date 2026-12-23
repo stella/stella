@@ -23,6 +23,7 @@ import { rejectionOf } from "@stll/property-testing/rejection";
 import { transactionDouble } from "@/api/tests/helpers/test-transaction";
 
 import {
+  admitScriptPage,
   BACKFILL_TABLE_CONTENTION,
   type BackfillTableContention,
   createBackfillRuntime,
@@ -803,3 +804,45 @@ test.each([
     ).toEqual({ worked: false, held: true });
   },
 );
+
+test("a script's page waits out a holding verdict and reads on any other", async () => {
+  const now = 1_000_000;
+  const admit = async (kind: Verdict["kind"]) => {
+    const calls: string[] = [];
+    const admission = await Result.tryPromise({
+      try: async () =>
+        await admitScriptPage({
+          health: {
+            readVerdict: async () => {
+              calls.push("asked");
+              return await Promise.resolve({ kind, signals: [] });
+            },
+            settle: async () => {
+              calls.push("settled");
+              await Promise.resolve();
+            },
+          },
+          config: defaultConfig,
+          clock: () => now,
+          signal: new AbortController().signal,
+        }),
+      catch: (cause) => cause,
+    });
+    expect(calls).toEqual(["asked", "settled"]);
+    return admission;
+  };
+  for (const kind of ["normal", "degraded"] as const) {
+    // db-await-in-loop: no database, each verdict is asked on its own
+    expect((await admit(kind)).unwrap("the page is admitted")).toEqual({
+      sleepMs: defaultConfig.minSleepMs,
+    });
+  }
+  for (const kind of ["stop", "unknown"] as const) {
+    // db-await-in-loop: no database, each verdict is asked on its own
+    const held = await admit(kind);
+    expect(held.isErr() ? held.error : "admitted").toMatchObject({
+      _tag: "BackfillHeldError",
+      holdUntil: now + defaultConfig.holdBackoffMs,
+    });
+  }
+});

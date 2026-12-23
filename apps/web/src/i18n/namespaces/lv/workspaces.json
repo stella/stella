@@ -3,6 +3,7 @@
     "addressNotConfigured": "Pirms adreses izveides konfigurējiet ienākošo korespondenci.",
     "addressTitle": "Lietas e-pasta adrese",
     "assertedOriginal": "Sākotnējās galvenes (pēc pārsūtītāja norādītā)",
+    "attachmentCountMismatch": "Pielikumi sākotnējā ziņojumā: {expected, number}. Šeit saglabāti: {linked, number}. Pārbaudiet sākotnējo ziņojumu.",
     "authResults": {
       "fail": "Neizdevās",
       "pass": "Izdevās",

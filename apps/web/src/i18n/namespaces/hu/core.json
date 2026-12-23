@@ -624,6 +624,7 @@
       "legalSourceEntityLimitReached": "Ez az ügy elérte az elemek korlátját, ezért a dokumentum nem hozható létre.",
       "legalSourceFilePropertyMissing": "Ebből az ügyből hiányzik egy fájltulajdonság, ezért a dokumentum nem hozható létre.",
       "letterheadNotApplied": "Nem sikerült hozzáadni a levélpapírt. Ellenőrizze az élőfejeket és az élőlábakat, vagy kapcsolja ki a levélpapírt, majd próbálja újra.",
+      "libraryTitlePageUnreadable": "A fájl első oldalain nincs olvasható szöveg. Adja meg kézzel a személyeket.",
       "localRunAnonymizedRefusal": "A számítógépén futó kódoló ügynök a dokumentumait eredeti formájukban olvassa, ezért a neki szóló üzenet nem anonimizálható. Küldje el anonimizálás nélkül.",
       "matterContactCapacityExceeded": "Ez az ügy több kapcsolatot tartalmaz, mint amennyi megjeleníthető. A többi kapcsolat megjelenítéséhez szüntesse meg néhány látható kapcsolat ügyhöz rendelését.",
       "matterContactCapacityReached": "Ez az ügy elérte a kapcsolatok számának felső határát. Új kapcsolat hozzáadása előtt szüntesse meg az egyik kapcsolat ügyhöz rendelését.",

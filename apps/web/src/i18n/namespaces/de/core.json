@@ -624,6 +624,7 @@
       "legalSourceEntityLimitReached": "Diese Akte hat das Limit für Einträge erreicht, daher konnte das Dokument nicht erstellt werden.",
       "legalSourceFilePropertyMissing": "In dieser Akte fehlt eine Dateieigenschaft, daher konnte das Dokument nicht erstellt werden.",
       "letterheadNotApplied": "Das Briefpapier konnte nicht hinzugefügt werden. Prüfen Sie die Kopf- und Fußzeilen oder deaktivieren Sie das Briefpapier und versuchen Sie es erneut.",
+      "libraryTitlePageUnreadable": "Die ersten Seiten dieser Datei enthalten keinen lesbaren Text. Geben Sie die Personen selbst ein.",
       "localRunAnonymizedRefusal": "Der Coding-Agent auf Ihrem Computer liest Ihre Dokumente so, wie sie sind, daher kann eine Nachricht an ihn nicht anonymisiert werden. Senden Sie sie ohne Anonymisierung.",
       "matterContactCapacityExceeded": "Diese Akte enthält mehr Kontakte, als angezeigt werden können. Entfernen Sie sichtbare Kontaktverknüpfungen, um die übrigen Kontakte anzuzeigen.",
       "matterContactCapacityReached": "Diese Akte hat die Höchstzahl an Kontakten erreicht. Entfernen Sie eine Kontaktverknüpfung, bevor Sie einen weiteren Kontakt hinzufügen.",

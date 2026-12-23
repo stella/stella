@@ -624,6 +624,7 @@
       "legalSourceEntityLimitReached": "See toimik on jõudnud üksuste piirini, mistõttu dokumenti ei saanud luua.",
       "legalSourceFilePropertyMissing": "Sellel toimikul puudub faili atribuut, mistõttu dokumenti ei saanud luua.",
       "letterheadNotApplied": "Kirjaplanki ei saanud lisada. Kontrollige päiseid ja jaluseid või lülitage kirjaplank välja ja proovige uuesti.",
+      "libraryTitlePageUnreadable": "Selle faili esimestel lehtedel pole loetavat teksti. Sisestage isikud käsitsi.",
       "localRunAnonymizedRefusal": "Teie arvutis töötav programmeerimisagent loeb teie dokumente sellisena, nagu need on, seega ei saa talle saadetavat sõnumit anonüümida. Saatke see anonüümimiseta.",
       "matterContactCapacityExceeded": "Selles toimikus on rohkem kontakte, kui saab kuvada. Ülejäänud kontaktide kuvamiseks eemaldage nähtavaid kontaktiseoseid.",
       "matterContactCapacityReached": "See toimik on saavutanud kontaktide arvu ülempiiri. Enne uue kontakti lisamist eemaldage üks kontaktiseos.",

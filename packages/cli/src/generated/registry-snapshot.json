@@ -14892,6 +14892,95 @@
   },
   {
     "cli": {
+      "command": ["memory", "remember"],
+      "excluded": true,
+      "scope": "memory_write",
+      "featureId": "ai-memory"
+    },
+    "name": "remember",
+    "description": "Save a durable memory about the member or this chat's matter for future chats. Use sparingly, for reusable facts (a stated drafting preference, a recurring instruction, a settled decision about this matter), never one-off task details. The member approves each call.",
+    "inputSchema": {
+      "type": "object",
+      "required": ["content"],
+      "additionalProperties": false,
+      "properties": {
+        "content": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 2000,
+          "description": "The fact, preference, instruction or decision to remember"
+        },
+        "kind": {
+          "enum": [
+            "preference",
+            "instruction",
+            "fact",
+            "decision",
+            "relationship"
+          ],
+          "type": "string",
+          "description": "What it is; `fact`, `decision` and `relationship` need scope `matter`",
+          "default": "preference"
+        },
+        "scope": {
+          "enum": ["user", "matter"],
+          "type": "string",
+          "description": "`user` (default): the member's own. `matter`: this chat's matter, for matter-specific memories",
+          "default": "user"
+        },
+        "replaces": {
+          "type": "string",
+          "format": "uuid",
+          "description": "memoryId of a saved memory of the same scope that this one replaces; it is archived"
+        }
+      }
+    },
+    "outputSchema": {
+      "anyOf": [
+        {
+          "type": "object",
+          "properties": {
+            "status": {
+              "examples": ["saved"],
+              "type": "string"
+            },
+            "memoryId": {
+              "type": "string"
+            }
+          },
+          "required": ["status", "memoryId"]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "applied": {
+              "examples": [true],
+              "type": "boolean"
+            },
+            "resultOmitted": {
+              "examples": [true],
+              "type": "boolean"
+            },
+            "reason": {
+              "examples": ["result_too_large"],
+              "type": "string"
+            }
+          },
+          "required": ["applied", "resultOmitted", "reason"]
+        }
+      ],
+      "type": "object"
+    },
+    "annotations": {
+      "title": "Remember",
+      "destructiveHint": true,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": false
+    }
+  },
+  {
+    "cli": {
       "command": ["time-entry", "list"],
       "scope": "read",
       "itemsKey": "entries",
@@ -16207,6 +16296,9 @@
               "type": "boolean"
             },
             "documentNamePattern": {
+              "type": ["string", "null"]
+            },
+            "citationStyle": {
               "type": ["string", "null"]
             },
             "promptCachingEnabled": {

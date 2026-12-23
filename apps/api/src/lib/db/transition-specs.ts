@@ -865,6 +865,7 @@ export const TRANSITIONS = {
       stateIndependentColumns: [
         "editionLabel",
         "publicationYear",
+        "publicationPlace",
         "publisher",
         "isbn",
         "isbnKey",

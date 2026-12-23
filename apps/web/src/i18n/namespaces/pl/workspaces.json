@@ -3,6 +3,7 @@
     "addressNotConfigured": "Przed utworzeniem adresu skonfiguruj korespondencję przychodzącą.",
     "addressTitle": "Adres e-mail sprawy",
     "assertedOriginal": "Pierwotne nagłówki (według przekazującego)",
+    "attachmentCountMismatch": "Załączniki w oryginalnej wiadomości: {expected, number}. Zapisane tutaj: {linked, number}. Sprawdź oryginalną wiadomość.",
     "authResults": {
       "fail": "Niepowodzenie",
       "pass": "Zaliczono",

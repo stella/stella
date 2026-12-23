@@ -865,6 +865,17 @@
         "ledes": "Elektronische Abrechnung (LEDES)",
         "title": "KI-Abrechnungsentwürfe"
       },
+      "citationStyle": {
+        "description": "Der Stil, in dem Zitate kopiert werden.",
+        "example": "Beispiel:",
+        "styles": {
+          "cz": "Tschechischer Stil (ISO 690)",
+          "eu": "Stil der EU-Institutionen",
+          "national": "Nationaler Stil",
+          "oscola": "Britischer Stil (OSCOLA)"
+        },
+        "title": "Zitierstil"
+      },
       "connections": {
         "noneOffered": "SharePoint und OneDrive sind für diese Installation nicht eingerichtet. Bitten Sie die Person, die sie betreibt, sie einzurichten."
       },

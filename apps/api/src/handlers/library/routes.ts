@@ -17,6 +17,7 @@ import getLibraryEdition from "@/api/handlers/library/editions/get";
 import searchLibraryEdition from "@/api/handlers/library/editions/search";
 import listLibrarySectionCitations from "@/api/handlers/library/editions/sections/citations/list";
 import getLibrarySection from "@/api/handlers/library/editions/sections/get";
+import updateLibraryEdition from "@/api/handlers/library/editions/update";
 import getLibraryWork from "@/api/handlers/library/get";
 import commitLibraryImport from "@/api/handlers/library/imports/create";
 import inspectLibraryImport from "@/api/handlers/library/imports/previews/create";
@@ -24,6 +25,7 @@ import commitLibraryImportUploads from "@/api/handlers/library/imports/uploads/c
 import createLibraryImportUpload from "@/api/handlers/library/imports/uploads/create";
 import inspectLibraryImportUploads from "@/api/handlers/library/imports/uploads/previews/create";
 import listLibraryWorks from "@/api/handlers/library/list";
+import extractLibraryTitlePage from "@/api/handlers/library/title-pages/extract";
 import updateLibraryWork from "@/api/handlers/library/update";
 import setLibraryWorkCollections from "@/api/handlers/library/works/collections/update";
 import { routes } from "@/api/http/route";
@@ -53,6 +55,7 @@ export const libraryRoute = routes(
     },
     "/editions/:editionId": {
       GET: getLibraryEdition,
+      PATCH: updateLibraryEdition,
     },
     "/editions/:editionId/coverages": {
       PUT: setLibraryEditorialCoverages,
@@ -62,6 +65,9 @@ export const libraryRoute = routes(
     },
     "/editions/:editionId/sections/:sectionId/citations": {
       GET: listLibrarySectionCitations,
+    },
+    "/title-pages/extract": {
+      POST: extractLibraryTitlePage,
     },
     "/imports/inspect": {
       POST: inspectLibraryImport,

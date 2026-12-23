@@ -11,6 +11,7 @@ import {
   organizationOptions,
 } from "@/lib/organization/queries";
 import { OrganizationDangerZone } from "@/routes/_protected.settings/organization/-components/organization-danger-zone";
+import { OrganizationCitationStyleCard } from "@/routes/_protected.settings/organization/-components/organization/citation-style-card";
 import { OrganizationDataBoxesCard } from "@/routes/_protected.settings/organization/-components/organization/data-boxes-card";
 import { IdentifierPanel } from "@/routes/_protected.settings/organization/-components/organization/identifier-panel.pending";
 import { OrganizationJurisdictionsCard } from "@/routes/_protected.settings/organization/-components/organization/jurisdictions-card";
@@ -45,6 +46,7 @@ export function OrganizationGeneralPage() {
 
   return (
     <OrganizationGeneralPageShell
+      citationStyle={<OrganizationCitationStyleCard />}
       dangerZone={
         <OrganizationDangerZone
           organizationId={organization.id}

@@ -190,6 +190,13 @@ const fakeServer = (
     async (input: Parameters<typeof fetch>[0], init?: RequestInit) => {
       const request = new Request(input, init);
       const path = new URL(request.url).pathname;
+      // The reader works without the organization's settings.
+      if (path.endsWith("/organization-settings")) {
+        return Response.json(
+          { code: "UNAVAILABLE", message: "Settings unavailable" },
+          { status: 503 },
+        );
+      }
       if (request.method === "GET") {
         return Response.json({ items: rows, nextCursor: null, limit: 50 });
       }

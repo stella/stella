@@ -44,6 +44,7 @@
     "apps/web/src/components/inspector/playbook-facet.tsx": 4,
     "apps/web/src/components/inspector/unscanned-content-notice.tsx": 1,
     "apps/web/src/components/legal-reader/citation-copy-options.tsx": 1,
+    "apps/web/src/components/legal-reader/citation-style-line.tsx": 2,
     "apps/web/src/components/legal-reader/margin-notes.tsx": 1,
     "apps/web/src/components/matter-target-picker.tsx": 4,
     "apps/web/src/components/notification-bell.tsx": 1,

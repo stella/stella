@@ -197,6 +197,12 @@
       "externalMcpDescription": "Seules les informations nécessaires à cet appel d’outil seront envoyées.",
       "externalMcpQuestion": "stella peut-elle envoyer cette requête à {provider} ?",
       "externalMcpToolQuestion": "stella peut-elle exécuter « {tool} » dans {provider} ?",
+      "memory": {
+        "noMatter": "Non enregistré : cette conversation n’est liée à aucun dossier",
+        "onlyYou": "Mes notes, visibles uniquement par vous",
+        "replaces": "Remplace",
+        "savedIn": "Enregistré dans"
+      },
       "searchAllPastChatsDescription": "Cette recherche couvre aussi vos conversations liées à d’autres dossiers.",
       "searchAllPastChatsQuestion": "Rechercher dans toutes vos conversations ?",
       "uploadedDocumentPlaceholder": "(document importé)"

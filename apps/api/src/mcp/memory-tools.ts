@@ -4,12 +4,14 @@ import * as v from "valibot";
 
 import { AGENT_INPUT_REFUSAL_REASON } from "@stll/agent-input";
 import { CHAT_THREAD_CONTEXT_MODE } from "@stll/api-contract/chat-thread-shares";
+import { rememberInputSchema } from "@stll/api-contract/memory-remember";
 
 import { AI_MEMORY_SCOPES, aiMemories } from "@/api/db/schema";
 import { resolveFeatureAccess } from "@/api/lib/auth/feature-access/context";
 import type { SafeId } from "@/api/lib/branded-types";
 import {
   MEMORY_SCOPE_NAMES,
+  REMEMBER_PROJECTION,
   SEARCH_MEMORY_PROJECTION,
 } from "@/api/lib/chat/memory-result-projection";
 import { personalContextAllowed } from "@/api/lib/chat/thread-context-mode";
@@ -18,15 +20,23 @@ import { readMemoryInAnswers } from "@/api/lib/db/account-row";
 import { findTermMatches } from "@/api/lib/entity-filters";
 import {
   AI_MEMORY_FEATURE_ID,
+  REMEMBER_TOOL_NAME,
   SEARCH_MEMORY_TOOL_NAME,
 } from "@/api/lib/feature-access/registry";
 import { LIMITS } from "@/api/lib/limits";
+import { sanitizeMemoryContent } from "@/api/lib/memory/memory-content-safety";
 import {
   buildMemoryReadPredicate,
   MEMORY_CHAT_READABLE_STATUSES,
   MEMORY_CURRENT_STATUSES,
   MEMORY_TEXT_STANDING,
 } from "@/api/lib/memory/memory-read-scope";
+import {
+  memoryWriteRefusalChatMessage,
+  type MemoryWriteRefusedError,
+  persistExplicitMemory,
+  resolveMemoryWriteScope,
+} from "@/api/lib/memory/persist-explicit-memory";
 import {
   decodePaginationCursor,
   encodePaginationCursor,
@@ -38,6 +48,8 @@ import {
   McpRunChatUnavailable,
   resolveMcpChatFacts,
 } from "@/api/mcp/chat-facts";
+import type { McpRequestResources } from "@/api/mcp/context";
+import { mcpMemberAuthority } from "@/api/mcp/effective-authority";
 import { AGENT_RUN_SURFACE } from "@/api/mcp/gateway/mode-policy";
 
 import { cursorInput, nullAsAbsent } from "./input-schemas";
@@ -98,6 +110,8 @@ const searchMemoryArgsSchema = nullAsAbsent(
   }),
 );
 
+const rememberArgsSchema = nullAsAbsent(rememberInputSchema);
+
 /**
  * One tool for every surface. A cloud chat gets it as a direct tool through
  * the registry projection, a coding agent on the member's computer over the
@@ -106,6 +120,9 @@ const searchMemoryArgsSchema = nullAsAbsent(
  * A matter's memories, and personal ones saved from a matter, reach only a
  * chat about that matter. A client connected from outside stella has no chat:
  * it reads firm memories and the member's own that no matter's content fed.
+ *
+ * Saving one takes the member's approval of each call, so only stella's own
+ * chat and a run on the member's computer are offered it (`memberApproval`).
  */
 const definitions = [
   defineValibotMcpTool({
@@ -126,6 +143,29 @@ const definitions = [
     anonymized: { exposure: "excluded", reason: "dynamic_tenant_payload" },
     featureId: AI_MEMORY_FEATURE_ID,
     scope: "stella:chat",
+  }),
+  defineValibotMcpTool({
+    name: REMEMBER_TOOL_NAME,
+    consumesServices: false,
+    annotations: {
+      title: "Remember",
+      // `replaces` archives a saved memory.
+      destructiveHint: true,
+      idempotentHint: true,
+      openWorldHint: false,
+      readOnlyHint: false,
+    },
+    description:
+      "Save a durable memory about the member or this chat's matter for future chats. Use sparingly, for reusable facts (a stated drafting preference, a recurring instruction, a settled decision about this matter), never one-off task details. The member approves each call.",
+    inputSchema: rememberArgsSchema,
+    access: "write",
+    accountAccess: "sandbox",
+    agentRunSurface: AGENT_RUN_SURFACE,
+    memberApproval: "required",
+    permissions: { type: "all", permissions: { chat: ["create"] } },
+    anonymized: { exposure: "excluded", reason: "write" },
+    featureId: AI_MEMORY_FEATURE_ID,
+    scope: "stella:memory_write",
   }),
 ] as const;
 
@@ -204,6 +244,28 @@ const formatMemorySnippet = (text: string): string => {
     : cleaned;
 };
 
+/**
+ * Whether the member uses memory now: the request's snapshot admitted the
+ * call, and they may have changed it since.
+ */
+const readMemoryAccess = async ({
+  organizationId,
+  safeDb,
+  userId,
+}: Pick<McpRequestResources, "organizationId" | "safeDb" | "userId">) =>
+  await safeDb(async (tx) => {
+    const decision = await resolveFeatureAccess({
+      tx,
+      organizationId,
+      userId,
+      featureId: AI_MEMORY_FEATURE_ID,
+    });
+    return {
+      enabled: decision.status === "enabled",
+      inAnswers: await readMemoryInAnswers(tx, userId),
+    };
+  });
+
 const handleSearchMemory: TypedMcpToolHandler<
   v.InferOutput<typeof SEARCH_MEMORY_PROJECTION>
 > = async ({ args, context }) => {
@@ -244,19 +306,7 @@ const handleSearchMemory: TypedMcpToolHandler<
   }
 
   const { organizationId, safeDb, userId } = context;
-  // The request's snapshot admitted the call; access is read again live.
-  const access = await safeDb(async (tx) => {
-    const decision = await resolveFeatureAccess({
-      tx,
-      organizationId,
-      userId,
-      featureId: AI_MEMORY_FEATURE_ID,
-    });
-    return {
-      enabled: decision.status === "enabled",
-      inAnswers: await readMemoryInAnswers(tx, userId),
-    };
-  });
+  const access = await readMemoryAccess(context);
   if (Result.isError(access)) {
     return internalFailureResult(
       access.error,
@@ -368,8 +418,197 @@ const handleSearchMemory: TypedMcpToolHandler<
   });
 };
 
+const memoryWriteRefusalResult = (error: MemoryWriteRefusedError) => {
+  const message = memoryWriteRefusalChatMessage(error);
+  switch (error.code) {
+    case "forbidden":
+      return structuredErrorResult({
+        code: "permission_denied",
+        message,
+        hint: "Continue without saving it, or save a preference or instruction with scope `user`.",
+      });
+    case "workspace-not-found":
+    case "workspace-not-active":
+      return structuredErrorResult({
+        code: "conflict",
+        message,
+        hint: "Continue without saving it. A memory about this matter can be saved once it is active again.",
+      });
+    case "kind-requires-workspace":
+      return structuredErrorResult({
+        code: "validation_error",
+        message,
+        hint: "In a chat about a matter, pass scope `matter`. Otherwise do not save it: only a preference or an instruction can be the member's own.",
+        issues: [
+          {
+            path: "kind",
+            message,
+            reason: AGENT_INPUT_REFUSAL_REASON.notAdmitted,
+          },
+        ],
+      });
+    default:
+      error.code satisfies never;
+      return panic("Unhandled memory write refusal");
+  }
+};
+
+/** The chat a memory is saved from, or why this one saves none. */
+const readRememberOrigin = async (context: McpRequestResources) => {
+  const chat = await resolveMcpChatFacts(context);
+  if (Result.isError(chat)) {
+    return Result.err(
+      McpRunChatUnavailable.is(chat.error)
+        ? structuredErrorResult({
+            code: "not_found",
+            message: chat.error.message,
+            hint: "Nothing was saved. The member can send a new message in the chat and ask again.",
+          })
+        : internalFailureResult(chat.error, "mcp.remember.chat_error"),
+    );
+  }
+  if (chat.value.type !== "chat" || chat.value.memoryOrigin === null) {
+    return panic("A memory was to be saved outside a chat that saves them");
+  }
+  const { contextMode, memoryOrigin } = chat.value;
+  if (!personalContextAllowed(contextMode, "memoryWrites")) {
+    return Result.err(
+      structuredErrorResult({
+        code: "feature_disabled",
+        message: "Nothing is remembered from a shared chat.",
+        hint: "Continue without saving it. The member can ask in a chat that is not shared.",
+      }),
+    );
+  }
+  if (
+    memoryOrigin.reads === "unknown" &&
+    context.runCall?.approval.type === "unasked"
+  ) {
+    return Result.err(
+      structuredErrorResult({
+        code: "confirmation_required",
+        message:
+          "At Full auto, a memory is saved only in a chat limited to its own matters.",
+        hint: "Tell the member what you would remember. They can ask again with the permission level Ask or Auto, or in a chat with a matter pinned.",
+      }),
+    );
+  }
+  return Result.ok(memoryOrigin);
+};
+
+const handleRemember: TypedMcpToolHandler<
+  v.InferOutput<typeof REMEMBER_PROJECTION>
+> = async ({ args, context }) => {
+  const parsed = v.safeParse(rememberArgsSchema, args);
+  if (!parsed.success) {
+    return validationErrorResult(
+      parsed.issues,
+      "Pass the text to remember as `content`.",
+    );
+  }
+  const { content, kind, replaces, scope } = parsed.output;
+
+  const access = await readMemoryAccess(context);
+  if (Result.isError(access)) {
+    return internalFailureResult(access.error, "mcp.remember.access_error");
+  }
+  if (!access.value.enabled || !access.value.inAnswers) {
+    return structuredErrorResult({
+      code: "feature_disabled",
+      message: access.value.enabled
+        ? "The member turned memory off, so nothing was saved."
+        : "Memory is unavailable for this account, so nothing was saved.",
+      hint: "Do not offer to remember things in this chat.",
+    });
+  }
+
+  const readOrigin = await readRememberOrigin(context);
+  if (Result.isError(readOrigin)) {
+    return readOrigin.error;
+  }
+  const origin = readOrigin.value;
+  if (scope === MEMORY_SCOPE_NAMES.workspace && origin.matter === null) {
+    const message = "This chat has no matter of its own to save a memory to.";
+    return structuredErrorResult({
+      code: "validation_error",
+      message,
+      hint: "Save a preference or an instruction with scope `user`, or ask in a chat opened in the matter.",
+      issues: [
+        {
+          path: "scope",
+          message,
+          reason: AGENT_INPUT_REFUSAL_REASON.notAdmitted,
+        },
+      ],
+    });
+  }
+  const { organizationId, recordAuditEvent, userId } = context;
+  const target = resolveMemoryWriteScope({
+    accessibleWorkspaces: origin.matter === null ? [] : [origin.matter],
+    authority: mcpMemberAuthority(context),
+    organizationId,
+    request:
+      scope === MEMORY_SCOPE_NAMES.workspace && origin.matter !== null
+        ? { scope: "workspace", kind, workspaceId: origin.matter.id }
+        : { scope: "user", kind },
+    userId,
+  });
+  if (Result.isError(target)) {
+    return memoryWriteRefusalResult(target.error);
+  }
+
+  // Replayed into later prompts, so text that would steer a model is refused.
+  const text = sanitizeMemoryContent({
+    origin: "model",
+    text: origin.toDurableText(content),
+  });
+  if (Result.isError(text)) {
+    const message = "The text has control or model-instruction sequences.";
+    return structuredErrorResult({
+      code: "validation_error",
+      message,
+      hint: "Call remember again with plain words.",
+      issues: [
+        {
+          path: "content",
+          message,
+          reason: AGENT_INPUT_REFUSAL_REASON.notAdmitted,
+        },
+      ],
+    });
+  }
+
+  const saved = await origin.safeDb(
+    async (tx) =>
+      await persistExplicitMemory({
+        tx,
+        recordAuditEvent,
+        replacesMemoryId:
+          replaces === undefined
+            ? undefined
+            : brandPersistedAiMemoryId(replaces),
+        scope: target.value,
+        memory: {
+          content: text.value,
+          language: null,
+          pinned: false,
+          source: "tool",
+          sourceDataWorkspaceIds: origin.sourceMatterIds(),
+          sourceMessageId: origin.sourceMessageId,
+        },
+      }),
+  );
+  if (Result.isError(saved)) {
+    return internalFailureResult(saved.error, "mcp.remember.save_error");
+  }
+  return saved.value.type === "authority_unavailable"
+    ? memoryWriteRefusalResult(saved.value.error)
+    : toolDataResult({ status: "saved", memoryId: saved.value.id });
+};
+
 export const MEMORY_TOOL_HANDLERS = {
   [SEARCH_MEMORY_TOOL_NAME]: handleSearchMemory,
+  [REMEMBER_TOOL_NAME]: handleRemember,
 };
 
 export const MEMORY_TOOL_SET = defineMcpToolSet(
@@ -379,5 +618,7 @@ export const MEMORY_TOOL_SET = defineMcpToolSet(
     [SEARCH_MEMORY_TOOL_NAME]: defineChatProjectionMcpToolOutput(
       SEARCH_MEMORY_PROJECTION,
     ),
+    [REMEMBER_TOOL_NAME]:
+      defineChatProjectionMcpToolOutput(REMEMBER_PROJECTION),
   },
 );

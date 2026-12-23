@@ -197,6 +197,12 @@
       "externalMcpDescription": "Verranno inviate solo le informazioni necessarie per questa chiamata allo strumento.",
       "externalMcpQuestion": "stella può inviare questa richiesta a {provider}?",
       "externalMcpToolQuestion": "stella può eseguire «{tool}» in {provider}?",
+      "memory": {
+        "noMatter": "Non verrà salvato: questa chat non ha una pratica",
+        "onlyYou": "Le mie note, visibili solo a te",
+        "replaces": "Sostituisce",
+        "savedIn": "Salvato in"
+      },
       "searchAllPastChatsDescription": "Questa ricerca include anche le tue chat su altre pratiche.",
       "searchAllPastChatsQuestion": "Cercare in tutte le tue chat?",
       "uploadedDocumentPlaceholder": "(documento caricato)"
