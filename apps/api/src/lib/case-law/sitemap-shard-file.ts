@@ -154,7 +154,7 @@ export const SITEMAP_SHARD_BUILDS: SitemapShardBuilds = {
       answers:
         "855e00a15d5a24afbfb353485504ef92c9b5daa4d1ceeb53d2d123e9fc71143d",
       method:
-        "3a1c01497b1c2215f6dd2dcd31018c9eeb1277ce1ba0421f1fe99d1f8d5254a2",
+        "2557e781a286578e1b696f09b5bf0215bdd2550863cbc7660b55e8675973723d",
     },
   },
   predecessors: [],

@@ -11,6 +11,7 @@ import {
   publishedCaseLawDecisions,
 } from "@/api/db/schema";
 import { toSafeId } from "@/api/lib/branded-types";
+import type { SafeId } from "@/api/lib/branded-types";
 import type { CaseLawPublicReadTransaction } from "@/api/lib/case-law-public-read-db";
 import { SITEMAP_RANGE_ROWS_CEILING } from "@/api/lib/case-law/sitemap-shard-budget";
 import {
@@ -24,6 +25,7 @@ import type {
   SitemapShardState,
 } from "@/api/lib/case-law/sitemap-shard-render";
 import { SITEMAP_ALL_BUCKET } from "@/api/lib/case-law/sitemap-shard-sql";
+import type { CorpusSourceDescriptor } from "@/api/lib/legal-search/corpus-source";
 import { LIMITS } from "@/api/lib/limits";
 import type { DriverTransaction } from "@/api/tests/helpers/test-transaction";
 import { testTransaction } from "@/api/tests/helpers/test-transaction";
@@ -49,26 +51,51 @@ const NEIGHBOUR = "XSN";
 const fixtureId = (block: number, position: number): string =>
   `00000000-0000-7000-8${String(block).padStart(3, "0")}-${String(position).padStart(12, "0")}`;
 
+/**
+ * Each descriptor is one the table's own trigger accepts, which an embedded
+ * test database does not have: whole, with a boolean for each permission.
+ */
 const SOURCES = {
   // No descriptor: a legacy public-record source, redistributable.
   legacy: {
     id: toSafeId<"caseLawSource">(fixtureId(900, 1)),
-    descriptor: sql`NULL`,
+    descriptor: null,
   },
   allowed: {
     id: toSafeId<"caseLawSource">(fixtureId(900, 2)),
-    descriptor: sql`'{"allowsRedistribution": true}'::jsonb`,
+    descriptor: {
+      license: "permitted-redistribution",
+      attribution: "Sbírka rozhodnutí",
+      allowsRedistribution: true,
+      allowsDerivedAi: false,
+    },
   },
   refused: {
     id: toSafeId<"caseLawSource">(fixtureId(900, 3)),
-    descriptor: sql`'{"allowsRedistribution": false}'::jsonb`,
+    descriptor: {
+      license: "restricted",
+      attribution: null,
+      allowsRedistribution: false,
+      allowsDerivedAi: false,
+    },
   },
-  // A descriptor that states no redistribution: not redistributable.
-  unstated: {
+  // Open in every other respect: only the permission to redistribute decides.
+  refusedThoughOpen: {
     id: toSafeId<"caseLawSource">(fixtureId(900, 4)),
-    descriptor: sql`'{}'::jsonb`,
+    descriptor: {
+      license: "cc-by",
+      attribution: "Sbírka rozhodnutí",
+      allowsRedistribution: false,
+      allowsDerivedAi: true,
+    },
   },
-} as const;
+} as const satisfies Record<
+  string,
+  {
+    id: SafeId<"caseLawSource">;
+    descriptor: CorpusSourceDescriptor | null;
+  }
+>;
 
 type FixtureVersion = {
   language: string;
@@ -170,7 +197,7 @@ const DOCUMENTS = [
   { language: "cs", date: "2024-03-13", withheld: "redacted" },
   { language: "cs", date: "2024-03-13", withheld: "listingOnly" },
   { language: "cs", date: "2024-03-13", source: "refused" },
-  { language: "cs", date: "2024-03-13", source: "unstated" },
+  { language: "cs", date: "2024-03-13", source: "refusedThoughOpen" },
   { language: "cs", date: "2024-03-13", country: NEIGHBOUR },
   // One group holding more languages than it may list.
   ...GROUP_PAST_ITS_CAP.map((language) => ({
@@ -275,13 +302,14 @@ const bulkIdSql = (block: number, position: SQL): SQL =>
   sql`(${fixtureId(block, 0).slice(0, -12)}::text || lpad((${position})::text, 12, '0'))::uuid`;
 
 const seedFixture = async (tx: DriverTransaction): Promise<void> => {
-  for (const [name, { id, descriptor }] of Object.entries(SOURCES)) {
-    // db-await-in-loop: four fixture rows, one statement each
-    await tx.execute(sql`
-      INSERT INTO ${caseLawSources} (id, adapter_key, name, descriptor)
-      VALUES (${id}::uuid, ${`sitemap-evidence-${name}`}, 'Sbírka rozhodnutí', ${descriptor})
-    `);
-  }
+  await tx.insert(caseLawSources).values(
+    Object.entries(SOURCES).map(([name, { id, descriptor }]) => ({
+      id,
+      adapterKey: `sitemap-evidence-${name}`,
+      name: "Sbírka rozhodnutí",
+      descriptor,
+    })),
+  );
   // Stored in the reverse of the order they are listed in.
   await tx.insert(caseLawDecisions).values(documentRows.toReversed());
   await tx.execute(sql`
