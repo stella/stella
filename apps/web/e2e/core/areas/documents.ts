@@ -170,4 +170,4 @@ export const documentsArea = {
       pattern: /^POST \/v1\/entities\/(?<workspaceId>[^/]+)\/filesystem-tree$/u,
     },
   },
-} as const satisfies WorkflowArea;
+} as const satisfies WorkflowArea<typeof tags>;

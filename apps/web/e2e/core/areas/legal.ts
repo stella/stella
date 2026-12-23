@@ -113,4 +113,4 @@ export const legalArea = {
       pattern: /^GET \/v1\/sharepoint\/connection$/u,
     },
   },
-} as const satisfies WorkflowArea;
+} as const satisfies WorkflowArea<typeof tags>;
