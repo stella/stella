@@ -66,6 +66,7 @@ disallowed-methods = [
   { path = "dirs::data_dir", reason = "allocate app-data paths through app_data so every root declares a storage policy" },
   { path = "tauri::webview::WebviewWindowBuilder::new", reason = "use app_window::builder so every window stays on the app origin" },
   { path = "tauri::webview::WebviewWindowBuilder::from_config", reason = "use app_window::builder so every window stays on the app origin" },
+  { path = "tauri::webview::WebviewWindowBuilder::visible", reason = "use app_window::hidden so a window nobody sees never takes the focus" },
   { path = "tauri::webview::WebviewBuilder::new", reason = "use app_window::builder so every window stays on the app origin" },
   { path = "tauri::webview::WebviewBuilder::from_config", reason = "use app_window::builder so every window stays on the app origin" },
   { path = "reqwest::Client::new", reason = "use http_client::DesktopHttpClient so desktop HTTP identity cannot be omitted" },

@@ -870,7 +870,7 @@ fn create_window(
     Some(frame) => builder.position(frame.x, frame.y),
     None => builder,
   };
-  let builder = builder
+  let builder = crate::app_window::hidden(builder)
     .always_on_top(true)
     .content_protected(content_protected(app))
     .decorations(false)
@@ -882,7 +882,6 @@ fn create_window(
     .shadow(false)
     .skip_taskbar(true)
     .transparent(true)
-    .visible(false)
     .visible_on_all_workspaces(true)
     .on_page_load(|window, payload| {
       if payload.event() != PageLoadEvent::Finished {
@@ -1340,8 +1339,8 @@ fn build_editor(app: &AppHandle, content: EditorContent) -> Result<(), String> {
   .resizable(true)
   // A panel over another app's work: closing already hides it and keeps the
   // WebView, so a minimise button only adds a second way to lose it.
-  .minimizable(false)
-  .visible(false);
+  .minimizable(false);
+  let builder = crate::app_window::hidden(builder);
   let builder = window_placement::centered_on_target_screen(app, builder, size);
   // A prewarmed window stays hidden until an open request arrives.
   let builder = builder.on_page_load(|window, payload| {

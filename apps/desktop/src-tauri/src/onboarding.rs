@@ -608,8 +608,8 @@ pub fn show(app: &AppHandle) {
   .title("stella desktop")
   .inner_size(WINDOW_WIDTH, WINDOW_HEIGHT)
   .resizable(false)
-  .maximizable(false)
-  .visible(false);
+  .maximizable(false);
+  let builder = crate::app_window::hidden(builder);
   let builder = crate::window_placement::centered_on_target_screen(
     app,
     builder,
