@@ -609,7 +609,7 @@
       "invoiceSellerAddressMissing": "Az eladói profilhoz teljes cím kell: utca, város és ország.",
       "invoiceSellerLogoUnreadable": "Az eladói profil logója nem olvasható. Töltse fel újra, vagy távolítsa el az eladói profilban.",
       "invoiceSellerNameMissing": "Az eladói profilból hiányzik a hivatalos név.",
-      "invoiceSellerProfileMissing": "Hozzon létre eladói profilt a szervezeti beállítások Számlázási profilok részében, majd állítsa ki a számlát.",
+      "invoiceSellerProfileMissing": "Válasszon eladói profilt a számlához. Ha még nincs, hozzon létre egyet a szervezeti beállítások Számlázási profilok részében.",
       "invoiceSellerRegisterEntryMissing": "Az eladói profilból hiányzik a cégjegyzékbejegyzés vagy az ügyvédi kamarai nyilvántartás.",
       "invoiceSellerRegistrationIdMissing": "Az eladói profilból hiányzik a nyilvántartási szám (IČO).",
       "invoiceSellerTaxIdMissing": "Az eladói profilból hiányzik az érvényes adóazonosító (NIP).",
@@ -708,6 +708,7 @@
       "validationRequired": "Egy kötelező mező üres.",
       "validationTooLong": "Túl hosszú: legfeljebb {limit, number} karakter lehet.",
       "validationTooShort": "Túl rövid: legalább {limit, number} karakter kell.",
+      "vatRateMissing": "A számla teljesítési dátumán nincs érvényes áfakulcs. Adjon hozzá egyet a szervezeti beállítások Áfakulcsok részében, majd próbálja újra.",
       "versionConflict": "Valaki más módosította, miközben szerkesztette. Töltse újra az aktuális verzióért."
     },
     "failedToChangeViewType": "A nézettípus módosítása nem sikerült",

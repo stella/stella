@@ -609,7 +609,7 @@
       "invoiceSellerAddressMissing": "Profil dodávateľa potrebuje úplnú adresu: ulicu, mesto a krajinu.",
       "invoiceSellerLogoUnreadable": "Logo profilu dodávateľa nemožno načítať. Nahrajte ho znova alebo ho v profile dodávateľa odstráňte.",
       "invoiceSellerNameMissing": "Profil dodávateľa nemá uvedený oficiálny názov.",
-      "invoiceSellerProfileMissing": "Pridajte profil dodávateľa v nastaveniach organizácie v časti Fakturačné profily a potom faktúru vystavte.",
+      "invoiceSellerProfileMissing": "Vyberte pre faktúru profil dodávateľa. Ak žiadny nemáte, pridajte ho v nastaveniach organizácie v časti Fakturačné profily.",
       "invoiceSellerRegisterEntryMissing": "Profil dodávateľa nemá uvedený zápis v registri ani registráciu v advokátskej komore.",
       "invoiceSellerRegistrationIdMissing": "Profil dodávateľa nemá uvedené IČO.",
       "invoiceSellerTaxIdMissing": "Profil dodávateľa nemá platné daňové identifikačné číslo (NIP).",
@@ -708,6 +708,7 @@
       "validationRequired": "Povinné pole je prázdne.",
       "validationTooLong": "Príliš dlhé: použite najviac {limit, number} znakov.",
       "validationTooShort": "Príliš krátke: použite aspoň {limit, number} znakov.",
+      "vatRateMissing": "K dátumu dodania na faktúre neplatí žiadna sadzba DPH. Pridajte ju v nastaveniach organizácie v časti Sadzby DPH a skúste to znova.",
       "versionConflict": "Niekto iný to počas vašej úpravy zmenil. Načítajte znova aktuálnu verziu."
     },
     "failedToChangeViewType": "Zmena typu zobrazenia sa nepodarila",

@@ -125,11 +125,11 @@ export type LineVat = {
 };
 
 /**
- * Lines created by attaching entries (invoice create with entries,
- * invoices.entries.add) carry no VAT until the caller sets the rate on the
- * line, which keeps those invoices' totals where they were.
+ * Invoices written before invoice lines existed stored one total without VAT.
+ * Lines derived from such a total state 0 %, so the total stays as stored. A
+ * line for newly billed work takes its VAT from `invoiceLineVat` instead.
  */
-export const ATTACHED_ENTRY_LINE_VAT = {
+const LEGACY_INVOICE_LINE_VAT = {
   vatRateBps: 0,
   vatTreatment: "domestic_vat",
   exemptionReason: null,
@@ -723,9 +723,9 @@ export const checkInvoiceLineCapacity = async (
  * expenses but no lines, and their stored total is the sum of those entries.
  * Totals now come from lines alone, so a line edit on such a draft would
  * silently drop the entries from the total. This gives every attached entry
- * without an unreleased line the line create-from-entries would have written
- * (same builders, same 0 % VAT), appended after existing lines: time entries
- * by date then id, then expenses the same way. An entry that already holds an
+ * without an unreleased line one at the 0 % VAT its stored total was written
+ * with, appended after existing lines: time entries by date then id, then
+ * expenses the same way. An entry that already holds an
  * unreleased line (here, or anywhere the partial unique indexes would refuse
  * a second one) is skipped, so a second call writes nothing.
  * Runs in the caller's transaction under the invoice row lock; returns how
@@ -826,10 +826,10 @@ const materialiseAttachedEntryLines = async (
     scope,
     [
       ...unlinedEntries.map((entry) =>
-        timeEntryLineDraft(entry, ATTACHED_ENTRY_LINE_VAT),
+        timeEntryLineDraft(entry, LEGACY_INVOICE_LINE_VAT),
       ),
       ...unlinedExpenseRows.map((expense) =>
-        expenseLineDraft(expense, ATTACHED_ENTRY_LINE_VAT),
+        expenseLineDraft(expense, LEGACY_INVOICE_LINE_VAT),
       ),
     ],
     { recordAuditEvent, metadata: { materialisedFromAttachedEntries: true } },
@@ -1010,16 +1010,16 @@ const readInvoiceSourceLines = (
           entry.invoiceAttachment === INVOICE_ATTACHMENT.CHARGED &&
           !linedTimeEntries.has(entry.id),
       )
-      .map((entry) => timeEntryLineDraft(entry, ATTACHED_ENTRY_LINE_VAT)),
+      .map((entry) => timeEntryLineDraft(entry, LEGACY_INVOICE_LINE_VAT)),
     ...invoice.expenses
       .filter((expense) => !linedExpenses.has(expense.id))
-      .map((expense) => expenseLineDraft(expense, ATTACHED_ENTRY_LINE_VAT)),
+      .map((expense) => expenseLineDraft(expense, LEGACY_INVOICE_LINE_VAT)),
   ];
   if (lines.length === 0 && invoice.totalAmount !== 0) {
     lines.push({
       description: "-",
       netAmount: invoice.totalAmount,
-      ...ATTACHED_ENTRY_LINE_VAT,
+      ...LEGACY_INVOICE_LINE_VAT,
     });
   }
   return lines;

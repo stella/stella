@@ -625,6 +625,7 @@ const CODE_ERROR_KEYS = {
   [CLAUSE_VERSION_LIMIT_ERROR_CODE]: "clauses.versionLimitReached",
   [MEMBER_REMOVAL_BUSY_CODE]: "errors.actionAdmission.concurrencyBusy",
   access_denied: "errors.apiCodes.accessDenied",
+  vat_rate_missing: "errors.apiCodes.vatRateMissing",
   advance_deducted: "billing.invoices.deduction.advanceDeducted",
   advance_deduction_refused: "billing.invoices.deduction.refused",
   invoice_refund_unavailable: "billing.refunds.unavailable",

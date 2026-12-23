@@ -609,7 +609,7 @@
       "invoiceSellerAddressMissing": "Das Verkäuferprofil braucht eine vollständige Anschrift: Straße, Ort und Land.",
       "invoiceSellerLogoUnreadable": "Das Logo des Verkäuferprofils kann nicht gelesen werden. Laden Sie es erneut hoch oder entfernen Sie es im Verkäuferprofil.",
       "invoiceSellerNameMissing": "Im Verkäuferprofil fehlt der offizielle Name.",
-      "invoiceSellerProfileMissing": "Legen Sie in den Organisationseinstellungen unter Abrechnungsprofile ein Verkäuferprofil an und stellen Sie die Rechnung dann aus.",
+      "invoiceSellerProfileMissing": "Wählen Sie ein Verkäuferprofil für die Rechnung. Falls noch keines vorhanden ist, legen Sie es in den Organisationseinstellungen unter Abrechnungsprofile an.",
       "invoiceSellerRegisterEntryMissing": "Im Verkäuferprofil fehlt ein Registereintrag oder die Zulassung bei der Rechtsanwaltskammer.",
       "invoiceSellerRegistrationIdMissing": "Im Verkäuferprofil fehlt die Registriernummer (IČO).",
       "invoiceSellerTaxIdMissing": "Im Verkäuferprofil fehlt eine gültige Steuernummer (NIP).",
@@ -708,6 +708,7 @@
       "validationRequired": "Ein Pflichtfeld ist leer.",
       "validationTooLong": "Zu lang: höchstens {limit, number} Zeichen.",
       "validationTooShort": "Zu kurz: mindestens {limit, number} Zeichen.",
+      "vatRateMissing": "Zum Leistungsdatum der Rechnung gilt kein Umsatzsteuersatz. Fügen Sie in den Organisationseinstellungen unter Umsatzsteuersätze einen hinzu und versuchen Sie es erneut.",
       "versionConflict": "Jemand anderes hat dies während Ihrer Bearbeitung geändert. Laden Sie die aktuelle Version neu."
     },
     "failedToChangeViewType": "Ansichtstyp konnte nicht geändert werden",

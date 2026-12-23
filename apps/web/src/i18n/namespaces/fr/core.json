@@ -609,7 +609,7 @@
       "invoiceSellerAddressMissing": "Le profil vendeur doit indiquer une adresse complète (rue, ville et pays).",
       "invoiceSellerLogoUnreadable": "Le logo du profil de vendeur est illisible. Importez-le à nouveau ou supprimez-le dans le profil de vendeur.",
       "invoiceSellerNameMissing": "Le profil vendeur n’indique pas la dénomination légale.",
-      "invoiceSellerProfileMissing": "Ajoutez un profil vendeur dans Profils de facturation, dans les paramètres de l’organisation, puis émettez la facture.",
+      "invoiceSellerProfileMissing": "Choisissez un profil vendeur pour la facture. Si vous n’en avez pas, ajoutez-en un dans Profils de facturation, dans les paramètres de l’organisation.",
       "invoiceSellerRegisterEntryMissing": "Le profil vendeur n’indique ni inscription au registre ni inscription au barreau.",
       "invoiceSellerRegistrationIdMissing": "Le profil vendeur n’indique pas le numéro d’immatriculation (IČO).",
       "invoiceSellerTaxIdMissing": "Le profil vendeur n’indique pas de numéro fiscal valide (NIP).",
@@ -708,6 +708,7 @@
       "validationRequired": "Un champ obligatoire est vide.",
       "validationTooLong": "Trop long : {limit, number} caractères au maximum.",
       "validationTooShort": "Trop court : {limit, number} caractères au minimum.",
+      "vatRateMissing": "Aucun taux de TVA n’est en vigueur à la date de la prestation indiquée sur la facture. Ajoutez-en un dans Taux de TVA, dans les paramètres de l’organisation, puis réessayez.",
       "versionConflict": "Quelqu’un d’autre l’a modifié pendant votre édition. Rechargez pour obtenir la version actuelle."
     },
     "failedToChangeViewType": "Impossible de changer le type de vue",

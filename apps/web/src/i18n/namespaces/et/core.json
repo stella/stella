@@ -609,7 +609,7 @@
       "invoiceSellerAddressMissing": "Müüja profiil vajab täielikku aadressi: tänav, linn ja riik.",
       "invoiceSellerLogoUnreadable": "Müüja profiili logo ei saa lugeda. Laadige see uuesti üles või eemaldage see müüja profiilis.",
       "invoiceSellerNameMissing": "Müüja profiilis puudub ametlik nimi.",
-      "invoiceSellerProfileMissing": "Lisage müüja profiil organisatsiooni seadete jaotises Arveldusprofiilid ja väljastage seejärel arve.",
+      "invoiceSellerProfileMissing": "Valige arvele müüja profiil. Kui teil seda veel pole, lisage see organisatsiooni seadete jaotises Arveldusprofiilid.",
       "invoiceSellerRegisterEntryMissing": "Müüja profiilis puudub registrikanne või advokatuuri registreering.",
       "invoiceSellerRegistrationIdMissing": "Müüja profiilis puudub registrikood (IČO).",
       "invoiceSellerTaxIdMissing": "Müüja profiilis puudub kehtiv maksukohustuslase number (NIP).",
@@ -708,6 +708,7 @@
       "validationRequired": "Kohustuslik väli on tühi.",
       "validationTooLong": "Liiga pikk: kasuta kuni {limit, number} märki.",
       "validationTooShort": "Liiga lühike: kasuta vähemalt {limit, number} märki.",
+      "vatRateMissing": "Arve teenuse osutamise kuupäeval ei kehti ükski käibemaksumäär. Lisage see organisatsiooni seadete jaotises Käibemaksumäärad ja proovige uuesti.",
       "versionConflict": "Keegi teine muutis seda teie muutmise ajal. Laadige praeguse versiooni saamiseks uuesti."
     },
     "failedToChangeViewType": "Vaate tüübi muutmine ebaõnnestus",
