@@ -1,3 +1,4 @@
+import { TaggedError } from "better-result";
 import { asc, eq } from "drizzle-orm";
 
 import {
@@ -6,14 +7,21 @@ import {
 } from "@stll/api-contract/case-law-court-sentences";
 
 import { caseLawCourtSentences, caseLawSources } from "@/api/db/schema";
+import { captureError } from "@/api/lib/analytics/capture";
 import type { SafeId } from "@/api/lib/branded-types";
 import type { CaseLawPublicReadTransaction } from "@/api/lib/case-law-public-read-db";
 import {
   jurisdictionHasCourtSentences,
   storedCourtSentences,
 } from "@/api/lib/case-law/court-sentences";
+import { readCapped } from "@/api/lib/db/read-bounded";
 import { allowsDerivedAi } from "@/api/lib/legal-search/corpus-source";
+import { handlerErrorContext } from "@/api/lib/observability/exception-context";
 import { truncateTextBytes } from "@/api/lib/search/response-text-bounds";
+
+class CourtSentencesOverCapError extends TaggedError(
+  "CourtSentencesOverCapError",
+)<{ message: string }>() {}
 
 /**
  * The legal sentences a court publishes about the decision, each record with
@@ -31,26 +39,40 @@ export const readDecisionCourtSentences = async ({
   if (!jurisdictionHasCourtSentences(jurisdiction)) {
     return [];
   }
-  const rows = await tx
-    .select({
-      sourceUrl: caseLawCourtSentences.sourceUrl,
-      retrievedAt: caseLawCourtSentences.retrievedAt,
-      sentences: caseLawCourtSentences.sentences,
-      keywords: caseLawCourtSentences.keywords,
-      sourceName: caseLawSources.name,
-      descriptor: caseLawSources.descriptor,
-    })
-    .from(caseLawCourtSentences)
-    .innerJoin(
-      caseLawSources,
-      eq(caseLawSources.id, caseLawCourtSentences.sourceId),
-    )
-    .where(eq(caseLawCourtSentences.hostDecisionId, decisionId))
-    .orderBy(
-      asc(caseLawCourtSentences.sourceId),
-      asc(caseLawCourtSentences.sourceDocumentId),
-    )
-    .limit(COURT_SENTENCE_LIMITS.records);
+  const { rows, truncated } = await readCapped(
+    tx
+      .select({
+        sourceUrl: caseLawCourtSentences.sourceUrl,
+        retrievedAt: caseLawCourtSentences.retrievedAt,
+        sentences: caseLawCourtSentences.sentences,
+        keywords: caseLawCourtSentences.keywords,
+        sourceName: caseLawSources.name,
+        descriptor: caseLawSources.descriptor,
+      })
+      .from(caseLawCourtSentences)
+      .innerJoin(
+        caseLawSources,
+        eq(caseLawSources.id, caseLawCourtSentences.sourceId),
+      )
+      .where(eq(caseLawCourtSentences.hostDecisionId, decisionId))
+      .orderBy(
+        asc(caseLawCourtSentences.sourceId),
+        asc(caseLawCourtSentences.sourceDocumentId),
+      ),
+    COURT_SENTENCE_LIMITS.records,
+  );
+  if (truncated) {
+    captureError(
+      new CourtSentencesOverCapError({
+        message:
+          "A decision has more court sentence records than a read returns",
+      }),
+      handlerErrorContext("decisions.readDecisionCourtSentences", {
+        decisionId,
+        step: "readDecision.courtSentences",
+      }),
+    );
+  }
   return rows.map((row) => {
     const { sentences, keywords } = storedCourtSentences(row);
     return {

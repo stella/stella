@@ -703,31 +703,45 @@ const DecisionTopMatterSections = ({
     return null;
   }
 
+  const ownSentence =
+    legalSentence === null ? null : (
+      <HeadnoteBlock
+        defaultOpen
+        forceOpen={sourceHasMatch(legalSentence, rangesByPieceId)}
+        label={messages["caseLaw.viewer.legalSentence"]}
+        origin={courtOrigin}
+      >
+        <TopMatterBody
+          activeMatchIndex={activeMatchIndex}
+          anchorsByPieceId={anchorsByPieceId}
+          annotationAnchors={annotationAnchors}
+          answerPlacement={answerPlacement}
+          footnotes={footnotes}
+          notesByAnchorId={notesByAnchorId}
+          rangesByPieceId={rangesByPieceId}
+          source={legalSentence}
+          variant="legal-sentence"
+        />
+      </HeadnoteBlock>
+    );
+
   return (
     // The text is read like the decision it belongs to: the article's serif,
     // size and line-height, inherited. Only the labels are chrome.
     <ReaderInsetBox className="mb-8" density="roomy">
-      {legalSentence !== null && (
-        <HeadnoteBlock
-          defaultOpen
-          forceOpen={sourceHasMatch(legalSentence, rangesByPieceId)}
-          label={messages["caseLaw.viewer.legalSentence"]}
-          origin={courtOrigin}
-        >
-          <TopMatterBody
-            activeMatchIndex={activeMatchIndex}
-            anchorsByPieceId={anchorsByPieceId}
-            annotationAnchors={annotationAnchors}
-            answerPlacement={answerPlacement}
-            footnotes={footnotes}
-            notesByAnchorId={notesByAnchorId}
-            rangesByPieceId={rangesByPieceId}
-            source={legalSentence}
-            variant="legal-sentence"
+      {/* A slot of their own would shift the ids React generates for every
+          block of a decision that has none. */}
+      {courtSentences.length === 0 ? (
+        ownSentence
+      ) : (
+        <>
+          {ownSentence}
+          <CourtSentenceBlocks
+            chip={courtOrigin.chip}
+            records={courtSentences}
           />
-        </HeadnoteBlock>
+        </>
       )}
-      <CourtSentenceBlocks chip={courtOrigin.chip} records={courtSentences} />
       {abstract !== null && (
         <HeadnoteBlock
           defaultOpen={false}
