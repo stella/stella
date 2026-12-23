@@ -136,16 +136,7 @@ const insertInBatches = async <T>(
 type SeededCitationWindow = {
   subjectId: SafeId<"caseLawDecision">;
   singleVersionSubjectId: SafeId<"caseLawDecision">;
-  subjectDecision: {
-    caseNumber: string;
-    caseNumberType: typeof DECISION_IDENTIFIER_TYPES.CASE_NUMBER;
-    country: string;
-    court: string;
-    courtId: null;
-    sourceId: SafeId<"caseLawSource">;
-    language: string;
-    languageGroupKey: string;
-  };
+  subjectDecision: Parameters<typeof listCaseFileDocuments>[0]["decision"];
 };
 
 const seedCitationWindowFixture = async (
