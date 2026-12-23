@@ -1,5 +1,5 @@
 import { CORE_WORKFLOW } from "../core/workflows";
-import { apiGet, apiPut } from "../helpers/api";
+import { apiGet, apiWrite } from "../helpers/api";
 import type { ApiOk } from "../helpers/route-mock";
 import { expect, test } from "../helpers/test";
 import { PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS } from "../helpers/wait-budgets";
@@ -14,11 +14,12 @@ test(
       const ready = { timeout: PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS };
       const original = "Review the agreement";
       const edited = "Review the agreement before signing";
-      const task = await apiPut<ApiOk<"v1/tasks/:workspaceId", "put">>(
-        request,
-        `/tasks/${workspace.id}`,
-        { name: original },
-      );
+      const task = await apiWrite(request, {
+        method: "put",
+        path: "v1/tasks/:workspaceId",
+        params: { workspaceId: workspace.id },
+        body: { name: original },
+      });
       await page.goto(`/workspaces/${workspace.id}`, { waitUntil: "commit" });
       const upcoming = page.locator("section").filter({
         has: page.getByRole("heading", {
