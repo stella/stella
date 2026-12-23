@@ -46,11 +46,14 @@ import {
 } from "@/components/billing/format-plain-date";
 import { InvoicePdfDownloadButton } from "@/components/billing/invoice-pdf-download-button";
 import { DatePickerPopover } from "@/components/date-picker-popover";
-import { ConfirmAction } from "@/features/billing/confirm-action";
 import {
   CorrectedInvoiceLink,
   InvoiceRemovalAction,
 } from "@/features/billing/invoice-removal-action";
+import {
+  InvoiceTransitionButton,
+  InvoiceTransitionNotice,
+} from "@/features/billing/invoice-transition";
 import { usePermissions } from "@/hooks/use-permissions";
 import { useFormatter } from "@/i18n/formatting-context";
 import { api } from "@/lib/api";
@@ -70,7 +73,10 @@ import {
   toFormErrors,
   trimmedStringSchema,
 } from "@/lib/schema";
-import { resourceMutation } from "@/lib/workspace-realtime";
+import {
+  type InvoiceTransition,
+  useInvoiceTransition,
+} from "@/lib/workspaces/mutations/invoices";
 import {
   invoiceByIdOptions,
   invoicesKeys,
@@ -217,37 +223,10 @@ const InvoiceDetail = ({
 
   const { handleLineDirtyChange, hasUnsavedLineEdits } = useDirtyLineTracker();
 
-  type TransitionAction = "finalize" | "send" | "void" | "revert_to_draft";
-
-  const transitionMutation = useMutation({
-    mutationFn: resourceMutation({
-      mutation: "transitionInvoice",
-      queryClient,
-      mutationFn: async ({
-        action,
-        workspaceId: mutationWorkspaceId,
-      }: {
-        action: TransitionAction;
-        workspaceId: string;
-      }) =>
-        await invokeCapability("invoices.transition", async (request) =>
-          unwrapApiResponse(
-            await api
-              .invoices({
-                workspaceId: toSafeId<"workspace">(mutationWorkspaceId),
-              })({
-                invoiceId: toSafeId<"invoice">(invoiceId),
-              })
-              .transition.post({ action }, request),
-          ),
-        ),
-    }),
-    onSuccess: () => {
-      invalidateAll();
-    },
-    onError: (error) => {
-      showErrorToast(error, t("common.somethingWentWrong"));
-    },
+  const transition = useInvoiceTransition({
+    workspaceId,
+    invoiceId,
+    read: detail,
   });
 
   const endpoint = api.invoices({
@@ -342,13 +321,13 @@ const InvoiceDetail = ({
             invoiceStatus={invoiceStatus}
             onEdit={() => setEditOpen(true)}
             onSend={() => setSendDialog({ type: "open", recipients: null })}
-            onTransition={(action) =>
-              transitionMutation.mutate({ action, workspaceId })
-            }
+            transition={transition}
           />
           <InvoiceRemovalAction invoice={invoice} workspaceId={workspaceId} />
         </div>
       </div>
+
+      <InvoiceTransitionNotice transition={transition} />
 
       {/* Info grid */}
       <InvoiceDetailInfo>
@@ -948,43 +927,53 @@ function InvoiceLinkControls({
 const InvoiceActions = ({
   hasUnsavedLineEdits,
   invoiceStatus,
-  onTransition,
+  transition,
   onEdit,
   onSend,
 }: {
   hasUnsavedLineEdits: boolean;
   invoiceStatus: InvoiceStatus;
-  onTransition: (
-    action: "finalize" | "send" | "void" | "revert_to_draft",
-  ) => void;
+  transition: InvoiceTransition;
   onEdit: () => void;
   onSend: () => void;
 }) => {
   const t = useTranslations("billing.invoices");
   const rootT = useTranslations();
   const canUpdateInvoice = usePermissions({ invoice: ["update"] });
+  const outOfDate =
+    transition.state.type === "applied_unread"
+      ? t("statusOutOfDate")
+      : undefined;
 
   switch (invoiceStatus) {
     case "draft":
       return (
         <>
           {canUpdateInvoice && (
-            <Button onClick={onEdit} size="sm" variant="outline">
+            <Button
+              disabled={outOfDate !== undefined}
+              disabledReason={outOfDate}
+              onClick={onEdit}
+              size="sm"
+              variant="outline"
+            >
               <EditIcon className="size-3.5" />
               {t("editInvoice")}
             </Button>
           )}
           {canUpdateInvoice && (
-            <Button
-              disabled={hasUnsavedLineEdits}
-              disabledReason={t("unsavedLineEdits")}
-              onClick={() => onTransition("finalize")}
+            <InvoiceTransitionButton
+              action="finalize"
+              blockedReason={
+                hasUnsavedLineEdits ? t("unsavedLineEdits") : undefined
+              }
               size="sm"
+              transition={transition}
               variant="outline"
             >
               <CheckIcon className="size-3.5" />
               {t("finalize")}
-            </Button>
+            </InvoiceTransitionButton>
           )}
         </>
       );
@@ -996,6 +985,7 @@ const InvoiceActions = ({
               {(admission) => (
                 <SendInvoiceButton
                   admission={admission}
+                  blockedReason={outOfDate}
                   onSend={onSend}
                   variant="outline"
                   label={t("send")}
@@ -1004,35 +994,38 @@ const InvoiceActions = ({
             </CallerFeatureGate>
           )}
           {canUpdateInvoice && (
-            <Button
-              onClick={() => onTransition("send")}
+            <InvoiceTransitionButton
+              action="send"
               size="sm"
+              transition={transition}
               variant="ghost"
             >
               <CheckIcon className="size-3.5" />
               {t("markSent")}
-            </Button>
+            </InvoiceTransitionButton>
           )}
           {canUpdateInvoice && (
-            <Button
-              onClick={() => onTransition("revert_to_draft")}
+            <InvoiceTransitionButton
+              action="revert_to_draft"
               size="sm"
+              transition={transition}
               variant="ghost"
             >
               <UndoIcon className="size-3.5" />
               {rootT("billing.revertToDraft")}
-            </Button>
+            </InvoiceTransitionButton>
           )}
           {canUpdateInvoice && (
-            <ConfirmAction
-              description={t("confirmVoid")}
-              onConfirm={() => onTransition("void")}
+            <InvoiceTransitionButton
+              action="void"
+              confirmation={t("confirmVoid")}
+              size="sm"
+              transition={transition}
+              variant="destructive"
             >
-              <Button size="sm" variant="destructive">
-                <XCircleIcon className="size-3.5" />
-                {t("void")}
-              </Button>
-            </ConfirmAction>
+              <XCircleIcon className="size-3.5" />
+              {t("void")}
+            </InvoiceTransitionButton>
           )}
         </>
       );
@@ -1045,21 +1038,23 @@ const InvoiceActions = ({
             {(admission) => (
               <SendInvoiceButton
                 admission={admission}
+                blockedReason={outOfDate}
                 onSend={onSend}
                 variant="ghost"
                 label={t("sendByEmail")}
               />
             )}
           </CallerFeatureGate>
-          <ConfirmAction
-            description={t("confirmVoid")}
-            onConfirm={() => onTransition("void")}
+          <InvoiceTransitionButton
+            action="void"
+            confirmation={t("confirmVoid")}
+            size="sm"
+            transition={transition}
+            variant="destructive"
           >
-            <Button size="sm" variant="destructive">
-              <XCircleIcon className="size-3.5" />
-              {t("void")}
-            </Button>
-          </ConfirmAction>
+            <XCircleIcon className="size-3.5" />
+            {t("void")}
+          </InvoiceTransitionButton>
         </>
       ) : null;
     case "void":
@@ -1288,16 +1283,24 @@ const EditInvoiceForm = ({
 };
 
 const SendInvoiceButton = ({
+  blockedReason,
   onSend,
   variant,
   label,
 }: {
   admission: FeatureAdmission<"invoice-links">;
+  blockedReason: string | undefined;
   onSend: () => void;
   variant: "outline" | "ghost";
   label: string;
 }) => (
-  <Button onClick={onSend} size="sm" variant={variant}>
+  <Button
+    disabled={blockedReason !== undefined}
+    disabledReason={blockedReason}
+    onClick={onSend}
+    size="sm"
+    variant={variant}
+  >
     <SendIcon className="size-3.5" />
     {label}
   </Button>

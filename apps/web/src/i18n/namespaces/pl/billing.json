@@ -159,6 +159,7 @@
       "issueFailed": "Szkic został zapisany, ale nie udało się wystawić faktury.",
       "issueInvoice": "Wystaw fakturę",
       "issuedTitle": "Faktura {number} wystawiona",
+      "issuedWithoutNumberTitle": "Faktura wystawiona",
       "lines": "Pozycje faktury",
       "loggedHours": "zapisano {hours} h",
       "noCharge": "Bez opłaty",
@@ -366,6 +367,8 @@
         "sentPartial": "Faktura wysłana, ale nie udało się jej doręczyć na adresy: {addresses}",
         "title": "Wyślij fakturę {number}"
       },
+      "statusOutOfDate": "Zmiana została zapisana, ale ta strona jest nieaktualna",
+      "statusUnconfirmed": "Nie udało się potwierdzić statusu faktury",
       "statuses": {
         "draft": "Wersja robocza",
         "finalized": "Zatwierdzona",

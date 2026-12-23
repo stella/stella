@@ -159,6 +159,7 @@
       "issueFailed": "Koncept byl uložen, ale fakturu se nepodařilo vystavit.",
       "issueInvoice": "Vystavit fakturu",
       "issuedTitle": "Faktura {number} vystavena",
+      "issuedWithoutNumberTitle": "Faktura vystavena",
       "lines": "Řádky faktury",
       "loggedHours": "zapsáno {hours} h",
       "noCharge": "Bez úhrady",
@@ -366,6 +367,8 @@
         "sentPartial": "Faktura odeslána, ale na tyto adresy ji nebylo možné doručit: {addresses}",
         "title": "Odeslat fakturu {number}"
       },
+      "statusOutOfDate": "Změna proběhla, ale tato stránka není aktuální",
+      "statusUnconfirmed": "Stav faktury se nepodařilo ověřit",
       "statuses": {
         "draft": "Koncept",
         "finalized": "Finalizovaná",

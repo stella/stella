@@ -159,6 +159,7 @@
       "issueFailed": "Juodraštis išsaugotas, bet sąskaitos išrašyti nepavyko.",
       "issueInvoice": "Išrašyti sąskaitą",
       "issuedTitle": "Sąskaita {number} išrašyta",
+      "issuedWithoutNumberTitle": "Sąskaita išrašyta",
       "lines": "Sąskaitos eilutės",
       "loggedHours": "užregistruota {hours} val.",
       "noCharge": "Be mokesčio",
@@ -366,6 +367,8 @@
         "sentPartial": "Sąskaita išsiųsta, bet šiais adresais jos pristatyti nepavyko: {addresses}",
         "title": "Siųsti sąskaitą {number}"
       },
+      "statusOutOfDate": "Pakeitimas atliktas, bet šis puslapis neatnaujintas",
+      "statusUnconfirmed": "Sąskaitos būsenos patvirtinti nepavyko",
       "statuses": {
         "draft": "Juodraštis",
         "finalized": "Užbaigta",

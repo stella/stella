@@ -159,6 +159,7 @@
       "issueFailed": "Melnraksts tika saglabāts, bet rēķinu neizdevās izrakstīt.",
       "issueInvoice": "Izrakstīt rēķinu",
       "issuedTitle": "Rēķins {number} izrakstīts",
+      "issuedWithoutNumberTitle": "Rēķins izrakstīts",
       "lines": "Rēķina rindas",
       "loggedHours": "reģistrētas {hours} h",
       "noCharge": "Bez maksas",
@@ -366,6 +367,8 @@
         "sentPartial": "Rēķins nosūtīts, bet uz šīm adresēm to neizdevās piegādāt: {addresses}",
         "title": "Sūtīt rēķinu {number}"
       },
+      "statusOutOfDate": "Izmaiņas ir veiktas, bet šī lapa nav atjaunināta",
+      "statusUnconfirmed": "Rēķina statusu neizdevās apstiprināt",
       "statuses": {
         "draft": "Melnraksts",
         "finalized": "Pabeigts",

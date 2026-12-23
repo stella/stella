@@ -1,7 +1,7 @@
 import { useState } from "react";
 import type { ReactNode } from "react";
 
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { panic } from "better-result";
 import { useTranslations } from "use-intl";
@@ -51,6 +51,7 @@ import {
 } from "@/components/billing/format-plain-date";
 import { InvoicePdfDownloadButton } from "@/components/billing/invoice-pdf-download-button";
 import { DatePickerPopover } from "@/components/date-picker-popover";
+import { InvoiceTransitionButton } from "@/features/billing/invoice-transition";
 import { useFormatter, useFormattingLocale } from "@/i18n/formatting-context";
 import { useMessageLocale } from "@/i18n/message-locale";
 import type { TranslationKey } from "@/i18n/types";
@@ -68,6 +69,16 @@ import { useIdempotentSubmit } from "@/lib/idempotency/use-idempotent-submit";
 import { expensesQueryRoot } from "@/lib/resource-query-roots.logic";
 import { toSafeId } from "@/lib/safe-id";
 import { resourceMutation } from "@/lib/workspace-realtime";
+import {
+  invoiceLastReadAt,
+  readCurrentInvoice,
+  transitionInvoice,
+  useInvoiceTransition,
+} from "@/lib/workspaces/mutations/invoices";
+import type {
+  InvoiceDetail,
+  InvoiceTransitionAction,
+} from "@/lib/workspaces/mutations/invoices";
 import {
   clientInvoicesKeys,
   invoiceByIdOptions,
@@ -135,15 +146,94 @@ const VAT_REASON_LABELS = {
 type PrefillEntry = InvoicePrefill["timeEntries"][number];
 type PrefillExpense = InvoicePrefill["expenses"][number];
 
-export type IssuedInvoice = {
+type ComposedInvoiceDetails = {
   id: string;
   /** The matter the invoice was saved under, fixed when it was submitted. */
   workspaceId: string;
-  invoiceNumber: string | null;
-  issued: boolean;
   totalAmount: number | null;
   currency: string;
   dueDate: string | null;
+  /** When the cached invoice was last read; only a later read tells more. */
+  lastReadAt: number;
+};
+
+/** Why a draft is one: nobody asked to issue it, or issuing it did not work. */
+type DraftReason = "not_requested" | "refused" | "not_issued";
+
+/** The composed invoice as last known. */
+export type ComposedInvoice = ComposedInvoiceDetails &
+  (
+    | { status: "draft"; reason: DraftReason }
+    /** The number is null when the issued invoice could not be read. */
+    | { status: "issued"; invoiceNumber: string | null }
+    /** Issued, then voided by someone before it was read back. */
+    | { status: "void"; invoiceNumber: string | null }
+    | { status: "unconfirmed" }
+  );
+
+type ComposedInvoiceContext = {
+  workspaceId: string;
+  reason: DraftReason;
+  lastReadAt: number;
+};
+
+const composedInvoiceOf = (
+  invoice: InvoiceDetail,
+  { workspaceId, reason, lastReadAt }: ComposedInvoiceContext,
+): ComposedInvoice => {
+  const details = {
+    id: invoice.id,
+    workspaceId,
+    totalAmount: invoice.totalAmount,
+    currency: invoice.currency,
+    dueDate: invoice.dueDate,
+    lastReadAt,
+  };
+  const { status, invoiceNumber } = invoice;
+  switch (status) {
+    case "draft":
+      return { ...details, status, reason };
+    case "finalized":
+    case "sent":
+    case "paid":
+      return { ...details, status: "issued", invoiceNumber };
+    case "void":
+      return { ...details, status, invoiceNumber };
+    default:
+      status satisfies never;
+      return panic("Unknown invoice status");
+  }
+};
+
+/** The composed invoice after a confirmed transition nobody read back yet. */
+const afterTransition = (
+  invoice: ComposedInvoice,
+  action: InvoiceTransitionAction,
+): ComposedInvoice => {
+  const details = {
+    id: invoice.id,
+    workspaceId: invoice.workspaceId,
+    totalAmount: invoice.totalAmount,
+    currency: invoice.currency,
+    dueDate: invoice.dueDate,
+    lastReadAt: invoice.lastReadAt,
+  };
+  const invoiceNumber =
+    invoice.status === "issued" || invoice.status === "void"
+      ? invoice.invoiceNumber
+      : null;
+  switch (action) {
+    case "finalize":
+    case "send":
+      return { ...details, status: "issued", invoiceNumber };
+    case "void":
+      return { ...details, status: "void", invoiceNumber };
+    case "revert_to_draft":
+      return { ...details, status: "draft", reason: "not_requested" };
+    default:
+      action satisfies never;
+      return panic("Unknown invoice transition");
+  }
 };
 
 const isInvoiceLanguage = (value: string | null): value is InvoiceLanguage =>
@@ -185,7 +275,7 @@ type ClientComposer = {
 
 /** A saved invoice and the buyer it was composed for. */
 export type SavedInvoice = {
-  invoice: IssuedInvoice;
+  invoice: ComposedInvoice;
   buyerName: string | null;
 };
 
@@ -239,7 +329,7 @@ export const InvoiceComposer = ({
   const [invoiceDate, setInvoiceDate] = useState(prefill.invoiceDate);
   const [dueDays, setDueDays] = useState(prefill.dueDays);
   const [language, setLanguage] = useState(prefill.language);
-  const [issued, setIssued] = useState<IssuedInvoice | null>(null);
+  const [issued, setIssued] = useState<ComposedInvoice | null>(null);
 
   const selection = { entries, choices, expenses, includedExpenseIds };
   const supplyDate = lastIncludedWorkDate(selection) ?? invoiceDate;
@@ -506,11 +596,23 @@ export const useComposerSubmit = ({
 }: {
   workspaceId: string;
   client?: ClientComposer;
-  onDone: (invoice: IssuedInvoice) => void;
+  onDone: (invoice: ComposedInvoice) => void;
 }) => {
   const t = useTranslations();
   const queryClient = useQueryClient();
   const submit = useIdempotentSubmit();
+  const notifyIssueFailed = (error: unknown) => {
+    const issueFailed = t("billing.invoiceComposer.issueFailed");
+    // A refusal that names its reason leads with it; the person still
+    // learns that the draft they composed was kept.
+    notifyUserError(
+      error,
+      issueFailed,
+      userErrorFromThrown(error, issueFailed) === issueFailed
+        ? {}
+        : { description: issueFailed },
+    );
+  };
   const createInvoiceRequest = async ({
     issue,
     body,
@@ -518,8 +620,8 @@ export const useComposerSubmit = ({
     workspaceId: string;
     issue: boolean;
     body: CreateInvoiceBody;
-  }): Promise<IssuedInvoice> =>
-    await submitComposedInvoice({
+  }): Promise<ComposedInvoice> => {
+    const outcome = await submitComposedInvoice({
       issue,
       create: async () => {
         if (client === undefined) {
@@ -588,54 +690,55 @@ export const useComposerSubmit = ({
           }),
         );
       },
-      finalize: async (id) => {
-        const finalized = await invokeCapability(
-          "invoices.transition",
-          async (request) =>
-            api
-              .invoices({ workspaceId: toSafeId<"workspace">(workspaceId) })({
-                invoiceId: toSafeId<"invoice">(id),
-              })
-              .transition.post({ action: "finalize" }, request),
-        );
-        unwrapApiResponse(finalized);
-      },
-      read: async (id): Promise<IssuedInvoice> => {
-        const invoice = await queryClient.query(
-          invoiceByIdOptions(workspaceId, id),
-        );
-        return {
-          id: invoice.id,
+      finalize: async (invoiceId) =>
+        await transitionInvoice({
+          queryClient,
           workspaceId,
-          invoiceNumber: invoice.invoiceNumber,
-          issued: invoice.status !== "draft",
-          totalAmount: invoice.totalAmount,
-          currency: invoice.currency,
-          dueDate: invoice.dueDate,
-        };
-      },
-      savedDraft: (created, error) => {
-        const issueFailed = t("billing.invoiceComposer.issueFailed");
-        // A refusal that names its reason leads with it; the person still
-        // learns that the draft they composed was kept.
-        notifyUserError(
-          error,
-          issueFailed,
-          userErrorFromThrown(error, issueFailed) === issueFailed
-            ? {}
-            : { description: issueFailed },
-        );
-        return {
-          id: created.id,
-          workspaceId,
-          invoiceNumber: null,
-          issued: false,
-          totalAmount: created.totalAmount,
-          currency: body.currency,
-          dueDate: body.dueDate ?? null,
-        };
-      },
+          invoiceId,
+          action: "finalize",
+          onFoundUndone: notifyIssueFailed,
+        }),
+      read: async (id) =>
+        await readCurrentInvoice(queryClient, workspaceId, id),
     });
+    const { created } = outcome;
+    const lastReadAt = invoiceLastReadAt(queryClient, workspaceId, created.id);
+    const details = {
+      id: created.id,
+      workspaceId,
+      totalAmount: created.totalAmount,
+      currency: body.currency,
+      dueDate: body.dueDate ?? null,
+      lastReadAt,
+    };
+    switch (outcome.type) {
+      case "draft":
+        return outcome.invoice === null
+          ? { ...details, status: "draft", reason: "not_requested" }
+          : composedInvoiceOf(outcome.invoice, {
+              workspaceId,
+              reason: "not_requested",
+              lastReadAt,
+            });
+      case "issued":
+        return outcome.invoice === null
+          ? { ...details, status: "issued", invoiceNumber: null }
+          : composedInvoiceOf(outcome.invoice, {
+              workspaceId,
+              reason: "not_issued",
+              lastReadAt,
+            });
+      case "refused":
+      case "not_issued":
+        notifyIssueFailed(outcome.error);
+        return { ...details, status: "draft", reason: outcome.type };
+      case "unconfirmed":
+        return { ...details, status: "unconfirmed" };
+      default:
+        outcome satisfies never;
+        return panic("Unknown composed invoice outcome");
+    }
+  };
   const createInvoiceMutation = resourceMutation({
     mutation: "createInvoice",
     queryClient,
@@ -1682,20 +1785,87 @@ const BilledHoursInput = ({
 
 type IssuedStateProps = {
   workspaceId: string;
-  invoice: IssuedInvoice;
+  invoice: ComposedInvoice;
   buyerName: string | null;
   /** Further actions beside opening the invoice. */
   actions?: ReactNode;
 };
 
+/** Whether reading the invoice can still tell more than the composer knows. */
+const needsReading = (invoice: ComposedInvoice): boolean => {
+  switch (invoice.status) {
+    case "draft":
+      return invoice.reason === "not_issued";
+    case "issued":
+      return invoice.invoiceNumber === null;
+    case "void":
+      return false;
+    case "unconfirmed":
+      return true;
+    default:
+      invoice satisfies never;
+      return panic("Unknown composed invoice status");
+  }
+};
+
+const useComposedTitle = (invoice: ComposedInvoice): string => {
+  const t = useTranslations();
+  switch (invoice.status) {
+    case "draft":
+      return t("billing.invoiceComposer.draftSavedTitle");
+    case "issued":
+      return invoice.invoiceNumber === null
+        ? t("billing.invoiceComposer.issuedWithoutNumberTitle")
+        : t("billing.invoiceComposer.issuedTitle", {
+            number: invoice.invoiceNumber,
+          });
+    case "void":
+      return [invoice.invoiceNumber, t("billing.invoices.statuses.void")]
+        .filter((part) => part !== null)
+        .join(" · ");
+    case "unconfirmed":
+      return t("billing.invoices.statusUnconfirmed");
+    default:
+      invoice satisfies never;
+      return panic("Unknown composed invoice status");
+  }
+};
+
 export const IssuedState = ({
   workspaceId,
-  invoice,
+  invoice: composed,
   buyerName,
   actions,
 }: IssuedStateProps) => {
   const t = useTranslations();
   const format = useFormatter();
+  const detail = useQuery({
+    ...invoiceByIdOptions(workspaceId, composed.id),
+    enabled: needsReading(composed),
+  });
+  const lastRead =
+    detail.data === undefined || detail.dataUpdatedAt === composed.lastReadAt
+      ? composed
+      : composedInvoiceOf(detail.data, {
+          workspaceId,
+          reason: composed.status === "draft" ? composed.reason : "not_issued",
+          lastReadAt: detail.dataUpdatedAt,
+        });
+  const transition = useInvoiceTransition({
+    workspaceId,
+    invoiceId: composed.id,
+    read: detail,
+  });
+  const invoice =
+    transition.state.type === "applied_unread"
+      ? afterTransition(lastRead, transition.state.action)
+      : lastRead;
+  const unconfirmed =
+    invoice.status === "unconfirmed" || transition.state.type === "unconfirmed";
+  const composedTitle = useComposedTitle(invoice);
+  const title = unconfirmed
+    ? t("billing.invoices.statusUnconfirmed")
+    : composedTitle;
   const summary = [
     buyerName,
     invoice.totalAmount === null
@@ -1710,21 +1880,34 @@ export const IssuedState = ({
   return (
     <div className="flex flex-col items-center gap-4 px-6 py-16 text-center">
       <span className="bg-muted flex size-14 items-center justify-center rounded-full">
-        <CircleCheckIcon aria-hidden className="size-7" />
+        {unconfirmed || invoice.status === "void" ? (
+          <InfoIcon aria-hidden className="size-7" />
+        ) : (
+          <CircleCheckIcon aria-hidden className="size-7" />
+        )}
       </span>
       <div className="flex flex-col gap-1">
-        <h2 className="text-lg font-semibold text-balance">
-          {invoice.issued && invoice.invoiceNumber !== null
-            ? t("billing.invoiceComposer.issuedTitle", {
-                number: invoice.invoiceNumber,
-              })
-            : t("billing.invoiceComposer.draftSavedTitle")}
-        </h2>
+        <h2 className="text-lg font-semibold text-balance">{title}</h2>
         <p className="text-muted-foreground text-sm tabular-nums">
           {summary.join(" · ")}
         </p>
       </div>
       <div className="flex flex-wrap justify-center gap-2">
+        {(unconfirmed || transition.state.type === "applied_unread") && (
+          <Button
+            loading={transition.check.pending}
+            onClick={transition.check.run}
+          >
+            {t("common.refresh")}
+          </Button>
+        )}
+        {!unconfirmed &&
+          invoice.status === "draft" &&
+          invoice.reason === "not_issued" && (
+            <InvoiceTransitionButton action="finalize" transition={transition}>
+              {t("billing.invoiceComposer.issueInvoice")}
+            </InvoiceTransitionButton>
+          )}
         <InvoicePdfDownloadButton
           invoiceId={invoice.id}
           workspaceId={workspaceId}
@@ -1735,6 +1918,12 @@ export const IssuedState = ({
               params={{ workspaceId, invoiceId: invoice.id }}
               to="/workspaces/$workspaceId/invoices/$invoiceId"
             />
+          }
+          variant={
+            unconfirmed ||
+            (invoice.status === "draft" && invoice.reason === "not_issued")
+              ? "outline"
+              : "default"
           }
         >
           {t("billing.invoiceComposer.openInvoice")}

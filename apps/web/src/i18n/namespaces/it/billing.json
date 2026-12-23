@@ -159,6 +159,7 @@
       "issueFailed": "La bozza è stata salvata ma non è stato possibile emetterla.",
       "issueInvoice": "Emetti fattura",
       "issuedTitle": "Fattura {number} emessa",
+      "issuedWithoutNumberTitle": "Fattura emessa",
       "lines": "Righe della fattura",
       "loggedHours": "{hours} h registrate",
       "noCharge": "Nessun addebito",
@@ -366,6 +367,8 @@
         "sentPartial": "Fattura inviata, ma non è stato possibile raggiungere questi indirizzi: {addresses}",
         "title": "Invia fattura {number}"
       },
+      "statusOutOfDate": "La modifica è stata applicata, ma questa pagina non è aggiornata",
+      "statusUnconfirmed": "Impossibile confermare lo stato della fattura",
       "statuses": {
         "draft": "Bozza",
         "finalized": "Finalizzata",

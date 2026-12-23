@@ -159,6 +159,7 @@
       "issueFailed": "Le brouillon a été enregistré, mais la facture n’a pas pu être émise.",
       "issueInvoice": "Émettre la facture",
       "issuedTitle": "Facture {number} émise",
+      "issuedWithoutNumberTitle": "Facture émise",
       "lines": "Lignes de facture",
       "loggedHours": "{hours} h saisies",
       "noCharge": "Non facturé",
@@ -366,6 +367,8 @@
         "sentPartial": "Facture envoyée, mais ces adresses n'ont pas pu être atteintes : {addresses}",
         "title": "Envoyer la facture {number}"
       },
+      "statusOutOfDate": "La modification a été effectuée, mais cette page n’est pas à jour",
+      "statusUnconfirmed": "Impossible de confirmer le statut de la facture",
       "statuses": {
         "draft": "Brouillon",
         "finalized": "Finalisée",
