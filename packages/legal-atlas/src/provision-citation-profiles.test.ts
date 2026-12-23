@@ -213,3 +213,29 @@ describe("every profile-taking reader of the public entry refuses an unregistere
     },
   );
 });
+
+describe("the names a book is linked by to another act", () => {
+  const bare = (name: string) => name.replaceAll(/\s|\.$/gu, "");
+  for (const jurisdiction of ADMITTED_PROVISION_JURISDICTIONS) {
+    const profile = ADMITTED_PROVISION_PROFILES[jurisdiction];
+    test(`${jurisdiction}: each is an alias one act alone bears`, () => {
+      const names = [
+        ...profile.aliases,
+        ...profile.titles,
+        ...profile.sharedNameGrammar.inLegalWriting,
+      ].flatMap(({ spellings, identifier: { number, year } }) =>
+        spellings.map((spelling) => ({
+          name: bare(spelling),
+          act: `${String(number)}/${String(year)}`,
+        })),
+      );
+      for (const { spelling } of profile.sharedNameGrammar.ofOneAct) {
+        const bearers = names.filter(({ name }) => name === bare(spelling));
+        expect({
+          spelling,
+          acts: new Set(bearers.map(({ act }) => act)).size,
+        }).toEqual({ spelling, acts: 1 });
+      }
+    });
+  }
+});
