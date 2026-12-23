@@ -265,7 +265,12 @@ async function* writeAndSign<TRow>(
   const release = await DOCUMENT_BYTES_ADMISSION.acquire(
     LIMITS.logExportBytesInFlight,
     LIMITS.documentBytesAdmissionWaitMs,
+    signal,
   );
+  if (signal.aborted) {
+    release?.();
+    return Result.err(callerAbortRefusal(signal.reason));
+  }
   if (release === null) {
     return Result.err(
       busy("Exports are busy.", LIMITS.documentBytesAdmissionWaitMs),

@@ -67,4 +67,22 @@ describe("byte admission", () => {
     running?.();
     expect(admission.inUseBytes()).toBe(0);
   });
+
+  test("a waiter whose signal aborts leaves the queue to the next one", async () => {
+    const admission = createByteAdmission(100);
+    const running = await admission.acquire(50, 1000);
+    const controller = new AbortController();
+    const left = admission.acquire(100, 60_000, controller.signal);
+    const next = admission.acquire(50, 60_000);
+
+    controller.abort();
+    expect(await left).toBeNull();
+    const release = await next;
+    expect(admission.inUseBytes()).toBe(100);
+    expect(await admission.acquire(1, 1000, controller.signal)).toBeNull();
+
+    running?.();
+    release?.();
+    expect(admission.inUseBytes()).toBe(0);
+  });
 });

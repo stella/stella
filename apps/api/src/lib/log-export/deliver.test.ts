@@ -6,13 +6,16 @@ import type { AuditEvent } from "@/api/lib/audit-log";
 import { toSafeId } from "@/api/lib/branded-types";
 import { walkAuditLogPages } from "@/api/lib/db/read-all-pages";
 import { ActionAdmissionError } from "@/api/lib/errors/action-admission-error";
+import { resolveHandlerError } from "@/api/lib/errors/handler-error-resolution";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { LIMITS } from "@/api/lib/limits";
+import { DOCUMENT_BYTES_ADMISSION } from "@/api/lib/load/document-bytes-admission";
 import { deliverLogExport } from "@/api/lib/log-export/deliver";
 import type {
   LogExportDependencies,
   LogExportError,
 } from "@/api/lib/log-export/deliver";
+import { withLogExportTurn } from "@/api/lib/log-export/turn";
 import { auditRecorderDouble } from "@/api/tests/helpers/audit-recorder-double";
 import { createLogExportStorage } from "@/api/tests/helpers/log-export-storage";
 import { createScopedDbMock } from "@/api/tests/scoped-db-mock";
@@ -247,6 +250,51 @@ describe("delivering a log export", () => {
       code: "request_aborted",
     });
     expect(read).toEqual([START]);
+    expect(files).toEqual([]);
+  });
+
+  test("an export nobody waits for while memory is busy never starts", async () => {
+    const release = await DOCUMENT_BYTES_ADMISSION.acquire(
+      LIMITS.documentBytesInFlight,
+      LIMITS.documentBytesAdmissionWaitMs,
+    );
+    const controller = new AbortController();
+    try {
+      const { result, events, files } = await runExport({
+        signal: controller.signal,
+        withTurn: async ({ run }) => {
+          const running = run(new AbortController().signal);
+          controller.abort();
+          return Result.ok(await running);
+        },
+      });
+
+      expect(result.isErr() && result.error).toMatchObject({
+        code: "request_aborted",
+      });
+      expect(events).toEqual([]);
+      expect(files).toEqual([]);
+    } finally {
+      release?.();
+    }
+  });
+
+  test("an export whose turn cannot be asked for answers as unavailable", async () => {
+    const { result, events, files } = await runExport({
+      withTurn: async (options) =>
+        await withLogExportTurn({
+          ...options,
+          redis: {
+            send: async () =>
+              await Promise.reject(new TypeError("Connection refused")),
+          },
+        }),
+    });
+
+    expect(result.isErr() && resolveHandlerError(result.error)).toMatchObject({
+      status: 503,
+    });
+    expect(events).toEqual([]);
     expect(files).toEqual([]);
   });
 

@@ -6,9 +6,14 @@ export type ByteAdmission = {
   /**
    * Admit work that will hold `bytes` in memory, waiting up to `waitMs` in
    * arrival order. Resolves to the release to call when the work is done, or
-   * `null` when the budget stayed full for the whole wait.
+   * `null` when the budget stayed full for the whole wait or `signal` aborted
+   * during it.
    */
-  acquire: (bytes: number, waitMs: number) => Promise<(() => void) | null>;
+  acquire: (
+    bytes: number,
+    waitMs: number,
+    signal?: AbortSignal,
+  ) => Promise<(() => void) | null>;
   inUseBytes: () => number;
 };
 
@@ -53,7 +58,11 @@ export const createByteAdmission = (capacityBytes: number): ByteAdmission => {
   const acquire = async (
     bytes: number,
     waitMs: number,
+    signal?: AbortSignal,
   ): Promise<(() => void) | null> => {
+    if (signal?.aborted) {
+      return null;
+    }
     if (waiters.length === 0 && fits(bytes)) {
       inUse += bytes;
       return releaseOnce(bytes);
@@ -62,11 +71,12 @@ export const createByteAdmission = (capacityBytes: number): ByteAdmission => {
       const waiter: Waiter = {
         bytes,
         grant: () => {
-          clearTimeout(timer);
+          settle();
           resolve(releaseOnce(bytes));
         },
       };
-      const timer = setTimeout(() => {
+      const leave = () => {
+        settle();
         const index = waiters.indexOf(waiter);
         if (index === -1) {
           return;
@@ -75,7 +85,13 @@ export const createByteAdmission = (capacityBytes: number): ByteAdmission => {
         resolve(null);
         // The head of the queue leaving can let the next one in.
         drain();
-      }, waitMs);
+      };
+      const timer = setTimeout(leave, waitMs);
+      signal?.addEventListener("abort", leave, { once: true });
+      const settle = () => {
+        clearTimeout(timer);
+        signal?.removeEventListener("abort", leave);
+      };
       waiters.push(waiter);
     });
   };
