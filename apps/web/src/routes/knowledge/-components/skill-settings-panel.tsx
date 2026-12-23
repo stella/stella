@@ -111,13 +111,13 @@ export const SkillSettingsPanel = ({
             )}
           </SettingsRow>
           <SettingsRow
-            description={t("knowledge.skills.commandHelp")}
+            description={canEditContent ? t("knowledge.skills.commandHelp") : undefined}
             footer={
               commandError !== null && (
                 <p className="text-destructive text-xs">{commandError}</p>
               )
             }
-            title={tSettings("command")}
+            title={canEditContent ? tSettings("command") : t("knowledge.skills.commandName")}
           >
             {canEditContent ? <SkillCommandInput
               invalid={commandError !== null}
@@ -146,7 +146,7 @@ export const SkillSettingsPanel = ({
             <span className="text-sm">{audience}</span>
           </SettingsRow>}
           <SettingsRow
-            description={tSkills("availabilityFixedHelp")}
+            description={canEditContent ? tSkills("availabilityFixedHelp") : undefined}
             title={tSkills("availabilityLabel")}
           >
             <SkillAvailabilitySummary
