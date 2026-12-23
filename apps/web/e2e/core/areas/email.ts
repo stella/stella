@@ -6,5 +6,6 @@ export const emailArea = {
   tags,
   required: {},
   writes: {},
+  asks: {},
   reads: {},
 } as const satisfies WorkflowArea;

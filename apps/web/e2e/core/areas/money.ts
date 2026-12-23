@@ -149,6 +149,7 @@ export const moneyArea = {
       domain: "rates",
     },
   },
+  asks: {},
   reads: {
     "time-entry": {
       pattern:

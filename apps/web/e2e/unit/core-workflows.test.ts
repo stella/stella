@@ -70,6 +70,7 @@ test("no area replaces a name, a tag or a request that another area registers", 
   );
 
   const registered = Object.values(areas);
+  // The browser may ask for what the test also reads for itself.
   const requests = registered.flatMap(({ writes, reads }) =>
     [...Object.values(writes), ...Object.values(reads)].map(({ pattern }) =>
       pattern.source.replaceAll(/\?<\w+>/gu, ""),
@@ -79,8 +80,9 @@ test("no area replaces a name, a tag or a request that another area registers", 
   expect(Object.values(CORE_WORKFLOW).toSorted()).toEqual(tags.toSorted());
   for (const names of [
     registered.flatMap((area) => Object.keys(area.tags)),
-    registered.flatMap(({ writes, reads }) => [
+    registered.flatMap(({ writes, asks, reads }) => [
       ...Object.keys(writes),
+      ...Object.keys(asks),
       ...Object.keys(reads),
     ]),
     tags,
