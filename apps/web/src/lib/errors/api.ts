@@ -113,27 +113,60 @@ type APIErrorFields = {
   rawMessage?: string | undefined;
   details?: Record<string, unknown> | undefined;
   providerDiagnostic?: ProviderDiagnostic | undefined;
-  /**
-   * Set when no usable answer arrived. The status is then 0, except that a
-   * `protocol` failure keeps the status a proxy refused with.
-   */
+  /** Set when no usable answer arrived; see {@link APIErrorOrigin}. */
   transportKind?: ApiTransportError["kind"] | undefined;
   cause?: unknown;
 };
 
-export class APIError extends TaggedError(API_ERROR_TAG)<APIErrorFields> {
-  constructor(fields: APIErrorFields) {
-    super(fields);
-    const { status, transportKind } = fields;
-    if (
-      transportKind !== undefined &&
-      transportKind !== "protocol" &&
-      status !== 0
-    ) {
-      panic(`A request without an answer has no status, got ${String(status)}`);
+/**
+ * The status and the transport failure that can occur together. An answer has
+ * a status and no failure. A request without an answer has status 0, except
+ * that a `protocol` failure keeps the status a proxy refused with. A literal
+ * status 0 therefore needs its `transportKind`.
+ */
+type APIErrorOrigin<Status extends number> =
+  | {
+      status: Status extends 0 ? never : Status;
+      transportKind?: undefined;
     }
+  | { status: number; transportKind: "protocol" }
+  | {
+      status: 0;
+      transportKind: Exclude<ApiTransportError["kind"], "protocol">;
+    };
+
+/** `Status` only carries a literal status to the check in the constructor. */
+export class APIError<Status extends number = number> extends TaggedError(
+  API_ERROR_TAG,
+)<APIErrorFields> {
+  // oxlint-disable-next-line no-useless-constructor -- it narrows the fields the base class accepts
+  constructor(
+    fields: Omit<APIErrorFields, "status" | "transportKind"> &
+      APIErrorOrigin<Status>,
+  ) {
+    super(fields);
   }
 }
+
+/** How an error's request ended, in the form its constructor takes. */
+export const apiErrorOrigin = ({
+  status,
+  transportKind,
+}: Pick<APIError, "status" | "transportKind">) => {
+  switch (transportKind) {
+    case undefined:
+      return { status, transportKind };
+    case "protocol":
+      return { status, transportKind };
+    case "network":
+    case "timeout":
+    case "aborted":
+      return { status: 0, transportKind } as const;
+    default:
+      transportKind satisfies never;
+      return panic("Unknown API transport kind", transportKind);
+  }
+};
 
 /** The server may have applied the write before its reply was lost. */
 export const isUnconfirmedWriteError = (
@@ -303,8 +336,10 @@ export const toAPIError = (error: ToAPIErrorProps): APIError => {
         panic("Unknown API transport kind", error.kind);
     }
     return new APIError({
-      status: refusalStatus ?? error.status,
-      transportKind: error.kind,
+      ...apiErrorOrigin({
+        status: refusalStatus ?? error.status,
+        transportKind: error.kind,
+      }),
       cause: error.cause,
       message,
     });
