@@ -1,6 +1,7 @@
 import { useRef, useState } from "react";
 import type * as React from "react";
 
+import { panic } from "better-result";
 import { useTranslations } from "use-intl";
 
 import { BRAND_COLORS } from "@stll/brand";
@@ -49,7 +50,10 @@ import {
   DestructiveActionConfirmation,
   useDestructiveActionConfirmation,
 } from "@stll/ui/destructive-action-confirmation";
-import { DestructiveConfirmDialog } from "@stll/ui/destructive-confirm-dialog";
+import {
+  DestructiveConfirm,
+  DestructiveConfirmDialog,
+} from "@stll/ui/destructive-confirm-dialog";
 import {
   Dialog,
   DialogClose,
@@ -920,6 +924,13 @@ export function UiPlayground() {
               </PlaygroundSection>
 
               <PlaygroundSection
+                description="One question before one item is deleted. It stays open while the delete runs and keeps a failure on screen; the second button always fails."
+                title="DestructiveConfirm"
+              >
+                <DestructiveConfirmPlayground />
+              </PlaygroundSection>
+
+              <PlaygroundSection
                 description="Production BYOK setup dialog as shown when AI requires an organization key."
                 title="BYOK dialog"
               >
@@ -1481,6 +1492,45 @@ export function UiPlayground() {
           </TabsPanel>
         </Tabs>
       </div>
+    </div>
+  );
+}
+
+const RATE_TABLE_NAME = "Standard 2026";
+const RATE_TABLE_ENTRY_COUNT = 3;
+
+function DestructiveConfirmPlayground() {
+  const t = useTranslations();
+  const examples = [
+    { id: "deletes", run: async () => await sleep(900) },
+    {
+      id: "fails",
+      run: async () => {
+        await sleep(900);
+        panic("The playground refuses this delete");
+      },
+    },
+  ];
+  return (
+    <div className="flex flex-wrap items-center gap-2">
+      {examples.map(({ id, run }) => (
+        <DestructiveConfirm
+          cancelLabel={t("common.cancel")}
+          confirmLabel={t("billing.rates.deleteRateTable")}
+          description={t("billing.rates.deleteRateTableConsequence", {
+            count: RATE_TABLE_ENTRY_COUNT,
+          })}
+          failureMessage={t("errors.actionFailed")}
+          key={id}
+          onConfirm={run}
+          title={t("common.deleteNamedTitle", { name: RATE_TABLE_NAME })}
+          trigger={
+            <Button variant="destructive-outline">
+              {t("billing.rates.deleteRateTable")}
+            </Button>
+          }
+        />
+      ))}
     </div>
   );
 }

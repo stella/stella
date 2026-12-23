@@ -1,6 +1,6 @@
 "use client";
 
-import type * as React from "react";
+import * as React from "react";
 
 import {
   AlertDialog,
@@ -11,6 +11,7 @@ import {
   AlertDialogPanel,
   AlertDialogPopup,
   AlertDialogTitle,
+  AlertDialogTrigger,
 } from "./alert-dialog";
 import { Button } from "./button";
 import {
@@ -116,5 +117,138 @@ const DestructiveConfirmDialog = ({
   );
 };
 
-export { DestructiveConfirmDialog };
-export type { DestructiveConfirmDialogProps, DestructiveConfirmOutcome };
+type DestructiveConfirmProps = {
+  cancelLabel: React.ReactNode;
+  /** The verb and its object: "Delete rate table", never "Confirm". */
+  confirmLabel: React.ReactNode;
+  /** What goes with the item, and whether it can come back. */
+  description: React.ReactNode;
+  /** Shown in the dialog when the action rejects. */
+  failureMessage: React.ReactNode;
+  /** Another way on, between Cancel and the action. */
+  alternative?: React.ReactNode;
+  /**
+   * Settles with the write: a rejection keeps the dialog open and shows
+   * `failureMessage`; `"keep-open"` keeps it open when the caller shows why.
+   */
+  onConfirm: () => Promise<unknown>;
+  /** Names the item. */
+  title: React.ReactNode;
+} & (
+  | {
+      /** The button that opens the dialog and takes the focus back. */
+      trigger: React.ReactElement;
+      open?: undefined;
+      onOpenChange?: undefined;
+    }
+  | {
+      trigger?: undefined;
+      open: boolean;
+      onOpenChange: (open: boolean) => void;
+    }
+);
+
+/**
+ * Asks once before one item is deleted. `DestructiveConfirmDialog` is for the
+ * removals where the person types the name.
+ */
+const DestructiveConfirm = ({
+  alternative,
+  cancelLabel,
+  confirmLabel,
+  description,
+  failureMessage,
+  onConfirm,
+  onOpenChange,
+  open,
+  title,
+  trigger,
+}: DestructiveConfirmProps) => {
+  const [triggered, setTriggered] = React.useState(false);
+  const [phase, setPhase] = React.useState<"idle" | "pending" | "failed">(
+    "idle",
+  );
+  // Two presses can land before the pending state renders.
+  const running = React.useRef(false);
+
+  const changeOpen = (nextOpen: boolean) => {
+    // The outcome of a running delete is always shown.
+    if (running.current) {
+      return;
+    }
+    setPhase("idle");
+    setTriggered(nextOpen);
+    onOpenChange?.(nextOpen);
+  };
+
+  const run = async () => {
+    if (running.current) {
+      return;
+    }
+    running.current = true;
+    setPhase("pending");
+    let outcome: unknown;
+    try {
+      outcome = await onConfirm();
+    } catch {
+      // The caller reports the error; here it only must not look like success.
+      running.current = false;
+      setPhase("failed");
+      return;
+    }
+    running.current = false;
+    if (outcome === ("keep-open" satisfies DestructiveConfirmOutcome)) {
+      setPhase("idle");
+      return;
+    }
+    changeOpen(false);
+  };
+
+  return (
+    <AlertDialog onOpenChange={changeOpen} open={open ?? triggered}>
+      {trigger === undefined ? null : (
+        <AlertDialogTrigger nativeButton render={trigger} />
+      )}
+      <AlertDialogPopup>
+        <AlertDialogHeader>
+          <AlertDialogTitle className="leading-snug wrap-anywhere">
+            {title}
+          </AlertDialogTitle>
+          <AlertDialogDescription>{description}</AlertDialogDescription>
+        </AlertDialogHeader>
+        {phase === "failed" ? (
+          <AlertDialogPanel>
+            <p className="text-destructive-foreground text-sm" role="alert">
+              {failureMessage}
+            </p>
+          </AlertDialogPanel>
+        ) : null}
+        <AlertDialogFooter>
+          <AlertDialogClose
+            disabled={phase === "pending"}
+            render={<Button variant="ghost" />}
+          >
+            {cancelLabel}
+          </AlertDialogClose>
+          {alternative}
+          <Button
+            loading={phase === "pending"}
+            onClick={() => {
+              run().catch(reportError);
+            }}
+            variant="destructive"
+          >
+            {confirmLabel}
+          </Button>
+        </AlertDialogFooter>
+      </AlertDialogPopup>
+    </AlertDialog>
+  );
+};
+
+export { DestructiveConfirm, DestructiveConfirmDialog };
+export type {
+  DestructiveConfirmDialogProps,
+  DestructiveConfirmOutcome,
+  DestructiveConfirmProps,
+};

@@ -13,6 +13,7 @@ import {
 } from "@stll/api-contract";
 import { Button } from "@stll/ui/button";
 import { Checkbox } from "@stll/ui/checkbox";
+import { DestructiveConfirm } from "@stll/ui/destructive-confirm-dialog";
 import {
   Dialog,
   DialogDescription,
@@ -27,7 +28,6 @@ import { Trash2Icon } from "@stll/ui/icons";
 import { Label } from "@stll/ui/label";
 import { Textarea } from "@stll/ui/textarea";
 
-import { ConfirmAction } from "@/features/billing/confirm-action";
 import { InvoiceActionButton } from "@/features/billing/invoice-transition";
 import { usePermissions } from "@/hooks/use-permissions";
 import type { TranslationKey } from "@/i18n/types";
@@ -205,15 +205,23 @@ const DeleteDraftAction = ({ invoice, workspaceId }: InvoiceRemovalProps) => {
     return null;
   }
   return (
-    <ConfirmAction
+    <DestructiveConfirm
+      cancelLabel={t("common.cancel")}
+      confirmLabel={t("billing.invoices.removal.deleteInvoice")}
       description={t("billing.invoices.confirmDelete")}
-      onConfirm={() => remove.mutate({ type: "draft" })}
-    >
-      <InvoiceActionButton size="sm" variant="destructive">
-        <Trash2Icon className="size-3.5" />
-        {t("common.delete")}
-      </InvoiceActionButton>
-    </ConfirmAction>
+      failureMessage={t("errors.actionFailed")}
+      onConfirm={async () => {
+        await remove.mutateAsync({ type: "draft" });
+        return "done";
+      }}
+      title={t("billing.invoices.deleteDraftTitle")}
+      trigger={
+        <InvoiceActionButton size="sm" variant="destructive">
+          <Trash2Icon className="size-3.5" />
+          {t("common.delete")}
+        </InvoiceActionButton>
+      }
+    />
   );
 };
 

@@ -84,6 +84,7 @@
       "codeLabelField": "Etichetta",
       "codePlaceholder": "L110",
       "createCode": "Crea codice",
+      "deleteCode": "Elimina codice",
       "inactive": "Inattivo",
       "labelPlaceholder": "Ricerca",
       "manageCodes": "Gestisci codici",
@@ -111,6 +112,8 @@
         "travel": "Trasferta"
       },
       "dateIncurred": "Data della spesa",
+      "deleteConsequence": "La spesa di {amount} verrà eliminata. Questa azione non può essere annullata.",
+      "deleteExpense": "Elimina spesa",
       "descriptionPlaceholder": "Descrivi la spesa…",
       "invoiceDescription": "Descrizione in fattura",
       "markup": "Maggiorazione (%)",
@@ -253,6 +256,7 @@
         "title": "Detrai acconti pagati",
         "tooMany": "Esistono più acconti pagati di quelli elencati in questa finestra."
       },
+      "deleteDraftTitle": "Eliminare questa bozza di fattura?",
       "dueDate": "Data di scadenza",
       "editInvoice": "Modifica fattura",
       "export": {
@@ -306,6 +310,7 @@
         "title": "Pagamenti",
         "unconfirmed": "Il pagamento potrebbe essere già stato registrato. Controlla i pagamenti di questa fattura prima di riprovare.",
         "void": "Annulla pagamento",
+        "voidTitle": "Annullare il pagamento di {amount}?",
         "voided": "Annullato"
       },
       "removal": {
@@ -329,6 +334,9 @@
         "sentAcknowledge": "Sono consapevole che il cliente ha già ricevuto questa fattura"
       },
       "removeEntries": "Rimuovi voci",
+      "removeLine": "Rimuovi riga",
+      "removeLineTitle": "Rimuovere «{description}» dalla fattura?",
+      "removeRecordedLineConsequence": "Il tempo o la spesa registrati restano e possono essere fatturati di nuovo. Le modifiche apportate a questa riga andranno perse.",
       "send": "Invia",
       "sendByEmail": "Invia per email",
       "sending": {
@@ -379,7 +387,9 @@
       "totalAmount": "Importo totale",
       "totalEntries": "{count, plural, one {# voce} many {# voci} other {# voci}}",
       "unsavedLineEdits": "Salva o ripristina le modifiche alle righe non salvate prima di finalizzare.",
-      "void": "Annulla fattura"
+      "void": "Annulla fattura",
+      "voidInvoice": "Annulla fattura",
+      "voidTitle": "Annullare questa fattura?"
     },
     "loading": "Caricamento…",
     "markBillableSelected": "Segna come fatturabili",
@@ -444,7 +454,11 @@
       "createRateCard": "Crea listino tariffe",
       "createRateTable": "Crea tabella tariffe",
       "defaultRate": "Tariffa predefinita",
+      "deleteRate": "Elimina tariffa",
+      "deleteRateCard": "Elimina listino tariffe",
+      "deleteRateConsequence": "Tariffa: {rate}, valida dal {date}. Questa azione non può essere annullata.",
       "deleteRateTable": "Elimina tabella tariffe",
+      "deleteRateTableConsequence": "{count, plural, =0 {Non contiene tariffe.} one {Verrà eliminata anche # tariffa.} many {Verranno eliminate anche # tariffe.} other {Verranno eliminate anche # tariffe.}} Questa azione non può essere annullata.",
       "editRateTable": "Modifica tabella tariffe",
       "effectiveFrom": "Valida dal",
       "effectiveRateRequired": "Nessuna tariffa in vigore è impostata per questa pratica, persona e data. Aggiungi una tariffa o registra questo tempo come non fatturabile.",
@@ -485,7 +499,7 @@
       "tableNamePlaceholder": "es. Standard 2025"
     },
     "refunds": {
-      "confirmVoid": "Annullare questa registrazione? Il rimborso sarà nuovamente dovuto.",
+      "confirmVoid": "Il rimborso sarà nuovamente dovuto.",
       "date": "Data del rimborso",
       "empty": "Nessun rimborso registrato",
       "record": "Registra rimborso",
@@ -494,7 +508,8 @@
       "unavailable": "Verifica che la data del rimborso non preceda quella di emissione della nota di credito e che l’importo non superi il saldo rimborsabile.",
       "unconfirmed": "Controlla la cronologia prima di riprovare. Il rimborso potrebbe essere già registrato.",
       "void": "Annulla rimborso",
-      "voidFirst": "Annulla le registrazioni dei rimborsi collegati prima di annullare questo pagamento."
+      "voidFirst": "Annulla le registrazioni dei rimborsi collegati prima di annullare questo pagamento.",
+      "voidTitle": "Annullare il rimborso di {amount}?"
     },
     "revertToDraft": "Riporta in bozza",
     "savedNarratives": {

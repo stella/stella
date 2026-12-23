@@ -322,7 +322,10 @@ describe("editing a draft invoice line", () => {
     },
     reset: async () =>
       await click(messages.billing.invoices.lineOverrides.resetRecorded),
-    remove: async () => await click(messages.common.remove),
+    remove: async () => {
+      await click(messages.common.remove);
+      await click(messages.billing.invoices.removeLine);
+    },
   };
 
   test.each([
@@ -450,10 +453,14 @@ describe("editing a draft invoice line", () => {
       const client = mount(draftLine());
 
       await click(messages.common.remove);
+      await click(messages.billing.invoices.removeLine);
 
       await waitFor(() => {
         expect(toasts).toHaveBeenCalled();
       });
+      expect(
+        within(screen.getByRole("alertdialog")).getByRole("alert").textContent,
+      ).toBe(messages.errors.actionFailed);
       for (const key of [
         INVOICE_KEY,
         TIME_KEY,
@@ -484,6 +491,14 @@ describe("editing a draft invoice line", () => {
     const client = mount(draftLine());
 
     await click(messages.common.remove);
+    await screen.findByRole("alertdialog", {
+      name: 'Remove "Lease review" from the invoice?',
+    });
+    await click(messages.common.cancel);
+    expect(calls).toHaveLength(0);
+
+    await click(messages.common.remove);
+    await click(messages.billing.invoices.removeLine);
 
     await waitFor(() => {
       expect(calls).toHaveLength(1);

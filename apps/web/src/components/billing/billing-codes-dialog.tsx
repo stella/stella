@@ -16,6 +16,7 @@ import type { BillingCodeScope } from "@stll/api-contract/billing";
 import { DEFAULT_VARCHAR_MAX_LENGTH } from "@stll/api-contract/limits";
 import { Button } from "@stll/ui/button";
 import { Checkbox } from "@stll/ui/checkbox";
+import { DestructiveConfirm } from "@stll/ui/destructive-confirm-dialog";
 import { Dialog, DialogPopup } from "@stll/ui/dialog";
 import { Field, FieldError, FieldLabel } from "@stll/ui/field";
 import { Form } from "@stll/ui/form";
@@ -328,7 +329,7 @@ type CodeEdits = {
   /** What was last chosen, until the list shows it. */
   active: boolean;
   setActive: (active: boolean) => void;
-  remove: () => void;
+  remove: () => Promise<unknown>;
 };
 
 type CodeEditsOptions = {
@@ -384,7 +385,7 @@ const useCodeEdits = ({
   return {
     active: typeof chosen === "boolean" ? chosen : code.active,
     setActive: (active) => update.mutate(active),
-    remove: () => remove.mutate(),
+    remove: async () => await remove.mutateAsync(),
   };
 };
 
@@ -538,15 +539,26 @@ const BillingCodeRowView = ({
               />
             </Label>
           </Tooltip>
-          <Button
-            aria-label={t("common.delete")}
-            className="size-7"
-            onClick={edits.remove}
-            size="icon"
-            variant="destructive-ghost"
-          >
-            <TrashIcon className="size-3.5" />
-          </Button>
+          <DestructiveConfirm
+            cancelLabel={t("common.cancel")}
+            confirmLabel={t("billing.codes.deleteCode")}
+            description={t("common.cannotBeUndone")}
+            failureMessage={t("errors.actionFailed")}
+            onConfirm={edits.remove}
+            title={t("common.deleteNamedTitle", {
+              name: `${code.code} ${code.label}`,
+            })}
+            trigger={
+              <Button
+                aria-label={t("billing.codes.deleteCode")}
+                className="size-7"
+                size="icon"
+                variant="destructive-ghost"
+              >
+                <TrashIcon className="size-3.5" />
+              </Button>
+            }
+          />
         </div>
       )}
     </div>

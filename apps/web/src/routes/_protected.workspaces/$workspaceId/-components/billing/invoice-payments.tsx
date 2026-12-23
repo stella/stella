@@ -13,6 +13,7 @@ import {
 } from "@stll/api-contract";
 import { localeInputText, parseLocaleMinorUnits } from "@stll/money";
 import { Button } from "@stll/ui/button";
+import { DestructiveConfirm } from "@stll/ui/destructive-confirm-dialog";
 import { Dialog, DialogFooter, DialogPopup } from "@stll/ui/dialog";
 import { useIsMounted } from "@stll/ui/effects";
 import { Field, FieldError, FieldLabel } from "@stll/ui/field";
@@ -47,7 +48,6 @@ import {
   useBlockingSubmission,
 } from "@/components/blocking-form";
 import { DatePickerPopover } from "@/components/date-picker-popover";
-import { ConfirmAction } from "@/features/billing/confirm-action";
 import { InvoiceActionButton } from "@/features/billing/invoice-transition";
 import { useFormatter, useFormattingLocale } from "@/i18n/formatting-context";
 import { api } from "@/lib/api";
@@ -248,27 +248,49 @@ export const InvoicePaymentsSection = ({
                     {canUpdate && (
                       <TableCell>
                         {!voided && (
-                          <ConfirmAction
+                          <DestructiveConfirm
+                            cancelLabel={t("common.cancel")}
+                            confirmLabel={t(
+                              refund
+                                ? "billing.refunds.void"
+                                : "billing.invoices.payments.void",
+                            )}
                             description={t(
                               refund
                                 ? "billing.refunds.confirmVoid"
                                 : "billing.invoices.payments.confirmVoid",
                             )}
-                            onConfirm={() => voidMutation.mutate(payment.id)}
-                          >
-                            <InvoiceActionButton
-                              aria-label={t(
-                                refund
-                                  ? "billing.refunds.void"
-                                  : "billing.invoices.payments.void",
-                              )}
-                              className="size-6"
-                              size="icon"
-                              variant="ghost"
-                            >
-                              <XCircleIcon className="text-muted-foreground size-3.5" />
-                            </InvoiceActionButton>
-                          </ConfirmAction>
+                            failureMessage={t("errors.actionFailed")}
+                            onConfirm={async () => {
+                              await voidMutation.mutateAsync(payment.id);
+                              return "done";
+                            }}
+                            title={t(
+                              refund
+                                ? "billing.refunds.voidTitle"
+                                : "billing.invoices.payments.voidTitle",
+                              {
+                                amount: formatCurrencyAmount(
+                                  payment.amount,
+                                  invoice.currency,
+                                ),
+                              },
+                            )}
+                            trigger={
+                              <InvoiceActionButton
+                                aria-label={t(
+                                  refund
+                                    ? "billing.refunds.void"
+                                    : "billing.invoices.payments.void",
+                                )}
+                                className="size-6"
+                                size="icon"
+                                variant="ghost"
+                              >
+                                <XCircleIcon className="text-muted-foreground size-3.5" />
+                              </InvoiceActionButton>
+                            }
+                          />
                         )}
                       </TableCell>
                     )}

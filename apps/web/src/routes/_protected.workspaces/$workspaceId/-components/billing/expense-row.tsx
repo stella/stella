@@ -3,6 +3,7 @@ import { useTranslations } from "use-intl";
 
 import { BidiText } from "@stll/ui/bidi-text";
 import { Button } from "@stll/ui/button";
+import { DestructiveConfirm } from "@stll/ui/destructive-confirm-dialog";
 import { PencilIcon, TrashIcon } from "@stll/ui/icons";
 import { TruncatedText } from "@stll/ui/truncated-text";
 import { cn } from "@stll/ui/utils";
@@ -30,7 +31,7 @@ type ExpenseRowProps = {
   expense: Expense;
   matterName: string;
   onEdit: (id: string) => void;
-  onDelete: (id: string) => void;
+  onDelete: (id: string) => Promise<unknown>;
 };
 
 type ExpenseStatusStyleKey = "draft" | "approved" | "billed" | "written_off";
@@ -62,6 +63,14 @@ export const ExpenseRow = ({
   // The API deletes a draft for whoever recorded it or an approver.
   const canDeleteExpense =
     mayDeleteExpenses && (approvesExpenses || expense.userId === userId);
+  const categoryLabel = {
+    filing_fee: t("billing.expenses.categories.filing_fee"),
+    expert_witness: t("billing.expenses.categories.expert_witness"),
+    travel: t("billing.expenses.categories.travel"),
+    printing: t("billing.expenses.categories.printing"),
+    courier: t("billing.expenses.categories.courier"),
+    other: t("billing.expenses.categories.other"),
+  }[expense.category];
 
   return (
     <ExpenseRowFrame
@@ -84,15 +93,28 @@ export const ExpenseRow = ({
             </Button>
           )}
           {expense.status === "draft" && canDeleteExpense && (
-            <Button
-              aria-label={t("common.delete")}
-              className="size-7"
-              onClick={() => onDelete(expense.id)}
-              size="icon"
-              variant="destructive-ghost"
-            >
-              <TrashIcon className="size-3.5" />
-            </Button>
+            <DestructiveConfirm
+              cancelLabel={t("common.cancel")}
+              confirmLabel={t("billing.expenses.deleteExpense")}
+              description={t("billing.expenses.deleteConsequence", {
+                amount: formatCurrencyAmount(expense.amount, expense.currency),
+              })}
+              failureMessage={t("errors.actionFailed")}
+              onConfirm={async () => await onDelete(expense.id)}
+              title={t("common.deleteNamedTitle", {
+                name: expense.description || (categoryLabel ?? matterName),
+              })}
+              trigger={
+                <Button
+                  aria-label={t("billing.expenses.deleteExpense")}
+                  className="size-7"
+                  size="icon"
+                  variant="destructive-ghost"
+                >
+                  <TrashIcon className="size-3.5" />
+                </Button>
+              }
+            />
           )}
         </div>
       }
@@ -106,16 +128,7 @@ export const ExpenseRow = ({
             {matterName}
           </TruncatedText>
           <span className="bg-muted text-muted-foreground text-3xs shrink-0 rounded-sm px-1.5 py-0.5">
-            {
-              {
-                filing_fee: t("billing.expenses.categories.filing_fee"),
-                expert_witness: t("billing.expenses.categories.expert_witness"),
-                travel: t("billing.expenses.categories.travel"),
-                printing: t("billing.expenses.categories.printing"),
-                courier: t("billing.expenses.categories.courier"),
-                other: t("billing.expenses.categories.other"),
-              }[expense.category]
-            }
+            {categoryLabel}
           </span>
           {!expense.billable && (
             <span className="bg-muted text-muted-foreground text-3xs shrink-0 rounded-sm px-1.5 py-0.5">

@@ -16,6 +16,7 @@ import { CURRENCY_CODE_LENGTH } from "@stll/api-contract";
 import { applyMarkupCents, timeEntryAmount } from "@stll/money";
 import { Temporal } from "@stll/time";
 import { Button } from "@stll/ui/button";
+import { DestructiveConfirm } from "@stll/ui/destructive-confirm-dialog";
 import { Dialog, DialogPopup } from "@stll/ui/dialog";
 import { Field, FieldError, FieldLabel } from "@stll/ui/field";
 import { Form } from "@stll/ui/form";
@@ -428,8 +429,8 @@ const InvoiceDetail = ({
       {invoice.lines.length === 0 && (
         <InvoiceLegacyEntries
           invoice={invoice}
-          onRemoveEntry={removeEntryMutation.mutate}
-          onRemoveExpense={removeExpenseMutation.mutate}
+          onRemoveEntry={removeEntryMutation.mutateAsync}
+          onRemoveExpense={removeExpenseMutation.mutateAsync}
         />
       )}
 
@@ -731,14 +732,50 @@ const InvoiceCreditLinks = ({
   );
 };
 
+type RemoveLegacyEntryActionProps = {
+  description: string;
+  entryId: string;
+  onRemove: (entryId: string) => Promise<unknown>;
+};
+
+const RemoveLegacyEntryAction = ({
+  description,
+  entryId,
+  onRemove,
+}: RemoveLegacyEntryActionProps) => {
+  const t = useTranslations();
+  return (
+    <DestructiveConfirm
+      cancelLabel={t("common.cancel")}
+      confirmLabel={t("billing.invoices.removeLine")}
+      description={t("billing.invoices.removeEntryConsequence")}
+      failureMessage={t("errors.actionFailed")}
+      onConfirm={async () => {
+        await onRemove(entryId);
+        return "done";
+      }}
+      title={t("billing.invoices.removeLineTitle", { description })}
+      trigger={
+        <InvoiceActionButton
+          aria-label={t("billing.invoices.removeLine")}
+          size="icon-xs"
+          variant="ghost"
+        >
+          <XCircleIcon className="text-muted-foreground size-3.5" />
+        </InvoiceActionButton>
+      }
+    />
+  );
+};
+
 const InvoiceLegacyEntries = ({
   invoice,
   onRemoveEntry,
   onRemoveExpense,
 }: {
   invoice: InvoiceData;
-  onRemoveEntry: (id: string) => void;
-  onRemoveExpense: (id: string) => void;
+  onRemoveEntry: (id: string) => Promise<unknown>;
+  onRemoveExpense: (id: string) => Promise<unknown>;
 }) => {
   const t = useTranslations();
   const format = useFormatter();
@@ -788,14 +825,11 @@ const InvoiceLegacyEntries = ({
                 </TableCell>
                 {invoiceStatus === "draft" && (
                   <TableCell>
-                    <InvoiceActionButton
-                      aria-label={t("common.remove")}
-                      onClick={() => onRemoveEntry(entry.id)}
-                      size="icon-xs"
-                      variant="ghost"
-                    >
-                      <XCircleIcon className="text-muted-foreground size-3.5" />
-                    </InvoiceActionButton>
+                    <RemoveLegacyEntryAction
+                      description={entry.invoiceNarrative ?? entry.narrative}
+                      entryId={entry.id}
+                      onRemove={onRemoveEntry}
+                    />
                   </TableCell>
                 )}
               </TableRow>
@@ -851,14 +885,13 @@ const InvoiceLegacyEntries = ({
                     </TableCell>
                     {invoiceStatus === "draft" && (
                       <TableCell>
-                        <InvoiceActionButton
-                          aria-label={t("common.remove")}
-                          onClick={() => onRemoveExpense(expense.id)}
-                          size="icon-xs"
-                          variant="ghost"
-                        >
-                          <XCircleIcon className="text-muted-foreground size-3.5" />
-                        </InvoiceActionButton>
+                        <RemoveLegacyEntryAction
+                          description={
+                            expense.invoiceDescription ?? expense.description
+                          }
+                          entryId={expense.id}
+                          onRemove={onRemoveExpense}
+                        />
                       </TableCell>
                     )}
                   </TableRow>
@@ -944,6 +977,30 @@ function InvoiceLinkControls({
   );
 }
 
+const VoidInvoiceAction = ({
+  transition,
+}: {
+  transition: InvoiceTransition;
+}) => {
+  const t = useTranslations("billing.invoices");
+  return (
+    <InvoiceTransitionButton
+      action="void"
+      confirmation={{
+        confirmLabel: t("voidInvoice"),
+        description: t("confirmVoid"),
+        title: t("voidTitle"),
+      }}
+      size="sm"
+      transition={transition}
+      variant="destructive"
+    >
+      <XCircleIcon className="size-3.5" />
+      {t("void")}
+    </InvoiceTransitionButton>
+  );
+};
+
 const InvoiceActions = ({
   hasUnsavedLineEdits,
   invoiceStatus,
@@ -1024,18 +1081,7 @@ const InvoiceActions = ({
               {rootT("billing.revertToDraft")}
             </InvoiceTransitionButton>
           )}
-          {canUpdateInvoice && (
-            <InvoiceTransitionButton
-              action="void"
-              confirmation={t("confirmVoid")}
-              size="sm"
-              transition={transition}
-              variant="destructive"
-            >
-              <XCircleIcon className="size-3.5" />
-              {t("void")}
-            </InvoiceTransitionButton>
-          )}
+          {canUpdateInvoice && <VoidInvoiceAction transition={transition} />}
         </>
       );
     // Payments are recorded in the payments section; paid follows from them.
@@ -1053,16 +1099,7 @@ const InvoiceActions = ({
               />
             )}
           </CallerFeatureGate>
-          <InvoiceTransitionButton
-            action="void"
-            confirmation={t("confirmVoid")}
-            size="sm"
-            transition={transition}
-            variant="destructive"
-          >
-            <XCircleIcon className="size-3.5" />
-            {t("void")}
-          </InvoiceTransitionButton>
+          <VoidInvoiceAction transition={transition} />
         </>
       ) : null;
     case "void":

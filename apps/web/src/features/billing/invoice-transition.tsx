@@ -4,11 +4,16 @@ import type { ComponentProps, ReactNode } from "react";
 import { useTranslations } from "use-intl";
 
 import { Button } from "@stll/ui/button";
+import {
+  DestructiveConfirm,
+  type DestructiveConfirmOutcome,
+} from "@stll/ui/destructive-confirm-dialog";
 
-import { ConfirmAction } from "@/features/billing/confirm-action";
+import { detached } from "@/lib/detached";
 import type {
   InvoiceTransition,
   InvoiceTransitionAction,
+  InvoiceTransitionResult,
 } from "@/lib/workspaces/mutations/invoices";
 
 /** Why the invoice's status cannot be acted on now, whatever the action. */
@@ -59,6 +64,20 @@ export const InvoiceActionButton = ({
   );
 };
 
+/**
+ * What the question does once the change settled. A refusal was already
+ * reported with its reason, so the dialog adds nothing; the page itself says
+ * when the status is unknown or out of date.
+ */
+const CONFIRM_OUTCOMES = {
+  applied: "done",
+  applied_unread: "done",
+  unconfirmed: "done",
+  not_applied: "keep-open",
+  refused: "keep-open",
+  not_started: "failed",
+} as const satisfies Record<InvoiceTransitionResult, DestructiveConfirmOutcome>;
+
 type InvoiceTransitionButtonProps = {
   transition: InvoiceTransition;
   action: InvoiceTransitionAction;
@@ -66,7 +85,7 @@ type InvoiceTransitionButtonProps = {
   variant?: ComponentProps<typeof Button>["variant"];
   size?: ComponentProps<typeof Button>["size"];
   /** Asked before the action runs. */
-  confirmation?: string;
+  confirmation?: { title: string; description: string; confirmLabel: string };
   /** Why the action is not available yet, besides a running one. */
   blockedReason?: string | undefined;
 };
@@ -81,8 +100,10 @@ export const InvoiceTransitionButton = ({
   confirmation,
   blockedReason,
 }: InvoiceTransitionButtonProps) => {
+  const t = useTranslations();
   const block = useTransitionBlock(state);
   const disabledReason = block ?? blockedReason;
+  const confirm = async () => CONFIRM_OUTCOMES[await run(action)];
   const button = (
     <Button
       disabled={disabledReason !== undefined}
@@ -90,7 +111,9 @@ export const InvoiceTransitionButton = ({
       loading={state.type === "running" && state.action === action}
       size={size}
       variant={variant}
-      {...(confirmation === undefined ? { onClick: () => run(action) } : {})}
+      {...(confirmation === undefined
+        ? { onClick: () => detached(run(action), "invoices.transition") }
+        : {})}
     >
       {children}
     </Button>
@@ -98,9 +121,13 @@ export const InvoiceTransitionButton = ({
   return confirmation === undefined ? (
     button
   ) : (
-    <ConfirmAction description={confirmation} onConfirm={() => run(action)}>
-      {button}
-    </ConfirmAction>
+    <DestructiveConfirm
+      {...confirmation}
+      cancelLabel={t("common.cancel")}
+      failureMessage={t("errors.actionFailed")}
+      onConfirm={confirm}
+      trigger={button}
+    />
   );
 };
 

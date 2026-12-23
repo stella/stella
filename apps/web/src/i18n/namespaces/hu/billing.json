@@ -84,6 +84,7 @@
       "codeLabelField": "Felirat",
       "codePlaceholder": "L110",
       "createCode": "Kód létrehozása",
+      "deleteCode": "Kód törlése",
       "inactive": "Inaktív",
       "labelPlaceholder": "Kutatás",
       "manageCodes": "Kódok kezelése",
@@ -111,6 +112,8 @@
         "travel": "Utazás"
       },
       "dateIncurred": "Felmerülés dátuma",
+      "deleteConsequence": "A(z) {amount} összegű kiadás törlődik. Ez a művelet nem vonható vissza.",
+      "deleteExpense": "Kiadás törlése",
       "descriptionPlaceholder": "A kiadás leírása…",
       "invoiceDescription": "Számlán szereplő leírás",
       "markup": "Felár (%)",
@@ -253,6 +256,7 @@
         "title": "Kifizetett előlegek levonása",
         "tooMany": "Több kifizetett előleg van, mint amennyit ez az ablak megjelenít."
       },
+      "deleteDraftTitle": "Törli ezt a számlatervezetet?",
       "dueDate": "Fizetési határidő",
       "editInvoice": "Számla szerkesztése",
       "export": {
@@ -306,6 +310,7 @@
         "title": "Kifizetések",
         "unconfirmed": "Lehet, hogy a fizetést már rögzítettük. Újabb próbálkozás előtt ellenőrizze a számlához tartozó fizetéseket.",
         "void": "Kifizetés sztornózása",
+        "voidTitle": "Sztornózza a(z) {amount} összegű kifizetést?",
         "voided": "Sztornózva"
       },
       "removal": {
@@ -329,6 +334,9 @@
         "sentAcknowledge": "Tudomásul veszem, hogy az ügyfél már megkapta ezt a számlát"
       },
       "removeEntries": "Tételek eltávolítása",
+      "removeLine": "Tétel eltávolítása",
+      "removeLineTitle": "Eltávolítja a következőt a számláról: „{description}“?",
+      "removeRecordedLineConsequence": "A rögzített idő vagy kiadás megmarad, és újra kiszámlázható. A tételen végzett módosítások elvesznek.",
       "send": "Küldés",
       "sendByEmail": "Küldés e-mailben",
       "sending": {
@@ -379,7 +387,9 @@
       "totalAmount": "Végösszeg",
       "totalEntries": "{count, plural, one {# tétel} other {# tétel}}",
       "unsavedLineEdits": "Véglegesítés előtt mentse vagy állítsa vissza a nem mentett tételmódosításokat.",
-      "void": "Érvénytelenítés"
+      "void": "Érvénytelenítés",
+      "voidInvoice": "Számla érvénytelenítése",
+      "voidTitle": "Érvényteleníti ezt a számlát?"
     },
     "loading": "Betöltés…",
     "markBillableSelected": "Számlázhatónak jelöl",
@@ -444,7 +454,11 @@
       "createRateCard": "Díjszabás létrehozása",
       "createRateTable": "Díjtáblázat létrehozása",
       "defaultRate": "Alapdíj",
+      "deleteRate": "Díjtétel törlése",
+      "deleteRateCard": "Díjszabás törlése",
+      "deleteRateConsequence": "Díjtétel: {rate}, érvényes ettől: {date}. Ez a művelet nem vonható vissza.",
       "deleteRateTable": "Díjtáblázat törlése",
+      "deleteRateTableConsequence": "{count, plural, =0 {Nem tartalmaz díjtételt.} one {Vele együtt # díjtétel törlődik.} other {Vele együtt # díjtétel törlődik.}} Ez a művelet nem vonható vissza.",
       "editRateTable": "Díjtáblázat szerkesztése",
       "effectiveFrom": "Érvényes (kezdet)",
       "effectiveRateRequired": "Ehhez az ügyhöz, személyhez és dátumhoz nincs érvényes óradíj. Adjon hozzá óradíjat, vagy rögzítse az időt nem számlázhatóként.",
@@ -485,7 +499,7 @@
       "tableNamePlaceholder": "pl. Standard 2025"
     },
     "refunds": {
-      "confirmVoid": "Érvényteleníti a visszatérítés bejegyzését? Az összeg ismét esedékes lesz.",
+      "confirmVoid": "Az összeg ismét esedékes lesz.",
       "date": "Visszatérítés dátuma",
       "empty": "Nincs rögzített visszatérítés",
       "record": "Visszatérítés rögzítése",
@@ -494,7 +508,8 @@
       "unavailable": "Ellenőrizze, hogy a visszatérítés dátuma nem előzi meg a jóváíró számla keltét, és az összeg nem haladja meg a visszatéríthető egyenleget.",
       "unconfirmed": "Újabb próbálkozás előtt ellenőrizze az előzményeket. Lehet, hogy a visszatérítést már rögzítették.",
       "void": "Visszatérítés érvénytelenítése",
-      "voidFirst": "A befizetés érvénytelenítése előtt érvénytelenítse a kapcsolódó visszatérítési bejegyzéseket."
+      "voidFirst": "A befizetés érvénytelenítése előtt érvénytelenítse a kapcsolódó visszatérítési bejegyzéseket.",
+      "voidTitle": "Érvényteleníti a(z) {amount} összegű visszatérítést?"
     },
     "revertToDraft": "Visszaállítás tervezetre",
     "savedNarratives": {

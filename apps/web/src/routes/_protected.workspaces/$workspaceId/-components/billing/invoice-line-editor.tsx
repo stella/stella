@@ -16,6 +16,7 @@ import {
   parseLocaleDecimal,
   parseLocaleMinorUnits,
 } from "@stll/money";
+import { DestructiveConfirm } from "@stll/ui/destructive-confirm-dialog";
 import { useExternalSyncEffect } from "@stll/ui/effects";
 import { Field, FieldError } from "@stll/ui/field";
 import { Form } from "@stll/ui/form";
@@ -349,16 +350,34 @@ export const InvoiceLineEditor = ({
             </p>
           )}
           {!isFlatFeeLine && (
-            <InvoiceActionButton
-              disabled={isBusy}
-              disabledReason={busyReason}
-              onClick={() => remove.mutate({ workspaceId })}
-              size="sm"
-              type="button"
-              variant="ghost"
-            >
-              {t("common.remove")}
-            </InvoiceActionButton>
+            <DestructiveConfirm
+              cancelLabel={t("common.cancel")}
+              confirmLabel={t("billing.invoices.removeLine")}
+              description={t(
+                line.recordedDescription === null
+                  ? "common.cannotBeUndone"
+                  : "billing.invoices.removeRecordedLineConsequence",
+              )}
+              failureMessage={t("errors.actionFailed")}
+              onConfirm={async () => {
+                await remove.mutateAsync({ workspaceId });
+                return "done";
+              }}
+              title={t("billing.invoices.removeLineTitle", {
+                description: line.description,
+              })}
+              trigger={
+                <InvoiceActionButton
+                  disabled={isBusy}
+                  disabledReason={busyReason}
+                  size="sm"
+                  type="button"
+                  variant="ghost"
+                >
+                  {t("common.remove")}
+                </InvoiceActionButton>
+              }
+            />
           )}
           {edited && (
             <InvoiceActionButton

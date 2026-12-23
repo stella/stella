@@ -307,9 +307,17 @@ type InvoiceTransitionState =
   | { type: "running"; action: InvoiceTransitionAction | null }
   | UnreadTransitionState;
 
+export type InvoiceTransitionResult =
+  | InvoiceTransitionOutcome["type"]
+  /** The API named why it refused; the person was told. */
+  | "refused"
+  /** Another change is running or the last one was not read yet. */
+  | "not_started";
+
 export type InvoiceTransition = {
   state: InvoiceTransitionState;
-  run: (action: InvoiceTransitionAction) => void;
+  /** Never rejects: a failure is reported here and named in the result. */
+  run: (action: InvoiceTransitionAction) => Promise<InvoiceTransitionResult>;
   check: { pending: boolean; run: () => void };
 };
 
@@ -391,12 +399,17 @@ export const useInvoiceTransition = ({
 
   return {
     state,
-    run: (action) => {
+    run: async (action) => {
       // The rendered state trails a second press; the cache does not.
       if (unread !== null || queryClient.isMutating({ mutationKey }) > 0) {
-        return;
+        return "not_started";
       }
-      mutation.mutate({ workspaceId, invoiceId, action });
+      const settled = await Result.tryPromise({
+        try: async () =>
+          await mutation.mutateAsync({ workspaceId, invoiceId, action }),
+        catch: (cause) => cause,
+      });
+      return Result.isOk(settled) ? settled.value.type : "refused";
     },
     check: {
       pending: read.isFetching,

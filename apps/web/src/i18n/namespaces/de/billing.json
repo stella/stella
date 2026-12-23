@@ -84,6 +84,7 @@
       "codeLabelField": "Bezeichnung",
       "codePlaceholder": "L110",
       "createCode": "Code erstellen",
+      "deleteCode": "Code löschen",
       "inactive": "Inaktiv",
       "labelPlaceholder": "Recherche",
       "manageCodes": "Codes verwalten",
@@ -111,6 +112,8 @@
         "travel": "Reisekosten"
       },
       "dateIncurred": "Anfallsdatum",
+      "deleteConsequence": "Die Ausgabe über {amount} wird gelöscht. Diese Aktion kann nicht rückgängig gemacht werden.",
+      "deleteExpense": "Ausgabe löschen",
       "descriptionPlaceholder": "Ausgabe beschreiben …",
       "invoiceDescription": "Rechnungsbeschreibung",
       "markup": "Aufschlag (%)",
@@ -253,6 +256,7 @@
         "title": "Bezahlte Anzahlungen abziehen",
         "tooMany": "Es gibt mehr bezahlte Anzahlungen, als dieser Dialog anzeigt."
       },
+      "deleteDraftTitle": "Diesen Rechnungsentwurf löschen?",
       "dueDate": "Fälligkeitsdatum",
       "editInvoice": "Rechnung bearbeiten",
       "export": {
@@ -306,6 +310,7 @@
         "title": "Zahlungen",
         "unconfirmed": "Die Zahlung wurde möglicherweise bereits erfasst. Prüfen Sie die Zahlungen zu dieser Rechnung, bevor Sie es erneut versuchen.",
         "void": "Zahlung stornieren",
+        "voidTitle": "Zahlung über {amount} stornieren?",
         "voided": "Storniert"
       },
       "removal": {
@@ -329,6 +334,9 @@
         "sentAcknowledge": "Mir ist bewusst, dass der Mandant diese Rechnung bereits erhalten hat"
       },
       "removeEntries": "Einträge entfernen",
+      "removeLine": "Position entfernen",
+      "removeLineTitle": "\"{description}\" von der Rechnung entfernen?",
+      "removeRecordedLineConsequence": "Die erfasste Zeit oder Ausgabe bleibt erhalten und kann erneut abgerechnet werden. Änderungen an dieser Position gehen verloren.",
       "send": "Senden",
       "sendByEmail": "Per E-Mail senden",
       "sending": {
@@ -379,7 +387,9 @@
       "totalAmount": "Gesamtbetrag",
       "totalEntries": "{count, plural, one {# Eintrag} other {# Einträge}}",
       "unsavedLineEdits": "Speichern oder verwerfen Sie ungespeicherte Positionsänderungen vor dem Finalisieren.",
-      "void": "Stornieren"
+      "void": "Stornieren",
+      "voidInvoice": "Rechnung stornieren",
+      "voidTitle": "Diese Rechnung stornieren?"
     },
     "loading": "Laden…",
     "markBillableSelected": "Als abrechenbar markieren",
@@ -444,7 +454,11 @@
       "createRateCard": "Tarifliste erstellen",
       "createRateTable": "Tariftabelle erstellen",
       "defaultRate": "Standardtarif",
+      "deleteRate": "Tarif löschen",
+      "deleteRateCard": "Tarifliste löschen",
+      "deleteRateConsequence": "Tarif: {rate}, gültig ab {date}. Diese Aktion kann nicht rückgängig gemacht werden.",
       "deleteRateTable": "Tariftabelle löschen",
+      "deleteRateTableConsequence": "{count, plural, =0 {Es sind keine Tarife enthalten.} one {# Tarif wird ebenfalls gelöscht.} other {# Tarife werden ebenfalls gelöscht.}} Diese Aktion kann nicht rückgängig gemacht werden.",
       "editRateTable": "Tariftabelle bearbeiten",
       "effectiveFrom": "Gültig ab",
       "effectiveRateRequired": "Für diese Akte, diese Person und dieses Datum ist kein gültiger Stundensatz hinterlegt. Fügen Sie einen Stundensatz hinzu oder erfassen Sie die Zeit als nicht abrechenbar.",
@@ -485,7 +499,7 @@
       "tableNamePlaceholder": "z.B. Standard 2025"
     },
     "refunds": {
-      "confirmVoid": "Erstattungseintrag stornieren? Der Betrag wird wieder fällig.",
+      "confirmVoid": "Der Betrag wird wieder fällig.",
       "date": "Erstattungsdatum",
       "empty": "Keine Erstattungen erfasst",
       "record": "Erstattung erfassen",
@@ -494,7 +508,8 @@
       "unavailable": "Prüfen Sie, ob das Erstattungsdatum frühestens dem Ausstellungsdatum der Gutschrift entspricht und der Betrag den erstattungsfähigen Restbetrag nicht übersteigt.",
       "unconfirmed": "Prüfen Sie vor einem erneuten Versuch den Verlauf. Die Erstattung wurde möglicherweise bereits erfasst.",
       "void": "Erstattung stornieren",
-      "voidFirst": "Stornieren Sie zuerst die zugehörigen Erstattungseinträge und dann diese Zahlung."
+      "voidFirst": "Stornieren Sie zuerst die zugehörigen Erstattungseinträge und dann diese Zahlung.",
+      "voidTitle": "Erstattung über {amount} stornieren?"
     },
     "revertToDraft": "In Entwurf zurückversetzen",
     "savedNarratives": {
