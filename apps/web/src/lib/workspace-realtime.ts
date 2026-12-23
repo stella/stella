@@ -1396,6 +1396,7 @@ const RESOURCE_QUERY_SCOPE = {
   BILLING_CODES: "billing_codes",
   CATALOGUE: "catalogue",
   CONTACTS: "contacts",
+  CORRESPONDENCE: "correspondence",
   ENTITIES: "entities",
   EXPENSES: "expenses",
   FILES: "files",
@@ -1526,6 +1527,11 @@ const getResourceQueryScopeKeys = (
       return [catalogueQueryRoot()];
     case RESOURCE_QUERY_SCOPE.CONTACTS:
       return [contactsQueryRoot(), workspaceContactsQueryRoot(workspaceId)];
+    case RESOURCE_QUERY_SCOPE.CORRESPONDENCE:
+      return [
+        correspondenceQueryRoot(workspaceId),
+        workspacesKeys.overviewActivityAll(workspaceId),
+      ];
     case RESOURCE_QUERY_SCOPE.ENTITIES:
       return [entitiesKeys.all(workspaceId)];
     case RESOURCE_QUERY_SCOPE.EXPENSES:
@@ -2015,16 +2021,13 @@ const getResourceEventQueryActions = (
 ): WorkspaceRealtimeQueryAction[] => {
   switch (event.type) {
     case REALTIME_EVENT_TYPE.CORRESPONDENCE_CHANGED:
-      return [
-        {
-          type: WORKSPACE_REALTIME_QUERY_ACTION.INVALIDATE,
-          queryKey: correspondenceQueryRoot(workspaceId),
-        },
-        {
-          type: WORKSPACE_REALTIME_QUERY_ACTION.INVALIDATE,
-          queryKey: workspacesKeys.overviewActivityAll(workspaceId),
-        },
-      ];
+      return getResourceQueryScopeKeys(
+        RESOURCE_QUERY_SCOPE.CORRESPONDENCE,
+        workspaceId,
+      ).map((queryKey) => ({
+        type: WORKSPACE_REALTIME_QUERY_ACTION.INVALIDATE,
+        queryKey,
+      }));
     case REALTIME_EVENT_TYPE.RESOURCE_UPDATED:
       return getResourceChangeQueryActions(
         {

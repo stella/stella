@@ -1,4 +1,4 @@
-import { test } from "bun:test";
+import { describe, test } from "bun:test";
 import { deepStrictEqual, ok } from "node:assert";
 
 import { EML_MIME_TYPE } from "@stll/api-contract/mime-types";
@@ -13,9 +13,10 @@ import { withEmailUpload } from "@/api/tests/helpers/email-upload-workflow";
 import { createTestHandlerContext } from "@/api/tests/helpers/handler-context";
 import { verifyWrite } from "@/api/tests/helpers/write-workflow";
 
-test.if(process.env["STELLA_RUN_POSTGRES_TESTS"] === "true")(
-  "presigned email finalization keeps the uploader on version one and replay leaves one message source",
-  async () => {
+const runPostgresTests = process.env["STELLA_RUN_POSTGRES_TESTS"] === "true";
+
+describe.skipIf(!runPostgresTests)("uploaded email", () => {
+  test("presigned email finalization keeps the uploader on version one and replay leaves one message source", async () => {
     const databaseUrl = process.env["DATABASE_URL"];
     ok(databaseUrl);
     await verifyWrite(finalizeUpload, async (verify) => {
@@ -120,5 +121,5 @@ test.if(process.env["STELLA_RUN_POSTGRES_TESTS"] === "true")(
         },
       );
     });
-  },
-);
+  });
+});
