@@ -142,3 +142,19 @@
     translate: 0 1rem;
   }
 }
+
+@media (prefers-reduced-motion: no-preference) {
+  /* After the opening, the first step waits until the glass has passed it. */
+  [data-after-opening] main > :last-child {
+    animation-delay: 420ms;
+  }
+  [data-after-opening] [data-setup-scene] > * {
+    animation-delay: 820ms;
+  }
+  [data-after-opening] [data-setup-scene] > :nth-child(2) {
+    animation-delay: 930ms;
+  }
+  [data-after-opening] [data-setup-scene] > :nth-child(3) {
+    animation-delay: 1040ms;
+  }
+}

@@ -1,27 +1,31 @@
 import { useRef, useState } from "react";
 
-import { useTranslations } from "use-intl";
+import { useExternalSyncEffect } from "../effects/effects";
+import { FlutedGlass } from "./fluted-glass";
+import { StellaWordmarkLatin } from "./stella-wordmark";
 
-import { BRAND_CLAIM } from "@stll/brand/claim";
-import { Button } from "@stll/ui/button";
-import { useExternalSyncEffect } from "@stll/ui/effects";
-import { FlutedGlass } from "@stll/ui/fluted-glass";
-import { StellaWordmarkLatin } from "@stll/ui/stella-wordmark";
-
-import { useDesktopLanguage } from "../i18n";
-import "./opening.css";
-
-type OpeningProps = {
+type BrandOpeningProps = {
+  /** The brand's one sentence, in the reader's language. */
+  claim: string;
   /** The first step is on view: the glass slides aside and is gone. */
   leaving: boolean;
-  onContinue: () => void;
+  /** The sentence has been on view long enough to read. */
+  onOpened: () => void;
 };
 
-/** The first thing setup shows: the glass, the logo, one sentence and one
- *  button, each after the other. It explains nothing; the steps do. */
-export const Opening = ({ leaving, onContinue }: OpeningProps) => {
-  const t = useTranslations("onboarding");
-  const language = useDesktopLanguage();
+/** Names the animation in brand-opening.css that lasts as long as the
+ *  opening. */
+const WHOLE_OPENING = "opening-whole-length";
+
+/** The first thing someone sees of stella, once: the glass, the logo and one
+ *  sentence, each after the other, and then it opens onto the first step. It
+ *  asks for nothing, so it has no button; a press only brings that step
+ *  sooner. Fills its positioned parent, a window or a narrow pane. */
+export const BrandOpening = ({
+  claim,
+  leaving,
+  onOpened,
+}: BrandOpeningProps) => {
   const pane = useRef<HTMLDivElement>(null);
   const [gone, setGone] = useState(false);
 
@@ -43,9 +47,14 @@ export const Opening = ({ leaving, onContinue }: OpeningProps) => {
   }
   return (
     <div
-      className="bg-background absolute inset-0 z-40 overflow-hidden"
+      className="bg-background @container absolute inset-0 z-40 overflow-hidden"
       data-opening={leaving ? "leaving" : "shown"}
       inert={leaving}
+      onAnimationEnd={({ animationName }) => {
+        if (animationName === WHOLE_OPENING) {
+          onOpened();
+        }
+      }}
       onTransitionEnd={({ currentTarget, propertyName, target }) => {
         if (target === currentTarget && propertyName === "opacity") {
           setGone(true);
@@ -61,29 +70,16 @@ export const Opening = ({ leaving, onContinue }: OpeningProps) => {
         <FlutedGlass variant="heavy" />
       </div>
       <div
-        className="absolute inset-0 flex flex-col items-center justify-center px-12 text-center"
+        className="absolute inset-0 flex flex-col items-center justify-center px-6 text-center @lg:px-12"
         data-opening-words=""
       >
         <LogoThroughGlass />
         <h1
-          className="mt-8 max-w-2xl text-4xl font-light tracking-tight text-balance"
+          className="mt-6 max-w-3xl text-4xl font-light tracking-tight text-balance @lg:text-6xl"
           data-opening-sentence=""
         >
-          {BRAND_CLAIM[language]}
+          {claim}
         </h1>
-        <div className="mt-10" data-opening-action="">
-          <Button
-            data-step-action="primary"
-            onClick={() => {
-              if (!hurry(pane.current)) {
-                onContinue();
-              }
-            }}
-            size="lg"
-          >
-            {t("continue")}
-          </Button>
-        </div>
       </div>
     </div>
   );
@@ -91,8 +87,7 @@ export const Opening = ({ leaving, onContinue }: OpeningProps) => {
 
 const HURRIED_RATE = 8;
 
-/** Plays the rest of the opening quickly. Answers whether anything was still
- *  to come, so a press meant to skip never also goes on. */
+/** Plays the rest of the opening quickly. */
 const hurry = (pane: HTMLElement | null) => {
   const running = (pane?.getAnimations({ subtree: true }) ?? []).filter(
     ({ effect, playState }) =>
@@ -102,25 +97,28 @@ const hurry = (pane: HTMLElement | null) => {
   for (const animation of running) {
     animation.updatePlaybackRate(HURRIED_RATE);
   }
-  return running.length > 0;
 };
 
-/** How far each rib of the glass throws its slice of the logo, in percent of
- *  the logo's width; the slices meet as it comes into focus. */
-const RIBS = [-4, 3, -2.5, 3.5, -3, 2.5, -4, 3, -3.5, 2, -3, 4] as const;
+/** The ribs of the glass, side by side over the logo. Each throws its slice
+ *  by `shift`, in percent of the logo's width; the slices meet as the logo
+ *  comes into focus. */
+const RIBS = [-4, 3, -2.5, 3.5, -3, 2.5, -4, 3, -3.5, 2, -3, 4].map(
+  (shift, rib, { length }) => ({
+    shift,
+    slice: `inset(-10% ${(1 - (rib + 1) / length) * 100}% -10% ${(rib / length) * 100}%)`,
+  }),
+);
 
 /** The logo behind fluted glass: sliced by the ribs and out of focus, then
  *  whole. */
 const LogoThroughGlass = () => (
-  <div className="relative h-16 w-61" data-opening-mark="" dir="ltr">
-    {RIBS.map((shift, rib) => (
-      <div
-        className="absolute inset-0"
-        key={shift}
-        style={{
-          clipPath: `inset(-10% ${(1 - (rib + 1) / RIBS.length) * 100}% -10% ${(rib / RIBS.length) * 100}%)`,
-        }}
-      >
+  <div
+    className="relative h-12 w-46 @lg:h-16 @lg:w-61"
+    data-opening-mark=""
+    dir="ltr"
+  >
+    {RIBS.map(({ shift, slice }) => (
+      <div className="absolute inset-0" key={slice} style={{ clipPath: slice }}>
         <div
           className="size-full motion-reduce:hidden"
           data-opening-rib=""

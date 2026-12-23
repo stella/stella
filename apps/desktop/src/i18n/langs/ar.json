@@ -1415,17 +1415,8 @@
     "guideAllowed": "stella desktop مسموح له",
     "guideWaiting": "شغّل stella desktop في القائمة أعلاه للسماح بتسهيلات الاستخدام.",
     "howActivity": "النشاط",
-    "howActivityBody": "حوّل يومك إلى مسودات لقيود الوقت.",
-    "howBody": "لا يُسجَّل أي شيء ولا يُرفع حتى تستخدم ميزة ما.",
     "howClipboard": "الحافظة",
-    "howClipboardBody": "اضغط {shortcut} للصق أي شيء نسخته سابقًا.",
     "howDictation": "الإملاء",
-    "howDictationBody": "اضغط باستمرار على اختصار وتحدث بدلًا من الكتابة.",
-    "howDocuments": "الفتح في تطبيق المستندات",
-    "howDocumentsBody": "كل حفظ يصبح إصدارًا جديدًا في stella.",
-    "howDocumentsNamed": "الفتح في {app}",
-    "howSigning": "توقيع ملفات PDF",
-    "howSigningBody": "وقّع بشهادتك الخاصة.",
     "introduceActivityBody": "أصبح النشاط متاحاً لحسابك: اعرف أين ذهب يوم عملك وحوّله إلى مسودات لقيود الوقت.",
     "introduceActivityTitle": "جديد: الخط الزمني للنشاط",
     "introduceDictationTitle": "جديد: الإملاء",
@@ -1482,9 +1473,7 @@
     "tryTitle": "كل ما نسخته في متناول يدك",
     "tryUnfocused": "انقر هنا أولاً. لا يرى stella desktop المفاتيح إلا عندما تكون هذه النافذة في المقدمة.",
     "tryWaiting": "في انتظار الاختصار",
-    "tryWrongKey": "هذا {pressed}. اضغط مع الاستمرار على {modifiers} واضغط {key}.",
-    "welcomeBody": "عملك في stella، من أي تطبيق على حاسوبك.",
-    "welcomeTitle": "مرحباً بك في stella desktop"
+    "tryWrongKey": "هذا {pressed}. اضغط مع الاستمرار على {modifiers} واضغط {key}."
   },
   "settings": {
     "account": "الحساب",

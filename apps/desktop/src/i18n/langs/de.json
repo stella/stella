@@ -1415,17 +1415,8 @@
     "guideAllowed": "stella desktop ist erlaubt",
     "guideWaiting": "Schalten Sie stella desktop in der Liste oben ein, um Bedienungshilfen zu erlauben.",
     "howActivity": "Aktivität",
-    "howActivityBody": "Machen Sie aus Ihrem Tag Entwürfe für Zeiteinträge.",
-    "howBody": "Nichts wird erfasst oder hochgeladen, bevor Sie eine Funktion nutzen.",
     "howClipboard": "Zwischenablage",
-    "howClipboardBody": "Drücken Sie {shortcut}, um früher Kopiertes einzufügen.",
     "howDictation": "Diktieren",
-    "howDictationBody": "Tastenkürzel halten und sprechen statt tippen.",
-    "howDocuments": "In Ihrer Dokument-App öffnen",
-    "howDocumentsBody": "Jedes Speichern wird in stella zu einer neuen Version.",
-    "howDocumentsNamed": "In {app} öffnen",
-    "howSigning": "PDFs signieren",
-    "howSigningBody": "Signieren Sie mit Ihrem eigenen Zertifikat.",
     "introduceActivityBody": "Aktivität ist jetzt für Ihr Konto verfügbar: Sehen Sie, wohin Ihr Arbeitstag gegangen ist, und machen Sie daraus Entwürfe für Zeiteinträge.",
     "introduceActivityTitle": "Neu: Aktivitätsübersicht",
     "introduceDictationTitle": "Neu: Diktieren",
@@ -1482,9 +1473,7 @@
     "tryTitle": "Alles Kopierte griffbereit",
     "tryUnfocused": "Klicken Sie zuerst hierher. stella desktop sieht Tasten nur, solange dieses Fenster vorne ist.",
     "tryWaiting": "Warte auf das Tastenkürzel",
-    "tryWrongKey": "Das ist {pressed}. Halten Sie {modifiers} gedrückt und drücken Sie {key}.",
-    "welcomeBody": "Ihre Arbeit in stella, aus jeder App auf Ihrem Computer.",
-    "welcomeTitle": "Willkommen bei stella desktop"
+    "tryWrongKey": "Das ist {pressed}. Halten Sie {modifiers} gedrückt und drücken Sie {key}."
   },
   "settings": {
     "account": "Konto",

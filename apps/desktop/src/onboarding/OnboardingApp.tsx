@@ -4,12 +4,15 @@ import { invoke } from "@tauri-apps/api/core";
 import { panic, Result } from "better-result";
 import { useTranslations } from "use-intl";
 
+import { BRAND_CLAIM } from "@stll/brand/claim";
+import { BrandOpening } from "@stll/ui/brand-opening";
 import { Button } from "@stll/ui/button";
 import { useExternalSyncEffect } from "@stll/ui/effects";
 import { FlutedGlass } from "@stll/ui/fluted-glass";
 import type { FlutedGlassVariant } from "@stll/ui/fluted-glass";
 import { cn } from "@stll/ui/utils";
 
+import { useDesktopLanguage } from "../i18n";
 import { subscribeDesktopEvent } from "../shared/desktop-events";
 import { DESKTOP_PLATFORM } from "../shared/use-clipboard-shortcut";
 import { WindowDragRegion } from "../shared/WindowDragRegion";
@@ -31,7 +34,6 @@ import type {
   OnboardingSnapshot,
   OnboardingStep,
 } from "./onboarding-types";
-import { Opening } from "./Opening";
 import { SetupStageProvider } from "./SetupStage";
 import "./setup-stage.css";
 import { TourProgress } from "./TourProgress";
@@ -79,6 +81,7 @@ const OnboardingApp = () => {
 /** One step at a time, driven by the native flow. */
 const OnboardingFlow = ({ onRetry }: { onRetry: () => void }) => {
   const t = useTranslations("onboarding");
+  const language = useDesktopLanguage();
   const [flow, setFlow] = useState<FlowState>({ status: "loading" });
   // This window showed the opening, which then slides off the first step.
   const [opened, setOpened] = useState(false);
@@ -198,9 +201,10 @@ const OnboardingFlow = ({ onRetry }: { onRetry: () => void }) => {
       >
         <WindowDragRegion />
         {opened && shown !== null ? (
-          <Opening
+          <BrandOpening
+            claim={BRAND_CLAIM[language]}
             leaving={!isOpening(shown)}
-            onContinue={() => {
+            onOpened={() => {
               void advance("welcome", "continue");
             }}
           />

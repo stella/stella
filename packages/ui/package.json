@@ -87,6 +87,7 @@
     "./field-trigger": "./src/lib/field-trigger.ts",
     "./animated-count": "./src/components/animated-count.tsx",
     "./animated-preview": "./src/components/animated-preview.tsx",
+    "./brand-opening": "./src/components/brand-opening.tsx",
     "./copy-button": "./src/components/copy-button.tsx",
     "./calendar-primitives": "./src/calendar/primitives.tsx",
     "./resource-calendar": "./src/calendar/resource-calendar.tsx",

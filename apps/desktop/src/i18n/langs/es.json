@@ -1415,17 +1415,8 @@
     "guideAllowed": "stella desktop tiene permiso",
     "guideWaiting": "Active stella desktop en la lista de arriba para permitir Accesibilidad.",
     "howActivity": "Actividad",
-    "howActivityBody": "Convierta su día en borradores de registros de tiempo.",
-    "howBody": "No se registra ni se sube nada hasta que usa una función.",
     "howClipboard": "Portapapeles",
-    "howClipboardBody": "Pulse {shortcut} para pegar algo que copió antes.",
     "howDictation": "Dictado",
-    "howDictationBody": "Mantenga pulsado un atajo y hable en vez de teclear.",
-    "howDocuments": "Abrir en su aplicación de documentos",
-    "howDocumentsBody": "Cada guardado crea una nueva versión en stella.",
-    "howDocumentsNamed": "Abrir en {app}",
-    "howSigning": "Firmar PDF",
-    "howSigningBody": "Firme con su propio certificado.",
     "introduceActivityBody": "La actividad ya está disponible para tu cuenta: ve en qué se te fue la jornada y conviértela en borradores de registros de tiempo.",
     "introduceActivityTitle": "Novedad: cronología de actividad",
     "introduceDictationTitle": "Novedad: dictado",
@@ -1482,9 +1473,7 @@
     "tryTitle": "Todo lo que copió, a mano",
     "tryUnfocused": "Haga clic aquí primero. stella desktop solo ve las teclas mientras esta ventana está delante.",
     "tryWaiting": "Esperando el atajo",
-    "tryWrongKey": "Eso es {pressed}. Mantenga pulsado {modifiers} y pulse {key}.",
-    "welcomeBody": "Su trabajo en stella, desde cualquier app de su ordenador.",
-    "welcomeTitle": "Le damos la bienvenida a stella desktop"
+    "tryWrongKey": "Eso es {pressed}. Mantenga pulsado {modifiers} y pulse {key}."
   },
   "settings": {
     "account": "Cuenta",

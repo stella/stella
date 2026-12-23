@@ -1415,17 +1415,8 @@
     "guideAllowed": "stella desktop ma uprawnienie",
     "guideWaiting": "Włącz stella desktop na liście powyżej, aby zezwolić na Dostępność.",
     "howActivity": "Aktywność",
-    "howActivityBody": "Zamień swój dzień w robocze wpisy czasu.",
-    "howBody": "Nic nie jest rejestrowane ani wysyłane, dopóki nie użyjesz funkcji.",
     "howClipboard": "Schowek",
-    "howClipboardBody": "Naciśnij {shortcut}, aby wkleić dowolną wcześniej skopiowaną treść.",
     "howDictation": "Dyktowanie",
-    "howDictationBody": "Przytrzymaj skrót i mów, zamiast pisać.",
-    "howDocuments": "Otwórz w aplikacji do dokumentów",
-    "howDocumentsBody": "Każdy zapis tworzy w aplikacji stella nową wersję.",
-    "howDocumentsNamed": "Otwórz w {app}",
-    "howSigning": "Podpisywanie PDF",
-    "howSigningBody": "Podpisuj własnym certyfikatem.",
     "introduceActivityBody": "Aktywność jest teraz dostępna dla Twojego konta: zobacz, na co poszedł dzień pracy, i zamień go na robocze wpisy czasu.",
     "introduceActivityTitle": "Nowość: oś czasu aktywności",
     "introduceDictationTitle": "Nowość: dyktowanie",
@@ -1482,9 +1473,7 @@
     "tryTitle": "Skopiowane rzeczy pod ręką",
     "tryUnfocused": "Najpierw kliknij tutaj. stella desktop widzi klawisze tylko wtedy, gdy to okno jest na wierzchu.",
     "tryWaiting": "Czekam na skrót",
-    "tryWrongKey": "To jest {pressed}. Przytrzymaj {modifiers} i naciśnij {key}.",
-    "welcomeBody": "Twoja praca w aplikacji stella, dostępna z każdej aplikacji na komputerze.",
-    "welcomeTitle": "Witaj w stella desktop"
+    "tryWrongKey": "To jest {pressed}. Przytrzymaj {modifiers} i naciśnij {key}."
   },
   "settings": {
     "account": "Konto",

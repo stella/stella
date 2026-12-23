@@ -1,7 +1,11 @@
-/* The opening of setup. Without motion it is one still picture; with it the
- * glass comes up first, then the logo, the sentence and the button, about
- * four seconds in all. */
+/*
+ * BrandOpening (brand-opening.tsx). Without motion it is one still picture;
+ * with it the glass comes up first, then the logo and the sentence. Either way
+ * the first step follows by itself: `opening-whole-length` moves nothing and
+ * ends when the sentence has been read.
+ */
 [data-opening] {
+  animation: opening-whole-length 2800ms;
   transition: opacity 200ms ease-out;
 }
 [data-opening="leaving"] {
@@ -10,12 +14,19 @@
 [data-opening-words] {
   transition: opacity 180ms ease-out;
 }
+/* One thing leads at a time: the logo, and then the sentence, which the logo
+ * signs. It is laid out at its large size and shrunk, so it stays sharp. */
+[data-opening-mark] {
+  transform: scale(0.45);
+  transform-origin: bottom;
+}
 [data-opening="leaving"] [data-opening-words] {
   opacity: 0;
 }
 
 @media (prefers-reduced-motion: no-preference) {
   [data-opening] {
+    animation-duration: 5200ms;
     transition:
       transform 950ms cubic-bezier(0.65, 0, 0.35, 1),
       opacity 320ms ease-out 720ms;
@@ -48,25 +59,14 @@
   [data-opening-sentence] {
     animation: opening-line 900ms cubic-bezier(0.22, 1, 0.36, 1) 2600ms both;
   }
-  [data-opening-action] {
-    animation: opening-line 700ms cubic-bezier(0.22, 1, 0.36, 1) 3400ms both;
-  }
-
-  /* The first step waits until the glass has passed it. */
-  [data-after-opening] main > :last-child {
-    animation-delay: 420ms;
-  }
-  [data-after-opening] [data-setup-scene] > * {
-    animation-delay: 820ms;
-  }
-  [data-after-opening] [data-setup-scene] > :nth-child(2) {
-    animation-delay: 930ms;
-  }
-  [data-after-opening] [data-setup-scene] > :nth-child(3) {
-    animation-delay: 1040ms;
-  }
 }
 
+@keyframes opening-whole-length {
+  from,
+  to {
+    visibility: visible;
+  }
+}
 @keyframes opening-glass {
   from {
     opacity: 0;
@@ -94,10 +94,10 @@
     opacity: 0.7;
   }
 }
-/* The logo starts alone in the middle and makes room for the sentence. */
+/* The logo starts alone in the middle and steps back for the sentence. */
 @keyframes opening-rise {
   from {
-    transform: translateY(76px) scale(1.25);
+    transform: translateY(48px) scale(1.2);
   }
 }
 /* The ribs hold their slices apart long enough to be seen, then let go. */
