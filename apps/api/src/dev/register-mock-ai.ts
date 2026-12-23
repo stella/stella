@@ -1391,6 +1391,65 @@ export const mockStructuredData = (
     };
   }
 
+  // case-law.research-answers: keyed by columnId, each entry has
+  // { answer, rationale, anchorIds }. Return a grounded answer from the first
+  // bracketed passage so mock AI exercises the "answered" cell state rather
+  // than synthesizing null ("not_stated").
+  const researchColumnEntries = Object.entries(properties).filter(
+    ([, schema]) =>
+      isJsonSchemaNode(schema) &&
+      isJsonSchemaNode(schema["properties"]) &&
+      "answer" in schema["properties"] &&
+      "rationale" in schema["properties"] &&
+      "anchorIds" in schema["properties"],
+  );
+  if (
+    researchColumnEntries.length > 0 &&
+    researchColumnEntries.length === Object.keys(properties).length
+  ) {
+    const requestText = getLatestUserText([...messages]);
+    const firstPassage = /^\[(?<anchor>[^\]]+)\]\s*(?<excerpt>[^\n]+)/mu.exec(
+      requestText,
+    );
+    const anchorId = firstPassage?.groups?.["anchor"];
+    const excerpt = firstPassage?.groups?.["excerpt"]?.trim();
+    const answerText =
+      excerpt && excerpt.length > 0
+        ? excerpt.slice(0, 140)
+        : "Grounded mock research answer.";
+    return Object.fromEntries(
+      researchColumnEntries.map(([columnId, schema]) => {
+        const answerSchema =
+          isJsonSchemaNode(schema) && isJsonSchemaNode(schema["properties"])
+            ? schema["properties"]["answer"]
+            : undefined;
+        const branches = isJsonSchemaNode(answerSchema)
+          ? (answerSchema["anyOf"] ?? answerSchema["oneOf"])
+          : undefined;
+        const acceptsString =
+          isJsonSchemaNode(answerSchema) &&
+          (answerSchema["type"] === "string" ||
+            (isUnknownArray(answerSchema["type"]) &&
+              answerSchema["type"].includes("string")) ||
+            (isUnknownArray(branches) &&
+              branches.some(
+                (branch) =>
+                  isJsonSchemaNode(branch) && branch["type"] === "string",
+              )));
+        return [
+          columnId,
+          {
+            answer: acceptsString
+              ? answerText
+              : synthesizeJsonSchemaValue(answerSchema),
+            rationale: "Mock answer grounded in the decision text.",
+            anchorIds: anchorId ? [anchorId] : [],
+          },
+        ];
+      }),
+    );
+  }
+
   return synthesizeJsonSchemaObject(outputSchema);
 };
 

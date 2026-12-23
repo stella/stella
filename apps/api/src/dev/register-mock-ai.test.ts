@@ -37,6 +37,10 @@ import {
   createSuggestChangesTools,
   SUGGEST_CHANGES_TOOL_NAME,
 } from "@/api/handlers/chat/tools/folio-agent-tools";
+import {
+  buildResearchAnswersSchema,
+  buildResearchUserMessage,
+} from "@/api/lib/case-law/research-answers";
 import { factExtractionSchema } from "@/api/lib/lists/generation/fact-extract";
 import { extractionSchema as claimExtractionSchema } from "@/api/lib/lists/verification/claim-extract";
 import { gradingSchema as claimGradingSchema } from "@/api/lib/lists/verification/claim-grade";
@@ -839,3 +843,48 @@ for (const marker of [MOCK_CHAT_PROMPT.cancel, MOCK_CHAT_PROMPT.continuous]) {
     }
   });
 }
+
+describe("case-law research answers mock", () => {
+  for (const provider of PROVIDERS) {
+    test(`returns a grounded text answer for research columns (${provider})`, () => {
+      const questions = [
+        {
+          columnId: "col-notice",
+          question: "When does the notice period start?",
+          content: { type: "text" as const },
+        },
+      ];
+      const schema = buildResearchAnswersSchema(questions);
+      const prompt = buildResearchUserMessage({
+        decision: {
+          caseNumber: "DEMO 21 Cdo 901/2025",
+          court: "Nejvyšší soud",
+          country: "CZE",
+          decisionType: "rozsudek",
+          language: "cs",
+        },
+        passages: [
+          {
+            anchorId: "p7",
+            excerpt:
+              "Výpovědní doba začíná dnem doručení výpovědi druhé smluvní straně.",
+          },
+        ],
+        questions,
+        retrieved: false,
+      });
+
+      const raw = mockStructuredData(
+        structuredOutputSchemaFor(schema, provider),
+        [{ role: "user", content: prompt }],
+      );
+      const parsed = v.parse(schema, raw);
+      expect(parsed["col-notice"]).toEqual({
+        answer:
+          "Výpovědní doba začíná dnem doručení výpovědi druhé smluvní straně.",
+        rationale: "Mock answer grounded in the decision text.",
+        anchorIds: ["p7"],
+      });
+    });
+  }
+});
