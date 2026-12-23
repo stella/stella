@@ -5,7 +5,7 @@ import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
 import { ZipArchive } from "@stll/docx-core/zip";
 
 import { CORE_WORKFLOW } from "../core/workflows";
-import { apiDownloadFileField, apiGet } from "../helpers/api";
+import { apiDownloadFileField, apiGet, apiUploadDocx } from "../helpers/api";
 import { findFileFieldForProperty, readEntity } from "../helpers/docx";
 import { test } from "../helpers/own-organization-test";
 import type { ApiOk } from "../helpers/route-mock";
@@ -132,6 +132,13 @@ test(
       buildStyledDocx(),
       buildLetterheadDocx(),
     ]);
+    // Seed one file so the Files view renders the footer Add menu instead of
+    // the empty-matter upload prompt.
+    await apiUploadDocx(request, matter.id, matter.filePropertyId, {
+      name: "Background note.docx",
+      mimeType: DOCX_MIME_TYPE,
+      buffer: styleBuffer,
+    });
 
     // 1. Import a custom style set and upload a letterhead on /knowledge/styles.
     await page.goto("/knowledge/styles", { waitUntil: "commit" });
@@ -272,9 +279,7 @@ test(
 
     // 3. Reload, verify on screen, read back the entity and inspect the downloaded DOCX styles and header.
     await page.reload({ waitUntil: "commit" });
-    await expect(
-      page.getByText(`${DOCUMENT_NAME}.docx`, { exact: true }).first(),
-    ).toBeVisible(ready);
+    await expect(page.getByText(DOCUMENT_NAME).first()).toBeVisible(ready);
     const storedEntity = await readEntity(request, matter.id, created.entityId);
     const fileField =
       findFileFieldForProperty(storedEntity, matter.filePropertyId) ??

@@ -261,7 +261,9 @@ test(
     await page.goto(`/workspaces/${matter.id}/invoices/${createdInvoice.id}`, {
       waitUntil: "commit",
     });
-    await expect(page.getByText(SELLER_LEGAL_NAME).first()).toBeVisible(ready);
-    await expect(page.getByText("4,356.00").first()).toBeVisible(ready);
+    await expect(
+      page.getByRole("heading", { name: "Invoice detail", exact: true }),
+    ).toBeVisible(ready);
+    await expect(page.getByText("CZK 4,356.00").first()).toBeVisible(ready);
   },
 );

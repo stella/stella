@@ -141,7 +141,7 @@ test(
       archivedMain.getByText(REFERENCE, { exact: true }),
     ).toBeVisible(ready);
     await expect(
-      archivedMain.getByText(client.displayName, { exact: true }),
+      archivedMain.getByRole("link", { name: client.displayName }),
     ).toBeVisible(ready);
 
     const unarchiveButton = page.getByRole("button", {
