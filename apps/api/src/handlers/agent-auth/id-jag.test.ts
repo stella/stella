@@ -64,18 +64,17 @@ import {
   initAgentAuthTestDb,
   releaseAgentAuthTestDb,
 } from "@/api/tests/helpers/mock-agent-auth-db";
-import { createTestFetch } from "@/api/tests/helpers/test-fetch";
+import { answerOutboundStreams } from "@/api/tests/helpers/outbound-stream-answers";
 import { serveForTest } from "@/api/tests/helpers/test-server";
-import { asFetchMock } from "@/api/tests/helpers/test-tool-set";
 
 const testState = createTestState({ file: import.meta.path, config: env });
 
-const testFetchState = createTestFetch();
+let restoreOutbound: () => void;
 
 // These tests drive the ID-JAG path end to end against the same
 // better-auth instance + database the API uses at runtime. The external
 // issuer is local: a jose-minted ES256 keypair whose JWKS is served by a
-// stubbed `globalThis.fetch` for the issuer's well-known URL. A
+// stubbed outbound request for the issuer's well-known URL. A
 // trusted-issuer row is inserted so the (empty-by-default) allow-list
 // accepts it; every other issuer stays rejected.
 
@@ -104,7 +103,6 @@ const server = serveForTest(
 let issuerKid: string;
 let issuerPrivateKey: CryptoKey;
 let issuerPublicJwk: JWK;
-const realFetch = globalThis.fetch;
 
 const enableFeature = () => {
   testState.setConfig("FEATURE_AGENT_ID_JAG", true);
@@ -125,27 +123,10 @@ testState.beforeAll(async () => {
 
 beforeEach(() => {
   testState.setConfig("AGENT_CLIENT_STORAGE_V1_ENABLED", true);
-  // Stub only the issuer JWKS URL; everything else hits the real fetch.
-  const resolveUrl = (input: Parameters<typeof fetch>[0]): string => {
-    if (typeof input === "string") {
-      return input;
-    }
-    return input instanceof URL ? input.href : input.url;
-  };
-  const fetchStub = async (
-    input: Parameters<typeof fetch>[0],
-    init?: Parameters<typeof fetch>[1],
-  ): Promise<Response> => {
-    const url = resolveUrl(input);
-    if (url === JWKS_URL) {
-      return new Response(JSON.stringify({ keys: [issuerPublicJwk] }), {
-        status: 200,
-        headers: { "content-type": "application/json" },
-      });
-    }
-    return await realFetch(input, init);
-  };
-  testFetchState.set(asFetchMock(fetchStub));
+  // Stands in for the issuer's key set only.
+  restoreOutbound = answerOutboundStreams((url) =>
+    url === JWKS_URL ? Response.json({ keys: [issuerPublicJwk] }) : undefined,
+  );
 });
 
 afterAll(async () => {
@@ -154,7 +135,7 @@ afterAll(async () => {
 });
 
 afterEach(async () => {
-  testFetchState.restore();
+  restoreOutbound();
   await rootDb
     .delete(agentTrustedIssuer)
     .where(eq(agentTrustedIssuer.issuer, ISSUER));
