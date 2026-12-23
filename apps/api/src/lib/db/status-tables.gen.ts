@@ -531,7 +531,7 @@ export const ENUM_COLUMNS = {
   entity_versions: ["entity_feature_gate"],
   eu_completion_receipts: ["mode", "target"],
   expenses: ["category"],
-  extracted_content: ["entity_feature_gate"],
+  extracted_content: ["citations_outcome", "entity_feature_gate"],
   extraction_runs: ["scope"],
   feature_enrolments: ["feature_id"],
   feedback_reports: ["area", "kind", "via"],

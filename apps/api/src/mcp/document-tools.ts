@@ -1242,6 +1242,9 @@ const handleReadDocumentTool: TypedMcpToolHandler<
     kind: current.kind,
     name: current.name,
     fields: current.fields,
+    ...(current.citationsStatus === undefined
+      ? {}
+      : { citationsStatus: current.citationsStatus }),
     ...(current.citations
       ? {
           citations: current.citations.map(

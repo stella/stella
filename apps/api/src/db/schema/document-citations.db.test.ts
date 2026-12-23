@@ -112,15 +112,21 @@ test("invalid locations and mismatched reference or resolution shapes are reject
   for (const [change, name] of [
     [{ end: 0 }, "location"],
     [{ page: 0 }, "location"],
+    [{ rawText: "x".repeat(501) }, "location"],
     [{ kind: "provision" }, "reference"],
     [{ identifier: null }, "reference"],
     [{ resolution: "resolved" }, "resolution"],
-    [{ readerPath: "/law/unknown" }, "resolution"],
+    [
+      {
+        resolution: "not_checked",
+        decisionId: createSafeId<"caseLawDecision">(),
+      },
+      "resolution",
+    ],
     [
       {
         resolution: "resolved",
         legislationDocumentId: createSafeId<"legislationDocument">(),
-        readerPath: "/law/unknown",
       },
       "resolution",
     ],

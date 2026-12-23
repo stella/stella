@@ -18,28 +18,31 @@ CREATE TABLE "document_citations" (
   "provision_reference" jsonb,
   "eli" text,
   "anchor" text,
-  "reader_path" text,
   "resolution" text NOT NULL,
   "decision_id" uuid,
   "legislation_document_id" uuid,
   CONSTRAINT "document_citations_pk" PRIMARY KEY ("entity_version_id","ordinal"),
-  CONSTRAINT "document_citations_location_check" CHECK ("ordinal" >= 0 AND "start_offset" >= 0 AND "end_offset" > "start_offset" AND "raw_text" <> '' AND ("page" IS NULL OR "page" > 0)),
+  CONSTRAINT "document_citations_location_check" CHECK ("ordinal" >= 0 AND "start_offset" >= 0 AND "end_offset" > "start_offset" AND "raw_text" <> '' AND char_length("raw_text") <= 500 AND ("page" IS NULL OR "page" > 0)),
   CONSTRAINT "document_citations_reference_check" CHECK ((
     "kind" = 'decision' AND "decision_identifier" IS NOT NULL AND jsonb_typeof("decision_identifier") = 'object'
     AND "provision_reference" IS NULL AND "eli" IS NULL AND "anchor" IS NULL
   ) OR (
     "kind" = 'provision' AND "decision_identifier" IS NULL
     AND "provision_reference" IS NOT NULL AND jsonb_typeof("provision_reference") = 'object'
-    AND "eli" IS NOT NULL AND "eli" <> '' AND "anchor" IS NOT NULL AND "anchor" <> ''
+    AND (
+      ("eli" IS NOT NULL AND "eli" <> '' AND "anchor" IS NOT NULL AND "anchor" <> '')
+      OR ("resolution" = 'ambiguous' AND "eli" IS NULL AND "anchor" IS NULL)
+    )
   )),
   CONSTRAINT "document_citations_resolution_check" CHECK ((
-    "resolution" IN ('unresolved', 'ambiguous') AND "reader_path" IS NULL AND "decision_id" IS NULL AND "legislation_document_id" IS NULL
+    "resolution" IN ('unresolved', 'ambiguous', 'not_checked') AND "decision_id" IS NULL AND "legislation_document_id" IS NULL
   ) OR (
-    "resolution" = 'resolved' AND "reader_path" IS NOT NULL AND "reader_path" LIKE '/law/%' AND
+    "resolution" = 'resolved' AND
     (("kind" = 'decision') = ("decision_id" IS NOT NULL)) AND
     (("kind" = 'provision') = ("legislation_document_id" IS NOT NULL))
   ))
 );--> statement-breakpoint
+ALTER TABLE "extracted_content" ADD COLUMN "citations_outcome" text DEFAULT 'not_indexed' NOT NULL;--> statement-breakpoint
 ALTER TABLE "document_citations" ADD CONSTRAINT "document_citations_workspace_organization_fk" FOREIGN KEY ("workspace_id","organization_id") REFERENCES "workspaces"("id","organization_id") ON DELETE CASCADE;--> statement-breakpoint
 ALTER TABLE "document_citations" ADD CONSTRAINT "document_citations_entity_workspace_fk" FOREIGN KEY ("entity_id","workspace_id") REFERENCES "entities"("id","workspace_id") ON DELETE CASCADE;--> statement-breakpoint
 ALTER TABLE "document_citations" ADD CONSTRAINT "document_citations_version_entity_workspace_fk" FOREIGN KEY ("entity_version_id","entity_id","workspace_id") REFERENCES "entity_versions"("id","entity_id","workspace_id") ON DELETE CASCADE;--> statement-breakpoint

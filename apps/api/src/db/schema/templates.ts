@@ -875,6 +875,17 @@ export const searchProjectionRepairQueue = p.pgTable(
 // downstream retrieval. Tenancy is denormalized through organizationId and
 // workspaceId so queries can stay tenant-scoped without joining through the
 // entity graph first. Deletes cascade from the owning entity.
+export const DOCUMENT_CITATION_STATUSES = [
+  "not_indexed",
+  "none_found",
+  "indexed",
+  "maximum_reached",
+  "failed",
+] as const;
+
+export type DocumentCitationStatus =
+  (typeof DOCUMENT_CITATION_STATUSES)[number];
+
 export const extractedContent = p.pgTable(
   "extracted_content",
   {
@@ -907,6 +918,11 @@ export const extractedContent = p.pgTable(
     iv: bytea("iv").notNull(),
     charCount: p.integer("char_count").notNull(),
     language: p.varchar("language", { length: 10 }),
+    /** Closed citation-indexing outcome for this extraction. */
+    citationsOutcome: p
+      .text("citations_outcome", { enum: DOCUMENT_CITATION_STATUSES })
+      .notNull()
+      .default("not_indexed"),
     extractedAt: timestamptz("extracted_at").notNull().defaultNow(),
   },
   (table) => [

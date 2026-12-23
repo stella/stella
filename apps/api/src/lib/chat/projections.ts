@@ -682,6 +682,15 @@ export const READ_DOCUMENT_DEFAULT_PROJECTION = v.strictObject({
   kind: v.string(),
   name: contentText(),
   fields: v.array(documentFieldProjection),
+  citationsStatus: v.optional(
+    v.picklist([
+      "not_indexed",
+      "none_found",
+      "indexed",
+      "maximum_reached",
+      "failed",
+    ]),
+  ),
   citations: v.optional(
     v.array(
       v.strictObject({
@@ -690,7 +699,12 @@ export const READ_DOCUMENT_DEFAULT_PROJECTION = v.strictObject({
         start: v.number(),
         end: v.number(),
         page: v.nullable(v.number()),
-        resolution: v.picklist(["resolved", "unresolved", "ambiguous"]),
+        resolution: v.picklist([
+          "resolved",
+          "unresolved",
+          "ambiguous",
+          "not_checked",
+        ]),
         decisionId: v.nullable(passthroughId()),
         consolidationId: v.nullable(passthroughId()),
         readerPath: v.nullable(v.string()),

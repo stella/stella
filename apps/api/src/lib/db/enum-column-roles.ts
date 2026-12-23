@@ -491,6 +491,7 @@ export const ENUM_COLUMN_ROLES = {
     category: ATTRIBUTE,
   },
   extracted_content: {
+    citations_outcome: ATTRIBUTE,
     entity_feature_gate: ATTRIBUTE,
   },
   extraction_runs: {

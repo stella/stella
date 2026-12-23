@@ -20,7 +20,7 @@ import {
 import { workspaces } from "./contacts";
 import { entities, entityVersions } from "./entities";
 
-const WITHOUT_TARGET = ["unresolved", "ambiguous"] as const;
+const WITHOUT_TARGET = ["unresolved", "ambiguous", "not_checked"] as const;
 
 const isOwner = sql.raw(
   `current_user = (SELECT pg_catalog.pg_get_userbyid(relowner) FROM pg_catalog.pg_class WHERE oid = 'public.document_citations'::regclass)`,
@@ -47,7 +47,6 @@ export const documentCitations = p.pgTable(
     reference: jsonb("provision_reference").$type<ProvisionReference>(),
     eli: p.text(),
     anchor: p.text(),
-    readerPath: p.text("reader_path"),
     resolution: p.text({ enum: ["resolved", ...WITHOUT_TARGET] }).notNull(),
     // Resolution is a snapshot. Rebuilding a public corpus must not delete
     // historical occurrences or block maintenance on that corpus.
@@ -100,7 +99,7 @@ export const documentCitations = p.pgTable(
       .where(sql`${table.legislationDocumentId} IS NOT NULL`),
     p.check(
       "document_citations_location_check",
-      sql`${table.ordinal} >= 0 AND ${table.start} >= 0 AND ${table.end} > ${table.start} AND ${table.rawText} <> '' AND (${table.page} IS NULL OR ${table.page} > 0)`,
+      sql`${table.ordinal} >= 0 AND ${table.start} >= 0 AND ${table.end} > ${table.start} AND ${table.rawText} <> '' AND char_length(${table.rawText}) <= 500 AND (${table.page} IS NULL OR ${table.page} > 0)`,
     ),
     p.check(
       "document_citations_reference_check",
@@ -110,7 +109,10 @@ export const documentCitations = p.pgTable(
   ) OR (
     ${table.kind} = 'provision' AND ${table.identifier} IS NULL
     AND ${table.reference} IS NOT NULL AND jsonb_typeof(${table.reference}) = 'object'
-    AND ${table.eli} IS NOT NULL AND ${table.eli} <> '' AND ${table.anchor} IS NOT NULL AND ${table.anchor} <> ''
+    AND (
+      (${table.eli} IS NOT NULL AND ${table.eli} <> '' AND ${table.anchor} IS NOT NULL AND ${table.anchor} <> '')
+      OR (${table.resolution} = 'ambiguous' AND ${table.eli} IS NULL AND ${table.anchor} IS NULL)
+    )
   )`,
     ),
     p.check(
@@ -121,9 +123,9 @@ export const documentCitations = p.pgTable(
         WITHOUT_TARGET.map((status) => sql`${status}`),
         sql`, `,
       )
-      .inlineParams()}) AND ${table.readerPath} IS NULL AND ${table.decisionId} IS NULL AND ${table.legislationDocumentId} IS NULL
+      .inlineParams()}) AND ${table.decisionId} IS NULL AND ${table.legislationDocumentId} IS NULL
   ) OR (
-    ${table.resolution} = 'resolved' AND ${table.readerPath} IS NOT NULL AND ${table.readerPath} LIKE '/law/%' AND
+    ${table.resolution} = 'resolved' AND
     ((${table.kind} = 'decision') = (${table.decisionId} IS NOT NULL)) AND
     ((${table.kind} = 'provision') = (${table.legislationDocumentId} IS NOT NULL))
   )`,

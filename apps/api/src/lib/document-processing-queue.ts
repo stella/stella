@@ -967,6 +967,7 @@ export const persistOcrProjection = async ({
           iv,
           charCount: textLength,
           language: null,
+          citationsOutcome: "not_indexed",
           extractedAt: new Date(),
         },
       });

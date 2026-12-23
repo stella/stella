@@ -9,6 +9,7 @@ import {
   searchDocuments,
 } from "@/api/db/schema";
 import { encryptContent } from "@/api/lib/content-encryption";
+import { prepareDocumentCitations } from "@/api/lib/document-citations/project";
 import { OCR_PAGE_SEPARATOR } from "@/api/lib/document-processing-ocr-result";
 import {
   type IndexEntityDependencies,
@@ -72,8 +73,17 @@ const index = async (options: IndexEntityDependencies = {}) =>
   await upsertSearchDocument(ids.entityA1, {
     database: projectionDatabase(),
     syncActivity: async () => undefined,
+    notifyEntityIndexed: () => undefined,
     ...options,
   });
+
+const readCitationsStatus = async () =>
+  (
+    await db
+      .select({ status: extractedContent.citationsOutcome })
+      .from(extractedContent)
+      .where(eq(extractedContent.entityId, ids.entityA1))
+  ).at(0)?.status;
 
 const readMentions = async () =>
   await db
@@ -127,7 +137,7 @@ test("indexing publishes repeated page locations once and rolls back search and 
       ordinal,
       page: ordinal + 1,
       kind: "decision",
-      resolution: "unresolved",
+      resolution: "ambiguous",
       identifier: { type: "case-number", value: "21 Cdo 1234/2020" },
       rawText: docket,
       start: ordinal === 0 ? text.indexOf(docket) : text.lastIndexOf(docket),
@@ -183,4 +193,40 @@ test("a delayed worker cannot restore citations after a newer extraction clears 
   });
   expect(await readText()).toContain(replacement);
   expect(await readMentions()).toEqual([]);
+  expect(await readCitationsStatus()).toBe("none_found");
+});
+
+test("failed corpus lookup marks citations not_checked, short-circuits further lookups, sets failed status, and preserves search indexing", async () => {
+  // Build >200 self-identifying EU citations so resolution spans 2 chunks.
+  const manyEu = Array.from(
+    { length: 210 },
+    (_, i) => `ECLI:EU:C:2022:${String(i + 1)}`,
+  ).join("; ");
+  await replaceText(manyEu, "2026-03-01T10:00:00.000003Z");
+
+  let caseLawCalls = 0;
+  const notified: string[] = [];
+  await index({
+    prepareCitations: async (jurisdictions, source, token) =>
+      await prepareDocumentCitations(jurisdictions, source, token, {
+        caseLawDb: asTestRaw(async () => {
+          caseLawCalls += 1;
+          throw new Error("corpus offline");
+        }),
+      }),
+    notifyEntityIndexed: (_workspaceId, entityId) => {
+      notified.push(entityId);
+    },
+  });
+
+  // Short-circuited after the first chunk failed (never queried chunk 2).
+  expect(caseLawCalls).toBe(1);
+  // Search indexing still succeeded and published realtime invalidation.
+  expect(await readText()).toContain("ECLI:EU:C:2022:1");
+  expect(notified).toEqual([ids.entityA1]);
+  expect(await readCitationsStatus()).toBe("failed");
+
+  const stored = await readMentions();
+  expect(stored).toHaveLength(210);
+  expect(stored.every((row) => row.resolution === "not_checked")).toBe(true);
 });

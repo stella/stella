@@ -6,6 +6,7 @@ import type { WorkspaceHandlerConfig } from "@/api/lib/api-handlers";
 import { arrayOrEmpty } from "@/api/lib/array";
 import type { SafeId } from "@/api/lib/branded-types";
 import { resourceIdSchema, workspaceParams } from "@/api/lib/custom-schema";
+import { attachDocumentCitationLinks } from "@/api/lib/document-citations/read-links";
 import {
   CITATION_PREVIEW_LIMIT,
   extractionWithCitationPreview,
@@ -149,9 +150,19 @@ export const readEntityByIdHandler = async function* ({
   // The relation joins on the precise extraction timestamp. Legacy
   // projections also need the rollback and current-version checks above.
   const versionId = entity.currentVersion.id;
-  const citations = arrayOrEmpty(currentExtracted?.citations).filter(
+  const rawCitations = arrayOrEmpty(currentExtracted?.citations).filter(
     (citation) => citation.entityVersionId === versionId,
   );
+  const linkedCitations =
+    rawCitations.length > 0
+      ? await attachDocumentCitationLinks(
+          rawCitations.slice(0, CITATION_PREVIEW_LIMIT),
+        )
+      : [];
+  const citationsStatus =
+    entity.kind === "document"
+      ? (currentExtracted?.citationsOutcome ?? "not_indexed")
+      : undefined;
   const refusal = entity.currentVersion.emailFilingRefusal;
   const refusedField =
     refusal &&
@@ -160,10 +171,11 @@ export const readEntityByIdHandler = async function* ({
         content.type === "file" && content.id === refusal.sourceFileId,
     );
   return Result.ok({
-    ...(citations.length > 0
+    ...(citationsStatus === undefined ? {} : { citationsStatus }),
+    ...(linkedCitations.length > 0
       ? {
-          citations: citations.slice(0, CITATION_PREVIEW_LIMIT),
-          hasMoreCitations: citations.length > CITATION_PREVIEW_LIMIT,
+          citations: linkedCitations,
+          hasMoreCitations: rawCitations.length > CITATION_PREVIEW_LIMIT,
         }
       : {}),
     emailFilingRefusal:
@@ -224,6 +236,9 @@ const readEntityById = createSafeHandler(
       extractionFileFieldId: entity.extractionFileFieldId,
       fields: entity.fields,
       emailFilingRefusal: entity.emailFilingRefusal,
+      ...(entity.citationsStatus === undefined
+        ? {}
+        : { citationsStatus: entity.citationsStatus }),
       ...(entity.citations
         ? {
             citations: entity.citations,

@@ -1,14 +1,25 @@
-import { panic } from "better-result";
+import { panic, Result } from "better-result";
 import { eq, sql } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
 import { EmptyFilter } from "drizzle-orm/relations";
 
-import { documentReferenceBase } from "@stll/api-contract";
+import {
+  documentReferenceBase,
+  RESOURCE_TYPE,
+  resourceRef,
+  resourceUpdatedRealtimeEvent,
+} from "@stll/api-contract";
 import { compareCodeUnit } from "@stll/collation";
 
 import { rootDb } from "@/api/db/root";
-import { documentCitations, entities, extractedContent } from "@/api/db/schema";
-import type { LinkMetadata, searchDocuments } from "@/api/db/schema";
+import {
+  documentCitations,
+  type DocumentCitationStatus,
+  entities,
+  extractedContent,
+  type LinkMetadata,
+  type searchDocuments,
+} from "@/api/db/schema";
 import type { FieldContent } from "@/api/db/schema-validators";
 import { captureError } from "@/api/lib/analytics/capture";
 import { arrayOrEmpty } from "@/api/lib/array";
@@ -21,7 +32,10 @@ import {
 import { lockForWrite } from "@/api/lib/db/lock-for-write";
 import { timestampCasToken } from "@/api/lib/db/timestamp-cas";
 import type { TimestampCasToken } from "@/api/lib/db/timestamp-cas";
-import { prepareDocumentCitations } from "@/api/lib/document-citations/project";
+import {
+  type PreparedDocumentCitationRow,
+  prepareDocumentCitations,
+} from "@/api/lib/document-citations/project";
 import { CITATION_BATCH_SIZE } from "@/api/lib/document-citations/resolve";
 import {
   loadCurrentExtractedContentsForSearchIndex,
@@ -41,6 +55,7 @@ import {
 import { lockCurrentSearchProjectionRepair } from "@/api/lib/search/projection-repair-fence";
 import type { SearchProjectionRepairFence } from "@/api/lib/search/projection-repair-fence";
 import { fileNameSearchText } from "@/api/lib/search/query";
+import { broadcast } from "@/api/lib/sse";
 
 type SearchDocumentRow = typeof searchDocuments.$inferInsert;
 type ExtractedContentSource = Pick<
@@ -391,11 +406,77 @@ type EntityProjectionPublication =
 
 const DIRECT_PUBLICATION: EntityProjectionPublication = { type: "direct" };
 
+const defaultNotifyEntityIndexed = (
+  workspaceId: SafeId<"workspace">,
+  id: SafeId<"entity">,
+): void => {
+  broadcast(
+    workspaceId,
+    resourceUpdatedRealtimeEvent(
+      resourceRef({ type: RESOURCE_TYPE.ENTITY, id }),
+    ),
+  );
+};
+
+const prepareCitationsSafely = async ({
+  database,
+  doc,
+  extractedAtToken,
+  prepareCitations,
+}: {
+  database: Pick<typeof rootDb, "query">;
+  doc: {
+    entityId: SafeId<"entity">;
+    organizationId: SafeId<"organization">;
+    workspaceId: SafeId<"workspace">;
+    sourceVersionId: SafeId<"entityVersion">;
+    citationText: string;
+    paged: boolean;
+  };
+  extractedAtToken: TimestampCasToken;
+  prepareCitations: typeof prepareDocumentCitations;
+}): Promise<{
+  rows: PreparedDocumentCitationRow[];
+  citationsState: DocumentCitationStatus;
+}> => {
+  if (!doc.citationText) {
+    return { rows: [], citationsState: "none_found" };
+  }
+  const prepared = await Result.tryPromise(async () => {
+    const settings = await database.query.organizationSettings.findFirst({
+      where: { organizationId: { eq: doc.organizationId } },
+      columns: { practiceJurisdictions: true },
+    });
+    return await prepareCitations(
+      arrayOrEmpty(settings?.practiceJurisdictions).map(
+        ({ countryCode }) => countryCode,
+      ),
+      doc,
+      extractedAtToken,
+    );
+  });
+  if (prepared.isOk()) {
+    return {
+      rows: prepared.value.rows,
+      citationsState: prepared.value.citationsStatus,
+    };
+  }
+  captureError(
+    prepared.error,
+    handlerErrorContext("search.prepareDocumentCitations", {
+      entityId: doc.entityId,
+    }),
+  );
+  return { rows: [], citationsState: "failed" };
+};
+
 export const upsertSearchDocument = async (
   entityId: SafeId<"entity">,
   {
     database = rootDb,
     syncActivity = syncWorkspaceSearchActivity,
+    prepareCitations = prepareDocumentCitations,
+    notifyEntityIndexed = defaultNotifyEntityIndexed,
   }: IndexEntityDependencies = {},
   publication: EntityProjectionPublication = DIRECT_PUBLICATION,
 ): Promise<void> => {
@@ -417,24 +498,19 @@ export const upsertSearchDocument = async (
   );
   const observedSource = doc.extractedContentSource;
   const hasObservedSource = observedSource !== null;
-  const citations =
-    doc.kind === "document" &&
-    doc.citationText &&
-    observedSource?.extractedAtToken
-      ? await prepareDocumentCitations(
-          arrayOrEmpty(
-            (
-              await database.query.organizationSettings.findFirst({
-                where: { organizationId: { eq: doc.organizationId } },
-                columns: { practiceJurisdictions: true },
-              })
-            )?.practiceJurisdictions,
-          ).map(({ countryCode }) => countryCode),
+  const preparedCitations =
+    doc.kind === "document" && observedSource?.extractedAtToken
+      ? await prepareCitationsSafely({
+          database,
           doc,
-          observedSource.extractedAtToken,
-        )
-      : [];
+          extractedAtToken: observedSource.extractedAtToken,
+          prepareCitations,
+        })
+      : null;
+  const citations = preparedCitations?.rows ?? [];
+  const citationsOutcome = preparedCitations?.citationsState ?? null;
 
+  let committed = false;
   await withAggregateTransaction(database, async (tx) => {
     // audit: skip - derived search projection synchronized from authoritative entity state
     const parents = await lockForWrite(tx, {
@@ -578,17 +654,58 @@ export const upsertSearchDocument = async (
       SET preview_generation = ${previewGeneration}::uuid
       WHERE entity_id = ${doc.entityId}
     `);
-    for (
-      let offset = 0;
-      offset < citations.length;
-      offset += CITATION_BATCH_SIZE
-    ) {
-      await tx
-        .insert(documentCitations)
-        .values(citations.slice(offset, offset + CITATION_BATCH_SIZE));
-    }
+    await persistDocumentCitations({
+      tx,
+      doc,
+      citations,
+      citationsOutcome,
+    });
     await syncActivity(doc.workspaceId, tx);
+    committed = true;
   });
+
+  if (committed && doc.kind === "document" && citationsOutcome !== null) {
+    notifyEntityIndexed(doc.workspaceId, doc.entityId);
+  }
+};
+
+const persistDocumentCitations = async ({
+  tx,
+  doc,
+  citations,
+  citationsOutcome,
+}: {
+  tx: {
+    execute: (query: SQL) => Promise<unknown>;
+    insert: typeof rootDb.insert;
+  };
+  doc: {
+    entityId: SafeId<"entity">;
+    organizationId: SafeId<"organization">;
+    workspaceId: SafeId<"workspace">;
+  };
+  citations: readonly PreparedDocumentCitationRow[];
+  citationsOutcome: DocumentCitationStatus | null;
+}): Promise<void> => {
+  // audit: skip - derived search projection synchronized from authoritative entity state
+  for (
+    let offset = 0;
+    offset < citations.length;
+    offset += CITATION_BATCH_SIZE
+  ) {
+    await tx
+      .insert(documentCitations)
+      .values(citations.slice(offset, offset + CITATION_BATCH_SIZE));
+  }
+  if (citationsOutcome !== null) {
+    await tx.execute(sql`
+      UPDATE extracted_content
+      SET citations_outcome = ${citationsOutcome}
+      WHERE entity_id = ${doc.entityId}
+        AND organization_id = ${doc.organizationId}
+        AND workspace_id = ${doc.workspaceId}
+    `);
+  }
 };
 
 export const repairSearchDocument = async (
@@ -604,4 +721,9 @@ export const repairSearchDocument = async (
 export type IndexEntityDependencies = {
   database?: Pick<typeof rootDb, "query" | "select" | "transaction">;
   syncActivity?: typeof syncWorkspaceSearchActivity;
+  prepareCitations?: typeof prepareDocumentCitations;
+  notifyEntityIndexed?: (
+    workspaceId: SafeId<"workspace">,
+    entityId: SafeId<"entity">,
+  ) => void;
 };

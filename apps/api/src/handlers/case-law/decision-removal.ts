@@ -329,7 +329,7 @@ export const CASE_LAW_DECISION_ROW_REMOVAL: readonly RowRemovalEntry[] = [
     table: "document_citations",
     type: "kept",
     reason:
-      "The citation text belongs to the matter document. The decision id and reader path record the resolution at indexing time and contain no publisher content.",
+      "The citation text belongs to the matter document; reads left-join published decisions by nullable decision_id so withdrawn decisions yield no link or id.",
   },
   {
     table: "library_citation_occurrences",
