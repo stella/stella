@@ -11,6 +11,7 @@ const tags = {
   expenseToInvoice: "@core-expense-to-invoice",
   rateApplies: "@core-rate-applies",
   invoiceExport: "@core-invoice-export",
+  invoiceClientLink: "@core-invoice-client-link",
 } as const;
 
 const expenseList = v.object({ items: v.array(v.object({ id: v.string() })) });
@@ -76,6 +77,16 @@ export const moneyArea = {
       "download",
       "invoice",
     ],
+    [tags.invoiceClientLink]: [
+      "send-invoice-link",
+      "invoice-sends",
+      "open-invoice-link",
+      "navigation",
+      "invoice-sends",
+      "revoke-invoice-link",
+      "navigation",
+      "invoice-sends",
+    ],
   },
   writes: {
     "log-time": {
@@ -138,6 +149,16 @@ export const moneyArea = {
         /^POST \/v1\/invoices\/(?<workspaceId>[^/]+)\/(?<invoiceId>[^/]+)\/payments\/[^/]+\/void$/u,
       domain: "invoices",
     },
+    "send-invoice-link": {
+      pattern:
+        /^POST \/v1\/invoices\/(?<workspaceId>[^/]+)\/(?<invoiceId>[^/]+)\/sends$/u,
+      domain: "invoices",
+    },
+    "revoke-invoice-link": {
+      pattern:
+        /^POST \/v1\/invoices\/(?<workspaceId>[^/]+)\/(?<invoiceId>[^/]+)\/sends\/[^/]+\/revoke$/u,
+      domain: "invoices",
+    },
     "record-expense": {
       pattern: /^PUT \/v1\/expenses\/(?<workspaceId>[^/]+)$/u,
       domain: "expenses",
@@ -169,6 +190,9 @@ export const moneyArea = {
     "export-invoice": {
       pattern: /^POST \/v1\/invoices\/(?<workspaceId>[^/]+)\/export$/u,
     },
+    "open-invoice-link": {
+      pattern: /^POST \/v1\/public\/invoice-links\/view$/u,
+    },
     "export-month": {
       pattern: /^POST \/v1\/invoice-reports\/monthly\/export$/u,
     },
@@ -181,6 +205,10 @@ export const moneyArea = {
     invoice: {
       pattern:
         /^GET \/v1\/invoices\/(?<workspaceId>[^/]+)\/(?<invoiceId>[^/]+)$/u,
+    },
+    "invoice-sends": {
+      pattern:
+        /^GET \/v1\/invoices\/(?<workspaceId>[^/]+)\/(?<invoiceId>[^/]+)\/sends$/u,
     },
     expenses: {
       pattern: /^GET \/v1\/expenses\/(?<workspaceId>[^/]+)$/u,

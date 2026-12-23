@@ -77,7 +77,7 @@ test("no area replaces a name, a tag or a request that another area registers", 
     ),
   );
   const tags = registered.flatMap((area) => Object.values(area.tags));
-  expect(Object.values(CORE_WORKFLOW).toSorted()).toEqual(tags.toSorted());
+  expect(tags.toSorted()).toEqual(Object.values(CORE_WORKFLOW).toSorted());
   for (const names of [
     registered.flatMap((area) => Object.keys(area.tags)),
     registered.flatMap(({ writes, asks, reads }) => [
@@ -740,6 +740,47 @@ test("another invoice cannot stand for the created one", async () => {
     workflow.navigation({ ok, url: () => "http://localhost/invoices/one" });
     await read("m/two");
     await read("m/one");
+  } finally {
+    await workflow.stop();
+  }
+  expect(annotations.map(({ description }) => description)).toEqual([
+    ...REQUIRED_EVIDENCE[tag],
+  ]);
+});
+
+test("another invoice's link cannot stand for the revoked one", async () => {
+  const tag = CORE_WORKFLOW.invoiceClientLink;
+  const annotations: TestInfo["annotations"] = [];
+  const workflow =
+    startWorkflow({ tags: [tag], annotations }) ?? panic("Missing observer");
+  const ok = () => true;
+  const post = (path: string) =>
+    workflow.response({
+      ok,
+      request: () => ({
+        method: () => "POST",
+        url: () => `http://localhost/v1/${path}`,
+      }),
+      serverAddr: async () => ({ ipAddress: "127.0.0.1", port: 3001 }),
+    });
+  const read = async (path: string) =>
+    await observeRead("GET", async () => ({
+      response: { ok, url: () => `http://localhost/v1/${path}` },
+      value: undefined,
+    }));
+  const sends = "invoices/m/one/sends";
+  try {
+    post(sends);
+    await read("invoices/m/two/sends");
+    await read(sends);
+    post("public/invoice-links/view");
+    workflow.navigation({ ok, url: () => "http://localhost/invoices/one" });
+    await read(sends);
+    post("invoices/m/two/sends/s/revoke");
+    post(`${sends}/s/revoke`);
+    workflow.navigation({ ok, url: () => "http://localhost/invoices/one" });
+    await read("invoices/other/one/sends");
+    await read(sends);
   } finally {
     await workflow.stop();
   }
