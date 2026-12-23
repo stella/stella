@@ -436,7 +436,7 @@ export const LIST_DOCUMENTS_PROJECTION = v.strictObject({
  * The `FieldContent` union (`schema-validators.ts`), modeled variant by
  * variant so a new file-plumbing field cannot slip past the strict parse. The
  * tool already leaves out a file's previews and conversion states
- * (`documentFieldOutput`); the file ids and integrity hash it returns are
+ * (`documentFieldContent`); the file ids and integrity hash it returns are
  * machinery chat cannot act on: stripped, which keeps the raw
  * `content.id`/`content.pdfFileId` file UUIDs (the second prod backstop trip)
  * out of the model context entirely.

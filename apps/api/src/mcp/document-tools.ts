@@ -603,20 +603,14 @@ const loadVersionHistory = async ({
   };
 };
 
-type DocumentField = {
-  content: FieldContent;
-  id: SafeId<"field">;
-  propertyId: SafeId<"property">;
-};
-
 /**
- * A field as `read_document` returns it. The previews and conversion states of
- * a file serve the web interface and repeat parts of the document, so no
- * caller receives them.
+ * A field's content as `read_document` returns it. The previews and conversion
+ * states of a file serve the web interface and repeat parts of the document,
+ * so no caller receives them.
  */
-const documentFieldOutput = ({ content, ...field }: DocumentField) => {
+const documentFieldContent = (content: FieldContent) => {
   if (content.type !== "file") {
-    return { ...field, content };
+    return content;
   }
   const {
     pdfDerivative: _pdfDerivative,
@@ -625,14 +619,18 @@ const documentFieldOutput = ({ content, ...field }: DocumentField) => {
     thumbnailFileId: _thumbnailFileId,
     ...file
   } = content;
-  return { ...field, content: file };
+  return file;
 };
 
 type CurrentDocumentForState = {
   currentVersionCreatedAt: Date;
   currentVersionId: SafeId<"entityVersion">;
   processingFileFieldId: SafeId<"field"> | null;
-  fields: DocumentField[];
+  fields: {
+    content: FieldContent;
+    id: SafeId<"field">;
+    propertyId: SafeId<"property">;
+  }[];
 };
 
 type DocumentContentState =
@@ -1217,7 +1215,10 @@ const handleReadDocumentTool: TypedMcpToolHandler<
       version: {
         ...versionMeta,
         createdAt: versionRow.createdAt.toISOString(),
-        fields: versionFields.map(documentFieldOutput),
+        fields: versionFields.map((field) => ({
+          ...field,
+          content: documentFieldContent(field.content),
+        })),
       },
     });
     const textFields = runTextFieldSpecs(
@@ -1267,7 +1268,10 @@ const handleReadDocumentTool: TypedMcpToolHandler<
     documentId: current.entityId,
     kind: current.kind,
     name: current.name,
-    fields: current.fields.map(documentFieldOutput),
+    fields: current.fields.map((field) => ({
+      ...field,
+      content: documentFieldContent(field.content),
+    })),
     contentState: processingStates.contentState,
     searchIndexState: processingStates.searchIndexState,
     ...(versionHistory
