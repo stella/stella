@@ -4,6 +4,7 @@ import { afterAll, afterEach, describe, expect, test } from "bun:test";
 
 import { TIME_ENTRY_RATE_REQUIRED_CODE } from "@stll/api-contract/time-entries";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
+import { Temporal } from "@stll/time";
 
 import type { TimeTimer } from "@/features/time-timers/timer.logic";
 import messages from "@/i18n/langs/en.json";
@@ -24,7 +25,7 @@ const { citationCheckSettings } =
   await import("@/__fixtures__/citation-check-settings");
 const { TimerForm } = await import("@/features/time-timers/timer-form");
 const { roleOptions } = await import("@/lib/auth-queries");
-const { localISODate } = await import("@/lib/local-iso-date");
+const { ratesQueryRoot } = await import("@/lib/resource-query-roots.logic");
 const { toSafeId } = await import("@/lib/safe-id");
 const { useCreateTimeEntry } =
   await import("@/lib/workspaces/mutations/time-entries");
@@ -41,6 +42,8 @@ afterEach(async () => {
 });
 afterAll(unregisterDomEnvironment);
 
+/** The forms' own time zone, which decides what day "today" is. */
+const TIMEZONE_ID = "UTC";
 const HOURLY_RATE = 10_000;
 const TIMER = {
   id: toSafeId<"timeTimer">("paused-1"),
@@ -56,20 +59,33 @@ const TIMER = {
 
 type Role = "owner" | "member";
 
-type ServeOptions = { role: Role; matterHasRate: boolean };
+type ServeOptions = {
+  role: Role;
+  matterHasRate: boolean;
+  /** What a rate read answers, when it differs from what a save finds. */
+  readsRate?: boolean;
+  /** Runs once a save arrived and before it is answered. */
+  beforeAnswer?: () => Promise<void>;
+};
 
 /** The API's answers: rates only to who may read them, and no billable time
  * without one. Returns the rate reads and the time it was asked to save. */
-const serve = ({ role, matterHasRate }: ServeOptions) => {
+const serve = ({
+  role,
+  matterHasRate,
+  readsRate = matterHasRate,
+  beforeAnswer = async () => undefined,
+}: ServeOptions) => {
   const rateReads: string[] = [];
   const saves: { billable: boolean }[] = [];
-  const save = (body: unknown, saved: unknown) => {
+  const save = async (body: unknown, saved: unknown) => {
     const billable =
       typeof body === "object" &&
       body !== null &&
       "billable" in body &&
       body.billable === true;
     saves.push({ billable });
+    await beforeAnswer();
     return billable && !matterHasRate
       ? Response.json(
           {
@@ -94,7 +110,7 @@ const serve = ({ role, matterHasRate }: ServeOptions) => {
           );
         }
         return Response.json(
-          matterHasRate
+          readsRate
             ? { hourlyRate: HOURLY_RATE, currency: "EUR", source: "matter" }
             : { hourlyRate: null, currency: null, source: null },
         );
@@ -106,7 +122,7 @@ const serve = ({ role, matterHasRate }: ServeOptions) => {
         return Response.json(TIMER);
       }
       if (path === `/time-timers/${TIMER.id}/confirm`) {
-        return save(await request.json(), {
+        return await save(await request.json(), {
           id: "entry-1",
           activityGroup: "client",
           durationMinutes: 30,
@@ -114,7 +130,7 @@ const serve = ({ role, matterHasRate }: ServeOptions) => {
         });
       }
       if (request.method === "PUT" && path.startsWith("/time-entries/")) {
-        return save(await request.json(), { id: "entry-1" });
+        return await save(await request.json(), { id: "entry-1" });
       }
       return Response.json({ code: "not_found" }, { status: 404 });
     },
@@ -128,9 +144,9 @@ const ManualForm = () => {
   return (
     <ManualTimeEntryForm
       recordedDay={null}
-      timezoneId="UTC"
+      timezoneId={TIMEZONE_ID}
       defaultValues={{
-        dateWorked: localISODate(),
+        dateWorked: Temporal.Now.plainDateISO(TIMEZONE_ID).toString(),
         durationMinutes: 30,
         narrative: "Review lease schedule",
         narrativeLanguage: null,
@@ -143,7 +159,7 @@ const ManualForm = () => {
             await create.mutateAsync({
               ...values,
               workspaceId: TIME_ENTRY_MATTER.id,
-              timezoneId: "UTC",
+              timezoneId: TIMEZONE_ID,
             }),
           catch: (cause: unknown): unknown => cause,
         });
@@ -256,6 +272,50 @@ describe.each(FORMS)("billable time in the $form form", (subject) => {
     expect(rateReads.length).toBeGreaterThan(0);
     await press(subject.submit);
     expect(saves).toEqual([]);
+  });
+
+  test("a refusal is shown although a rate was read while saving", async () => {
+    const reread: { run: () => Promise<void> } = {
+      run: async () => undefined,
+    };
+    const { rateReads, saves } = serve({
+      role: "owner",
+      matterHasRate: false,
+      readsRate: true,
+      beforeAnswer: async () => await reread.run(),
+    });
+    const { client, show } = mount("owner");
+    show();
+    await ready();
+    const readsBefore = rateReads.length;
+    reread.run = async () =>
+      await act(async () => {
+        const rates = { queryKey: ratesQueryRoot(TIME_ENTRY_MATTER.id) };
+        const [before] = client.getQueryCache().findAll(rates);
+        const readAt = before?.state.dataUpdatedAt ?? 0;
+        await client.refetchQueries(rates);
+        // Both reads may fall in one millisecond; this one is the later.
+        client.setQueriesData(rates, (read: unknown) => read, {
+          updatedAt: readAt + 1,
+        });
+      });
+    await press(subject.submit);
+    await screen.findByText(messages.billing.rates.effectiveRateRequired, {
+      selector: "p",
+    });
+    expect(rateReads.length).toBeGreaterThan(readsBefore);
+    expect(saves).toEqual([{ billable: true }]);
+    expect((await submitButton()).getAttribute("aria-disabled")).toBe("true");
+
+    // Another read alone does not take the notice away; the person does.
+    await reread.run();
+    expect(
+      screen.getByText(messages.billing.rates.effectiveRateRequired, {
+        selector: "p",
+      }),
+    ).toBeTruthy();
+    await press(messages.common.retry);
+    await ready();
   });
 
   test("an owner whose role is still loading cannot save past a missing rate", async () => {

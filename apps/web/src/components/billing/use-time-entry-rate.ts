@@ -3,11 +3,14 @@ import { useState } from "react";
 import { useQueries } from "@tanstack/react-query";
 import { useTranslations } from "use-intl";
 
+import { useLatestCallback } from "@stll/ui/effects";
+
 import { usePermissions } from "@/hooks/use-permissions";
 import { useRateReadAccess } from "@/hooks/use-rate-read-access";
 import { queryView } from "@/lib/query-view.logic";
 import { resolvedRateOptions } from "@/lib/workspaces/queries/rates";
 import type { ResolvedRateOptions } from "@/lib/workspaces/queries/rates";
+import { isTimeEntryRateRequired } from "@/lib/workspaces/time-entry-rate-error.logic";
 
 /** The rate's read, or undefined where none is needed or allowed. */
 export const useResolvedRate = (lookup: ResolvedRateOptions | null) =>
@@ -35,15 +38,15 @@ type TimeEntryRateOptions = {
 
 export type TimeEntryRateStatus = "ready" | "loading" | "failed" | "missing";
 
-type RateRefusal = Omit<TimeEntryRateOptions, "billable"> & {
-  /** When the rate the server refused was read; a later read supersedes it. */
-  dataUpdatedAt: number;
-};
+/** How a form tells the person that saving failed: always one of the two. */
+export type TimeEntrySaveFailure<TError> =
+  /** The form's status is now "missing", which shows the notice. */
+  { type: "missing-rate" } | { type: "error"; error: TError };
 
 /**
  * Whether time can be saved as billable. Members who may read rates see a
  * missing one before saving; for everyone else the server prices the entry,
- * and its refusal, recorded here, is what says that none applies.
+ * and its refusal, passed to `saveFailure`, is what says that none applies.
  */
 export const useTimeEntryRate = ({
   workspaceId,
@@ -53,7 +56,7 @@ export const useTimeEntryRate = ({
   billable,
 }: TimeEntryRateOptions) => {
   const access = useRateReadAccess();
-  const [refusal, setRefusal] = useState<RateRefusal | null>(null);
+  const [refusal, setRefusal] = useState<TimeEntryRateOptions | null>(null);
   const needed = billable && workspaceId !== null;
   const query = useResolvedRate(
     needed && date.length > 0 && access.type === "granted"
@@ -66,20 +69,30 @@ export const useTimeEntryRate = ({
         }
       : null,
   );
-  const dataUpdatedAt = query?.dataUpdatedAt ?? 0;
+  // A rate read before, during or just after the refused save says nothing
+  // about it, so only the person ends a refusal: with a retry, or by changing
+  // what the entry says.
   const refused =
     refusal !== null &&
     refusal.workspaceId === workspaceId &&
     refusal.userId === userId &&
     refusal.date === date &&
     refusal.activityCode === activityCode &&
-    refusal.dataUpdatedAt >= dataUpdatedAt;
+    refusal.billable === billable;
+  // The refusal may arrive renders after the save began. Recorded for what the
+  // form holds then, it is always shown.
+  const recordRefusal = useLatestCallback(() =>
+    setRefusal({ workspaceId, userId, activityCode, date, billable }),
+  );
 
   const status = ((): TimeEntryRateStatus => {
+    if (refused) {
+      return "missing";
+    }
     if (!needed) {
       return "ready";
     }
-    if (refused || query?.data?.hourlyRate === null) {
+    if (query?.data?.hourlyRate === null) {
       return "missing";
     }
     if (access.type === "denied" || query?.isSuccess === true) {
@@ -95,15 +108,21 @@ export const useTimeEntryRate = ({
         ? { hourlyRate: query.data.hourlyRate, currency: query.data.currency }
         : null,
     view: query === undefined ? null : queryView(query),
-    recordRefusal: () =>
-      setRefusal({ workspaceId, userId, date, activityCode, dataUpdatedAt }),
+    /** Takes a failed save: either the missing rate is shown from here on, or
+     * the error is the form's to show. */
+    saveFailure: <TError>(error: TError): TimeEntrySaveFailure<TError> => {
+      if (!isTimeEntryRateRequired(error)) {
+        return { type: "error", error };
+      }
+      recordRefusal();
+      return { type: "missing-rate" };
+    },
     /** Reads the rate again; without a read, lets the server decide again. */
     retry: async () => {
-      if (query === undefined) {
-        setRefusal(null);
+      if (query !== undefined && !(await query.refetch()).isSuccess) {
         return;
       }
-      await query.refetch();
+      setRefusal(null);
     },
   };
 };

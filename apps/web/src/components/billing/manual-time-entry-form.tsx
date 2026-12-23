@@ -31,7 +31,6 @@ import {
 } from "@/components/blocking-form";
 import { QueryViewFeedback } from "@/components/query-view-feedback";
 import { notifyUserError } from "@/lib/errors/user-toast";
-import { isTimeEntryRateRequired } from "@/lib/workspaces/time-entry-rate-error.logic";
 
 export type ManualTimeEntryValues = {
   dateWorked: string;
@@ -183,11 +182,10 @@ export const ManualTimeEntryForm = ({
     if (result === undefined || Result.isOk(result)) {
       return;
     }
-    if (isTimeEntryRateRequired(result.error)) {
-      rate.recordRefusal();
-      return;
+    const failure = rate.saveFailure(result.error);
+    if (failure.type === "error") {
+      notifyUserError(failure.error, tErrors("actionFailed"));
     }
-    notifyUserError(result.error, tErrors("actionFailed"));
   };
   const submission = useBlockingSubmission({
     busy,

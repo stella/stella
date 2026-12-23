@@ -24,7 +24,10 @@ import {
   useMissingRateMessage,
   useTimeEntryRate,
 } from "@/components/billing/use-time-entry-rate";
-import type { TimeEntryRateStatus } from "@/components/billing/use-time-entry-rate";
+import type {
+  TimeEntryRateStatus,
+  TimeEntrySaveFailure,
+} from "@/components/billing/use-time-entry-rate";
 import {
   BlockingFields,
   useBlockingSubmission,
@@ -45,7 +48,6 @@ import { useFormatter } from "@/i18n/formatting-context";
 import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
 import { detached } from "@/lib/detached";
 import { schemaFormOptions } from "@/lib/schema";
-import { isTimeEntryRateRequired } from "@/lib/workspaces/time-entry-rate-error.logic";
 import { organizationSettingsOptions } from "@/queries/organization-settings";
 
 type TimerFormProps = {
@@ -120,6 +122,9 @@ export const TimerForm = ({ timer, initialMatter, onDone }: TimerFormProps) => {
   const [matter, setMatter] = useState(initialMatter);
   const [billable, setBillable] = useState(TIME_ENTRY_BILLABLE_DEFAULT);
   const mutation = useTimerMutation();
+  const [failure, setFailure] = useState<TimeEntrySaveFailure<Error> | null>(
+    null,
+  );
   const [prepared, setPrepared] = useState<{
     matterId: string;
     description: string;
@@ -170,6 +175,7 @@ export const TimerForm = ({ timer, initialMatter, onDone }: TimerFormProps) => {
       }),
       submitValues: "schema-output",
       onSubmit: async ({ value }) => {
+        setFailure(null);
         await mutation.mutateAsync(
           timer === null
             ? {
@@ -194,11 +200,7 @@ export const TimerForm = ({ timer, initialMatter, onDone }: TimerFormProps) => {
               },
           {
             onSuccess: onDone,
-            onError: (error) => {
-              if (isTimeEntryRateRequired(error)) {
-                rate.recordRefusal();
-              }
-            },
+            onError: (error) => setFailure(rate.saveFailure(error)),
           },
         );
       },
@@ -318,9 +320,7 @@ export const TimerForm = ({ timer, initialMatter, onDone }: TimerFormProps) => {
             onRetryRate={rate.retry}
           />
         )}
-        {!isTimeEntryRateRequired(mutation.error) && (
-          <TimerError error={mutation.error} />
-        )}
+        {failure?.type === "error" && <TimerError error={failure.error} />}
         {timer !== null && policy.error !== null && (
           <div className="flex items-center gap-2">
             <p className="text-destructive text-sm" role="alert">
