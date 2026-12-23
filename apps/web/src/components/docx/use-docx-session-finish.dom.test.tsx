@@ -47,11 +47,21 @@ const wrapper = ({ children }: { children: ReactNode }) => (
   </IntlProvider>
 );
 
+const EDITING = {
+  status: "editing",
+  sessionId: "session-1",
+  sessionToken: "token",
+  buffer: new ArrayBuffer(0),
+  fileName: "Lease.docx",
+} as const;
+
 const renderDesktopSession = (
-  editSession: UseDocxSessionFinishOptions["editSession"] &
+  session: Omit<UseDocxSessionFinishOptions["editSession"], "state"> &
+    Partial<Pick<EditSession, "state">> &
     Pick<EditSession, "saveCheckpoint">,
   editorRef: UseDocxSessionFinishOptions["editorRef"],
 ) => {
+  const editSession = { state: EDITING, ...session };
   const onClose = mock(() => {});
   const setAutosaveStatus = mock(() => {});
   const hasSessionChangesRef = { current: editSession.isDirty };
@@ -141,6 +151,26 @@ test("a release the expired session refused asks to sign in and reports nothing"
   addToast.mockRestore();
 });
 
+test("a session the server ended closes without a request", async () => {
+  const finalize = mock(async () => true);
+  const saveCheckpoint = mock(async () => ({ type: "noSession" }) as const);
+  const { onClose, result } = renderDesktopSession(
+    {
+      finalize,
+      isDirty: true,
+      saveCheckpoint,
+      state: { status: "released", reason: "ended" },
+    },
+    { current: null },
+  );
+  await act(async () => {
+    expect(await result.current.handleFinalize()).toBe(true);
+  });
+  expect(onClose).toHaveBeenCalledTimes(1);
+  expect(finalize).not.toHaveBeenCalled();
+  expect(saveCheckpoint).not.toHaveBeenCalled();
+});
+
 test("a failed release is reported once, as the failure the server answered", async () => {
   const releaseFailure = new APIError({
     status: 500,
@@ -190,6 +220,7 @@ test.each([
           editSession: {
             finalize,
             isDirty: changed,
+            state: { status: "idle" },
           },
           editorRef: { current: null },
           entityId: "entity-1",

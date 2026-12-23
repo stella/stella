@@ -937,7 +937,9 @@ describe.skipIf(!enabled)("suggestions accepted in an edit session", () => {
       expect((await fixture.read()).storedDraft).toEqual(second);
       expect(
         await fixture.finish(opened, next.rotatedSessionToken),
-      ).toMatchObject({ outcome: "finalized" });
+      ).toMatchObject({
+        outcome: "finalized",
+      });
       expect((await stored(mine)).status).toBe("pending");
       expect(await Promise.all(foreign.slice(0, -1).map(stored))).toEqual(
         before,
@@ -1220,40 +1222,120 @@ describe.skipIf(!enabled)("suggestions accepted in an edit session", () => {
             ids.at(index) ?? panic("A generated suggestion is missing");
           let opened = await openBrowser();
           let token = opened.sessionToken;
-          /** The suggestions whose text the stored draft contains. */
-          let inDraft = new Set<SafeId<"docxSuggestion">>();
+          // Kept from the rules alone, never read back from the handlers.
+          type Place = "free" | "claimed" | "held" | "rejected";
+          type Actor = "self" | "colleague";
+          const places = new Map<SafeId<"docxSuggestion">, Place>(
+            ids.map((id) => [id, "free"]),
+          );
+          /** A session counts while its lease runs or a draft is stored. */
+          const session = { live: true, saved: false };
+          const held = () =>
+            ids.filter((id) => places.get(id) === "held").toSorted();
+          const freeClaims = () => {
+            for (const [id, place] of places) {
+              if (place === "claimed") {
+                places.set(id, "free");
+              }
+            }
+          };
+          const resume = async () => {
+            const resumed = await openBrowser();
+            if (resumed.sessionId !== opened.sessionId) {
+              expect(held()).toEqual([]);
+              freeClaims();
+              session.saved = false;
+            }
+            session.live = true;
+            opened = resumed;
+            token = resumed.sessionToken;
+            return resumed;
+          };
+          const placeOf = (id: SafeId<"docxSuggestion">): Place => {
+            const place = places.get(id) ?? panic("An unknown suggestion");
+            return place === "claimed" && !session.live && !session.saved
+              ? "free"
+              : place;
+          };
+          const refusal = (reason: string) => ({ updated: false, reason });
+          const expectAccept = (id: SafeId<"docxSuggestion">) => {
+            if (!session.live && !session.saved) {
+              return refusal("session_ended");
+            }
+            const place = placeOf(id);
+            if (place === "rejected") {
+              return refusal("decided");
+            }
+            if (place === "free") {
+              places.set(id, "claimed");
+            }
+            return { updated: true };
+          };
+          const expectReject = (id: SafeId<"docxSuggestion">, by: Actor) => {
+            const place = placeOf(id);
+            if (place === "rejected") {
+              return refusal("decided");
+            }
+            if (by === "colleague" && place !== "free") {
+              return refusal("applied_by_other");
+            }
+            if (place === "held") {
+              return refusal("held_in_draft");
+            }
+            places.set(id, "rejected");
+            return { updated: true };
+          };
+          const expectRevert = (id: SafeId<"docxSuggestion">, by: Actor) => {
+            const place = placeOf(id);
+            if (place === "free") {
+              return refusal("already_open");
+            }
+            if (place !== "rejected") {
+              if (by === "colleague") {
+                return refusal("applied_by_other");
+              }
+              if (place === "held") {
+                return refusal("held_in_draft");
+              }
+            }
+            places.set(id, "free");
+            return { updated: true };
+          };
 
           const step = async (event: (typeof steps)[number]) => {
             switch (event.type) {
-              case "accept":
-                await accept(at(event.which), opened.sessionId);
-                return;
-              case "reject":
-                await decide(at(event.which), { status: "rejected" });
-                return;
-              case "revert":
-                await revert(at(event.which));
-                return;
-              case "colleague-reject":
-                await decide(
-                  at(event.which),
-                  { status: "rejected" },
-                  colleague,
+              case "accept": {
+                const id = at(event.which);
+                expect<unknown>(await accept(id, opened.sessionId)).toEqual(
+                  expectAccept(id),
                 );
                 return;
-              case "colleague-revert":
-                await revert(at(event.which), colleague);
+              }
+              case "reject":
+              case "colleague-reject": {
+                const id = at(event.which);
+                const own = event.type === "reject";
+                expect<unknown>(
+                  await decide(
+                    id,
+                    { status: "rejected" },
+                    own ? undefined : colleague,
+                  ),
+                ).toEqual(expectReject(id, own ? "self" : "colleague"));
                 return;
+              }
+              case "revert":
+              case "colleague-revert": {
+                const id = at(event.which);
+                const own = event.type === "revert";
+                expect<unknown>(
+                  await revert(id, own ? undefined : colleague),
+                ).toEqual(expectRevert(id, own ? "self" : "colleague"));
+                return;
+              }
               case "save": {
                 revision += 1;
                 const listed = event.contains.map(at);
-                // Only a decided one may be refused; nobody else edits here.
-                const decided = new Set<string>();
-                for (const id of listed) {
-                  if ((await stored(id)).status !== "pending") {
-                    decided.add(id);
-                  }
-                }
                 const saved = await fixture.send(
                   opened,
                   await draft(`Revision ${revision}.`),
@@ -1261,31 +1343,34 @@ describe.skipIf(!enabled)("suggestions accepted in an edit session", () => {
                   applied(...listed),
                 );
                 // A lapsed session stores nothing until it is resumed.
+                expect(isHttpStatusResponse(saved)).toBe(!session.live);
                 if (isHttpStatusResponse(saved)) {
                   return;
                 }
+                session.saved = true;
                 token = saved.rotatedSessionToken;
                 expect(saved.suggestions).toEqual({
                   type: "recorded",
-                  refusedIds: listed.filter((id) => decided.has(id)),
+                  // Only a decided one may be refused; nobody else edits.
+                  refusedIds: listed.filter(
+                    (id) => places.get(id) === "rejected",
+                  ),
                 });
                 // The text of a decided one stays as the person's own edit.
-                inDraft = new Set(listed.filter((id) => !decided.has(id)));
+                for (const id of ids) {
+                  if (places.get(id) !== "rejected") {
+                    places.set(id, listed.includes(id) ? "held" : "free");
+                  }
+                }
                 return;
               }
               case "lapse":
                 pass(SESSION_TOKEN_TTL_MS + 1000);
+                session.live = false;
                 return;
               case "resume": {
-                const resumed = await openBrowser();
-                if (resumed.sessionId !== opened.sessionId) {
-                  expect(inDraft.size).toBe(0);
-                }
-                opened = resumed;
-                token = resumed.sessionToken;
-                expect(resumed.heldSuggestions.map(({ id }) => id)).toEqual(
-                  [...inDraft].toSorted(),
-                );
+                const { heldSuggestions } = await resume();
+                expect(heldSuggestions.map(({ id }) => id)).toEqual(held());
                 return;
               }
               default:
@@ -1300,16 +1385,13 @@ describe.skipIf(!enabled)("suggestions accepted in an edit session", () => {
                 .filter(({ draftHolder }) => draftHolder === "self")
                 .map(({ id }) => id)
                 .toSorted(),
-            ).toEqual([...inDraft].toSorted());
+            ).toEqual(held());
           }
 
           switch (ending) {
-            case "finish": {
-              const resumed = await openBrowser();
-              opened = resumed;
-              await fixture.finish(resumed);
+            case "finish":
+              await fixture.finish(await resume());
               break;
-            }
             case "expire":
               await publishExpired(
                 opened.sessionId,
@@ -1317,7 +1399,6 @@ describe.skipIf(!enabled)("suggestions accepted in an edit session", () => {
               );
               break;
             case "cancel":
-              inDraft = new Set();
               break;
             default:
               ending satisfies never;
@@ -1333,8 +1414,11 @@ describe.skipIf(!enabled)("suggestions accepted in an edit session", () => {
               ),
             );
           for (const id of ids) {
-            expect((await stored(id)).status === "accepted").toBe(
-              inDraft.has(id),
+            const place = places.get(id);
+            const published = place === "held" && ending !== "cancel";
+            const undecided = place === "rejected" ? "rejected" : "pending";
+            expect((await stored(id)).status).toBe(
+              published ? "accepted" : undecided,
             );
           }
           await rootDb
@@ -1482,7 +1566,9 @@ describe.skipIf(!enabled)("suggestions accepted in an edit session", () => {
     for (const _attempt of [1, 2]) {
       expect(
         await fixture.finish(opened, saved.rotatedSessionToken),
-      ).toMatchObject({ outcome: "finalized" });
+      ).toMatchObject({
+        outcome: "finalized",
+      });
     }
     expect(await readReview()).toEqual(accepted);
     expect(await finding()).toMatchObject({

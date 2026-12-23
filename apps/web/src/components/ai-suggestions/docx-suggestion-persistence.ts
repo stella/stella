@@ -42,6 +42,7 @@ import {
   addDraftSuggestion,
   type DraftApply,
   leftSavedDrafts,
+  reportSessionEnded,
 } from "@/components/docx/docx-draft-suggestions";
 import type { ChatThreadId } from "@/features/chat/chat-thread-ref-types";
 import { api } from "@/lib/api";
@@ -66,7 +67,9 @@ export type DocxResolveResult = "synced" | "failed" | DocxSuggestionRefusal;
 /** The open draft still holds the suggestion, and its save did not land. */
 class SavedDraftHoldsSuggestionError extends TaggedError(
   "SavedDraftHoldsSuggestionError",
-)<{ message: string }> {}
+)<{
+  message: string;
+}> {}
 
 type DocxSuggestionTarget = {
   queryClient: QueryClient;
@@ -308,6 +311,9 @@ export const resolveDocxSuggestionRequest = async ({
     return "failed";
   }
   if (!result.value.updated) {
+    if (result.value.reason === "session_ended" && draftApply !== undefined) {
+      reportSessionEnded(draftApply.sessionId);
+    }
     return result.value.reason;
   }
   if (body.status === "accepted" && draftApply !== undefined) {

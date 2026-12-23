@@ -52,11 +52,17 @@ const { useDocxCheckpointAutosave } =
   await import("./use-docx-checkpoint-autosave");
 const { useReviewStore } =
   await import("@/components/ai-suggestions/review-store");
-const { addDraftSuggestion, readDraftSuggestions } =
-  await import("./docx-draft-suggestions");
+const {
+  addDraftSuggestion,
+  captureDraftSuggestions,
+  noteOwnEdit,
+  readDraftSuggestions,
+  reportSessionEnded,
+} = await import("./docx-draft-suggestions");
 const { useDocxEditOpening } = await import("./use-docx-edit-opening");
 const { useDocxEditSession, useDocxSessionFinish } =
   await import("./use-docx-session-finish");
+const { useEndedSession } = await import("./use-ended-session");
 
 afterEach(async () => {
   await act(async () => cleanup());
@@ -105,11 +111,13 @@ const DocumentEditor = ({
  *  beside the edit session. */
 const Editor = ({
   editor,
+  leave,
   onClose,
   sessionRef,
   setAutosaveStatus,
 }: {
   editor: SnapshotEditor | null;
+  leave: () => Promise<boolean>;
   onClose: () => void;
   sessionRef: Ref<EditSession>;
   setAutosaveStatus: (status: AutosaveStatus) => void;
@@ -132,6 +140,7 @@ const Editor = ({
     sharepoint,
     workspaceId: WORKSPACE_ID,
   });
+  useEndedSession(editSession, leave);
   const { handleLockedEditAttempt, isUnlocked } = useDocxEditOpening({
     canUnlock: true,
     collaboration: {
@@ -364,6 +373,7 @@ const mount = (
   queryClient.setQueryData(sessionOptions.queryKey, MEMBER_SESSION);
   const onClose = mock(() => {});
   const router = createRouter({ history, routeTree: createRootRoute() });
+  const leave = mock(async () => false);
   const sessionRef: { current: EditSession | null } = { current: null };
   const page = render(
     <QueryClientProvider client={queryClient}>
@@ -380,6 +390,7 @@ const mount = (
           <RouterContextProvider router={router}>
             <Editor
               editor={editor}
+              leave={leave}
               onClose={onClose}
               sessionRef={sessionRef}
               setAutosaveStatus={(status) => {
@@ -429,6 +440,7 @@ const mount = (
     finalizedRequests,
     releases,
     pushes,
+    leave,
     onClose,
     page,
     queryClient,
@@ -1247,4 +1259,53 @@ test("leaving an unfinished draft stops showing its acceptance", async () => {
   server.page.unmount();
   await waitFor(() => expect(reviewRows()).toEqual([]));
   expect(server.finalizedRequests).toHaveLength(0);
+});
+
+test("a session the server ended is left with a way back in", async () => {
+  const server = mount();
+  const session = await server.opened();
+  // The change was put in and taken out again, so a save is refused as well.
+  server.checkpointAnswers.push(
+    Response.json({ message: "Session not found." }, { status: 404 }),
+  );
+  await act(async () => {
+    session().record.markUnsaved();
+    const saving = session().saveCheckpoint(new ArrayBuffer(4), []);
+    reportSessionEnded(SESSION_ID);
+    await saving;
+  });
+  await waitFor(() =>
+    expect(session().state).toEqual({ status: "released", reason: "ended" }),
+  );
+  expect(session().isDirty).toBe(false);
+  expect(server.leave).not.toHaveBeenCalled();
+  await act(async () => {
+    expect(await session().open()).toBe(true);
+  });
+  expect(session().state.status).toBe("editing");
+});
+
+test("an ended session keeps text only this tab has, every time it is reported", async () => {
+  const server = mount();
+  const session = await server.opened();
+  noteOwnEdit(SESSION_ID);
+  captureDraftSuggestions(SESSION_ID);
+  // Typed while the save was on its way.
+  noteOwnEdit(SESSION_ID);
+  await act(async () => {
+    await session().saveCheckpoint(new ArrayBuffer(4), []);
+  });
+  for (const reports of [1, 2]) {
+    act(() => reportSessionEnded(SESSION_ID));
+    await waitFor(() => expect(server.leave).toHaveBeenCalledTimes(reports));
+  }
+  expect(session().state.status).toBe("editing");
+
+  captureDraftSuggestions(SESSION_ID);
+  await act(async () => {
+    await session().saveCheckpoint(new ArrayBuffer(8), []);
+    reportSessionEnded(SESSION_ID);
+  });
+  await waitFor(() => expect(session().state.status).toBe("released"));
+  expect(server.leave).toHaveBeenCalledTimes(2);
 });

@@ -250,17 +250,21 @@ type SettleSkippedAppliesOptions = {
   earlierWrites: Promise<void>;
   rejectPending: (
     suggestionIds: readonly string[],
-  ) => Promise<"synced" | "failed">;
+  ) => Promise<
+    | { type: "answered"; refused: readonly RefusedSuggestion[] }
+    | { type: "failed" }
+  >;
 };
+
+export type SkippedApplyFeedback =
+  "outdated" | "not-applied" | "failed" | DocxSuggestionRefusal;
 
 export const settleSkippedApplies = async ({
   entityId,
   skipped,
   earlierWrites,
   rejectPending,
-}: SettleSkippedAppliesOptions): Promise<
-  "outdated" | "not-applied" | "failed"
-> => {
+}: SettleSkippedAppliesOptions): Promise<readonly SkippedApplyFeedback[]> => {
   const outdated: string[] = [];
   const retry: string[] = [];
   for (const { member, outcome } of skipped.flat()) {
@@ -277,7 +281,7 @@ export const settleSkippedApplies = async ({
   }
   useReviewStore.getState().setStatusBatch(entityId, retry, "pending");
   if (outdated.length === 0) {
-    return "not-applied";
+    return ["not-applied"];
   }
 
   // Keep the claim while a create can still rename a local row. Dropping
@@ -295,18 +299,28 @@ export const settleSkippedApplies = async ({
       }
     }
   }
-  if (
-    persistedIds.length > 0 &&
-    (await rejectPending(persistedIds)) === "failed"
-  ) {
+  const answer =
+    persistedIds.length === 0
+      ? ({ type: "answered", refused: [] } as const)
+      : await rejectPending(persistedIds);
+  if (answer.type === "failed") {
     const latest = useReviewStore.getState();
     const claimed = liveIds.flatMap((id) => {
       const row = findLiveSuggestion(latest.sessions[entityId], id);
       return row?.status === "applying" ? [row.id] : [];
     });
     latest.setStatusBatch(entityId, claimed, "pending");
-    return "failed";
+    return ["failed"];
   }
-  store.discardOutdated(entityId, liveIds);
-  return "outdated";
+  const { refused } = answer;
+  const refusedIds = new Set(refused.map(({ id }) => id));
+  const discarded = liveIds.filter((id) => !refusedIds.has(id));
+  store.discardOutdated(entityId, discarded);
+  // Released before it is placed: a refused row must not stay claimed.
+  store.setStatusBatch(entityId, [...refusedIds], "pending");
+  settleRefusedSuggestions(entityId, refused);
+  return [
+    ...(discarded.length > 0 ? (["outdated"] as const) : []),
+    ...refused.map(({ reason }) => reason),
+  ];
 };

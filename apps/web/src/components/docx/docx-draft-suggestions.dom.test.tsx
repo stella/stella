@@ -28,7 +28,9 @@ const { DocxEditor } = await import("./app-docx-editor");
 const {
   addDraftSuggestion,
   captureDraftSuggestions,
+  asReviewEdit,
   closeDocxDraft,
+  hasUnstoredOwnEdits,
   createDraftHistory,
   leftSavedDrafts,
   noteDraftApply,
@@ -176,6 +178,20 @@ test("undoing an accepted change opens it again and leaves the saved set", async
   expect(text()).toContain("45");
   expect(status()).toBe("pending");
   expect(readDraftSuggestions(SESSION_ID)).toEqual([]);
+});
+
+test("only the person's own edits count as text to keep", async () => {
+  const { editor, replace } = await mountEditor();
+  openDocxDraft({ sessionId: SESSION_ID, entityId: ENTITY_ID, held: [] });
+  asReviewEdit(editor(), () => replace("30", "45"));
+  asReviewEdit(editor(), () =>
+    act(() => {
+      expect(editor().undo()).toBe(true);
+    }),
+  );
+  expect(hasUnstoredOwnEdits(SESSION_ID)).toBe(false);
+  replace("Pay", "Settle");
+  expect(hasUnstoredOwnEdits(SESSION_ID)).toBe(true);
 });
 
 test("an undone step takes back only its own changes, once", () => {
