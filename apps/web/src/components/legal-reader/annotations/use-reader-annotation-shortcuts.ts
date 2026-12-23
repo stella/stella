@@ -15,25 +15,26 @@ import { useEffectiveHotkey } from "@/lib/use-effective-shortcuts";
  * their own undo: a keystroke typed into one never reaches the marks, and
  * the browser's default stays untouched everywhere the reader does not act.
  *
- * The reader is its text and `surfaceRefs`, the floating bars it portals out
- * of the text.
+ * The reader is its text and what `ownsEvent` claims: the floating bar it
+ * portals out of the text, with the menus opened from it.
  */
 export const useReaderAnnotationShortcuts = ({
   onRedo,
   onUndo,
+  ownsEvent,
   scrollContainerRef,
-  surfaceRefs,
 }: {
   onRedo: () => Promise<void>;
   onUndo: () => Promise<void>;
+  ownsEvent: (event: Event) => boolean;
   scrollContainerRef: RefObject<HTMLElement | null>;
-  surfaceRefs: readonly RefObject<HTMLElement | null>[];
 }): void => {
   // Whether the last press or focus landed on the reader. Text selection does
   // not move focus, so focus alone would miss the reader that was just marked.
   const engaged = useRef(false);
   const undo = useLatestCallback(onUndo);
   const redo = useLatestCallback(onRedo);
+  const isOnBar = useLatestCallback(ownsEvent);
 
   useMountEffect(() => {
     const root = scrollContainerRef.current;
@@ -44,9 +45,7 @@ export const useReaderAnnotationShortcuts = ({
     const follow = (event: Event) => {
       const target = event.target;
       engaged.current =
-        target instanceof Node &&
-        (root.contains(target) ||
-          surfaceRefs.some((ref) => ref.current?.contains(target) === true));
+        (target instanceof Node && root.contains(target)) || isOnBar(event);
     };
     const options = { capture: true, signal: controller.signal };
     root.ownerDocument.addEventListener("pointerdown", follow, options);
