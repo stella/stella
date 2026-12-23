@@ -40,7 +40,45 @@ const TooltipProvider = ({
   <TooltipPrimitive.Provider delay={delay} {...props} />
 );
 
-const Tooltip = TooltipPrimitive.Root;
+/**
+ * Whether focus came to a trigger because the popup it opened has closed. The
+ * trigger then reads as closed, and the popup that held the focus is gone
+ * from the page, which leaves no previous focus. A reader who tabs to the
+ * trigger comes from another element.
+ */
+const isFocusHandedBack = ({
+  event,
+  reason,
+  trigger,
+}: TooltipPrimitive.Root.ChangeEventDetails): boolean => {
+  if (reason !== "trigger-focus" || trigger === undefined) {
+    return false;
+  }
+  const expanded = trigger.getAttribute("aria-expanded");
+  const opensPopup = expanded !== null || trigger.hasAttribute("aria-haspopup");
+  return opensPopup && expanded !== "true" && event.relatedTarget === null;
+};
+
+/**
+ * Opens on hover and when the reader moves focus to the trigger, not when the
+ * menu, popover or dialog the trigger opened hands its focus back: that
+ * tooltip would take the reader's next Escape.
+ */
+const Tooltip = <Payload,>({
+  onOpenChange,
+  ...props
+}: TooltipPrimitive.Root.Props<Payload>) => (
+  <TooltipPrimitive.Root
+    onOpenChange={(open, details) => {
+      if (open && isFocusHandedBack(details)) {
+        details.cancel();
+        return;
+      }
+      onOpenChange?.(open, details);
+    }}
+    {...props}
+  />
+);
 
 const TooltipTrigger = (props: TooltipPrimitive.Trigger.Props) => (
   <TooltipPrimitive.Trigger data-slot="tooltip-trigger" {...props} />

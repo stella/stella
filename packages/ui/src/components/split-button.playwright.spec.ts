@@ -301,3 +301,85 @@ test("uses visible text as the primary name when no icon label is supplied", asy
   );
   await expect(page.getByRole("menu")).toBeHidden();
 });
+
+const tooltips = (page: Page) => page.locator('[data-slot="tooltip-popup"]');
+
+const CLOSINGS = [
+  {
+    closing: "Escape in the menu",
+    query: "",
+    popup: "menu",
+    close: async (page: Page) => await page.keyboard.press("Escape"),
+  },
+  {
+    closing: "choosing a menu item by keyboard",
+    query: "",
+    popup: "menu",
+    close: async (page: Page) => await page.keyboard.press("Enter"),
+  },
+  {
+    closing: "Escape in the popover",
+    query: "?surface=popover",
+    popup: "dialog",
+    close: async (page: Page) => await page.keyboard.press("Escape"),
+  },
+] as const;
+
+for (const { closing, query, popup, close } of CLOSINGS) {
+  test(
+    `${closing} returns the focus without the trigger's tooltip`,
+    { tag: "@webkit" },
+    async ({ page }) => {
+      await openFixture(page, query);
+      const trigger = page.getByRole("button", { name: menuName });
+      await trigger.focus();
+      await page.keyboard.press("Enter");
+      await expect(page.getByRole(popup)).toBeVisible();
+      await expect(trigger).not.toBeFocused();
+      await close(page);
+      await expect(page.getByRole(popup)).toHaveCount(0);
+      await expect(trigger).toBeFocused();
+      // Only a visible focus opens a tooltip, so without one the next line
+      // would hold for another reason.
+      expect(
+        await trigger.evaluate((node) => node.matches(":focus-visible")),
+      ).toBe(true);
+      await expect(tooltips(page)).toHaveCount(0);
+
+      // An open tooltip keeps Escape from the page; this one gets there.
+      await page.evaluate(() => {
+        window.addEventListener("keydown", ({ key }) => {
+          document.documentElement.dataset["heard"] = key;
+        });
+      });
+      await page.keyboard.press("Escape");
+      await expect(page.locator("html")).toHaveAttribute(
+        "data-heard",
+        "Escape",
+      );
+
+      await trigger.hover();
+      await expect(tooltips(page)).toHaveText(menuName);
+    },
+  );
+}
+
+test("the chevron names itself when the reader tabs to it, also after its menu", async ({
+  page,
+}) => {
+  await openFixture(page);
+  const trigger = page.getByRole("button", { name: menuName });
+  const tabToTrigger = async () => {
+    await page.getByRole("button", { name: primaryName }).focus();
+    await page.keyboard.press("Tab");
+    await expect(trigger).toBeFocused();
+    await expect(tooltips(page)).toHaveText(menuName);
+  };
+  await tabToTrigger();
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("menu")).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("menu")).toHaveCount(0);
+  await expect(tooltips(page)).toHaveCount(0);
+  await tabToTrigger();
+});
