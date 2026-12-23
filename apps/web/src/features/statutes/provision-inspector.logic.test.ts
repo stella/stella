@@ -24,6 +24,7 @@ const payload = {
   statuteTitle: "Občanský zákoník",
   versionCount: 3,
   versionValidFrom: "2024-01-01",
+  wording: { type: "on_day", day: "2024-06-01" },
 } satisfies ProvisionViewPayload;
 
 describe("isProvisionViewPayload", () => {
@@ -111,6 +112,28 @@ describe("isProvisionViewPayload", () => {
   });
 });
 
+describe("the wording a payload names", () => {
+  test.each([
+    undefined,
+    null,
+    { type: "on_day" },
+    { type: "on_day", day: "2024-02-30" },
+    { type: "printed", anchorId: "" },
+    { type: "other", day: "2024-01-01" },
+  ])("%j is refused", (wording) => {
+    expect(isProvisionViewPayload({ ...payload, wording })).toBe(false);
+  });
+
+  test("a wording picked off the page is kept", () => {
+    expect(
+      isProvisionViewPayload({
+        ...payload,
+        wording: { type: "printed", anchorId: "paragraf-47~2" },
+      }),
+    ).toBe(true);
+  });
+});
+
 describe("provisionTabId", () => {
   test("the same provision of the same consolidation is the same tab", () => {
     // Everything but the two keys differs, which is what a second opening
@@ -127,6 +150,14 @@ describe("provisionTabId", () => {
     expect(createProvisionViewTab(reopened).id).toBe(
       createProvisionViewTab(payload).id,
     );
+  });
+
+  test("another wording printed under the number is another tab", () => {
+    const printed = (anchorId: string) =>
+      provisionTabId({ ...payload, wording: { type: "printed", anchorId } });
+
+    expect(printed("paragraf-47")).toBe(provisionTabId(payload));
+    expect(printed("paragraf-47~2")).not.toBe(provisionTabId(payload));
   });
 
   test("another provision, or the same one in another consolidation, is another tab", () => {

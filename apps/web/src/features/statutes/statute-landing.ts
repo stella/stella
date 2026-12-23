@@ -1,18 +1,24 @@
 import { statuteAnchorSchemeFor } from "@stll/api-contract/statute-anchor-schemes";
 import { resolveDocumentAnchor } from "@stll/legal-ast/document-ast";
 import type { Block } from "@stll/legal-ast/document-ast";
+import { anchorsRead } from "@stll/legal-ast/provision-wording";
+
+import { versionAnchors } from "@/features/statutes/provision-reading";
+import type { StatuteTextVersion } from "@/features/statutes/provision-reading";
 
 export type StatuteLandingRequest = {
   /** The blocks on screen: the act's head, or all of it. */
   blocks: readonly Block[];
   /** Whether `blocks` is the whole act. */
   complete: boolean;
-  /** The statute's country, whose publisher's grammar its anchors are in. */
-  country: string;
+  /** The consolidation, whose publisher's grammar its anchors are in. */
+  version: StatuteTextVersion;
   /** The outline entry the URL's jump names exactly, when one does. */
   exactJumpId: string | null;
   /** The URL's fragment, without its `#`; empty when it has none. */
   requestedAnchorId: string;
+  /** The day the fragment's provision is read for. */
+  wordingDay: string;
   /** The provision designation the URL asked the reader to open at. */
   requestedJump: string | undefined;
   /**
@@ -28,7 +34,10 @@ export type StatuteLandingRequest = {
  * local id goes to the block the publisher namespaced it under; a fragment
  * that names a block exactly is the browser's to land on, unless the block
  * arrived after the page did. While only the act's head is on screen, a
- * target that is not in it may be in the rest, so the landing waits.
+ * target that is not in it may be in the rest, so the landing waits; so may
+ * another wording of a provision the head prints with a date. Where no
+ * wording is determined for the day, the page lands on the first one printed,
+ * with the others after it.
  *
  * `jumps` are taken in order; the last one is where the reader ends up.
  */
@@ -38,25 +47,37 @@ export type StatuteLanding =
 export const statuteLanding = ({
   blocks,
   complete,
-  country,
   exactJumpId,
   requestedAnchorId,
   requestedJump,
   browserLands,
+  version,
+  wordingDay,
 }: StatuteLandingRequest): StatuteLanding => {
   const rendered = new Set(blocks.map(({ anchorId }) => anchorId));
   const jumpTarget = requestedJump === undefined ? null : exactJumpId;
-  const hashTarget =
+  const read =
     requestedAnchorId === ""
       ? null
-      : (resolveDocumentAnchor(
-          { blocks, scheme: statuteAnchorSchemeFor(country) },
-          requestedAnchorId,
-        )?.anchorId ?? null);
+      : versionAnchors({
+          blocks,
+          version,
+          wording: { type: "on_day", day: wordingDay },
+        })(requestedAnchorId);
+  const statute = { blocks, scheme: statuteAnchorSchemeFor(version.country) };
+  const hashTarget =
+    read === null
+      ? null
+      : (anchorsRead(read)
+          .map((anchor) => resolveDocumentAnchor(statute, anchor))
+          .find((block) => block !== null)?.anchorId ?? null);
+  const readsDatedWording =
+    read !== null && (read.type === "undetermined" || read.wording !== null);
   const jumpMissing =
     requestedJump !== undefined &&
     (jumpTarget === null || !rendered.has(jumpTarget));
-  const hashMissing = requestedAnchorId !== "" && hashTarget === null;
+  const hashMissing =
+    requestedAnchorId !== "" && (hashTarget === null || readsDatedWording);
 
   if (!complete && (jumpMissing || hashMissing)) {
     return { type: "wait" };

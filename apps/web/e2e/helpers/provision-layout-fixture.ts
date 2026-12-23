@@ -303,6 +303,7 @@ export const installProvisionLayoutFixture = async (
               language: "cs",
               anchorId: "par_2895",
               citedAnchorId: null,
+              wordingOnDay: { status: "undated" },
               headings: [],
               heading: {
                 id: "heading-2895",

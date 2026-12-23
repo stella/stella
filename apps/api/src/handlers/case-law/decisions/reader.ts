@@ -18,7 +18,10 @@ import { provisionHeadingAnchor } from "@stll/legal-ast/provision-preview";
 
 import { resolvedDecisionBodyOf } from "@/api/handlers/case-law/decisions/body-payload";
 import { listDecisionProvisionsHandler } from "@/api/handlers/case-law/provisions/list-for-decision";
-import { attachDecisionProvisionPreviews } from "@/api/handlers/case-law/provisions/previews-for-decision";
+import {
+  attachDecisionProvisionPreviews,
+  citationAsOf,
+} from "@/api/handlers/case-law/provisions/previews-for-decision";
 import type { SafeId } from "@/api/lib/branded-types";
 import type { CaseLawPublicReadDb } from "@/api/lib/case-law-public-read-db";
 import { caseLawPublicReadDb } from "@/api/lib/case-law-public-read-db";
@@ -175,6 +178,9 @@ const locateProvisionAnchors = async ({
           statuteAnchorNestingFor(row.jurisdiction),
         ),
         cited_anchor: row.anchor,
+        as_of:
+          citationAsOf(row, decisionDate) ??
+          panic("A previewed provision has no reading day"),
       },
     });
   }

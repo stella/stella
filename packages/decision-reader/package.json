@@ -27,6 +27,8 @@
     "./fallback-legal-anchors": "./src/fallback-legal-anchors.ts",
     "./headnote-block": "./src/headnote-block.tsx",
     "./provision-anchors": "./src/provision-anchors.ts",
+    "./printed-wording-date": "./src/printed-wording-date.tsx",
+    "./printed-wording-date.logic": "./src/printed-wording-date.logic.ts",
     "./provision-card.logic": "./src/provision-card.logic.ts",
     "./publisher-credit": "./src/publisher-credit.tsx",
     "./query-marks": "./src/query-marks.ts",

@@ -39,6 +39,7 @@ const BENCH_PROVISION = {
     statuteTitle: "99/1963 Sb., Občanský soudní řád",
     versionCount: 1,
     versionValidFrom: "2022-09-01",
+    wording: { type: "on_day", day: "2022-09-01" },
   },
   preview: null,
 } satisfies CitedProvisionTarget;

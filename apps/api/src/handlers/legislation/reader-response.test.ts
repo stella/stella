@@ -239,6 +239,7 @@ test("citation previews cap block count and serialize within their derived byte 
         language: text,
         anchorId: text,
         citedAnchorId: text,
+        wordingOnDay: { status: "undated" },
         headings: Array.from(
           { length: PREVIEW_HEADING_MAX + 1 },
           () => heading,
@@ -266,6 +267,7 @@ test("citation previews preserve their metadata through response encoding", asyn
     language: "cs",
     anchorId: "par_1",
     citedAnchorId: null,
+    wordingOnDay: { status: "undated" as const },
     headings: [],
     heading: null,
     blocks: [
@@ -314,6 +316,7 @@ test("reader plain text keeps literal markup and entities as text", () => {
           language: "cs",
           anchorId: "par_1",
           citedAnchorId: null,
+          wordingOnDay: { status: "undated" },
           headings: [],
           heading: null,
           blocks: [{ id: "1", anchorId: "par_1", text }],

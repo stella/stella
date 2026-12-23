@@ -23,6 +23,8 @@ export type StatuteLink = {
   asOf: string | null;
   citedAnchorIds?: readonly string[] | undefined;
   params: StatuteRouteParams;
+  /** The day the anchor is read for, where the act prints dated wordings. */
+  wordingDay?: string | undefined;
 };
 
 /**
@@ -44,13 +46,20 @@ const readAnchor = (hash: string): string | null => {
   return Result.try(() => decodeURIComponent(fragment)).unwrapOr(null);
 };
 
-/** The `?asOf` day, read by the statute page's own search schema. */
-const readAsOf = (searchParams: URLSearchParams): string | null => {
+/** The days a link names, read by the statute page's own search schema. */
+const readDays = (
+  searchParams: URLSearchParams,
+): Pick<StatuteLink, "asOf" | "wordingDay"> => {
   const search = v.safeParse(
     publicStatuteSearchSchema,
     Object.fromEntries(searchParams),
   );
-  return search.success ? (search.output.asOf ?? null) : null;
+  return search.success
+    ? {
+        asOf: search.output.asOf ?? null,
+        wordingDay: search.output.wordingDay,
+      }
+    : { asOf: null };
 };
 
 /** The consolidation a statute link resolved to, as the corpus reads it. */
@@ -67,7 +76,7 @@ type LinkedStatute = {
 /** The inspector tab a statute link opens: the act, landing on its anchor. */
 export const createStatuteLinkTab = (
   statute: LinkedStatute,
-  { anchor, citedAnchorIds }: StatuteLink,
+  { anchor, citedAnchorIds, wordingDay }: StatuteLink,
 ) =>
   createStatuteViewTab({
     country: statute.country,
@@ -79,6 +88,7 @@ export const createStatuteLinkTab = (
     versionValidFrom: statute.versionValidFrom,
     ...(anchor === null ? {} : { anchorId: anchor }),
     citedAnchorIds,
+    wordingDay,
   });
 
 /**
@@ -151,7 +161,7 @@ export const classifyChatHttpLink = (
         type: "statute",
         link: {
           anchor: readAnchor(url.hash),
-          asOf: readAsOf(url.searchParams),
+          ...readDays(url.searchParams),
           params: resolved.params,
         },
       };

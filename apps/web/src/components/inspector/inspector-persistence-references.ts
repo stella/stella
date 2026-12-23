@@ -84,6 +84,7 @@ registerInspectorPersistenceReference({
     statuteTitle,
     versionCount,
     versionValidFrom,
+    wording,
   }) => ({
     anchorId,
     documentId,
@@ -93,6 +94,7 @@ registerInspectorPersistenceReference({
     statuteTitle,
     versionCount,
     versionValidFrom,
+    wording,
     ...(highlightAnchorId === undefined ? {} : { highlightAnchorId }),
   }),
 });

@@ -5,12 +5,18 @@ import * as v from "valibot";
 
 import { numberFromString } from "@stll/api-contract/http-input";
 import type { PublicCountrySurface } from "@stll/api-contract/public-country-capability";
+import { legalToday } from "@stll/api-contract/public-country-legal-day";
+import type { LegalToday } from "@stll/api-contract/public-country-legal-day";
 import { statuteAnchorSchemeFor } from "@stll/api-contract/statute-anchor-schemes";
+import { wordingDayOf } from "@stll/api-contract/statute-version";
 import { mapWithConcurrency } from "@stll/concurrency";
 
 import { allOf } from "@/api/db/predicates";
 import { legislationDocuments, legislationSources } from "@/api/db/schema";
-import { readProvision } from "@/api/handlers/legislation/provision-text";
+import {
+  everyPrintedReading,
+  readProvision,
+} from "@/api/handlers/legislation/provision-text";
 import {
   provisionWordingChange,
   type VersionProvisionReading,
@@ -89,6 +95,7 @@ type ProvisionHistoryOptions = {
   legislationDb: LegislationReadDb;
   /** The surface this read answers for; its country list decides publication. */
   surface: PublicCountrySurface;
+  today?: LegalToday;
 };
 
 type VersionCursor = {
@@ -164,6 +171,7 @@ export const readProvisionHistoryHandler = async ({
   query,
   legislationDb,
   surface,
+  today = legalToday,
 }: ProvisionHistoryOptions) => {
   const limit = normalizeTenantPageLimit(
     query.limit ?? LIMITS.legislationProvisionHistoryPageSizeDefault,
@@ -230,12 +238,17 @@ export const readProvisionHistoryHandler = async ({
       if (structure.type !== "blocks") {
         return { type: "unavailable" };
       }
-      const reading = readProvision(
-        {
-          blocks: structure.blocks,
-          scheme: statuteAnchorSchemeFor(version.country),
-        },
-        anchor,
+      const reading = everyPrintedReading(
+        readProvision(
+          {
+            blocks: structure.blocks,
+            scheme: statuteAnchorSchemeFor(version.country),
+          },
+          {
+            anchorId: anchor,
+            day: wordingDayOf(version, today(version.country)),
+          },
+        ),
       );
       return reading === null ? { type: "absent" } : { type: "found", reading };
     },
