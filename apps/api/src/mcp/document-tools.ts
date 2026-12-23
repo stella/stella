@@ -603,17 +603,20 @@ const loadVersionHistory = async ({
   };
 };
 
+type DocumentField = {
+  content: FieldContent;
+  id: SafeId<"field">;
+  propertyId: SafeId<"property">;
+};
+
 /**
  * A field as `read_document` returns it. The previews and conversion states of
  * a file serve the web interface and repeat parts of the document, so no
  * caller receives them.
  */
-const documentFieldOutput = <TField extends { content: FieldContent }>({
-  content,
-  ...field
-}: TField) => {
+const documentFieldOutput = ({ content, id, propertyId }: DocumentField) => {
   if (content.type !== "file") {
-    return { ...field, content };
+    return { id, propertyId, content };
   }
   const {
     pdfDerivative: _pdfDerivative,
@@ -622,18 +625,14 @@ const documentFieldOutput = <TField extends { content: FieldContent }>({
     thumbnailFileId: _thumbnailFileId,
     ...file
   } = content;
-  return { ...field, content: file };
+  return { id, propertyId, content: file };
 };
 
 type CurrentDocumentForState = {
   currentVersionCreatedAt: Date;
   currentVersionId: SafeId<"entityVersion">;
   processingFileFieldId: SafeId<"field"> | null;
-  fields: {
-    content: FieldContent;
-    id: SafeId<"field">;
-    propertyId: SafeId<"property">;
-  }[];
+  fields: DocumentField[];
 };
 
 type DocumentContentState =
