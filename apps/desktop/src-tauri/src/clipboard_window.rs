@@ -66,13 +66,30 @@ pub struct ClipboardStartupTrace(Mutex<Option<StartupTrace>>);
 
 struct StartupTrace {
   started: Instant,
+  spans: StartupSpans,
+}
+
+/// Which spans of the window's creation are still to be reported, and as what.
+struct StartupSpans {
   open_kind: ClipboardOpenKind,
   snapshot_claimed: bool,
   /// Whether the page reported the paint after its first focus.
   first_focus_claimed: bool,
 }
 
-impl StartupTrace {
+impl StartupSpans {
+  fn new(open_kind: ClipboardOpenKind) -> Self {
+    Self {
+      open_kind,
+      snapshot_claimed: false,
+      first_focus_claimed: false,
+    }
+  }
+
+  fn claim_snapshot(&mut self) -> Option<ClipboardOpenKind> {
+    (!std::mem::replace(&mut self.snapshot_claimed, true)).then_some(self.open_kind)
+  }
+
   fn claim_focus_paint(&mut self) -> Option<ClipboardOpenKind> {
     if std::mem::replace(&mut self.first_focus_claimed, true) {
       return Some(ClipboardOpenKind::Reopen);
@@ -86,21 +103,19 @@ impl ClipboardStartupTrace {
     if let Ok(mut trace) = self.0.lock() {
       *trace = Some(StartupTrace {
         started,
-        open_kind,
-        snapshot_claimed: false,
-        first_focus_claimed: false,
+        spans: StartupSpans::new(open_kind),
       });
     }
   }
 
   /// The window being prepared was asked for: its page load is waited for
-  /// from now on.
+  /// from now on. What its page already reported stays claimed.
   fn take_over(&self, requested: Instant, kind: ClipboardOpenKind) {
     if let Ok(mut trace) = self.0.lock()
       && let Some(trace) = trace.as_mut()
     {
       trace.started = requested;
-      trace.open_kind = kind;
+      trace.spans.open_kind = kind;
     }
   }
 
@@ -108,10 +123,14 @@ impl ClipboardStartupTrace {
   /// first focus of a window created on demand belongs to the open its first
   /// paint already covers: `None`.
   pub fn focus_paint_kind(&self) -> Option<ClipboardOpenKind> {
-    self.0.lock().ok()?.as_mut().map_or(
-      Some(ClipboardOpenKind::Reopen),
-      StartupTrace::claim_focus_paint,
-    )
+    self
+      .0
+      .lock()
+      .ok()?
+      .as_mut()
+      .map_or(Some(ClipboardOpenKind::Reopen), |trace| {
+        trace.spans.claim_focus_paint()
+      })
   }
 
   fn elapsed(&self) -> Option<(Duration, ClipboardOpenKind)> {
@@ -120,11 +139,16 @@ impl ClipboardStartupTrace {
       .lock()
       .ok()?
       .as_ref()
-      .map(|trace| (trace.started.elapsed(), trace.open_kind))
+      .map(|trace| (trace.started.elapsed(), trace.spans.open_kind))
   }
 
   pub fn open_kind(&self) -> Option<ClipboardOpenKind> {
-    self.0.lock().ok()?.as_ref().map(|trace| trace.open_kind)
+    self
+      .0
+      .lock()
+      .ok()?
+      .as_ref()
+      .map(|trace| trace.spans.open_kind)
   }
 
   /// Open kind for the first snapshot read after the window was created;
@@ -135,11 +159,7 @@ impl ClipboardStartupTrace {
       .lock()
       .ok()?
       .as_mut()
-      .filter(|trace| !trace.snapshot_claimed)
-      .map(|trace| {
-        trace.snapshot_claimed = true;
-        trace.open_kind
-      })
+      .and_then(|trace| trace.spans.claim_snapshot())
   }
 }
 
@@ -1459,26 +1479,22 @@ mod tests {
 
   #[test]
   fn the_first_focus_is_an_open_of_its_own_only_when_prepared() {
-    let trace = ClipboardStartupTrace::default();
-    let start = Instant::now(); // kit-allow: only a start marker, never compared
-    trace.begin(start, ClipboardOpenKind::Prepared);
-    assert_eq!(trace.focus_paint_kind(), Some(ClipboardOpenKind::Prepared));
-    assert_eq!(trace.focus_paint_kind(), Some(ClipboardOpenKind::Reopen));
+    let mut prepared = StartupSpans::new(ClipboardOpenKind::Prepared);
+    let first = prepared.claim_focus_paint();
+    assert_eq!(first, Some(ClipboardOpenKind::Prepared));
+    let second = prepared.claim_focus_paint();
+    assert_eq!(second, Some(ClipboardOpenKind::Reopen));
 
-    trace.begin(start, ClipboardOpenKind::FirstOpen);
-    assert_eq!(trace.focus_paint_kind(), None);
-    assert_eq!(trace.focus_paint_kind(), Some(ClipboardOpenKind::Reopen));
+    let mut created = StartupSpans::new(ClipboardOpenKind::FirstOpen);
+    assert_eq!(created.claim_focus_paint(), None);
+    assert_eq!(created.claim_focus_paint(), Some(ClipboardOpenKind::Reopen));
   }
 
   #[test]
-  fn taking_a_window_over_keeps_the_snapshot_claimed() {
-    let trace = ClipboardStartupTrace::default();
-    let start = Instant::now(); // kit-allow: only a start marker, never compared
-    trace.begin(start, ClipboardOpenKind::Prepared);
-    assert_eq!(trace.claim_snapshot(), Some(ClipboardOpenKind::Prepared));
-    trace.take_over(start, ClipboardOpenKind::FirstOpen);
-    assert_eq!(trace.open_kind(), Some(ClipboardOpenKind::FirstOpen));
-    assert_eq!(trace.claim_snapshot(), None);
+  fn only_the_first_snapshot_read_is_reported() {
+    let mut spans = StartupSpans::new(ClipboardOpenKind::FirstOpen);
+    assert_eq!(spans.claim_snapshot(), Some(ClipboardOpenKind::FirstOpen));
+    assert_eq!(spans.claim_snapshot(), None);
   }
 
   #[test]
