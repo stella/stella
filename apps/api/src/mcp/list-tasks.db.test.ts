@@ -363,7 +363,7 @@ describe("a task with more links than one read lists", () => {
         async (tx) =>
           await fn(
             new Proxy(tx, {
-              get: (target, property) =>
+              get: (target, property): unknown =>
                 property === "$count"
                   ? async () => await Promise.resolve(0)
                   : Reflect.get(target, property, target),
