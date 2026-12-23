@@ -27,7 +27,14 @@ export default {
       createOnce(context) {
         return {
           Literal(node) {
-            if (isStringLiteral(node) && ENDPOINT.test(node.value)) {
+            const parentType = node.parent?.type;
+            if (
+              isStringLiteral(node) &&
+              parentType !== "ImportDeclaration" &&
+              parentType !== "ExportNamedDeclaration" &&
+              parentType !== "ExportAllDeclaration" &&
+              ENDPOINT.test(node.value)
+            ) {
               context.report({ node, messageId: "useOwner" });
             }
           },
