@@ -1,6 +1,7 @@
 import { Link } from "@tanstack/react-router";
 import { useTranslations } from "use-intl";
 
+import type { LibraryContributor } from "@stll/api-contract/library-contributors";
 import { Badge } from "@stll/ui/badge";
 import { Button } from "@stll/ui/button";
 import {
@@ -9,6 +10,7 @@ import {
   CheckIcon,
   FileTextIcon,
   LibraryIcon,
+  PencilIcon,
   UploadIcon,
   XIcon,
 } from "@stll/ui/icons";
@@ -16,6 +18,7 @@ import { ScrollArea } from "@stll/ui/scroll-area";
 import { StatusMark } from "@stll/ui/status-mark";
 import { TruncatedText } from "@stll/ui/truncated-text";
 
+import type { EditedBook } from "@/features/library/components/edit-book-dialog";
 import type { LibraryCollectionItem } from "@/features/library/components/library-collections-rail";
 import {
   collectionColorTokens,
@@ -32,6 +35,7 @@ export type LibraryInspectorWork = {
   id: string;
   title: string;
   authors: string[];
+  contributors: LibraryContributor[];
   workKind: string;
   jurisdiction: string | null;
   primaryActEli: string | null;
@@ -40,8 +44,9 @@ export type LibraryInspectorWork = {
     id: string;
     editionLabel: string | null;
     publicationYear: number | null;
-    publisher?: string | null;
-    isbn?: string | null;
+    publisher: string | null;
+    publicationPlace: string | null;
+    isbn: string | null;
     editorialCutoffDate?: string | null;
     sourceFilename: string;
     activeRevisionId: string | null;
@@ -57,18 +62,22 @@ export const LibraryWorkInspector = ({
   work,
   collections,
   canCreate,
+  canUpdate,
   isUpdatingCollections = false,
   showJurisdiction = false,
   onClose,
+  onEditBook,
   onUploadEdition,
   onToggleCollection,
 }: {
   work: LibraryInspectorWork;
   collections: readonly LibraryCollectionItem[];
   canCreate: boolean;
+  canUpdate: boolean;
   isUpdatingCollections?: boolean;
   showJurisdiction?: boolean;
   onClose: () => void;
+  onEditBook: (book: EditedBook) => void;
   onUploadEdition: (work: LibraryInspectorWork) => void;
   onToggleCollection: (
     work: LibraryInspectorWork,
@@ -244,6 +253,9 @@ export const LibraryWorkInspector = ({
                         {edition.publisher ? (
                           <span>{edition.publisher}</span>
                         ) : null}
+                        {edition.publicationPlace ? (
+                          <span>{edition.publicationPlace}</span>
+                        ) : null}
                         {edition.publicationYear !== null ? (
                           <span>{String(edition.publicationYear)}</span>
                         ) : null}
@@ -265,6 +277,18 @@ export const LibraryWorkInspector = ({
                         <FileTextIcon className="size-3 shrink-0" />
                         <TruncatedText>{edition.sourceFilename}</TruncatedText>
                       </div>
+                      {canUpdate ? (
+                        <div>
+                          <Button
+                            onClick={() => onEditBook({ edition, work })}
+                            size="xs"
+                            variant="ghost"
+                          >
+                            <PencilIcon className="size-3.5" />
+                            {t("internalLibrary.editDetails")}
+                          </Button>
+                        </div>
+                      ) : null}
                     </li>
                   );
                 })}

@@ -620,6 +620,7 @@
       "legalSourceEntityLimitReached": "Este assunto atingiu o limite de itens, portanto não foi possível criar o documento.",
       "legalSourceFilePropertyMissing": "Este assunto não tem uma propriedade de arquivo, portanto não foi possível criar o documento.",
       "letterheadNotApplied": "Não foi possível adicionar o papel timbrado. Verifique os cabeçalhos e rodapés ou desative o papel timbrado e tente de novo.",
+      "libraryTitlePageUnreadable": "As primeiras páginas deste arquivo não têm texto legível. Insira as pessoas manualmente.",
       "localRunAnonymizedRefusal": "O agente de programação do seu computador lê seus documentos como estão, então uma mensagem para ele não pode ser anonimizada. Envie-a sem anonimização.",
       "matterContactCapacityExceeded": "Este caso tem mais contatos do que é possível exibir. Remova vínculos visíveis com contatos para exibir os contatos restantes.",
       "matterContactCapacityReached": "Este caso atingiu o limite de contatos. Remova um vínculo com um contato antes de adicionar outro.",
