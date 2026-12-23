@@ -70,9 +70,6 @@ type MatterMenuBaseCallbacks = {
   onDelete: () => void;
   onArchive: () => void;
   isPinned: boolean;
-  // Personal matters are creator-only until promoted; the backend
-  // rejects member adds with 400, so hide the affordance here.
-  isPersonal: boolean;
   canUpdate: boolean;
 };
 
@@ -117,7 +114,7 @@ export const MatterMenuItems = (props: MatterMenuCallbacks) => {
         <PenLineIcon />
         {t("common.rename")}
       </MenuItem>
-      {!props.isPersonal && lifecycle.editing === "editable" && (
+      {props.canUpdate && lifecycle.editing === "editable" && (
         <MenuItem onClick={props.onAddMember}>
           <UserPlusIcon />
           {t("workspaces.members.addMember")}
@@ -311,7 +308,6 @@ export const useMatterActions = (
 
   const base = {
     canUpdate,
-    isPersonal: !target.client,
     isPinned,
     onAddMember: () => setAddMemberOpen(true),
     onCopyLink: () => {
