@@ -1,4 +1,7 @@
 import { panic } from "better-result";
+import { readdir } from "node:fs/promises";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
 
 import { STAGING_STELLA_ORIGINS } from "@stll/browser-page/stella-origins";
 
@@ -144,7 +147,7 @@ if (buildTarget !== "e2e") {
   }
 }
 
-// The release build never trusts staging, even through WXT_STELLA_ORIGINS,
+// The release build never trusts staging, even through STELLA_EXTENSION_ORIGINS,
 // and without that override it trusts exactly the production origins.
 if (buildTarget === "production") {
   for (const origin of STAGING_STELLA_ORIGINS) {
@@ -158,5 +161,50 @@ if (buildTarget === "production") {
     !exactSet(contentScripts.at(0)?.matches, RELEASE_CONTENT_SCRIPT_MATCHES)
   ) {
     panic("Production extension must trust exactly the production origins");
+  }
+}
+
+const FORBIDDEN_BUNDLE_PATTERNS = [
+  { label: "process.env", pattern: /\bprocess\.env\b/u },
+  { label: "eval(", pattern: /(?<![.$\w])eval\s*\(/u },
+  { label: "new Function", pattern: /\bnew\s+Function\b/u },
+  {
+    label: "sourceMappingURL",
+    pattern: /(?:\/\/|\/\*)[#@]\s*sourceMappingURL=/u,
+  },
+] as const;
+
+const collectJsFiles = async (dir: string): Promise<string[]> => {
+  const entries = await readdir(dir, { withFileTypes: true });
+  const files: string[] = [];
+  for (const entry of entries) {
+    const fullPath = path.join(dir, entry.name);
+    if (entry.isDirectory()) {
+      for (const child of await collectJsFiles(fullPath)) {
+        files.push(child);
+      }
+    } else if (entry.isFile() && entry.name.endsWith(".js")) {
+      files.push(fullPath);
+    }
+  }
+  return files;
+};
+
+const manifestDir =
+  typeof manifestPath === "string"
+    ? path.dirname(manifestPath)
+    : path.dirname(fileURLToPath(manifestPath));
+const jsFiles = await collectJsFiles(manifestDir);
+if (jsFiles.length === 0) {
+  panic(`No built .js bundles found in ${manifestDir}`);
+}
+for (const filePath of jsFiles) {
+  const content = await Bun.file(filePath).text();
+  for (const { label, pattern } of FORBIDDEN_BUNDLE_PATTERNS) {
+    if (pattern.test(content)) {
+      panic(
+        `Built extension bundle ${path.basename(filePath)} must not contain ${label}`,
+      );
+    }
   }
 }

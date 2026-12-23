@@ -1,6 +1,10 @@
 import { Link } from "@tanstack/react-router";
 import { useTranslations } from "use-intl";
 
+import type {
+  LibraryCitationStatus,
+  LibraryParseStatus,
+} from "@stll/api-contract/library";
 import type { LibraryContributor } from "@stll/api-contract/library-contributors";
 import { Badge } from "@stll/ui/badge";
 import { Button } from "@stll/ui/button";
@@ -27,7 +31,7 @@ import {
 import {
   formatStatuteEliChip,
   formatWorkKindLabel,
-  presentLibraryRevisionStatus,
+  presentLibraryEditionStatus,
 } from "@/features/library/library-presentation";
 import { useFormatter } from "@/i18n/formatting-context";
 
@@ -52,8 +56,8 @@ export type LibraryInspectorWork = {
     activeRevisionId: string | null;
     latestRevision: {
       id: string;
-      parseStatus: string;
-      citationStatus: string;
+      parseStatus: LibraryParseStatus;
+      citationStatus: LibraryCitationStatus;
     } | null;
   }[];
 };
@@ -219,7 +223,10 @@ export const LibraryWorkInspector = ({
               <ul className="divide-y">
                 {work.editions.map((edition) => {
                   const status = edition.latestRevision
-                    ? presentLibraryRevisionStatus(edition.latestRevision)
+                    ? presentLibraryEditionStatus({
+                        activeRevisionId: edition.activeRevisionId,
+                        latestRevision: edition.latestRevision,
+                      })
                     : null;
                   return (
                     <li
@@ -242,10 +249,10 @@ export const LibraryWorkInspector = ({
                               t("internalLibrary.editionNotStated")}
                           </span>
                         )}
-                        {status?.showInList ? (
+                        {status?.label ? (
                           <span className="text-muted-foreground text-2xs flex items-center gap-1">
                             <StatusMark status={status.markStatus} />
-                            {status.label}
+                            {t(status.label)}
                           </span>
                         ) : null}
                       </div>

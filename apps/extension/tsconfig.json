@@ -4,13 +4,6 @@
     "lib": ["ESNext", "DOM"],
     "types": ["bun-types", "chrome"]
   },
-  "include": [
-    ".wxt/wxt.d.ts",
-    "e2e",
-    "playwright.config.ts",
-    "scripts",
-    "src",
-    "wxt.config.ts"
-  ],
+  "include": ["e2e", "playwright.config.ts", "scripts", "src"],
   "exclude": [".output", "node_modules"]
 }

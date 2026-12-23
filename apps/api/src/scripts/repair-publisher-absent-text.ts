@@ -137,7 +137,7 @@ const apply = readApplyFlag(USAGE);
 await runScriptWithErrorOutput(async () => {
   const { rootDb } = apply
     ? await enterCaseLawMaintenanceLane()
-    : await openCaseLawReadOnlySession();
+    : await openCaseLawReadOnlySession({ reads: "paged" });
   const limit = flagInteger({
     fallback: DEFAULT_LIMIT,
     name: "limit",

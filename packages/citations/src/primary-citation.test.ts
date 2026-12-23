@@ -38,9 +38,10 @@ const UNION = {
 const STATUTE = {
   type: "statute",
   country: "CZE",
+  documentType: "zákon",
   eli: "eli/cz/sb/2012/89",
   provision: "§ 2079",
-  title: "Zákon č. 89/2012 Sb., občanský zákoník",
+  title: "89/2012 Sb., občanský zákoník",
   versionValidFrom: "2024-01-01",
 } as const satisfies PrimarySource;
 
@@ -83,7 +84,6 @@ describe("a decision or an act in a style", () => {
     { source: UNION, lacks: "the case name" },
     { source: { ...CZECH, decisionType: null }, lacks: "the type" },
     { source: { ...CZECH, decisionDate: null }, lacks: "the date" },
-    { source: STATUTE, lacks: "the kind and the number of the act" },
     {
       source: { ...STATUTE, country: "EU", provision: "Article 5" },
       lacks: "the language of the act",

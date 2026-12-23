@@ -46,7 +46,7 @@ await runScriptWithErrorOutput(async () => {
   const { ingestionDb, rootDb } =
     apply || reverse
       ? await enterCaseLawMaintenanceLane()
-      : await openCaseLawReadOnlySession();
+      : await openCaseLawReadOnlySession({ reads: "paged" });
 
   const aggregateTransaction = async <T>(
     run: (tx: Transaction) => Promise<T>,

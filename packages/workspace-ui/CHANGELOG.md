@@ -1,5 +1,19 @@
 # @stll/workspace-ui
 
+## 0.27.27
+
+### Patch Changes
+
+- Updated dependencies [[`64dc56b`](https://github.com/stella/stella/commit/64dc56b7b60edffc5f915024190ba3120cdd949e)]:
+  - @stll/ui@0.128.0
+
+## 0.27.26
+
+### Patch Changes
+
+- Updated dependencies [[`bd8d142`](https://github.com/stella/stella/commit/bd8d14230014c493bda889e1cc14e64ca302fdb1), [`52d036a`](https://github.com/stella/stella/commit/52d036a09d300a1ba37ead58343f24fa71af5a90), [`1a00bd9`](https://github.com/stella/stella/commit/1a00bd9f963a2ecb489b656e6c3a796d82a14654), [`1a00bd9`](https://github.com/stella/stella/commit/1a00bd9f963a2ecb489b656e6c3a796d82a14654), [`0d72184`](https://github.com/stella/stella/commit/0d7218489cd404e6399923203bbecc5bed27071d)]:
+  - @stll/ui@0.127.0
+
 ## 0.27.25
 
 ### Patch Changes

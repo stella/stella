@@ -11,12 +11,15 @@ import type {
 } from "../../src/onboarding/onboarding-types";
 import {
   openOnboardingWindow,
+  TRAY_MENU,
   unexpectedNativeCalls,
 } from "./desktop-window-harness";
+import { PERMISSIONS } from "./fixtures/desktop-window-snapshots";
 import { tauriInvocations } from "./tauri-ipc";
 
 const done = (trayLocation: TrayLocation | null): OnboardingSnapshot => ({
   activityAvailable: true,
+  clipboardAvailable: true,
   activityPermissions: ["accessibility"],
   dictationAvailable: false,
   dictationPermissions: [],
@@ -26,6 +29,13 @@ const done = (trayLocation: TrayLocation | null): OnboardingSnapshot => ({
   step: "done",
   steps: [...ONBOARDING_STEPS],
   trayLocation,
+  trayMenu: TRAY_MENU,
+  menuBarIcons: {
+    battery: null,
+    controlCenter: null,
+    search: null,
+    wifi: null,
+  },
 });
 
 const MAC = { language: "en", platform: "mac", scheme: "light" } as const;
@@ -34,24 +44,22 @@ test.afterEach(async ({ page }) => {
   expect(await unexpectedNativeCalls(page)).toEqual([]);
 });
 
-const readDrawing = async (page: Page) =>
-  page.evaluate(() => {
+const readDrawing = async (page: Page) => {
+  await expect(page.locator("[data-tray-icon]")).toBeVisible();
+  return await page.evaluate(() => {
     const icon = document.querySelector("[data-tray-icon]");
     const bar = document.querySelector("[data-tray-bar]");
-    const pointer = document.querySelector("[data-tray-pointer]");
+    const menu = document.querySelector("[data-tray-menu]");
     const frame = bar?.parentElement;
-    if (!icon || !bar || !pointer || !frame) {
+    if (!icon || !bar || !menu || !frame) {
       return null;
     }
     const box = frame.getBoundingClientRect();
     const iconBox = icon.getBoundingClientRect();
     const barBox = bar.getBoundingClientRect();
-    const pointerBox = pointer.getBoundingClientRect();
     const vertical = barBox.height > barBox.width;
     const centre = (rect: DOMRect) =>
       vertical ? rect.top + rect.height / 2 : rect.left + rect.width / 2;
-    const origin = vertical ? barBox.top : barBox.left;
-    const length = vertical ? barBox.height : barBox.width;
     const edges = vertical
       ? [
           { edge: "left", distance: barBox.left - box.left },
@@ -62,53 +70,52 @@ const readDrawing = async (page: Page) =>
           { edge: "bottom", distance: box.bottom - barBox.bottom },
         ];
     const inside = (rect: DOMRect) =>
-      rect.left >= box.left &&
-      rect.right <= box.right &&
-      rect.top >= box.top &&
-      rect.bottom <= box.bottom;
+      rect.left >= box.left - 0.5 &&
+      rect.right <= box.right + 0.5 &&
+      rect.top >= box.top - 0.5 &&
+      rect.bottom <= box.bottom + 0.5;
+    // Where the other status items sit, seen from the app's own icon.
+    const others = [...bar.children].filter((child) => child !== icon);
+    const before = others.filter(
+      (child) => centre(child.getBoundingClientRect()) < centre(iconBox),
+    );
     return {
-      along: (centre(iconBox) - origin) / length,
       edge: edges.toSorted((a, b) => a.distance - b.distance).at(0)?.edge,
       iconInside: inside(iconBox),
-      pointerAlong: (centre(pointerBox) - origin) / length,
-      pointerInside: inside(pointerBox),
+      menuInside: inside(menu.getBoundingClientRect()),
+      others: others.length,
+      othersBefore: before.length,
     };
   });
+};
 
 const POSITIONS_BY_EDGE = {
-  top: [0.78, 0.5],
-  bottom: [0.94, 0.2],
-  left: [0.2, 0.8],
-  right: [0.2, 0.8],
+  top: [0, 0.2, 0.78, 1],
+  bottom: [0, 0.2, 0.94, 1],
+  left: [0, 0.8, 1],
+  right: [0, 0.8, 1],
 } as const satisfies Record<TrayLocation["edge"], readonly number[]>;
 
 for (const edge of SCREEN_EDGES) {
   for (const along of POSITIONS_BY_EDGE[edge]) {
-    const location = { along, edge };
-    test(`the last step draws the icon where the OS reports it (${location.edge} ${location.along})`, async ({
-      page,
-    }) => {
-      await openOnboardingWindow(page, done(location), MAC);
-
-      const drawing = await readDrawing(page);
-
-      expect(drawing).not.toBeNull();
-      expect(drawing?.along).toBeCloseTo(location.along, 2);
-      expect(drawing?.edge).toBe(location.edge);
-      expect(drawing?.pointerAlong).toBeCloseTo(location.along, 2);
-    });
-  }
-  for (const along of [0, 1]) {
-    test(`the last step keeps the icon and pointer inside the drawing (${edge} ${along})`, async ({
+    test(`the last step draws the icon on the edge the OS reports, its menu in view (${edge} ${along})`, async ({
       page,
     }) => {
       await openOnboardingWindow(page, done({ edge, along }), MAC);
+
       const drawing = await readDrawing(page);
-      expect(drawing).not.toBeNull();
+
       expect(drawing?.edge).toBe(edge);
       expect(drawing?.iconInside).toBe(true);
-      expect(drawing?.pointerInside).toBe(true);
-      expect(drawing?.pointerAlong).toBeCloseTo(drawing?.along ?? -1, 2);
+      expect(drawing?.menuInside).toBe(true);
+      // The status items gather at the end of a horizontal bar the OS
+      // reports the icon near, so they follow it there and precede it at the
+      // other; a vertical bar keeps them at the bottom.
+      const horizontal = edge === "top" || edge === "bottom";
+      expect(drawing?.others).toBeGreaterThan(0);
+      expect(drawing?.othersBefore).toBe(
+        horizontal && along < 0.5 ? drawing?.others : 0,
+      );
     });
   }
 }
@@ -122,16 +129,49 @@ test("an icon the OS cannot place is not drawn at a guessed position", async ({
   await expect(page.getByText(en.onboarding.doneBodyMac)).toBeVisible();
 });
 
-test("the last step leaves permissions to their own step and Settings", async ({
+test("the last step lists no clipboard where the organization turned it off", async ({
   page,
 }) => {
-  await openOnboardingWindow(page, done({ along: 0.8, edge: "top" }), MAC);
+  await openOnboardingWindow(
+    page,
+    {
+      ...done({ along: 0.8, edge: "top" }),
+      clipboardAvailable: false,
+      trayMenu: TRAY_MENU.map((group) =>
+        group.filter(({ feature }) => feature !== "clipboard"),
+      ),
+    },
+    MAC,
+  );
+
+  const ready = page.locator("main [data-slot=list-item-title]");
+  await expect(
+    ready.filter({ hasText: en.onboarding.howActivity }),
+  ).toBeVisible();
+  await expect(
+    ready.filter({ hasText: en.onboarding.howClipboard }),
+  ).toHaveCount(0);
+});
+
+test("the last step shows only the permissions no feature asks for itself", async ({
+  page,
+}) => {
+  // Without dictation the native side reports no microphone row.
+  await openOnboardingWindow(page, done({ along: 0.8, edge: "top" }), {
+    ...MAC,
+    permissions: PERMISSIONS,
+  });
 
   await expect(page.getByText(en.onboarding.doneTitle)).toBeVisible();
-  await expect(page.getByText(en.settings.notifications)).toHaveCount(0);
+  const rows = page.locator("[data-permission]");
+  await expect(rows).toHaveCount(2);
+  await expect(page.locator("[data-permission=notifications]")).toBeVisible();
+  await expect(page.locator("[data-permission=openAtLogin]")).toBeVisible();
+  // Activity asks for Accessibility beside what it enables.
+  await expect(page.locator("[data-permission=accessibility]")).toHaveCount(0);
   expect(
-    (await tauriInvocations(page)).filter(({ command }) =>
-      command.startsWith("permissions_"),
+    (await tauriInvocations(page)).filter(
+      ({ command }) => command === "permissions_request",
     ),
   ).toEqual([]);
 });

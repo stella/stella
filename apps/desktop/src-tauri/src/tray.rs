@@ -622,6 +622,94 @@ fn shown_features(
     .collect()
 }
 
+/// The entries of the idle menu below what needs the user, in groups a
+/// separator divides. The menu is built from this and setup draws it from
+/// this, so the drawing cannot list something the menu does not.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum TrayEntry {
+  Feature(TrayFeature),
+  // Updates, support and About live in Settings; the updater checks on its
+  // own.
+  Settings,
+  Quit,
+}
+
+impl TrayEntry {
+  fn groups(features: Vec<TrayFeature>) -> Vec<Vec<Self>> {
+    [
+      features.into_iter().map(Self::Feature).collect(),
+      vec![Self::Settings],
+      vec![Self::Quit],
+    ]
+    .into_iter()
+    .filter(|group: &Vec<Self>| !group.is_empty())
+    .collect()
+  }
+
+  const fn label_key(self) -> &'static str {
+    match self {
+      Self::Feature(TrayFeature::Clipboard) => "clipboard.title",
+      Self::Feature(TrayFeature::Dictation) => "tray.dictate",
+      Self::Feature(TrayFeature::Transcribe) => "tray.transcribe",
+      Self::Feature(TrayFeature::Activity) => "tray.activity",
+      Self::Settings => "tray.settings",
+      Self::Quit => "tray.quitStellaDesktop",
+    }
+  }
+
+  const fn opens_submenu(self) -> bool {
+    matches!(
+      self,
+      Self::Feature(TrayFeature::Dictation | TrayFeature::Activity)
+    )
+  }
+}
+
+/// One entry of the menu as setup draws it.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TrayMenuEntry {
+  /// The feature the entry opens, by the name every surface gives it.
+  feature: Option<&'static str>,
+  label: String,
+  submenu: bool,
+}
+
+/// The idle menu as it opens now, group by group.
+pub fn menu_entries(app: &AppHandle) -> Vec<Vec<TrayMenuEntry>> {
+  let dictation = dictation_menu(
+    crate::dictation::tray_state(app),
+    KeyNames::CURRENT,
+    DICTATION_FROM_MENU,
+    active_locale(),
+  );
+  let features = shown_features(
+    !crate::managed_policy::current().clipboard_disabled,
+    dictation.as_ref(),
+    crate::activity::tray_activity(app).is_some(),
+  );
+  TrayEntry::groups(features)
+    .into_iter()
+    .map(|group| {
+      group
+        .into_iter()
+        .map(|entry| TrayMenuEntry {
+          feature: match entry {
+            TrayEntry::Feature(TrayFeature::Clipboard) => Some("clipboard"),
+            TrayEntry::Feature(TrayFeature::Dictation) => Some("dictation"),
+            TrayEntry::Feature(TrayFeature::Activity) => Some("activity"),
+            TrayEntry::Feature(TrayFeature::Transcribe)
+            | TrayEntry::Settings
+            | TrayEntry::Quit => None,
+          },
+          label: t(entry.label_key()).to_string(),
+          submenu: entry.opens_submenu(),
+        })
+        .collect()
+    })
+    .collect()
+}
+
 fn build_tray_menu_with_activity(
   app: &AppHandle,
   snapshot: &AppSnapshot,
@@ -676,43 +764,31 @@ fn build_tray_menu_with_activity(
   );
   let features =
     shown_features(clipboard_enabled, dictation.as_ref(), activity.is_some());
-  for feature in &features {
-    match (feature, &dictation, activity) {
-      (TrayFeature::Clipboard, _, _) => {
-        builder = builder.item(
-          &MenuItemBuilder::with_id(OPEN_CLIPBOARD_ACTION, t("clipboard.title"))
-            .build(app)?,
-        );
-      }
-      (TrayFeature::Dictation, Some(dictation), _) => {
-        builder = builder.item(&build_dictation_menu(app, dictation)?);
-      }
-      (TrayFeature::Transcribe, _, _) => {
-        builder = builder.item(
-          &MenuItemBuilder::with_id(OPEN_TRANSCRIBE_ACTION, t("tray.transcribe"))
-            .build(app)?,
-        );
-      }
-      (TrayFeature::Activity, _, Some(activity)) => {
-        builder = builder.item(&build_activity_menu(app, activity)?);
-      }
-      (TrayFeature::Dictation, None, _) | (TrayFeature::Activity, _, None) => {}
+  for (index, group) in TrayEntry::groups(features).into_iter().enumerate() {
+    if index > 0 {
+      builder = builder.separator();
+    }
+    for entry in group {
+      let action = match (entry, &dictation, activity) {
+        (TrayEntry::Feature(TrayFeature::Dictation), Some(dictation), _) => {
+          builder = builder.item(&build_dictation_menu(app, dictation)?);
+          continue;
+        }
+        (TrayEntry::Feature(TrayFeature::Activity), _, Some(activity)) => {
+          builder = builder.item(&build_activity_menu(app, activity)?);
+          continue;
+        }
+        (TrayEntry::Feature(TrayFeature::Dictation), None, _)
+        | (TrayEntry::Feature(TrayFeature::Activity), _, None) => continue,
+        (TrayEntry::Feature(TrayFeature::Clipboard), _, _) => OPEN_CLIPBOARD_ACTION,
+        (TrayEntry::Feature(TrayFeature::Transcribe), _, _) => OPEN_TRANSCRIBE_ACTION,
+        (TrayEntry::Settings, _, _) => OPEN_PREFERENCES_ACTION,
+        (TrayEntry::Quit, _, _) => QUIT_ACTION,
+      };
+      builder = builder
+        .item(&MenuItemBuilder::with_id(action, t(entry.label_key())).build(app)?);
     }
   }
-  if !features.is_empty() {
-    builder = builder.separator();
-  }
-
-  // Updates, support and About live in Settings; the updater checks on its
-  // own.
-  builder = builder.item(
-    &MenuItemBuilder::with_id(OPEN_PREFERENCES_ACTION, t("tray.settings"))
-      .build(app)?,
-  );
-  builder = builder.separator();
-  builder = builder.item(
-    &MenuItemBuilder::with_id(QUIT_ACTION, t("tray.quitStellaDesktop")).build(app)?,
-  );
 
   builder.build()
 }

@@ -238,16 +238,21 @@ const SPACE_WIDTH = 278;
 /** A break mark in a line that was stretched to its full width. */
 const STRETCHED_MARK_WIDTH = 40;
 
-const readPrintedLine = async (printed: string) => {
+/** The text of each line, read from one book with a line on every page. */
+const readPrintedLines = async (printed: readonly string[]) => {
   const pdf = new PdfFixture();
-  pdf
-    .addPage({ width: 600, height: 800 })
-    .operators(`BT /Helvetica 12 Tf 50 640 Td [${printed}] TJ ET`);
+  for (const line of printed) {
+    pdf
+      .addPage({ width: 600, height: 800 })
+      .operators(`BT /Helvetica 12 Tf 50 640 Td [${line}] TJ ET`);
+  }
   const bytes = new Uint8Array(pdf.bytes()).buffer;
   const book = (
     await ingestPdfBook(testScannedFile({ bytes, mimeType: PDF_MIME_TYPE }))
   ).unwrap();
-  return book.sections.map(({ plainText }) => plainText).join("\n");
+  return book.sections.flatMap(({ blocks }) =>
+    blocks.map(({ plainText }) => plainText),
+  );
 };
 
 test("library PDF space is dropped only without width after a break character", async () => {
@@ -265,29 +270,34 @@ test("library PDF space is dropped only without width after a break character", 
       SPACE_WIDTH,
     ),
   });
+  const line = fc.record({
+    parts: fc.array(part, { minLength: 1, maxLength: 5 }),
+    last: word,
+  });
   await assertProperty(
     "library PDF space is dropped only without width after a break character",
+    // A book is read in a process of its own, so a run reads many lines.
     fc.asyncProperty(
-      fc.array(part, { minLength: 1, maxLength: 5 }),
-      word,
-      async (parts, last) => {
-        const printed = parts
-          .map(
+      fc.array(line, { minLength: 10, maxLength: 20 }),
+      async (lines) => {
+        const printed = lines.map(({ parts, last }) => {
+          const words = parts.map(
             ({ text, mark, width }) =>
               `(${text}${mark}) ( ) ${String(SPACE_WIDTH - width)}`,
-          )
-          .join(" ");
-        const read = parts
-          .map(
+          );
+          return `(Open) 0 ( ) 0 ${words.join(" ")} (${last}.)`;
+        });
+        const read = lines.map(({ parts, last }) => {
+          const words = parts.map(
             ({ text, mark, width }) =>
               `${text}${mark === "\\247" ? "§" : mark}${BREAK_CHARACTERS.has(mark) && width <= STRETCHED_MARK_WIDTH ? "" : " "}`,
-          )
-          .join("");
-        expect(
-          await readPrintedLine(`(Open) 0 ( ) 0 ${printed} (${last}.)`),
-        ).toBe(`Open ${read}${last}.`);
+          );
+          return `Open ${words.join("")}${last}.`;
+        });
+        expect(await readPrintedLines(printed)).toEqual(read);
       },
     ),
+    { numRuns: 10 },
   );
 });
 

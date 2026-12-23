@@ -66,7 +66,7 @@ const afterFlag = plan.after;
 // A report only reads, so it takes no lane and cannot block a writer.
 const { rootDb } = apply
   ? await enterCaseLawMaintenanceLane()
-  : await openCaseLawReadOnlySession();
+  : await openCaseLawReadOnlySession({ reads: "self-governed" });
 const stop = openScriptStop();
 const db: ScopedDb = async (fn) => await rootDb.transaction(fn);
 

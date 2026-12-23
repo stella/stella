@@ -129,6 +129,7 @@ export const NO_NATIVE_UI_REGISTRY = {
   "browser-clock": notComponent("a test clock for browser tests"),
   // A role="link" span is the same hand-rolled control: Button with
   // `render={<Link />}`, or a router Link or <a href> on its own.
+  "button-classes": notComponent("the button's class names, for static pages"),
   button: native(
     "Button from @stll/ui/button, or a router Link (Button render={<Link />} to look like one) for a link",
     {
@@ -235,6 +236,7 @@ export const NO_NATIVE_UI_REGISTRY = {
   "directional-icon": noNative("mirrors an icon under a right-to-left UI"),
   "document-identity-badge": noNative("a domain badge for a document"),
   "document-mark": noNative("file format artwork drawn as SVG"),
+  "document-mark-artwork": notComponent("the file marks' drawing"),
   "document-identity-badge.logic": notComponent("badge formatting helpers"),
   "editable-target": notComponent("tells a field a person writes in"),
   effects: notComponent("the sanctioned React effect hooks"),
@@ -256,6 +258,10 @@ export const NO_NATIVE_UI_REGISTRY = {
   "file-size": notComponent("byte size formatting"),
   form: native("Form from @stll/ui/form", { elements: ["form"] }),
   frame: noNative("a layout surface with header and footer slots"),
+  "fluted-glass": owned(
+    "no-coloured-gradient/no-coloured-gradient",
+    "a coloured backdrop of a screen's own is reported there",
+  ),
   "hex-color-picker": owned(
     nativeRuleId("color-picker"),
     "the native colour input is reported by the colour picker rule",
@@ -437,6 +443,7 @@ export const NO_NATIVE_UI_REGISTRY = {
     "a sheet is an edge-anchored dialog; native dialogs are the dialog rule's",
   ),
   sidebar: noNative("app navigation chrome"),
+  "sidebar-preview-frame": noNative("a picture of the app's sidebar"),
   "sidebar-sizing": notComponent("shared sidebar width and cookie constants"),
   skeleton: owned(
     LOADER_RULE,
@@ -454,6 +461,10 @@ export const NO_NATIVE_UI_REGISTRY = {
     "placeholder marks are reported there",
   ),
   "stella-wordmark": noNative("the product wordmark"),
+  "step-progress": owned(
+    "no-hand-built-step-marker/no-hand-built-step-marker",
+    "hand-built step markers are reported there",
+  ),
   steps: owned(
     "no-hand-built-step-marker/no-hand-built-step-marker",
     "hand-built step markers are reported there",
@@ -708,6 +719,7 @@ export const NO_NATIVE_UI_REACT_NATIVE = {
   "file-input": webOnly(
     "a phone picks files through the platform's document picker",
   ),
+  "fluted-glass": webOnly("the phone shows the rays as an image"),
   form: webOnly(
     "React Native has no form element; a screen submits from its own Button",
   ),
@@ -830,8 +842,10 @@ export const NO_NATIVE_UI_REACT_NATIVE = {
   ),
   skeleton: webOnly("the app shows a Loader until content arrives"),
   sparkline: webOnly("the app draws no usage trends"),
+  "sidebar-preview-frame": webOnly("a picture of the web app's sidebar"),
   "split-button": webOnly("the app has no split buttons"),
   "status-mark": webOnly("a web status glyph the app does not show"),
+  "step-progress": webOnly("the app has no setup in steps"),
   "stella-mark": renderer("StellaMark from @stll/ui/stella-mark", []),
   "stella-wordmark": renderer(
     "StellaWordmarkLatin from @stll/ui/stella-wordmark",

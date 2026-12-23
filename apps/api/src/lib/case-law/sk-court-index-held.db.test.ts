@@ -115,10 +115,13 @@ test("keeps listed decisions with their source, whatever the index's size", asyn
     pairKind: CASE_LAW_DECISION_ALIAS_PAIR_KIND.republished,
   });
 
-  const held = await db.transaction(
-    async (tx) =>
-      await readSkCourtIndexHeldDecisions(testTransaction(tx), entries),
-  );
+  let transactions = 0;
+  const held = await readSkCourtIndexHeldDecisions(async (work) => {
+    transactions += 1;
+    return await db.transaction(async (tx) => await work(testTransaction(tx)));
+  }, entries);
+  // One for each hundred listed ECLIs, and one for the portal's only page.
+  expect(transactions).toBe(LISTED / 100 + 1);
   expect(held.toSorted((a, b) => (a.docket < b.docket ? -1 : 1))).toEqual([
     {
       id: sibling.id,

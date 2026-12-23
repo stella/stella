@@ -122,10 +122,11 @@
       "billed": "Számlázható: {duration}",
       "entered": "Bevezetve: {duration}",
       "label": "A nap a munkaidő-nyilvántartással összevetve",
+      "left": "még bevezetendő",
       "missing": "Rögzítési hiány: {duration}",
+      "nothingLeft": "Minden be van vezetve",
       "recorded": "Rögzítve: {duration}",
-      "unassigned": "Nincs bevezetve: {duration}",
-      "unassignedWithSkipped": "Nincs bevezetve: {duration} (kihagyva: {skipped})",
+      "skipped": "Kihagyva: {duration}",
       "unknown": "ismeretlen"
     },
     "dayNavigation": "Nap",
@@ -157,7 +158,6 @@
       },
       "aiDraftProvider": "az irodája által használt AI-szolgáltatóhoz vagy a stella AI szolgáltatójához",
       "control": "Semmi sem kerül rögzítésre, amíg nem kattint a Rögzítés indítása gombra. Bármikor szüneteltethet, kizárhat alkalmazásokat vagy törölhet bármely napot.",
-      "detailsStay": "Az ablakcímek, a dokumentumnevek és a domainnevek ezen a számítógépen maradnak, hacsak nem szerepelnek egy Ön által létrehozott időbejegyzésben, vagy nem kér tervezetet a stella AI-tól",
       "never": {
         "audio": "A mikrofon hangját",
         "keystrokes": "Billentyűleütéseket vagy begépelt szöveget",
@@ -330,7 +330,6 @@
       "emptyPastDay": "Ezen a napon nem rögzült tevékenység.",
       "entryBilled": "{worked} · számlázva: {billed}",
       "entryNotBilled": "{worked} · nem számlázott",
-      "job": "Alakítsa a rögzített munkáját időbejegyzésekké.",
       "makeEntry": "Időbejegyzés készítése",
       "mattersUnavailable": "Az ügyek nem érhetők el",
       "noMatches": "Egy munka sem felel meg a keresésnek.",
@@ -763,7 +762,7 @@
     "organizationName": "Szervezet",
     "pdfSignAppearance": "Aláírás",
     "pdfSignCertificate": "Aláírási tanúsítvány",
-    "pdfSignDocument": "Dokumentum",
+    "pdfSignDetails": "Részletek",
     "pdfSignDownloadDriver": "Illesztőprogram letöltése",
     "pdfSignDriverMissing": "Az olvasóban lévő kártyához {vendor}-illesztőprogram kell, de nincs telepítve. Az ezzel a kártyával való aláíráshoz telepítse.",
     "pdfSignDriverNeedsUpdate": "A telepített {vendor}-illesztőprogram nem fut ennek a Macnek a processzorán. Az ezzel a kártyával való aláíráshoz telepítse az aktuális verzióját.",
@@ -813,7 +812,6 @@
     "pdfSignExpires": "Érvényes eddig:",
     "pdfSignInvisible": "Láthatatlan",
     "pdfSignIssuer": "Kiállító:",
-    "pdfSignMatter": "Ügy",
     "pdfSignNoIdentities": "A kulcskarikán nincs elérhető aláírási tanúsítvány. Csatlakoztassa az intelligens kártyát vagy a tokent, vagy adja hozzá a tanúsítványát a kulcskarikához.",
     "pdfSignNoIdentitiesCertificateStore": "A tanúsítványtárolóban nincs elérhető aláírási tanúsítvány. Csatlakoztassa az intelligens kártyát vagy a tokent, vagy adja hozzá a tanúsítványát a tárolóhoz.",
     "pdfSignOnToken": "Tárolás helye: {tokenLabel}",
@@ -861,7 +859,8 @@
     "cleanup": {
       "description": "Kijavítja a felismerési hibákat és a kimondott formázást, például „új sor” vagy „félkövér”, és az alkalmazáshoz igazítja a szöveget, például e-mailhez.",
       "descriptionCloud": "A stella AI emellett kijavítja a felismerési hibákat és a kimondott formázást, például „új sor” vagy „félkövér”, és az alkalmazáshoz igazítja a szöveget, például e-mailhez.",
-      "title": "Javítás AI-jal"
+      "title": "Javítás AI-jal",
+      "toldAppKind": "Az alkalmazás fajtáját tudja meg, például e-mail, cset vagy dokumentum, a nevét nem."
     },
     "cleanupInstructions": {
       "description": "Hogyan szeretné, hogy a szövege íródjon, például helyesírási változat vagy kerülendő szavak. A javítás ott követi őket, ahol a szabályai engedik, és soha nem változtat azon, amit mondott.",
@@ -1011,7 +1010,7 @@
     },
     "failureKeptInHistory": "A szöveg megtalálható a vágólap előzményeiben.",
     "fix": {
-      "description": "Jelölje ki bármelyik alkalmazásban a szavakat, amelyeket a diktálás rosszul írt, és nyomja meg a(z) {shortcut} billentyűket a helyes írásmód megadásához. A stella csak akkor olvassa be a kijelölést, amikor megnyomja a billentyűparancsot.",
+      "description": "Jelölje ki a hibás szavakat bármelyik alkalmazásban, majd a javításukhoz nyomja le ezt: {shortcut}.",
       "taken": "Egy másik alkalmazás használja ezt: {shortcut}. A stella ikon Diktálás menüje ugyanezt kínálja.",
       "title": "Billentyűparancs diktálás javításához"
     },
@@ -1041,10 +1040,10 @@
       "transcription": "Átírás"
     },
     "holdKey": {
-      "description": "Tartsa lenyomva önmagában a diktáláshoz. Egy rövid koppintás vagy egy ezt használó billentyűparancs nem indít semmit.",
+      "description": "Az ezt a billentyűt használó többi billentyűparancs továbbra is működik.",
       "openKeyboardSettings": "Billentyűzetbeállítások megnyitása",
       "right": "Jobb oldali {key}",
-      "systemResponds": "A macOS is reagál erre: {shortcut}, például megnyitja az emojiválasztót. A Billentyűzet beállításaiban válassza a „Nincs művelet” lehetőséget ehhez a billentyűhöz.",
+      "systemResponds": "A macOS is használja ezt: {shortcut}, például az emojikhoz. A Billentyűzet beállításaiban válassza a „Nincs művelet” lehetőséget.",
       "title": "Lenyomva tartandó billentyű",
       "unavailable": "A stella ezen a számítógépen nem tudja figyelni ezt: {shortcut}. Válasszon másik billentyűt.",
       "waiting": "A stella akkor érzékeli ezt: {shortcut}, ha hozzáfér a Kisegítő lehetőségekhez."
@@ -1060,8 +1059,8 @@
         "hold": "Ki",
         "holdOrLock": "Kétszeri lenyomással"
       },
-      "description": "Nyomja meg gyorsan kétszer a(z) {shortcut} billentyűt, és diktáljon nyomva tartás nélkül. A befejezéshez nyomja meg újra a(z) {shortcut} billentyűt, a megszakításhoz az Esc billentyűt.",
-      "descriptionSpace": "Nyomja meg gyorsan kétszer a(z) {shortcut} billentyűt, vagy tartsa nyomva, és nyomja meg a szóközt, majd diktáljon nyomva tartás nélkül. A befejezéshez nyomja meg újra a(z) {shortcut} billentyűt, a megszakításhoz az Esc billentyűt.",
+      "description": "Nyomja meg kétszer a(z) {shortcut} billentyűt, majd beszéljen. A befejezéshez nyomja meg újra, a megszakításhoz az Esc billentyűt.",
+      "descriptionSpace": "Nyomja meg kétszer a(z) {shortcut} billentyűt, vagy tartsa nyomva, és nyomja meg a szóközt, majd beszéljen. A befejezéshez nyomja meg újra, a megszakításhoz az Esc billentyűt.",
       "title": "Nyomva tartás nélkül"
     },
     "language": {
@@ -1101,6 +1100,7 @@
       "systemDefault": "Rendszer alapértelmezése",
       "systemDefaultNamed": "Rendszer alapértelmezése ({name})",
       "test": "Mikrofon tesztelése",
+      "testShort": "Tesztelés",
       "title": "Mikrofon"
     },
     "modelAttribution": "Speech model: Parakeet Ultra by Moondream, based on NVIDIA Parakeet TDT 0.6B v3, converted to GGUF by handy-computer. CC BY 4.0.",
@@ -1172,14 +1172,14 @@
     "removeFailed": "A beszédmodellt nem sikerült eltávolítani. Próbálja újra.",
     "removeModel": "Eltávolítás",
     "retype": {
-      "description": "Nyomja meg a(z) {shortcut} billentyűparancsot, hogy az utolsó diktálását újra beírja a kurzorhoz. Csak a memóriában marad, amíg a vágólapelőzményekben van.",
+      "description": "A(z) {shortcut} újra beírja a kurzor helyére.",
       "taken": "Egy másik alkalmazás használja ezt: {shortcut}. A stella ikon Diktálás menüje ugyanezt kínálja.",
       "title": "Billentyűparancs az utolsó diktáláshoz"
     },
     "settingsUnread": "A beállításokat nem sikerült betölteni.",
     "shortcutTaken": "Egy másik alkalmazás használja ezt: {shortcut}.",
     "sounds": {
-      "description": "Rövid, halk hang lejátszása, amikor a felvétel elindul, és amikor véget ér.",
+      "description": "Rövid, halk hang a felvétel elején és végén.",
       "title": "Hangok"
     },
     "speechBackend": {
@@ -1191,13 +1191,13 @@
     },
     "speechModel": "Beszédmodell",
     "stopPhrases": {
-      "description": "Nyomva tartás nélküli diktáláskor mondja ki az egyik kifejezést, majd tartson szünetet a befejezéshez. A kifejezés nem kerül a szövegbe.",
+      "description": "A befejezéshez mondja ki az egyiket. A kifejezés nem kerül a szövegbe.",
       "phrases": "A diktálást befejező kifejezések",
       "title": "Befejezés hanggal"
     },
     "title": "Diktálás",
     "transcribeRecording": {
-      "description": "Legfeljebb 4 órás diktafonfájlt, hangjegyzetet vagy értekezlet-felvételt alakít szöveggé.",
+      "description": "Legfeljebb 4 órás hangjegyzetet vagy értekezletet alakít szöveggé.",
       "failed": "Az ablakot nem sikerült megnyitni. Próbálja újra.",
       "open": "Megnyitás",
       "title": "Felvétel átírása"
@@ -1336,136 +1336,94 @@
     "takenOverTitle": "Szerkesztés másik eszközre áthelyezve"
   },
   "onboarding": {
-    "activityBody": "Lássa, mire ment el a munkanapja, és alakítsa időbejegyzés-piszkozatokká. Ön dönti el, mi kerül rögzítésre és mi kerül elküldésre.",
+    "activityBody": "Alakítsa munkanapját időbejegyzés-piszkozatokká.",
+    "activityDisclosureTitle": "Mit rögzít és mit küld el",
+    "activityEssentials": "Rögzíti, melyik alkalmazást használja, titkosítva ezen a számítógépen. Képernyőképet és billentyűleütést soha.",
     "activitySetup": {
-      "aiDrafts": {
-        "allow": "Leírások javasoltatása a stella AI-jal",
-        "body": "A stella AI javaslatot tehet minden időbejegyzés leírására. Engedélyezze most, vagy amikor először átnéz egy napot.",
-        "withdraw": "A hozzájárulását bármikor visszavonhatja a Beállításokban."
-      },
-      "calls": {
-        "body": "Számolja a hívásokkal töltött időt.",
-        "title": "Hívások"
-      },
       "details": {
-        "body": "Válassza ki, mit rögzítsen a Tevékenység. Az ablakcímek és a dokumentumnevek segítenek megkülönböztetni az ügyeket, amikor átnézi a napot.",
-        "browsers": "A böngészők csak az Ön engedélyével rögzítik a lapcímeket. A Tevékenység minden böngészőnél rákérdez, amikor először látja.",
+        "accessibility": "Az ablakcímek olvasásához",
+        "body": "Segítenek megkülönböztetni az ügyeket. Ezen a számítógépen maradnak, amíg időbejegyzésben vagy AI-javaslatban fel nem használja őket.",
+        "browsers": "A Tevékenység minden böngészőnél külön rákérdez.",
+        "choiceNotes": {
+          "appNamesOnly": "Például Microsoft Word",
+          "withDetails": "Például Bérlet meghosszabbítása.docx; Macen a dokumentum mappája is"
+        },
         "choices": {
-          "appNamesOnly": "Csak az alkalmazások nevének rögzítése",
-          "withDetails": "Az ablakcímek és a dokumentumnevek rögzítése is"
+          "appNamesOnly": "Csak alkalmazásnevek",
+          "withDetails": "Alkalmazásnevek és ablakcímek"
         },
         "choose": "A folytatáshoz válasszon egy lehetőséget.",
-        "title": "Ablakcímek és dokumentumok"
+        "title": "Az ablakcímeket is rögzítse?"
       },
       "screens": {
-        "aiDrafts": "AI-javaslatok",
-        "calls": "Hívások",
         "details": "Részletek",
         "recording": "Áttekintés"
       },
       "starting": "Rögzítés indítása…"
     },
     "activityStoryDraft": "Piszkozat",
-    "activityStoryRecordTitle": "Rögzítve",
-    "activityStoryReviewCaption": "Átnézi a napot, és kiválasztja az ügyet",
-    "activityStoryReviewTitle": "Ön ellenőrzi",
-    "activityStorySendCaption": "Ön dönti el, mi hagyja el ezt a számítógépet",
-    "activityStorySendTitle": "Ön küldi el",
-    "activityTitle": "Így működik a Tevékenység",
     "back": "Vissza",
-    "connectBody": "A bejelentkezés a böngészőben nyílik meg. A stella desktop ezen a számítógépen csak egy eszközkulcsot tárol.",
+    "connectBody": "A bejelentkezés a böngészőben nyílik meg.",
     "connectConnected": "Csatlakoztatva",
     "connectFailed": "A stella desktop nem tudta megnyitni a böngészőt. Próbálja újra.",
     "connectNotConnected": "Nincs csatlakoztatva",
     "connectSignIn": "Bejelentkezés",
     "connectTitle": "Csatlakoztassa stella-fiókját",
     "connectWaiting": "Fejezze be a bejelentkezést a böngészőben. Ez az ablak magától frissül.",
+    "connectWhy": "Itt láthatja ügyeit, és a dokumentumokat közvetlenül azokba mentheti vissza.",
     "continue": "Tovább",
-    "dictationAccessibility": "Így a stella beírja, amit mondott, abba az alkalmazásba, amelyet használ.",
+    "dictationAccessibility": "Hogy beírja, amit mond",
     "dictationDownloadContinues": "Továbbléphet. A letöltés a háttérben folytatódik.",
     "dictationFailed": "A stella desktop nem tudta bekapcsolni a diktálást. Próbálja újra.",
-    "dictationMicrophone": "Így a stella hallja Önt, amíg nyomva tartja a billentyűparancsot.",
+    "dictationMicrophone": "Hogy hallja Önt",
     "dictationSetup": {
-      "app": {
-        "body": "Az AI-javítás annak az alkalmazásnak megfelelően tud írni, amelybe diktál: egy e-mail e-mailnek, egy csetüzenet csetüzenetnek hangzik.",
-        "instruction": "Ha egy diktálás megírásán változtatna, mondja a végén: „{phrase}”, majd azt, hogyan, például „hivatalosabban”.",
-        "notStored": "A stella ebből semmit nem tárol.",
-        "off": "Javítás nélkül a szöveg úgy kerül begépelésre, ahogy átírták, és semmi nem jut el az AI-javításhoz.",
-        "sentAppKind": "Az alkalmazás fajtáját tudja meg, például e-mail, cset vagy dokumentum, a nevét nem.",
-        "title": "Az alkalmazáshoz illő szöveg"
-      },
-      "context": {
-        "body": "Nem kötelező, és ki van kapcsolva, amíg be nem kapcsolja. Csak a diktálás indításakor olvassa be, és csak az AI-javításhoz kerül. A stella ebből semmit nem tárol.",
-        "title": "Több kontextus a javításhoz"
-      },
-      "learning": {
-        "body": "Ha egy diktált szót kétszer ugyanúgy javít, a stella ettől kezdve az Ön módján írhatja. A funkció ki van kapcsolva, amíg itt be nem kapcsolja, és bármikor kikapcsolhatja a Beállításokban.",
-        "title": "Tanulás abból, ahogyan javít"
+      "cleanup": {
+        "cloud": "Javítja a hibákat és a formázást. A szöveg a szervezete AI-szolgáltatójához kerül.",
+        "computer": "Javítja a hibákat és a formázást az Ön saját Claude-fiókjával, vagy ha a Claude nem érhető el, a szervezete AI-szolgáltatójával."
       },
       "microphone": {
-        "body": "Tartsa nyomva a(z) {shortcut} billentyűt, és beszéljen: a szöveg ott jelenik meg, ahol éppen ír. Először engedélyezze a mikrofont, hogy a stella hallja Önt.",
-        "bodyMac": "Tartsa nyomva a(z) {shortcut} billentyűt, és beszéljen: a szöveg ott jelenik meg, ahol éppen ír. Először engedélyezze a mikrofont, hogy a stella hallja Önt, és a Kisegítő lehetőségeket, hogy be tudja gépelni a szöveget.",
-        "choose": "Mikrofon a diktáláshoz",
-        "handsFree": "Hosszabb diktáláshoz nyomja meg gyorsan kétszer a(z) {shortcut} billentyűt, és beszéljen nyomva tartás nélkül. A befejezéshez nyomja meg újra.",
-        "stopPhrase": "Vagy mondja ki: „{phrase}”, és tartson szünetet.",
-        "title": "Hadd hallja Önt a stella"
+        "body": "Tartsa nyomva a(z) {shortcut} billentyűt, beszéljen, majd engedje el. A szöveg ott jelenik meg, ahol ír.",
+        "title": "Beszéljen gépelés helyett"
       },
       "screens": {
-        "app": "Javítás",
-        "context": "Kontextus",
-        "learning": "Módosítások",
         "microphone": "Mikrofon",
-        "transcription": "Átírás",
-        "words": "Szavak"
+        "transcription": "Átírás"
       },
       "transcription": {
         "body": "Ezt később a Beállításokban módosíthatja.",
         "bodyLocal": "A beszédmodell itt fut, így a diktálás offline is működik.",
-        "cloudBody": "Nincs mit letölteni. A hang a stella alkalmazáshoz, majd a stella AI-szolgáltatóján keresztül a választott modell szolgáltatójához kerül. A stella nem tárolja.",
+        "cloudBody": "Jobb minőség. A hang egy AI-szolgáltatóhoz kerül; a stella nem tárolja.",
         "cloudTitle": "stella AI",
         "localBody": "Offline is működik. A hang soha nem hagyja el ezt a számítógépet.",
         "localModel": "Ehhez kell a beszédmodell ({size} MB), amelyet egyszer kell letölteni.",
         "localTitle": "Ezen a számítógépen",
-        "title": "Hol történjen a beszéde átírása?",
+        "title": "Hol lesz a beszédből szöveg?",
         "titleLocal": "A beszéde átírása ezen a számítógépen történik"
-      },
-      "words": {
-        "body": "Adjon hozzá neveket és kifejezéseket, amelyeket a stella úgy írjon, ahogy Ön, például az irodája, az ügyfelei nevét vagy más nyelvű kifejezéseket. A lista kezdetben üres.",
-        "examples": {
-          "client": "Egy ügyfél neve",
-          "firm": "Az irodája neve",
-          "term": "Egy kifejezés, amelyet használ"
-        },
-        "examplesLabel": "Ötletek:",
-        "title": "Tanítsa meg a stella alkalmazásnak a szavait"
       }
     },
     "done": "Kész",
     "doneBodyMac": "A stella desktop a menüsoron található.",
     "doneBodyOther": "A stella desktop az értesítési területen található.",
-    "doneBodyWindows": "A stella desktop az értesítési területen található. A Windows az új ikonokat elrejtheti a ^ alatt; húzza a stella desktopot a tálcára, hogy látható maradjon.",
+    "doneBodyWindows": "A stella desktop az értesítési területen található. Ha az ikonja a ^ alá kerül, húzza a tálcára.",
     "doneTitle": "Minden kész",
     "enablingDictation": "A diktálás bekapcsolása…",
     "errorLoad": "A stella desktop nem tudta betölteni a beállítást.",
     "fixBody": "A stella desktopnak szüksége van rá valamihez, amit beállított. Kapcsolja vissza, vagy válassza a Most nem lehetőséget, és többet nem kérdezünk.",
     "fixTitle": "Egy engedélyt kikapcsoltak",
-    "getStarted": "Kezdés",
     "guideAllowed": "A stella desktop engedélyt kapott",
     "guideWaiting": "Kapcsolja be a stella desktopot a fenti listában a Kisegítő lehetőségek engedélyezéséhez.",
     "howActivity": "Tevékenység",
-    "howActivityBody": "Nézze meg, mire ment el a napja, és készítsen belőle időbejegyzés-piszkozatokat. Kikapcsolva, amíg el nem indítja.",
+    "howActivityBody": "Alakítsa napját időbejegyzés-piszkozatokká.",
     "howBody": "Semmit nem rögzít és nem tölt fel, amíg nem használ egy funkciót.",
     "howClipboard": "Vágólap",
-    "howClipboardBody": "Másoljon a szokásos módon, majd nyomja le ezt: {shortcut}, és válasszon a kimásoltak közül.",
+    "howClipboardBody": "Bármely korábban kimásolt tartalom beillesztéséhez nyomja le ezt: {shortcut}.",
     "howDictation": "Diktálás",
-    "howDictationBody": "Tartson lenyomva egy billentyűparancsot és beszéljen, a szöveg a használt alkalmazásban jelenik meg. Egy későbbi lépésben kapcsolhatja be.",
+    "howDictationBody": "Tartson lenyomva egy billentyűparancsot, és gépelés helyett beszéljen.",
     "howDocuments": "Megnyitás a dokumentumkezelő alkalmazásban",
-    "howDocumentsBody": "Egy stella-dokumentumnál válassza a Megnyitás lehetőséget. Mentéskor a módosítás új verzióként kerül vissza a stella alkalmazásba.",
+    "howDocumentsBody": "Minden mentés új verzió lesz a stella alkalmazásban.",
     "howDocumentsNamed": "Megnyitás itt: {app}",
     "howSigning": "PDF-ek aláírása",
-    "howSigningBodyMac": "Egy stella alkalmazásban lévő PDF-nél válassza az „Aláírás a stella desktoppal” lehetőséget. A tanúsítvány a kulcskarikán vagy az intelligens kártyán marad, az aláírt PDF pedig új verzióként kerül vissza a stella alkalmazásba.",
-    "howSigningBodyPc": "Egy stella alkalmazásban lévő PDF-nél válassza az „Aláírás a stella desktoppal” lehetőséget. A tanúsítvány a tanúsítványtárolóban vagy az intelligens kártyán marad, az aláírt PDF pedig új verzióként kerül vissza a stella alkalmazásba.",
-    "howTitle": "Így működik a stella desktop",
+    "howSigningBody": "Írjon alá saját tanúsítványával.",
     "introduceActivityBody": "A tevékenység mostantól elérhető a fiókjában: lássa, mire ment el a munkanapja, és alakítsa időbejegyzés-piszkozatokká.",
     "introduceActivityTitle": "Újdonság: tevékenységi idővonal",
     "introduceDictationTitle": "Újdonság: diktálás",
@@ -1482,26 +1440,48 @@
     "notNow": "Most nem",
     "openActivity": "Tevékenység megnyitása",
     "openSettings": "Beállítások megnyitása",
-    "permissionsBody": "Minden engedélyről Ön dönt. Később a Beállításokban módosíthatja őket.",
-    "permissionsTitleMac": "A Mac beállítása",
-    "permissionsTitlePc": "A számítógép beállítása",
     "progress": "{current}. lépés / {total}",
+    "ready": {
+      "activity": "A napja és a belőle készült piszkozatok.",
+      "clipboard": "Használja újra, amit kimásolt.",
+      "dictation": "Tartsa nyomva, beszéljen, engedje el.",
+      "notifications": "Amikor elkészül egy dokumentum",
+      "openAtLogin": "Hogy a billentyűparancsok mindig működjenek"
+    },
+    "scenes": {
+      "clauseRepairs": "A bérlő minden kárt haladéktalanul köteles bejelenteni a bérbeadónak.",
+      "clauseTerm": "A bérleti jogviszony az átadás napjától számított öt évre jön létre.",
+      "clip": "A bérbeadó az óvadékot 30 napon belül visszafizeti.",
+      "draftReady": "Ellenőrizhető időbejegyzés",
+      "entry": "A bérleti szerződés tervezetének átnézése, módosítási javaslatok az óvadékra vonatkozó kikötéshez.",
+      "heard": "öö szóval kérem küldje el nekem az az aláírt bérleti szerződést péntek péntekig",
+      "matterEmployment": "Munkaügyi jogvita",
+      "matterShares": "Részvény-adásvétel",
+      "matterTrademark": "Védjegybejelentés",
+      "sidebar": {
+        "chat": "Csevegés",
+        "library": "Könyvtár",
+        "matters": "Ügyek",
+        "organization": "Az Ön szervezete",
+        "search": "Keresés"
+      },
+      "typed": "Kérem, küldje el nekem az aláírt bérleti szerződést péntekig.",
+      "versionSaved": "4. verzió mentve"
+    },
+    "setByOrganization": "A szervezete állította be",
     "skip": "Kihagyás",
     "skipRest": "A többi kihagyása",
-    "staysLocalMac": "Ezen a Macen marad",
-    "staysLocalPc": "Ezen a számítógépen marad",
     "tryAgain": "Újra",
-    "tryBody": "Másoljon ki egy tetszőleges szöveget, majd a vágólap előzményeinek megnyitásához nyomja le ezt: {shortcut}.",
+    "tryBody": "Másoljon ki egy szöveget, majd nyomja le ezt: {shortcut}. A korábban kimásoltakat is újra beillesztheti.",
     "tryChange": "Billentyűparancs módosítása",
     "tryExtraModifier": "Ezt nyomta le: {pressed}. Használja ezt: {shortcut}.",
     "tryKeepGoing": "Folytassa…",
     "tryMissingModifiers": "Először tartsa lenyomva ezt: {modifiers}, majd nyomja le ezt: {key}.",
-    "tryTitle": "Próbálja ki a vágólap előzményeit",
+    "tryTitle": "Minden, amit kimásolt, kéznél van",
     "tryUnfocused": "Előbb kattintson ide. A stella desktop csak akkor látja a billentyűket, ha ez az ablak van elöl.",
     "tryWaiting": "Billentyűparancsra vár",
     "tryWrongKey": "Ezt nyomta le: {pressed}. Tartsa lenyomva ezt: {modifiers}, és nyomja le ezt: {key}.",
-    "welcomeBodyMac": "Szerkessze a dokumentumokat a saját alkalmazásaiban, és tartsa kéznél, amit kimásol. Minden a menüsorról indul.",
-    "welcomeBodyOther": "Szerkessze a dokumentumokat a saját alkalmazásaiban, és tartsa kéznél, amit kimásol. Minden az értesítési területről indul.",
+    "welcomeBody": "Munkája a stella alkalmazásban, bármely programból.",
     "welcomeTitle": "Üdvözli a stella desktop"
   },
   "settings": {
@@ -1525,6 +1505,8 @@
     "copyDiagnostics": "Diagnosztika másolása",
     "desktopBenefit": "Office-fájlok és helyi vágólapelőzmények",
     "developmentBuild": "Fejlesztői verzió",
+    "diagnostics": "Valami nem működik?",
+    "diagnosticsDescription": "Illessze be a diagnosztikai adatokat a támogatásnak írt üzenetbe.",
     "disconnect": "Leválasztás",
     "disconnectConfirmation": "A fiókhoz ezen a számítógépen tárolt átiratok és megtanult diktálási javítások törlődnek. A stella webes alkalmazásából semmi sem törlődik.",
     "disconnectTitle": "Leválasztja ezt a számítógépet?",
@@ -1670,9 +1652,19 @@
     "waiting": "Billentyűkre vár…",
     "windowsKeyReserved": "A Windows-billentyűs parancsokat a Windows magának tartja fenn. Használja a Ctrl vagy az Alt billentyűt."
   },
+  "signingCertificates": {
+    "expired": "Lejárt",
+    "issuedBy": "Kiállító: {issuer}, érvényes eddig: {date}",
+    "lookAgain": "Újrakeresés",
+    "looking": "Tanúsítványok keresése…",
+    "title": "Az Ön tanúsítványai",
+    "unreadable": "A tanúsítványokat nem sikerült beolvasni. Keresse meg őket újra.",
+    "validUntil": "Érvényes eddig: {date}"
+  },
   "signingDriver": {
     "choose": "Illesztőprogram-fájl kiválasztása",
-    "description": "Ha a stella desktop nem találja meg magától az intelligens kártya vagy a token illesztőprogramját, válassza ki a kártyaszolgáltatótól kapott illesztőprogram-fájlt (PKCS #11). Csak PDF-ek aláírásához használjuk.",
+    "chosenTitle": "Kártya-illesztőprogram",
+    "description": "Válassza ki a kártyaszolgáltatótól kapott illesztőprogram-fájlt.",
     "notice": {
       "action_failed": "Ez nem sikerült. Próbálja újra.",
       "missing": "Ez a fájl már nem létezik. Válassza ki újra az illesztőprogram-fájlt.",
@@ -1680,7 +1672,7 @@
       "not_a_library": "Ez a fájl nem kártya-illesztőprogram. Válassza ki a kártyaszolgáltatótól kapott PKCS #11-fájlt."
     },
     "remove": "Eltávolítás",
-    "title": "Intelligenskártya-illesztőprogram"
+    "title": "Nincs a listán a kártyája vagy tokenje?"
   },
   "transcribe": {
     "cleaned": {
@@ -1726,8 +1718,9 @@
     },
     "drop": {
       "choose": "Fájl kiválasztása",
-      "description": "Diktafonfájlok, hangjegyzetek, hangüzenetek, értekezletek felvételei vagy egy videó hangja.",
+      "description": "Diktálás, hangjegyzet, értekezlet vagy videó. Tiszta szöveget kap, amelyet kimásolhat vagy elmenthet.",
       "formats": "WAV, MP3, M4A, AAC, FLAC, Ogg, Opus, AIFF, WMA, AMR, valamint MP4 vagy MOV videó. Legfeljebb 4 óra.",
+      "formatsLabel": "Mely fájlok használhatók?",
       "formatsMac": "WAV, MP3, M4A, AAC, FLAC, Ogg, Opus, AIFF, AMR, valamint MP4 vagy MOV videó. Legfeljebb 4 óra.",
       "record": "Felvétel",
       "release": "Engedje el az átíráshoz",

@@ -7,6 +7,7 @@ import {
   isTranscriptionModelId,
   TRANSCRIPTION_MODELS,
 } from "@stll/ai-catalog/transcription";
+import type { TranscriptionModelId } from "@stll/ai-catalog/transcription";
 import { DESKTOP_DICTATION_UNTYPED_CHARACTERS } from "@stll/api-contract/desktop-dictation-cleanup";
 import {
   DESKTOP_DICTATION_MODELS_LABELED_QUERY,
@@ -79,6 +80,10 @@ const listModels = (
   options: Parameters<typeof listDictationModels>[1] = {},
 ) => listDictationModels(settings, { deployment: OPENROUTER_ONLY, ...options });
 
+/** What a deployment holding only the shared gateway's key serves. */
+const servedByOpenRouter = (modelId: TranscriptionModelId): boolean =>
+  TRANSCRIPTION_MODELS[modelId].route === "openrouter";
+
 test("only the models offered in the organization's region are listed", () => {
   const listed = listModels({
     orgAIConfig: null,
@@ -88,12 +93,14 @@ test("only the models offered in the organization's region are listed", () => {
     .filter(isTranscriptionModelId)
     .filter(
       (modelId) =>
-        TRANSCRIPTION_MODELS[modelId].route === "openrouter" &&
+        servedByOpenRouter(modelId) &&
         TRANSCRIPTION_MODELS[modelId].residency.eu.status === "available",
     );
   expect(offered.length).toBeGreaterThan(0);
   expect(listed.models.map(({ id }) => id)).toEqual(offered);
-  expect(listed.defaultModelId).toBe(defaultTranscriptionModelId("eu") ?? null);
+  expect(listed.defaultModelId).toBe(
+    defaultTranscriptionModelId("eu", servedByOpenRouter) ?? null,
+  );
   expect(listed.unavailable).toBeNull();
   for (const { id, displayName } of listed.models) {
     expect(isTranscriptionModelId(id)).toBe(true);
@@ -551,7 +558,7 @@ test("a linked desktop's audio is transcribed with the region's default model an
   expect(response.status).toBe(200);
   expect(await response.json()).toEqual({ text: "Dobrý den." });
   expect(transcribe.mock.calls.at(0)?.[0]).toMatchObject({
-    modelId: defaultTranscriptionModelId("eu"),
+    modelId: defaultTranscriptionModelId("eu", servedByOpenRouter),
     language: "cs",
   });
 });

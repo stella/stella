@@ -96,7 +96,7 @@ await runScriptWithErrorOutput(async () => {
   // A report run only reads, so it takes no lane and cannot block a writer.
   const { rootDb } = apply
     ? await enterCaseLawMaintenanceLane()
-    : await openCaseLawReadOnlySession();
+    : await openCaseLawReadOnlySession({ reads: "interactive" });
 
   const recordPlan = async () => {
     const planned = await planReviewedCitationLabels({
