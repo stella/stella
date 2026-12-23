@@ -103,4 +103,4 @@ export const mattersArea = {
         showsOnlyTask(value, targets.get("taskId")) && targets.has("listId"),
     },
   },
-} as const satisfies WorkflowArea;
+} as const satisfies WorkflowArea<typeof tags>;

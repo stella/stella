@@ -336,4 +336,4 @@ export const chatArea = {
     memories: { pattern: /^GET \/v1\/memories$/u },
   },
   asks: {},
-} as const satisfies WorkflowArea;
+} as const satisfies WorkflowArea<typeof tags>;
