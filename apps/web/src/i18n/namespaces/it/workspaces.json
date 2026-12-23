@@ -1505,6 +1505,7 @@
       "exportDocxPlain": "Esporta DOCX (tabella semplice)",
       "exportDocxTemplate": "Esporta DOCX da modello…",
       "exportFailed": "Esportazione non riuscita",
+      "exportRowsChanged": "Le righe sono cambiate durante l’esportazione. Aggiorna la vista e riprova.",
       "exportTable": "Esporta tabella",
       "exportXlsx": "Esporta XLSX",
       "filter": "Filtra",

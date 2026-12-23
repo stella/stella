@@ -8762,6 +8762,7 @@
   "workspaces.views.exportDocxPlain": "Export DOCX (plain table)",
   "workspaces.views.exportDocxTemplate": "Export DOCX from template…",
   "workspaces.views.exportFailed": "Export failed",
+  "workspaces.views.exportRowsChanged": "The rows changed during export. Refresh the view and try again.",
   "workspaces.views.exportTable": "Export table",
   "workspaces.views.exportXlsx": "Export XLSX",
   "workspaces.views.filter": "Filter",

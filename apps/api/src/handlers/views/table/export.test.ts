@@ -1,4 +1,5 @@
-import { describe, expect, test } from "bun:test";
+import { panic, Result } from "better-result";
+import { describe, expect, mock, spyOn, test } from "bun:test";
 import fc from "fast-check";
 
 import { ZipArchive } from "@stll/docx-core/zip";
@@ -6,8 +7,12 @@ import { assertProperty, propertyTestTimeout } from "@stll/property-testing";
 
 import type { JustificationContent } from "@/api/db/schema";
 import type { PropertyTool } from "@/api/db/schema-validators";
+import type { ApiRoutePath } from "@/api/http/api-route-types";
 import { toSafeId } from "@/api/lib/branded-types";
 import type { QueryEntityResult } from "@/api/lib/entities/query-entities";
+import * as entityQuery from "@/api/lib/entities/query-entities";
+import { LIMITS } from "@/api/lib/limits";
+import { sessionMemberRole } from "@/api/lib/permission-authorization";
 import type { ViewLayout } from "@/api/lib/views-schema";
 import { buildExportColumns } from "@/api/lib/views/export-columns";
 import {
@@ -23,6 +28,14 @@ import {
   sanitizeWorksheetName,
   SPREADSHEET_EXPORT_LIMITS,
 } from "@/api/lib/views/table-export";
+import { auditRecorderDouble } from "@/api/tests/helpers/audit-recorder-double";
+import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import {
+  createScopedDbMock,
+  createSelectQueryMock,
+} from "@/api/tests/scoped-db-mock";
+
+import handler from "./export";
 
 const manualTool: PropertyTool = { version: 1, type: "manual-input" };
 const aiTool: PropertyTool = {
@@ -160,7 +173,109 @@ const entity = (
   ...partial,
 });
 
+const downloadTable = async (
+  format: "csv" | "docx" | "xlsx",
+  total: number,
+  missing = false,
+) => {
+  const workspaceId = toSafeId<"workspace">("workspace-1");
+  const viewId = toSafeId<"workspaceView">("leases");
+  const { safeDb, scopedDb } = createScopedDbMock({
+    select: () => createSelectQueryMock([{ layout: tableLayout() }]),
+    query: {
+      workspaceViews: {
+        findFirst: async () => ({
+          id: viewId,
+          name: "Lease review",
+          layout: tableLayout(),
+        }),
+      },
+      workspaces: { findFirst: async () => ({ name: "Lease review" }) },
+      properties: { findMany: async () => [] },
+    },
+  });
+  const query = spyOn(entityQuery, "queryEntities").mockImplementation(
+    async ({ limit }) => {
+      const windowRows = Array.from(
+        { length: Math.min(total, limit) },
+        (_, index) => ({
+          id: toSafeId<"entity">(`lease-${String(index + 1)}`),
+          kind: "entity" as const,
+          cursorValues: [],
+        }),
+      );
+      return Result.ok({
+        windowRows,
+        cursorValuesByEntityId: new Map(),
+        entities: windowRows
+          .slice(missing ? 1 : 0)
+          .map(({ id }) =>
+            entity([], { entityId: id, createdBy: id, name: id }),
+          ),
+      });
+    },
+  );
+  try {
+    const audit = mock(() => {});
+    const response = await handler.handler(
+      asTestRaw<Parameters<typeof handler.handler>[0]>({
+        workspaceId,
+        params: { workspaceId, viewId },
+        query: { format },
+        safeDb,
+        scopedDb,
+        recordAuditEvent: auditRecorderDouble(audit),
+        user: { id: toSafeId<"user">("reviewer") },
+        session: { activeOrganizationId: toSafeId<"organization">("firm") },
+        memberRole: sessionMemberRole("owner"),
+        request: new Request(
+          `https://app.example.test/v1/views/workspace-1/view/leases/export?format=${
+            format
+          }`,
+        ),
+        route:
+          "/v1/views/:workspaceId/view/:viewId/export" satisfies ApiRoutePath,
+        set: { headers: {} },
+      }),
+    );
+    return { response, audit };
+  } finally {
+    query.mockRestore();
+  }
+};
+
 describe("table export", () => {
+  test("downloads every row at the exact limit and records one download", async () => {
+    const { response, audit } = await downloadTable(
+      "csv",
+      LIMITS.exportRowLimit,
+    );
+    if (!(response instanceof Response)) {
+      panic("Expected a complete CSV download");
+    }
+    const csv = await response.text();
+    expect(csv.trimEnd().split("\n")).toHaveLength(LIMITS.exportRowLimit + 1);
+    expect(csv).toContain(`lease-${String(LIMITS.exportRowLimit)}`);
+    expect(audit).toHaveBeenCalledTimes(1);
+  });
+
+  for (const format of ["csv", "xlsx", "docx"] as const) {
+    test(`refuses an incomplete ${format} without recording a download`, async () => {
+      const { response, audit } = await downloadTable(
+        format,
+        LIMITS.exportRowLimit + 1,
+      );
+      expect(response).toMatchObject({ code: 413 });
+      expect(audit).not.toHaveBeenCalled();
+    });
+  }
+
+  test("does not export a partial review when a document disappears during the read", async () => {
+    const { response, audit } = await downloadTable("csv", 2, true);
+    expect(response).toMatchObject({ code: 409 });
+    expect(audit).not.toHaveBeenCalled();
+  });
+
   test("adds List columns and values for task-scoped tables", () => {
     const columns = buildExportColumns(
       tableLayout({

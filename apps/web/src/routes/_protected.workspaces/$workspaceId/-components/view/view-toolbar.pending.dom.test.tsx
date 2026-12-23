@@ -1,7 +1,7 @@
 import type { ReactElement } from "react";
 
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
-import { afterAll, afterEach, expect, test } from "bun:test";
+import { afterAll, afterEach, expect, spyOn, test } from "bun:test";
 
 import type { ConditionNode } from "@stll/conditions";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
@@ -13,6 +13,7 @@ import type { WorkspaceView } from "@/lib/types";
 GlobalRegistrator.register({ url: "http://localhost:3000/workspaces" });
 Object.assign(import.meta.env, { VITE_API_URL: "http://localhost:3001" });
 
+const { stellaToast } = await import("@stll/ui/toast");
 const testing = await import("@testing-library/react");
 const { QueryClient, QueryClientProvider } =
   await import("@tanstack/react-query");
@@ -561,3 +562,45 @@ test("members without AI and entity views never show the matter-wide chat action
   expect(table.querySelector("button")).toBeNull();
   expect(table.querySelector('[data-slot="entity-actions"]')).not.toBeNull();
 });
+
+for (const [status, title] of [
+  [413, messages.settings.organization.auditLogsExportTooLarge],
+  [409, messages.workspaces.views.exportRowsChanged],
+] as const) {
+  test(`a refused table export explains how to recover from HTTP ${status}`, async () => {
+    const original = globalThis.fetch;
+    const toasts = spyOn(stellaToast, "add").mockReturnValue("notice");
+    globalThis.fetch = Object.assign(
+      async (input: Parameters<typeof fetch>[0]) =>
+        requestUrl(input).includes("/export?format=csv")
+          ? Response.json({}, { status })
+          : Response.json(null),
+      { preconnect: original.preconnect },
+    );
+    try {
+      await renderInApp(
+        <ViewToolbar
+          paneRef={{ current: null }}
+          view={tableView}
+          workspaceId={WORKSPACE_ID}
+        />,
+      );
+      const trigger = await testing.screen.findByRole("button", {
+        name: messages.workspaces.views.exportTable,
+      });
+      testing.fireEvent.click(trigger);
+      testing.fireEvent.click(
+        await testing.screen.findByRole("menuitem", {
+          name: messages.workspaces.views.exportCsv,
+        }),
+      );
+      await testing.waitFor(() =>
+        expect(toasts).toHaveBeenCalledWith(expect.objectContaining({ title })),
+      );
+      expect(trigger.getAttribute("aria-busy")).not.toBe("true");
+    } finally {
+      toasts.mockRestore();
+      globalThis.fetch = original;
+    }
+  });
+}
