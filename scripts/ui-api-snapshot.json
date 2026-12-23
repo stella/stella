@@ -108,6 +108,7 @@
       "DataTable",
       "DatePickerPopover",
       "DestructiveActionConfirmation",
+      "DestructiveConfirm",
       "DestructiveConfirmDialog",
       "DetailsGrid",
       "DetailsItem",
@@ -785,7 +786,10 @@
       "DestructiveActionConfirmation",
       "useDestructiveActionConfirmation"
     ],
-    "./components/destructive-confirm-dialog": ["DestructiveConfirmDialog"],
+    "./components/destructive-confirm-dialog": [
+      "DestructiveConfirm",
+      "DestructiveConfirmDialog"
+    ],
     "./components/dialog": [
       "DIALOG_MOBILE_LAYOUT",
       "DIALOG_SIZE_CLASS_NAMES",
@@ -1136,7 +1140,10 @@
       "DestructiveActionConfirmation",
       "useDestructiveActionConfirmation"
     ],
-    "./destructive-confirm-dialog": ["DestructiveConfirmDialog"],
+    "./destructive-confirm-dialog": [
+      "DestructiveConfirm",
+      "DestructiveConfirmDialog"
+    ],
     "./details-grid": ["DetailsGrid", "DetailsItem"],
     "./details-list-face": ["DetailsListFace", "DetailsListItemFace"],
     "./dialog": [
