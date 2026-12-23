@@ -22,17 +22,20 @@ type WalkContext = Pick<
   | "db"
   | "dueAt"
   | "job"
+  | "logger"
   | "payload"
   | "runId"
   | "scheduleContinuation"
   | "signal"
 >;
 
-type WalkDueRowsOptions<Row> = {
+type WalkDueRowsOptions<Row, Cursor> = {
   context: WalkContext;
+  /** Read a cursor `readPage` returned as text; null when it is no cursor. */
+  decodeCursor: (text: string) => Cursor | null;
   /** One page in a fixed total order, from the start when `after` is null. */
   readPage: (
-    after: string | null,
+    after: Cursor | null,
   ) => Promise<Pick<Page<Row>, "items" | "nextCursor">>;
   /** Work on one page. A row it leaves behind is met again on the next lap. */
   work: (rows: Row[]) => Promise<void>;
@@ -41,11 +44,25 @@ type WalkDueRowsOptions<Row> = {
   isOverdue: () => boolean;
 };
 
-const storedCursor = (payload: WalkContext["payload"]): string | null => {
-  const cursor = payload?.[WALK_CURSOR_KEY] ?? null;
-  return cursor === null || typeof cursor === "string"
-    ? cursor
-    : panic("A due row walk stores its cursor as text");
+/**
+ * Where the last run stopped. A stored value this version cannot read starts
+ * a new lap: the job keeps its payload, so failing on it would fail every run.
+ */
+const readStoredCursor = <Cursor>(
+  { job, logger, payload }: WalkContext,
+  decodeCursor: (text: string) => Cursor | null,
+): { after: Cursor | null; isStored: boolean } => {
+  const stored = payload?.[WALK_CURSOR_KEY] ?? null;
+  if (stored === null) {
+    return { after: null, isStored: false };
+  }
+  const after = typeof stored === "string" ? decodeCursor(stored) : null;
+  if (after === null) {
+    logger.warn("scheduler.due_row_cursor_unreadable", {
+      "scheduler.job_id": job.id,
+    });
+  }
+  return { after, isStored: true };
 };
 
 /** False when another runner took the job over. */
@@ -82,17 +99,18 @@ const storeCursor = async (
  *
  * The cursor moves past a page before the page is worked on: a page that ends
  * the run is not the first thing the next run meets. A walk of one page
- * stores nothing. The job's definition needs `payloadUpdate: "preserve"`.
+ * stores nothing. A stored cursor that cannot be read starts a new lap. The
+ * job's definition needs `payloadUpdate: "preserve"`.
  */
-export const walkDueRows = async <Row>({
+export const walkDueRows = async <Row, Cursor>({
   context,
+  decodeCursor,
   readPage,
   work,
   maxPages,
   isOverdue,
-}: WalkDueRowsOptions<Row>): Promise<DueRowWalkEnd> => {
-  let after = storedCursor(context.payload);
-  let isStored = after !== null;
+}: WalkDueRowsOptions<Row, Cursor>): Promise<DueRowWalkEnd> => {
+  let { after, isStored } = readStoredCursor(context, decodeCursor);
   let end: DueRowWalkEnd = "page-cap";
   for (let page = 0; page < maxPages; page += 1) {
     context.signal.throwIfAborted();
@@ -106,10 +124,12 @@ export const walkDueRows = async <Row>({
       isStored = nextCursor !== null;
     }
     await work(items);
-    after = nextCursor;
-    if (after === null) {
+    if (nextCursor === null) {
       return "drained";
     }
+    after =
+      decodeCursor(nextCursor) ??
+      panic("A due row walk cannot read the cursor of its own page");
     if (isOverdue()) {
       end = "deadline";
       break;

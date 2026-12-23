@@ -6,6 +6,7 @@ import { rejectionOf } from "@stll/property-testing/rejection";
 
 import { schedulerJobs } from "@/api/db/schema";
 import { createSafeId } from "@/api/lib/branded-types";
+import { logger } from "@/api/lib/observability/logger";
 import { walkDueRows } from "@/api/lib/scheduler/due-row-walk";
 import { DueSlot } from "@/api/lib/scheduler/due-slot";
 import type { SchedulerTaskContext } from "@/api/lib/scheduler/types";
@@ -78,6 +79,7 @@ const walk = async ({
       db: testDb,
       dueAt: DueSlot.of(job),
       job,
+      logger,
       payload: job.payload,
       runId: createSafeId<"schedulerJobRun">(),
       scheduleContinuation: (nextRunAt) => {
@@ -85,8 +87,9 @@ const walk = async ({
       },
       signal: new AbortController().signal,
     }),
+    decodeCursor: (text) => (/^\d+$/u.test(text) ? Number(text) : null),
     readPage: async (after) => {
-      const due = rows.filter((row) => after === null || row > Number(after));
+      const due = rows.filter((row) => after === null || row > after);
       const items = due.slice(0, PAGE_SIZE);
       return await Promise.resolve({
         items,
@@ -139,6 +142,25 @@ test("a page that ends the run is not the first page of the next", async () => {
   await next.run;
   expect(next.seen).toEqual([3]);
 });
+
+test.each(["legacy-cursor", { row: 2 }])(
+  "a stored cursor that cannot be read starts a new lap: %p",
+  async (walkCursor) => {
+    await testDb
+      .update(schedulerJobs)
+      .set({ payload: { setting: "kept", walkCursor } })
+      .where(eq(schedulerJobs.id, JOB_ID));
+
+    const { run, seen } = await walk({ rows: [1, 2, 3], maxPages: 1 });
+
+    expect(await run).toBe("page-cap");
+    expect(seen).toEqual([1, 2]);
+    expect((await storedJob()).payload).toEqual({
+      setting: "kept",
+      walkCursor: "2",
+    });
+  },
+);
 
 test("a run out of time says so and is continued", async () => {
   const { continuations, run } = await walk({

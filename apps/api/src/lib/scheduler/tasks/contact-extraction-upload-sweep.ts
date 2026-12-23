@@ -1,4 +1,4 @@
-import { panic, Result } from "better-result";
+import { Result } from "better-result";
 import { and, asc, inArray, lte, sql } from "drizzle-orm";
 
 import { mapWithConcurrency } from "@stll/concurrency";
@@ -6,6 +6,7 @@ import { mapWithConcurrency } from "@stll/concurrency";
 import { contactExtractionUploads } from "@/api/db/schema";
 import type { SafeId } from "@/api/lib/branded-types";
 import { createTimestampIdCursorCodec } from "@/api/lib/db-pagination";
+import type { TimestampIdCursor } from "@/api/lib/db-pagination";
 import { withAggregateTransaction } from "@/api/lib/db/aggregate-lock";
 import { readCursorPage } from "@/api/lib/db/read-bounded";
 import { errorTag } from "@/api/lib/errors/error-tag";
@@ -44,18 +45,16 @@ const expiryCursor = createTimestampIdCursorCodec({
 const expiredBy = (cutoff: string) =>
   lte(contactExtractionUploads.expiresAt, sql`${cutoff}::timestamptz`);
 
-type ExpiredPageOptions = { after: string | null; cutoff: string };
+type ExpiredPageOptions = {
+  after: TimestampIdCursor<SafeId<"contactExtractionUpload">> | null;
+  cutoff: string;
+};
 
 const readExpiredPage = async (
   db: SchedulerDb,
   { after, cutoff }: ExpiredPageOptions,
-) => {
-  const cursor =
-    after === null
-      ? null
-      : (expiryCursor.decode(after) ??
-        panic("The contact extraction sweep cursor is invalid"));
-  return await withAggregateTransaction(
+) =>
+  await withAggregateTransaction(
     db,
     async (tx) =>
       await readCursorPage(
@@ -69,10 +68,10 @@ const readExpiredPage = async (
           .where(
             and(
               expiredBy(cutoff),
-              cursor === null
+              after === null
                 ? undefined
                 : expiryCursor.keysetAfter({
-                    cursor,
+                    cursor: after,
                     idColumn: contactExtractionUploads.id,
                     direction: "ascending",
                   }),
@@ -89,7 +88,6 @@ const readExpiredPage = async (
         },
       ),
   );
-};
 
 type SweepDependencies = {
   deleteObject?: DeleteStagedObject;
@@ -119,6 +117,7 @@ export const createSweepContactExtractionUploadsTask =
     const failures: Error[] = [];
     const end = await walkDueRows({
       context,
+      decodeCursor: expiryCursor.decode,
       readPage: async (after) => await readExpiredPage(db, { after, cutoff }),
       maxPages: SWEEP_PAGES,
       isOverdue: () => now() >= deadline,

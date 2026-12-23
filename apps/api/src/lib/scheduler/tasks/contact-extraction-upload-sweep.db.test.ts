@@ -27,6 +27,7 @@ import type { DeleteStagedObject } from "@/api/lib/uploads/staged-object-deletio
 import { LegalHoldActiveError } from "@/api/lib/workspaces/legal-holds/errors";
 import { requireNoHoldAcross } from "@/api/lib/workspaces/legal-holds/holds";
 import { createLeasedSchedulerJobFixture } from "@/api/tests/helpers/leased-scheduler-job";
+import { installRecordingLogger } from "@/api/tests/helpers/recording-telemetry";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import {
   getRlsFixture,
@@ -205,6 +206,43 @@ test("a run over several pages records each page it deleted", async () => {
       .toSorted((left, right) => right - left),
   ).toEqual([CONTACT_EXTRACTION_SWEEP_PAGE_SIZE, 1]);
 });
+
+test.each([
+  ["one page", 1],
+  ["more than a page", CONTACT_EXTRACTION_SWEEP_PAGE_SIZE + 1],
+] as const)(
+  "a stored cursor that cannot be read starts at the first upload, with %s due",
+  async (_, due) => {
+    await testDb
+      .insert(contactExtractionUploads)
+      .values(Array.from({ length: due }, () => uploadRow(CUTOFF_MS)));
+    await testDb
+      .update(schedulerJobs)
+      .set({ payload: { walkCursor: "legacy-cursor" } })
+      .where(eq(schedulerJobs.id, JOB_ID));
+
+    const logs = installRecordingLogger();
+    try {
+      const { deletedKeys, outcome } = await sweep();
+      expect(outcome).toEqual(Result.ok(undefined));
+      expect(deletedKeys).toHaveLength(due);
+      expect(logs.at("WARN").map(({ message }) => message)).toEqual([
+        "scheduler.due_row_cursor_unreadable",
+      ]);
+      await sweep();
+      expect(logs.at("WARN")).toHaveLength(1);
+    } finally {
+      logs.restore();
+    }
+
+    expect(await remaining()).toEqual([]);
+    const [job] = await testDb
+      .select({ payload: schedulerJobs.payload })
+      .from(schedulerJobs)
+      .where(eq(schedulerJobs.id, JOB_ID));
+    expect(job?.payload).toEqual({ walkCursor: null });
+  },
+);
 
 test("held uploads stay, and more than a page of them stops nobody else", async () => {
   const held = Array.from(
