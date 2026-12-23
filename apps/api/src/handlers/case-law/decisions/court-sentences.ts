@@ -39,7 +39,7 @@ export const readDecisionCourtSentences = async ({
   if (!jurisdictionHasCourtSentences(jurisdiction)) {
     return [];
   }
-  const { rows, truncated } = await readCapped(
+  const read = await readCapped(
     tx
       .select({
         sourceUrl: caseLawCourtSentences.sourceUrl,
@@ -61,7 +61,7 @@ export const readDecisionCourtSentences = async ({
       ),
     COURT_SENTENCE_LIMITS.records,
   );
-  if (truncated) {
+  if (read.type === "partial") {
     captureError(
       new CourtSentencesOverCapError({
         message:
@@ -73,6 +73,7 @@ export const readDecisionCourtSentences = async ({
       }),
     );
   }
+  const rows = read.type === "partial" ? read.shown : read.rows;
   return rows.map((row) => {
     const { sentences, keywords } = storedCourtSentences(row);
     return {
