@@ -636,6 +636,7 @@
     "billing": {
       "addBankAccount": "Pievienot bankas kontu",
       "noBillingData": "Nav norēķinu datu.",
+      "otherAddressUsed": "Kamēr nav ievadīta norēķinu adrese, rēķinos tiek izmantota šī:",
       "removeBankAccount": "Noņemt bankas kontu",
       "selectCurrencyForRate": "Lai iestatītu stundas likmi, izvēlieties valūtu.",
       "title": "Norēķinu dati"

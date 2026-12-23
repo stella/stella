@@ -7,37 +7,15 @@ import { Button } from "@stll/ui/button";
 import { useLatestCallback, useMountEffect } from "@stll/ui/effects";
 import { stellaToast } from "@stll/ui/toast";
 
+import { DraftConflictNotice } from "@/components/draft-conflict-notice";
 import { UnsavedWorkDialog } from "@/components/unsaved-work-dialog";
+import { useCanEditContact } from "@/hooks/use-can-edit-contact";
+import type { useDetailDraft } from "@/hooks/use-detail-draft";
 import { useUnsavedWork } from "@/hooks/use-unsaved-work";
 import { useUpdateContact } from "@/lib/contacts/mutations";
 import type { ContactUpdate } from "@/lib/contacts/mutations";
 import { notifyUserProblem } from "@/lib/errors/user-toast";
 import type { ContactData } from "@/routes/_protected.contacts/-components/types";
-
-// A refresh owns untouched fields. Only a user edit can create a patch,
-// and a divergent read of that same field cannot be resolved by leaving.
-export const useDetailDraft = <T,>(current: T, key: (value: T) => string) => {
-  const [edit, setEdit] = useState<{ base: string; value: T } | null>(null);
-  const latest = key(current);
-  // An empty date can still carry the selected precision. Keep this UI
-  // choice while the source is unchanged but never publish it as an edit.
-  const active =
-    edit !== null && (edit.base === latest || key(edit.value) !== edit.base)
-      ? edit
-      : null;
-  const dirty = active !== null && key(active.value) !== latest;
-  return {
-    value: active === null ? current : active.value,
-    dirty,
-    conflict: dirty && active.base !== latest,
-    change: (value: T) =>
-      setEdit({
-        base: dirty && key(value) !== latest ? active.base : latest,
-        value,
-      }),
-    release: () => setEdit((pending) => (pending === edit ? null : pending)),
-  };
-};
 
 type DetailDraft = Pick<
   ReturnType<typeof useDetailDraft>,
@@ -64,6 +42,7 @@ export const useContactDetailForm = ({
   patch,
 }: ContactDetailFormOptions) => {
   const t = useTranslations();
+  const canEdit = useCanEditContact();
   const updateContact = useUpdateContact();
   const [scope] = useState(() => ({
     organizationId: contact.organizationId,
@@ -109,7 +88,7 @@ export const useContactDetailForm = ({
 
   /** Every edit goes through here: a new edit ends the last refusal. */
   const change = (apply: () => void) => {
-    if (updateContact.isPending) {
+    if (!canEdit || updateContact.isPending) {
       return;
     }
     submitted.current = false;
@@ -128,6 +107,7 @@ export const useContactDetailForm = ({
 
   return {
     blocker,
+    canEdit,
     change,
     conflicts,
     dirty,
@@ -143,36 +123,17 @@ type ContactDetailFormProps = {
 
 /** The group's fields, over the choice a conflict needs or the save button. */
 export const ContactDetailForm = ({
-  form: { blocker, conflicts, dirty, pending, save },
+  form: { blocker, canEdit, conflicts, dirty, pending, save },
   children,
 }: ContactDetailFormProps) => {
   const t = useTranslations();
   return (
     <>
-      <fieldset disabled={pending} inert={pending}>
+      <fieldset disabled={pending || !canEdit} inert={pending}>
         {children}
       </fieldset>
       <UnsavedWorkDialog blocker={blocker} />
-      {conflicts.length > 0 && (
-        <div className="flex flex-col gap-2">
-          <p role="alert">
-            {conflicts.map(({ label }) => label).join(", ")}.{" "}
-            {t("errors.apiCodes.versionConflict")}{" "}
-            {t("common.reloadDiscardChanges")}
-          </p>
-          <Button
-            className="self-start"
-            type="button"
-            onClick={() => {
-              for (const draft of conflicts) {
-                draft.release();
-              }
-            }}
-          >
-            {t("common.reload")}
-          </Button>
-        </div>
-      )}
+      <DraftConflictNotice conflicts={conflicts} />
       {dirty && conflicts.length === 0 && (
         <div className="mt-4 flex justify-end">
           <Button loading={pending} onClick={save} type="button">

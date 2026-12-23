@@ -636,6 +636,7 @@
     "billing": {
       "addBankAccount": "Aggiungi conto bancario",
       "noBillingData": "Nessun dato di fatturazione impostato.",
+      "otherAddressUsed": "Finché non viene inserito un indirizzo di fatturazione, le fatture usano questo:",
       "removeBankAccount": "Rimuovi conto bancario",
       "selectCurrencyForRate": "Seleziona una valuta per impostare una tariffa oraria.",
       "title": "Dati di fatturazione"

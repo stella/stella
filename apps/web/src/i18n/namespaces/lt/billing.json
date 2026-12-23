@@ -636,6 +636,7 @@
     "billing": {
       "addBankAccount": "Pridėti banko sąskaitą",
       "noBillingData": "Atsiskaitymo duomenų nėra.",
+      "otherAddressUsed": "Kol neįvestas atsiskaitymo adresas, sąskaitose naudojamas šis:",
       "removeBankAccount": "Pašalinti banko sąskaitą",
       "selectCurrencyForRate": "Norėdami nustatyti valandinį įkainį, pasirinkite valiutą.",
       "title": "Atsiskaitymo duomenys"

@@ -636,6 +636,7 @@
     "billing": {
       "addBankAccount": "Bankkonto hinzufügen",
       "noBillingData": "Keine Rechnungsdaten hinterlegt.",
+      "otherAddressUsed": "Solange keine Rechnungsadresse eingetragen ist, steht auf Rechnungen diese:",
       "removeBankAccount": "Bankkonto entfernen",
       "selectCurrencyForRate": "Wählen Sie eine Währung, um einen Stundensatz festzulegen.",
       "title": "Rechnungsdaten"

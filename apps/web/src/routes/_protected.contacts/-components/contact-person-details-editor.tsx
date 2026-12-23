@@ -1,9 +1,9 @@
 import { useTranslations } from "use-intl";
 
+import { useDetailDraft } from "@/hooks/use-detail-draft";
 import {
   ContactDetailForm,
   useContactDetailForm,
-  useDetailDraft,
 } from "@/routes/_protected.contacts/-components/contact-detail-draft";
 import { DetailSection } from "@/routes/_protected.contacts/-components/detail-section.pending";
 import { PersonDetailsFields } from "@/routes/_protected.contacts/-components/person-details-fields";

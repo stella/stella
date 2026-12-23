@@ -636,6 +636,7 @@
     "billing": {
       "addBankAccount": "Lisa pangakonto",
       "noBillingData": "Arveldusandmed puuduvad.",
+      "otherAddressUsed": "Kuni arveldusaadressi pole sisestatud, kasutatakse arvetel seda aadressi:",
       "removeBankAccount": "Eemalda pangakonto",
       "selectCurrencyForRate": "Tunnihinna määramiseks valige valuuta.",
       "title": "Arveldusandmed"

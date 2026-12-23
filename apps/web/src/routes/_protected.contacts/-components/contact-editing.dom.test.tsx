@@ -160,12 +160,16 @@ afterAll(async () => {
   await unregisterDomEnvironment();
 });
 
-const mountPage = async (children: () => ReactNode, client: Client) => {
+const mountPage = async (
+  children: () => ReactNode,
+  client: Client,
+  role: "external" | "member" = "member",
+) => {
   const remountDeps = contactRoute.options.remountDeps;
   if (!remountDeps) {
     throw new Error("Contact route must declare remountDeps");
   }
-  client.setQueryData(rootKeys.role, "member");
+  client.setQueryData(rootKeys.role, role);
   client.setQueryData(organizationKeys.byOrganization(ORGANIZATION), null);
   let organizationId = ORGANIZATION;
   const root = router.createRootRoute({ component: router.Outlet });
@@ -1422,55 +1426,116 @@ test("a billing address is typed on the page, kept when refused, and read back o
   client.clear();
 });
 
-test("the page edits the address invoices use, wherever the contact holds it", async () => {
-  const client = createClient();
-  const data = {
-    ...contact(A, null),
-    addresses: [
-      {
-        type: "office",
-        line1: "Krátká 2",
-        line2: "Floor 3",
-        isPrimary: true,
-      },
-    ],
-  } satisfies ContactData;
-  serverContacts.set(A, data);
-  client.setQueryData(contactOptions(ORGANIZATION, A).queryKey, data);
-  const { view } = await mountPage(RealPage, client);
-  const street = addressField(view, billingAddressLine1);
-  expect(street).toHaveProperty("value", "Krátká 2");
-  testing.fireEvent.change(street, { target: { value: "Krátká 4" } });
-  testing.fireEvent.click(
-    view.getByRole("button", { name: messages.common.save }),
-  );
-  expect((await nextPost()).body).toEqual({
-    billingAddress: { line1: "Krátká 4", line2: "Floor 3" },
-  });
-  await settlePosts(client);
-  view.unmount();
-  client.clear();
-});
+const OTHER_ADDRESS = {
+  type: "office",
+  line1: "Krátká 2",
+  line2: "Floor 3",
+  city: "Plzeň",
+  isPrimary: true,
+} as const;
 
-test("emptying every address field removes the billing address", async () => {
-  const client = createClient();
-  const data = {
-    ...contact(A, null),
-    billingAddress: { line1: "Dlouhá 14", city: "Brno" },
-  } satisfies ContactData;
+/** The page of a contact as a browser opening it anew reads it. */
+const openContact = async (data: ContactData, role?: "external" | "member") => {
   serverContacts.set(A, data);
+  const client = createClient();
   client.setQueryData(contactOptions(ORGANIZATION, A).queryKey, data);
-  const { view } = await mountPage(RealPage, client);
-  for (const label of [billingAddressLine1, billingAddressCity]) {
-    testing.fireEvent.change(addressField(view, label), {
-      target: { value: "" },
-    });
-  }
-  testing.fireEvent.click(
-    view.getByRole("button", { name: messages.common.save }),
+  const { view } = await mountPage(RealPage, client, role);
+  return {
+    client,
+    view,
+    close: () => {
+      view.unmount();
+      client.clear();
+    },
+  };
+};
+
+type AddressEdit = {
+  stored: Pick<ContactData, "addresses" | "billingAddress">;
+  typed: Record<string, string>;
+  saved: ContactData["billingAddress"];
+};
+
+test.each<AddressEdit>([
+  {
+    stored: { addresses: null, billingAddress: null },
+    typed: { [billingAddressCity]: "Brno", [messages.common.country]: "CZ" },
+    saved: { city: "Brno", country: "CZ" },
+  },
+  {
+    stored: { addresses: [OTHER_ADDRESS], billingAddress: null },
+    typed: { [billingAddressCity]: "Brno" },
+    saved: { city: "Brno" },
+  },
+  {
+    stored: {
+      addresses: null,
+      billingAddress: { line1: "Dlouhá 14", city: "Brno" },
+    },
+    typed: { [billingAddressLine1]: "", [billingAddressCity]: "" },
+    saved: null,
+  },
+  {
+    stored: {
+      addresses: [OTHER_ADDRESS],
+      billingAddress: { line1: "Dlouhá 14", city: "Brno" },
+    },
+    typed: { [billingAddressLine1]: "", [billingAddressCity]: "" },
+    saved: null,
+  },
+])(
+  "the page shows after a reload the billing address it saved: %j",
+  async ({ stored, typed, saved }) => {
+    const data = { ...contact(A, null), ...stored } satisfies ContactData;
+    const edited = await openContact(data);
+    for (const [label, value] of Object.entries(typed)) {
+      testing.fireEvent.change(addressField(edited.view, label), {
+        target: { value },
+      });
+    }
+    testing.fireEvent.click(
+      edited.view.getByRole("button", { name: messages.common.save }),
+    );
+    const post = await nextPost();
+    expect(post.body).toEqual({ billingAddress: saved });
+    const written = { ...data, billingAddress: saved };
+    serverContacts.set(A, written);
+    await settlePosts(edited.client);
+
+    const shows = ({ view }: Pick<typeof edited, "view">) => {
+      for (const [label, value] of Object.entries(typed)) {
+        expect(addressField(view, label)).toHaveProperty("value", value);
+      }
+      const note = view.queryByText(messages.contacts.billing.otherAddressUsed);
+      if (saved === null && data.addresses !== null) {
+        expect(note?.textContent).toContain("Krátká 2, Floor 3, Plzeň");
+      } else {
+        expect(note === null).toBe(true);
+      }
+    };
+    await testing.waitFor(() => shows(edited));
+    edited.close();
+    const reloaded = await openContact(written);
+    shows(reloaded);
+    reloaded.close();
+  },
+);
+
+test("someone who may not change contacts reads the billing address", async () => {
+  const page = await openContact(
+    {
+      ...contact(A, null),
+      billingAddress: { line1: "Dlouhá 14", city: "Brno" },
+    },
+    "external",
   );
-  expect((await nextPost()).body).toEqual({ billingAddress: null });
-  await settlePosts(client);
-  view.unmount();
-  client.clear();
+  const street = addressField(page.view, billingAddressLine1);
+  expect(street).toHaveProperty("value", "Dlouhá 14");
+  expect(street.closest("fieldset")).toHaveProperty("disabled", true);
+  testing.fireEvent.change(street, { target: { value: "Krátká 4" } });
+  expect(
+    page.view.queryByRole("button", { name: messages.common.save }),
+  ).toBeNull();
+  page.close();
+  expect(posts).toEqual([]);
 });
