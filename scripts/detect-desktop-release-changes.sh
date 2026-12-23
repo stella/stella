@@ -148,6 +148,7 @@ rebuild_paths=(
   "packages/api-contract/src/chat-local-run-notice.ts"
   "packages/api-contract/src/chat-local-run-question.ts"
   "packages/api-contract/src/chat-local-run-request.ts"
+  "packages/api-contract/src/chat-local-run-shown-text.ts"
   "packages/api-contract/src/chat-local-run-step-content.ts"
   "packages/api-contract/src/chat-local-run-step-output.ts"
   "packages/api-contract/src/chat-local-run-steps.ts"

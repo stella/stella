@@ -23,6 +23,7 @@ import {
   localRunApprovalListing,
   localRunApprovalPathsView,
 } from "@stll/api-contract/chat-local-run-approval-paths";
+import { spelledOutValue } from "@stll/api-contract/chat-local-run-shown-text";
 import {
   localRunProposedPlan,
   localRunToolView,
@@ -47,7 +48,6 @@ import { ClaudeCodeTurnSession } from "./claude-code/turn";
 import type { AppServerClient } from "./codex/app-server-client";
 import { CodexTurnSession } from "./codex/turn";
 import { type HarnessEvent, harnessSessionId } from "./events";
-import { spelledOutValue } from "./shown-text";
 import { harnessEventsToChunks } from "./stream-chunks";
 
 /**

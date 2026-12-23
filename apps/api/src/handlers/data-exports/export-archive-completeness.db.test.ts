@@ -316,6 +316,7 @@ const TABLE_CLASSIFICATIONS = {
   desktopRunnerEvents: FORMAT_SCOPE_EXCLUSION,
   desktopRunnerFolderRestores: FORMAT_SCOPE_EXCLUSION,
   desktopRunnerRuns: FORMAT_SCOPE_EXCLUSION,
+  desktopRunnerToolGrants: FORMAT_SCOPE_EXCLUSION,
   desktopRunners: FORMAT_SCOPE_EXCLUSION,
   desktopTimeEntryBatches: FORMAT_SCOPE_EXCLUSION,
   dictationLearnedFixes: FORMAT_SCOPE_EXCLUSION,

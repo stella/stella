@@ -102,6 +102,7 @@ import {
   announcedAwaitedSteps,
   recordAwaitedSteps,
 } from "@/api/lib/desktop-runner/step-contents";
+import { approveToolGrant } from "@/api/lib/desktop-runner/tool-grants";
 import {
   brandPersistedChatThreadId,
   brandPersistedWorkspaceId,
@@ -2279,6 +2280,8 @@ type InsertCommandOptions = {
 
 export type AnsweredRequest = {
   requestId: string;
+  /** Whether the answer lets the one call its card asked about run. */
+  approvesCall: boolean;
   askedBy: Exclude<DesktopRunnerEventType, "run.finished">;
 };
 
@@ -2393,6 +2396,12 @@ export const insertRunCommand = async (
     ]);
     if (inserted.length === 0) {
       return { type: "duplicate" };
+    }
+    if (options.answers?.approvesCall === true) {
+      await approveToolGrant(tx, {
+        runId,
+        requestId: options.answers.requestId,
+      });
     }
     return {
       type: "queued",
