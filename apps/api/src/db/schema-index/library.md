@@ -202,7 +202,7 @@ library_citation_occurrences.target_reference_label   varchar             null  
 library_citation_occurrences.act_context_basis        text                default,not null  library.ts:687
 library_citation_occurrences.temporal_basis           text                default,not null  library.ts:691
 library_citation_occurrences.origin                   text                default,not null  library.ts:695
-library_citation_occurrences.resolution_reason        text                null              library.ts:700  Why a stated target is not confirmed; null for a detected citation.
+library_citation_occurrences.resolution_reason        text                null              library.ts:700  Why the target is not confirmed, where that is told.
 library_citation_occurrences.stated_address           varchar             null              library.ts:704  The address the author wrote, kept as it stands in the book.
 library_citation_occurrences.applied_on               date                null              library.ts:711  The day whose wording a statute citation was read against.
 library_citation_occurrences.created_at               timestamptz         default,not null  library.ts:712

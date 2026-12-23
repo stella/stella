@@ -2,13 +2,24 @@ import { panic, Result } from "better-result";
 import * as v from "valibot";
 
 import { IMPORT_SOURCE_KEYS } from "@stll/case-law-ingestion-core/ingestion-constants";
-import type { IngestionResult } from "@stll/case-law-ingestion-core/ingestion-types";
+import type { HealthConfig } from "@stll/db-load-gate/health";
 import { sha256Hex } from "@stll/sha256/bun";
 
 import { CASE_LAW_CORPUS_MIRROR_STATUS } from "@/api/db/schema";
 import { joinSkCourtIndex } from "@/api/handlers/case-law/ingestion/adapters/sk-court-index";
 import { buildSkNssIndexDecision } from "@/api/handlers/case-law/ingestion/adapters/sk-nss-index";
 import { buildSkNssSentences } from "@/api/handlers/case-law/ingestion/adapters/sk-nss-sentences";
+import {
+  type BulkLoadGovernor,
+  type ChunkGovernorHold,
+  createChunkGovernor,
+  measuredMs,
+  sleepUnlessStopped,
+} from "@/api/handlers/case-law/ingestion/bulk-load/chunk-governor";
+import type {
+  UnderSourceLease,
+  WriteRecord,
+} from "@/api/handlers/case-law/ingestion/source-record-writer";
 import { errorTag } from "@/api/lib/errors/utils";
 import type {
   SkCollectionIssueError,
@@ -161,30 +172,85 @@ type LoadRefusal =
       ecli: string;
     };
 
-type WriteOutcome =
-  { status: "written" } | { status: "failed"; reason: string };
-
-type WriteRecord = (record: IngestionResult) => Promise<WriteOutcome>;
-
-/**
- * Runs one phase under its own source's lease, taken when the phase starts and
- * released when it ends. Null when another run holds the source.
- */
-type UnderSourceLease = <T>(
-  phase: (lease: {
-    write: WriteRecord;
-    /** Extends the lease; a run of records that write nothing keeps it too. */
-    renew: () => Promise<void>;
-  }) => Promise<T>,
-) => Promise<T | null>;
+/** The database's load held the run past the governor's longest hold. */
+type LoadHeld = {
+  status: "held";
+  verdict: ChunkGovernorHold["verdict"];
+};
 
 export type SkCourtIndexLoadPorts = {
   readDecisionPdf: (
     ecli: string,
+    signal: AbortSignal,
   ) => Promise<Result<SkCourtIndexPdfOutcome, SkCollectionIssueError>>;
   portalHoldsEcli: (ecli: string) => Promise<boolean>;
   underTextLease: UnderSourceLease;
   underSentenceLease: UnderSourceLease;
+  governor: BulkLoadGovernor;
+  onHold: (hold: ChunkGovernorHold) => void;
+};
+
+type Admitted<T> = { status: "ran"; value: T } | LoadHeld;
+
+/**
+ * Runs one record's database work under the shared load governor's leave. The
+ * leave covers that work alone: it is never held while the publisher answers.
+ */
+type GovernedRecord = {
+  read: <T>(work: () => Promise<T>) => Promise<Admitted<T>>;
+  write: <T>(work: () => Promise<T>) => Promise<Admitted<T>>;
+};
+
+const governRecords = (
+  { governor, onHold }: Pick<SkCourtIndexLoadPorts, "governor" | "onHold">,
+  signal: AbortSignal,
+): GovernedRecord => {
+  const chunks = createChunkGovernor({
+    governor,
+    initialSize: 1,
+    minSize: 1,
+    signal,
+    onHold,
+  });
+  const { clock, sleep } = governor;
+  let nextWorkAt = clock();
+  const governed = async <T>(
+    work: () => Promise<T>,
+    ended: (durationMs: number) => void,
+  ): Promise<Admitted<T>> => {
+    // The gap owed after the last work; time the publisher took counts to it.
+    const owedMs = nextWorkAt - clock();
+    if (owedMs > 0) {
+      await sleepUnlessStopped(sleep, owedMs, signal);
+    }
+    const admission = await chunks.admit();
+    if (admission.type === "stopped") {
+      return { status: "held", verdict: admission.verdict };
+    }
+    const startedAt = clock();
+    const worked = await Result.tryPromise({
+      try: work,
+      catch: (cause) => cause,
+    });
+    nextWorkAt = clock() + admission.sleepMs;
+    if (worked.isErr()) {
+      chunks.refused();
+      throw worked.error;
+    }
+    ended(measuredMs(clock, startedAt));
+    return { status: "ran", value: worked.value };
+  };
+  return {
+    read: async (work) => await governed(work, chunks.surveyed),
+    write: async (work) => await governed(work, chunks.committed),
+  };
+};
+
+type RecordLease = {
+  write: WriteRecord;
+  renew: () => Promise<void>;
+  signal: AbortSignal;
+  governed: GovernedRecord;
 };
 
 const loadText = async (
@@ -193,13 +259,23 @@ const loadText = async (
     portalHoldsEcli,
     readDecisionPdf,
   }: Pick<SkCourtIndexLoadPorts, "portalHoldsEcli" | "readDecisionPdf">,
-  write: WriteRecord,
-): Promise<SkCourtIndexLoadOutcome | LoadRefusal> => {
+  { governed, renew, signal, write }: RecordLease,
+): Promise<SkCourtIndexLoadOutcome | LoadHeld | LoadRefusal> => {
   const { ecli } = entry.record;
-  if (await portalHoldsEcli(ecli)) {
+  // Asked before the request too: a held run sends the publisher nothing.
+  const before = await governed.read(async () => {
+    await renew();
+    return await portalHoldsEcli(ecli);
+  });
+  if (before.status === "held") {
+    return before;
+  }
+  if (before.value) {
     return { ecli, status: "held-by-portal" };
   }
-  const read = await readDecisionPdf(ecli);
+  const read = await readDecisionPdf(ecli, signal);
+  // Whatever an aborted request answers says nothing about the record.
+  signal.throwIfAborted();
   if (read.isErr()) {
     return { ecli, status: "failed", reason: read.error.message };
   }
@@ -239,11 +315,15 @@ const loadText = async (
       ? { ecli, status: "failed", reason: message }
       : { ecli, status: "incomplete", reason, detail: message };
   }
-  // The document read can take a while; the portal's own row always wins.
-  if (await portalHoldsEcli(ecli)) {
-    return { ecli, status: "held-by-portal" };
-  }
-  return { ecli, ...(await write(built.value)) };
+  const { value: decision } = built;
+  const stored = await governed.write(
+    async (): Promise<SkCourtIndexLoadOutcome> =>
+      // The document read can take a while; the portal's own row always wins.
+      (await portalHoldsEcli(ecli))
+        ? { ecli, status: "held-by-portal" }
+        : { ecli, ...(await write(decision)) },
+  );
+  return stored.status === "held" ? stored : stored.value;
 };
 
 /** Failed records in a row before a load stops. */
@@ -257,7 +337,38 @@ type LoadEnd =
   | { status: "busy" }
   /** The lease or the database failed; the outcomes before it stand. */
   | { status: "interrupted"; cause: unknown }
+  | LoadHeld
   | LoadRefusal;
+
+/** The longest a held load keeps the maintenance lane from other passes. */
+const MAX_HELD_MS = 15 * 60_000;
+
+type SkCourtIndexLoadGovernorOptions = Pick<
+  BulkLoadGovernor,
+  "clock" | "sleep"
+> & {
+  config: HealthConfig;
+  verdictReader: (config: HealthConfig) => BulkLoadGovernor["readVerdict"];
+};
+
+/**
+ * The load governor of one run, from the only configuration it is given. The
+ * verdict is read under that configuration, so a busy window holds the load.
+ * The hold itself is counted under tighter settings: the source lease is
+ * renewed through the maintenance lane's session, so a held load keeps the
+ * lane and has to end soon, inside a busy window as well.
+ */
+export const skCourtIndexLoadGovernor = ({
+  clock,
+  config,
+  sleep,
+  verdictReader,
+}: SkCourtIndexLoadGovernorOptions): BulkLoadGovernor => ({
+  readVerdict: verdictReader(config),
+  config: { ...config, busyWindows: [], maxHeldMs: MAX_HELD_MS },
+  clock,
+  sleep,
+});
 
 export type SkCourtIndexLoadResult = {
   end: LoadEnd;
@@ -269,14 +380,12 @@ type LoadPhase = { end: LoadEnd; outcomes: SkCourtIndexLoadOutcome[] };
 
 type LoadRecord = (
   entry: SkCourtIndexReadEntry,
-  write: WriteRecord,
-) => Promise<SkCourtIndexLoadOutcome | LoadRefusal>;
+  lease: RecordLease,
+) => Promise<SkCourtIndexLoadOutcome | LoadHeld | LoadRefusal>;
 
 const loadEach = async (
   records: readonly SkCourtIndexReadEntry[],
-  load: (
-    entry: SkCourtIndexReadEntry,
-  ) => Promise<SkCourtIndexLoadOutcome | LoadRefusal>,
+  load: (entry: SkCourtIndexReadEntry) => ReturnType<LoadRecord>,
   outcomes: SkCourtIndexLoadOutcome[],
 ): Promise<LoadEnd> => {
   let failures = 0;
@@ -290,6 +399,9 @@ const loadEach = async (
       return { status: "interrupted", cause: loaded.error };
     }
     const outcome = loaded.value;
+    if (outcome.status === "held") {
+      return outcome;
+    }
     if (outcome.status === "refused") {
       if (outcome.reason === "publisher-refused") {
         const { ecli, reason } = outcome;
@@ -309,24 +421,23 @@ const loadEach = async (
 const loadPhase = async (
   records: readonly SkCourtIndexReadEntry[],
   underLease: UnderSourceLease,
+  ports: Pick<SkCourtIndexLoadPorts, "governor" | "onHold">,
   load: LoadRecord,
 ): Promise<LoadPhase> => {
   const outcomes: SkCourtIndexLoadOutcome[] = [];
   // Collected outside the lease: one lost at the end still leaves its outcomes.
-  const leased = await Result.tryPromise({
-    try: async () =>
-      await underLease(
-        async ({ renew, write }) =>
-          await loadEach(
-            records,
-            async (entry) => {
-              await renew();
-              return await load(entry, write);
-            },
-            outcomes,
-          ),
-      ),
-    catch: (cause) => cause,
+  const leased = await underLease(async ({ renew, signal, write }) => {
+    const lease = {
+      governed: governRecords(ports, signal),
+      renew,
+      signal,
+      write,
+    };
+    return await loadEach(
+      records,
+      async (entry) => await load(entry, lease),
+      outcomes,
+    );
   });
   return {
     end: leased.isErr()
@@ -340,7 +451,8 @@ const loadPhase = async (
  * Load `limit` texts and then every sentence record, so a sentence finds the
  * decision this run wrote. A sentence without a decision is parked by its
  * writer; a later run of the same walk attaches it once the decision is held.
- * A refusal ends the load before its next request.
+ * A refusal ends the load before its next request, and so does a hold of the
+ * database-load governor past its longest; a shorter one only delays it.
  */
 export const loadSkCourtIndex = async (
   plan: Pick<SkCourtIndexLoadPlan, "sentences" | "texts">,
@@ -350,7 +462,8 @@ export const loadSkCourtIndex = async (
   const texts = await loadPhase(
     plan.texts.slice(0, limit),
     ports.underTextLease,
-    async (entry, write) => await loadText(entry, ports, write),
+    ports,
+    async (entry, lease) => await loadText(entry, ports, lease),
   );
   if (texts.end.status !== "finished") {
     return { end: texts.end, texts: texts.outcomes, sentences: [] };
@@ -358,16 +471,43 @@ export const loadSkCourtIndex = async (
   const sentences = await loadPhase(
     plan.sentences,
     ports.underSentenceLease,
-    async (entry, write) => ({
-      ecli: entry.record.ecli,
-      ...(await write(buildSkNssSentences(entry))),
-    }),
+    ports,
+    async (entry, { governed, renew, write }) => {
+      const written = await governed.write(async () => {
+        await renew();
+        return await write(buildSkNssSentences(entry));
+      });
+      return written.status === "held"
+        ? written
+        : { ecli: entry.record.ecli, ...written.value };
+    },
   );
   return {
     end: sentences.end,
     texts: texts.outcomes,
     sentences: sentences.outcomes,
   };
+};
+
+/**
+ * Save a run's outcomes, and give the maintenance lane back as soon as they
+ * are saved when the governor ended the run.
+ */
+export const settleSkCourtIndexLoad = async <T>(
+  loaded: SkCourtIndexLoadResult,
+  {
+    releaseLane,
+    save,
+  }: {
+    releaseLane: () => Promise<void>;
+    save: (loaded: SkCourtIndexLoadResult) => Promise<T>;
+  },
+): Promise<T> => {
+  const saved = await save(loaded);
+  if (loaded.end.status === "held") {
+    await releaseLane();
+  }
+  return saved;
 };
 
 const loadLedgerSchema = v.object({
@@ -542,4 +682,30 @@ export const summarizeSkCourtIndexTexts = (
     }
   }
   return { settled, counts: Object.fromEntries(counts) };
+};
+
+/**
+ * Plans the load and only then enters the write lane, so the plan's long read
+ * never keeps the lane. What earlier runs loaded is read under the lane: a run
+ * that waited for another one must see the outcomes that one saved.
+ */
+export const openSkCourtIndexLoad = async <Lane>(
+  run: CompleteRun,
+  {
+    enterLane,
+    readHeld,
+    readSaved,
+  }: {
+    enterLane: () => Promise<Lane>;
+    readHeld: () => Promise<readonly SkCourtIndexHeldDecision[]>;
+    readSaved: () => Promise<unknown>;
+  },
+) => {
+  const plan = planSkCourtIndexLoad(run, await readHeld());
+  const lane = await enterLane();
+  return {
+    plan,
+    lane,
+    ledger: readSkCourtIndexLoadLedger(run, await readSaved()),
+  };
 };

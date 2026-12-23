@@ -86,7 +86,7 @@ describe("the kind of each engine read a search makes", () => {
       {
         site: "readRankedTermDecisionCounts",
         kind: "counts",
-        method: "aggregate",
+        method: "aggregateBatch",
       },
       {
         site: "readWordsAtCopies",
@@ -103,7 +103,11 @@ describe("the kind of each engine read a search makes", () => {
         kind: "coverage",
         method: "aggregateBatch",
       },
-      { site: "readTermDecisionCounts", kind: "counts", method: "aggregate" },
+      {
+        site: "readTermDecisionCounts",
+        kind: "counts",
+        method: "aggregateBatch",
+      },
     ]);
   });
 

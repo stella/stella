@@ -50,12 +50,12 @@ const UNPROJECTED_CITATION_OCCURRENCE_COLUMNS = [
   "noteId",
   "evidence",
   "actContextBasis",
-  "resolutionReason",
 ] as const satisfies readonly (keyof LibraryCitationOccurrenceRow)[];
 
 const CITATION_OCCURRENCE_COLUMNS = {
   id: libraryCitationOccurrences.id,
   resolutionStatus: libraryCitationOccurrences.resolutionStatus,
+  resolutionReason: libraryCitationOccurrences.resolutionReason,
   targetKind: libraryCitationOccurrences.targetKind,
   targetJurisdiction: libraryCitationOccurrences.targetJurisdiction,
   targetEli: libraryCitationOccurrences.targetEli,
@@ -289,7 +289,7 @@ export const createListLibrarySectionCitations = (
           return null;
         }
 
-        const { rows, truncated } = await readCapped(
+        const read = await readCapped(
           tx
             .select(CITATION_OCCURRENCE_COLUMNS)
             .from(libraryCitationOccurrences)
@@ -304,6 +304,7 @@ export const createListLibrarySectionCitations = (
             .orderBy(asc(libraryCitationOccurrences.startOffset)),
           MAX_OCCURRENCES_PER_SECTION,
         );
+        const rows = read.type === "complete" ? read.rows : read.shown;
 
         const uniqueDecisionIds = [
           ...new Set(
@@ -328,7 +329,7 @@ export const createListLibrarySectionCitations = (
                 ),
             },
           })),
-          truncated,
+          truncated: read.type === "partial",
           decisionById,
         };
       }),

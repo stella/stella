@@ -12,8 +12,9 @@ export default {
     "complete rows or an explicit overflow result without a partial set. " +
     "`readBoundedByGroup` supplies a limited lateral builder and refuses any " +
     "group's sentinel before returning the grouped read as complete. " +
-    "`readCappedByGroup` uses the same lateral sentinel to keep each " +
-    "group's first rows and name the groups it cut. " +
+    "`readCapped` and `readCappedByGroup` keep the first rows and answer " +
+    "`complete` or `partial`, so a caller cannot drop that more exist. " +
+    "`readLeading` reads the first rows where the rest does not matter. " +
     "`readCursorPage` uses the same sentinel and the existing `Page` owner " +
     "to preserve worker continuation without claiming a partial set is complete. " +
     "`readAllPages` reads a set larger than one statement in keyset pages of " +

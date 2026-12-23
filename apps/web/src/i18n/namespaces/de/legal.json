@@ -713,6 +713,7 @@
     "chooseFiles": "Dateien auswählen",
     "citationMissing": "In den Buchdaten fehlt: {details}",
     "citedLawTab": "Zitierte Quellen",
+    "collectionLimitReached": "Die maximale Anzahl an Sammlungen ist erreicht. Löschen Sie eine Sammlung, die Sie nicht mehr benötigen, und versuchen Sie es erneut.",
     "collectionNameLabel": "Name der Sammlung",
     "collectionNamePlaceholder": "z. B. Zivilrecht, Gesellschaftsrecht, Schiedsverfahren",
     "collectionsEmptyHint": "Gruppieren Sie Bücher nach Rechtsgebiet oder Thema. Ein Buch kann mehreren Sammlungen angehören.",

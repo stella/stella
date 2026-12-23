@@ -8,8 +8,6 @@ const readText = async (path: string) =>
 
 /** The desktop app bundles its own copies, so they are held to the web's. */
 test.each([
-  "onboarding-gradient-light.svg",
-  "onboarding-gradient-dark.svg",
   "apps/microsoft-word.svg",
   "apps/microsoft-outlook.svg",
   "apps/google-chrome.svg",

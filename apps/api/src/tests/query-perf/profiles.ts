@@ -9,6 +9,7 @@ export type QueryPerfProfileId =
   | "calendar"
   | "citation_window"
   | "corpus"
+  | "global_search"
   | "redaction"
   | "request"
   | "search_score"

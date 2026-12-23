@@ -138,7 +138,7 @@ jobs:
           bun build scripts/lambda/smoke.ts --target=bun --outfile "$fixtures/smoke.mjs"
           for app in skill-runner visual-preview; do
             entrypoint=$(docker image inspect --format '{{json .Config.Entrypoint}}' "$app:test")
-            timeout 75s docker run --rm --network none --read-only --tmpfs /tmp:exec \
+            timeout 75s docker run --pull=never --rm --network none --read-only --tmpfs /tmp:exec \
               --user "$(id -u):$(id -g)" -v "$fixtures:/fixtures:ro" \
               --entrypoint /usr/local/bin/bun "$app:test" /fixtures/smoke.mjs "$app" "$entrypoint"
           done

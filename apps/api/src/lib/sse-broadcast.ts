@@ -284,7 +284,9 @@ export const createSseBroadcastPublisher = ({
     },
   );
 
-  const publishRedisPayload = async (payload: RedisPayload): Promise<void> => {
+  const inFlight = new Set<Set<() => void>>();
+
+  const sendRedisPayload = async (payload: RedisPayload): Promise<void> => {
     try {
       const client = await publisher.ready();
       await withCommandTimeout({
@@ -301,7 +303,43 @@ export const createSseBroadcastPublisher = ({
     }
   };
 
+  const publishRedisPayload = async (payload: RedisPayload): Promise<void> => {
+    const onDone = new Set<() => void>();
+    inFlight.add(onDone);
+    try {
+      await sendRedisPayload(payload);
+    } finally {
+      inFlight.delete(onDone);
+      for (const notify of onDone) {
+        notify();
+      }
+    }
+  };
+
   return {
+    /**
+     * Resolves once every publish started so far has succeeded or failed. A
+     * program that exits by itself waits for this before it does; each caller
+     * still receives its own failure.
+     */
+    settled: async (): Promise<void> => {
+      const waiting = [...inFlight];
+      if (waiting.length === 0) {
+        return;
+      }
+      await new Promise<void>((resolve) => {
+        let remaining = waiting.length;
+        const done = () => {
+          remaining -= 1;
+          if (remaining === 0) {
+            resolve();
+          }
+        };
+        for (const onDone of waiting) {
+          onDone.add(done);
+        }
+      });
+    },
     publishSessionEvent: async (
       sessionId: SafeId<"desktopEditSession">,
       event: DesktopEditSessionRealtimeEvent,

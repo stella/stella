@@ -885,6 +885,7 @@
     "noUpcomingDeadlines": "No hay próximos plazos",
     "openMatter": "Abrir asunto <bdi>{name}</bdi>",
     "placeholder": "Buscar en todos los asuntos…",
+    "previewBeginningOnly": "Comienzo del texto. Puede haber una coincidencia más adelante.",
     "previewUnavailable": "Vista previa no disponible",
     "recentDocuments": "Documentos recientes",
     "recentSearches": "Búsquedas recientes",

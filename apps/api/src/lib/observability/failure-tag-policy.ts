@@ -693,6 +693,7 @@ export const TAGGED_FAILURE_REASON = {
   UnknownSkillPromptError: "tagged_failure",
   UnpersistableDecisionFieldError: "tagged_failure",
   Unreachable: "tagged_failure",
+  UnnamedDialogError: "tagged_failure",
   UnreadableCourtPdfError: "tagged_failure",
   UnrecognizedDerivativeStateError: "tagged_failure",
   UnrecognizedProviderStopReasonError: "tagged_failure",
@@ -787,6 +788,7 @@ export const TAGGED_FAILURE_REASON = {
   ActProvisionsReadError: "tagged_failure",
   // A second primary practice jurisdiction is the caller's input to correct.
   MultiplePrimaryJurisdictionsError: "request_invalid",
+  XlsxRefusedError: "tagged_failure",
   EnvValidationError: "tagged_failure",
 } as const satisfies Record<FailureTag, FailureReason>;
 

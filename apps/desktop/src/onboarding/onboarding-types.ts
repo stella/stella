@@ -19,10 +19,6 @@ export const ONBOARDING_NAVIGATION = ["continue", "back"] as const;
 
 export type OnboardingNavigation = (typeof ONBOARDING_NAVIGATION)[number];
 
-export type DocumentApp = {
-  name: string;
-};
-
 export const SCREEN_EDGES = ["top", "bottom", "left", "right"] as const;
 
 /** Where the status icon sits: the screen edge and its centre along that
@@ -69,7 +65,6 @@ export type OnboardingSnapshot = {
   /** Asked on the Dictation step once dictation is turned on. */
   dictationPermissions: Permission[];
   mode: OnboardingMode;
-  documentApp: DocumentApp | null;
   linked: boolean;
   step: OnboardingStep;
   steps: OnboardingStep[];
@@ -90,9 +85,6 @@ const isRecord = (value: unknown): value is Record<string, unknown> =>
 const isStep = (value: unknown): value is OnboardingStep =>
   typeof value === "string" &&
   (ONBOARDING_STEPS as readonly string[]).includes(value);
-
-const isDocumentApp = (value: unknown): value is DocumentApp =>
-  isRecord(value) && typeof value["name"] === "string";
 
 const isTrayLocation = (value: unknown): value is TrayLocation =>
   isRecord(value) &&
@@ -158,7 +150,6 @@ export const isOnboardingSnapshot = (
   typeof value["dictationAvailable"] === "boolean" &&
   Array.isArray(value["dictationPermissions"]) &&
   value["dictationPermissions"].every(isPermission) &&
-  (value["documentApp"] === null || isDocumentApp(value["documentApp"])) &&
   (value["trayLocation"] === null || isTrayLocation(value["trayLocation"])) &&
   isMenuBarIcons(value["menuBarIcons"]) &&
   Array.isArray(value["trayMenu"]) &&

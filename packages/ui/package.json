@@ -87,6 +87,7 @@
     "./field-trigger": "./src/lib/field-trigger.ts",
     "./animated-count": "./src/components/animated-count.tsx",
     "./animated-preview": "./src/components/animated-preview.tsx",
+    "./brand-opening": "./src/components/brand-opening.tsx",
     "./copy-button": "./src/components/copy-button.tsx",
     "./calendar-primitives": "./src/calendar/primitives.tsx",
     "./resource-calendar": "./src/calendar/resource-calendar.tsx",
@@ -135,6 +136,7 @@
     "./landing": "./src/components/landing.tsx",
     "./landing-shell": "./src/components/landing-shell.tsx",
     "./document-mark-artwork": "./src/components/document-mark.shared.ts",
+    "./fluted-glass-artwork": "./src/components/fluted-glass.shared.ts",
     "./document-mark": {
       "react-native": "./src/components/document-mark.native.tsx",
       "default": "./src/components/document-mark.tsx"

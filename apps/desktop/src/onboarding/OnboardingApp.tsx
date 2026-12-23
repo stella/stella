@@ -4,14 +4,15 @@ import { invoke } from "@tauri-apps/api/core";
 import { panic, Result } from "better-result";
 import { useTranslations } from "use-intl";
 
+import { BRAND_CLAIM } from "@stll/brand/claim";
+import { BrandOpening } from "@stll/ui/brand-opening";
 import { Button } from "@stll/ui/button";
 import { useExternalSyncEffect } from "@stll/ui/effects";
 import { FlutedGlass } from "@stll/ui/fluted-glass";
 import type { FlutedGlassVariant } from "@stll/ui/fluted-glass";
 import { cn } from "@stll/ui/utils";
 
-import glassDark from "../shared/brand/onboarding-gradient-dark.svg";
-import glassLight from "../shared/brand/onboarding-gradient-light.svg";
+import { useDesktopLanguage } from "../i18n";
 import { subscribeDesktopEvent } from "../shared/desktop-events";
 import { DESKTOP_PLATFORM } from "../shared/use-clipboard-shortcut";
 import { WindowDragRegion } from "../shared/WindowDragRegion";
@@ -37,15 +38,14 @@ import { SetupStageProvider } from "./SetupStage";
 import "./setup-stage.css";
 import { TourProgress } from "./TourProgress";
 import { TryItStep } from "./TryItStep";
-import { WelcomeStep } from "./WelcomeStep";
 
 type FlowState =
   | { status: "loading" }
   | { status: "failed" }
   | { snapshot: OnboardingSnapshot; status: "ready" };
 
-/** Heavy glass opens and closes the tour, calm glass sits behind the steps
- *  between, each with its own arrangement. */
+/** Calm glass sits behind the steps, each with its own arrangement, and
+ *  heavy glass closes the tour as it opened it. */
 const glassOf = (
   flow: FlowState,
 ): { placement: number; variant: FlutedGlassVariant } => {
@@ -55,9 +55,17 @@ const glassOf = (
   const { step, steps } = flow.snapshot;
   return {
     placement: steps.indexOf(step),
-    variant: step === "welcome" || step === "done" ? "heavy" : "calm",
+    variant: step === "done" ? "heavy" : "calm",
   };
 };
+
+/** Whether the step is the first that asks for something. */
+const isFirstStep = ({ step, steps }: OnboardingSnapshot) =>
+  steps.indexOf(step) === 1;
+
+/** Whether the tour is at its opening, which fills the window. */
+const isOpening = ({ mode, step }: OnboardingSnapshot) =>
+  mode.type === "tour" && step === "welcome";
 
 /** The setup window. A retry remounts the flow, which reloads it. */
 const OnboardingApp = () => {
@@ -73,7 +81,10 @@ const OnboardingApp = () => {
 /** One step at a time, driven by the native flow. */
 const OnboardingFlow = ({ onRetry }: { onRetry: () => void }) => {
   const t = useTranslations("onboarding");
+  const language = useDesktopLanguage();
   const [flow, setFlow] = useState<FlowState>({ status: "loading" });
+  // This window showed the opening, which then slides off the first step.
+  const [opened, setOpened] = useState(false);
   const [stage, setStage] = useState<HTMLElement | null>(null);
   const operations = useRef(Promise.resolve());
 
@@ -98,6 +109,9 @@ const OnboardingFlow = ({ onRetry }: { onRetry: () => void }) => {
         return;
       }
       setFlow({ snapshot: result.value, status: "ready" });
+      if (isOpening(result.value)) {
+        setOpened(true);
+      }
     };
     const stopFlow = subscribeDesktopEvent({
       event: ONBOARDING_CHANGED_EVENT,
@@ -176,10 +190,25 @@ const OnboardingFlow = ({ onRetry }: { onRetry: () => void }) => {
     await close("onboarding_dismiss");
   };
 
+  const shown = flow.status === "ready" ? flow.snapshot : null;
   return (
     <SetupStageProvider value={stage}>
-      <div className="bg-background text-foreground flex h-dvh">
+      <div
+        className="bg-background text-foreground relative flex h-dvh overflow-hidden"
+        data-after-opening={
+          opened && shown !== null && isFirstStep(shown) ? "" : undefined
+        }
+      >
         <WindowDragRegion />
+        {opened && shown !== null ? (
+          <BrandOpening
+            claim={BRAND_CLAIM[language]}
+            leaving={!isOpening(shown)}
+            onOpened={() => {
+              void advance("welcome", "continue");
+            }}
+          />
+        ) : null}
         <main
           className={cn(
             "flex h-dvh w-1/2 min-w-0 flex-col px-12 pb-8",
@@ -193,11 +222,7 @@ const OnboardingFlow = ({ onRetry }: { onRetry: () => void }) => {
           className="bg-muted relative w-1/2 overflow-hidden"
           data-slot="setup-stage"
         >
-          <FlutedGlass
-            darkSrc={glassDark}
-            lightSrc={glassLight}
-            {...glassOf(flow)}
-          />
+          <FlutedGlass {...glassOf(flow)} />
           <div className="absolute inset-0" ref={setStage} />
         </div>
       </div>
@@ -237,6 +262,9 @@ const OnboardingFlow = ({ onRetry }: { onRetry: () => void }) => {
           default:
             flow.snapshot.mode satisfies never;
             return panic("Unknown onboarding mode.");
+        }
+        if (isOpening(flow.snapshot)) {
+          return null;
         }
         return (
           <>
@@ -291,9 +319,12 @@ const OnboardingFlow = ({ onRetry }: { onRetry: () => void }) => {
 
   function stepContent(snapshot: OnboardingSnapshot) {
     const props = {
-      onBack: () => {
-        void advance(snapshot.step, "back");
-      },
+      // The opening plays once; nothing leads back to it.
+      onBack: isFirstStep(snapshot)
+        ? undefined
+        : () => {
+            void advance(snapshot.step, "back");
+          },
       onContinue: () => {
         void advance(snapshot.step, "continue");
       },
@@ -301,7 +332,7 @@ const OnboardingFlow = ({ onRetry }: { onRetry: () => void }) => {
     };
     switch (snapshot.step) {
       case "welcome":
-        return <WelcomeStep {...props} />;
+        return null;
       case "connect":
         return <ConnectStep {...props} />;
       case "activity":

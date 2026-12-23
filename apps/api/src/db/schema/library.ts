@@ -7,7 +7,6 @@ import {
   LIBRARY_CITATION_EVIDENCES,
   LIBRARY_CITATION_ORIGINS,
   LIBRARY_CITATION_RELATIONS,
-  LIBRARY_CITATION_RESOLUTION_REASONS,
   LIBRARY_CITATION_RESOLUTION_STATUSES,
   LIBRARY_CITATION_STATUSES,
   LIBRARY_CITATION_TARGET_KINDS,
@@ -17,6 +16,7 @@ import {
   LIBRARY_INGESTION_STAGES,
   LIBRARY_PARSE_STATUSES,
   LIBRARY_STATED_ADDRESS_MAX_LENGTH,
+  LIBRARY_STORED_RESOLUTION_REASONS,
   LIBRARY_TEMPORAL_BASES,
   LIBRARY_WORK_KINDS,
 } from "@stll/api-contract/library";
@@ -696,9 +696,9 @@ export const libraryCitationOccurrences = p.pgTable(
       .text("origin", { enum: LIBRARY_CITATION_ORIGINS })
       .notNull()
       .default("detected"),
-    /** Why a stated target is not confirmed; null for a detected citation. */
+    /** Why the target is not confirmed, where that is told. */
     resolutionReason: p.text("resolution_reason", {
-      enum: LIBRARY_CITATION_RESOLUTION_REASONS,
+      enum: LIBRARY_STORED_RESOLUTION_REASONS,
     }),
     /** The address the author wrote, kept as it stands in the book. */
     statedAddress: p.varchar("stated_address", {
@@ -783,7 +783,7 @@ export const libraryCitationOccurrences = p.pgTable(
     ),
     p.check(
       "library_citation_occurrences_resolution_reason_check",
-      sql`${table.resolutionReason} IN (${sqlEnumList(LIBRARY_CITATION_RESOLUTION_REASONS)})`,
+      sql`${table.resolutionReason} IN (${sqlEnumList(LIBRARY_STORED_RESOLUTION_REASONS)})`,
     ),
     ...orgPolicies(),
   ],

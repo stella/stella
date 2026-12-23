@@ -1,10 +1,12 @@
 import { TaggedError } from "better-result";
 
-import type { ImageHeader } from "@/api/lib/files/image-header";
+import type { ImageHeader } from "@stll/pdf-engine/image-header";
 import {
+  IMAGE_PIXELS_MAX,
   isHeaderReadableImageMimeType,
   readImageHeader,
-} from "@/api/lib/files/image-header";
+} from "@stll/pdf-engine/image-header";
+
 import { LIMITS } from "@/api/lib/limits";
 
 /**
@@ -15,7 +17,7 @@ import { LIMITS } from "@/api/lib/limits";
 export const DERIVATIVE_REFUSAL = {
   /** The stored object is larger than `fileDerivativeSourceMaxBytes`. */
   SOURCE_BYTES: "source-bytes",
-  /** The image header declares more than `imageDerivativeSourcePixelsMax`. */
+  /** The image header declares more than `IMAGE_PIXELS_MAX`. */
   SOURCE_PIXELS: "source-pixels",
   /** An image whose header cannot be read, so its cost is unknown. */
   UNREADABLE_HEADER: "unreadable-header",
@@ -53,7 +55,7 @@ type ImageAdmission =
 const sourcePixelsMax = (header: ImageHeader): number =>
   header.encoding?.format === "heif" && header.encoding.tiled
     ? LIMITS.heifTiledCanvasPixelsMax
-    : LIMITS.imageDerivativeSourcePixelsMax;
+    : IMAGE_PIXELS_MAX;
 
 /**
  * Refuse an image by the pixel count its header declares, before any decoder

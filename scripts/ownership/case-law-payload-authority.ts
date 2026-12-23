@@ -32,6 +32,7 @@ const selectingPaths = [
   "apps/api/src/lib/legal-search/corpus-index-projection-materials.ts",
   "apps/api/src/lib/legal-search/corpus-passage-reader.test.ts",
   "apps/api/src/lib/legal-search/corpus-passage-reader.ts",
+  "apps/api/src/lib/legal-search/expansion-vocabulary.ts",
   "apps/api/src/lib/legal-search/raw-source-storage.ts",
   "apps/api/src/lib/legal-search/sk-document-backfill.ts",
   "apps/api/src/lib/legal-search/sk-document-raw.test.ts",

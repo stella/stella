@@ -713,6 +713,7 @@
     "chooseFiles": "Vali failid",
     "citationMissing": "Raamatu andmetes puudub: {details}",
     "citedLawTab": "Viidatud allikad",
+    "collectionLimitReached": "Kogude ülempiir on saavutatud. Kustutage kogu, mida te enam ei vaja, ja proovige uuesti.",
     "collectionNameLabel": "Kogu nimi",
     "collectionNamePlaceholder": "nt Tsiviilõigus, Ühinguõigus, Vahekohus",
     "collectionsEmptyHint": "Rühmitage raamatuid valdkonna või teema järgi. Üks raamat võib kuuluda mitmesse kogusse.",

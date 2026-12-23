@@ -5,10 +5,18 @@ import type {
   Suite,
   TestCase,
 } from "@playwright/test/reporter";
+import { mkdir, writeFile } from "node:fs/promises";
+import path from "node:path";
 
-import { workflowFailures } from "./workflows";
+import { e2eEnv } from "../helpers/env";
+import {
+  unregisteredWorkflows,
+  workflowFailures,
+  workflowVerdicts,
+} from "./workflows";
 
-// Only the complete, unsharded nightly run has authority to check the inventory.
+// Only the complete run has authority to check the inventory: an unsharded
+// run, or the merged reports of every part. A part runs without this reporter.
 export default class WorkflowReporter implements Reporter {
   private tests: TestCase[] = [];
 
@@ -21,8 +29,18 @@ export default class WorkflowReporter implements Reporter {
     for (const failure of failures) {
       process.stderr.write(`${failure}\n`);
     }
-    return await Promise.resolve({
-      status: failures.length ? "failed" : result.status,
-    });
+    const file = e2eEnv.coreVerdictFile;
+    if (file) {
+      await mkdir(path.dirname(file), { recursive: true });
+      await writeFile(
+        file,
+        JSON.stringify({
+          status: result.status,
+          verdicts: workflowVerdicts(this.tests),
+          unregistered: unregisteredWorkflows(this.tests),
+        }),
+      );
+    }
+    return { status: failures.length ? "failed" : result.status };
   }
 }

@@ -456,6 +456,7 @@ export {
   DOCUMENT_UPLOAD_PUT_TIMEOUT_MS,
   DOCUMENT_VERSION_UPLOAD_CAPABILITY_IDS,
   DOCUMENT_VERSION_UPLOAD_TRANSPORT,
+  FINALIZE_CLAIM_TIMEOUT_MS,
 } from "./document-version-upload";
 export type {
   DocumentVersionUploadFileMetadata,

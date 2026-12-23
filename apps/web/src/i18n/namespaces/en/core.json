@@ -885,6 +885,7 @@
     "noUpcomingDeadlines": "No upcoming deadlines",
     "openMatter": "Open matter <bdi>{name}</bdi>",
     "placeholder": "Search across all matters…",
+    "previewBeginningOnly": "Beginning of the text. A match may be further on.",
     "previewUnavailable": "Preview unavailable",
     "recentDocuments": "Recent documents",
     "recentSearches": "Recent searches",

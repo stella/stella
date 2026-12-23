@@ -1889,6 +1889,8 @@ export const TOOLING_ENV_KEYS = new Set([
   // Exact-base CI rehearsal: loopback URL for the separate disposable clean cluster.
   "CLEAN_DATABASE_URL",
   "CODEX_API_KEY",
+  // Core journeys verdict: where the merged report leaves it for the report step.
+  "CORE_VERDICT_FILE",
   "DEV_API_PROXY_TARGET",
   "DEV_LINKED_PACKAGE_ROOTS",
   // Nightly issue reporter: suppress writes while exercising failure reporting.
@@ -2143,6 +2145,9 @@ export const TOOLING_ENV_KEYS = new Set([
   // `bun run search:score`: where the scorecard writes its result, and which shapes it scores.
   "SEARCH_SCORE_OUTPUT",
   "SEARCH_SCORE_ONLY",
+  // The matter search scorecard: where it writes its numbers, and its last, largest step.
+  "GLOBAL_SEARCH_SCORE_OUTPUT",
+  "GLOBAL_SEARCH_SCORE_FULL",
   // The search timing mode (`search-timing.test.ts`): on, where it writes, its label,
   // engine delay, repeats, and concurrent callers.
   "SEARCH_TIMING",

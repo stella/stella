@@ -584,6 +584,32 @@ const engineAttributes = (tally: CorpusEngineTally): LoggerAttributes => {
   return Object.fromEntries(values);
 };
 
+/** A search's engine requests, per kind. */
+type EngineRequestsByKind = Record<CorpusEngineRequestKind, number>;
+
+const engineRequestsByKind = (
+  tally: CorpusEngineTally,
+): EngineRequestsByKind => ({
+  scan: tally.scan.requests,
+  highlight: tally.highlight.requests,
+  facets: tally.facets.requests,
+  pageWords: tally.pageWords.requests,
+  counts: tally.counts.requests,
+  coverage: tally.coverage.requests,
+  other: tally.other.requests,
+});
+
+/** The per-kind request counts, under the names `engineAttributes` gives them. */
+const engineRequestAttributes = (
+  requests: EngineRequestsByKind,
+): LoggerAttributes =>
+  Object.fromEntries(
+    Object.values(CORPUS_ENGINE_REQUEST_KIND).map((kind) => [
+      `${ENGINE_ATTRIBUTE_PREFIX[kind]}EngineRequests`,
+      requests[kind],
+    ]),
+  );
+
 const timeAttributes = (
   account: CaseLawSearchTimeAccount,
 ): LoggerAttributes => {
@@ -614,6 +640,7 @@ const emptyTimeAccount = (): CaseLawSearchTimeAccount => ({
  */
 type CaseLawSearchPhrasingWork = {
   engineRequests: number;
+  engineRequestsByKind: EngineRequestsByKind;
   rounds: number;
   highlightRounds: number;
   passagesScanned: number;
@@ -629,6 +656,7 @@ type CaseLawSearchPhrasingWork = {
 
 const emptyPhrasingWork = (): CaseLawSearchPhrasingWork => ({
   engineRequests: 0,
+  engineRequestsByKind: engineRequestsByKind(emptyCorpusEngineTally()),
   rounds: 0,
   highlightRounds: 0,
   passagesScanned: 0,
@@ -880,6 +908,9 @@ const addPhrasingWorkToCall = (
     });
   }
   sum.engineRequests += work.engineRequests;
+  for (const kind of Object.values(CORPUS_ENGINE_REQUEST_KIND)) {
+    sum.engineRequestsByKind[kind] += work.engineRequestsByKind[kind];
+  }
   sum.rounds += work.rounds;
   sum.highlightRounds += work.highlightRounds;
   sum.passagesScanned += work.passagesScanned;
@@ -1072,6 +1103,7 @@ const reportCaseLawSearchIncomplete = (
     {
       ...emptyPhrasingWork(),
       engineRequests: trace.engineRequests,
+      engineRequestsByKind: engineRequestsByKind(trace.engine),
       db: roundedDbTiming(db),
       time,
     },
@@ -1328,9 +1360,11 @@ export const reportCaseLawSearchCompleted = ({
   time,
   totalMs,
 }: CaseLawSearchCompletedEvent): void => {
+  const engine = corpusEngineTallyInContext() ?? emptyCorpusEngineTally();
   addPhrasingWorkToCall(
     {
       engineRequests,
+      engineRequestsByKind: engineRequestsByKind(engine),
       rounds,
       highlightRounds,
       passagesScanned,
@@ -1374,9 +1408,7 @@ export const reportCaseLawSearchCompleted = ({
     rankedCountsStart,
     rankedCountsEarlyReads,
     ...timeAttributes(time),
-    ...engineAttributes(
-      corpusEngineTallyInContext() ?? emptyCorpusEngineTally(),
-    ),
+    ...engineAttributes(engine),
     ...dbAttributes(db),
     totalMs: Math.round(totalMs),
     roundCapHit,
@@ -1650,6 +1682,7 @@ const reportCaseLawSearchCall = ({
     ...slowestAttributes(call),
     ...statuteAttributes(call.statutes),
     engineRequests: work.engineRequests,
+    ...engineRequestAttributes(work.engineRequestsByKind),
     rounds: work.rounds,
     highlightRounds: work.highlightRounds,
     passagesScanned: work.passagesScanned,

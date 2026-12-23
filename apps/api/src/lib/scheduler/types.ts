@@ -62,8 +62,18 @@ export class SchedulerItemsFailed extends TaggedError("SchedulerItemsFailed")<{
 
 /** Why a task did not do its work on a tick it was due for. */
 export type SchedulerTaskDeclineReason =
+  /** The account the work runs as was deleted. */
+  | "ActorMissing"
   /** The member the work runs as must first set up two-factor authentication. */
-  "ActorTwoFactorSetupRequired";
+  | "ActorTwoFactorSetupRequired"
+  /** The member the work runs as may not do it in this matter. */
+  | "ActorUnauthorized"
+  /** The work already ran as often as one day allows. */
+  | "DailyLimitReached"
+  /** The matter the work belongs to is missing or takes no changes. */
+  | "MatterUnavailable"
+  /** The work could not start; the error was reported where it happened. */
+  | "StartFailed";
 
 /**
  * A task's answer for a due tick it could not carry out for a reason the

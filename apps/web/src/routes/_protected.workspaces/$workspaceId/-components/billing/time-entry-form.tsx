@@ -7,7 +7,6 @@ import * as v from "valibot";
 
 import { TIME_ENTRY_BILLABLE_DEFAULT } from "@stll/api-contract/billing";
 import { EMPTY_LOCALE_INPUT_TEXT, type LocaleInputText } from "@stll/money";
-import { BILLING_MATTER_READ_PERMISSION } from "@stll/permissions";
 import { Button } from "@stll/ui/button";
 import { Checkbox } from "@stll/ui/checkbox";
 import { Field, FieldError, FieldLabel } from "@stll/ui/field";
@@ -27,9 +26,10 @@ import { DurationInput } from "@/components/billing/duration-input";
 import { DEFAULT_CURRENCY } from "@/components/billing/format-currency";
 import { MatterCombobox } from "@/components/billing/matter-combobox";
 import { TimeEntryNarrativeField } from "@/components/billing/time-entry-narrative-field";
+import { useResolvedRate } from "@/components/billing/use-time-entry-rate";
 import { DatePickerPopover } from "@/components/date-picker-popover";
 import { QueryViewFeedback } from "@/components/query-view-feedback";
-import { usePermissions } from "@/hooks/use-permissions";
+import { useRateReadAccess } from "@/hooks/use-rate-read-access";
 import { useFormattingLocale } from "@/i18n/formatting-context";
 import { detached } from "@/lib/detached";
 import { localISODate } from "@/lib/local-iso-date";
@@ -182,7 +182,7 @@ export const TimeEntryForm = ({
     >
       <QueryViewFeedback view={taskCodesView} />
       <QueryViewFeedback view={activityCodesView} />
-      {canReadBilling && <QueryViewFeedback view={resolvedView} />}
+      {resolvedView !== null && <QueryViewFeedback view={resolvedView} />}
       <div className="flex flex-col gap-1.5">
         <form.Field name="matterId">
           {(field) => (
@@ -380,10 +380,25 @@ const useTimeEntryFormState = ({
   const t = useTranslations();
   const locale = useFormattingLocale();
   const queryClient = useQueryClient();
-  const canReadBilling = usePermissions(BILLING_MATTER_READ_PERMISSION);
+  const access = useRateReadAccess();
+  const canReadBilling = access.type === "granted";
   const [pricingSelection, setPricingSelection] = useState(() =>
     initialPricingSelection(defaultValues, locale),
   );
+  // Who cannot read rates leaves the price to the server; while that is still
+  // unknown, the missing lookup keeps the price pending.
+  const effectiveSelection: TimeEntryPricingSelection =
+    access.type === "denied" ? { type: "hidden" } : pricingSelection;
+  const rateLookup = (date: string, activity: string) =>
+    access.type === "granted"
+      ? {
+          grant: access.grant,
+          workspaceId,
+          userId,
+          date,
+          activityCode: activity,
+        }
+      : null;
 
   const taskCodesQuery = useQuery(
     billingCodesOptions(
@@ -409,19 +424,19 @@ const useTimeEntryFormState = ({
       defaultValues: initialTimeEntryValues(defaultValues),
       onSubmit: async ({ value }) => {
         // Read the exact submitted lookup again: validation may outlive a render.
+        const submittedLookup = rateLookup(
+          value.dateWorked,
+          value.activityCode,
+        );
         const pricing = deriveTimeEntryPricing({
-          selection: canReadBilling ? pricingSelection : { type: "hidden" },
+          selection: effectiveSelection,
           locale,
-          lookup: canReadBilling
-            ? queryClient.getQueryState(
-                resolvedRateOptions({
-                  workspaceId,
-                  userId,
-                  date: value.dateWorked,
-                  activityCode: value.activityCode,
-                }).queryKey,
-              )
-            : undefined,
+          lookup:
+            submittedLookup === null
+              ? undefined
+              : queryClient.getQueryState(
+                  resolvedRateOptions(submittedLookup).queryKey,
+                ),
         });
         if (pricing.status !== "ready") {
           return;
@@ -439,30 +454,20 @@ const useTimeEntryFormState = ({
 
   const activityCode = useSelector(form.store, (s) => s.values.activityCode);
 
-  const resolvedOptions = resolvedRateOptions({
-    workspaceId,
-    userId,
-    date: dateWorked,
-    activityCode,
-  });
-  const resolvedQuery = useQuery({
-    ...resolvedOptions,
-    enabled: canReadBilling && (resolvedOptions.enabled ?? true),
-  });
-  const resolvedView = queryView(resolvedQuery);
+  const resolvedQuery = useResolvedRate(rateLookup(dateWorked, activityCode));
+  const resolvedView =
+    resolvedQuery === undefined ? null : queryView(resolvedQuery);
   const pricing = deriveTimeEntryPricing({
-    selection: canReadBilling ? pricingSelection : { type: "hidden" },
+    selection: effectiveSelection,
     locale,
     lookup:
-      !canReadBilling || resolvedQuery.isPlaceholderData
-        ? undefined
-        : resolvedQuery,
+      resolvedQuery?.isPlaceholderData === true ? undefined : resolvedQuery,
   });
   // Whose table priced the automatic rate; a manual rate names none.
   const rateSource =
     pricingSelection.type === "automatic" &&
-    !resolvedQuery.isPlaceholderData &&
-    resolvedView.type === "items"
+    resolvedQuery?.isPlaceholderData === false &&
+    resolvedView?.type === "items"
       ? resolvedView.items.source
       : null;
   const currentRate = pricing.rateAtEntry;

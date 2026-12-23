@@ -1,4 +1,4 @@
-import { Result } from "better-result";
+import { panic, Result } from "better-result";
 import * as v from "valibot";
 
 import { workspaceAcceptsWrites } from "@stll/api-contract/workspace-status";
@@ -8,7 +8,10 @@ import {
   automatedFlowRunDependencies,
   startAutomatedFlowRun,
 } from "@/api/lib/flows/start-automated-flow-run";
-import type { AutomatedFlowRunStart } from "@/api/lib/flows/start-automated-flow-run";
+import type {
+  AutomatedFlowRunSkipReason,
+  AutomatedFlowRunStart,
+} from "@/api/lib/flows/start-automated-flow-run";
 import {
   brandPersistedFlowDefinitionId,
   brandPersistedOrganizationId,
@@ -16,7 +19,11 @@ import {
 } from "@/api/lib/safe-id-boundaries";
 import { removeOrphanedFlowSchedule } from "@/api/lib/scheduler/flow-schedule-transaction";
 import { SchedulerTaskDeclined } from "@/api/lib/scheduler/types";
-import type { SchedulerDb, SchedulerTask } from "@/api/lib/scheduler/types";
+import type {
+  SchedulerDb,
+  SchedulerTask,
+  SchedulerTaskDeclineReason,
+} from "@/api/lib/scheduler/types";
 
 /**
  * Scheduler task backing a definition's `schedule` trigger. One
@@ -30,6 +37,37 @@ import type { SchedulerDb, SchedulerTask } from "@/api/lib/scheduler/types";
 const flowRunPayloadSchema = v.strictObject({
   definitionId: v.pipe(v.string(), v.uuid()),
 });
+
+const DECLINE_MESSAGE = {
+  ActorMissing: "The flow's author no longer has an account",
+  ActorTwoFactorSetupRequired:
+    "The flow's author must set up two-factor authentication",
+  ActorUnauthorized: "The flow's author may not run flows in this matter",
+  DailyLimitReached: "The flow reached its daily limit of automated runs",
+  MatterUnavailable: "The flow's matter is missing or not active",
+  StartFailed: "The flow run could not start",
+} as const satisfies Record<SchedulerTaskDeclineReason, string>;
+
+const decline = (reason: SchedulerTaskDeclineReason) =>
+  Result.err(
+    new SchedulerTaskDeclined({ message: DECLINE_MESSAGE[reason], reason }),
+  );
+
+/**
+ * What a skipped start says about the due tick. Null: the flow was deleted or
+ * turned off while the tick ran, so nothing was due any more.
+ */
+const DECLINE_BY_SKIP = {
+  actor_missing: "ActorMissing",
+  actor_two_factor_setup_required: "ActorTwoFactorSetupRequired",
+  actor_unauthorized: "ActorUnauthorized",
+  daily_limit_reached: "DailyLimitReached",
+  definition_disabled: null,
+  definition_missing: null,
+} as const satisfies Record<
+  AutomatedFlowRunSkipReason,
+  SchedulerTaskDeclineReason | null
+>;
 
 type StartScheduledFlowRun = (
   input: Parameters<typeof startAutomatedFlowRun>[0],
@@ -114,7 +152,7 @@ export const createScheduledFlowTask =
         workspaceId,
         workspaceStatus: workspace?.status ?? "missing",
       });
-      return Result.ok(undefined);
+      return decline("MatterUnavailable");
     }
 
     const started = await start(
@@ -129,16 +167,22 @@ export const createScheduledFlowTask =
       },
       db,
     );
-    // A tick the author's missing two-factor blocked is not a success: the
-    // job shows why, and the next tick runs once they have set it up.
-    return started === "actor_two_factor_setup_required"
-      ? Result.err(
-          new SchedulerTaskDeclined({
-            message: "The flow's author must set up two-factor authentication",
-            reason: "ActorTwoFactorSetupRequired",
-          }),
-        )
-      : Result.ok(undefined);
+    // A due tick that started nothing is not a success: the job shows why, and
+    // the next tick runs as usual.
+    switch (started.status) {
+      case "started":
+        return Result.ok(undefined);
+      case "skipped": {
+        const reason = DECLINE_BY_SKIP[started.reason];
+        return reason === null ? Result.ok(undefined) : decline(reason);
+      }
+      case "failed":
+        return decline("StartFailed");
+      default: {
+        started satisfies never;
+        return panic(`Unhandled start: ${String(started)}`);
+      }
+    }
   };
 
 export const runScheduledFlow: SchedulerTask = createScheduledFlowTask(

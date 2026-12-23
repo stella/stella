@@ -399,7 +399,7 @@ export const renderReport = (report: Report) =>
   [
     "## Changed-test flake gate (report only by default)",
     "",
-    `Target: ${REPEATS} runs (Bun: seeded shuffle; Rust: serial order). Budget: ${((report.budgetMs ?? BUDGET_MS) / 60_000).toFixed(2)} test-minutes, including probes. Used: ${(report.elapsedMs / 60_000).toFixed(2)} minutes.`,
+    `Target: ${REPEATS} runs (Bun: seeded shuffle, seed ${REPEATED_IN_PROCESS_SEED} twice in one process except DOM files; Rust: serial order). Budget: ${((report.budgetMs ?? BUDGET_MS) / 60_000).toFixed(2)} test-minutes, including probes. Used: ${(report.elapsedMs / 60_000).toFixed(2)} minutes.`,
     "Failures include persistent failures and runner errors; they require investigation before being called flakes.",
     `A repeat the budget ends fails as a hang from ${HANG_FACTOR} times its file's first run; ended sooner it is inconclusive.`,
     report.cleanup.note,
@@ -478,9 +478,21 @@ export type RunOutcome =
 
 type BunTarget = Extract<Target, { runner: "bun" | "api" | "web" }>;
 
+/**
+ * This trial runs the file twice in one process. A test that leaves shared
+ * state behind passes alone and fails the second time. DOM files take no part:
+ * they set up their document once per process and remove it at the end.
+ */
+export const REPEATED_IN_PROCESS_SEED = 2;
+
+const runsPerProcess = ({ file }: BunTarget, seed: number) =>
+  seed === REPEATED_IN_PROCESS_SEED && !/\.dom\.test\.tsx?$/u.test(file)
+    ? 2
+    : 1;
+
 export const trialCommand = (target: BunTarget, seed: number) => [
   ...target.command,
-  "--rerun-each=1",
+  `--rerun-each=${runsPerProcess(target, seed)}`,
   "--randomize",
   `--seed=${seed}`,
 ];

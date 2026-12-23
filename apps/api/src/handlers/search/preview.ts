@@ -1,6 +1,7 @@
 import { Result } from "better-result";
 import * as v from "valibot";
 
+import { SEARCH_PREVIEW_EXCERPT_MAX_LENGTH } from "@stll/api-contract/limits";
 import { classifyFailure } from "@stll/errors";
 
 import type { ScopedDb } from "@/api/db/safe-db-types";
@@ -16,6 +17,10 @@ import { GLOBAL_SEARCH_RESULT_TYPES } from "@/api/lib/search/types";
 export const searchPreviewBodySchema = v.object({
   query: v.pipe(v.string(), v.maxLength(LIMITS.searchQueryMaxLength)),
   resultId: v.pipe(v.string(), v.uuid()),
+  /** The hit's own excerpt: a decision's preview looks there first. */
+  excerpt: v.optional(
+    v.pipe(v.string(), v.maxLength(SEARCH_PREVIEW_EXCERPT_MAX_LENGTH)),
+  ),
   type: v.picklist(GLOBAL_SEARCH_RESULT_TYPES),
 });
 
@@ -81,6 +86,7 @@ const searchPreviewEndpoint = createSafeRootHandler(
             query: {
               query: body.query,
               resultId: body.resultId,
+              excerpt: body.excerpt,
               type: body.type,
               organizationId: session.activeOrganizationId,
               userId: user.id,

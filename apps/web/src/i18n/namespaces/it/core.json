@@ -885,6 +885,7 @@
     "noUpcomingDeadlines": "Nessuna scadenza imminente",
     "openMatter": "Apri la pratica <bdi>{name}</bdi>",
     "placeholder": "Cerca in tutte le pratiche…",
+    "previewBeginningOnly": "Inizio del testo. Un risultato può trovarsi più avanti.",
     "previewUnavailable": "Anteprima non disponibile",
     "recentDocuments": "Documenti recenti",
     "recentSearches": "Ricerche recenti",

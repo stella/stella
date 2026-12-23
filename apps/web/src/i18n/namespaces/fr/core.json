@@ -885,6 +885,7 @@
     "noUpcomingDeadlines": "Aucune échéance à venir",
     "openMatter": "Ouvrir le dossier <bdi>{name}</bdi>",
     "placeholder": "Rechercher dans tous les dossiers…",
+    "previewBeginningOnly": "Début du texte. Une occurrence peut se trouver plus loin.",
     "previewUnavailable": "Aperçu indisponible",
     "recentDocuments": "Documents récents",
     "recentSearches": "Recherches récentes",

@@ -24,8 +24,6 @@ export type StepAction = {
 type StepFooterProps = {
   /** Why Back cannot act right now, such as while the step saves. */
   backDisabledReason?: string | undefined;
-  /** A quiet assurance, for whoever looks for one. */
-  note?: string | undefined;
   onBack?: (() => void) | undefined;
   /** What comes next: every step has exactly one, always in this place;
    *  null only while the step has nothing to go on with yet. */
@@ -40,7 +38,6 @@ type StepFooterProps = {
  *  actions: one footer for every setup screen. */
 export const StepFooter = ({
   backDisabledReason,
-  note,
   onBack,
   primary,
   screens,
@@ -60,9 +57,6 @@ export const StepFooter = ({
           {t("back")}
         </Button>
       ) : null}
-      {note === undefined ? null : (
-        <p className="text-muted-foreground text-xs text-pretty">{note}</p>
-      )}
       <div className="flex flex-1 items-center justify-center gap-1.5">
         {screens === undefined ? null : <ScreenDots screens={screens} />}
       </div>

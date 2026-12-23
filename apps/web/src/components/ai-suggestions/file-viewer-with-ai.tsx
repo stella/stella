@@ -69,8 +69,6 @@ export const FileViewerWithAI = ({
   docxEditable,
   docxEditSafety,
   docxEditorRef,
-  docxComments,
-  onDocxCommentsChange,
   presets,
   requestDocxEditMode,
   children,
@@ -171,7 +169,6 @@ export const FileViewerWithAI = ({
                 activeFile={activeFile}
                 activeLegal={activeLegal}
                 chatThreadId={activeChatThreadId}
-                docxComments={docxComments}
                 docxEditable={docxEditable}
                 docxEditSafety={docxEditSafety}
                 docxEditorRef={docxEditorRef}
@@ -181,7 +178,6 @@ export const FileViewerWithAI = ({
                   onChatThreadIdChange?.(threadId);
                 }}
                 onActiveDraftChatBound={onActiveDraftChatBound}
-                onDocxCommentsChange={onDocxCommentsChange}
                 presets={presets}
                 requestDocxEditMode={requestDocxEditMode}
                 workspaceId={workspaceId}

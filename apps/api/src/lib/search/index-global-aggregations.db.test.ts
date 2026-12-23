@@ -5,6 +5,7 @@ import fc from "fast-check";
 
 import { ENTITY_KINDS, isEntityKind } from "@stll/api-contract";
 import { MATTER_VISIBILITIES } from "@stll/api-contract/matter-visibility";
+import { DOCX_MIME_TYPE, PDF_MIME_TYPE } from "@stll/api-contract/mime-types";
 import { assertProperty, propertyConfig } from "@stll/property-testing";
 
 import { member, organization, user } from "@/api/db/auth-schema";
@@ -12,6 +13,7 @@ import type { ScopedDb } from "@/api/db/safe-db";
 import {
   entities,
   entityVersions,
+  extractedContent,
   fields,
   properties,
   searchDocuments,
@@ -22,6 +24,9 @@ import {
 import { createMembershipScopedDb } from "@/api/db/scoped";
 import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
+import { searchDocumentsAccessSql } from "@/api/lib/search/contact-workspace-access-sql";
+import { mapEntityHit } from "@/api/lib/search/global-search-mappers";
+import { TS_HEADLINE_CONFIG } from "@/api/lib/search/highlight";
 import {
   searchGlobal,
   searchGlobalAggregations,
@@ -29,6 +34,9 @@ import {
   searchGlobalHits,
 } from "@/api/lib/search/index-global";
 import type { GlobalSearchQuery } from "@/api/lib/search/index-global";
+import { buildSearchTsQuery } from "@/api/lib/search/query";
+import { searchTitleTierSql } from "@/api/lib/search/search-ranking";
+import { typedPgArray } from "@/api/lib/search/sql";
 import { GLOBAL_SEARCH_RESULT_TYPES } from "@/api/lib/search/types";
 import type { FacetBucket, GlobalSearchHit } from "@/api/lib/search/types";
 import { recordNewOrganizationAccessState } from "@/api/lib/usage/organization-access-state";
@@ -43,9 +51,16 @@ import type { TestDatabase } from "@/api/tests/security/test-utils";
 // timeout: every run seeds an office and answers several searches.
 setDefaultTimeout(240_000);
 
-const PROPERTY_ID = "search counts and facets match the ranked hits";
+const COUNTS_PROPERTY_ID = "search counts and facets match the ranked hits";
+const PAGES_PROPERTY_ID =
+  "search pages follow one ranking of every matching document";
 const WORDS = ["zaloba", "smlouva", "contract"] as const;
-const MIME_TYPES = ["application/pdf", "message/rfc822", "text/plain"] as const;
+const MIME_TYPES = [
+  PDF_MIME_TYPE,
+  "message/rfc822",
+  "text/plain",
+  DOCX_MIME_TYPE,
+] as const;
 const DAYS = [1, 2, 3] as const;
 const CREATED_AT = new Date("2026-01-01T00:00:00.000Z");
 const MATTERS = 4;
@@ -60,9 +75,13 @@ const dayInstant = (day: number) => `2026-03-0${day}T12:00:00.000Z`;
 const documentArb = fc.record({
   day: fc.constantFrom(...DAYS),
   editor: fc.option(fc.nat({ max: EDITORS - 1 })),
+  /** Which of the files the stored text came from. */
+  extractedFile: fc.option(fc.nat({ max: MIME_TYPES.length - 1 })),
   kind: fc.constantFrom(...ENTITY_KINDS),
   matter: fc.nat({ max: MATTERS - 1 }),
   mimeTypes: fc.subarray([...MIME_TYPES]),
+  /** Few titles and days, so many hits tie at a page's border. */
+  title: fc.constantFrom("Generated", ...WORDS, "zaloba smlouva"),
   words: fc.subarray([...WORDS]),
 });
 
@@ -239,10 +258,14 @@ const seedOffice = async (office: Office): Promise<SeededOffice> => {
       .update(entities)
       .set({ currentVersionId: versionId })
       .where(eq(entities.id, entityId));
-    if (document.mimeTypes.length > 0) {
+    const files = document.mimeTypes.map((mimeType) => ({
+      fieldId: createSafeId<"field">(),
+      mimeType,
+    }));
+    if (files.length > 0) {
       await testDb.insert(fields).values(
-        document.mimeTypes.map((mimeType) => ({
-          id: createSafeId<"field">(),
+        files.map(({ fieldId, mimeType }) => ({
+          id: fieldId,
           workspaceId,
           entityVersionId: versionId,
           propertyId: at(
@@ -253,12 +276,28 @@ const seedOffice = async (office: Office): Promise<SeededOffice> => {
         })),
       );
     }
+    const extracted =
+      document.extractedFile === null
+        ? undefined
+        : files.at(document.extractedFile);
+    if (extracted !== undefined) {
+      await testDb.insert(extractedContent).values({
+        entityId,
+        organizationId,
+        workspaceId,
+        sourceEntityVersionId: versionId,
+        sourceFieldId: extracted.fieldId,
+        ciphertext: Buffer.alloc(1),
+        iv: Buffer.alloc(1),
+        charCount: 1,
+      });
+    }
     await testDb.insert(searchDocuments).values({
       entityId,
       organizationId,
       workspaceId,
       kind: document.kind,
-      title: "Generated",
+      title: document.title,
       searchableText: document.words.join(" "),
       tsv: sql`to_tsvector('simple', ${document.words.join(" ")})`,
       updatedAt: new Date(dayInstant(document.day)),
@@ -353,9 +392,154 @@ const expectSameAnswers = async (query: GlobalSearchQuery, db: ScopedDb) => {
   expect(full.totalCount).toBe(totalCount);
 };
 
-test(PROPERTY_ID, async () => {
+/**
+ * The documents of a search read in one piece: every column of every match
+ * first, then the order. The paged read must return the same rows in the same
+ * order, however its pages are cut.
+ */
+const readWholeRanking = async (
+  query: GlobalSearchQuery,
+  db: ScopedDb,
+): Promise<GlobalSearchHit[]> => {
+  const tsQuery = buildSearchTsQuery(query.query);
+  const updatedAt = sql`sd.updated_at`;
+  const filters = [
+    ...(query.query === "" ? [] : [sql`sd.tsv @@ ${tsQuery}`]),
+    ...(query.types.length === 0
+      ? []
+      : [
+          sql`sd.kind = ANY(${typedPgArray(query.types.filter(isEntityKind), "text")})`,
+        ]),
+    ...(query.editedByUserIds.length === 0
+      ? []
+      : [
+          sql`e.last_edited_by = ANY(${typedPgArray(query.editedByUserIds, "text")})`,
+        ]),
+    ...(query.mimeTypes.length === 0 ? [] : [sql`opened.id IS NOT NULL`]),
+    ...(query.updatedFrom === undefined
+      ? []
+      : [sql`${updatedAt} >= ${query.updatedFrom}`]),
+    ...(query.updatedTo === undefined
+      ? []
+      : [sql`${updatedAt} <= ${query.updatedTo}`]),
+  ];
+  const openable =
+    query.mimeTypes.length === 0
+      ? sql`TRUE`
+      : sql`f.content ->> 'mimeType' = ANY(${typedPgArray(query.mimeTypes, "text")})`;
+  const rows = await db(
+    async (tx) =>
+      await tx.execute(
+        sql`
+      SELECT
+        sd.entity_id AS id,
+        sd.workspace_id,
+        w.name AS workspace_name,
+        sd.kind AS type,
+        sd.title,
+        e.parent_id,
+        editor.name AS last_edited_by_name,
+        editor.image AS last_edited_by_image,
+        opened.id AS file_field_id,
+        opened.property_id AS file_property_id,
+        opened.mime_type,
+        ${
+          query.query === ""
+            ? sql`NULL::text`
+            : sql`ts_headline(
+          'public.stella_unaccent'::regconfig,
+          sd.title || ' ' || sd.searchable_text,
+          ${tsQuery},
+          ${TS_HEADLINE_CONFIG}
+        )`
+        } AS headline,
+        ${searchTitleTierSql(sql`sd.title`, query.query)} AS tier,
+        ${
+          query.query === ""
+            ? sql`extract(epoch from sd.updated_at)::float8 * 1000`
+            : sql`ts_rank(sd.tsv, ${tsQuery})::float8`
+        } AS score,
+        sd.updated_at
+      FROM search_documents sd
+      JOIN workspaces w ON w.id = sd.workspace_id
+      LEFT JOIN entities e ON e.id = sd.entity_id
+      LEFT JOIN "user" editor ON editor.id = e.last_edited_by
+      LEFT JOIN LATERAL (
+        SELECT f.id, f.property_id, f.content ->> 'mimeType' AS mime_type
+        FROM fields f
+        LEFT JOIN extracted_content ec
+          ON ec.entity_id = sd.entity_id AND ec.source_field_id = f.id
+        WHERE f.entity_version_id = e.current_version_id AND ${openable}
+        ORDER BY
+          ec.entity_id IS NOT NULL DESC,
+          f.content ->> 'mimeType' IN (${PDF_MIME_TYPE}, ${DOCX_MIME_TYPE}) DESC,
+          f.id
+        LIMIT 1
+      ) opened ON TRUE
+      WHERE ${sql.join(
+        [
+          sql`sd.organization_id = ${query.organizationId} ${searchDocumentsAccessSql(query)}`,
+          ...filters,
+        ],
+        sql` AND `,
+      )}
+      ORDER BY tier DESC, score DESC, sd.entity_id DESC
+    `,
+        "objects",
+      ),
+  );
+  return rows.map((row) => mapEntityHit(row).hit);
+};
+
+const readPages = async (query: GlobalSearchQuery, db: ScopedDb) => {
+  const pages: GlobalSearchHit[] = [];
+  let cursor: string | undefined;
+  do {
+    // db-await-in-loop: each page starts at the cursor of the one before
+    const page = (
+      await searchGlobalHits({ ...query, cursor }, { scopedDb: db })
+    ).unwrap();
+    pages.push(...page.hits);
+    cursor = page.nextCursor ?? undefined;
+  } while (cursor !== undefined);
+  return pages;
+};
+
+test(PAGES_PROPERTY_ID, async () => {
   await assertProperty(
-    PROPERTY_ID,
+    PAGES_PROPERTY_ID,
+    fc.asyncProperty(
+      officeArb,
+      fc.array(
+        fc.record({
+          pageSize: fc.integer({ max: 5, min: 1 }),
+          query: queryArb,
+          types: fc.subarray([...ENTITY_KINDS], { minLength: 1 }),
+        }),
+        { maxLength: 6, minLength: 6 },
+      ),
+      async (office, reads) => {
+        const seeded = await seedOffice(office);
+        for (const { pageSize, query, types } of reads) {
+          const read = searchQuery(seeded, {
+            ...query,
+            scopes: undefined,
+            types,
+          });
+          // db-await-in-loop: the embedded database serves one connection
+          expect(
+            await readPages({ ...read, limit: pageSize }, seeded.scopedDb),
+          ).toEqual(await readWholeRanking(read, seeded.scopedDb));
+        }
+      },
+    ),
+    propertyConfig({ numRuns: 30 }),
+  );
+});
+
+test(COUNTS_PROPERTY_ID, async () => {
+  await assertProperty(
+    COUNTS_PROPERTY_ID,
     fc.asyncProperty(
       officeArb,
       fc.array(queryArb, { maxLength: 6, minLength: 6 }),

@@ -1,6 +1,8 @@
 import { Result } from "better-result";
 import * as v from "valibot";
 
+import { CSV_PARSE_STATUS, parseCSV } from "@stll/spreadsheet/csv";
+
 import type { SafeDb } from "@/api/db/safe-db";
 import { resultTx } from "@/api/db/safe-db";
 import { clauseCategories, clauses, clauseVersions } from "@/api/db/schema";
@@ -18,7 +20,6 @@ import {
 } from "@/api/lib/clauses/clause-directives";
 import type { ClauseDirectiveWarning } from "@/api/lib/clauses/clause-directives";
 import type { ClauseParagraph } from "@/api/lib/clauses/types";
-import { CSV_PARSE_STATUS, parseCSV } from "@/api/lib/csv";
 import { fileSchema } from "@/api/lib/custom-schema";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { FILE_SIZE_LIMIT_BYTES, LIMITS } from "@/api/lib/limits";

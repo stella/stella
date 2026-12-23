@@ -1,8 +1,17 @@
+import { panic } from "better-result";
 import { describe, expect, test } from "bun:test";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
+import { trackedPaths } from "../packages/scripts/src/git-tracked-paths";
 import { authorWrittenPaths, mergeParents } from "./precommit-paths";
 
 const ROOT = path.resolve(import.meta.dir, "..");
@@ -243,5 +252,84 @@ describe("lefthook.yml", () => {
         glob: command?.["glob"],
       }).toEqual({ name, files: undefined, glob: undefined });
     }
+  });
+
+  test("lefthook matches every alternative of every glob", () => {
+    const tracked = trackedPaths(ROOT);
+    const hooks = Object.entries(isRecord(config) ? config : {}).flatMap(
+      ([hook, value]) =>
+        isRecord(value) && isRecord(value["commands"])
+          ? Object.entries(value["commands"]).flatMap(([name, command]) =>
+              isRecord(command) && command["glob"] !== undefined
+                ? [{ name: `${hook}-${name}`, glob: command["glob"] }]
+                : [],
+            )
+          : [],
+    );
+    expect(hooks.length).toBeGreaterThan(0);
+
+    withRepo((repo) => {
+      const samples = hooks.map(({ name, glob }) => {
+        const paths = [glob]
+          .flat()
+          .flatMap((pattern) =>
+            typeof pattern === "string"
+              ? Bun.$.braces(pattern)
+              : panic(`${name}: a glob is not a string`),
+          )
+          .map((alternative) => {
+            const matcher = new Bun.Glob(alternative);
+            const file = tracked.find((candidate) => matcher.match(candidate));
+            if (file !== undefined) {
+              return file;
+            }
+            // A path without a wildcard names one file, which has to exist.
+            expect(alternative).toContain("*");
+            return alternative
+              .replaceAll("**/", "sample/")
+              .replaceAll("**", "sample/sample")
+              .replaceAll("*", "sample");
+          });
+        for (const file of paths) {
+          mkdirSync(path.join(repo, path.dirname(file)), { recursive: true });
+          write(repo, file, "");
+        }
+        write(repo, `${name}.in`, `${paths.join("\n")}\n`);
+        return { name, glob, paths };
+      });
+      write(
+        repo,
+        "lefthook.yml",
+        JSON.stringify({
+          globs: {
+            commands: Object.fromEntries(
+              samples.map(({ name, glob }) => [
+                name,
+                {
+                  glob,
+                  files: `cat ${name}.in`,
+                  run: `printf '%s\\n' {files} > ${name}.out`,
+                },
+              ]),
+            ),
+          },
+        }),
+      );
+      const result = Bun.spawnSync(
+        [path.join(ROOT, "node_modules/.bin/lefthook"), "run", "globs"],
+        { cwd: repo, env: GIT_ENV, stdout: "pipe", stderr: "pipe" },
+      );
+      expect(result.exitCode).toBe(0);
+      for (const { name, paths } of samples) {
+        const out = path.join(repo, `${name}.out`);
+        const matched = existsSync(out)
+          ? readFileSync(out, "utf-8").trimEnd().split("\n")
+          : [];
+        expect({ name, matched: [...new Set(matched)].toSorted() }).toEqual({
+          name,
+          matched: [...new Set(paths)].toSorted(),
+        });
+      }
+    });
   });
 });

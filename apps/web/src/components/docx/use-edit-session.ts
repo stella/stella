@@ -11,6 +11,10 @@ import { useQueryClient } from "@tanstack/react-query";
 import { Result } from "better-result";
 
 import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
+import {
+  checkpointNeverStored,
+  mayHaveReachedServer,
+} from "@stll/api-contract/request-delivery";
 import { fetchWithTimeout } from "@stll/fetch";
 import { useLatestCallback, useMountEffect } from "@stll/ui/effects";
 
@@ -78,6 +82,19 @@ const finishSession = async (
     : ({ data, error: null } as const);
 };
 
+/** A finish names one session and is answered again, so a lost reply is asked for once more. */
+const finishSessionReliably = async (
+  ...request: Parameters<typeof finishSession>
+) => {
+  const first = await Result.tryPromise(
+    async () => await finishSession(...request),
+  );
+  return Result.isError(first) ||
+    (first.value.error && mayHaveReachedServer(first.value.error.status))
+    ? await finishSession(...request)
+    : first.value;
+};
+
 const finishDetachedSession = async (session: SessionCredentials) => {
   const response = await finishSession(session);
   if (response.error) {
@@ -105,6 +122,9 @@ export const useEditSession = ({
   const hasDraft = useRef(false);
   const latestDraft = useRef<ArrayBuffer | null>(null);
   const localOnly = useRef<File | null>(null);
+  // An upload the server may have stored without its reply reaching us. Its
+  // token then only answers the same bytes, so they are sent again first.
+  const unanswered = useRef<File | null>(null);
   const [conflict, setConflict] = useState<{
     file: File;
     resolve: (discard: boolean) => void;
@@ -159,6 +179,7 @@ export const useEditSession = ({
       resumedFromCheckpoint,
     } = response.data;
     hasDraft.current = resumedFromCheckpoint;
+    unanswered.current = null;
     unsaved.current = false;
     finishing.current = false;
     const releaseEmptySession = async () => {
@@ -253,6 +274,7 @@ export const useEditSession = ({
           return false;
         }
         localOnly.current = null;
+        unanswered.current = null;
         sessionRef.current = null;
         unsaved.current = false;
         setIsDirty(false);
@@ -261,6 +283,53 @@ export const useEditSession = ({
         return true;
       },
     };
+  };
+
+  const sendCheckpoint = async (
+    file: File,
+    session: SessionCredentials & { fileName: string },
+  ) => {
+    // A request that never gets an answer still has a cause to report.
+    const sent = await Result.tryPromise(async () => {
+      const answered = await api["desktop-edit-sessions"]({
+        sessionId: session.sessionId,
+      }).checkpoint.post({
+        file,
+        sessionToken: session.sessionToken,
+      });
+      return answered.error
+        ? ({ error: answered.error, data: null } as const)
+        : ({ error: null, data: answered.data } as const);
+    });
+    if (Result.isError(sent)) {
+      unanswered.current = file;
+      return { type: "unreachable", error: sent.error } as const;
+    }
+    const response = sent.value;
+    if (response.error) {
+      const { status } = response.error;
+      const resent = unanswered.current === file;
+      unanswered.current = (
+        resent ? !checkpointNeverStored(status) : mayHaveReachedServer(status)
+      )
+        ? file
+        : null;
+      return resolveCheckpointFailure(toAPIError(response.error));
+    }
+
+    unanswered.current = null;
+    const sessionToken = response.data.rotatedSessionToken;
+    setState((current) =>
+      current.status === "editing" && current.sessionId === session.sessionId
+        ? { ...current, sessionToken }
+        : current,
+    );
+    sessionRef.current = {
+      fileName: session.fileName,
+      sessionId: session.sessionId,
+      sessionToken,
+    };
+    return { type: "stored" } as const;
   };
 
   const saveCheckpointNow = async (
@@ -278,40 +347,29 @@ export const useEditSession = ({
     if (localOnly.current) {
       return keepLocalDraft(file);
     }
-    // A request that never gets an answer still has a cause to report.
-    const sent = await Result.tryPromise(async () => {
-      const answered = await api["desktop-edit-sessions"]({
-        sessionId: session.sessionId,
-      }).checkpoint.post({
-        file,
-        sessionToken: session.sessionToken,
-      });
-      return answered.error
-        ? ({ error: answered.error, data: null } as const)
-        : ({ error: null, data: answered.data } as const);
-    });
-    if (Result.isError(sent)) {
-      return { type: "unreachable", error: sent.error };
+    const earlier = unanswered.current;
+    if (earlier) {
+      const settled = await sendCheckpoint(earlier, session);
+      if (settled.type === "recover") {
+        return keepLocalDraft(file);
+      }
+      if (settled.type !== "stored" && unanswered.current === earlier) {
+        return settled;
+      }
     }
-    const response = sent.value;
-
-    if (response.error) {
-      const failure = resolveCheckpointFailure(toAPIError(response.error));
-      return failure.type === "recover" ? keepLocalDraft(file) : failure;
+    const current = sessionRef.current ?? session;
+    const first = await sendCheckpoint(file, current);
+    // Asked again at once: the lease ends while an answer is outstanding,
+    // because only the token it carries can renew it.
+    const outcome =
+      first.type === "unreachable"
+        ? await sendCheckpoint(file, current)
+        : first;
+    if (outcome.type === "recover") {
+      return keepLocalDraft(file);
     }
-
-    if (response.data.rotatedSessionToken) {
-      const sessionToken = response.data.rotatedSessionToken;
-      setState((current) =>
-        current.status === "editing" && current.sessionId === session.sessionId
-          ? { ...current, sessionToken }
-          : current,
-      );
-      sessionRef.current = {
-        fileName: session.fileName,
-        sessionId: session.sessionId,
-        sessionToken: response.data.rotatedSessionToken,
-      };
+    if (outcome.type !== "stored") {
+      return outcome;
     }
     latestDraft.current = docxBuffer;
     hasDraft.current = true;
@@ -384,7 +442,7 @@ export const useEditSession = ({
   const finishWithConflictDecision = async (
     session: SessionCredentials & { fileName: string },
   ) => {
-    const response = await finishSession(session);
+    const response = await finishSessionReliably(session);
     if (
       !response.error ||
       toAPIError(response.error).code !== DIVERGED_DRAFT ||

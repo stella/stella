@@ -164,6 +164,36 @@ for (const pull of ["merged", "armed", "queued"] as const) {
   });
 }
 
+for (const pull of ["matching", "armed"] as const) {
+  test(`landing reports the open review threads of a ${pull} release PR`, () => {
+    const proof = finalize({ pull, threads: "open" });
+    expect(proof.landing?.exitCode).toBe(1);
+    expect(proof.landing?.stderr.toString()).toContain(
+      "until its 1 open review thread(s) are resolved: docs/changelog/v1.2.3.md",
+    );
+    // Armed all the same: resolving the thread queues the PR.
+    expect(proof.merges.trim()).toBe(
+      pull === "armed"
+        ? ""
+        : `pr merge 123 --repo stella/stella --auto --match-head-commit ${proof.sha}`,
+    );
+  });
+}
+
+test("landing counts an open review thread without a path", () => {
+  const proof = finalize({ threads: "unnamed" });
+  expect(proof.landing?.exitCode).toBe(1);
+  expect(proof.landing?.stderr.toString()).toContain("1 open review thread(s)");
+});
+
+test("landing refuses a truncated review thread listing", () => {
+  const proof = finalize({ threads: "truncated" });
+  expect(proof.landing?.exitCode).toBe(1);
+  expect(proof.landing?.stderr.toString()).toContain(
+    "Incomplete review thread listing for release PR #123",
+  );
+});
+
 test("a merge command failure propagates", () => {
   const proof = finalize({ mergeFails: true });
   expect(proof.landing?.exitCode).toBe(1);
