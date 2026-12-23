@@ -382,6 +382,27 @@ describe("locateProvisionAnchors", () => {
     ).toEqual(["§ 132", "§ 237"]);
   });
 
+  test("a sentence printed as stored places beside one that differs by a space", () => {
+    const stored = "Soud přitom postupoval podle § 90 zákona.";
+    const { anchorsByPieceId, failures } = locateProvisionAnchors({
+      blocks: [
+        paragraph("b1", "Soud při tom postupoval podle § 90 zákona."),
+        paragraph("b2", stored),
+      ],
+      provisions: [
+        {
+          id: "a",
+          reference: reference(90),
+          sentenceText: stored,
+          spanStart: stored.indexOf("§ 90"),
+          target: "act",
+        },
+      ],
+    });
+    expect(failures).toEqual([]);
+    expect(Object.keys(anchorsByPieceId)).toEqual(["b2"]);
+  });
+
   test("a stored number never matches digits printed apart", () => {
     const { anchorsByPieceId, failures } = locateProvisionAnchors({
       blocks: [paragraph("b1", "Ve dnech 1 1 rozhodl podle § 90 zákona.")],

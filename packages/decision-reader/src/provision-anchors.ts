@@ -74,20 +74,32 @@ export type ProvisionAnchorSpan<T = unknown> = {
 };
 
 /**
+ * Where the rendered text may print whitespace the stored sentence lacks.
+ *
+ * - `between-words`: between words and after a period ("1.Žalobce" against
+ *   "1. Žalobce").
+ * - `inside-words`: inside a word too, since rows stored while letter-spacing
+ *   repair welded one-letter words read "av" for the printed "a v". Digits
+ *   stay together, so "11" is never "1 1".
+ */
+type SentenceWhitespace = "between-words" | "inside-words";
+
+/**
  * The stored sentence has no reliable offsets into rendered text. Match its
  * complete context with publisher whitespace differences before locating the
  * reference; an eight-word prefix cannot distinguish repeated openings.
  */
-const sentencePattern = (sentenceText: string): RegExp | null => {
-  // Whitespace inside a stored word may be missing too: a period may or may
-  // not be followed by a space ("1.Žalobce" against "1. Žalobce"), and rows
-  // stored while letter-spacing repair welded one-letter words read "av" for
-  // the printed "a v". Digits stay together, so "11" is never "1 1".
+const sentencePattern = (
+  sentenceText: string,
+  whitespace: SentenceWhitespace,
+): RegExp | null => {
   const tokenSource = (token: string): string =>
-    token
-      .split(/(?<!\p{N})(?!\p{M})|(?!\p{N}|\p{M})/u)
-      .map(escapeRegExp)
-      .join("\\s*");
+    whitespace === "between-words"
+      ? escapeRegExp(token).replaceAll("\\.", "\\.\\s*")
+      : token
+          .split(/(?<!\p{N})(?!\p{M})|(?!\p{N}|\p{M})/u)
+          .map(escapeRegExp)
+          .join("\\s*");
   const lines = sentenceText
     .trim()
     .split(/\n/u)
@@ -565,6 +577,18 @@ const sentenceLocator = ({
         );
       }),
     );
+  const matchesOf = (
+    sentenceText: string,
+    whitespace: SentenceWhitespace,
+  ): readonly RegExpExecArray[] | null => {
+    const pattern = sentencePattern(sentenceText, whitespace);
+    return pattern === null
+      ? null
+      : byOrdinals(
+          [...joined.matchAll(new RegExp(pattern.source, "dgu"))],
+          sentenceOrdinals(sentenceText),
+        );
+  };
   const matchesBySentence = new Map<
     string,
     readonly RegExpExecArray[] | null
@@ -580,15 +604,12 @@ const sentenceLocator = ({
       } => {
     let sentences = matchesBySentence.get(sentenceText);
     if (sentences === undefined) {
-      const pattern = sentencePattern(sentenceText);
-      if (pattern === null) {
-        matchesBySentence.set(sentenceText, null);
-        return { type: "failed", reason: "sentence-unlocatable" };
+      sentences = matchesOf(sentenceText, "between-words");
+      // Only a sentence printed nowhere as stored: the wider match could add
+      // a second paragraph and leave a sure placement ambiguous.
+      if (sentences?.length === 0) {
+        sentences = matchesOf(sentenceText, "inside-words");
       }
-      sentences = byOrdinals(
-        [...joined.matchAll(new RegExp(pattern.source, "dgu"))],
-        sentenceOrdinals(sentenceText),
-      );
       matchesBySentence.set(sentenceText, sentences);
     }
     if (sentences === null) {
