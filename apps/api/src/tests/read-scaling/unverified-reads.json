@@ -325,8 +325,5 @@
   "GET /v1/workspaces/member-previews",
   "GET /v1/workspaces/navigation",
   "GET /visual-sandbox",
-  "POST /v1/case/decisions/:decisionId/anchor-redirects",
-  "POST /v1/case/provisions/citing-decisions",
-  "POST /v1/law/statutes/resolve",
-  "POST /v1/law/statutes/search"
+  "POST /v1/case/decisions/:decisionId/anchor-redirects"
 ]
