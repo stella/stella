@@ -168,6 +168,9 @@ export type ProcessedFieldDeclaration = Readonly<
 const PARAGRAPH_NUMBERS_FROM_TEXT =
   "courtParagraphNumbers moves the court's leading [N] / N. / N) marker into ParagraphBlock.number when the decision's paragraphs read as one numbering";
 
+const SK_NSS_INDEX_SYNTHETIC =
+  "src/handlers/case-law/ingestion/adapters/__fixtures__/sk-nss-index-synthetic.json";
+
 const AT_RIS_PARAGRAPH_NUMBERS = skippedField(
   PROCESSED_FIELD_SKIP_REASONS.UNASSESSED,
   "RIS full texts carry outline numbering ('1.2. Zur Situation') kept as text; whether the Supreme Court's recent decisions print citable margin numbers has not been checked against a recording",
@@ -464,6 +467,19 @@ export const PROCESSED_FIELD_INVENTORY = {
       ),
     ),
   },
+  [IMPORT_SOURCE_KEYS.SK_NSS_INDEX]: {
+    "court-paragraph-numbers": providedField(
+      PARAGRAPH_NUMBERS_FROM_TEXT,
+      recordedEvidence(SK_NSS_INDEX_SYNTHETIC),
+    ),
+  },
+  [IMPORT_SOURCE_KEYS.SK_NSS_SENTENCES]: {
+    "court-paragraph-numbers": skippedField(
+      PROCESSED_FIELD_SKIP_REASONS.SOURCE_LACKS,
+      "the source holds legal sentences and keywords, never a decision's document",
+      recordedEvidence(SK_NSS_INDEX_SYNTHETIC),
+    ),
+  },
 } as const satisfies Record<ProcessedFieldSourceKey, ProcessedFieldDeclaration>;
 
 /**
@@ -536,6 +552,8 @@ export const COURT_PARAGRAPH_NUMBERING_CONVENTIONS = {
   [ADAPTER_KEYS.BR_TJDFT]: COURT_PARAGRAPH_READERS.NONE,
   [ADAPTER_KEYS.BR_TST]: COURT_PARAGRAPH_READERS.NONE,
   [IMPORT_SOURCE_KEYS.COURTLISTENER]: COURT_PARAGRAPH_READERS.NONE,
+  [IMPORT_SOURCE_KEYS.SK_NSS_INDEX]: COURT_PARAGRAPH_READERS.LEADING_MARKER,
+  [IMPORT_SOURCE_KEYS.SK_NSS_SENTENCES]: COURT_PARAGRAPH_READERS.NONE,
 } as const satisfies Record<ProcessedFieldSourceKey, CourtParagraphReader>;
 
 type Conventions = typeof COURT_PARAGRAPH_NUMBERING_CONVENTIONS;

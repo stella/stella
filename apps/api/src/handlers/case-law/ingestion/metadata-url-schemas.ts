@@ -76,6 +76,8 @@ export const METADATA_URL_SCHEMAS = {
   [ADAPTER_KEYS.CZ_UOHS]: CZ_UOHS_METADATA_URL_SCHEMA,
   [ADAPTER_KEYS.BR_TST]: undefined,
   [IMPORT_SOURCE_KEYS.COURTLISTENER]: undefined,
+  [IMPORT_SOURCE_KEYS.SK_NSS_INDEX]: undefined,
+  [IMPORT_SOURCE_KEYS.SK_NSS_SENTENCES]: undefined,
 } as const satisfies Record<AdapterKey | ImportSourceKey, unknown>;
 
 /** Callers carry the adapter identity; metadata values never select their own contract. */

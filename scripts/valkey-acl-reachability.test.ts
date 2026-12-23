@@ -189,6 +189,7 @@ const NO_VALKEY_ENTRYPOINTS = [
   "apps/api/src/scripts/image-smoke-model-ingress.ts",
   "apps/api/src/scripts/image-smoke.ts",
   "apps/api/src/scripts/link-source-twins.ts",
+  "apps/api/src/scripts/link-superseded-index-decisions.ts",
   "apps/api/src/scripts/load-bulk-case-law-part.ts",
   "apps/api/src/scripts/partner-oauth-client.ts",
   "apps/api/src/scripts/plan-decision-body-restoration.ts",

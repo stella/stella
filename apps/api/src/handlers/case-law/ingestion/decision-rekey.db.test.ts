@@ -137,7 +137,8 @@ if (!databaseUrl || !runPostgresTests) {
       const [source] = await db
         .insert(caseLawSources)
         .values({
-          adapterKey: `rekey-${label}-${Bun.randomUUIDv7()}`,
+          // `name` carries the label; a source key has a short column.
+          adapterKey: `rekey-${Bun.randomUUIDv7()}`,
           name: `Re-key ${label}`,
           enabled: false,
         })

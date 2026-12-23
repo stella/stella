@@ -56,6 +56,11 @@ import { buildItalianDecision as uncheckedBuildItalianDecision } from "@/api/han
 import { loadDocxArchive } from "@/api/lib/docx-archive";
 import type { ProcessedFieldSourceKey } from "@/api/lib/legal-search/processed-field-inventory";
 import { isRecord, isUnknownArray } from "@/api/lib/type-guards";
+import {
+  buildSkNssSentences,
+  builtSkNssIndexDecision,
+  skNssIndexEntry,
+} from "@/api/tests/helpers/sk-nss-index-fixture";
 
 const buildItalianDecision = guardParser(uncheckedBuildItalianDecision);
 const parseCzUohsDocument = guardParser(uncheckedParseCzUohsDocumentPdf);
@@ -494,6 +499,13 @@ const readCzIsir: EvidenceReader = async (fixture) => {
     : panic(`${fixture}: the register document parsed to no decision`);
 };
 
+const readSkNssIndex: EvidenceReader = async (fixture) => {
+  const { documentAst } = await builtSkNssIndexDecision();
+  return isDocumentAst(documentAst)
+    ? [{ id: fixture, ast: documentAst }]
+    : panic("The index document built no blocks");
+};
+
 /** Every source's reader, or `null` where its declaration names no recording. */
 export const PROCESSED_FIELD_EVIDENCE_READERS = {
   "coe-echr": async (fixture) => {
@@ -570,4 +582,16 @@ export const PROCESSED_FIELD_EVIDENCE_READERS = {
   "pl-uokik": null,
   "br-tjdft": readBrTjdft,
   "us-courtlistener": null,
+  "sk-nss-index": readSkNssIndex,
+  "sk-nss-sentences": async (fixture) => {
+    const { documentAst } = buildSkNssSentences(skNssIndexEntry());
+    if (isDocumentAst(documentAst)) {
+      return panic("A record of legal sentences must hold no document");
+    }
+    const documents = await readSkNssIndex(fixture);
+    return documents.map(({ id, ast }) => ({
+      id,
+      ast: { ...ast, blocks: [] },
+    }));
+  },
 } as const satisfies Record<ProcessedFieldSourceKey, EvidenceReader | null>;
