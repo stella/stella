@@ -292,6 +292,24 @@ export const notifyUserError = <Cause>(
 };
 
 /**
+ * What `notifyUserError` would say, for the open dialog that shows it instead,
+ * or null when the failure raised a notice with a step of its own.
+ */
+export const describeUserError = <Cause>(
+  error: Cause & NamedCause<Cause>,
+  fallback: string,
+): string | null => {
+  const shown: string[] = [];
+  notifyUserError<Cause>(error, fallback, {
+    showInPlace: (message) => {
+      shown.push(message);
+      return true;
+    },
+  });
+  return shown.at(0) ?? null;
+};
+
+/**
  * One failure, one message: the issue a rejected request names on `field`, for
  * the form to show beside it, or a toast when the failure names no such issue
  * or the form closed while the request was running.

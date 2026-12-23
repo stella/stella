@@ -23,6 +23,7 @@ import { PlusIcon } from "@stll/ui/icons";
 import { CollectionEmpty } from "@/components/collection-empty";
 import { toSearchQuery } from "@/components/collection-empty.logic";
 import { EmptyScreen } from "@/components/empty-screen";
+import { isPageEscape } from "@/components/page-escape";
 import {
   SEARCH_MISS_PER_GROUP,
   SearchMissElsewhere,
@@ -203,7 +204,7 @@ const MattersContent = ({
 
   useExternalSyncEffect(() => {
     const handler = (e: KeyboardEvent) => {
-      if (e.key === "Escape") {
+      if (isPageEscape(e)) {
         setSearch("");
         setFocusIndex(-1);
         return;

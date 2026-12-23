@@ -555,12 +555,13 @@ const DestructiveAction = ({
         cancelLabel={action.confirm.cancelLabel}
         confirmLabel={action.confirm.confirmLabel}
         confirmation={action.confirm.confirmation}
+        describeFailure={action.confirm.describeFailure}
         description={action.confirm.description}
         inputLabel={action.confirm.inputLabel}
         loading={pending}
-        onConfirm={() =>
+        onConfirm={async () =>
           disabledReason === undefined && !pending
-            ? action.onConfirm()
+            ? await action.onConfirm()
             : "keep-open"
         }
         onOpenChange={setOpen}

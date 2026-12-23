@@ -66,7 +66,6 @@ export const useRemoveMember = () => {
         fingerprintKey: "useRemoveMember:failure",
         scope: { type: "handler", handlerId: "useRemoveMember:failure" },
       });
-      notifyUserError(error, getCoreTranslator()("errors.actionFailed"));
     },
   });
 };
@@ -169,7 +168,6 @@ export const useUpdateMemberRole = (memberId: string) => {
           handlerId: "useUpdateMemberRole.mutationFn:failure",
         },
       });
-      notifyUserError(error, t("errors.actionFailed"));
     },
     onSuccess: () => {
       stellaToast.add({ title: t("success.roleUpdated"), type: "success" });

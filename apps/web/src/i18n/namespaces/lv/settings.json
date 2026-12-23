@@ -610,6 +610,9 @@
       "browserSiteDeleteNote": "Dzēst piezīmi par soli {step}",
       "browserSiteDeleteNotes": "Dzēst piezīmes",
       "browserSiteDeleteNotesFor": "Dzēst vietnes {site} piezīmes",
+      "browserSiteDeleteNotesTitle": "Vai dzēst vietnes {site} piezīmes?",
+      "browserSiteNoteDelete": "Dzēst piezīmi",
+      "browserSiteNoteDeleteTitle": "Vai dzēst piezīmi par soli {step}?",
       "browserSiteNoteKinds": {
         "fixed": "Izlabots",
         "works": "Darbojas"
@@ -618,6 +621,7 @@
       "browserSiteRemove": "Noņemt {site}",
       "browserSiteRemoveApproval": "Noņemt atļauju",
       "browserSiteRemoveApprovalAndNotes": "Noņemt atļauju un piezīmes",
+      "browserSiteRemoveApprovalAndNotesTitle": "Vai noņemt vietnes {site} atļauju un piezīmes?",
       "browserSitesDescription": "Vietnes, kurās strādā tērzēšanas pārlūks. Atļautā vietnē tā darbības notiek bez jautāšanas; izpētes piezīmes apraksta, kā vietne darbojas, lai tērzēšanai tā nebūtu katru reizi jāapgūst no jauna.",
       "browserSitesTitle": "Vietnes",
       "cliDescription": "Instalējiet stella komandrindas klientu un piesakieties, lai no termināļa varētu skriptot lietas, dokumentus un veidnes.",
@@ -1016,6 +1020,9 @@
           "scimDescription": "Jūsu identitātes nodrošinātājs var pievienot un noņemt dalībniekus atbilstoši savām grupām. Tas nav obligāti.",
           "scimGenerateToken": "Ģenerēt pilnvaru",
           "scimRevokeToken": "Atsaukt",
+          "scimRevokeTokenConsequence": "Jūsu identitātes nodrošinātājs ar to vairs nevarēs sinhronizēt dalībniekus. Šo darbību nevar atsaukt.",
+          "scimRevokeTokenNamed": "Atsaukt pilnvaru",
+          "scimRevokeTokenTitle": "Vai atsaukt SCIM pilnvaru {token}?",
           "scimSetUp": "Iestatīt SCIM",
           "scimTitle": "Automātiska dalībnieku pārvaldība (SCIM)",
           "scimTokenCreated": "SCIM pilnvara izveidota",

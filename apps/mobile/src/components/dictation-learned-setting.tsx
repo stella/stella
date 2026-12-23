@@ -1,7 +1,7 @@
 import { Suspense, use, useState, useTransition } from "react";
 
 import { randomUUID } from "expo-crypto";
-import { View } from "react-native";
+import { Alert, View } from "react-native";
 import { useLocale, useTranslations } from "use-intl";
 
 import { directedLine, isolatedText } from "@stll/api-contract/display-name";
@@ -118,6 +118,7 @@ const LearnedFixes = ({
   const t = useTranslations("settings");
   const direction = getUiLocaleDirection(useLocale());
   const tChat = useTranslations("chat");
+  const tMatter = useTranslations("matterInfo");
   const kept = use(stored);
   const learned = kept.status === "read" ? kept.fixes : [];
   const listed = learned.filter(
@@ -180,7 +181,20 @@ const LearnedFixes = ({
       </View>
       <Button
         disabled={saving || (kept.status === "read" && learned.length === 0)}
-        onPress={onDelete}
+        onPress={() => {
+          Alert.alert(
+            t("dictationLearnedDelete"),
+            t("dictationLearnedDeleteMessage"),
+            [
+              { style: "cancel", text: tMatter("cancel") },
+              {
+                onPress: onDelete,
+                style: "destructive",
+                text: t("dictationLearnedDelete"),
+              },
+            ],
+          );
+        }}
         variant="outline"
       >
         {t("dictationLearnedDelete")}

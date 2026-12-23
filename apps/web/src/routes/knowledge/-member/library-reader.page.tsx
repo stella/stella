@@ -56,6 +56,7 @@ import { LEGAL_READER_LAYOUT_CLASS_NAME } from "@/components/legal-reader/legal-
 import { OutlineJumpField } from "@/components/legal-reader/outline-jump-field";
 import { ReaderParagraphsPending } from "@/components/legal-reader/reader-text.pending";
 import { useWebReaderTextScale } from "@/components/legal-reader/use-web-reader-text-scale";
+import { isPageEscape } from "@/components/page-escape";
 import { openPublicLawChat } from "@/components/public-law-ask";
 import { QueryViewFeedback } from "@/components/query-view-feedback";
 import { bookCopyText } from "@/features/library/components/book-copy-menu";
@@ -785,8 +786,8 @@ const useLibraryReaderTextAnchors = ({
     unplacedNotice: (
       <OrphanedAnnotationsNotice
         className="mb-6 rounded-md border font-sans"
-        onRemove={(id) => annotations.deleteAnnotation(id)}
         orphaned={marks.orphaned}
+        removal={{ type: "permanent", run: annotations.deleteAnnotation }}
       />
     ),
     annotationAnchorsByPieceId: buildLibraryReaderTextAnchors({
@@ -829,7 +830,9 @@ const useReaderKeyboardShortcuts = ({
 }) => {
   const handleKeyDown = useLatestCallback((event: KeyboardEvent) => {
     if (event.key === "Escape") {
-      onEscape();
+      if (isPageEscape(event)) {
+        onEscape();
+      }
       return;
     }
     if (isEditableKeyboardTarget(event.target)) {
@@ -1520,7 +1523,7 @@ const MemberLibraryReaderPage = () => {
             currentUserId={user.id}
             edition={edition}
             editionId={editionId}
-            onDeleteAnnotation={(id) => sectionAnnotations.deleteAnnotation(id)}
+            onDeleteAnnotation={sectionAnnotations.deleteAnnotation}
             onJumpToBlock={(id) => {
               closeDrawer();
               jumpToBlock(id);

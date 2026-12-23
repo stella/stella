@@ -326,11 +326,8 @@ const checkPaymentCorrection = async (reply: "received" | "lost") => {
         formatCurrencyAmount(detail.outstandingAmount, detail.currency),
       );
   const confirmSettlement = async () => {
-    const row = screen.getByRole("row", { name: /Settlement/u });
-    fireEvent.click(within(row).getByRole("button", { name: labels.void }));
-    fireEvent.click(
-      await screen.findByRole("button", { name: messages.common.confirm }),
-    );
+    const dialog = await screen.findByRole("alertdialog");
+    fireEvent.click(within(dialog).getByRole("button", { name: labels.void }));
   };
   const expected = {
     method: "POST",
@@ -349,20 +346,23 @@ const checkPaymentCorrection = async (reply: "received" | "lost") => {
       </QueryClientProvider>,
     );
     await screen.findByText(balance(paid));
+    const row = screen.getByRole("row", { name: /Settlement/u });
+    fireEvent.click(within(row).getByRole("button", { name: labels.void }));
     await confirmSettlement();
-    await waitFor(() =>
-      expect(toast).toHaveBeenCalledWith(
-        expect.objectContaining({
-          type: "error",
-          title: messages.common.somethingWentWrong,
-        }),
-      ),
+    // The question stays open with the refusal, for the same payment.
+    const refused = await screen.findByRole("alertdialog");
+    expect((await within(refused).findByRole("alert")).textContent).toBe(
+      messages.common.somethingWentWrong,
     );
+    expect(toast).not.toHaveBeenCalled();
     expect(writes).toEqual([expected]);
     await waitFor(() => expect(reads).toEqual([path, path]));
     expect(screen.getByText(balance(paid))).toBeTruthy();
     await confirmSettlement();
     await screen.findByText(balance(reopened));
+    await waitFor(() =>
+      expect(screen.queryByRole("alertdialog") === null).toBe(true),
+    );
     expect(writes).toEqual([expected, expected]);
     expect(reads).toEqual([path, path, path]);
     expect(screen.getByRole("button", { name: labels.record })).toBeTruthy();

@@ -71,7 +71,11 @@
     "originalSignatureVerified": "Firma originale verificata (<identifier>d={domain}</identifier>)",
     "receivedAt": "Ricevuto",
     "revokeAddress": "Revoca indirizzo",
+    "revokeConsequence": "Le e-mail inviate a questo indirizzo non arriveranno più nella pratica. Questa azione non può essere annullata.",
+    "revokeTitle": "Revocare {address}?",
     "rotateAddress": "Ruota indirizzo",
+    "rotateConsequence": "La pratica riceve un nuovo indirizzo. Le e-mail inviate al vecchio indirizzo non arriveranno più nella pratica. Questa azione non può essere annullata.",
+    "rotateTitle": "Ruotare {address}?",
     "sentAt": "Inviato il",
     "sharedMailboxFiler": "Casella condivisa {address}, approvata da {approver}",
     "statedInFile": "Intestazioni (come dichiarate nel file)",
@@ -1218,6 +1222,8 @@
       "recentClients": "Clienti recenti",
       "removeClient": "Rimuovi cliente",
       "removeParty": "Rimuovi parte",
+      "removePartyConsequence": "Il contatto resta nei tuoi contatti.",
+      "removePartyTitle": "Vuoi rimuovere {name} dalle parti della pratica?",
       "searchContacts": "Cerca contatti…"
     },
     "pdf": {

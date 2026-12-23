@@ -273,7 +273,7 @@ export const CaseDecisionInspectorView = ({
       />
       <OrphanedAnnotationsNotice
         className="shrink-0"
-        onRemove={annotations.removeOrphaned}
+        removal={{ type: "undoable", run: annotations.removeOrphaned }}
         orphaned={annotations.orphaned}
       />
       {/* The composer floats over the text, bound to this decision, the way

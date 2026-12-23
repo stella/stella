@@ -27,6 +27,7 @@ import { ScrollArea } from "@stll/ui/scroll-area";
 import { TruncatedText } from "@stll/ui/truncated-text";
 
 import { useSelectionCopyControl } from "@/components/copy-control";
+import { PermanentMarkDeleteButton } from "@/components/legal-reader/annotations/permanent-mark-delete-button";
 import { QueryViewFeedback } from "@/components/query-view-feedback";
 import { citeBook } from "@/features/library/cited-book";
 import { BookCopyMenu } from "@/features/library/components/book-copy-menu";
@@ -84,7 +85,7 @@ type LibraryReaderInspectorProps = {
     annotationId: string,
     visibility: ReaderAnnotationVisibility,
   ) => void;
-  onDeleteAnnotation: (annotationId: string) => void;
+  onDeleteAnnotation: (annotationId: string) => Promise<unknown>;
   onJumpToBlock: (blockAnchorId: string) => void;
   work: {
     title: string;
@@ -633,14 +634,15 @@ export const LibraryReaderInspector = ({
                                 <LockIcon className="size-3" />
                               )}
                             </Button>
-                            <Button
+                            <PermanentMarkDeleteButton
                               aria-label={t("common.delete")}
-                              onClick={() => onDeleteAnnotation(annotation.id)}
+                              mark={annotation}
+                              onDelete={onDeleteAnnotation}
                               size="icon-xs"
                               variant="ghost"
                             >
                               <Trash2Icon className="size-3" />
-                            </Button>
+                            </PermanentMarkDeleteButton>
                           </div>
                         ) : null}
                       </div>

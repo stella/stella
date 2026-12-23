@@ -71,7 +71,11 @@
     "originalSignatureVerified": "Pradinis parašas patvirtintas (<identifier>d={domain}</identifier>)",
     "receivedAt": "Gauta",
     "revokeAddress": "Atšaukti adresą",
+    "revokeConsequence": "Šiuo adresu siunčiami el. laiškai nebepateks į bylą. Šio veiksmo negalima atšaukti.",
+    "revokeTitle": "Atšaukti {address}?",
     "rotateAddress": "Pakeisti adresą",
+    "rotateConsequence": "Byla gauna naują adresą. Senuoju adresu siunčiami el. laiškai nebepateks į bylą. Šio veiksmo negalima atšaukti.",
+    "rotateTitle": "Pakeisti {address}?",
     "sentAt": "Išsiųsta",
     "sharedMailboxFiler": "Bendra pašto dėžutė {address}, patvirtino {approver}",
     "statedInFile": "Antraštės (pagal failą)",
@@ -1218,6 +1222,8 @@
       "recentClients": "Naujausi klientai",
       "removeClient": "Pašalinti klientą",
       "removeParty": "Pašalinti šalį",
+      "removePartyConsequence": "Kontaktas liks jūsų kontaktuose.",
+      "removePartyTitle": "Pašalinti {name} iš bylos šalių?",
       "searchContacts": "Ieškoti kontaktų…"
     },
     "pdf": {

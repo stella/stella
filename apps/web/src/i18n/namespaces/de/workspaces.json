@@ -71,7 +71,11 @@
     "originalSignatureVerified": "Ursprüngliche Signatur verifiziert (<identifier>d={domain}</identifier>)",
     "receivedAt": "Empfangen",
     "revokeAddress": "Adresse widerrufen",
+    "revokeConsequence": "An diese Adresse gesendete E-Mails erreichen die Akte nicht mehr. Diese Aktion kann nicht rückgängig gemacht werden.",
+    "revokeTitle": "{address} widerrufen?",
     "rotateAddress": "Adresse erneuern",
+    "rotateConsequence": "Die Akte erhält eine neue Adresse. An die alte Adresse gesendete E-Mails erreichen die Akte nicht mehr. Diese Aktion kann nicht rückgängig gemacht werden.",
+    "rotateTitle": "{address} erneuern?",
     "sentAt": "Gesendet am",
     "sharedMailboxFiler": "Geteiltes Postfach {address}, genehmigt von {approver}",
     "statedInFile": "Kopfzeilen (laut Datei)",
@@ -1218,6 +1222,8 @@
       "recentClients": "Zuletzt verwendete Klienten",
       "removeClient": "Klient entfernen",
       "removeParty": "Partei entfernen",
+      "removePartyConsequence": "Der Kontakt bleibt in Ihren Kontakten.",
+      "removePartyTitle": "{name} aus den Beteiligten der Akte entfernen?",
       "searchContacts": "Kontakte suchen…"
     },
     "pdf": {

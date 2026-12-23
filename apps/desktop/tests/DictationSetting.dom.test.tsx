@@ -753,12 +753,12 @@ test("learned fixes that are on or off are listed with a switch, and all can be 
     fireEvent.click(getByText(defaultMessages.dictation.learned.delete));
   });
   // Nothing is deleted until the question is answered.
-  const question = await findByRole("dialog");
+  const question = await findByRole("alertdialog");
   expect(calls).toHaveLength(1);
   await act(async () => {
     fireEvent.click(
       within(question).getByRole("button", {
-        name: defaultMessages.activity.delete,
+        name: defaultMessages.dictation.learned.delete,
       }),
     );
   });
@@ -769,6 +769,116 @@ test("learned fixes that are on or off are listed with a switch, and all can be 
     ["dictation_learned_switch", { from: "najem", status: "off" }],
     ["dictation_learned_delete", {}],
   ]);
+});
+
+test("the question to delete the learned fixes stays until its answer and never comes back by itself", async () => {
+  const fix = { from: "najem", seen: 2, status: "on", to: "Nájem" };
+  let learned = { fixes: [fix] };
+  const deleted = Promise.withResolvers<typeof learned>();
+  mockIPC(
+    async (command) => {
+      switch (command) {
+        case "dictation_get_snapshot":
+          return ENABLED_SNAPSHOT;
+        case "dictation_learned_get":
+          return learned;
+        case "dictation_learned_delete":
+          return await deleted.promise;
+        default:
+          return undefined;
+      }
+    },
+    { shouldMockEvents: true },
+  );
+  const view = render(
+    <DesktopIntlProvider language="en" messages={defaultMessages}>
+      <DictationSetting />
+    </DesktopIntlProvider>,
+  );
+  const label = defaultMessages.dictation.learned.delete;
+  await view.findByLabelText("najem → Nájem");
+  await act(async () => {
+    fireEvent.click(view.getByRole("button", { name: label }));
+  });
+  const question = await view.findByRole("alertdialog");
+  await act(async () => {
+    fireEvent.click(within(question).getByRole("button", { name: label }));
+  });
+
+  // The native side says the list changed before it answers the delete.
+  learned = { fixes: [] };
+  await act(async () => {
+    await emit("dictation-learned-changed");
+  });
+  await waitFor(() => {
+    expect(view.queryByLabelText("najem → Nájem") === null).toBe(true);
+  });
+  expect(view.queryByRole("alertdialog") === null).toBe(false);
+  await act(async () => {
+    deleted.resolve({ fixes: [] });
+    await deleted.promise;
+  });
+  await waitFor(() => {
+    expect(view.queryByRole("alertdialog") === null).toBe(true);
+  });
+
+  learned = { fixes: [fix] };
+  await act(async () => {
+    await emit("dictation-learned-changed");
+  });
+  await view.findByLabelText("najem → Nájem");
+  expect(view.queryByRole("alertdialog") === null).toBe(true);
+});
+
+test("deleting the learned fixes comes after the switches pressed before it", async () => {
+  const fix = { from: "najem", seen: 2, status: "on", to: "Nájem" };
+  const sent: string[] = [];
+  const first = Promise.withResolvers<{ fixes: (typeof fix)[] }>();
+  mockIPC(async (command) => {
+    switch (command) {
+      case "dictation_get_snapshot":
+        return ENABLED_SNAPSHOT;
+      case "dictation_learned_get":
+        return { fixes: [fix] };
+      case "dictation_learned_switch":
+        sent.push("switch");
+        return sent.length === 1 ? await first.promise : { fixes: [fix] };
+      case "dictation_learned_delete":
+        sent.push("delete");
+        return { fixes: [] };
+      default:
+        return undefined;
+    }
+  });
+  const view = render(
+    <DesktopIntlProvider language="en" messages={defaultMessages}>
+      <DictationSetting />
+    </DesktopIntlProvider>,
+  );
+  const toggle = await view.findByLabelText("najem → Nájem");
+  // The second press waits for the first one's answer.
+  for (const pressed of [toggle, toggle]) {
+    await act(async () => {
+      fireEvent.click(pressed);
+    });
+  }
+  const label = defaultMessages.dictation.learned.delete;
+  await act(async () => {
+    fireEvent.click(view.getByRole("button", { name: label }));
+  });
+  const question = await view.findByRole("alertdialog");
+  await act(async () => {
+    fireEvent.click(within(question).getByRole("button", { name: label }));
+  });
+  expect(sent).toEqual(["switch"]);
+  await act(async () => {
+    first.resolve({ fixes: [{ ...fix, status: "off" }] });
+    await first.promise;
+  });
+  await waitFor(() => {
+    expect(view.queryByRole("alertdialog") === null).toBe(true);
+  });
+  expect(sent).toEqual(["switch", "switch", "delete"]);
 });
 
 test("removing an app's own settings stores the rest", async () => {

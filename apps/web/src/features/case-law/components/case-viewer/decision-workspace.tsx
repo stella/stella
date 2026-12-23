@@ -835,8 +835,7 @@ const DecisionWorkspaceContent = (props: DecisionWorkspaceProps) => {
         ),
       onRegenerate: () =>
         detached(answers.regenerate(answer.id), "reader-answer.regenerate"),
-      onDelete: () =>
-        detached(answers.remove(answer.id), "reader-answer.delete"),
+      onDelete: async () => await answers.remove(answer.id),
       onVisibility: (visibility) =>
         detached(
           answers.setVisibility(answer.id, visibility),
@@ -1209,7 +1208,7 @@ const DecisionWorkspaceContent = (props: DecisionWorkspaceProps) => {
       )}
       <GuestAnnotationPrompt count={annotations.guestCount} />
       <OrphanedAnnotationsNotice
-        onRemove={annotations.removeOrphaned}
+        removal={{ type: "undoable", run: annotations.removeOrphaned }}
         orphaned={shownOrphans(annotations.orphaned, wholeShown)}
       />
       <h1 className="sr-only" data-slot="decision-title">

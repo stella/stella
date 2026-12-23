@@ -25,6 +25,7 @@ import {
 } from "@stll/money";
 import { Button } from "@stll/ui/button";
 import { Checkbox } from "@stll/ui/checkbox";
+import { DestructiveConfirm } from "@stll/ui/destructive-confirm-dialog";
 import { Dialog, DialogPopup } from "@stll/ui/dialog";
 import { DirectionalIcon } from "@stll/ui/directional-icon";
 import { useLatestCallback } from "@stll/ui/effects";
@@ -44,6 +45,10 @@ import { TruncatedText } from "@stll/ui/truncated-text";
 
 import { formatCurrencyAmount } from "@/components/billing/format-currency";
 import {
+  MEDIUM_DATE,
+  plainDateEpoch,
+} from "@/components/billing/format-plain-date";
+import {
   BlockingFields,
   BlockingSubmissionGroup,
   useBlockingSubmission,
@@ -52,7 +57,7 @@ import { DatePickerPopover } from "@/components/date-picker-popover";
 import { MEMBER_CHOICE, MemberCombobox } from "@/components/member-combobox";
 import { QueryViewFeedback } from "@/components/query-view-feedback";
 import { UserIdentity } from "@/components/user-avatar";
-import { useFormattingLocale } from "@/i18n/formatting-context";
+import { useFormatter, useFormattingLocale } from "@/i18n/formatting-context";
 import type { TranslationKey } from "@/i18n/types";
 import { useAnalytics } from "@/lib/analytics/provider";
 import { api } from "@/lib/api";
@@ -63,7 +68,11 @@ import {
   isUnconfirmedWriteError,
   unwrapApiResponse,
 } from "@/lib/errors/api";
-import { fieldIssueOrToast, notifyUserError } from "@/lib/errors/user-toast";
+import {
+  describeUserError,
+  fieldIssueOrToast,
+  notifyUserError,
+} from "@/lib/errors/user-toast";
 import { useIdempotentMutation } from "@/lib/idempotency/use-idempotent-mutation";
 import type { IdempotentRequest } from "@/lib/idempotency/use-idempotent-submit";
 import { useObservedMutationState } from "@/lib/idempotency/use-observed-mutation-state";
@@ -103,6 +112,7 @@ import type { MatterRateFallback } from "./matter-rate-fallback.logic";
 type RateTableLabels = {
   heading: TranslationKey;
   create: TranslationKey;
+  delete: TranslationKey;
   empty: TranslationKey;
   firstIsDefault: TranslationKey;
   onlyDefaultApplies: TranslationKey;
@@ -111,6 +121,7 @@ type RateTableLabels = {
 const CARD_LABELS = {
   heading: "billing.rates.rateCards",
   create: "billing.rates.createRateCard",
+  delete: "billing.rates.deleteRateCard",
   empty: "billing.rates.noRateCards",
   firstIsDefault: "billing.rates.firstCardIsDefault",
   onlyDefaultApplies: "billing.rates.onlyDefaultCardApplies",
@@ -121,6 +132,7 @@ const RATE_TABLE_LABELS = {
   matter: {
     heading: "billing.rates.rateTables",
     create: "billing.rates.createRateTable",
+    delete: "billing.rates.deleteRateTable",
     empty: "billing.rates.noRateTables",
     firstIsDefault: "billing.rates.firstTableIsDefault",
     onlyDefaultApplies: "billing.rates.onlyDefaultApplies",
@@ -195,9 +207,12 @@ type RateWrites = {
   setDefaultTable: (id: string) => void;
   /** The default just chosen, until the list shows it. */
   chosenDefaultId: string | null;
-  deleteTable: (id: string) => void;
+  deleteTable: (id: string) => Promise<unknown>;
   createEntry: (values: RateEntryVars) => Promise<unknown>;
-  deleteEntry: (values: { rateTableId: string; id: string }) => void;
+  deleteEntry: (values: {
+    rateTableId: string;
+    id: string;
+  }) => Promise<unknown>;
 };
 
 const rateEntryBody = ({ userId, activityCodeId, ...rest }: RateEntryBody) => ({
@@ -389,12 +404,15 @@ const MatterRateManagementDialog = ({
           await createTable.mutateAsync({ ...values, workspaceId }),
         setDefaultTable: (id) => updateTable.mutate(id, { onError }),
         chosenDefaultId,
-        deleteTable: (id) =>
-          deleteTable.mutate({ id, workspaceId }, { onError }),
+        deleteTable: async (id) =>
+          await deleteTable.mutateAsync({ id, workspaceId }),
         createEntry: async (values) =>
           await createEntry.mutateAsync({ ...values, workspaceId }),
-        deleteEntry: (values) =>
-          deleteEntry.mutate({ ...values, workspaceId }, { onError }),
+        deleteEntry: async (values) =>
+          await deleteEntry.mutateAsync(
+            { ...values, workspaceId },
+            { onError },
+          ),
       }}
     />
   );
@@ -547,9 +565,9 @@ const RateCardManagementDialog = ({
         createTable: async (values) => await createTable.mutateAsync(values),
         setDefaultTable: (id) => updateTable.mutate(id, { onError }),
         chosenDefaultId,
-        deleteTable: (id) => deleteTable.mutate(id, { onError }),
+        deleteTable: async (id) => await deleteTable.mutateAsync(id),
         createEntry: async (values) => await createEntry.mutateAsync(values),
-        deleteEntry: (values) => deleteEntry.mutate(values, { onError }),
+        deleteEntry: async (values) => await deleteEntry.mutateAsync(values),
       }}
     />
   );
@@ -671,8 +689,6 @@ const RateTablesView = ({
 
   const handleSetDefault = (id: string) => writes.setDefaultTable(id);
 
-  const handleDelete = (id: string) => writes.deleteTable(id);
-
   const hasDefaultTable = tables.some((table) => table.isDefault);
 
   return (
@@ -750,15 +766,31 @@ const RateTablesView = ({
                     <StarIcon className="size-3.5" />
                   </Button>
                 )}
-                <Button
-                  aria-label={t("common.delete")}
-                  className="size-7"
-                  onClick={() => handleDelete(table.id)}
-                  size="icon"
-                  variant="destructive-ghost"
-                >
-                  <TrashIcon className="size-3.5" />
-                </Button>
+                <DestructiveConfirm
+                  cancelLabel={t("common.cancel")}
+                  confirmLabel={t(labels.delete)}
+                  description={t("billing.rates.deleteRateTableConsequence", {
+                    count: table.entryCount,
+                  })}
+                  describeFailure={(error) =>
+                    describeUserError(error, t("common.somethingWentWrong"))
+                  }
+                  onConfirm={async () => {
+                    await writes.deleteTable(table.id);
+                    return "done";
+                  }}
+                  title={t("common.deleteNamedTitle", { name: table.name })}
+                  trigger={
+                    <Button
+                      aria-label={t(labels.delete)}
+                      className="size-7"
+                      size="icon"
+                      variant="destructive-ghost"
+                    >
+                      <TrashIcon className="size-3.5" />
+                    </Button>
+                  }
+                />
               </div>
             </div>
           ))}
@@ -1101,8 +1133,6 @@ const RateEntriesView = ({
     setShowForm(false);
   };
 
-  const handleDelete = (id: string) => writes.deleteEntry({ rateTableId, id });
-
   const today = localISODate();
 
   return (
@@ -1152,15 +1182,12 @@ const RateEntriesView = ({
             >
               <RateEntryDetails entry={entry} currency={table.currency} />
 
-              <Button
-                aria-label={t("common.delete")}
-                className="size-7 opacity-0 transition-opacity group-hover:opacity-100 focus-visible:opacity-100 pointer-coarse:opacity-100"
-                onClick={() => handleDelete(entry.id)}
-                size="icon"
-                variant="destructive-ghost"
-              >
-                <TrashIcon className="size-3.5" />
-              </Button>
+              <DeleteRateAction
+                currency={table.currency}
+                entry={entry}
+                onDelete={writes.deleteEntry}
+                rateTableId={rateTableId}
+              />
             </div>
           ))}
         </div>
@@ -1485,24 +1512,77 @@ const RateActivitySelect = ({
   );
 };
 
+type RateEntryView = {
+  userId: string | null;
+  role: (typeof ORGANIZATION_ROLE_NAMES)[number] | null;
+  userImage: string | null;
+  userName: string | null;
+  hourlyRate: number;
+  activityCode: string | null;
+  activityLabel: string | null;
+  effectiveFrom: string;
+  effectiveTo: string | null;
+};
+
+type DeleteRateActionProps = {
+  currency: string;
+  entry: RateEntryView & { id: string };
+  onDelete: RateWrites["deleteEntry"];
+  rateTableId: string;
+};
+
+const DeleteRateAction = ({
+  currency,
+  entry,
+  onDelete,
+  rateTableId,
+}: DeleteRateActionProps) => {
+  const t = useTranslations();
+  const format = useFormatter();
+  const roleName = entry.role
+    ? t(roleTranslationKeys[entry.role].labelKey)
+    : t("billing.rates.defaultRate");
+  return (
+    <DestructiveConfirm
+      cancelLabel={t("common.cancel")}
+      confirmLabel={t("billing.rates.deleteRate")}
+      description={t("billing.rates.deleteRateConsequence", {
+        date: format.dateTime(plainDateEpoch(entry.effectiveFrom), MEDIUM_DATE),
+        rate: `${formatCurrencyAmount(entry.hourlyRate, currency)}${t("billing.rates.perHour")}`,
+      })}
+      describeFailure={(error) =>
+        describeUserError(error, t("common.somethingWentWrong"))
+      }
+      onConfirm={async () => {
+        await onDelete({ rateTableId, id: entry.id });
+        return "done";
+      }}
+      title={t("common.deleteNamedTitle", {
+        name: entry.userId === null ? roleName : (entry.userName ?? roleName),
+      })}
+      trigger={
+        <Button
+          aria-label={t("billing.rates.deleteRate")}
+          className="size-7 opacity-0 transition-opacity group-hover:opacity-100 focus-visible:opacity-100 pointer-coarse:opacity-100"
+          size="icon"
+          variant="destructive-ghost"
+        >
+          <TrashIcon className="size-3.5" />
+        </Button>
+      }
+    />
+  );
+};
+
 const RateEntryDetails = ({
   entry,
   currency,
 }: {
-  entry: {
-    userId: string | null;
-    role: (typeof ORGANIZATION_ROLE_NAMES)[number] | null;
-    userImage: string | null;
-    userName: string | null;
-    hourlyRate: number;
-    activityCode: string | null;
-    activityLabel: string | null;
-    effectiveFrom: string;
-    effectiveTo: string | null;
-  };
+  entry: RateEntryView;
   currency: string;
 }) => {
   const t = useTranslations();
+  const format = useFormatter();
   return (
     <div className="flex min-w-0 flex-1 flex-col gap-0.5">
       {entry.userId ? (
@@ -1536,9 +1616,9 @@ const RateEntryDetails = ({
         </span>
       )}
       <span className="text-muted-foreground text-xs">
-        {entry.effectiveFrom}
+        {format.dateTime(plainDateEpoch(entry.effectiveFrom), MEDIUM_DATE)}
         {entry.effectiveTo
-          ? ` – ${entry.effectiveTo}`
+          ? ` – ${format.dateTime(plainDateEpoch(entry.effectiveTo), MEDIUM_DATE)}`
           : ` – ${t("billing.rates.ongoing")}`}
       </span>
     </div>

@@ -49,7 +49,10 @@ import {
   DestructiveActionConfirmation,
   useDestructiveActionConfirmation,
 } from "@stll/ui/destructive-action-confirmation";
-import { DestructiveConfirmDialog } from "@stll/ui/destructive-confirm-dialog";
+import {
+  DestructiveConfirm,
+  DestructiveConfirmDialog,
+} from "@stll/ui/destructive-confirm-dialog";
 import {
   Dialog,
   DialogClose,
@@ -196,6 +199,7 @@ import { stellaToast } from "@stll/ui/toast";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "@stll/ui/tooltip";
 import { cn } from "@stll/ui/utils";
 
+import { formatCurrencyAmount } from "@/components/billing/format-currency";
 import { ChatApprovalContext } from "@/components/chat/chat-approval-context";
 import { ChatMattersContext } from "@/components/chat/chat-matters-context";
 import { ChatThreadMessages } from "@/components/chat/chat-thread-messages";
@@ -209,10 +213,27 @@ import { DatePickerPopover } from "@/components/date-picker-popover";
 import { AIKeyRequiredDialog } from "@/components/require-ai-key";
 import { useColorPickerText } from "@/hooks/use-color-picker-text";
 import { useFormatter } from "@/i18n/formatting-context";
+import { AuthenticatedUserProvider } from "@/lib/authenticated-user-context";
+import type { AuthenticatedUser } from "@/lib/authenticated-user-context";
 import { detached } from "@/lib/detached";
-import { notifyUserError, notifyUserProblem } from "@/lib/errors/user-toast";
+import {
+  describeUserError,
+  notifyUserError,
+  notifyUserProblem,
+} from "@/lib/errors/user-toast";
 import { ControlSizesPlayground } from "@/routes/dev/-components/control-sizes-playground";
 import { createPlaygroundChatApproval } from "@/routes/dev/-components/playground-chat-approval";
+
+const PLAYGROUND_USER = {
+  activeOrganizationId: "playground-organization",
+  email: "playground@example.test",
+  id: "playground-user",
+  image: null,
+  name: "Playground member",
+  preferredName: null,
+  timezoneId: "UTC",
+  wordEditShortcut: null,
+} satisfies AuthenticatedUser;
 
 const renderPlaygroundAnchor = ({
   children,
@@ -920,6 +941,13 @@ export function UiPlayground() {
               </PlaygroundSection>
 
               <PlaygroundSection
+                description="One question before one item is deleted. It stays open while the delete runs and keeps a failure on screen; the second button always fails."
+                title="DestructiveConfirm"
+              >
+                <DestructiveConfirmPlayground />
+              </PlaygroundSection>
+
+              <PlaygroundSection
                 description="Production BYOK setup dialog as shown when AI requires an organization key."
                 title="BYOK dialog"
               >
@@ -930,10 +958,12 @@ export function UiPlayground() {
                 >
                   Open BYOK dialog
                 </Button>
-                <AIKeyRequiredDialog
-                  onOpenChange={setByokDialogOpen}
-                  open={byokDialogOpen}
-                />
+                <AuthenticatedUserProvider user={PLAYGROUND_USER}>
+                  <AIKeyRequiredDialog
+                    onOpenChange={setByokDialogOpen}
+                    open={byokDialogOpen}
+                  />
+                </AuthenticatedUserProvider>
               </PlaygroundSection>
 
               <PlaygroundSection
@@ -1485,6 +1515,76 @@ export function UiPlayground() {
   );
 }
 
+const RATE_TABLE_NAME = "Standard 2026";
+const RATE_TABLE_ENTRY_COUNT = 3;
+const EXPENSE_NAME = "Court filing fee";
+const EXPENSE_AMOUNT_CENTS = 12_500;
+const INVOICE_LINE_DESCRIPTION = "Review of the draft supply agreement";
+
+function DestructiveConfirmPlayground() {
+  const t = useTranslations();
+  const amount = formatCurrencyAmount(EXPENSE_AMOUNT_CENTS, "EUR");
+  const rateTable = {
+    confirmLabel: t("billing.rates.deleteRateTable"),
+    description: t("billing.rates.deleteRateTableConsequence", {
+      count: RATE_TABLE_ENTRY_COUNT,
+    }),
+    title: t("common.deleteNamedTitle", { name: RATE_TABLE_NAME }),
+  };
+  const examples = [
+    { ...rateTable, id: "rate-table", outcome: "done" },
+    {
+      confirmLabel: t("billing.expenses.deleteExpense"),
+      description: t("billing.expenses.deleteConsequence", { amount }),
+      id: "expense",
+      outcome: "done",
+      title: t("common.deleteNamedTitle", { name: EXPENSE_NAME }),
+    },
+    {
+      confirmLabel: t("billing.invoices.removeLine"),
+      description: t("billing.invoices.removeRecordedLineConsequence"),
+      id: "invoice-line",
+      outcome: "done",
+      title: t("billing.invoices.removeLineTitle", {
+        description: INVOICE_LINE_DESCRIPTION,
+      }),
+    },
+    {
+      confirmLabel: t("common.deleteComment"),
+      description: t("common.cannotBeUndone"),
+      id: "comment",
+      outcome: "done",
+      title: t("common.deleteCommentTitle"),
+    },
+    { ...rateTable, id: "fails", outcome: "fails" },
+  ] as const;
+  return (
+    <div className="flex flex-wrap items-center gap-2">
+      {examples.map(({ id, outcome, ...content }) => (
+        <DestructiveConfirm
+          {...content}
+          cancelLabel={t("common.cancel")}
+          describeFailure={(error) =>
+            describeUserError(error, t("errors.actionFailed"))
+          }
+          key={id}
+          onConfirm={async () => {
+            await sleep(900);
+            return outcome === "fails"
+              ? { type: "failed", message: t("errors.actionFailed") }
+              : outcome;
+          }}
+          trigger={
+            <Button data-testid={`confirm-${id}`} variant="destructive-outline">
+              {content.confirmLabel}
+            </Button>
+          }
+        />
+      ))}
+    </div>
+  );
+}
+
 const MATTER_CONFIRMATION = "Supply agreement review";
 const CONTACT_CONFIRMATION = "Anna Novak";
 
@@ -1494,10 +1594,11 @@ function DestructiveConfirmDialogPlayground() {
   const [contactOpen, setContactOpen] = useState(false);
   const [contactLoading, setContactLoading] = useState(false);
 
-  const handleMatterConfirm = () => {
+  const handleMatterConfirm = async () => {
     stellaToast.success(
       t("workspaces.deletedItem", { name: MATTER_CONFIRMATION }),
     );
+    return await Promise.resolve("done" as const);
   };
 
   const handleContactConfirm = async () => {
@@ -1507,6 +1608,7 @@ function DestructiveConfirmDialogPlayground() {
     stellaToast.success(
       t("workspaces.deletedItem", { name: CONTACT_CONFIRMATION }),
     );
+    return "done" as const;
   };
 
   return (
@@ -1530,6 +1632,9 @@ function DestructiveConfirmDialogPlayground() {
         confirmation={MATTER_CONFIRMATION}
         confirmLabel={t("common.delete")}
         description={t("workspaces.deleteWorkspaceConfirmDescription")}
+        describeFailure={(error) =>
+          describeUserError(error, t("errors.actionFailed"))
+        }
         inputLabel={t("common.typeNameToConfirm")}
         onConfirm={handleMatterConfirm}
         onOpenChange={setMatterOpen}
@@ -1541,6 +1646,9 @@ function DestructiveConfirmDialogPlayground() {
         confirmation={CONTACT_CONFIRMATION}
         confirmLabel={t("common.delete")}
         description={t("contacts.deleteContactConfirmDescription")}
+        describeFailure={(error) =>
+          describeUserError(error, t("errors.actionFailed"))
+        }
         inputLabel={t("common.typeNameToConfirm")}
         loading={contactLoading}
         onConfirm={handleContactConfirm}

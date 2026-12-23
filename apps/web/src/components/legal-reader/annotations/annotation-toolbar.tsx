@@ -42,6 +42,7 @@ import {
 import type { SelectionAnchor } from "@/components/legal-reader/annotations/selection-anchor";
 import type { ReaderAnnotationController } from "@/components/legal-reader/annotations/use-reader-annotation-history";
 import { useReaderAnnotationShortcuts } from "@/components/legal-reader/annotations/use-reader-annotation-shortcuts";
+import { isPageEscape } from "@/components/page-escape";
 import { SelectionCommentAction } from "@/components/selection-comment";
 import { SelectionToolbar } from "@/components/selection-toolbar";
 import { SelectionAIActions } from "@/components/selection-toolbar-actions";
@@ -349,7 +350,7 @@ export const AnnotationToolbar = ({
       });
     };
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") {
+      if (isPageEscape(event, root)) {
         clearActive();
         ownerDoc.getSelection()?.removeAllRanges();
         return;

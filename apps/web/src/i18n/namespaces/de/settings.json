@@ -610,6 +610,9 @@
       "browserSiteDeleteNote": "Notiz zu {step} löschen",
       "browserSiteDeleteNotes": "Notizen löschen",
       "browserSiteDeleteNotesFor": "Notizen zu {site} löschen",
+      "browserSiteDeleteNotesTitle": "Notizen zu {site} löschen?",
+      "browserSiteNoteDelete": "Notiz löschen",
+      "browserSiteNoteDeleteTitle": "Notiz zu {step} löschen?",
       "browserSiteNoteKinds": {
         "fixed": "Behoben",
         "works": "Funktioniert"
@@ -618,6 +621,7 @@
       "browserSiteRemove": "{site} entfernen",
       "browserSiteRemoveApproval": "Freigabe entfernen",
       "browserSiteRemoveApprovalAndNotes": "Freigabe und Notizen entfernen",
+      "browserSiteRemoveApprovalAndNotesTitle": "Freigabe und Notizen zu {site} entfernen?",
       "browserSitesDescription": "Websites, auf denen der Browser des Chats arbeitet. Auf einer freigegebenen Website laufen seine Aktionen ohne Rückfrage; Recherchenotizen halten fest, wie eine Website funktioniert, damit der Chat sie nicht jedes Mal neu lernen muss.",
       "browserSitesTitle": "Webseiten",
       "cliDescription": "Installieren Sie den stella-Kommandozeilen-Client und melden Sie sich an, um Akten, Dokumente und Vorlagen per Terminal zu automatisieren.",
@@ -1016,6 +1020,9 @@
           "scimDescription": "Ihr Identitätsanbieter kann Mitglieder anhand seiner Gruppen hinzufügen und entfernen. Dies ist optional.",
           "scimGenerateToken": "Token erstellen",
           "scimRevokeToken": "Widerrufen",
+          "scimRevokeTokenConsequence": "Ihr Identitätsanbieter kann damit keine Mitglieder mehr synchronisieren. Diese Aktion kann nicht rückgängig gemacht werden.",
+          "scimRevokeTokenNamed": "Token widerrufen",
+          "scimRevokeTokenTitle": "SCIM-Token {token} widerrufen?",
           "scimSetUp": "SCIM einrichten",
           "scimTitle": "Automatische Mitgliederverwaltung (SCIM)",
           "scimTokenCreated": "SCIM-Token erstellt",

@@ -88,6 +88,7 @@ import {
   CollectionSortDirectionIcon,
   CollectionToolbarRow,
 } from "@/components/collection-toolbar.pending";
+import { isPageEscape } from "@/components/page-escape";
 import { QueryViewFeedback } from "@/components/query-view-feedback";
 import {
   LIBRARY_KIND_PRESENTATION,
@@ -153,7 +154,7 @@ import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
 import { invokeCapability } from "@/lib/capabilities/capability-request";
 import { detached } from "@/lib/detached";
 import { unwrapApiResponse } from "@/lib/errors/api";
-import { notifyUserError } from "@/lib/errors/user-toast";
+import { describeUserError, notifyUserError } from "@/lib/errors/user-toast";
 import {
   LIBRARY_KINDS,
   type LibraryKind,
@@ -886,7 +887,7 @@ const LibraryCatalogueList = ({
       }
       return;
     }
-    if (event.key === "Escape" && selectedWorkId !== null) {
+    if (isPageEscape(event) && selectedWorkId !== null) {
       event.preventDefault();
       onClearSelection();
     }
@@ -1480,9 +1481,6 @@ const useLibraryCatalogMutations = ({
       onDeletedWork();
       await invalidate();
     },
-    onError: (error) => {
-      notifyUserError(error, t("common.unexpectedError"));
-    },
   });
 
   const setWorkCollectionsMutation = useResourceMutation({
@@ -1975,12 +1973,15 @@ const MemberLibraryPage = () => {
         confirmLabel={t("common.delete")}
         confirmation={deleteTarget?.title ?? ""}
         description={t("internalLibrary.deleteConfirmDescription")}
+        describeFailure={(error) =>
+          describeUserError(error, t("common.unexpectedError"))
+        }
         inputLabel={t("clauses.titleLabel")}
-        onConfirm={() => {
-          if (!deleteTarget || deleteWorkMutation.isPending) {
-            return;
+        onConfirm={async () => {
+          if (deleteTarget) {
+            await deleteWorkMutation.mutateAsync(deleteTarget.id);
           }
-          deleteWorkMutation.mutate(deleteTarget.id);
+          return "done";
         }}
         onOpenChange={(open) => {
           if (!open) {

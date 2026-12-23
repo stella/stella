@@ -84,6 +84,7 @@
       "codeLabelField": "Etiketė",
       "codePlaceholder": "L110",
       "createCode": "Sukurti kodą",
+      "deleteCode": "Ištrinti kodą",
       "inactive": "Neaktyvus",
       "labelPlaceholder": "Tyrimas",
       "manageCodes": "Tvarkyti kodus",
@@ -111,6 +112,8 @@
         "travel": "Kelionė"
       },
       "dateIncurred": "Patirimo data",
+      "deleteConsequence": "{amount} išlaidos bus ištrintos. Šio veiksmo negalima atšaukti.",
+      "deleteExpense": "Ištrinti išlaidas",
       "descriptionPlaceholder": "Apibūdinkite išlaidą…",
       "invoiceDescription": "Sąskaitos aprašymas",
       "markup": "Antkainodaras (%)",
@@ -253,6 +256,7 @@
         "title": "Įskaityti apmokėtus avansus",
         "tooMany": "Apmokėtų avansų yra daugiau, nei rodo šis langas."
       },
+      "deleteDraftTitle": "Ištrinti šį sąskaitos juodraštį?",
       "dueDate": "Mokėjimo terminas",
       "editInvoice": "Redaguoti sąskaitą",
       "export": {
@@ -306,6 +310,7 @@
         "title": "Mokėjimai",
         "unconfirmed": "Šis mokėjimas jau gali būti užregistruotas. Prieš bandydami dar kartą patikrinkite šios sąskaitos mokėjimus.",
         "void": "Anuliuoti mokėjimą",
+        "voidTitle": "Anuliuoti {amount} mokėjimą?",
         "voided": "Anuliuotas"
       },
       "removal": {
@@ -329,6 +334,10 @@
         "sentAcknowledge": "Suprantu, kad klientas šią sąskaitą jau gavo"
       },
       "removeEntries": "Pašalinti įrašus",
+      "removeEntryConsequence": "Užregistruotas laikas ar išlaidos lieka ir gali būti vėl įtraukti į sąskaitą.",
+      "removeLine": "Pašalinti eilutę",
+      "removeLineTitle": "Pašalinti \"{description}\" iš sąskaitos?",
+      "removeRecordedLineConsequence": "Užregistruotas laikas ar išlaidos lieka ir gali būti vėl įtraukti į sąskaitą. Šios eilutės pakeitimai bus prarasti.",
       "send": "Siųsti",
       "sendByEmail": "Siųsti el. paštu",
       "sending": {
@@ -379,7 +388,9 @@
       "totalAmount": "Bendra suma",
       "totalEntries": "{count, plural, one {# įrašas} few {# įrašai} many {# įrašo} other {# įrašų}}",
       "unsavedLineEdits": "Prieš patvirtinant išsaugokite arba atstatykite neišsaugotus eilučių pakeitimus.",
-      "void": "Panaikinti"
+      "void": "Panaikinti",
+      "voidInvoice": "Panaikinti sąskaitą",
+      "voidTitle": "Panaikinti šią sąskaitą?"
     },
     "loading": "Kraunama…",
     "markBillableSelected": "Pažymėti kaip apmokestinamus",
@@ -444,7 +455,11 @@
       "createRateCard": "Sukurti įkainių sąrašą",
       "createRateTable": "Sukurti įkainių lentelę",
       "defaultRate": "Numatytasis įkainis",
+      "deleteRate": "Ištrinti įkainį",
+      "deleteRateCard": "Ištrinti įkainių sąrašą",
+      "deleteRateConsequence": "Įkainis: {rate}, galioja nuo {date}. Šio veiksmo negalima atšaukti.",
       "deleteRateTable": "Ištrinti įkainių lentelę",
+      "deleteRateTableConsequence": "{count, plural, =0 {Įkainių nėra.} one {Kartu bus ištrintas # įkainis.} few {Kartu bus ištrinti # įkainiai.} many {Kartu bus ištrinta # įkainio.} other {Kartu bus ištrinta # įkainių.}} Šio veiksmo negalima atšaukti.",
       "editRateTable": "Redaguoti įkainių lentelę",
       "effectiveFrom": "Galioja nuo",
       "effectiveRateRequired": "Šiai bylai, asmeniui ir datai nenustatytas galiojantis įkainis. Pridėkite įkainį arba registruokite laiką kaip neapmokestinamą.",
@@ -485,7 +500,7 @@
       "tableNamePlaceholder": "pvz. Standartinis 2025"
     },
     "refunds": {
-      "confirmVoid": "Anuliuoti grąžinimo įrašą? Suma vėl bus rodoma kaip negrąžinta.",
+      "confirmVoid": "Suma vėl bus rodoma kaip negrąžinta.",
       "date": "Grąžinimo data",
       "empty": "Nėra registruotų grąžinimų",
       "record": "Registruoti grąžinimą",
@@ -494,7 +509,8 @@
       "unavailable": "Patikrinkite, ar grąžinimo data nėra ankstesnė už kreditinės sąskaitos išrašymo datą ir ar suma neviršija grąžintino likučio.",
       "unconfirmed": "Prieš bandydami dar kartą patikrinkite istoriją. Grąžinimas jau gali būti užregistruotas.",
       "void": "Anuliuoti grąžinimą",
-      "voidFirst": "Prieš anuliuodami šį mokėjimą anuliuokite susijusius grąžinimo įrašus."
+      "voidFirst": "Prieš anuliuodami šį mokėjimą anuliuokite susijusius grąžinimo įrašus.",
+      "voidTitle": "Anuliuoti {amount} grąžinimą?"
     },
     "revertToDraft": "Grąžinti į juodraštį",
     "savedNarratives": {
@@ -539,6 +555,9 @@
       "logoSet": "Logotipas nustatytas. Jis spausdinamas šio profilio sąskaitų viršuje.",
       "registerEntry": "Registro įrašas",
       "registrationId": "Registracijos numeris",
+      "removeLogo": "Pašalinti logotipą",
+      "removeLogoConsequence": "Failas bus ištrintas. Norėdami vėl naudoti logotipą, įkelkite jį iš naujo.",
+      "removeLogoTitle": "Pašalinti sąskaitų logotipą?",
       "replaceLogo": "Pakeisti logotipą",
       "replyEmail": "El. paštas atsakymams",
       "setDefault": "Nustatyti kaip numatytąjį",

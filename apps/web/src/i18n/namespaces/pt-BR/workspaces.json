@@ -71,7 +71,11 @@
     "originalSignatureVerified": "Assinatura original verificada (<identifier>d={domain}</identifier>)",
     "receivedAt": "Recebido",
     "revokeAddress": "Revogar endereço",
+    "revokeConsequence": "Os e-mails enviados a este endereço não chegarão mais ao caso. Esta ação não pode ser desfeita.",
+    "revokeTitle": "Revogar {address}?",
     "rotateAddress": "Trocar endereço",
+    "rotateConsequence": "O caso recebe um novo endereço. Os e-mails enviados ao endereço antigo não chegarão mais ao caso. Esta ação não pode ser desfeita.",
+    "rotateTitle": "Trocar {address}?",
     "sentAt": "Enviado em",
     "sharedMailboxFiler": "Caixa compartilhada {address}, aprovada por {approver}",
     "statedInFile": "Cabeçalhos (conforme o arquivo)",
@@ -1218,6 +1222,8 @@
       "recentClients": "Clientes recentes",
       "removeClient": "Remover cliente",
       "removeParty": "Remover parte",
+      "removePartyConsequence": "O contato continua nos seus contatos.",
+      "removePartyTitle": "Remover {name} das partes do caso?",
       "searchContacts": "Pesquisar contatos…"
     },
     "pdf": {

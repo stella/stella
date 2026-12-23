@@ -24,7 +24,7 @@ import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
 import { invokeAppOnlyWrite } from "@/lib/capabilities/capability-request";
 import { toAPIError, unwrapApiResponse } from "@/lib/errors/api";
 import { toAuthClientError } from "@/lib/errors/auth";
-import { notifyUserError } from "@/lib/errors/user-toast";
+import { describeUserError, notifyUserError } from "@/lib/errors/user-toast";
 import { organizationAuditExportLatestOptions } from "@/lib/organization/audit-export-queries";
 import { organizationListOptions } from "@/lib/organization/queries";
 import { queryView } from "@/lib/query-view.logic";
@@ -245,18 +245,16 @@ export const OrganizationDangerZone = ({
           handlerId: "OrganizationDangerZone.mutation:failure",
         },
       });
-      notifyUserError(error, t("errors.actionFailed"));
     },
   });
-  const confirmLeave = async () => {
+  const confirmLeave = async (): Promise<DestructiveConfirmOutcome> => {
     await mutation.mutateAsync("leave");
+    return "done";
   };
   // The dialog awaits this and keeps itself open on a refusal it shows.
-  const confirmDelete = async (): Promise<
-    DestructiveConfirmOutcome | undefined
-  > => {
+  const confirmDelete = async (): Promise<DestructiveConfirmOutcome> => {
     const result = await mutation.mutateAsync("delete");
-    return result === "refused" ? "keep-open" : undefined;
+    return result === "refused" ? "keep-open" : "done";
   };
   const organizationMutationReason =
     mutation.variables === "leave"
@@ -337,17 +335,15 @@ export const OrganizationDangerZone = ({
         confirmation={organizationName}
         confirmLabel={t("admin.leaveOrganization")}
         description={t("admin.leaveDescription")}
+        describeFailure={(error) =>
+          describeUserError(error, t("errors.actionFailed"))
+        }
         inputLabel={t("admin.deleteTypeToConfirm", {
           name: organizationName,
         })}
         loading={mutation.isPending && mutation.variables === "leave"}
         onConfirm={confirmLeave}
-        onOpenChange={(open) => {
-          if (!open && mutation.isPending && mutation.variables === "leave") {
-            return;
-          }
-          setLeaveOpen(open);
-        }}
+        onOpenChange={setLeaveOpen}
         open={leaveOpen}
         title={t("admin.leaveOrganization")}
       />
@@ -378,6 +374,9 @@ export const OrganizationDangerZone = ({
                 </span>
               )}
             </>
+          }
+          describeFailure={(error) =>
+            describeUserError(error, t("errors.actionFailed"))
           }
           inputLabel={t("admin.deleteTypeToConfirm", {
             name: organizationName,

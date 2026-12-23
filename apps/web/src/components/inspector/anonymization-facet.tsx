@@ -18,6 +18,7 @@ import {
   ComboboxList,
   ComboboxPopup,
 } from "@stll/ui/combobox";
+import { DestructiveConfirm } from "@stll/ui/destructive-confirm-dialog";
 import {
   useExternalSyncEffect,
   useKeyedState,
@@ -65,7 +66,11 @@ import { BrowserFeatureUnsupportedError } from "@/lib/browser-support/gated-feat
 import { detached } from "@/lib/detached";
 import { toAPIError, unwrapApiResponse } from "@/lib/errors/api";
 import { userErrorFromThrown } from "@/lib/errors/user-safe";
-import { notifyUserError, notifyUserProblem } from "@/lib/errors/user-toast";
+import {
+  describeUserError,
+  notifyUserError,
+  notifyUserProblem,
+} from "@/lib/errors/user-toast";
 import { useIdempotentMutation } from "@/lib/idempotency/use-idempotent-mutation";
 import {
   AnonymizedExportNoTextError,
@@ -545,7 +550,7 @@ export const AnonymizationFacet = ({
 
       // No `onError` capture here: the only caller awaits `mutateAsync` inside
       // a try/catch that captures and toasts, so a handler here would report
-      // the same failure twice. `deleteMutation` below is fire-and-forget and
+      // the same failure twice. `deleteMutation` below has no such caller and
       // keeps its handler for that reason.
       return unwrapApiResponse(response);
     },
@@ -1169,21 +1174,37 @@ export const AnonymizationFacet = ({
                     {format.number(hitCount)}
                   </Tooltip>
                 )}
-                <Button
-                  disabled={deleteMutation.isPending}
-                  disabledReason={t("common.deleting")}
-                  onClick={(event) => {
-                    event.stopPropagation();
-                    deleteMutation.mutate({ workspaceId, entryId: entry.id });
+                <DestructiveConfirm
+                  cancelLabel={t("common.cancel")}
+                  confirmLabel={t("inspector.anonymization.deleteAction")}
+                  description={t("inspector.anonymization.deleteConsequence")}
+                  describeFailure={(error) =>
+                    describeUserError(error, t("errors.actionFailed"))
+                  }
+                  onConfirm={async () => {
+                    await deleteMutation.mutateAsync({
+                      workspaceId,
+                      entryId: entry.id,
+                    });
+                    return "done";
                   }}
-                  size="icon"
-                  variant="ghost"
-                >
-                  <Trash2 className="size-4" />
-                  <span className="sr-only">
-                    {t("inspector.anonymization.deleteAction")}
-                  </span>
-                </Button>
+                  title={t("common.deleteNamedTitle", {
+                    name: entry.canonical,
+                  })}
+                  trigger={
+                    <Button
+                      disabled={deleteMutation.isPending}
+                      disabledReason={t("common.deleting")}
+                      size="icon"
+                      variant="ghost"
+                    >
+                      <Trash2 className="size-4" />
+                      <span className="sr-only">
+                        {t("inspector.anonymization.deleteAction")}
+                      </span>
+                    </Button>
+                  }
+                />
               </div>
             </div>
           );

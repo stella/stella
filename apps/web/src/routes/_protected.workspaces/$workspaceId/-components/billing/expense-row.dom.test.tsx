@@ -1,3 +1,5 @@
+import type * as React from "react";
+
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { afterAll, afterEach, describe, expect, test } from "bun:test";
 
@@ -14,14 +16,19 @@ const { IntlProvider } = await import("use-intl");
 const { default: messages } = await import("@/i18n/langs/en.json");
 const { FormattingProvider } = await import("@/i18n/formatting-context");
 const { rootKeys } = await import("@/lib/auth-queries");
+const { useDeleteExpense } =
+  await import("@/lib/workspaces/mutations/expenses");
 const { ExpenseRow } = await import("./expense-row");
 
 const VIEWER = "viewer-1";
+const WORKSPACE = "00000000-0000-7000-8000-00000000f002";
+const originalFetch = globalThis.fetch;
 
 afterEach(async () => {
   await testing.act(async () => {
     testing.cleanup();
   });
+  globalThis.fetch = originalFetch;
 });
 
 afterAll(async () => {
@@ -34,7 +41,23 @@ type RowState = {
   status: "draft" | "approved";
 };
 
-const offeredActions = async ({ role, recordedBy, status }: RowState) => {
+type RowProps = React.ComponentProps<typeof ExpenseRow>;
+
+const Row = ({ expense }: Pick<RowProps, "expense">) => {
+  const deleteExpense = useDeleteExpense();
+  return (
+    <ExpenseRow
+      expense={expense}
+      matterName="Lease"
+      onDelete={async (id) =>
+        await deleteExpense.mutateAsync({ workspaceId: WORKSPACE, id })
+      }
+      onEdit={() => undefined}
+    />
+  );
+};
+
+const mountRow = async ({ role, recordedBy, status }: RowState) => {
   const client = new query.QueryClient({
     defaultOptions: { queries: { retry: false, staleTime: Infinity } },
   });
@@ -49,7 +72,7 @@ const offeredActions = async ({ role, recordedBy, status }: RowState) => {
     getParentRoute: () => protectedRoute,
     path: "/",
     component: () => (
-      <ExpenseRow
+      <Row
         expense={{
           id: "expense-1",
           dateIncurred: "2026-10-08",
@@ -63,9 +86,6 @@ const offeredActions = async ({ role, recordedBy, status }: RowState) => {
           userId: recordedBy,
           userName: null,
         }}
-        matterName="Lease"
-        onDelete={() => undefined}
-        onEdit={() => undefined}
       />
     ),
   });
@@ -85,12 +105,17 @@ const offeredActions = async ({ role, recordedBy, status }: RowState) => {
     </query.QueryClientProvider>,
   );
   await testing.screen.findByText("Court fee");
+};
+
+const offeredActions = async (state: RowState) => {
+  await mountRow(state);
   return testing.screen
     .queryAllByRole("button")
     .map((button) => button.getAttribute("aria-label"));
 };
 
-const { edit, delete: remove } = messages.common;
+const { edit } = messages.common;
+const remove = messages.billing.expenses.deleteExpense;
 
 describe("the actions an expense row offers", () => {
   for (const { name, state, actions } of [
@@ -134,4 +159,71 @@ describe("the actions an expense row offers", () => {
       expect(await offeredActions(state)).toEqual(actions);
     });
   }
+});
+
+const { act, fireEvent, screen, waitFor, within } = testing;
+
+const openConfirmation = async () => {
+  await act(async () => {
+    fireEvent.click(
+      screen.getByRole("button", {
+        name: messages.billing.expenses.deleteExpense,
+      }),
+    );
+  });
+  return within(
+    await screen.findByRole("alertdialog", {
+      name: 'Delete "Court fee"?',
+    }),
+  );
+};
+
+test("an expense is deleted once, after its confirmation, and a refusal stays visible", async () => {
+  const deletes: string[] = [];
+  let refuse = true;
+  globalThis.fetch = Object.assign(
+    async (input: RequestInfo | URL, init?: RequestInit) => {
+      const request = new Request(input, init);
+      if (request.method !== "DELETE") {
+        return Response.json(null);
+      }
+      deletes.push(`${new URL(request.url).pathname} ${await request.text()}`);
+      return refuse
+        ? Response.json({ message: "Refused" }, { status: 409 })
+        : Response.json({});
+    },
+    { preconnect: () => undefined },
+  );
+  await mountRow({ role: "member", recordedBy: VIEWER, status: "draft" });
+
+  const cancelled = await openConfirmation();
+  await act(async () => {
+    fireEvent.click(
+      cancelled.getByRole("button", { name: messages.common.cancel }),
+    );
+  });
+  await waitFor(() =>
+    expect(screen.queryByRole("alertdialog") === null).toBe(true),
+  );
+  expect(deletes).toEqual([]);
+
+  const dialog = await openConfirmation();
+  const confirm = dialog.getByRole("button", {
+    name: messages.billing.expenses.deleteExpense,
+  });
+  await act(async () => {
+    fireEvent.click(confirm);
+  });
+  await dialog.findByRole("alert");
+  expect(deletes).toHaveLength(1);
+  expect(deletes[0]).toContain("expense-1");
+
+  refuse = false;
+  await act(async () => {
+    fireEvent.click(confirm);
+  });
+  await waitFor(() =>
+    expect(screen.queryByRole("alertdialog") === null).toBe(true),
+  );
+  expect(deletes).toHaveLength(2);
 });

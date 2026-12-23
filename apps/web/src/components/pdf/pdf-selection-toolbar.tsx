@@ -17,6 +17,7 @@ import { useSelectionCopyControl } from "@/components/copy-control";
 import { useInspectorCommandStore } from "@/components/inspector/inspector-command-store";
 import { FILE_CHAT_DRAFT_DELIVERY } from "@/components/inspector/inspector-store-types";
 import type { FileChatHandoff } from "@/components/inspector/inspector-store-types";
+import { isPageEscape } from "@/components/page-escape";
 import {
   pdfPageLocator,
   pdfPassageCitation,
@@ -215,7 +216,7 @@ export const PdfSelectionToolbar = ({
       readSelection();
     };
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape" && selectionInside()) {
+      if (isPageEscape(event, root) && selectionInside()) {
         ownerDoc.getSelection()?.removeAllRanges();
       }
     };

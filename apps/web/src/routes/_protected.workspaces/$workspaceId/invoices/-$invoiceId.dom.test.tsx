@@ -660,7 +660,7 @@ const pressAction = async (
     await page.press(label);
     target = within(await page.view.findByRole("alertdialog")).getByRole(
       "button",
-      { name: messages.common.confirm },
+      { name: messages.billing.invoices.voidInvoice },
     );
   }
   await act(async () => {
@@ -773,6 +773,76 @@ test("a transition nobody can confirm blocks further ones until the invoice is r
     page.close();
   }
 });
+
+const VOID = STATUS_ACTIONS[3];
+
+test("voiding with a reply and a status nobody can read closes the question and says so once", async () => {
+  const page = await mountStatusActions(VOID.from);
+  page.server.lostReply = "after_commit";
+  page.server.readable = false;
+  try {
+    await pressAction(page, VOID);
+
+    const notice = await page.view.findByText(
+      messages.billing.invoices.statusUnconfirmed,
+      { selector: "[role=alert] span" },
+    );
+    await page.settled();
+    await waitFor(() =>
+      expect(page.view.queryByRole("alertdialog") === null).toBe(true),
+    );
+    expect(page.view.getAllByRole("alert")).toEqual([
+      notice.closest("[role=alert]") ?? panic("The notice is an alert"),
+    ]);
+    expect(page.toast).not.toHaveBeenCalled();
+
+    page.server.readable = true;
+    await page.press(messages.common.refresh);
+    expect(
+      await page.view.findByText(STATUS_LABELS.void, {
+        selector: "h2 + span",
+      }),
+    ).toBeDefined();
+    expect(page.server.actions).toEqual(["void"]);
+  } finally {
+    page.close();
+  }
+});
+
+test.each(LOSSES)(
+  "a void lost ($lostAs) before the server applied it keeps the question open and says so once",
+  async ({ lostAs }) => {
+    const page = await mountStatusActions(VOID.from);
+    page.server.lostAs = lostAs;
+    page.server.lostReply = "before_commit";
+    try {
+      await pressAction(page, VOID);
+      await page.settled();
+
+      const question = within(await page.view.findByRole("alertdialog"));
+      expect(await question.findByRole("alert")).toBeDefined();
+      expect(page.toast).not.toHaveBeenCalled();
+      expect(page.server.status).toBe(VOID.from);
+
+      await act(async () => {
+        fireEvent.click(
+          question.getByRole("button", {
+            name: messages.billing.invoices.voidInvoice,
+          }),
+        );
+      });
+      expect(
+        await page.view.findByText(STATUS_LABELS.void, {
+          selector: "h2 + span",
+        }),
+      ).toBeDefined();
+      expect(page.server.actions).toEqual(["void", "void"]);
+      expect(page.toast).not.toHaveBeenCalled();
+    } finally {
+      page.close();
+    }
+  },
+);
 
 test("an unconfirmed transition that a later read finds undone reports it once", async () => {
   const page = await mountStatusActions("draft");

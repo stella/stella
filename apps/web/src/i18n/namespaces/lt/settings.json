@@ -610,6 +610,9 @@
       "browserSiteDeleteNote": "Ištrinti žingsnio {step} pastabą",
       "browserSiteDeleteNotes": "Ištrinti pastabas",
       "browserSiteDeleteNotesFor": "Ištrinti svetainės {site} pastabas",
+      "browserSiteDeleteNotesTitle": "Ištrinti svetainės {site} pastabas?",
+      "browserSiteNoteDelete": "Ištrinti pastabą",
+      "browserSiteNoteDeleteTitle": "Ištrinti žingsnio {step} pastabą?",
       "browserSiteNoteKinds": {
         "fixed": "Pataisyta",
         "works": "Veikia"
@@ -618,6 +621,7 @@
       "browserSiteRemove": "Pašalinti {site}",
       "browserSiteRemoveApproval": "Pašalinti leidimą",
       "browserSiteRemoveApprovalAndNotes": "Pašalinti leidimą ir pastabas",
+      "browserSiteRemoveApprovalAndNotesTitle": "Pašalinti svetainės {site} leidimą ir pastabas?",
       "browserSitesDescription": "Svetainės, kuriose dirba pokalbio naršyklė. Leistinoje svetainėje jos veiksmai vykdomi neklausiant; tyrimo pastabos aprašo, kaip svetainė veikia, kad pokalbiui nereikėtų jos mokytis kaskart iš naujo.",
       "browserSitesTitle": "Svetainės",
       "cliDescription": "Įdiekite stella komandinės eilutės klientą ir prisijunkite, kad iš terminalo galėtumėte scenarijais valdyti bylas, dokumentus ir šablonus.",
@@ -1016,6 +1020,9 @@
           "scimDescription": "Jūsų tapatybės teikėjas gali pridėti ir šalinti narius pagal savo grupes. Tai neprivaloma.",
           "scimGenerateToken": "Generuoti raktą",
           "scimRevokeToken": "Atšaukti",
+          "scimRevokeTokenConsequence": "Jūsų tapatybės teikėjas nebegalės juo sinchronizuoti narių. Šio veiksmo negalima atšaukti.",
+          "scimRevokeTokenNamed": "Atšaukti raktą",
+          "scimRevokeTokenTitle": "Atšaukti SCIM raktą {token}?",
           "scimSetUp": "Nustatyti SCIM",
           "scimTitle": "Automatinis narių valdymas (SCIM)",
           "scimTokenCreated": "SCIM raktas sukurtas",

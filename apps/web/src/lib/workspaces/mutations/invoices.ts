@@ -307,9 +307,25 @@ type InvoiceTransitionState =
   | { type: "running"; action: InvoiceTransitionAction | null }
   | UnreadTransitionState;
 
+type InvoiceTransitionResult =
+  | InvoiceTransitionOutcome
+  /** The API named why it refused. */
+  | { type: "refused"; error: unknown }
+  /** Another change is running or the last one was not read yet. */
+  | { type: "not_started" };
+
+type InvoiceTransitionRunOptions = {
+  /** Who says why a change did not happen: a toast, or the open dialog. */
+  errorOwner: "toast" | "dialog";
+};
+
 export type InvoiceTransition = {
   state: InvoiceTransitionState;
-  run: (action: InvoiceTransitionAction) => void;
+  /** Never rejects: the result names a failure. */
+  run: (
+    action: InvoiceTransitionAction,
+    options: InvoiceTransitionRunOptions,
+  ) => Promise<InvoiceTransitionResult>;
   check: { pending: boolean; run: () => void };
 };
 
@@ -342,7 +358,10 @@ export const useInvoiceTransition = ({
   const changeStatus = resourceMutation({
     mutation: "transitionInvoice",
     queryClient,
-    mutationFn: async (target: InvoiceTransitionTarget) =>
+    mutationFn: async ({
+      errorOwner: _errorOwner,
+      ...target
+    }: InvoiceTransitionTarget & InvoiceTransitionRunOptions) =>
       await transitionInvoice({
         ...target,
         queryClient,
@@ -366,11 +385,15 @@ export const useInvoiceTransition = ({
           "invoices.invalidate",
         );
       }
-      if (outcome.type === "not_applied") {
+      if (outcome.type === "not_applied" && target.errorOwner === "toast") {
         notifyFailed(outcome.error);
       }
     },
-    onError: notifyFailed,
+    onError: (error, { errorOwner }) => {
+      if (errorOwner === "toast") {
+        notifyFailed(error);
+      }
+    },
   });
   // Read from the cache, so every view of the invoice sees the last outcome.
   const lastOutcome = useObservedMutationState({
@@ -391,12 +414,24 @@ export const useInvoiceTransition = ({
 
   return {
     state,
-    run: (action) => {
+    run: async (action, { errorOwner }) => {
       // The rendered state trails a second press; the cache does not.
       if (unread !== null || queryClient.isMutating({ mutationKey }) > 0) {
-        return;
+        return { type: "not_started" };
       }
-      mutation.mutate({ workspaceId, invoiceId, action });
+      const settled = await Result.tryPromise({
+        try: async () =>
+          await mutation.mutateAsync({
+            workspaceId,
+            invoiceId,
+            action,
+            errorOwner,
+          }),
+        catch: (cause) => cause,
+      });
+      return Result.isOk(settled)
+        ? settled.value
+        : { type: "refused", error: settled.error };
     },
     check: {
       pending: read.isFetching,

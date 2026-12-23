@@ -16,6 +16,8 @@ import type { BillingCodeScope } from "@stll/api-contract/billing";
 import { DEFAULT_VARCHAR_MAX_LENGTH } from "@stll/api-contract/limits";
 import { Button } from "@stll/ui/button";
 import { Checkbox } from "@stll/ui/checkbox";
+import { DestructiveConfirm } from "@stll/ui/destructive-confirm-dialog";
+import type { DestructiveConfirmOutcome } from "@stll/ui/destructive-confirm-dialog";
 import { Dialog, DialogPopup } from "@stll/ui/dialog";
 import { Field, FieldError, FieldLabel } from "@stll/ui/field";
 import { Form } from "@stll/ui/form";
@@ -41,7 +43,7 @@ import {
   isUnconfirmedWriteError,
   unwrapApiResponse,
 } from "@/lib/errors/api";
-import { notifyUserError } from "@/lib/errors/user-toast";
+import { describeUserError, notifyUserError } from "@/lib/errors/user-toast";
 import { useIdempotentMutation } from "@/lib/idempotency/use-idempotent-mutation";
 import type { IdempotentRequest } from "@/lib/idempotency/use-idempotent-submit";
 import { useObservedMutationState } from "@/lib/idempotency/use-observed-mutation-state";
@@ -328,7 +330,7 @@ type CodeEdits = {
   /** What was last chosen, until the list shows it. */
   active: boolean;
   setActive: (active: boolean) => void;
-  remove: () => void;
+  remove: () => Promise<DestructiveConfirmOutcome>;
 };
 
 type CodeEditsOptions = {
@@ -369,7 +371,6 @@ const useCodeEdits = ({
         fingerprintKey: handlerId,
         scope: { type: "handler", handlerId },
       });
-      notifyUserError(error, t("common.somethingWentWrong"));
     },
   };
   // The choice belongs to the code: a row mounted again during a save, after a
@@ -379,12 +380,23 @@ const useCodeEdits = ({
     filters: { mutationKey, exact: true, status: "pending" },
     select: ({ variables }) => variables,
   }).at(-1);
-  const update = useMutation({ ...lifecycle, mutationKey, mutationFn: save });
+  const update = useMutation({
+    ...lifecycle,
+    mutationKey,
+    mutationFn: save,
+    onError: (error) => {
+      lifecycle.onError(error);
+      notifyUserError(error, t("common.somethingWentWrong"));
+    },
+  });
   const remove = useMutation({ ...lifecycle, mutationFn: drop });
   return {
     active: typeof chosen === "boolean" ? chosen : code.active,
     setActive: (active) => update.mutate(active),
-    remove: () => remove.mutate(),
+    remove: async () => {
+      await remove.mutateAsync();
+      return "done";
+    },
   };
 };
 
@@ -538,15 +550,28 @@ const BillingCodeRowView = ({
               />
             </Label>
           </Tooltip>
-          <Button
-            aria-label={t("common.delete")}
-            className="size-7"
-            onClick={edits.remove}
-            size="icon"
-            variant="destructive-ghost"
-          >
-            <TrashIcon className="size-3.5" />
-          </Button>
+          <DestructiveConfirm
+            cancelLabel={t("common.cancel")}
+            confirmLabel={t("billing.codes.deleteCode")}
+            description={t("common.cannotBeUndone")}
+            describeFailure={(error) =>
+              describeUserError(error, t("common.somethingWentWrong"))
+            }
+            onConfirm={edits.remove}
+            title={t("common.deleteNamedTitle", {
+              name: `${code.code} ${code.label}`,
+            })}
+            trigger={
+              <Button
+                aria-label={t("billing.codes.deleteCode")}
+                className="size-7"
+                size="icon"
+                variant="destructive-ghost"
+              >
+                <TrashIcon className="size-3.5" />
+              </Button>
+            }
+          />
         </div>
       )}
     </div>

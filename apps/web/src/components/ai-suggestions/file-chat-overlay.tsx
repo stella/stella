@@ -160,6 +160,7 @@ import type { DocxEditModeResult } from "@/components/docx/docx-browser-editor.l
 import { useInspectorCommandStore } from "@/components/inspector/inspector-command-store";
 import { FILE_CHAT_DRAFT_DELIVERY } from "@/components/inspector/inspector-store-types";
 import { getLiveEditor } from "@/components/live-editor";
+import { isPageEscape } from "@/components/page-escape";
 import { useAIKeyGate } from "@/components/require-ai-key";
 import {
   type ChatSendDestination,
@@ -2160,7 +2161,7 @@ const FileChatOverlayInner = ({
       return undefined;
     }
     const handler = (event: KeyboardEvent) => {
-      if (event.key === "Escape") {
+      if (isPageEscape(event)) {
         setPanelOpen(false);
       }
     };

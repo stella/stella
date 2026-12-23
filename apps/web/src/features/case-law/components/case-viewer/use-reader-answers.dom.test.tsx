@@ -743,7 +743,7 @@ test.each(["create", "follow-up", "regenerate"])(
             onOpen={() => undefined}
             onFollowUp={() => undefined}
             onRegenerate={() => undefined}
-            onDelete={() => undefined}
+            onDelete={async () => "done"}
             onVisibility={() => undefined}
             onCitation={() => undefined}
             citationTarget={() => ({ type: "unresolved" })}
@@ -802,7 +802,9 @@ test.each(["follow-up", "regenerate", "share", "delete"])(
           await hook.result.current.setVisibility("answer-1", "shared");
           break;
         case "delete":
-          await hook.result.current.remove("answer-1");
+          expect(await hook.result.current.remove("answer-1")).toMatchObject({
+            type: "failed",
+          });
           break;
       }
       await client.invalidateQueries({ queryKey: ["reader-answers"] });
@@ -812,7 +814,8 @@ test.each(["follow-up", "regenerate", "share", "delete"])(
     );
     expect(
       readerAnswerFailureKind(hook.result.current.errors.get("answer-1")),
-    ).toBe("model");
+      // The dialog that asked says why a delete failed.
+    ).toBe(action === "delete" ? undefined : "model");
   },
 );
 
@@ -945,9 +948,7 @@ test("selecting decision text and clicking Explain opens the persisted margin an
             onRegenerate={() => {
               void answers.regenerate(answer.id);
             }}
-            onDelete={() => {
-              void answers.remove(answer.id);
-            }}
+            onDelete={async () => await answers.remove(answer.id)}
             onVisibility={(visibility) => {
               void answers.setVisibility(answer.id, visibility);
             }}

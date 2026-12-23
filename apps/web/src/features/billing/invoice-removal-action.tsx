@@ -13,6 +13,7 @@ import {
 } from "@stll/api-contract";
 import { Button } from "@stll/ui/button";
 import { Checkbox } from "@stll/ui/checkbox";
+import { DestructiveConfirm } from "@stll/ui/destructive-confirm-dialog";
 import {
   Dialog,
   DialogDescription,
@@ -27,14 +28,13 @@ import { Trash2Icon } from "@stll/ui/icons";
 import { Label } from "@stll/ui/label";
 import { Textarea } from "@stll/ui/textarea";
 
-import { ConfirmAction } from "@/features/billing/confirm-action";
 import { InvoiceActionButton } from "@/features/billing/invoice-transition";
 import { usePermissions } from "@/hooks/use-permissions";
 import type { TranslationKey } from "@/i18n/types";
 import { api } from "@/lib/api";
 import { invokeCapability } from "@/lib/capabilities/capability-request";
 import { unwrapApiResponse } from "@/lib/errors/api";
-import { notifyUserError } from "@/lib/errors/user-toast";
+import { describeUserError, notifyUserError } from "@/lib/errors/user-toast";
 import { useIdempotentSubmit } from "@/lib/idempotency/use-idempotent-submit";
 import { localISODate } from "@/lib/local-iso-date";
 import { toSafeId } from "@/lib/safe-id";
@@ -148,8 +148,13 @@ const deleteBody = (
 const useDeleteInvoice = ({
   invoice,
   workspaceId,
+  errorOwner,
   onDeleted,
-}: InvoiceRemovalProps & { onDeleted?: () => void }) => {
+}: InvoiceRemovalProps & {
+  /** A confirmation shows the failure itself. */
+  errorOwner: "toast" | "dialog";
+  onDeleted?: () => void;
+}) => {
   const t = useTranslations();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
@@ -193,27 +198,45 @@ const useDeleteInvoice = ({
         params: { workspaceId },
       });
     },
-    onError: (error) => notifyUserError(error, t("common.somethingWentWrong")),
+    onError: (error) => {
+      if (errorOwner === "toast") {
+        notifyUserError(error, t("common.somethingWentWrong"));
+      }
+    },
   });
 };
 
 const DeleteDraftAction = ({ invoice, workspaceId }: InvoiceRemovalProps) => {
   const t = useTranslations();
   const canDelete = usePermissions({ invoice: ["delete"] });
-  const remove = useDeleteInvoice({ invoice, workspaceId });
+  const remove = useDeleteInvoice({
+    invoice,
+    workspaceId,
+    errorOwner: "dialog",
+  });
   if (!canDelete) {
     return null;
   }
   return (
-    <ConfirmAction
+    <DestructiveConfirm
+      cancelLabel={t("common.cancel")}
+      confirmLabel={t("billing.invoices.removal.deleteInvoice")}
       description={t("billing.invoices.confirmDelete")}
-      onConfirm={() => remove.mutate({ type: "draft" })}
-    >
-      <InvoiceActionButton size="sm" variant="destructive">
-        <Trash2Icon className="size-3.5" />
-        {t("common.delete")}
-      </InvoiceActionButton>
-    </ConfirmAction>
+      describeFailure={(error) =>
+        describeUserError(error, t("common.somethingWentWrong"))
+      }
+      onConfirm={async () => {
+        await remove.mutateAsync({ type: "draft" });
+        return "done";
+      }}
+      title={t("billing.invoices.deleteDraftTitle")}
+      trigger={
+        <InvoiceActionButton size="sm" variant="destructive">
+          <Trash2Icon className="size-3.5" />
+          {t("common.delete")}
+        </InvoiceActionButton>
+      }
+    />
   );
 };
 
@@ -267,7 +290,12 @@ const DeleteIssuedInvoiceForm = ({
   const ids = useId();
   const [reason, setReason] = useState("");
   const [acknowledged, setAcknowledged] = useState(false);
-  const remove = useDeleteInvoice({ invoice, workspaceId, onDeleted: onClose });
+  const remove = useDeleteInvoice({
+    invoice,
+    workspaceId,
+    errorOwner: "toast",
+    onDeleted: onClose,
+  });
   const sent = removal.type === "deletable-sent-non-vat";
   const number = removal.invoiceNumber ?? invoice.invoiceNumber ?? "";
   const missing = (() => {

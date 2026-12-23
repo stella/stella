@@ -136,7 +136,6 @@ export const useDeleteExpense = () => {
         fingerprintKey: "useDeleteExpense:failure",
         scope: { type: "handler", handlerId: "useDeleteExpense:failure" },
       });
-      notifyUserError(error, getCoreTranslator()("errors.actionFailed"));
     },
   });
 };

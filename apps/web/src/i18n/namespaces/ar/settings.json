@@ -610,6 +610,9 @@
       "browserSiteDeleteNote": "حذف الملاحظة عن {step}",
       "browserSiteDeleteNotes": "حذف الملاحظات",
       "browserSiteDeleteNotesFor": "حذف ملاحظات {site}",
+      "browserSiteDeleteNotesTitle": "حذف الملاحظات الخاصة بـ {site}؟",
+      "browserSiteNoteDelete": "حذف الملاحظة",
+      "browserSiteNoteDeleteTitle": "حذف الملاحظة عن {step}؟",
       "browserSiteNoteKinds": {
         "fixed": "تم الإصلاح",
         "works": "تعمل"
@@ -618,6 +621,7 @@
       "browserSiteRemove": "إزالة {site}",
       "browserSiteRemoveApproval": "إزالة الموافقة",
       "browserSiteRemoveApprovalAndNotes": "إزالة الموافقة والملاحظات",
+      "browserSiteRemoveApprovalAndNotesTitle": "إزالة الموافقة والملاحظات الخاصة بـ {site}؟",
       "browserSitesDescription": "المواقع التي يعمل عليها متصفح الدردشة. على الموقع المسموح به تُنفَّذ إجراءاته دون سؤال؛ وتسجل ملاحظات البحث طريقة عمل الموقع حتى لا تضطر الدردشة إلى تعلّمه من جديد في كل مرة.",
       "browserSitesTitle": "المواقع",
       "cliDescription": "ثبّت عميل سطر الأوامر الخاص بـ stella وسجّل الدخول لبرمجة الملفات القانونية والمستندات والقوالب من الطرفية.",
@@ -1016,6 +1020,9 @@
           "scimDescription": "يمكن لموفر الهوية إضافة الأعضاء وإزالتهم وفقا لمجموعاته. هذا الإعداد اختياري.",
           "scimGenerateToken": "إنشاء رمز",
           "scimRevokeToken": "إلغاء",
+          "scimRevokeTokenConsequence": "لن يتمكن موفّر الهوية من مزامنة الأعضاء باستخدامه بعد الآن. لا يمكن التراجع عن هذا الإجراء.",
+          "scimRevokeTokenNamed": "إلغاء الرمز",
+          "scimRevokeTokenTitle": "إلغاء رمز SCIM ‏{token}؟",
           "scimSetUp": "إعداد SCIM",
           "scimTitle": "الإدارة التلقائية للأعضاء (SCIM)",
           "scimTokenCreated": "تم إنشاء رمز SCIM",

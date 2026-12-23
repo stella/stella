@@ -7,6 +7,7 @@ import * as v from "valibot";
 import { normalizeBrowserHost } from "@stll/api-contract/desktop-billing-drafts";
 import type { DesktopMatterResolution } from "@stll/api-contract/desktop-time-entries";
 import { Button } from "@stll/ui/button";
+import { DestructiveConfirm } from "@stll/ui/destructive-confirm-dialog";
 import { DetailsGrid, DetailsItem } from "@stll/ui/details-grid";
 import { useExternalSyncEffect } from "@stll/ui/effects";
 import { Form } from "@stll/ui/form";
@@ -107,7 +108,7 @@ const RuleRow = ({
    * no longer show: it is never changed for the member, only flagged. */
   review: boolean;
   onSave: (value: string) => void;
-  onDelete: () => void;
+  onDelete: () => Promise<boolean>;
 }) => {
   const t = useTranslations("activity");
   const tClipboard = useTranslations("clipboard");
@@ -158,10 +159,26 @@ const RuleRow = ({
             <Button type="submit" variant="outline">
               {tClipboard("save")}
             </Button>
-            <Button onClick={onDelete} type="button" variant="ghost">
-              <Trash2Icon aria-hidden="true" />
-              {t("matterRuleDelete")}
-            </Button>
+            <DestructiveConfirm
+              cancelLabel={t("cancel")}
+              confirmLabel={t("matterRuleDelete")}
+              description={t("matterRuleDeleteConsequence", {
+                rule: ruleLabel(rule),
+              })}
+              describeFailure={() => t("matterLearningSaveFailed")}
+              onConfirm={async () =>
+                (await onDelete())
+                  ? "done"
+                  : { type: "failed", message: t("matterLearningSaveFailed") }
+              }
+              title={t("matterRuleDeleteTitle")}
+              trigger={
+                <Button type="button" variant="ghost">
+                  <Trash2Icon aria-hidden="true" />
+                  {t("matterRuleDelete")}
+                </Button>
+              }
+            />
           </div>
         </Form>
         {invalidSite ? (
@@ -211,7 +228,8 @@ const RulesFailure = ({
  * editable and deletable, kept only on this computer. */
 export const MatterRulesSettings = ({ date }: { date: string }) => {
   const t = useTranslations("activity");
-  const { state, saveFailed, update, retry } = useMatterRules();
+  const { state, saveFailed, update, updateFromDialog, retry } =
+    useMatterRules();
   const rules = state.type === "ready" ? state.value.rules : [];
   const reviewRuleIds = new Set(
     state.type === "ready" ? state.value.reviewRuleIds : [],
@@ -263,8 +281,8 @@ export const MatterRulesSettings = ({ date }: { date: string }) => {
           names={names}
           rules={rules}
           matter={matterLabel(rule.matterId)}
-          onDelete={() =>
-            update((current) => ({
+          onDelete={async () =>
+            await updateFromDialog((current) => ({
               ...current,
               rules: current.rules.filter(({ id }) => id !== rule.id),
             }))

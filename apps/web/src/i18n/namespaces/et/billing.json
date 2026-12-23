@@ -84,6 +84,7 @@
       "codeLabelField": "Silt",
       "codePlaceholder": "L110",
       "createCode": "Loo kood",
+      "deleteCode": "Kustuta kood",
       "inactive": "Mitteaktiivne",
       "labelPlaceholder": "Uurimine",
       "manageCodes": "Halda koode",
@@ -111,6 +112,8 @@
         "travel": "Reisikulud"
       },
       "dateIncurred": "Kulu kuupäev",
+      "deleteConsequence": "Kulu summas {amount} kustutatakse. Seda toimingut ei saa tagasi võtta.",
+      "deleteExpense": "Kustuta kulu",
       "descriptionPlaceholder": "Kirjeldage kulu…",
       "invoiceDescription": "Arve kirjeldus",
       "markup": "Juurdehindlus (%)",
@@ -253,6 +256,7 @@
         "title": "Arvesta tasutud ettemaksud maha",
         "tooMany": "Tasutud ettemakse on rohkem, kui see aken näitab."
       },
+      "deleteDraftTitle": "Kas kustutada see arvemustand?",
       "dueDate": "Tähtaeg",
       "editInvoice": "Muuda arvet",
       "export": {
@@ -306,6 +310,7 @@
         "title": "Maksed",
         "unconfirmed": "Makse võib olla juba registreeritud. Enne uuesti proovimist kontrollige selle arve makseid.",
         "void": "Tühista makse",
+        "voidTitle": "Kas tühistada makse summas {amount}?",
         "voided": "Tühistatud"
       },
       "removal": {
@@ -329,6 +334,10 @@
         "sentAcknowledge": "Saan aru, et klient on selle arve juba kätte saanud"
       },
       "removeEntries": "Eemalda kirjed",
+      "removeEntryConsequence": "Salvestatud aeg või kulu jääb alles ja selle saab uuesti arveldada.",
+      "removeLine": "Eemalda rida",
+      "removeLineTitle": "Kas eemaldada \"{description}\" arvelt?",
+      "removeRecordedLineConsequence": "Salvestatud aeg või kulu jääb alles ja selle saab uuesti arveldada. Sellel real tehtud muudatused lähevad kaotsi.",
       "send": "Saada",
       "sendByEmail": "Saada e-postiga",
       "sending": {
@@ -379,7 +388,9 @@
       "totalAmount": "Kogusumma",
       "totalEntries": "{count, plural, one {# kirje} other {# kirjet}}",
       "unsavedLineEdits": "Salvestage või lähtestage enne lõplikku vormistamist salvestamata rea muudatused.",
-      "void": "Tühista"
+      "void": "Tühista",
+      "voidInvoice": "Tühista arve",
+      "voidTitle": "Kas tühistada see arve?"
     },
     "loading": "Laadimine…",
     "markBillableSelected": "Märgi arveldatavaks",
@@ -444,7 +455,11 @@
       "createRateCard": "Loo hinnakiri",
       "createRateTable": "Loo määratabel",
       "defaultRate": "Vaikemäär",
+      "deleteRate": "Kustuta määr",
+      "deleteRateCard": "Kustuta hinnakiri",
+      "deleteRateConsequence": "Määr: {rate}, kehtiv alates {date}. Seda toimingut ei saa tagasi võtta.",
       "deleteRateTable": "Kustuta määratabel",
+      "deleteRateTableConsequence": "{count, plural, =0 {Selles pole ühtegi määra.} one {Koos sellega kustutatakse # määr.} other {Koos sellega kustutatakse # määra.}} Seda toimingut ei saa tagasi võtta.",
       "editRateTable": "Muuda määratabelist",
       "effectiveFrom": "Kehtiv alates",
       "effectiveRateRequired": "Selle toimiku, isiku ja kuupäeva jaoks pole kehtivat tunnihinda määratud. Lisage tunnihind või registreerige aeg mittearveldatavana.",
@@ -485,7 +500,7 @@
       "tableNamePlaceholder": "nt Standard 2025"
     },
     "refunds": {
-      "confirmVoid": "Kas tühistada tagasimakse kirje? Summa märgitakse taas tagastamata summaks.",
+      "confirmVoid": "Summa märgitakse taas tagastamata summaks.",
       "date": "Tagasimakse kuupäev",
       "empty": "Tagasimakseid pole registreeritud",
       "record": "Registreeri tagasimakse",
@@ -494,7 +509,8 @@
       "unavailable": "Kontrollige, et tagasimakse kuupäev ei oleks kreeditarve väljastamise kuupäevast varasem ja summa ei ületaks tagastatavat jääki.",
       "unconfirmed": "Kontrollige enne uuesti proovimist ajalugu. Tagasimakse võib juba kirjas olla.",
       "void": "Tühista tagasimakse",
-      "voidFirst": "Enne selle makse tühistamist tühistage seotud tagasimaksete kirjed."
+      "voidFirst": "Enne selle makse tühistamist tühistage seotud tagasimaksete kirjed.",
+      "voidTitle": "Kas tühistada tagasimakse summas {amount}?"
     },
     "revertToDraft": "Tagasta mustandiks",
     "savedNarratives": {
@@ -539,6 +555,9 @@
       "logoSet": "Logo on määratud. See trükitakse selle profiili arvete ülaossa.",
       "registerEntry": "Registrikanne",
       "registrationId": "Registrikood",
+      "removeLogo": "Eemalda logo",
+      "removeLogoConsequence": "Fail kustutatakse. Logo uuesti kasutamiseks laadige see uuesti üles.",
+      "removeLogoTitle": "Kas eemaldada arvete logo?",
       "replaceLogo": "Asenda logo",
       "replyEmail": "E-post vastuste jaoks",
       "setDefault": "Määra vaikimisi",

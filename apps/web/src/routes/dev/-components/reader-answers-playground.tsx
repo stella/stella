@@ -100,7 +100,7 @@ export const ReaderAnswersPlayground = () => {
         onCitation={() => undefined}
         onFollowUp={() => undefined}
         onRegenerate={() => undefined}
-        onDelete={() => undefined}
+        onDelete={async () => await Promise.resolve("done" as const)}
         busy={false}
       />
     </div>

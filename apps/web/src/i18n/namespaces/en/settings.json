@@ -610,6 +610,9 @@
       "browserSiteDeleteNote": "Delete the note on {step}",
       "browserSiteDeleteNotes": "Delete notes",
       "browserSiteDeleteNotesFor": "Delete the notes for {site}",
+      "browserSiteDeleteNotesTitle": "Delete the notes for {site}?",
+      "browserSiteNoteDelete": "Delete note",
+      "browserSiteNoteDeleteTitle": "Delete the note on {step}?",
       "browserSiteNoteKinds": {
         "fixed": "Fixed",
         "works": "Works"
@@ -618,6 +621,7 @@
       "browserSiteRemove": "Remove {site}",
       "browserSiteRemoveApproval": "Remove approval",
       "browserSiteRemoveApprovalAndNotes": "Remove approval and notes",
+      "browserSiteRemoveApprovalAndNotesTitle": "Remove the approval and notes for {site}?",
       "browserSitesDescription": "Websites chat's browser works on. On an allowed website its actions run without asking; research notes record how a website works so chat does not relearn it each time.",
       "browserSitesTitle": "Websites",
       "cliDescription": "Install the stella command-line client and sign in to script matters, documents, and templates from a terminal.",
@@ -1016,6 +1020,9 @@
           "scimDescription": "Your identity provider can add and remove members according to its groups. This is optional.",
           "scimGenerateToken": "Generate token",
           "scimRevokeToken": "Revoke",
+          "scimRevokeTokenConsequence": "Your identity provider can no longer sync members with it. This cannot be undone.",
+          "scimRevokeTokenNamed": "Revoke token",
+          "scimRevokeTokenTitle": "Revoke the SCIM token {token}?",
           "scimSetUp": "Set up SCIM",
           "scimTitle": "Automatic member management (SCIM)",
           "scimTokenCreated": "SCIM token created",

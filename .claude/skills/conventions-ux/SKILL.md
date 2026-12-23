@@ -351,8 +351,29 @@ geometrically.
   visually hidden until focus reveals it (a skip link, the data
   table's keyboard row action) stays in the tab order by design. [review]
 
-Confirm a destructive action with `@stll/ui/destructive-confirm-dialog`, report
-an outcome with `@stll/ui/toast`, and put a field error next to the field.
+Report a completed or background outcome with `@stll/ui/toast` and put a field
+error next to the field.
+
+## Destructive Actions & Drafts
+
+- **Deleting saved work is never one click.** A click that sends a delete asks
+  first; one the person can take back in the same place is listed in the test
+  with its reason. The test cannot see a keyboard shortcut, a handler from
+  another file or a native command named elsewhere; the rule holds there too.
+  [test: apps/web/src/one-click-delete.test.ts]
+- **A confirmation shows how the delete ended.** `onConfirm` of
+  `@stll/ui/destructive-confirm-dialog` returns `"done"`, `"keep-open"` or
+  `{ type: "failed", message }`; the dialog sends the delete once, cannot close
+  while it runs, and stays open on a failure. While it is open it alone says
+  why, through `describeFailure` for a thrown error, so the write raises no
+  toast of its own.
+  [test: packages/ui/src/components/destructive-confirm.dom.test.tsx]
+- **Escape belongs to the open dialog.** A page-wide Escape listener asks
+  `isPageEscape`. [test: apps/web/src/components/page-escape.dom.test.ts]
+- **The confirm button names the action** ("Delete rate table"), never "OK",
+  "Yes" or "Confirm". [test: apps/web/src/one-click-delete.test.ts]
+- **A dialog reports unsaved work** through `DialogFormState`, on web and
+  desktop. [test: apps/web/src/dialog-form-inventory.test.ts]
 
 ## Lists, Settings Pages & Search
 

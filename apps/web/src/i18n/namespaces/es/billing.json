@@ -84,6 +84,7 @@
       "codeLabelField": "Etiqueta",
       "codePlaceholder": "L110",
       "createCode": "Crear código",
+      "deleteCode": "Eliminar código",
       "inactive": "Inactivo",
       "labelPlaceholder": "Investigación",
       "manageCodes": "Gestionar códigos",
@@ -111,6 +112,8 @@
         "travel": "Desplazamiento"
       },
       "dateIncurred": "Fecha de gasto",
+      "deleteConsequence": "Se eliminará el gasto de {amount}. Esta acción no se puede deshacer.",
+      "deleteExpense": "Eliminar gasto",
       "descriptionPlaceholder": "Describa el gasto…",
       "invoiceDescription": "Descripción en factura",
       "markup": "Margen (%)",
@@ -253,6 +256,7 @@
         "title": "Descontar anticipos pagados",
         "tooMany": "Hay más anticipos pagados de los que muestra este cuadro."
       },
+      "deleteDraftTitle": "¿Eliminar este borrador de factura?",
       "dueDate": "Fecha de vencimiento",
       "editInvoice": "Editar factura",
       "export": {
@@ -306,6 +310,7 @@
         "title": "Pagos",
         "unconfirmed": "Es posible que el pago ya se haya registrado. Revisa los pagos de esta factura antes de volver a intentarlo.",
         "void": "Anular pago",
+        "voidTitle": "¿Anular el pago de {amount}?",
         "voided": "Anulado"
       },
       "removal": {
@@ -329,6 +334,10 @@
         "sentAcknowledge": "Entiendo que el cliente ya recibió esta factura"
       },
       "removeEntries": "Eliminar registros",
+      "removeEntryConsequence": "El tiempo o gasto registrado se conserva y puede volver a facturarse.",
+      "removeLine": "Quitar línea",
+      "removeLineTitle": "¿Quitar \"{description}\" de la factura?",
+      "removeRecordedLineConsequence": "El tiempo o gasto registrado se conserva y puede volver a facturarse. Los cambios hechos en esta línea se perderán.",
       "send": "Enviar",
       "sendByEmail": "Enviar por correo",
       "sending": {
@@ -379,7 +388,9 @@
       "totalAmount": "Importe total",
       "totalEntries": "{count, plural, one {# registro} other {# registros} many {# registros}}",
       "unsavedLineEdits": "Guarda o restablece los cambios sin guardar de las líneas antes de finalizar.",
-      "void": "Anular"
+      "void": "Anular",
+      "voidInvoice": "Anular factura",
+      "voidTitle": "¿Anular esta factura?"
     },
     "loading": "Cargando…",
     "markBillableSelected": "Marcar como facturable",
@@ -444,7 +455,11 @@
       "createRateCard": "Crear tarifario",
       "createRateTable": "Crear tabla de tarifas",
       "defaultRate": "Tarifa predeterminada",
+      "deleteRate": "Eliminar tarifa",
+      "deleteRateCard": "Eliminar tarifario",
+      "deleteRateConsequence": "Tarifa: {rate}, vigente desde {date}. Esta acción no se puede deshacer.",
       "deleteRateTable": "Eliminar tabla de tarifas",
+      "deleteRateTableConsequence": "{count, plural, =0 {No contiene tarifas.} one {Se eliminará también # tarifa.} many {Se eliminarán también # tarifas.} other {Se eliminarán también # tarifas.}} Esta acción no se puede deshacer.",
       "editRateTable": "Editar tabla de tarifas",
       "effectiveFrom": "Vigente desde",
       "effectiveRateRequired": "No hay una tarifa vigente para este asunto, esta persona y esta fecha. Añada una tarifa o registre el tiempo como no facturable.",
@@ -485,7 +500,7 @@
       "tableNamePlaceholder": "p. ej. Estándar 2025"
     },
     "refunds": {
-      "confirmVoid": "¿Anular este registro de reembolso? El importe volverá a estar pendiente.",
+      "confirmVoid": "El importe volverá a estar pendiente.",
       "date": "Fecha del reembolso",
       "empty": "No hay reembolsos registrados",
       "record": "Registrar reembolso",
@@ -494,7 +509,8 @@
       "unavailable": "Comprueba que la fecha del reembolso no sea anterior a la emisión de la factura rectificativa y que el importe no supere el saldo reembolsable.",
       "unconfirmed": "Revisa el historial antes de volver a intentarlo. Puede que ya se haya registrado el reembolso.",
       "void": "Anular reembolso",
-      "voidFirst": "Anula los registros de reembolso asociados antes de anular este pago."
+      "voidFirst": "Anula los registros de reembolso asociados antes de anular este pago.",
+      "voidTitle": "¿Anular el reembolso de {amount}?"
     },
     "revertToDraft": "Volver a borrador",
     "savedNarratives": {
@@ -539,6 +555,9 @@
       "logoSet": "Logotipo configurado. Se imprime en la parte superior de las facturas de este perfil.",
       "registerEntry": "Inscripción registral",
       "registrationId": "Número de registro",
+      "removeLogo": "Eliminar logotipo",
+      "removeLogoConsequence": "El archivo se eliminará. Para volver a usar un logotipo, súbalo de nuevo.",
+      "removeLogoTitle": "¿Eliminar el logotipo de las facturas?",
       "replaceLogo": "Reemplazar logotipo",
       "replyEmail": "Correo para respuestas",
       "setDefault": "Establecer como predeterminado",

@@ -11,6 +11,7 @@ import { resolveReferenceEdit } from "@stll/api-contract/matter-reference-edit";
 import { BidiText } from "@stll/ui/bidi-text";
 import { Button } from "@stll/ui/button";
 import { DestructiveConfirmDialog } from "@stll/ui/destructive-confirm-dialog";
+import type { DestructiveConfirmOutcome } from "@stll/ui/destructive-confirm-dialog";
 import {
   Dialog,
   DialogClose,
@@ -40,7 +41,7 @@ import { usePermissions } from "@/hooks/use-permissions";
 import { TOOLBAR_ROW_HEIGHT } from "@/lib/consts";
 import { detached } from "@/lib/detached";
 import { userErrorFromThrown } from "@/lib/errors/user-safe";
-import { notifyUserError } from "@/lib/errors/user-toast";
+import { describeUserError, notifyUserError } from "@/lib/errors/user-toast";
 import { queryView } from "@/lib/query-view.logic";
 import {
   useDeleteWorkspace,
@@ -127,7 +128,7 @@ const MatterMetadataForm = ({
   const [referenceConfirmation, setReferenceConfirmation] =
     useState<ReferenceConfirmation>({ status: "closed" });
 
-  const deleteWorkspace = useDeleteWorkspace();
+  const deleteWorkspace = useDeleteWorkspace({ errorOwner: "dialog" });
   const duplicateWorkspace = useDuplicateWorkspace();
   const canCreateWorkspace = usePermissions({ workspace: ["create"] });
   const canDeleteWorkspace = usePermissions({ workspace: ["delete"] });
@@ -241,38 +242,38 @@ const MatterMetadataForm = ({
     saveReference(referenceConfirmation.newReference);
   };
 
-  const handleDeleteWorkspace = async () => {
-    if (deleteWorkspace.isPending) {
-      return;
-    }
+  const handleDeleteWorkspace =
+    async (): Promise<DestructiveConfirmOutcome> => {
+      if (deleteWorkspace.isPending) {
+        return "keep-open";
+      }
 
-    const toastId = stellaToast.add({
-      title: t("workspaces.deletingWorkspace"),
-      type: "loading",
-    });
+      const toastId = stellaToast.add({
+        title: t("workspaces.deletingWorkspace"),
+        type: "loading",
+      });
 
-    await deleteWorkspace.mutateAsync(
-      { workspaceId },
-      {
-        onError: (error) => {
-          notifyUserError(error, t("errors.actionFailed"), { toastId });
+      await deleteWorkspace.mutateAsync(
+        { workspaceId },
+        {
+          onError: () => stellaToast.close(toastId),
+          onSuccess: () => {
+            detached(
+              (async () => {
+                stellaToast.update(toastId, {
+                  title: t("success.workspaceDeletedSuccessfully"),
+                  type: "success",
+                });
+                onDeleted?.();
+                await navigate({ to: "/workspaces" });
+              })(),
+              "matter-metadata-sheet.update",
+            );
+          },
         },
-        onSuccess: () => {
-          detached(
-            (async () => {
-              stellaToast.update(toastId, {
-                title: t("success.workspaceDeletedSuccessfully"),
-                type: "success",
-              });
-              onDeleted?.();
-              await navigate({ to: "/workspaces" });
-            })(),
-            "matter-metadata-sheet.update",
-          );
-        },
-      },
-    );
-  };
+      );
+      return "done";
+    };
 
   const handleDuplicateWorkspace = () => {
     if (
@@ -574,6 +575,9 @@ const MatterMetadataForm = ({
         confirmLabel={t("common.delete")}
         confirmation={workspace.name}
         description={t("workspaces.deleteWorkspaceConfirmDescription")}
+        describeFailure={(error) =>
+          describeUserError(error, t("errors.actionFailed"))
+        }
         inputLabel={t("common.typeNameToConfirm")}
         loading={deleteWorkspace.isPending}
         onConfirm={handleDeleteWorkspace}

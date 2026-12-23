@@ -21,6 +21,7 @@ import {
   paragraphsToHtml,
 } from "@stll/transcript/cleanup";
 import { Button } from "@stll/ui/button";
+import { DestructiveConfirm } from "@stll/ui/destructive-confirm-dialog";
 import {
   useExternalSyncEffect,
   useLatestCallback,
@@ -49,7 +50,6 @@ import { TruncatedText } from "@stll/ui/truncated-text";
 
 import { DOT_SCOPE_PHASES, SILENT_DBFS } from "../dictation/dot-scope.logic";
 import { DotScope } from "../dictation/DotScope";
-import { ConfirmDialog } from "../shared/ConfirmDialog";
 import { subscribeDesktopEvent } from "../shared/desktop-events";
 import type { DictationAccess } from "../shared/dictation-access";
 import { detectDesktopPlatform } from "../shared/shortcut-keys";
@@ -1751,6 +1751,35 @@ const saveToMatterFolder = async (
   );
 };
 
+type RestyleConfirmProps = {
+  onClose: () => void;
+  onConfirm: () => void;
+};
+
+const RestyleConfirm = ({ onClose, onConfirm }: RestyleConfirmProps) => {
+  const t = useTranslations("transcribe");
+  const tClipboardSettings = useTranslations("clipboardSettings");
+  return (
+    <DestructiveConfirm
+      cancelLabel={t("history.cancel")}
+      confirmLabel={t("cleaned.discardEdits")}
+      description={t("cleaned.restyleConfirmation")}
+      describeFailure={() => tClipboardSettings("errorSave")}
+      onConfirm={async () => {
+        onConfirm();
+        return await Promise.resolve("done" as const);
+      }}
+      onOpenChange={(open) => {
+        if (!open) {
+          onClose();
+        }
+      }}
+      open
+      title={t("cleaned.discardEdits")}
+    />
+  );
+};
+
 /** One transcript: the text beside its cleaned-up version, each with
  *  Copy and Save as, Save to matter, and the status row. */
 const TranscriptView = ({
@@ -2024,16 +2053,12 @@ const TranscriptView = ({
         </section>
       </div>
       {restyle === null ? null : (
-        <ConfirmDialog
-          confirmLabel={t("cleaned.discardEdits")}
-          description={t("cleaned.restyleConfirmation")}
+        <RestyleConfirm
           onClose={() => setRestyle(null)}
           onConfirm={() => {
             editing.discard();
             cleanup.setForm?.(restyle);
-            setRestyle(null);
           }}
-          title={t("cleaned.discardEdits")}
         />
       )}
       <StatusRow
