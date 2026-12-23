@@ -41,7 +41,7 @@ type DocumentCitationsProps = {
 };
 
 const citationStateKey = (
-  resolution: DocumentCitationOccurrence["resolution"],
+  resolution: EntityDocumentCitation["resolution"],
 ): TranslationKey => {
   switch (resolution) {
     case "ambiguous":

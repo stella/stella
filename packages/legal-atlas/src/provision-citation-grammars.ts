@@ -2021,9 +2021,9 @@ const CZE_PROVISION_GRAMMAR_BASE = {
   anchors: E_SBIRKA_ANCHORS,
   connectors: [",", String.raw`a(?=\s)`, String.raw`ve\s+spojení\s+s(?=\s)`],
   gazette: {
-    eli: ({ number, year }: { number: string; year: string }) =>
+    eli: ({ number, year }) =>
       `https://www.e-sbirka.cz/eli/cz/sb/${year}/${String(Number(number))}`,
-    identifier: ({ number, year }: { number: string; year: string }) =>
+    identifier: ({ number, year }) =>
       formatWorkIdentifier({
         number: Number(number),
         year: Number(year),
@@ -2038,7 +2038,7 @@ const CZE_PROVISION_GRAMMAR_BASE = {
         "|",
       )})(?![\p{L}\p{N}])(?!\.?\s*(?:m\.\s*s\.|${CZE_CASE_LAW_REPORTER_SUFFIX_SOURCE}))`,
   },
-  jurisdiction: "CZE" as const,
+  jurisdiction: "CZE",
   levels: [
     {
       key: "section",
@@ -2063,8 +2063,8 @@ const CZE_PROVISION_GRAMMAR_BASE = {
   ],
   numberedList: CZ_PROFILE,
   sentence: profileSentence(CZ_PROFILE),
-  unit: "section" as const,
-};
+  unit: "section",
+} satisfies Omit<ProvisionCitationGrammarSpec<"CZE">, "abbreviations">;
 
 const SVK_PROVISION_GRAMMAR_BASE = {
   anchors: SK_PROFILE.anchor,
@@ -2077,15 +2077,7 @@ const SVK_PROVISION_GRAMMAR_BASE = {
   ],
   gazette: {
     eli: slovakWorkEli,
-    identifier: ({
-      number,
-      year,
-      collection,
-    }: {
-      number: string;
-      year: string;
-      collection?: string;
-    }) =>
+    identifier: ({ number, year, collection }) =>
       formatWorkIdentifier({
         number: parseIntegerToken(number, { sign: "unsigned" }).unwrap(
           "Gazette numbers contain only bounded decimal digits",
@@ -2126,8 +2118,8 @@ const SVK_PROVISION_GRAMMAR_BASE = {
   ],
   numberedList: SK_PROFILE,
   sentence: profileSentence(SK_PROFILE),
-  unit: "section" as const,
-};
+  unit: "section",
+} satisfies Omit<ProvisionCitationGrammarSpec<"SVK">, "abbreviations">;
 
 export const PROVISION_CITATION_GRAMMARS = {
   AUT: unsupported("AUT"),
