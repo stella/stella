@@ -1,5 +1,14 @@
 import { panic, Result } from "better-result";
-import { and, eq, inArray, isNotNull, notInArray, sql } from "drizzle-orm";
+import {
+  and,
+  eq,
+  inArray,
+  isNotNull,
+  isNull,
+  notInArray,
+  or,
+  sql,
+} from "drizzle-orm";
 
 import { isPrintedCourtJurisdiction } from "@stll/api-contract/court-identity";
 import {
@@ -733,6 +742,119 @@ export const findFallbackDecisionTx = async (
     : await findIdentityRowTx(tx, candidate.id);
 };
 
+type LegacyDocketRowsOptions = Pick<ObservedDecision, "legacyCaseNumbers"> & {
+  sourceId: SafeId<"caseLawSource">;
+  language: string;
+  /** The observation states an ECLI, so any row stating one may be its row. */
+  comparesEcli: boolean;
+  legacySourceUrls: readonly string[];
+};
+
+/**
+ * The rows of a docket stored without a publisher id that could be proved to
+ * hold one observation, in id order. All of them: a match left out would be
+ * stored as a second decision. ECLIs are compared by a key only the code can
+ * derive, so the rows bring nothing but what the proof reads.
+ */
+export const legacyDocketRowsQuery = (
+  tx: Transaction,
+  {
+    comparesEcli,
+    language,
+    legacyCaseNumbers,
+    legacySourceUrls,
+    sourceId,
+  }: LegacyDocketRowsOptions,
+) =>
+  tx
+    .select({
+      id: caseLawDecisions.id,
+      ecli: caseLawDecisions.ecli,
+      sourceUrl: caseLawDecisions.sourceUrl,
+    })
+    .from(caseLawDecisions)
+    .where(
+      and(
+        eq(caseLawDecisions.sourceId, sourceId),
+        eq(caseLawDecisions.language, language),
+        inArray(caseLawDecisions.caseNumber, legacyCaseNumbers),
+        isNull(caseLawDecisions.sourceDocumentId),
+        or(
+          comparesEcli ? isNotNull(caseLawDecisions.ecli) : undefined,
+          legacySourceUrls.length === 0
+            ? undefined
+            : inArray(caseLawDecisions.sourceUrl, [...legacySourceUrls]),
+        ),
+      ),
+    )
+    // SAFETY: the rows of one docket that an older release stored without a
+    // publisher id, three short columns each; a limit could leave out the
+    // match, which would then be stored as a second decision.
+    // oxlint-disable-next-line require-query-limit/require-query-limit -- bounded by one docket, and every row is compared; see SAFETY above
+    .orderBy(caseLawDecisions.id);
+
+type FindLegacyDecisionOptions = Pick<
+  ObservedDecision,
+  "legacyCaseNumbers" | "observed"
+> & {
+  sourceDocumentId: string;
+  sourceId: SafeId<"caseLawSource">;
+};
+
+/**
+ * Adapters that learned the publisher's document id after their first release
+ * may adopt a legacy null-id row, but only after proving which publisher
+ * document produced it. A docket can publish siblings, so encounter order is
+ * not identity.
+ */
+const findLegacyDecisionTx = async (
+  tx: Transaction,
+  {
+    legacyCaseNumbers,
+    observed,
+    sourceDocumentId,
+    sourceId,
+  }: FindLegacyDecisionOptions,
+) => {
+  // ECLIs compare as identifiers do, case and separators aside. Each legacy
+  // candidate is proved alone: siblings share the docket that found them, and
+  // only a URL holding the document id overrides a contradicting ECLI.
+  const incomingEcliKeys = [observed.ecli, observed.legacyEcli].flatMap(
+    (ecli) => {
+      const key = ecli === undefined ? undefined : ecliComparisonKey(ecli);
+      return key === undefined ? [] : [key];
+    },
+  );
+  const legacySourceUrls = observed.legacySourceUrls ?? [];
+  if (incomingEcliKeys.length === 0 && legacySourceUrls.length === 0) {
+    return undefined;
+  }
+  const rows = await legacyDocketRowsQuery(tx, {
+    comparesEcli: incomingEcliKeys.length > 0,
+    language: observed.language,
+    legacyCaseNumbers,
+    legacySourceUrls,
+    sourceId,
+  });
+  const match = rows.find(({ ecli, sourceUrl }) => {
+    const legacyEcliKey = ecli === null ? undefined : ecliComparisonKey(ecli);
+    const ecliMatches =
+      legacyEcliKey !== undefined && incomingEcliKeys.includes(legacyEcliKey);
+    const ecliContradicts =
+      legacyEcliKey !== undefined &&
+      incomingEcliKeys.length > 0 &&
+      !ecliMatches;
+    const sourceUrlMatches =
+      sourceUrl !== null &&
+      legacySourceUrls.includes(sourceUrl) &&
+      (!ecliContradicts || sourceUrl.includes(sourceDocumentId));
+    return ecliMatches || sourceUrlMatches;
+  });
+  return match === undefined
+    ? undefined
+    : await findIdentityRowTx(tx, match.id);
+};
+
 /**
  * The stored decision this observation is, and the decision its reserved
  * identities claim. Runs under the identity locks the caller took.
@@ -878,78 +1000,20 @@ const findExistingDecisionTx = async (
   const repairIdentified =
     repairCandidates.length === 1 ? repairCandidates.at(0) : undefined;
 
-  // Adapters that learned the publisher's document id after their first
-  // release may adopt a legacy null-id row, but only after proving which
-  // publisher document produced it. A docket can publish siblings, so
-  // encounter order is not identity.
-  const readLegacyCandidates = async (
-    after: SafeId<"caseLawDecision"> | null,
-  ) =>
-    await tx.query.caseLawDecisions.findMany({
-      where: {
-        sourceId: { eq: sourceId },
-        caseNumber: { in: legacyCaseNumbers },
-        language: observed.language,
-        sourceDocumentId: { isNull: true },
-        ...(after === null ? {} : { id: { gt: after } }),
-      },
-      columns: IDENTITY_COLUMNS,
-      extras: IDENTITY_EXTRAS,
-      orderBy: { id: "asc" },
-      limit: MAX_LEGACY_DOCKET_CANDIDATES,
-    });
-  type LegacyCandidate = Awaited<
-    ReturnType<typeof readLegacyCandidates>
-  >[number];
-  // ECLIs compare as identifiers do, case and separators aside. Each legacy
-  // candidate is proved alone: siblings share the docket that found them, and
-  // only a URL holding the document id overrides a contradicting ECLI.
-  const incomingEcliKeys = [observed.ecli, observed.legacyEcli].flatMap(
-    (ecli) => {
-      const key = ecli === undefined ? undefined : ecliComparisonKey(ecli);
-      return key === undefined ? [] : [key];
-    },
-  );
-  const legacyMatches = (legacy: LegacyCandidate) => {
-    const legacyEcliKey =
-      legacy.ecli === null ? undefined : ecliComparisonKey(legacy.ecli);
-    const ecliMatches =
-      legacyEcliKey !== undefined && incomingEcliKeys.includes(legacyEcliKey);
-    const legacyEcliContradicts =
-      legacyEcliKey !== undefined &&
-      incomingEcliKeys.length > 0 &&
-      !ecliMatches;
-    const sourceUrlMatches =
-      (!legacyEcliContradicts ||
-        legacy.sourceUrl?.includes(observed.sourceDocumentId ?? "") === true) &&
-      legacy.sourceUrl !== null &&
-      observed.legacySourceUrls?.includes(legacy.sourceUrl) === true;
-    return ecliMatches || sourceUrlMatches;
-  };
-  // A match missed here would be stored as a second decision, so the whole
-  // docket is read, a page at a time.
-  const findLegacyMatch = async (): Promise<LegacyCandidate | undefined> => {
-    let after: SafeId<"caseLawDecision"> | null = null;
-    while (true) {
-      // db-await-in-loop: keyset pages of one docket; the first is nearly always the last
-      const page: LegacyCandidate[] = await readLegacyCandidates(after);
-      const last = page.at(-1);
-      const match = page.find(legacyMatches);
-      if (match !== undefined || last === undefined) {
-        return match;
-      }
-      after = last.id;
-    }
-  };
-  const searchesLegacy =
-    observed.sourceDocumentId !== undefined &&
-    observed.sourceDocumentId !== "" &&
-    claimedDecisionId === undefined;
+  const legacy =
+    identified ||
+    repairIdentified ||
+    !observed.sourceDocumentId ||
+    claimedDecisionId !== undefined
+      ? undefined
+      : await findLegacyDecisionTx(tx, {
+          legacyCaseNumbers,
+          observed,
+          sourceDocumentId: observed.sourceDocumentId,
+          sourceId,
+        });
   const { existing, ecliIdentity } = await settleEcliIdentityTx(tx, {
-    resolved:
-      identified ??
-      repairIdentified ??
-      (searchesLegacy ? await findLegacyMatch() : undefined),
+    resolved: identified ?? repairIdentified ?? legacy,
     claimedDecisionId,
     exactSourceIdentityCandidates,
     observed,

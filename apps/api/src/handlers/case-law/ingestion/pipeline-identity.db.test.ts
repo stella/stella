@@ -1118,7 +1118,7 @@ if (!databaseUrl || !runPostgresTests) {
       ]);
     });
 
-    test("adopts the last legacy row of a docket longer than one page of candidates", async () => {
+    test("adopts the last legacy row of a long docket", async () => {
       const caseNumber = "0T/47/2019";
       const rowCount = MAX_LEGACY_DOCKET_CANDIDATES + 1;
       let observationOrder = 0n;
@@ -1164,7 +1164,7 @@ if (!databaseUrl || !runPostgresTests) {
           .orderBy(caseLawDecisions.id);
       const before = await storedRows();
       expect(before).toHaveLength(rowCount);
-      // Candidates are read in id order, so this row is on the second page.
+      // Rows are compared in id order, so this one comes after every other.
       const last = before.at(-1) ?? panic("The docket must hold rows");
       const lastUrl = last.sourceUrl ?? panic("The legacy row must have a URL");
       const index = Number(lastUrl.split("/").at(-1));
