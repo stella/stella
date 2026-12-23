@@ -134,7 +134,17 @@ test(
     const editor = firstRow.getByRole("textbox").first();
     await expect(editor).toBeVisible(ready);
     await editor.fill(CORRECTED_ANSWER);
-    await editor.press("Enter");
+    const [fieldSaved] = await Promise.all([
+      page.waitForResponse(
+        (res) =>
+          res.request().method() === "POST" &&
+          new URL(res.url()).pathname.replace(/\/$/u, "") ===
+            `/v1/fields/${matter.id}`,
+        ready,
+      ),
+      editor.press("Enter"),
+    ]);
+    expect(fieldSaved.ok()).toBe(true);
 
     await expect
       .poll(async () => await readCellValue(first.entityId), ready)

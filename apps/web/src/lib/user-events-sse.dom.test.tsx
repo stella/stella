@@ -15,6 +15,7 @@ import {
 import { CHAT_THREAD_ACCESS_TYPE } from "@stll/api-contract/chat-thread-shares";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
+import { toChatThreadId } from "@/lib/chat-thread-ref";
 import { toSafeId } from "@/lib/safe-id";
 import type { WorkspaceMemberPreview } from "@/lib/workspaces/queries/workspace-member-previews";
 
@@ -173,6 +174,7 @@ const mount = () => {
     notifications,
     otherFirmContacts,
     pendingApprovals: pendingApprovals.queryKey,
+    queryClient,
     timers: timers.queryKey,
   };
 };
@@ -235,19 +237,19 @@ test("a chat-threads change refreshes an open shared chat, evicts an inactive sh
   const view = mount();
   const openSharedKey = chatKeys.thread(ORGANIZATION, {
     scope: "global",
-    threadId: "shared-open",
+    threadId: toChatThreadId("shared-open"),
     allowMissingThread: true,
     contextKind: "plain",
   });
   const closedSharedKey = chatKeys.thread(ORGANIZATION, {
     scope: "global",
-    threadId: "shared-closed",
+    threadId: toChatThreadId("shared-closed"),
     allowMissingThread: true,
     contextKind: "plain",
   });
   const ownedKey = chatKeys.thread(ORGANIZATION, {
     scope: "global",
-    threadId: "owned-open",
+    threadId: toChatThreadId("owned-open"),
     allowMissingThread: true,
     contextKind: "plain",
   });

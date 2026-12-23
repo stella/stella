@@ -99,8 +99,21 @@ test(
       exact: true,
     });
     await expect(accept).toBeEnabled(ready);
-    await accept.click(ready);
+    const [reviewResponse] = await Promise.all([
+      page.waitForResponse(
+        (res) =>
+          res.request().method() === "POST" &&
+          new RegExp(
+            `/v1/skills/${created.id}/proposals/[^/]+/review$`,
+            "u",
+          ).test(new URL(res.url()).pathname.replace(/\/$/u, "")),
+        ready,
+      ),
+      accept.click(ready),
+    ]);
+    expect(reviewResponse.ok()).toBe(true);
     // Accepting closes the proposal view and loads the published body into the editor.
+    await expect(accept).toBeHidden(ready);
     await expect(
       page.getByRole("region", { name: "Markdown source" }),
     ).toContainText("VERIFY-PROPOSED-RULE-V2", ready);
