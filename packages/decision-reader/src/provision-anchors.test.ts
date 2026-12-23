@@ -1,3 +1,4 @@
+import { panic } from "better-result";
 import { describe, expect, test } from "bun:test";
 import fc from "fast-check";
 
@@ -2405,7 +2406,7 @@ describe("every stored provision is accounted for exactly once", () => {
     );
   });
 
-  test("property: random inside-word spaces never place a link on the wrong occurrence", () => {
+  test("random inside-word spaces never place a link on the wrong occurrence", () => {
     const insertSpaces = (
       word: string,
       positions: readonly number[],
@@ -2430,7 +2431,7 @@ describe("every stored provision is accounted for exactly once", () => {
     });
 
     assertProperty(
-      "provision-anchors.repaired-paragraph-offsets",
+      "random inside-word spaces never place a link on the wrong occurrence",
       fc.property(
         fc.array(sentenceArb, { minLength: 2, maxLength: 5 }),
         (specs) => {
@@ -2497,12 +2498,13 @@ describe("every stored provision is accounted for exactly once", () => {
             provisions: sources,
           });
           for (const span of placed.anchorsByPieceId["text"] ?? []) {
-            const expected = expectedById.get(span.source.id);
-            expect(expected).toBeDefined();
-            expect(span.start).toBe(expected?.start);
-            expect(span.end).toBe(expected?.end);
+            const expected =
+              expectedById.get(span.source.id) ??
+              panic(`Unknown reference ${span.source.id}`);
+            expect(span.start).toBe(expected.start);
+            expect(span.end).toBe(expected.end);
             expect(printedParagraph.slice(span.start, span.end)).toBe(
-              expected?.text,
+              expected.text,
             );
           }
         },
