@@ -1,3 +1,10 @@
+import { panic } from "better-result";
+
+import type {
+  RecordCellState,
+  RecordResult,
+} from "@stll/api-contract/record-cell";
+
 import type { FieldContent } from "@/api/db/schema-validators";
 import {
   buildWordDiffRuns,
@@ -29,74 +36,182 @@ type TextUnit = {
  * only ever touch `content`. */
 type EntityFieldRow = { content: FieldContent };
 
+const textUnit = (
+  read: TextUnit["read"],
+  write: TextUnit["write"],
+): TextUnit => ({ read, write });
+
+const listTextUnits = (values: string[]): TextUnit[] =>
+  values.map((_value, index) => ({
+    read: () => values[index],
+    write: (value) => {
+      values[index] = value;
+    },
+  }));
+
+const recordTextUnits = (
+  record: Extract<RecordResult, { kind: "one" }>["record"],
+): TextUnit[] =>
+  Object.keys(record).flatMap((key) => {
+    const value = record[key];
+    return typeof value === "string"
+      ? [
+          {
+            read: () => value,
+            write: (next: string) => {
+              record[key] = next;
+            },
+          },
+        ]
+      : [];
+  });
+
+const recordResultTextUnits = (result: RecordResult): TextUnit[] =>
+  result.kind === "one"
+    ? recordTextUnits(result.record)
+    : result.records.flatMap(recordTextUnits);
+
+const recordStateTextUnits = (state: RecordCellState): TextUnit[] => {
+  switch (state.status) {
+    case "input-needs-review":
+      return [
+        ...recordTextUnits(state.input),
+        ...state.issues.map((issue) =>
+          textUnit(
+            () => issue.message,
+            (value) => {
+              issue.message = value;
+            },
+          ),
+        ),
+      ];
+    case "not-found":
+      return [
+        ...recordTextUnits(state.input),
+        textUnit(
+          () => state.provenance.url,
+          (value) => {
+            state.provenance.url = value;
+          },
+        ),
+      ];
+    case "resolved":
+      return [
+        ...(state.input === undefined ? [] : recordTextUnits(state.input)),
+        ...(state.provenance === undefined
+          ? []
+          : [
+              textUnit(
+                () => state.provenance.url,
+                (value) => {
+                  state.provenance.url = value;
+                },
+              ),
+            ]),
+        ...recordResultTextUnits(state.result),
+      ];
+    default:
+      state satisfies never;
+      return panic("Unhandled record cell state");
+  }
+};
+
 /**
- * The former `pushFieldContentTexts` helper's full discriminated-union walk,
- * narrowed here once: `text`/`single-select` are a scalar unit; `multi-select`
- * yields one unit per array index, writing back through the same array
- * reference; `clip` yields its snippet and citation as two named units;
- * `file` yields its fileName. `date`/`int`/`error`/`pending`/`unsupported`
- * carry no tenant-authored text and contribute nothing.
+ * Every text a cell of each column type carries. The switch is exhaustive, so
+ * a new column type names its text here before it compiles; a type without
+ * text says so with an empty list.
  */
 const fieldContentTextUnits = (
   fields: readonly EntityFieldRow[],
 ): readonly TextUnit[] =>
   fields.flatMap(({ content }): TextUnit[] => {
-    if (content.type === "text") {
-      return [
-        {
-          read: () => content.value,
-          write: (value) => {
-            content.value = value;
-          },
-        },
-      ];
+    switch (content.type) {
+      case "text":
+      case "single-select":
+        return [
+          textUnit(
+            () => content.value,
+            (value) => {
+              content.value = value;
+            },
+          ),
+        ];
+      case "multi-select":
+        return listTextUnits(content.value);
+      case "clip":
+        return [
+          textUnit(
+            () => content.url,
+            (value) => {
+              content.url = value;
+            },
+          ),
+          textUnit(
+            () => content.snippet,
+            (value) => {
+              content.snippet = value;
+            },
+          ),
+          textUnit(
+            () => content.citation,
+            (value) => {
+              content.citation = value;
+            },
+          ),
+          textUnit(
+            () => content.jurisdiction,
+            (value) => {
+              content.jurisdiction = value;
+            },
+          ),
+          textUnit(
+            () => content.sourceType,
+            (value) => {
+              content.sourceType = value;
+            },
+          ),
+        ];
+      case "file":
+        return [
+          textUnit(
+            () => content.fileName,
+            (value) => {
+              content.fileName = value;
+            },
+          ),
+          ...(content.scanWarnings === undefined
+            ? []
+            : listTextUnits(content.scanWarnings)),
+        ];
+      case "person":
+        return [
+          textUnit(
+            () => content.name,
+            (value) => {
+              content.name = value;
+            },
+          ),
+          textUnit(
+            () => content.image,
+            // A picture shows who it is however its address is worded.
+            () => {
+              content.image = null;
+            },
+          ),
+        ];
+      case "record":
+        return recordStateTextUnits(content.state);
+      case "date":
+      case "int":
+      case "money":
+      case "error":
+      case "pending":
+      case "unsupported":
+        return [];
+      default:
+        content satisfies never;
+        return panic("Unhandled field content type");
     }
-    if (content.type === "single-select") {
-      return [
-        {
-          read: () => content.value,
-          write: (value) => {
-            content.value = value;
-          },
-        },
-      ];
-    }
-    if (content.type === "multi-select") {
-      const values = content.value;
-      return values.map((_value, index) => ({
-        read: () => values[index],
-        write: (value: string) => {
-          values[index] = value;
-        },
-      }));
-    }
-    if (content.type === "clip") {
-      return [
-        {
-          read: () => content.snippet,
-          write: (value) => {
-            content.snippet = value;
-          },
-        },
-        {
-          read: () => content.citation,
-          write: (value) => {
-            content.citation = value;
-          },
-        },
-      ];
-    }
-    if (content.type === "file") {
-      return [
-        {
-          read: () => content.fileName,
-          write: (value) => {
-            content.fileName = value;
-          },
-        },
-      ];
-    }
-    return [];
   });
 
 /**

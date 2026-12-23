@@ -6,6 +6,7 @@ import { SEARCH_PAGINATION_COMPLETE } from "@stll/api-contract/search";
 import { cents } from "@stll/money";
 
 import { BILLING_STATUS, INVOICE_BILLING_PURPOSE } from "@/api/db/schema";
+import type { FieldContent } from "@/api/db/schema-validators";
 import { toSafeId } from "@/api/lib/branded-types";
 import { WithdrawnCopyProjection } from "@/api/lib/case-law/withdrawn-copy-projection";
 import { encryptContent } from "@/api/lib/content-encryption";
@@ -1176,6 +1177,136 @@ describe("MCP anonymization canary corpus", () => {
       expectSeedsQueuedForAnonymization([versionFieldValueSeed]);
     },
   );
+
+  /** One cell of every column type; a new type does not compile without one. */
+  const cellsOfEveryType = (seed: () => string) => {
+    const byType = {
+      text: { version: 1, type: "text", value: seed() },
+      "single-select": { version: 1, type: "single-select", value: seed() },
+      "multi-select": {
+        version: 1,
+        type: "multi-select",
+        value: [seed(), seed()],
+      },
+      clip: {
+        version: 1,
+        type: "clip",
+        url: `https://example.com/${seed()}`,
+        snippet: seed(),
+        citation: seed(),
+        jurisdiction: seed(),
+        sourceType: seed(),
+      },
+      file: {
+        version: 1,
+        type: "file",
+        id: "00000000-0000-4000-8000-0000000f0001",
+        fileName: seed(),
+        mimeType: "application/pdf",
+        sizeBytes: 1,
+        encrypted: false,
+        sha256Hex: "0".repeat(64),
+        pdfFileId: null,
+        scanWarnings: [seed()],
+      },
+      person: {
+        version: 1,
+        type: "person",
+        userId: null,
+        name: seed(),
+        image: `https://example.com/${seed()}.png`,
+      },
+      record: {
+        version: 1,
+        type: "record",
+        schemaVersion: 1,
+        state: {
+          status: "resolved",
+          input: { query: seed() },
+          provenance: {
+            url: `https://example.com/${seed()}`,
+            retrievedAt: "2026-01-01T00:00:00.000Z",
+            sha256: "0".repeat(64),
+          },
+          result: {
+            kind: "many",
+            records: [{ name: seed(), count: 2 }, { name: seed() }],
+            selected: null,
+          },
+        },
+      },
+      date: { version: 1, type: "date", value: "2026-01-01" },
+      int: { version: 1, type: "int", value: 1, currency: null },
+      money: { version: 1, type: "money", amountCents: 1, currency: "EUR" },
+      error: { version: 1, type: "error" },
+      pending: { version: 1, type: "pending" },
+      unsupported: { version: 1, type: "unsupported" },
+    } satisfies {
+      [TType in FieldContent["type"]]: Extract<FieldContent, { type: TType }>;
+    };
+    const reviewed: FieldContent = {
+      version: 1,
+      type: "record",
+      schemaVersion: 1,
+      state: {
+        status: "input-needs-review",
+        input: { query: seed() },
+        issues: [{ key: "query", code: "invalid", message: seed() }],
+      },
+    };
+    return [...Object.values(byType), reviewed];
+  };
+
+  for (const [index, { type }] of cellsOfEveryType(() => "").entries()) {
+    documentCanary(
+      `read_document leaves no text of a ${type} cell as written (${index})`,
+      async (tool) => {
+        const seeds: string[] = [];
+        const content = cellsOfEveryType(() => {
+          const next = mkSeed(tool, 100 + seeds.length);
+          seeds.push(next);
+          return next;
+        })[index];
+        const tx = {
+          query: {
+            entities: {
+              findFirst: async () => ({
+                workspaceId: "00000000-0000-4000-8000-0000000a0001",
+                kind: "document",
+                name: "Doc",
+              }),
+            },
+            entityVersions: {
+              findFirst: async () => ({
+                id: "00000000-0000-4000-8000-000000030001",
+                versionNumber: 1,
+                stamp: null,
+                label: null,
+                description: null,
+                createdAt: new Date("2026-01-01"),
+                fields: [{ id: "field_1", propertyId: "prop_1", content }],
+              }),
+            },
+          },
+        };
+        const context = buildContext({ tx });
+
+        const response = await mcpToolHandler(
+          DOCUMENT_TOOL_SET,
+          "read_document",
+        )({
+          args: {
+            document_id: "00000000-0000-4000-8000-0000000e0001",
+            version_id: "00000000-0000-4000-8000-000000030001",
+          },
+          context,
+        });
+        const result = await finalize(context, response);
+
+        expectNoSeedLeak(result, seeds);
+      },
+    );
+  }
 
   // read_document's compare_with_version_id branch diffs two DOCX versions
   // loaded from S3 (loadEntityVersionDocxText -> buildLineDiffSegments).
