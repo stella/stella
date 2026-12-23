@@ -1,3 +1,4 @@
+import { waitForHydratedPage } from "../helpers/decision-reader";
 import { expect, test } from "../helpers/test";
 import { PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS } from "../helpers/wait-budgets";
 
@@ -79,9 +80,10 @@ test("clicking a disclosure control after hydration runs only once", async ({
   page,
 }) => {
   const ready = { timeout: PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS };
-  await page.goto("/law/cases?country=cze", { waitUntil: "load" });
+  await page.goto("/law/cases?country=cze", { waitUntil: "commit" });
   const filters = page.getByRole("button", { name: /^Filters/u });
   await expect(filters).toBeVisible(ready);
+  await waitForHydratedPage(page);
   await filters.click(ready);
   await expect(filters).toHaveAttribute("aria-expanded", "true", ready);
 });
