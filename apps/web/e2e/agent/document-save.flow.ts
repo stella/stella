@@ -196,7 +196,7 @@ export const verifyDocumentSave = async ({
     times: number,
   ) => {
     const lost: { token: string; committed: unknown }[] = [];
-    const dropped = Promise.withResolvers<undefined>();
+    let dropped = 0;
     await page.route(
       ({ pathname }) =>
         pathname.includes("/desktop-edit-sessions/") &&
@@ -215,13 +215,19 @@ export const verifyDocumentSave = async ({
           committed: await response.json(),
         });
         await route.abort("connectionreset");
-        if (lost.length === times) {
-          dropped.resolve(undefined);
-        }
+        dropped += 1;
       },
       { times },
     );
-    return { lost, dropped: dropped.promise };
+    // Collaborative editing saves through its room and sends neither request.
+    const allDropped = async () =>
+      await expect
+        .poll(() => dropped, {
+          ...ready,
+          message: `edit session "${action}" replies dropped; none means the page saved another way, such as through a collaboration room`,
+        })
+        .toBe(times);
+    return { lost, allDropped };
   };
   // The editor asks once more at once, so both of those replies are lost and
   // the next edit meets a token the server has already replaced.
@@ -313,7 +319,7 @@ export const verifyDocumentSave = async ({
     }
   }
   if (lostAutosaves) {
-    await lostAutosaves.dropped;
+    await lostAutosaves.allDropped();
     const [first, repeated] = lostAutosaves.lost;
     expect(repeated).toMatchObject({
       token: first?.token,
@@ -397,6 +403,7 @@ export const verifyDocumentSave = async ({
   const bytes = await apiDownloadFileField(request, workspace.id, saved.id);
   const text = plainDocumentText(await readDocumentXml(bytes));
   if (lostFinish) {
+    await lostFinish.allDropped();
     expect(lostFinish.lost).toEqual([
       expect.objectContaining({
         committed: expect.objectContaining({
