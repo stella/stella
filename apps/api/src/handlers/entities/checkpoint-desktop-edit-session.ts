@@ -1,4 +1,4 @@
-import { Result } from "better-result";
+import { panic, Result } from "better-result";
 import { and, eq } from "drizzle-orm";
 import * as v from "valibot";
 
@@ -9,7 +9,7 @@ import { Temporal } from "@stll/time";
 
 import { allOf } from "@/api/db/predicates";
 import { desktopEditSessions, workspaces } from "@/api/db/schema";
-import { status } from "@/api/http/status";
+import { isHttpStatusResponse, status } from "@/api/http/status";
 import {
   AUDIT_ACTION,
   AUDIT_RESOURCE_TYPE,
@@ -23,14 +23,17 @@ import {
 } from "@/api/lib/db/aggregate-lock";
 import { isDeploymentFeatureEnabled } from "@/api/lib/deployment-feature";
 import { desktopEditMimeTypeForFileType } from "@/api/lib/desktop-edit-file-types";
+import type { DesktopEditFileType } from "@/api/lib/desktop-edit-file-types";
 import { liveDesktopEditSessionPredicates } from "@/api/lib/desktop-edit-session-predicates";
 import {
+  authorizeDesktopEditCheckpointReplay,
   authorizeDesktopEditSession,
   computeTokenExpiresAt,
-  createDesktopEditSessionToken,
   DESKTOP_EDIT_SESSION_TAKEN_OVER_CODE,
   DESKTOP_EDIT_SESSION_TAKEN_OVER_MESSAGE,
   hashDesktopEditSessionToken,
+  matchCheckpointToken,
+  nextDesktopEditSessionToken,
 } from "@/api/lib/desktop-edit-sessions";
 import { validateDesktopEditFileBuffer } from "@/api/lib/entity-versions/validate-desktop-edit-file-buffer";
 import { scanFile } from "@/api/lib/file-scan/scan";
@@ -67,16 +70,85 @@ type CheckpointDesktopEditSessionHandlerProps = {
   server: Parameters<typeof createAuditRecorder>[0]["server"];
 };
 
+type InspectCheckpointOptions = {
+  buffer: ArrayBuffer;
+  fileName: string;
+  fileType: DesktopEditFileType;
+};
+
+const inspectCheckpoint = async ({
+  buffer,
+  fileName,
+  fileType,
+}: InspectCheckpointOptions) => {
+  const validation = await validateDesktopEditFileBuffer({
+    buffer,
+    fileType,
+  });
+  if (!validation.valid) {
+    return status(422, {
+      message: `File validation failed: ${validation.error}`,
+    });
+  }
+
+  const scanResult = await scanFile({
+    buffer: new Uint8Array(buffer),
+    declaredMimeType: desktopEditMimeTypeForFileType(fileType),
+    fileName,
+  });
+
+  if (Result.isError(scanResult)) {
+    return status(422, {
+      message: "File security scan failed.",
+    });
+  }
+
+  if (scanResult.value.verdict === "reject") {
+    const reasons: string[] = [];
+    for (const finding of scanResult.value.findings) {
+      if (finding.severity === "reject") {
+        reasons.push(finding.message);
+      }
+    }
+
+    return status(422, {
+      message: `File rejected: ${reasons.join("; ")}`,
+    });
+  }
+
+  let scanWarnings: string[] | null = null;
+  if (scanResult.value.verdict === "warn") {
+    scanWarnings = [];
+    for (const finding of scanResult.value.findings) {
+      if (finding.severity === "warn") {
+        scanWarnings.push(finding.message);
+      }
+    }
+  }
+
+  return { scanWarnings };
+};
+
 export const checkpointDesktopEditSessionHandler = async ({
   body: { file, sessionToken },
   sessionId,
   request,
   server,
 }: CheckpointDesktopEditSessionHandlerProps) => {
-  const authorizedSession = await authorizeDesktopEditSession({
+  const currentAuthority = await authorizeDesktopEditSession({
     sessionId,
     sessionToken,
   });
+  const buffer = await file.arrayBuffer();
+  const sha256Hex = hashDesktopEditCheckpoint(buffer);
+  const authorizedSession =
+    currentAuthority.status === "token-mismatch"
+      ? await authorizeDesktopEditCheckpointReplay({
+          sessionId,
+          sessionToken,
+          contentSha256Hex: sha256Hex,
+        })
+      : currentAuthority;
 
   if (authorizedSession.status === "missing") {
     return status(404, {
@@ -116,53 +188,18 @@ export const checkpointDesktopEditSessionHandler = async ({
     });
   }
 
-  const fileName = authorizedSession.value.fileName;
-  const buffer = await file.arrayBuffer();
-  const sha256Hex = hashDesktopEditCheckpoint(buffer);
-
-  const validation = await validateDesktopEditFileBuffer({
-    buffer,
-    fileType: authorizedSession.value.fileType,
-  });
-  if (!validation.valid) {
-    return status(422, {
-      message: `File validation failed: ${validation.error}`,
-    });
-  }
-
-  const scanResult = await scanFile({
-    buffer: new Uint8Array(buffer),
-    declaredMimeType: canonicalMimeType,
-    fileName,
-  });
-
-  if (Result.isError(scanResult)) {
-    return status(422, {
-      message: "File security scan failed.",
-    });
-  }
-
-  if (scanResult.value.verdict === "reject") {
-    const reasons: string[] = [];
-    for (const finding of scanResult.value.findings) {
-      if (finding.severity === "reject") {
-        reasons.push(finding.message);
-      }
-    }
-
-    return status(422, {
-      message: `File rejected: ${reasons.join("; ")}`,
-    });
-  }
-
-  let scanWarnings: string[] | null = null;
-  if (scanResult.value.verdict === "warn") {
-    scanWarnings = [];
-    for (const finding of scanResult.value.findings) {
-      if (finding.severity === "warn") {
-        scanWarnings.push(finding.message);
-      }
-    }
+  // Bytes sent again were inspected when they were stored, and are never
+  // written again.
+  const inspected =
+    currentAuthority.status === "token-mismatch"
+      ? null
+      : await inspectCheckpoint({
+          buffer,
+          fileName: authorizedSession.value.fileName,
+          fileType: authorizedSession.value.fileType,
+        });
+  if (isHttpStatusResponse(inspected)) {
+    return inspected;
   }
 
   const recordAuditEvent = createAuditRecorder({
@@ -203,9 +240,14 @@ export const checkpointDesktopEditSessionHandler = async ({
       });
     }
 
+    const presented = matchCheckpointToken(existingSession, {
+      sessionToken,
+      contentSha256Hex: sha256Hex,
+    });
+    // Bytes that skipped inspection may only be answered, never stored.
     if (
-      existingSession.sessionTokenHash !==
-      hashDesktopEditSessionToken(sessionToken)
+      presented.type === "mismatch" ||
+      (inspected === null && presented.type !== "replay")
     ) {
       return status(409, {
         code: DESKTOP_EDIT_SESSION_TAKEN_OVER_CODE,
@@ -219,15 +261,37 @@ export const checkpointDesktopEditSessionHandler = async ({
       });
     }
 
+    if (presented.type === "replay") {
+      return {
+        checkpointedAt: (
+          existingSession.checkpointUpdatedAt ??
+          panic("A stored checkpoint has no time")
+        ).toISOString(),
+        noop: true,
+        rotatedSessionToken: presented.rotatedSessionToken,
+      };
+    }
+
+    const nextSessionToken = nextDesktopEditSessionToken({
+      sessionId: existingSession.id,
+      userId: existingSession.createdBy,
+      sessionToken,
+      contentSha256Hex: sha256Hex,
+    });
+    const nextSessionTokenHash = hashDesktopEditSessionToken(nextSessionToken);
+
     if (existingSession.checkpointSha256Hex === sha256Hex) {
-      // Extend expiry even on noop to keep the session alive.
-      // Pure session token TTL extension; no user-facing content change.
+      // Unchanged content still extends the lease and consumes the token, so
+      // one token never answers two requests that are not the same one.
       const nextTokenExpiresAt = computeTokenExpiresAt(
         authorizedSession.value.onExpiry,
       );
       await tx
         .update(desktopEditSessions)
-        .set({ tokenExpiresAt: nextTokenExpiresAt })
+        .set({
+          sessionTokenHash: nextSessionTokenHash,
+          tokenExpiresAt: nextTokenExpiresAt,
+        })
         .where(eq(desktopEditSessions.id, existingSession.id));
 
       return {
@@ -235,6 +299,7 @@ export const checkpointDesktopEditSessionHandler = async ({
           existingSession.checkpointUpdatedAt?.toISOString() ??
           Temporal.Now.instant().toString({ fractionalSecondDigits: 3 }),
         noop: true,
+        rotatedSessionToken: nextSessionToken,
       };
     }
 
@@ -295,11 +360,6 @@ export const checkpointDesktopEditSessionHandler = async ({
 
     const checkpointedAt = new Date();
 
-    // Rotate token on each successful checkpoint
-    const nextSessionToken = createDesktopEditSessionToken({
-      userId: authorizedSession.value.userId,
-    });
-    const nextSessionTokenHash = hashDesktopEditSessionToken(nextSessionToken);
     const nextTokenExpiresAt = computeTokenExpiresAt(
       authorizedSession.value.onExpiry,
     );
@@ -307,7 +367,7 @@ export const checkpointDesktopEditSessionHandler = async ({
     const updatedSessions = await tx
       .update(desktopEditSessions)
       .set({
-        checkpointScanWarnings: scanWarnings,
+        checkpointScanWarnings: inspected?.scanWarnings ?? null,
         checkpointSha256Hex: sha256Hex,
         checkpointSizeBytes: file.size,
         checkpointUpdatedAt: checkpointedAt,
@@ -387,7 +447,7 @@ export const checkpointDesktopEditSessionHandler = async ({
     };
   });
 
-  // Only broadcast when a real checkpoint was saved (not on noop/error)
+  // Only broadcast when a real checkpoint was saved (not on noop/replay/error)
   if ("noop" in result && !result.noop) {
     broadcastWorkspaceResourceUpdated(
       authorizedSession.value.workspaceId,

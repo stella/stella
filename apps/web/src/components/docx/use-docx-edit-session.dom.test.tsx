@@ -134,6 +134,9 @@ const mount = (
   download?: { resumedFromCheckpoint: boolean; read: () => Promise<Response> },
 ) => {
   const checkpoints: Request[] = [];
+  // Answers taken from here first; an error stands for a reply that was lost.
+  const checkpointAnswers: (Response | Error)[] = [];
+  const finalizeFailures: Error[] = [];
   const releases: string[] = [];
   const finalizedRequests: {
     request: Request;
@@ -164,6 +167,13 @@ const mount = (
       }
       if (pathname.endsWith("/checkpoint")) {
         checkpoints.push(request);
+        const scripted = checkpointAnswers.shift();
+        if (scripted instanceof Error) {
+          throw scripted;
+        }
+        if (scripted) {
+          return scripted;
+        }
         if (finalized.outcome === "takenOver") {
           return Response.json(
             {
@@ -179,6 +189,10 @@ const mount = (
         finalizedRequests.push({ request, keepalive: init?.keepalive });
         releases.push(pathname);
         finalizeSent.resolve(undefined);
+        const lost = finalizeFailures.shift();
+        if (lost) {
+          throw lost;
+        }
         if (holdFinalize) {
           await answerFinalize.promise;
         }
@@ -298,6 +312,8 @@ const mount = (
   return {
     sessionRef,
     checkpoints,
+    checkpointAnswers,
+    finalizeFailures,
     finalizedRequests,
     releases,
     pushes,
@@ -563,4 +579,114 @@ test("takeover keeps unsent changes through retries until the latest local copy 
   }
   expect(server.finalizedRequests).toEqual([]);
   expect(server.pushes).toEqual([]);
+});
+
+const sentCheckpoints = async (server: ReturnType<typeof mount>) =>
+  await Promise.all(
+    server.checkpoints.map(async (request) => {
+      const form = await request.formData();
+      const file = form.get("file");
+      if (!(file instanceof File)) {
+        return panic("The checkpoint carried no file");
+      }
+      return [form.get("sessionToken"), file.size];
+    }),
+  );
+
+const lostReply = () => new TypeError("Connection lost");
+
+test("bytes with a lost reply are sent again before newer ones", async () => {
+  const server = mount();
+  const session = await server.opened();
+  server.checkpointAnswers.push(
+    lostReply(),
+    lostReply(),
+    Response.json({ rotatedSessionToken: "recovered" }),
+    Response.json({ rotatedSessionToken: "newer" }),
+  );
+  await act(async () => {
+    expect(await session().saveCheckpoint(new ArrayBuffer(3))).toMatchObject({
+      type: "unreachable",
+    });
+    expect(await session().saveCheckpoint(new ArrayBuffer(17))).toEqual({
+      type: "saved",
+    });
+  });
+  expect(await sentCheckpoints(server)).toEqual([
+    ["session-token", 3],
+    ["session-token", 3],
+    ["session-token", 3],
+    ["recovered", 17],
+  ]);
+  expect(session().state).toMatchObject({ sessionToken: "newer" });
+});
+
+for (const { status, next } of [
+  { status: 422, next: ["session-token", 17] },
+  { status: 429, next: ["session-token", 3] },
+]) {
+  test(`an unanswered upload ${status === 422 ? "gives way once its bytes are refused" : "stays first until the server judges it"}`, async () => {
+    const server = mount();
+    const session = await server.opened();
+    server.checkpointAnswers.push(
+      lostReply(),
+      lostReply(),
+      Response.json({ message: "Refused." }, { status }),
+    );
+    await act(async () => {
+      await session().saveCheckpoint(new ArrayBuffer(3));
+      await session().saveCheckpoint(new ArrayBuffer(17));
+      if (status === 429) {
+        await session().saveCheckpoint(new ArrayBuffer(17));
+      }
+    });
+    const sent = await sentCheckpoints(server);
+    expect(sent.at(3)).toEqual(next);
+    expect(sent.at(-1)?.at(1)).toBe(17);
+  });
+}
+
+test("a take-over during a lost reply keeps the newest text", async () => {
+  const server = mount();
+  const session = await server.opened();
+  server.checkpointAnswers.push(
+    lostReply(),
+    lostReply(),
+    Response.json(
+      { code: "desktop_edit_session_taken_over", message: "Session moved." },
+      { status: 409 },
+    ),
+  );
+  await act(async () => {
+    await session().saveCheckpoint(new ArrayBuffer(3));
+  });
+  const outcome = await act(
+    async () => await session().saveCheckpoint(new ArrayBuffer(17)),
+  );
+  const recover =
+    outcome.type === "recover"
+      ? outcome.recover
+      : panic("The refused text has no way out");
+  let recovery = Promise.resolve(false);
+  act(() => {
+    recovery = recover();
+  });
+  expect(session().conflict?.file.size).toBe(17);
+  await act(async () => {
+    session().conflict?.resolve(false);
+    expect(await recovery).toBe(false);
+  });
+  expect(server.checkpoints).toHaveLength(3);
+});
+
+test("a finish whose reply is lost is asked for once more", async () => {
+  const server = mount();
+  const session = await server.opened();
+  server.finalizeFailures.push(lostReply());
+  await act(async () => {
+    expect(await session().finalize()).toBe(true);
+  });
+  expect(server.finalizedRequests).toHaveLength(2);
+  expect(server.onClose).toHaveBeenCalledTimes(1);
+  await waitFor(() => expect(server.pushes).toHaveLength(1));
 });

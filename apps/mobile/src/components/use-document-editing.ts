@@ -8,6 +8,7 @@ import { fetch as streamingFetch } from "expo/fetch";
 import { Alert, AppState } from "react-native";
 import { useTranslations } from "use-intl";
 
+import { sleep } from "@stll/concurrency/sleep";
 import { useExternalSyncEffect, useLatestCallback } from "@stll/ui/effects";
 
 import {
@@ -25,7 +26,7 @@ import {
   closeEditSession,
   finishEditSession,
   openEditSession,
-  sessionTakenOver,
+  saveEditCheckpoint,
 } from "@/state/edit-session";
 import type { EditSession, EditTarget } from "@/state/edit-session";
 
@@ -51,17 +52,12 @@ const removeUpload = (file: File): boolean =>
     }
   }).isOk();
 
-type Stored =
-  | { readonly outcome: "stored"; readonly session: EditSession }
-  | { readonly outcome: "takenOver" | "failed" };
-
 /**
- * Stores one save of the edited document as a checkpoint, from a file that
- * sits in the cache only while it uploads: how it went, and the session the
- * next request uses. The file goes up as itself, and its `.docx` name gives
- * it the Word type the server checks.
+ * Sends one save of the edited document as a checkpoint, from a file that
+ * sits in the cache only while it uploads. The file goes up as itself, and
+ * its `.docx` name gives it the Word type the server checks.
  */
-const storeCheckpoint = async ({
+const sendCheckpoint = async ({
   source,
   session,
   bytes,
@@ -69,34 +65,21 @@ const storeCheckpoint = async ({
   readonly source: AccessTokenSource;
   readonly session: ReturnType<typeof beginEditCheckpoint>;
   readonly bytes: Uint8Array;
-}): Promise<Stored> => {
+}) => {
   // A resumed session can overlap the previous upload’s cleanup.
   const file = new File(Paths.cache, `edit-${randomUUID()}.docx`);
-  const stored = await Result.tryPromise(async () => {
+  const written = await Result.tryPromise(async () => {
     await file.write(bytes);
-  }).then(
-    async (written) =>
-      await written.andThenAsync(
-        async () =>
-          await checkpointEditSession({
-            fetch,
-            source,
-            session,
-            file,
-          }),
-      ),
+  });
+  const stored = await written.andThenAsync(
+    async () => await checkpointEditSession({ fetch, source, session, file }),
   );
   removeUpload(file);
-  if (stored.isOk()) {
-    return { outcome: "stored", session: stored.value };
-  }
-  return {
-    outcome:
-      stored.error._tag === "ApiRequestError" && sessionTakenOver(stored.error)
-        ? "takenOver"
-        : "failed",
-  };
+  return stored;
 };
+
+/** Waits between attempts to learn what became of an unanswered save. */
+const SETTLE_RETRIES_MS = [0, 1000, 2000, 4000, 8000];
 
 /**
  * Why the working copy replaces the version on screen, as the message that
@@ -307,11 +290,13 @@ const useForegroundLease = ({
   session,
   onRequest,
   onLost,
+  onUnanswered,
 }: {
   lease: Lease | null;
   session: RefObject<EditSession | null>;
   onRequest: (owner: EditSession, at: string) => void;
   onLost: (reason: EditLeaseLoss) => void;
+  onUnanswered: () => void;
 }) => {
   const [accepted, setAccepted] = useState<EditSession | null>(null);
   useExternalSyncEffect(() => {
@@ -329,6 +314,7 @@ const useForegroundLease = ({
       },
       onRequest,
       onLost,
+      onUnanswered,
     });
     const subscription = AppState.addEventListener("change", foreground.sync);
     foreground.sync(
@@ -338,10 +324,59 @@ const useForegroundLease = ({
       subscription.remove();
       foreground.close();
     };
-  }, [lease, session, onRequest, onLost]);
+  }, [lease, session, onRequest, onLost, onUnanswered]);
   // A checkpoint can rotate the token. Never lend the previous connection's
   // acceptance to the next session, even before its effect starts.
   return lease === null || accepted !== lease.session;
+};
+
+const askToRelease = (
+  t: (key: "releaseRequest" | "stay" | "done") => string,
+  onAccept: () => void,
+) => {
+  Alert.alert(t("releaseRequest"), undefined, [
+    { style: "cancel", text: t("stay") },
+    { text: t("done"), onPress: onAccept },
+  ]);
+};
+
+type CheckpointOutcome = "stored" | "takenOver" | "failed";
+
+/** Runs one checkpoint at a time, and settles one whose reply was lost. */
+const useCheckpointQueue = ({
+  alive,
+  unanswered,
+  checkpointNow,
+}: {
+  alive: RefObject<boolean>;
+  unanswered: RefObject<Uint8Array | null>;
+  checkpointNow: (bytes: Uint8Array | null) => Promise<CheckpointOutcome>;
+}) => {
+  const writes = useRef<Promise<void>>(Promise.resolve());
+  /** Stores one save, or without bytes only settles an unanswered one. */
+  const checkpoint = async (bytes: Uint8Array | null) => {
+    const stored = writes.current.then(async () => await checkpointNow(bytes));
+    writes.current = Promise.allSettled([stored]).then(() => undefined);
+    return await stored;
+  };
+
+  // The stream was refused because an unanswered save may have rotated the
+  // token. Typing resumes once that save is answered.
+  const settleUnanswered = async () => {
+    for (const delay of SETTLE_RETRIES_MS) {
+      await sleep(delay);
+      if (!alive.current || unanswered.current === null) {
+        return;
+      }
+      if ((await checkpoint(null)) !== "failed") {
+        return;
+      }
+    }
+  };
+  const onUnanswered = useLatestCallback(() => {
+    void settleUnanswered();
+  });
+  return { checkpoint, onUnanswered };
 };
 
 type DocumentEditingOptions = {
@@ -376,6 +411,8 @@ const useDocumentSession = ({
   );
   const session = useRef<EditSession | null>(null);
   const [lease, setLease] = useState<Lease | null>(null);
+  // A save the server may hold without its reply having reached us.
+  const unanswered = useRef<Uint8Array | null>(null);
   const lost = useRef<EditLeaseLoss | null>(null);
   const lastRequest = useRef<string | null>(null);
   const workingCopy = useRef<OpenedFile | null>(null);
@@ -394,6 +431,7 @@ const useDocumentSession = ({
 
   const toViewing = () => {
     session.current = null;
+    unanswered.current = null;
     opening.current = null;
     setLease(null);
     saves.clear();
@@ -433,6 +471,7 @@ const useDocumentSession = ({
       return;
     }
     session.current = opened.session;
+    unanswered.current = null;
     setLease({ session: opened.session, source: lock.source });
     const file = opened.replacement?.file ?? null;
     workingCopy.current = file;
@@ -444,10 +483,9 @@ const useDocumentSession = ({
     setPhase({ status: "editing", file });
   };
 
-  /** Stores one save as a checkpoint. */
-  const checkpoint = async (
-    bytes: Uint8Array,
-  ): Promise<"stored" | "takenOver" | "failed"> => {
+  const checkpointNow = async (
+    bytes: Uint8Array | null,
+  ): Promise<CheckpointOutcome> => {
     const current = session.current;
     if (current === null || source === null || lost.current !== null) {
       return "failed";
@@ -455,25 +493,36 @@ const useDocumentSession = ({
     setSaveState("saving");
     const pending = beginEditCheckpoint(current);
     session.current = pending;
-    const stored = await storeCheckpoint({ source, session: pending, bytes });
+    const stored = await saveEditCheckpoint({
+      session: pending,
+      unanswered: unanswered.current,
+      bytes,
+      send: async (owner, upload) =>
+        await sendCheckpoint({ source, session: owner, bytes: upload }),
+    });
     if (session.current !== pending || !alive.current) {
       return "failed";
     }
-    if (stored.outcome === "stored") {
-      session.current = stored.session;
+    if (stored.outcome === "takenOver") {
+      lost.current = "takenOver";
+      setLease(null);
+      setRefused(true);
+      setSaveState("notSaved");
+      return stored.outcome;
+    }
+    session.current = stored.session;
+    unanswered.current = stored.outcome === "failed" ? stored.unanswered : null;
+    if (stored.outcome === "stored" || bytes !== null) {
       setLease({ session: stored.session, source });
-    } else {
-      if (stored.outcome === "takenOver") {
-        lost.current = "takenOver";
-        setLease(null);
-        setRefused(true);
-      } else {
-        setLease({ session: pending, source });
-      }
+    }
+    // Settling an earlier save says nothing about what was typed since.
+    if (stored.outcome === "failed" || bytes === null) {
       setSaveState("notSaved");
     }
     return stored.outcome;
   };
+
+  const queue = useCheckpointQueue({ alive, unanswered, checkpointNow });
 
   const onLost = useLatestCallback((reason: EditLeaseLoss) => {
     lost.current = reason;
@@ -500,21 +549,15 @@ const useDocumentSession = ({
       }
       lastRequest.current = at;
       const requested = opening.current;
-      Alert.alert(t("releaseRequest"), undefined, [
-        { style: "cancel", text: t("stay") },
-        {
-          text: t("done"),
-          onPress: () => {
-            if (
-              alive.current &&
-              opening.current === requested &&
-              session.current?.sessionId === owner.sessionId
-            ) {
-              finishRequested();
-            }
-          },
-        },
-      ]);
+      askToRelease(t, () => {
+        if (
+          alive.current &&
+          opening.current === requested &&
+          session.current?.sessionId === owner.sessionId
+        ) {
+          finishRequested();
+        }
+      });
     },
   );
   const subscription = {
@@ -523,6 +566,7 @@ const useDocumentSession = ({
     lease: !refused && lease?.source === source ? lease : null,
     session,
     onLost,
+    onUnanswered: queue.onUnanswered,
   };
   const beginFinish = () => {
     if (phase.status !== "editing") {
@@ -538,7 +582,7 @@ const useDocumentSession = ({
     requestEdit,
     beginFinish,
     saves,
-    checkpoint,
+    checkpoint: queue.checkpoint,
     toViewing,
     subscription,
     onRequest,
@@ -635,8 +679,8 @@ export const useDocumentEditing = ({
         stayOrLeave(t("notStored"));
         return;
       case "retryFinish":
-        // Preserve the saved working copy for a retry, but a lost reply
-        // may mean the server has already consumed this token.
+        // The server may have published this draft already: Done asks again
+        // and gets that version, but newer text would have no session.
         editor.block();
         stayOrLeave(t("finishFailed"));
         return;
