@@ -637,6 +637,7 @@
     "billing": {
       "addBankAccount": "Add bank account",
       "noBillingData": "No billing details set.",
+      "otherAddressUsed": "Until a billing address is entered, invoices use this one:",
       "removeBankAccount": "Remove bank account",
       "selectCurrencyForRate": "Select a currency to set an hourly rate.",
       "title": "Billing details"

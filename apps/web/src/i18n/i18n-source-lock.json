@@ -3263,6 +3263,7 @@
   "contacts.attorneys.title": "Relationship owners",
   "contacts.billing.addBankAccount": "Add bank account",
   "contacts.billing.noBillingData": "No billing details set.",
+  "contacts.billing.otherAddressUsed": "Until a billing address is entered, invoices use this one:",
   "contacts.billing.removeBankAccount": "Remove bank account",
   "contacts.billing.selectCurrencyForRate": "Select a currency to set an hourly rate.",
   "contacts.billing.title": "Billing details",

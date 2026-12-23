@@ -5,11 +5,12 @@ import {
   BillingAddressFields,
   billingAddressKey,
   billingAddressPayload,
+  OtherInvoiceAddress,
 } from "@/components/billing/billing-address-fields";
+import { useDetailDraft } from "@/hooks/use-detail-draft";
 import {
   ContactDetailForm,
   useContactDetailForm,
-  useDetailDraft,
 } from "@/routes/_protected.contacts/-components/contact-detail-draft";
 import { DetailSection } from "@/routes/_protected.contacts/-components/detail-section.pending";
 import type { ContactData } from "@/routes/_protected.contacts/-components/types";
@@ -35,6 +36,7 @@ export const ContactBillingAddressEditor = ({
   return (
     <DetailSection title={title}>
       <ContactDetailForm form={form}>
+        <OtherInvoiceAddress contact={contact} />
         <BillingAddressFields
           draft={address.value}
           onChange={(value) => form.change(() => address.change(value))}

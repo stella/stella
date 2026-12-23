@@ -375,6 +375,23 @@ describe("buyer snapshot", () => {
     });
   });
 
+  test("a billing address with a part missing is not mixed with another one", () => {
+    expect(
+      buyerSnapshotFromContact({
+        ...contact,
+        billingAddress: { city: "Plzeň", country: "CZ" },
+      }),
+    ).toMatchObject({
+      buyerAddressLine1: null,
+      buyerCity: "Plzeň",
+      buyerPostalCode: null,
+      buyerCountry: "CZ",
+    });
+    expect(
+      buyerSnapshotFromContact({ ...contact, billingAddress: { line1: " " } }),
+    ).toMatchObject({ buyerAddressLine1: "Billing Street 2" });
+  });
+
   test("falls back to the primary address and bounds lengths", () => {
     const snapshot = buyerSnapshotFromContact({
       ...contact,

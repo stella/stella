@@ -5,12 +5,14 @@ import { useTranslations } from "use-intl";
 import type { ContactBillingAddress } from "@stll/api-contract/contact-write";
 import {
   BILLING_ADDRESS_FIELDS,
+  billingAddressOf,
   INVOICE_ADDRESS_FIELDS,
-  invoiceAddressOf,
   missingInvoiceAddressFields,
+  otherInvoiceAddressOf,
 } from "@stll/api-contract/invoice-address";
 import type { BillingAddressField } from "@stll/api-contract/invoice-address";
 import { CONTACT_WRITE_LIMITS } from "@stll/api-contract/limits";
+import { UserText } from "@stll/ui/bidi-text";
 import { Field, FieldError, FieldLabel } from "@stll/ui/field";
 import { Input } from "@stll/ui/input";
 
@@ -42,11 +44,11 @@ const REQUIRED_FIELDS: ReadonlySet<BillingAddressField> = new Set(
 
 export type BillingAddressDraft = Record<BillingAddressField, string>;
 
-/** The address the contact's invoices are made out to, ready to edit. */
+/** The contact's own billing address, ready to edit. */
 export const billingAddressDraft = (
-  contact: Parameters<typeof invoiceAddressOf>[0],
+  contact: Parameters<typeof billingAddressOf>[0],
 ): BillingAddressDraft => {
-  const address = invoiceAddressOf(contact);
+  const address = billingAddressOf(contact);
   return {
     line1: address?.line1 ?? "",
     line2: address?.line2 ?? "",
@@ -85,6 +87,33 @@ export const billingAddressPayload = (
       };
 };
 
+type OtherInvoiceAddressProps = {
+  contact: Parameters<typeof billingAddressOf>[0] &
+    Parameters<typeof otherInvoiceAddressOf>[0];
+};
+
+/** Names the address invoices use while the contact has no billing address. */
+export const OtherInvoiceAddress = ({ contact }: OtherInvoiceAddressProps) => {
+  const t = useTranslations();
+  const other =
+    billingAddressOf(contact) === undefined
+      ? otherInvoiceAddressOf(contact)
+      : undefined;
+  if (other === undefined) {
+    return null;
+  }
+  return (
+    <p className="text-muted-foreground mb-3 text-sm">
+      {t("contacts.billing.otherAddressUsed")}{" "}
+      <UserText>
+        {BILLING_ADDRESS_FIELDS.map((field) => other[field]?.trim())
+          .filter(Boolean)
+          .join(", ")}
+      </UserText>
+    </p>
+  );
+};
+
 type BillingAddressFieldsProps = {
   draft: BillingAddressDraft;
   onChange: (draft: BillingAddressDraft) => void;
@@ -100,6 +129,8 @@ export const BillingAddressFields = ({
 }: BillingAddressFieldsProps) => {
   const t = useTranslations();
   const id = useId();
+  const isRequired = (field: BillingAddressField) =>
+    purpose === "issuing" && REQUIRED_FIELDS.has(field);
   const incomplete =
     !isEmptyBillingAddress(draft) &&
     missingInvoiceAddressFields(draft).length > 0;
@@ -107,7 +138,17 @@ export const BillingAddressFields = ({
     <div className="flex flex-col gap-3">
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
         {BILLING_ADDRESS_FIELDS.map((field) => (
-          <Field key={field}>
+          <Field
+            key={field}
+            // `required` alone takes spaces for an answer.
+            validate={(value) =>
+              isRequired(field) &&
+              typeof value === "string" &&
+              value.trim() === ""
+                ? t("common.required")
+                : null
+            }
+          >
             <FieldLabel htmlFor={`${id}-${field}`}>
               {t(BILLING_ADDRESS_LABELS[field])}
             </FieldLabel>
@@ -117,7 +158,7 @@ export const BillingAddressFields = ({
               onChange={(event) =>
                 onChange({ ...draft, [field]: event.currentTarget.value })
               }
-              required={purpose === "issuing" && REQUIRED_FIELDS.has(field)}
+              required={isRequired(field)}
               value={draft[field]}
             />
             <FieldError />

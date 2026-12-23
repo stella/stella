@@ -855,6 +855,12 @@ test("the client's address is typed over the invoice, which can then be issued",
 
   type(country, "  ");
   await click(messages.common.save);
+  await waitFor(() =>
+    expect(country.closest('[data-slot="field"]')?.textContent).toContain(
+      messages.common.required,
+    ),
+  );
+  expect(toastText("title")).toEqual([]);
   expect(requests).toEqual([]);
 
   type(screen.getByRole("textbox", { name: messages.common.country }), "CZ");
@@ -891,4 +897,40 @@ test("the client's address is typed over the invoice, which can then be issued",
 
   await click(messages.billing.invoiceComposer.issueInvoice);
   await waitFor(() => expect(invoiceStatus).toBe("finalized"));
+});
+
+test("an address someone else saved meanwhile is not overwritten from the invoice", async () => {
+  await mountComposer(StoredPrefillComposer);
+  await click(messages.billing.invoiceComposer.continueToDetails);
+  await click(messages.billing.invoiceComposer.continueToIssue);
+  await click(messages.contacts.communication.addAddress);
+  const { billingAddressCity, billingAddressLine1 } = messages.contacts.fields;
+  const field = async (name: string) =>
+    await screen.findByRole("textbox", { name });
+  const type = async (name: string, value: string) =>
+    fireEvent.change(await field(name), { target: { value } });
+  await type(billingAddressLine1, "Dlouhá 14");
+  await type(billingAddressCity, "Brno");
+  await type(messages.common.country, "CZ");
+
+  const theirs = { line1: "Krátká 3", city: "Olomouc", country: "CZ" };
+  clientAddress = theirs;
+  requests.length = 0;
+  await act(async () => {
+    await clients.at(-1)?.invalidateQueries();
+  });
+
+  expect((await screen.findByRole("alert")).textContent).toContain(
+    messages.errors.apiCodes.versionConflict,
+  );
+  expect(await field(billingAddressLine1)).toHaveProperty("value", "Dlouhá 14");
+  expect(
+    button(messages.common.save).getAttribute("aria-disabled") === "true" ||
+      button(messages.common.save).disabled,
+  ).toBe(true);
+
+  await click(messages.common.reload);
+  expect(await field(billingAddressLine1)).toHaveProperty("value", "Krátká 3");
+  expect(requests.filter((request) => request.startsWith("POST"))).toEqual([]);
+  expect(clientAddress).toEqual(theirs);
 });

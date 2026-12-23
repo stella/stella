@@ -30,16 +30,32 @@ type ContactAddresses = {
   addresses: readonly ContactAddress[] | null;
 };
 
-/**
- * The address a contact's invoices are made out to: its billing address when
- * it has one, else its billing-type address, else its primary address.
- */
-export const invoiceAddressOf = ({
-  addresses,
+/** The billing address as stored on the contact, however much of it is filled
+ *  in; undefined when no part is. */
+export const billingAddressOf = ({
   billingAddress,
-}: ContactAddresses): ContactBillingAddress | undefined =>
-  billingAddress?.line1 !== undefined
+}: Pick<ContactAddresses, "billingAddress">):
+  ContactBillingAddress | undefined =>
+  billingAddress !== null &&
+  BILLING_ADDRESS_FIELDS.some((field) => Boolean(billingAddress[field]?.trim()))
     ? billingAddress
-    : (addresses?.find((entry) => entry.type === "billing") ??
-      addresses?.find((entry) => entry.isPrimary) ??
-      addresses?.at(0));
+    : undefined;
+
+/** The address invoices use for a contact without a billing address: its
+ *  billing-type address, else its primary address. */
+export const otherInvoiceAddressOf = ({
+  addresses,
+}: Pick<ContactAddresses, "addresses">): ContactBillingAddress | undefined =>
+  addresses?.find((entry) => entry.type === "billing") ??
+  addresses?.find((entry) => entry.isPrimary) ??
+  addresses?.at(0);
+
+/**
+ * The address a contact's invoices are made out to. A billing address with a
+ * part missing is still the one meant: it is never completed from, or replaced
+ * by, another address, and `missingInvoiceAddressFields` says what it lacks.
+ */
+export const invoiceAddressOf = (
+  contact: ContactAddresses,
+): ContactBillingAddress | undefined =>
+  billingAddressOf(contact) ?? otherInvoiceAddressOf(contact);

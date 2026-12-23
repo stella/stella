@@ -637,6 +637,7 @@
     "billing": {
       "addBankAccount": "إضافة حساب مصرفي",
       "noBillingData": "لم تُحدَّد أي تفاصيل فوترة.",
+      "otherAddressUsed": "إلى أن يُدخَل عنوان للفوترة، تستخدم الفواتير هذا العنوان:",
       "removeBankAccount": "إزالة الحساب المصرفي",
       "selectCurrencyForRate": "اختر عملة لتحديد الأجر بالساعة.",
       "title": "تفاصيل الفوترة"

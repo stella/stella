@@ -1,10 +1,7 @@
-import { useState } from "react";
-
 import { useQuery } from "@tanstack/react-query";
 import { Result } from "better-result";
 import { useTranslations } from "use-intl";
 
-import { missingInvoiceAddressFields } from "@stll/api-contract/invoice-address";
 import { UserText } from "@stll/ui/bidi-text";
 import { Button } from "@stll/ui/button";
 import {
@@ -24,19 +21,19 @@ import {
   BillingAddressFields,
   billingAddressKey,
   billingAddressPayload,
+  OtherInvoiceAddress,
 } from "@/components/billing/billing-address-fields";
-import type { BillingAddressDraft } from "@/components/billing/billing-address-fields";
 import {
   BlockingFields,
   useBlockingSubmission,
 } from "@/components/blocking-form";
 import { ContactReadError } from "@/components/contact-read-error";
+import { DraftConflictNotice } from "@/components/draft-conflict-notice";
+import { useDetailDraft } from "@/hooks/use-detail-draft";
 import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
 import { useUpdateContact } from "@/lib/contacts/mutations";
 import { contactOptions } from "@/lib/contacts/queries";
 import { detached } from "@/lib/detached";
-import { INVOICE_ISSUE_ERROR_KEYS } from "@/lib/errors/invoice-issue";
-import { notifyUserProblem } from "@/lib/errors/user-toast";
 import { toSafeId } from "@/lib/safe-id";
 
 type BillingAddressDialogProps = {
@@ -72,37 +69,25 @@ const BillingAddressForm = ({
   onClose,
 }: BillingAddressFormProps) => {
   const t = useTranslations();
+  const title = t("contacts.fields.billingAddress");
   const { activeOrganizationId } = useAuthenticatedUser();
   const contact = useQuery(contactOptions(activeOrganizationId, contactId));
   const updateContact = useUpdateContact();
-  const [edit, setEdit] = useState<BillingAddressDraft | null>(null);
-  const stored =
-    contact.data === undefined ? null : billingAddressDraft(contact.data);
-  const draft = edit ?? stored;
+  const loaded = contact.data !== undefined;
+  const address = useDetailDraft(
+    billingAddressDraft(contact.data ?? { billingAddress: null }),
+    billingAddressKey,
+  );
   const submission = useBlockingSubmission({
-    validate: () => {
-      if (draft === null) {
-        return false;
-      }
-      if (missingInvoiceAddressFields(draft).length > 0) {
-        notifyUserProblem(
-          "expected",
-          t(INVOICE_ISSUE_ERROR_KEYS.invoice_buyer_address_missing),
-        );
-        return false;
-      }
-      return true;
-    },
+    // The fields say what they lack.
+    validate: () => loaded && !address.conflict,
     onSubmit: async () => {
-      if (draft === null) {
-        return;
-      }
       const saved = await Result.tryPromise(
         async () =>
           await updateContact.mutateAsync({
             organizationId: toSafeId<"organization">(activeOrganizationId),
             contactId: toSafeId<"contact">(contactId),
-            billingAddress: billingAddressPayload(draft),
+            billingAddress: billingAddressPayload(address.value),
           }),
       );
       // useUpdateContact says why it was refused. The typed address stays.
@@ -114,6 +99,13 @@ const BillingAddressForm = ({
     },
   });
 
+  let disabledReason = t("common.loading");
+  if (address.conflict) {
+    disabledReason = t("errors.apiCodes.versionConflict");
+  } else if (contact.isError) {
+    disabledReason = t("common.somethingWentWrong");
+  }
+
   let content = (
     <div aria-hidden className="grid grid-cols-1 gap-3 sm:grid-cols-2">
       {["a", "b", "c", "d", "e", "f"].map((key) => (
@@ -121,13 +113,24 @@ const BillingAddressForm = ({
       ))}
     </div>
   );
-  if (draft !== null) {
+  if (contact.data !== undefined) {
     content = (
-      <BillingAddressFields
-        draft={draft}
-        onChange={setEdit}
-        purpose="issuing"
-      />
+      <>
+        <OtherInvoiceAddress contact={contact.data} />
+        <BillingAddressFields
+          draft={address.value}
+          onChange={address.change}
+          purpose="issuing"
+        />
+        {/* The address saved from here arrives before the dialog closes. */}
+        <DraftConflictNotice
+          conflicts={
+            address.conflict && !submission.pending
+              ? [{ label: title, release: address.release }]
+              : []
+          }
+        />
+      </>
     );
   } else if (contact.isError) {
     content = (
@@ -143,16 +146,12 @@ const BillingAddressForm = ({
   return (
     <Form
       aria-busy={submission.pending}
-      dirty={
-        edit !== null &&
-        stored !== null &&
-        billingAddressKey(edit) !== billingAddressKey(stored)
-      }
+      dirty={address.dirty}
       layout="sections"
       onSubmit={submission.submit}
     >
       <DialogHeader>
-        <DialogTitle>{t("contacts.fields.billingAddress")}</DialogTitle>
+        <DialogTitle>{title}</DialogTitle>
         <DialogDescription>
           {contact.data !== undefined && (
             <UserText>{contact.data.displayName}</UserText>
@@ -166,10 +165,8 @@ const BillingAddressForm = ({
             {t("common.cancel")}
           </Button>
           <Button
-            disabled={draft === null}
-            disabledReason={t(
-              contact.isError ? "common.somethingWentWrong" : "common.loading",
-            )}
+            disabled={!loaded || address.conflict}
+            disabledReason={disabledReason}
             loading={submission.pending}
             type="submit"
           >

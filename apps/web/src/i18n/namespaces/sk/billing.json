@@ -637,6 +637,7 @@
     "billing": {
       "addBankAccount": "Pridať bankový účet",
       "noBillingData": "Žiadne fakturačné údaje.",
+      "otherAddressUsed": "Kým nie je vyplnená fakturačná adresa, na faktúrach sa použije táto:",
       "removeBankAccount": "Odstrániť bankový účet",
       "selectCurrencyForRate": "Na nastavenie hodinovej sadzby vyberte menu.",
       "title": "Fakturačné údaje"
