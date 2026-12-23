@@ -1,5 +1,11 @@
 # @stll/cli
 
+## 9.17.1
+
+### Patch Changes
+
+- [#12375](https://github.com/stella/stella/pull/12375) [`83d448f`](https://github.com/stella/stella/commit/83d448ffddd525ff5b706847b6ff76b27aeddb2c) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Export `FINALIZE_CLAIM_TIMEOUT_MS` from the generated document version upload transport module.
+
 ## 9.17.0
 
 ### Minor Changes

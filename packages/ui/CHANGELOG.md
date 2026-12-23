@@ -1,5 +1,22 @@
 # @stll/ui
 
+## 0.129.0
+
+### Minor Changes
+
+- [#12362](https://github.com/stella/stella/pull/12362) [`2f85b53`](https://github.com/stella/stella/commit/2f85b5313c86ea7ab9756bc6ce20b3b45e91a2da) Thanks [@jan-kubica](https://github.com/jan-kubica)! - `FlutedGlass` draws the brand's glass by itself, without `darkSrc` and `lightSrc`, and `fluted-glass-artwork` exports the same drawing as SVG for pages and images outside React.
+
+- [#12328](https://github.com/stella/stella/pull/12328) [`a89bc45`](https://github.com/stella/stella/commit/a89bc454da9af2a899e5d85a6a89c2f8730cfeb3) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Add `fluted-glass`, `step-progress` and `sidebar-preview-frame`, the parts a setup screen is built from, and a `text` variant of the select trigger: the current value as a row's quiet second line that opens the list.
+
+- [#12385](https://github.com/stella/stella/pull/12385) [`640b441`](https://github.com/stella/stella/commit/640b441f062b46d26ea93c81b82d68047e9a6f3d) Thanks [@jan-kubica](https://github.com/jan-kubica)! - `BrandOpening` shows the brand's glass, its logo and one sentence before the first step of an app or an add-in, and leaves by itself.
+
+- [#12339](https://github.com/stella/stella/pull/12339) [`b5f3b0c`](https://github.com/stella/stella/commit/b5f3b0cee24231249ccac67cff93dc62c63c373d) Thanks [@jan-kubica](https://github.com/jan-kubica)! - `DestructiveConfirm` asks once before one item is deleted. It runs the action
+  once, stays open while it is pending, and shows a failure in the dialog.
+
+### Patch Changes
+
+- [#12380](https://github.com/stella/stella/pull/12380) [`114a08c`](https://github.com/stella/stella/commit/114a08c3f2f11c4bf59ae68da0dcdd8bc0481206) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Keep the ellipsis and the end of a middle-truncated name visible at any width
+
 ## 0.128.0
 
 ### Minor Changes
