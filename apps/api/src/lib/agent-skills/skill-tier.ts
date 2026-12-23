@@ -1,5 +1,8 @@
 import { type SQL, sql } from "drizzle-orm";
 
+import { ORGANIZATION_ROLE_NAMES } from "@stll/auth-model";
+import { roleAllows } from "@stll/permissions";
+
 import { agentSkillWriteCondition } from "@/api/db/rls";
 import type { SkillTier } from "@/api/db/schema";
 import {
@@ -41,8 +44,15 @@ const SKILL_WRITES = {
   edit: { tier: "edit", permission: "update" },
   /** The skill itself. */
   delete: { tier: "admin", permission: "delete" },
+  /** Who has access to it. */
+  share: { tier: "admin", permission: "delete" },
 } as const;
 export type SkillWrite = keyof typeof SKILL_WRITES;
+
+/** The roles a grant of Admin gives anything beyond reading. */
+export const SKILL_ADMIN_ROLES = ORGANIZATION_ROLE_NAMES.filter((role) =>
+  roleAllows(role, { agentSkill: [SKILL_WRITES.share.permission] }),
+);
 
 const TIERS_WITH = {
   edit: ["edit", "admin"],

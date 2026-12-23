@@ -1,3 +1,6 @@
+import listSkillAccess from "@/api/handlers/skills/access/list";
+import removeSkillAccess from "@/api/handlers/skills/access/remove";
+import updateSkillAccess from "@/api/handlers/skills/access/update";
 import listSkillCommands from "@/api/handlers/skills/commands/list";
 import createSkillComment from "@/api/handlers/skills/comments/create";
 import deleteSkillComment from "@/api/handlers/skills/comments/delete";
@@ -58,6 +61,9 @@ export const skillsRoute = mount(
     ),
     routes({
       "/": { GET: listSkills, POST: createSkill },
+      "/access/list": { GET: listSkillAccess },
+      "/access/set": { POST: updateSkillAccess },
+      "/access/remove": { POST: removeSkillAccess },
       "/commands": { GET: listSkillCommands },
       "/:skillId": { GET: getSkill, PATCH: updateSkill, DELETE: deleteSkill },
       "/:skillId/publish": { POST: publishSkill },
