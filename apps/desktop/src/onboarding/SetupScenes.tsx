@@ -292,7 +292,7 @@ const SavedVersion = ({ className }: { className: string }) => {
   );
 };
 
-export const SavedWorkScene = () => (
+const SavedWorkScene = () => (
   <Scene name="saved-work">
     <DocumentSheet className="absolute start-14 -end-24 top-18 -bottom-10" />
     <SavedVersion className="absolute start-8 bottom-32" />

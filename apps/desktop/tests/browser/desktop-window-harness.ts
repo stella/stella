@@ -517,14 +517,14 @@ export const openHeldOpening = async (
   await page.addInitScript(() => {
     new MutationObserver((_changes, observer) => {
       const pane = document.querySelector("[data-opening]");
-      if (!pane) {
+      if (!(pane instanceof HTMLElement)) {
         return;
       }
       observer.disconnect();
       for (const animation of pane.getAnimations({ subtree: true })) {
         animation.pause();
       }
-      pane.dataset.held = "";
+      pane.dataset["held"] = "";
     }).observe(document, { childList: true, subtree: true });
   });
   await loadOnboardingWindow(page, tour("welcome"), options);

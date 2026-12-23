@@ -2,14 +2,14 @@
  * BrandOpening (brand-opening.tsx). Without motion it is one still picture;
  * with it the glass comes up first, then the logo and the sentence. Either way
  * the first step follows by itself: `opening-whole-length` moves nothing and
- * ends when the sentence has been read.
+ * ends when the sentence has been read, and `opening-leaves` ends when nothing
+ * of it is on view.
  */
 [data-opening] {
   animation: opening-whole-length 2800ms;
-  transition: opacity 200ms ease-out;
 }
 [data-opening="leaving"] {
-  opacity: 0;
+  animation: opening-leaves 200ms ease-out both;
 }
 [data-opening-words] {
   transition: opacity 180ms ease-out;
@@ -26,16 +26,16 @@
 
 @media (prefers-reduced-motion: no-preference) {
   [data-opening] {
+    --opening-aside: 50%;
     animation-duration: 5200ms;
-    transition:
-      transform 950ms cubic-bezier(0.65, 0, 0.35, 1),
-      opacity 320ms ease-out 720ms;
+  }
+  [dir="rtl"] [data-opening] {
+    --opening-aside: -50%;
   }
   [data-opening="leaving"] {
-    transform: translateX(50%);
-  }
-  [dir="rtl"] [data-opening="leaving"] {
-    transform: translateX(-50%);
+    animation:
+      opening-slides 950ms cubic-bezier(0.65, 0, 0.35, 1) both,
+      opening-leaves 320ms ease-out 720ms both;
   }
 
   [data-opening-glass] {
@@ -65,6 +65,16 @@
   from,
   to {
     visibility: visible;
+  }
+}
+@keyframes opening-leaves {
+  to {
+    opacity: 0;
+  }
+}
+@keyframes opening-slides {
+  to {
+    transform: translateX(var(--opening-aside));
   }
 }
 @keyframes opening-glass {

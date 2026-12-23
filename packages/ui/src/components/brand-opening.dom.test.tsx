@@ -17,9 +17,12 @@ const STYLES = await Bun.file(
   new URL("brand-opening.css", import.meta.url),
 ).text();
 
-/** The animation the opening's own box runs: it lasts as long as the
- *  opening, and its end is what opens it. */
+/** The animations the opening's own box runs: the first lasts as long as the
+ *  opening, and its end is what opens it; the other takes it away. */
 const WHOLE_OPENING = /\[data-opening\] \{\s*animation: ([\w-]+)/u.exec(
+  STYLES,
+)?.[1];
+const LEAVES = /\[data-opening="leaving"\] \{\s*animation: ([\w-]+)/u.exec(
   STYLES,
 )?.[1];
 
@@ -29,13 +32,6 @@ const pane = (container: HTMLElement) => {
     throw new TypeError("The opening is not on view");
   }
   return opening;
-};
-
-/** The test DOM's own transition event does not say which property ended. */
-const transitionEnd = (element: Element, propertyName: string) => {
-  const event = new Event("transitionend", { bubbles: true });
-  Object.defineProperty(event, "propertyName", { value: propertyName });
-  fireEvent(element, event);
 };
 
 describe("BrandOpening", () => {
@@ -73,9 +69,41 @@ describe("BrandOpening", () => {
     const opening = pane(container);
     expect(opening.hasAttribute("inert")).toBe(true);
     // The slide ends before the fade does.
-    transitionEnd(opening, "transform");
+    fireEvent.animationEnd(opening, { animationName: "opening-slides" });
     expect(container.querySelector("[data-opening]")).not.toBeNull();
-    transitionEnd(opening, "opacity");
+    fireEvent.animationEnd(opening, { animationName: LEAVES });
     expect(container.querySelector("[data-opening]")).toBeNull();
   });
+
+  // Setup can be started again in the window that already played it.
+  for (const stage of ["gone", "still leaving"] as const) {
+    test(`plays and leaves again (the last one is ${stage})`, () => {
+      const opening = (leaving: boolean) => (
+        <BrandOpening
+          claim="Clarity in every case."
+          leaving={leaving}
+          onOpened={() => {}}
+        />
+      );
+      const { container, rerender } = render(opening(false));
+      rerender(opening(true));
+      if (stage === "gone") {
+        fireEvent.animationEnd(pane(container), { animationName: LEAVES });
+        expect(container.querySelector("[data-opening]")).toBeNull();
+      }
+
+      rerender(opening(false));
+      expect(container.querySelector("[data-opening=shown]")).not.toBeNull();
+      expect(pane(container).hasAttribute("inert")).toBe(false);
+      fireEvent.animationStart(pane(container), {
+        animationName: WHOLE_OPENING,
+      });
+
+      // It is seen leaving this time too, and is gone after it.
+      rerender(opening(true));
+      expect(container.querySelector("[data-opening=leaving]")).not.toBeNull();
+      fireEvent.animationEnd(pane(container), { animationName: LEAVES });
+      expect(container.querySelector("[data-opening]")).toBeNull();
+    });
+  }
 });

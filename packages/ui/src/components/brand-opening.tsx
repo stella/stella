@@ -13,9 +13,10 @@ type BrandOpeningProps = {
   onOpened: () => void;
 };
 
-/** Names the animation in brand-opening.css that lasts as long as the
- *  opening. */
+/** The animations in brand-opening.css whose ends move the opening on: it has
+ *  been read, and it has left. */
 const WHOLE_OPENING = "opening-whole-length";
+const LEAVES = "opening-leaves";
 
 /** The first thing someone sees of stella, once: the glass, the logo and one
  *  sentence, each after the other, and then it opens onto the first step. It
@@ -34,15 +35,22 @@ export const BrandOpening = ({
     const onPress = () => {
       hurry(pane.current);
     };
-    window.addEventListener("keydown", onPress);
+    // A screen reader's own keys start with one of these.
+    const onKey = ({ altKey, ctrlKey, metaKey, shiftKey }: KeyboardEvent) => {
+      if (!altKey && !ctrlKey && !metaKey && !shiftKey) {
+        onPress();
+      }
+    };
+    window.addEventListener("keydown", onKey);
     window.addEventListener("pointerdown", onPress);
     return () => {
-      window.removeEventListener("keydown", onPress);
+      window.removeEventListener("keydown", onKey);
       window.removeEventListener("pointerdown", onPress);
     };
   }, []);
 
-  if (gone) {
+  // Back from the first step, it is on view again and plays from its start.
+  if (gone && leaving) {
     return null;
   }
   return (
@@ -53,11 +61,13 @@ export const BrandOpening = ({
       onAnimationEnd={({ animationName }) => {
         if (animationName === WHOLE_OPENING) {
           onOpened();
+        } else if (animationName === LEAVES) {
+          setGone(true);
         }
       }}
-      onTransitionEnd={({ currentTarget, propertyName, target }) => {
-        if (target === currentTarget && propertyName === "opacity") {
-          setGone(true);
+      onAnimationStart={({ animationName }) => {
+        if (animationName === WHOLE_OPENING) {
+          setGone(false);
         }
       }}
       ref={pane}

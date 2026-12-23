@@ -22,6 +22,7 @@ if (!nextStep) {
 }
 
 const WINDOW = { platform: "mac", scheme: "light" } as const;
+const NARROW_PANE = 320;
 
 test.afterEach(async ({ page }) => {
   expect(await unexpectedNativeCalls(page)).toEqual([]);
@@ -47,11 +48,18 @@ for (const motion of ["reduce", "no-preference"] as const) {
   });
 }
 
-for (const press of ["key", "pointer"] as const) {
-  test(`a ${press} press brings the first step sooner`, async ({ page }) => {
+for (const [press, motion] of [
+  ["key", "reduce"],
+  ["key", "no-preference"],
+  ["pointer", "no-preference"],
+] as const) {
+  test(`a ${press} press brings the first step sooner (motion: ${motion})`, async ({
+    page,
+  }) => {
     const opening = await openHeldOpening(page, {
       ...WINDOW,
       language: "en",
+      motion,
       next: nextStep,
     });
     // Slowed so far that the press, and not the wait, is what moves it on.
@@ -61,6 +69,18 @@ for (const press of ["key", "pointer"] as const) {
         animation.play();
       }
     });
+
+    // A screen reader's own keys leave it alone.
+    await page.keyboard.press("Control+Alt+ArrowRight");
+    const fastest = await opening.evaluate((pane) =>
+      Math.max(
+        ...pane
+          .getAnimations({ subtree: true })
+          .map(({ playbackRate }) => playbackRate),
+      ),
+    );
+    expect(fastest).toBeLessThan(1);
+
     if (press === "key") {
       await page.keyboard.press("Enter");
     } else {
@@ -96,5 +116,13 @@ for (const [language, claim] of Object.entries(BRAND_CLAIM)) {
       .toBeLessThanOrEqual(size[1] - WINDOW_EDGE_INSET);
     expect.soft(mark.y).toBeGreaterThanOrEqual(WINDOW_EDGE_INSET);
     expect.soft(mark.y + mark.height).toBeLessThanOrEqual(words.y);
+
+    // An add-in shows the same opening in a pane this wide.
+    const cut = await opening.evaluate((pane, width) => {
+      pane.style.width = `${width}px`;
+      const line = pane.querySelector("[data-opening-sentence]");
+      return line === null || line.scrollWidth > line.clientWidth;
+    }, NARROW_PANE);
+    expect.soft(cut).toBe(false);
   });
 }
