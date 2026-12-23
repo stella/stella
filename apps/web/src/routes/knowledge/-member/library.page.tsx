@@ -507,6 +507,7 @@ const EditionLabel = ({ label }: { label: string | null }) =>
 type LibraryWorkMenuProps = {
   work: LibraryInspectorWork;
   primaryEdition: LibraryInspectorWork["editions"][number] | null;
+  /** Only a reading started here: the server refuses one beside another. */
   isBeingRead: boolean;
   collections: readonly LibraryCollectionItem[];
   activeCollection: LibraryCollectionItem | null;
@@ -812,7 +813,7 @@ const LibraryWorkRow = ({
         canDelete={canDelete}
         collections={collections}
         isBeingRead={
-          status?.markStatus === "pending" || status?.markStatus === "running"
+          primaryEdition !== null && readingEditionIds.has(primaryEdition.id)
         }
         onDeleteWork={onDeleteWork}
         onReadAgain={onReadAgain}

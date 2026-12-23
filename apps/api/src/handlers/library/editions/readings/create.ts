@@ -1,5 +1,5 @@
 import { Result } from "better-result";
-import { and, desc, eq } from "drizzle-orm";
+import { and, eq, inArray, sql } from "drizzle-orm";
 
 import {
   LIBRARY_EDITION_BEING_READ_CODE,
@@ -75,29 +75,23 @@ const isBeingRead = async ({
   organizationId,
   editionId,
 }: EditionScope): Promise<boolean> => {
-  const [newest] = await tx
-    .select({
-      parseStatus: libraryRevisions.parseStatus,
-      updatedAt: libraryRevisions.updatedAt,
-    })
+  // Files added meanwhile make a newer revision, so any may be the one read.
+  const [running] = await tx
+    .select({ id: libraryRevisions.id })
     .from(libraryRevisions)
     .where(
       and(
         eq(libraryRevisions.editionId, editionId),
         eq(libraryRevisions.organizationId, organizationId),
+        inArray(libraryRevisions.parseStatus, ["queued", "processing"]),
+        sql`${libraryRevisions.updatedAt} > now() - make_interval(secs => ${READING_HOLDS_EDITION_MS / 1000})`,
       ),
     )
-    .orderBy(desc(libraryRevisions.revisionNumber))
     .limit(1);
-  return (
-    newest !== undefined &&
-    (newest.parseStatus === "queued" || newest.parseStatus === "processing") &&
-    Temporal.Now.instant().epochMilliseconds - newest.updatedAt.getTime() <
-      READING_HOLDS_EDITION_MS
-  );
+  return running !== undefined;
 };
 
-/** Units of the files the text people read is without; null without a text. */
+/** Units of its files a revision is without; null where it has no text. */
 const readUnitsMissing = async ({
   tx,
   organizationId,
@@ -151,16 +145,25 @@ const readLibraryEditionAgain = createSafeRootHandler(
         if (!files || !edition) {
           return null;
         }
+        if (files.type === "incomplete") {
+          return { edition, files, unitsMissing: null };
+        }
+        const { activeRevisionId, restoredFromRevisionId } = files;
+        const missingNow = await readUnitsMissing({
+          ...scope,
+          revisionId: activeRevisionId,
+        });
+        // What the files that come back lacked was never counted in the text
+        // people read, so it is no loss now.
+        const missingInRestored = await readUnitsMissing({
+          ...scope,
+          revisionId: restoredFromRevisionId,
+        });
         return {
           edition,
           files,
           unitsMissing:
-            files.type === "complete"
-              ? await readUnitsMissing({
-                  ...scope,
-                  revisionId: files.activeRevisionId,
-                })
-              : null,
+            missingNow === null ? null : missingNow + (missingInRestored ?? 0),
         };
       }),
     );

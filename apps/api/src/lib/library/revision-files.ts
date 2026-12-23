@@ -341,6 +341,8 @@ type EditionFiles =
       /** The revision readers see, which a new one replaces. */
       activeRevisionId: SafeId<"libraryRevision"> | null;
       files: ListedRevisionFile[];
+      /** The revision that files missing from the one above come back from. */
+      restoredFromRevisionId: SafeId<"libraryRevision"> | null;
     }
   | { type: "incomplete" };
 
@@ -367,7 +369,12 @@ export const readEditionFiles = async ({
     recordAuditEvent,
   });
   if (!first) {
-    return { type: "complete", activeRevisionId, files: [] };
+    return {
+      type: "complete",
+      activeRevisionId,
+      files: [],
+      restoredFromRevisionId: null,
+    };
   }
   const [latest] = await tx
     .select({ id: libraryRevisions.id })
@@ -403,6 +410,7 @@ export const readEditionFiles = async ({
     type: "complete",
     activeRevisionId,
     files: [...withFreePartIds(missing, rows), ...rows],
+    restoredFromRevisionId: missing.length > 0 ? first.revisionId : null,
   };
 };
 

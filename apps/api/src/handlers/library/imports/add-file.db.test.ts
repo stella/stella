@@ -21,6 +21,7 @@ import {
   librarySourceFiles,
   libraryWorks,
 } from "@/api/db/schema";
+import { createSafeDb } from "@/api/db/scoped";
 import { envBase } from "@/api/env-base";
 import markSection from "@/api/handlers/library/editions/annotations/create";
 import listSectionMarks from "@/api/handlers/library/editions/annotations/list";
@@ -301,18 +302,30 @@ const openLibrary = async (store: ReturnType<typeof startFakeS3>) => {
       editionId: SafeId<"libraryEdition">,
       {
         role = "owner",
+        organization = "own",
         onStep,
       }: {
         role?: "intern" | "owner";
+        organization?: "other" | "own";
         /** Called whenever the reading is about to touch the database. */
         onStep?: () => Promise<void>;
       } = {},
     ) => {
-      const actor = context({
+      const own = context({
         role,
         method: "POST",
         route: "/v1/library/editions/:editionId/readings",
       });
+      const { orgB, userB1 } = fixture.ids;
+      const actor =
+        organization === "own"
+          ? own
+          : {
+              ...own,
+              session: { activeOrganizationId: orgB },
+              user: { id: userB1 },
+              safeDb: createSafeDb(testDb, [], orgB, userB1),
+            };
       const observed = interceptSafeDb(
         actor.safeDb,
         (run) =>
@@ -329,12 +342,13 @@ const openLibrary = async (store: ReturnType<typeof startFakeS3>) => {
         }),
       );
     },
-    /** Says of the text people read that so many units of its files are missing. */
+    /** Says of a revision that so many units of its files are missing. */
     setMissing: async (
       editionId: SafeId<"libraryEdition">,
       missing: number,
+      revisionNumber = 1,
     ) => {
-      const revisionId = await revisionOf(editionId, 1);
+      const revisionId = await revisionOf(editionId, revisionNumber);
       const [row] = await testDb
         .select({ manifest: libraryRevisions.completenessManifest })
         .from(libraryRevisions)
@@ -726,9 +740,9 @@ describe("reading the files of a book again", () => {
       await library.readAgain(editionId);
       const events = (await eventsOf([editionId])).slice(before);
       expect(events.length).toBeGreaterThan(0);
-      expect(new Set(events.map(({ action }) => action))).toEqual(
-        new Set(["update"]),
-      );
+      expect(
+        new Set(events.map(({ action, userId }) => `${action} ${userId}`)),
+      ).toEqual(new Set([`update ${fixture.ids.userA1}`]));
     });
   });
 
@@ -743,7 +757,26 @@ describe("reading the files of a book again", () => {
       expect(
         await library.readAgain(editionId, { role: "intern" }),
       ).toMatchObject(LIBRARY_FORBIDDEN);
+      expect(
+        await library.readAgain(editionId, { organization: "other" }),
+      ).toMatchObject({ code: 404 });
       expect(await read(editionId)).toEqual(before);
+    });
+  });
+
+  test("a file that comes back may lack what it always lacked", async () => {
+    await withLibrary(async (library) => {
+      const { add, create, forget, leaveOut, read, setMissing } = library;
+      const editionId = await create("edition", fileOf("louky", ["Louky"]));
+      await add("direct", editionId, fileOf("mraky", ["Mraky"]));
+      await leaveOut(editionId, "louky.md");
+      await forget(editionId);
+      await setMissing(editionId, 1, 1);
+      await setMissing(editionId, -1, 2);
+      expect(await library.readAgain(editionId)).toMatchObject({
+        parseStatus: "ready",
+      });
+      expect((await read(editionId)).titles).toEqual(["Louky", "Mraky"]);
     });
   });
 
@@ -784,6 +817,15 @@ describe("reading the files of a book again", () => {
         response: { code: LIBRARY_EDITION_BEING_READ_CODE },
       });
       expect(await read(editionId)).toEqual(before);
+    });
+    await withLibrary(async (library) => {
+      const { add, create, startReading } = library;
+      const editionId = await create("import", fileOf("louky", ["Louky"]));
+      await startReading(editionId, 0);
+      await add("direct", editionId, fileOf("mraky", ["Mraky"]));
+      expect(await library.readAgain(editionId)).toMatchObject({
+        response: { code: LIBRARY_EDITION_BEING_READ_CODE },
+      });
     });
     await withLibrary(async (library) => {
       const editionId = await library.create(
