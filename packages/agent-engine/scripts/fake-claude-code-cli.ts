@@ -322,6 +322,13 @@ const stream = (event: object): FakeStep => ({
   },
 });
 
+const strayAnswer = (requestId: string): FakeStep => ({
+  emit: {
+    type: "control_response",
+    response: { subtype: "success", request_id: requestId, response: {} },
+  },
+});
+
 const canUseTool = (
   toolUseId: string,
   toolName: string,
@@ -1835,6 +1842,18 @@ export const FAKE_SCENARIOS = {
     result(),
   ],
   malformed: [...freshTurn(), { raw: "{this is not json" }, { sleep: 5000 }],
+  /** An answer repeated once more than the CLI repeats it. */
+  answer_repeated_twice: [
+    ...freshTurn(),
+    { control: { subtype: "future_request" } },
+    strayAnswer("cli-1"),
+    { sleep: 5000 },
+  ],
+  answer_to_nothing: [
+    ...freshTurn(),
+    strayAnswer("never-asked"),
+    { sleep: 5000 },
+  ],
   /** Alive but silent: `initialize` is never answered. */
   unresponsive: [{ sleep: 60_000 }],
   /** A first launch too slow to answer `initialize`; the next one is not. */
@@ -2691,6 +2710,10 @@ export const run = async (
         case "control_request":
           return "requests";
         case "control_response":
+          // As the CLI does: every answer it reads comes back as written.
+          if (hasClaudeFlag(process.argv, "--replay-user-messages")) {
+            write(message);
+          }
           return "responses";
         case "user": {
           if (
