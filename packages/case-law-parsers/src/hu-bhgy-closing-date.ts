@@ -518,6 +518,19 @@ const candidatesOf = (
   return candidates;
 };
 
+/**
+ * The year a Hungarian docket was opened (`B.108/2023/24` → 2023), or null for
+ * a docket without one. A decision is never dated before that year.
+ */
+export const huDocketYearOf = (caseNumber: string): number | null => {
+  const docket = DECISION_DOCKET_GRAMMARS.HUN.parse(caseNumber);
+  return docket === null
+    ? null
+    : parseIntegerToken(
+        /\/(\d{4})(?:\/|\.?$)/u.exec(docket.formatted)?.[1],
+      ).unwrapOr(null);
+};
+
 export const readHuClosingDateFallback = ({
   ast,
   indentedLines,
@@ -549,13 +562,7 @@ export const readHuClosingDateFallback = ({
         ] as const,
     ),
   );
-  const docket = DECISION_DOCKET_GRAMMARS.HUN.parse(listedCaseNumber);
-  const docketYear =
-    docket === null
-      ? null
-      : parseIntegerToken(
-          /\/(\d{4})(?:\/|\.?$)/u.exec(docket.formatted)?.[1],
-        ).unwrapOr(null);
+  const docketYear = huDocketYearOf(listedCaseNumber);
   const evidence: FallbackEvidence = {
     reproducedDecisionLabel: source.reproducedDecisionLabel,
     candidates,
