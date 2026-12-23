@@ -1876,6 +1876,28 @@ export const installPgliteCaseLawObservationFence = async (
   }
 };
 
+/** Install the record of dropped copies from the production migration after schema push. */
+export const installPgliteCaseLawDroppedCopies = async (
+  db: PgliteSchemaDb,
+): Promise<void> => {
+  const statements = readMigrationStatements(
+    nodePath.join(
+      DRIZZLE_DIR,
+      "20261223140000_case_law_dropped_copies",
+      "migration.sql",
+    ),
+  ).filter((statement) =>
+    /^CREATE (?:FUNCTION|TRIGGER) /u.test(executableSql(statement)),
+  );
+  if (statements.length !== 11) {
+    panic("Expected the three dropped-copy functions and eight triggers");
+  }
+  for (const statement of statements) {
+    // db-await-in-loop: each function precedes the triggers that execute it
+    await db.execute(sql.raw(statement));
+  }
+};
+
 /** Install parsed-input invalidation from the production migration after schema push. */
 export const installPgliteCaseLawParsedSourceInvalidation = async (
   db: PgliteSchemaDb,

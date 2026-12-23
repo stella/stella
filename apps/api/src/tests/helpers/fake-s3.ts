@@ -57,6 +57,8 @@ export type FakeS3Failure = {
   readonly keyIncludes?: string;
   /** How many matching requests fail; one when omitted. */
   readonly times?: number;
+  /** A PUT that is applied all the same: only its answer is lost. */
+  readonly appliesPut?: true;
 };
 
 export type FakeS3HoldMatch = {
@@ -156,7 +158,8 @@ const errorResponse = (code: string, status: number, key: string): Response =>
 
 type PutRefusalOptions = {
   bytes: Uint8Array;
-  exists: boolean;
+  /** The stored object's validator; undefined when the key is empty. */
+  etag: string | undefined;
   headers: Headers;
   ifNoneMatch: string | null;
   key: string;
@@ -164,17 +167,24 @@ type PutRefusalOptions = {
 
 /**
  * Why the store refuses a plain PUT, or null: a create-only write onto an
- * existing key, or, like the real store, a stated digest the body does not
- * match.
+ * existing key, a replacing write over another version than it names, or,
+ * like the real store, a stated digest the body does not match.
  */
 const putRefusal = ({
   bytes,
-  exists,
+  etag,
   headers,
   ifNoneMatch,
   key,
 }: PutRefusalOptions): Response | null => {
-  if (ifNoneMatch === "*" && exists) {
+  if (ifNoneMatch === "*" && etag !== undefined) {
+    return errorResponse("PreconditionFailed", 412, key);
+  }
+  const ifMatch = headers.get("if-match");
+  if (ifMatch !== null && etag === undefined) {
+    return errorResponse("NoSuchKey", 404, key);
+  }
+  if (ifMatch !== null && ifMatch !== etag) {
     return errorResponse("PreconditionFailed", 412, key);
   }
   const stated = headers.get("x-amz-checksum-sha256");
@@ -320,6 +330,12 @@ const failureResponse = (
     ? new Response(null, { status })
     : errorResponse(code, status, key);
 
+/** Whether the request fails before it does anything. */
+const refusesRequest = (
+  failure: FakeS3Failure | null,
+): failure is FakeS3Failure & { readonly appliesPut?: never } =>
+  failure !== null && failure.appliesPut !== true;
+
 const ACCESS_DENIED = { code: "AccessDenied", status: 403 };
 
 export type FakeS3Options = {
@@ -409,6 +425,10 @@ export const startFakeS3 = ({
     return entry.failure;
   };
 
+  /** A test may take an object out of the map: its key is empty then. */
+  const etagOf = (id: string): string | undefined =>
+    objects.has(id) ? etags.get(id) : undefined;
+
   const handle = async (request: Request): Promise<Response> => {
     const url = new URL(request.url);
     // Path-style addressing only: `/<bucket>/<key>`. Both Bun's client and
@@ -459,7 +479,7 @@ export const startFakeS3 = ({
     }
 
     const failure = takeFailure(method, key, copySourceKey);
-    if (failure !== null) {
+    if (refusesRequest(failure)) {
       return failureResponse(method, failure, key);
     }
 
@@ -542,7 +562,7 @@ export const startFakeS3 = ({
         const bytes = new Uint8Array(await request.arrayBuffer());
         const refusal = putRefusal({
           bytes,
-          exists: objects.has(id),
+          etag: etagOf(id),
           headers: request.headers,
           ifNoneMatch,
           key,
@@ -555,6 +575,9 @@ export const startFakeS3 = ({
         const checksum = requestedSha256(request.headers, bytes);
         if (checksum !== null) {
           checksums.set(id, checksum);
+        }
+        if (failure !== null) {
+          return failureResponse(method, failure, key);
         }
         return new Response(null, {
           status: 200,
