@@ -88,10 +88,12 @@ function fitWhileMounted(head: HTMLSpanElement | null) {
   // The ellipsis can change intrinsic size; write after observer delivery.
   const observer = new ResizeObserver(scheduleFit);
   observer.observe(root);
-  document.fonts.addEventListener("loadingdone", scheduleFit);
+  // A document without a font engine, such as a test DOM, loads no font.
+  const fonts = "fonts" in document ? document.fonts : undefined;
+  fonts?.addEventListener("loadingdone", scheduleFit);
   return () => {
     observer.disconnect();
-    document.fonts.removeEventListener("loadingdone", scheduleFit);
+    fonts?.removeEventListener("loadingdone", scheduleFit);
     if (frame !== undefined) {
       cancelAnimationFrame(frame);
     }

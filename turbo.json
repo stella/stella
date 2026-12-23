@@ -40,8 +40,7 @@
     "packages/render-probe/src/commit-hook.ts",
     "packages/render-probe/src/dom-test-guard.ts",
     "packages/render-probe/src/dom-test-preload.ts",
-    "packages/render-probe/src/storm-ledger.ts",
-    "packages/render-probe/src/test-document-fonts.ts"
+    "packages/render-probe/src/storm-ledger.ts"
   ],
   "tasks": {
     "@stll/desktop#test:browser": {
