@@ -162,6 +162,7 @@ import {
   SKILL_DESCRIPTION_CLASS,
   SKILL_EDITOR_CARD_CLASS,
   SKILL_EDITOR_COLUMN_CLASS,
+  SKILL_EDITOR_WIDTH_CLASS,
   SKILL_TEXT_INSET_CLASS,
   SkillFileCardHeader,
   SkillInstructionsTitle,
@@ -720,6 +721,7 @@ export function SkillEditor({
   const canViewMonitor = access !== "none";
   const resolvedTab = resolveSkillEditorTab(activeTab, canViewMonitor);
   const filled = isFilled(resolvedTab, fullScreen);
+  const [rootDropPlace, setRootDropPlace] = useState<HTMLElement | null>(null);
   // Whether the settings were opened to change the skill's name.
   const [naming, setNaming] = useState(false);
   const views: { label: string; value: SkillEditorTab }[] = [
@@ -1611,200 +1613,208 @@ export function SkillEditor({
         />
       )}
       {resolvedTab === "configure" && (
-        <div
-          className="min-h-0 flex-1 overflow-y-auto"
-          {...pageDockedComposer(filled)}
-        >
+        <>
           <div
-            className={cn(
-              "mx-auto flex w-full flex-col",
-              filled ? "min-h-full max-w-5xl" : SKILL_EDITOR_COLUMN_CLASS,
-            )}
+            className="min-h-0 flex-1 overflow-y-auto"
+            {...pageDockedComposer(filled)}
           >
-            <SkillInstructionsCard
-              expand={
-                filled || toggle === null ? null : (
-                  <FullScreenToggle {...toggle} />
-                )
-              }
-              filled={filled}
-              bodyContent={bodyContent}
-              description={
-                <div className={SKILL_DESCRIPTION_CLASS}>
-                  <Textarea
-                    aria-label={t("common.description")}
-                    // The field's own inset overhangs the line on both sides.
-                    className="w-[calc(100%+0.5rem)] shrink-0"
-                    dir={contentDir(description)}
-                    onBlur={() => commit("description")}
-                    onChange={(event) =>
-                      typeDetail("description", event.currentTarget.value)
-                    }
-                    placeholder={t("common.description")}
-                    readOnly={!canEditContent}
-                    rows={1}
-                    value={description}
-                    inline
-                  />
-                </div>
-              }
-              error={detail.error}
-              hasData={detail.data !== undefined}
-              editorKey={instructions.editorKey}
-              openFile={openSkillFile({
-                detail: detail.data,
-                editable: canEditContent,
-                path: openPath,
-                resources,
-                text,
-              })}
-              review={review}
-              state={state}
-              onPersistBody={(markdown) =>
-                instructions.edit(toStoredMarkdown(markdown, bodyContent))
-              }
-              skillId={skillId}
-            />
+            <div
+              className={cn(
+                "mx-auto flex w-full flex-col",
+                filled ? "min-h-full max-w-5xl" : SKILL_EDITOR_COLUMN_CLASS,
+              )}
+            >
+              <SkillInstructionsCard
+                expand={
+                  filled || toggle === null ? null : (
+                    <FullScreenToggle {...toggle} />
+                  )
+                }
+                filled={filled}
+                bodyContent={bodyContent}
+                description={
+                  <div className={SKILL_DESCRIPTION_CLASS}>
+                    <Textarea
+                      aria-label={t("common.description")}
+                      // The field's own inset overhangs the line on both sides.
+                      className="w-[calc(100%+0.5rem)] shrink-0"
+                      dir={contentDir(description)}
+                      onBlur={() => commit("description")}
+                      onChange={(event) =>
+                        typeDetail("description", event.currentTarget.value)
+                      }
+                      placeholder={t("common.description")}
+                      readOnly={!canEditContent}
+                      rows={1}
+                      value={description}
+                      inline
+                    />
+                  </div>
+                }
+                error={detail.error}
+                hasData={detail.data !== undefined}
+                editorKey={instructions.editorKey}
+                openFile={openSkillFile({
+                  detail: detail.data,
+                  editable: canEditContent,
+                  path: openPath,
+                  resources,
+                  text,
+                })}
+                review={review}
+                state={state}
+                onPersistBody={(markdown) =>
+                  instructions.edit(toStoredMarkdown(markdown, bodyContent))
+                }
+                skillId={skillId}
+              />
 
-            {/* Context — supporting files in a clean card; + Add lives in the header. */}
-            <div className={SKILL_EDITOR_CARD_CLASS} hidden={filled}>
-              <FileDropZone
-                exceptionScope={{
-                  type: "handler",
-                  handlerId: "knowledge.skill-files.drop",
-                }}
-                className="flex-none"
-                coverage="content"
-                enabled={canEditContent}
-                label={t("workspaces.dropToUploadFiles")}
-                onDrop={(dropped) => {
-                  handleUploadFiles(dropped);
-                }}
-              >
-                <div className="flex items-center gap-1.5 border-b px-3 py-2">
-                  <span
-                    className="text-foreground me-auto text-sm font-medium"
-                    data-slot="skill-editor-files"
-                  >
-                    {t("chat.composerMenu.context")}
-                  </span>
-                  {detail.data && (
-                    <ContextDownloads
-                      picked={picked}
-                      setPicked={setPicked}
-                      resourceIds={resourceIds}
-                      downloading={downloading}
-                      download={download}
-                      hasFiles={resources.length > 0}
-                    />
-                  )}
-                  {folderIds.length > 0 && (
-                    <FolderExpandToggle
-                      allExpanded={allFoldersExpanded}
-                      onToggle={toggleAllFolders}
-                      size="icon-sm"
-                    />
-                  )}
-                  {detail.data && canEditContent && (
-                    <RootAddMenu
-                      createPending={createResource.isPending}
-                      onCreateFile={onCreateFile}
-                      onCreateFolder={() => createPendingFolder(null)}
-                      onUploadFiles={(uploaded) => {
-                        handleUploadFiles(uploaded);
-                      }}
-                    />
-                  )}
-                </div>
-                <div className="p-2">
-                  {detail.data &&
-                    (fileNodes.length === 0 ? (
-                      <p className="text-muted-foreground px-2 py-3 text-xs">
-                        {tSkills("contextEmpty")}
-                      </p>
-                    ) : (
-                      <SkillFileTree
-                        access={access}
-                        expandedIds={expandedIds}
+              {/* Context — supporting files in a clean card; + Add lives in the header. */}
+              <div className={SKILL_EDITOR_CARD_CLASS} hidden={filled}>
+                <FileDropZone
+                  exceptionScope={{
+                    type: "handler",
+                    handlerId: "knowledge.skill-files.drop",
+                  }}
+                  className="flex-none"
+                  coverage="content"
+                  enabled={canEditContent}
+                  label={t("workspaces.dropToUploadFiles")}
+                  onDrop={(dropped) => {
+                    handleUploadFiles(dropped);
+                  }}
+                >
+                  <div className="flex items-center gap-1.5 border-b px-3 py-2">
+                    <span
+                      className="text-foreground me-auto text-sm font-medium"
+                      data-slot="skill-editor-files"
+                    >
+                      {t("chat.composerMenu.context")}
+                    </span>
+                    {detail.data && (
+                      <ContextDownloads
+                        picked={picked}
+                        setPicked={setPicked}
+                        resourceIds={resourceIds}
+                        downloading={downloading}
+                        download={download}
+                        hasFiles={resources.length > 0}
+                      />
+                    )}
+                    {folderIds.length > 0 && (
+                      <FolderExpandToggle
+                        allExpanded={allFoldersExpanded}
+                        onToggle={toggleAllFolders}
+                        size="icon-sm"
+                      />
+                    )}
+                    {detail.data && canEditContent && (
+                      <RootAddMenu
                         createPending={createResource.isPending}
-                        deletePending={deleteResource.isPending}
-                        nodes={fileNodes}
-                        operations={{
-                          skillId,
-                          state,
-                          archive: download,
-                          downloading,
-                          selected: picked,
-                          toggle: (id) =>
-                            setPicked((previous) => {
-                              const next = new Set(previous);
-                              if (next.has(id)) {
-                                next.delete(id);
+                        onCreateFile={onCreateFile}
+                        onCreateFolder={() => createPendingFolder(null)}
+                        onUploadFiles={(uploaded) => {
+                          handleUploadFiles(uploaded);
+                        }}
+                      />
+                    )}
+                  </div>
+                  <div className="p-2">
+                    {detail.data &&
+                      (fileNodes.length === 0 ? (
+                        <p className="text-muted-foreground px-2 py-3 text-xs">
+                          {tSkills("contextEmpty")}
+                        </p>
+                      ) : (
+                        <SkillFileTree
+                          access={access}
+                          expandedIds={expandedIds}
+                          createPending={createResource.isPending}
+                          deletePending={deleteResource.isPending}
+                          nodes={fileNodes}
+                          operations={{
+                            skillId,
+                            state,
+                            archive: download,
+                            downloading,
+                            selected: picked,
+                            toggle: (id) =>
+                              setPicked((previous) => {
+                                const next = new Set(previous);
+                                if (next.has(id)) {
+                                  next.delete(id);
+                                } else {
+                                  next.add(id);
+                                }
+                                return next;
+                              }),
+                            upload: handleUploadFiles,
+                            replace: (path, file) =>
+                              detached(
+                                handleUpload(file, { type: "replace", path }),
+                                "skill-editor.upload",
+                              ),
+                            move: (moves, folders) => {
+                              if (moves.length) {
+                                moveResources.mutate({ moves, folders });
                               } else {
-                                next.add(id);
+                                finishMove(folders);
+                                selection.clearSelection();
                               }
-                              return next;
-                            }),
-                          upload: handleUploadFiles,
-                          replace: (path, file) =>
-                            detached(
-                              handleUpload(file, { type: "replace", path }),
-                              "skill-editor.upload",
-                            ),
-                          move: (moves, folders) => {
-                            if (moves.length) {
-                              moveResources.mutate({ moves, folders });
+                            },
+                            replacing: replaceResource.isPending,
+                          }}
+                          onCancelFolderRename={onCancelFolderRename}
+                          onCancelRename={() => {
+                            setRenamingResourceId(null);
+                            setRenameValue("");
+                          }}
+                          onCreateFile={onCreateFile}
+                          onCreateFolder={createPendingFolder}
+                          onDeleteFiles={(paths, folders) => {
+                            if (paths.length) {
+                              deleteResource.mutate({ paths, folders });
                             } else {
-                              finishMove(folders);
+                              removeFolders(folders);
                               selection.clearSelection();
                             }
-                          },
-                          replacing: replaceResource.isPending,
-                        }}
-                        onCancelFolderRename={onCancelFolderRename}
-                        onCancelRename={() => {
-                          setRenamingResourceId(null);
-                          setRenameValue("");
-                        }}
-                        onCreateFile={onCreateFile}
-                        onCreateFolder={createPendingFolder}
-                        onDeleteFiles={(paths, folders) => {
-                          if (paths.length) {
-                            deleteResource.mutate({ paths, folders });
-                          } else {
-                            removeFolders(folders);
-                            selection.clearSelection();
-                          }
-                        }}
-                        selection={selection}
-                        onSelect={selectFile}
-                        onStartFolderRename={(path) => {
-                          setRenamingResourceId(null);
-                          setRenamingFolderPath(path);
-                          setRenameValue(path.split("/").at(-1) ?? path);
-                        }}
-                        onStartRename={(entry) => {
-                          setRenamingFolderPath(null);
-                          setRenamingResourceId(entry.id);
-                          setRenameValue(entry.fileName);
-                        }}
-                        onToggleCollapsed={toggleCollapsed}
-                        renamePending={moveResources.isPending}
-                        renameValue={renameValue}
-                        renamingFolderPath={renamingFolderPath}
-                        renamingResourceId={renamingResourceId}
-                        resources={resources}
-                        changedFiles={changedFiles}
-                        selected={selected}
-                        setRenameValue={setRenameValue}
-                      />
-                    ))}
-                  <DeletedSkillFiles files={changedFiles} />
-                </div>
-              </FileDropZone>
+                          }}
+                          rootDropPlace={rootDropPlace}
+                          selection={selection}
+                          onSelect={selectFile}
+                          onStartFolderRename={(path) => {
+                            setRenamingResourceId(null);
+                            setRenamingFolderPath(path);
+                            setRenameValue(path.split("/").at(-1) ?? path);
+                          }}
+                          onStartRename={(entry) => {
+                            setRenamingFolderPath(null);
+                            setRenamingResourceId(entry.id);
+                            setRenameValue(entry.fileName);
+                          }}
+                          onToggleCollapsed={toggleCollapsed}
+                          renamePending={moveResources.isPending}
+                          renameValue={renameValue}
+                          renamingFolderPath={renamingFolderPath}
+                          renamingResourceId={renamingResourceId}
+                          resources={resources}
+                          changedFiles={changedFiles}
+                          selected={selected}
+                          setRenameValue={setRenameValue}
+                        />
+                      ))}
+                    <DeletedSkillFiles files={changedFiles} />
+                  </div>
+                </FileDropZone>
+              </div>
             </div>
           </div>
-        </div>
+          <div
+            className={cn("mx-auto w-full shrink-0", SKILL_EDITOR_WIDTH_CLASS)}
+            hidden={filled}
+            ref={setRootDropPlace}
+          />
+        </>
       )}
     </div>
   );
@@ -2094,6 +2104,7 @@ type SkillFileTreeProps = {
   onCreateFile: (path: string, content: string) => boolean;
   onCreateFolder: (parentPath: string | null) => void;
   onDeleteFiles: (files: string[], folders: string[]) => void;
+  rootDropPlace: HTMLElement | null;
   selection: ReturnType<typeof useFileTreeSelection>;
   onSelect: (next: NonNullable<SelectedFile>) => void;
   onStartFolderRename: (folderPath: string) => void;
@@ -2240,6 +2251,7 @@ export function SkillFileTree({
   onCreateFile,
   onCreateFolder,
   onDeleteFiles,
+  rootDropPlace,
   selection,
   onSelect,
   onStartFolderRename,
@@ -2309,6 +2321,7 @@ export function SkillFileTree({
           dragType: `skill-resource:${operations.skillId}`,
           editable,
           onMove: (ids, folder) => submit(ids, { folder }),
+          rootDropPlace,
           onRename: startRename,
           onMoveRequest: (ids) => setRequest({ type: "move", ids }),
           onDelete: (ids) => setRequest({ type: "delete", ids }),

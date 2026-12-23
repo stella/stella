@@ -824,12 +824,12 @@ export const FilesystemView = ({ workspaceId, view }: FilesystemViewProps) => {
                 );
               })}
             </div>
-            <FileTreeRootDrop
-              dragType={ENTITY_DRAG_TYPE}
-              onMove={handleMoveEntitiesToRoot}
-            />
           </div>
         </div>
+        <FileTreeRootDrop
+          dragType={ENTITY_DRAG_TYPE}
+          onMove={handleMoveEntitiesToRoot}
+        />
         <div className={FILESYSTEM_FOOTER_CLASS}>
           <AddEntityMenu
             onFolderCreated={setEditingEntityId}

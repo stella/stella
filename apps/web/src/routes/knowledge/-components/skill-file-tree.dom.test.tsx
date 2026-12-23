@@ -102,6 +102,7 @@ const mount = (access: SkillEditAccess = "content") => {
         resources={resources}
         changedFiles={[]}
         selected={null}
+        rootDropPlace={null}
         selection={selection}
         setRenameValue={setRenameValue}
       />
