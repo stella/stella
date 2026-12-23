@@ -89,7 +89,7 @@ true satisfies UnexpectedProjectedSkillCommentColumn extends never
   ? true
   : never;
 
-const listSkillCommentsQuerySchema = v.object({
+const listSkillCommentsQuerySchema = v.strictObject({
   cursor: v.optional(paginationCursorSchema()),
 });
 

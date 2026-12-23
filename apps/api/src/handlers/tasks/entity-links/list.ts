@@ -13,7 +13,7 @@ const listEntityLinksParamsSchema = workspaceParams({
   taskId: resourceIdSchema("entity"),
 });
 
-const listEntityLinksQuerySchema = v.object({
+const listEntityLinksQuerySchema = v.strictObject({
   cursor: v.optional(resourceIdSchema("entityLink")),
 });
 
