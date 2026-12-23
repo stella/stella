@@ -171,7 +171,9 @@ describe("transport failures", () => {
     },
   );
 
-  test.each([0, 503])(
+  // Typed as plain numbers, as a status read back from data is.
+  const statuses: number[] = [0, 503];
+  test.each(statuses)(
     "a status of %i that arrives as a number says whether the server answered",
     (status) => {
       const unanswered = status === 0;
