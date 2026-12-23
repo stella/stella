@@ -2411,7 +2411,7 @@ export function SkillFileTree({
           if (node.kind === "folder" && renamingFolderPath === node.id) {
             return (
               <InlineRenameInput
-                aria-label={tCommon("rename")}
+                aria-label={tCommon("name")}
                 onBlur={onCancelFolderRename}
                 onCancel={onCancelFolderRename}
                 onValueChange={setRenameValue}
@@ -2430,7 +2430,7 @@ export function SkillFileTree({
           ) {
             return (
               <InlineRenameInput
-                aria-label={tCommon("rename")}
+                aria-label={tCommon("name")}
                 onBlur={onCancelRename}
                 onCancel={onCancelRename}
                 onValueChange={setRenameValue}

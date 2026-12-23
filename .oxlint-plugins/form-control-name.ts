@@ -163,6 +163,55 @@ const holds = (element: AstNode, matches: (name: string) => boolean) =>
     return name !== null && matches(name);
   });
 
+/** Whether a `Label` stays a `<label>`; an `htmlFor` on anything else ties nothing. */
+const drawsLabel = (values: Map<string, AstNode>): boolean => {
+  const render = values.get("render")?.value;
+  return (
+    render === undefined ||
+    (isAstNode(render) &&
+      isAstNode(render.expression) &&
+      elementName(render.expression) === "label")
+  );
+};
+
+const FUNCTIONS = new Set([
+  "ArrowFunctionExpression",
+  "FunctionDeclaration",
+  "FunctionExpression",
+]);
+
+/** The functions around a node, the nearest first, and the file last. */
+const scopesOf = (node: AstNode): AstNode[] => {
+  const scopes: AstNode[] = [];
+  let current: AstNode | null = node;
+  while (current !== null) {
+    if (FUNCTIONS.has(String(current.type)) || current.type === "Program") {
+      scopes.push(current);
+    }
+    current = isAstNode(current.parent) ? current.parent : null;
+  }
+  return scopes;
+};
+
+/** Whether a function takes `name` as a parameter, destructured or not. */
+const takes = (scope: AstNode, name: string): boolean =>
+  Array.isArray(scope.params) &&
+  scope.params.some(
+    (param) =>
+      isAstNode(param) &&
+      everyNode(param).some(
+        (node) =>
+          isIdentifier(node, name) &&
+          // `{ id: inputId }` takes `inputId`; `id` is only its caller's word.
+          !(
+            isAstNode(node.parent) &&
+            node.parent.type === "Property" &&
+            node.parent.key === node &&
+            node.parent.shorthand !== true
+          ),
+      ),
+  );
+
 /** The name a `const id = useId()` gives its id. */
 const madeIdName = (node: AstNode): string | null =>
   node.type === "VariableDeclarator" &&
@@ -172,6 +221,17 @@ const madeIdName = (node: AstNode): string | null =>
   isIdentifier(node.init.callee, "useId")
     ? node.id.name
     : null;
+
+type MadeIds = Map<AstNode, Set<string>>;
+
+/** Whether an id in `element` is made in its component, not taken from a caller. */
+const isMadeHere = (madeIds: MadeIds, element: AstNode, text: string) =>
+  [...text.matchAll(/[\w$]+/gu)].some(([name]) => {
+    const owner = scopesOf(element).find(
+      (scope) => takes(scope, name) || madeIds.get(scope)?.has(name),
+    );
+    return owner !== undefined && madeIds.get(owner)?.has(name) === true;
+  });
 
 type NamedImport = { imported: string; local: string; module: string };
 
@@ -218,7 +278,8 @@ export default {
         const holdable = new Set<string>();
         const labels = new Set<string>();
         const fields = new Set<string>();
-        const madeIds = new Set<string>();
+        /** Ids made with `useId`, by the function that makes them. */
+        const madeIds: MadeIds = new Map();
         const tiedIds = new Set<string>();
         const captionIds = new Set<string>();
         const selects = new Set<string>();
@@ -227,16 +288,16 @@ export default {
           holdable,
           labels,
           fields,
-          madeIds,
           tiedIds,
-        ].concat(captionIds, selects);
+          captionIds,
+        ].concat(selects);
 
         const textOf = (node: unknown): string =>
           sourceOf(context.sourceCode.text, node);
         const idTextOf = (value: unknown) =>
           idIn(context.sourceCode.text, value);
         /** Whether something outside this file, or a `htmlFor` in it, has the id. */
-        const idIsTied = (id: unknown) => {
+        const idIsTied = (element: AstNode, id: unknown) => {
           const text = idTextOf(id);
           return (
             text !== "" &&
@@ -244,9 +305,7 @@ export default {
               !(
                 // Text of its own beside or instead of an expression.
                 text.replaceAll(/\$\{[^}]*\}/gu, "") !== "" ||
-                [...madeIds].some((made) =>
-                  new RegExp(`\\b${made}\\b`, "u").test(text),
-                )
+                isMadeHere(madeIds, element, text)
               ))
           );
         };
@@ -261,6 +320,7 @@ export default {
           for (const set of collected) {
             set.clear();
           }
+          madeIds.clear();
           for (const native of NATIVE_CONTROLS) {
             holdable.add(native);
           }
@@ -287,12 +347,13 @@ export default {
         const collectTiedIds = (program: AstNode) => {
           for (const node of everyNode(program)) {
             const made = madeIdName(node);
-            if (made !== null) {
-              madeIds.add(made);
+            const maker = scopesOf(node).at(0);
+            if (made !== null && maker !== undefined) {
+              madeIds.set(maker, (madeIds.get(maker) ?? new Set()).add(made));
             }
             const { values } = attributesOf(node);
             const tied = values.get("htmlFor");
-            if (tied !== undefined) {
+            if (tied !== undefined && drawsLabel(values)) {
               tiedIds.add(idTextOf(tied.value));
             }
             for (const [name, attribute] of values) {
@@ -318,7 +379,7 @@ export default {
             // `Select` hands its id to the trigger.
             if (name !== null && selects.has(name)) {
               const selectId = attributesOf(current).values.get("id");
-              if (idIsTied(selectId?.value)) {
+              if (idIsTied(current, selectId?.value)) {
                 return true;
               }
             }
@@ -340,16 +401,20 @@ export default {
             type === '"hidden"' ||
             values.has("hidden") ||
             NAMED_INPUT_PROPS.test(textOf(values.get("inputProps")?.value)) ||
-            idIsTied(values.get("id")?.value) ||
+            idIsTied(element, values.get("id")?.value) ||
             namedFromAbove(element) ||
             !enforced(element)
           ) {
             return;
           }
           const label = besideOf(element, -1);
-          const htmlFor =
+          const beside =
             label !== null && labels.has(elementName(label) ?? "")
-              ? attributesOf(label).values.get("htmlFor")
+              ? attributesOf(label).values
+              : null;
+          const htmlFor =
+            beside !== null && drawsLabel(beside)
+              ? beside.get("htmlFor")
               : undefined;
           context.report({
             node: element,
@@ -365,7 +430,7 @@ export default {
           const { spread, values } = attributesOf(element);
           if (
             spread ||
-            values.has("htmlFor") ||
+            (values.has("htmlFor") && drawsLabel(values)) ||
             captionIds.has(idTextOf(values.get("id")?.value)) ||
             LEGEND.test(textOf(values.get("render")?.value)) ||
             holds(element, (part) => holdable.has(part)) ||
@@ -376,7 +441,9 @@ export default {
           }
           const control = besideOf(element, 1);
           const id =
-            control !== null && controls.has(elementName(control) ?? "")
+            control !== null &&
+            controls.has(elementName(control) ?? "") &&
+            drawsLabel(values)
               ? attributesOf(control).values.get("id")
               : undefined;
           context.report({
