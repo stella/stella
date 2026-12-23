@@ -2655,7 +2655,11 @@
     // The palette test checks the colours DESIGN.md documents.
     "@stll/brand#test": {
       "dependsOn": ["transit"],
-      "inputs": ["$TURBO_DEFAULT$", "$TURBO_ROOT$/DESIGN.md"]
+      "inputs": [
+        "$TURBO_DEFAULT$",
+        "$TURBO_ROOT$/DESIGN.md",
+        "$TURBO_ROOT$/apps/*/src/i18n/**"
+      ]
     },
     // The native suite compiles files it embeds from outside the crate, so its
     // inputs are the crate plus those embeds: a web-only edit elsewhere in the

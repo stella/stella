@@ -1,9 +1,12 @@
 # @stll/brand
 
-The brand palette: typed hex values and the sRGB triples derived from them.
+The brand's claim in every language, and its palette: typed hex values and the
+sRGB triples derived from them.
 
 ## What lives here
 
+- `BRAND_CLAIM` (`@stll/brand/claim`): the one sentence every surface says what
+  stella promises with. No catalog holds a copy; `claim.test.ts` rejects one.
 - `BRAND_COLORS`: the brand palette's hex values. DESIGN.md's "Brand Colours"
   table is rendered from `BRAND_PALETTE` by `scripts/design-tokens-doc.ts`.
 - `NEUTRAL_COLORS`: the paper and ink that output with no theme draws with
