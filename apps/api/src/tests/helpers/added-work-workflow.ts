@@ -109,21 +109,24 @@ const EARLIER_LINE = lineState("Earlier work", STORED_NET, {
 });
 
 const seedSeller = async (
-  { db, organizationId }: BillingWorkflow,
+  { organizationId, scopedRead }: BillingWorkflow,
   seller: AddedWorkScenario["seller"],
 ) => {
   if (seller === null) {
     return null;
   }
   const id = createSafeId<"sellerProfile">();
-  await db.insert(sellerProfiles).values({
-    id,
-    organizationId,
-    legalName: "Example Legal",
-    ...ISSUABLE_SELLER_PARTICULARS,
-    ...seller,
-    defaultCurrency: "USD",
-    isDefault: false,
+  // Seller profiles enforce RLS even on the table owner.
+  await scopedRead(async (tx) => {
+    await tx.insert(sellerProfiles).values({
+      id,
+      organizationId,
+      legalName: "Example Legal",
+      ...ISSUABLE_SELLER_PARTICULARS,
+      ...seller,
+      defaultCurrency: "USD",
+      isDefault: false,
+    });
   });
   return id;
 };
@@ -292,15 +295,18 @@ const prepareAddedWork = async (
   workflow: BillingWorkflow,
   scenario: AddedWorkScenario,
 ) => {
-  const { db, organizationId, workspaceId, userId, context } = workflow;
-  await db.insert(vatRates).values(
-    RATE_PERIODS.map((period) => ({
-      ...period,
-      id: createSafeId<"vatRate">(),
-      organizationId,
-      name: period.code,
-    })),
-  );
+  const { organizationId, workspaceId, userId, context, scopedRead } = workflow;
+  // VAT rates enforce RLS even on the table owner.
+  await scopedRead(async (tx) => {
+    await tx.insert(vatRates).values(
+      RATE_PERIODS.map((period) => ({
+        ...period,
+        id: createSafeId<"vatRate">(),
+        organizationId,
+        name: period.code,
+      })),
+    );
+  });
   const target = await seedDraft(workflow, {
     scenario,
     sellerProfileId: await seedSeller(workflow, scenario.seller),
