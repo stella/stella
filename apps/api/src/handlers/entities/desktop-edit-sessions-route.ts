@@ -34,6 +34,7 @@ import { SSE_MEDIA_TYPE } from "@/api/http/cache";
 import { routes } from "@/api/http/route";
 import type { DesktopHandoffAuthorizationDependencies } from "@/api/lib/business-registries/desktop/handoff-auth";
 import { defineEndpoint } from "@/api/lib/endpoints";
+import { noResourceSetUpdates } from "@/api/lib/resource-set-realtime";
 
 const acknowledgeHandoffOpened = defineEndpoint.public(
   {
@@ -81,6 +82,9 @@ const checkpointSession = defineEndpoint.public(
     effect: "write",
     body: checkpointDesktopEditSessionBodySchema,
     params: checkpointDesktopEditSessionParamsSchema,
+    realtime: noResourceSetUpdates(
+      "A checkpoint changes only the session's draft; the handler announces the document itself when it stores one.",
+    ),
   },
   async ({ body, params, request, server }) =>
     await checkpointDesktopEditSessionHandler({

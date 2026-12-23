@@ -30,6 +30,7 @@ import type {
 import type { HandoffAccessMetadata } from "@/api/lib/auth/handoff-step-up-policy";
 import { workspaceSegmentSchema } from "@/api/lib/custom-schema";
 import { assertValidAggregateMutationDeclaration } from "@/api/lib/db/aggregate-mutation-declaration";
+import type { NoResourceSetUpdates } from "@/api/lib/resource-set-realtime";
 
 type EndpointConfig = RouteConfig &
   AggregateMutationDisposition & {
@@ -37,6 +38,8 @@ type EndpointConfig = RouteConfig &
     readonly cache?: RouteCachePolicy;
     /** `own`: the endpoint answers CORS itself (an any-origin discovery document). */
     readonly cors?: "own";
+    /** Why this write announces no resource set; an endpoint has no wrapper that would. */
+    readonly realtime?: NoResourceSetUpdates;
   };
 
 type Handler<TContext, TAnswer> = (ctx: TContext) => TAnswer | Promise<TAnswer>;
