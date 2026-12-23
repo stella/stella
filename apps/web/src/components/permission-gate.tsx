@@ -10,9 +10,9 @@ import type { PermissionGrant } from "@/lib/permissions/permission-grant";
 type PermissionGateProps<P> = {
   permissions: P;
   /** Shown while the member's role loads. */
-  pending: ReactElement;
+  pending: ReactElement | null;
   /** Shown to a member without the permissions, usually a way back. */
-  denied: ReactElement;
+  denied: ReactElement | null;
   children: (grant: PermissionGrant<P>) => ReactNode;
 };
 
