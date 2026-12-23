@@ -28,7 +28,10 @@ enum RemoteSessionStatus {
   Closed(String),
   Open,
   Retry,
-  TakenOver(String),
+  TakenOver {
+    message: String,
+    probed_token: String,
+  },
 }
 
 /// Spawn an SSE listener for a session. Reconnects automatically
@@ -90,13 +93,18 @@ pub fn spawn_sse_listener(
                       RemoteClose::AwaitingFinalize => {}
                     }
                   }
-                  RemoteSessionStatus::TakenOver(message) => {
-                    manager
+                  RemoteSessionStatus::TakenOver {
+                    message,
+                    probed_token,
+                  } => {
+                    let given_up = manager
                       .lock()
                       .await
-                      .mark_session_taken_over_public(&session_id, &message)
+                      .accept_probed_takeover(&session_id, &probed_token, &message)
                       .await;
-                    return;
+                    if given_up {
+                      return;
+                    }
                   }
                 }
               }
@@ -254,11 +262,12 @@ async fn probe_remote_session_status(
     if error_body.as_ref().and_then(|error| error.code.as_deref())
       == Some(TAKEN_OVER_CODE)
     {
-      return RemoteSessionStatus::TakenOver(
-        error_body
+      return RemoteSessionStatus::TakenOver {
+        message: error_body
           .and_then(|error| error.message)
           .unwrap_or_else(|| "Desktop editing moved to another device.".to_string()),
-      );
+        probed_token: session_token,
+      };
     }
 
     return RemoteSessionStatus::Closed(
