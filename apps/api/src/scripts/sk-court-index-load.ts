@@ -160,12 +160,11 @@ await runScriptWithErrorOutput(async () => {
   });
   const run = requireCompleteSkCourtIndexRun(await loadSkCourtIndexRun(store));
   const lane = apply ? await enterCaseLawMaintenanceLane() : null;
-  const { ingestionDb } = lane ?? (await openCaseLawReadOnlySession());
+  const { ingestionDb } =
+    lane ?? (await openCaseLawReadOnlySession({ reads: "paged" }));
   const plan = planSkCourtIndexLoad(
     run,
-    await ingestionDb(
-      async (tx) => await readSkCourtIndexHeldDecisions(tx, run.entries),
-    ),
+    await readSkCourtIndexHeldDecisions(ingestionDb, run.entries),
   );
   const ledger = readSkCourtIndexLoadLedger(
     run,

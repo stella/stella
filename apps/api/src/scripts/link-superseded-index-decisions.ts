@@ -62,7 +62,7 @@ await runScriptWithErrorOutput(async () => {
   const limit = flags.integer("limit", 200);
   const { ingestionDb, rootDb } = reverse
     ? await enterCaseLawMaintenanceLane()
-    : await openCaseLawReadOnlySession();
+    : await openCaseLawReadOnlySession({ reads: "paged" });
 
   if (reverse) {
     const retired = flags.uuid("retired");

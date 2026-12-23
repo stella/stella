@@ -81,7 +81,7 @@ await runScriptWithErrorOutput(async () => {
   // A report only reads, so it takes no lane and cannot block a writer.
   const { rootDb, ingestionDb } = apply
     ? await enterCaseLawMaintenanceLane()
-    : await openCaseLawReadOnlySession();
+    : await openCaseLawReadOnlySession({ reads: "self-governed" });
   const stop = openScriptStop();
   const clock = () => Temporal.Now.instant().epochMilliseconds;
   const config = loadGateHealthConfig();

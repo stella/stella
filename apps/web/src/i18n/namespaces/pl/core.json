@@ -620,6 +620,7 @@
       "legalSourceEntityLimitReached": "Ta sprawa osiągnęła limit elementów, dlatego nie można było utworzyć dokumentu.",
       "legalSourceFilePropertyMissing": "W tej sprawie brakuje właściwości pliku, dlatego nie można było utworzyć dokumentu.",
       "letterheadNotApplied": "Nie udało się dodać papieru firmowego. Sprawdź nagłówki i stopki lub wyłącz papier firmowy i spróbuj ponownie.",
+      "libraryTitlePageUnreadable": "Pierwsze strony tego pliku nie zawierają tekstu do odczytania. Wpisz osoby ręcznie.",
       "localRunAnonymizedRefusal": "Agent programistyczny na Twoim komputerze odczytuje Twoje dokumenty w oryginalnej postaci, więc wiadomości do niego nie można zanonimizować. Wyślij ją bez anonimizacji.",
       "matterContactCapacityExceeded": "Ta sprawa zawiera więcej kontaktów, niż można wyświetlić. Usuń widoczne powiązania z kontaktami, aby wyświetlić pozostałe kontakty.",
       "matterContactCapacityReached": "Ta sprawa osiągnęła limit kontaktów. Usuń jedno powiązanie z kontaktem przed dodaniem kolejnego.",

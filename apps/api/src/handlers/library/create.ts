@@ -3,9 +3,12 @@ import { panic, Result } from "better-result";
 import { libraryWorks } from "@/api/db/schema";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
-import { arrayOrEmpty } from "@/api/lib/array";
 import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
 import { createSafeId } from "@/api/lib/branded-types";
+import {
+  libraryPeopleColumns,
+  withContributors,
+} from "@/api/lib/library/contributors";
 import { noResourceSetUpdates } from "@/api/lib/resource-set-realtime";
 
 import { createLibraryWorkBodySchema } from "./schemas";
@@ -47,7 +50,7 @@ const createLibraryWork = createSafeRootHandler(
             id: workId,
             organizationId,
             title: body.title,
-            authors: arrayOrEmpty(body.authors),
+            ...libraryPeopleColumns(body),
             workKind: body.workKind ?? "commentary",
             language: body.language ?? null,
             jurisdiction: body.jurisdiction ?? null,
@@ -82,7 +85,7 @@ const createLibraryWork = createSafeRootHandler(
       }),
     );
 
-    return Result.ok(created);
+    return Result.ok(withContributors(created));
   },
 );
 

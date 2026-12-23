@@ -79,10 +79,8 @@ await runScriptWithErrorOutput(async () => {
     throw walked.error;
   }
   const run = requireCompleteSkCourtIndexRun(walked.value);
-  const { ingestionDb } = await openCaseLawReadOnlySession();
-  const held = await ingestionDb(
-    async (tx) => await readSkCourtIndexHeldDecisions(tx, run.entries),
-  );
+  const { ingestionDb } = await openCaseLawReadOnlySession({ reads: "paged" });
+  const held = await readSkCourtIndexHeldDecisions(ingestionDb, run.entries);
   await store.writeJson(
     SK_COURT_INDEX_RUN_FILES.REPORT,
     reportSkCourtIndex(run, held),

@@ -392,9 +392,9 @@ jobs:
       inputs.sha != '' &&
       needs.staging-health.outputs.wake == 'true'
     runs-on: ubuntu-24.04
-    # Covers the script's bounds: 15 minutes for the start run and 45 for
+    # Covers the script's bounds: 45 minutes for the power job and 45 for
     # readiness.
-    timeout-minutes: 70
+    timeout-minutes: 100
     permissions:
       contents: read
       statuses: write
@@ -443,7 +443,7 @@ jobs:
       - name: Start staging and wait until it is ready
         id: wake
         if: ${{ !cancelled() && steps.power-token.outcome != 'skipped' }}
-        timeout-minutes: 65
+        timeout-minutes: 95
         env:
           GH_TOKEN: ${{ github.token }}
           STAGING_POWER_TOKEN: ${{ steps.power-token.outputs.token }}
@@ -947,7 +947,7 @@ jobs:
           # The infrastructure promote holds its own lease while it runs: the
           # first lease bridges until it starts, the second covers every later
           # step's timeout-minutes (scripts/staging-proof-lease.test.ts).
-          staging-lease-before-hours: ${{ inputs.release_ref != '' && '1' || '' }}
+          staging-lease-before-hours: ${{ inputs.release_ref != '' && '2' || '' }}
           staging-lease-after-hours: ${{ inputs.release_ref != '' && '4' || '' }}
           staging-lease-sha: ${{ inputs.release_ref != '' && needs.resolve.outputs.sha || '' }}
           proof-state-path: ${{ env.STAGING_PROOF_STATE_PATH }}

@@ -25,7 +25,9 @@ const ONE_HOUR_AGO = new Date(Date.now() - 60 * 60 * 1000);
 const ONE_DAY_AGO = new Date(Date.now() - 24 * 60 * 60 * 1000);
 
 await runScriptWithErrorOutput(async () => {
-  const { rootDb: db } = await openCaseLawReadOnlySession();
+  const { rootDb: db } = await openCaseLawReadOnlySession({
+    reads: "whole-table",
+  });
 
   const sources = await db.transaction(
     async (tx) =>

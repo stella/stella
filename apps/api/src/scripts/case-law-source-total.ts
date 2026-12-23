@@ -189,7 +189,7 @@ if (poll && asOfFlag !== undefined) {
 // else records a figure and serializes with every other writing pass.
 const { ingestionDb, rootDb } =
   list || (census && dryRun)
-    ? await openCaseLawReadOnlySession()
+    ? await openCaseLawReadOnlySession({ reads: "interactive" })
     : await enterCaseLawMaintenanceLane();
 
 if (census) {

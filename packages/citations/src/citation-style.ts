@@ -1,3 +1,6 @@
+import { RELEASED_CITATION_STYLE_IDS } from "@stll/api-contract/citation-styles";
+import type { ReleasedCitationStyleId } from "@stll/api-contract/citation-styles";
+
 /**
  * The styles, by the guide each follows:
  * - `cz`: ISO 690 as Czech law faculties and journals print it.
@@ -9,18 +12,126 @@ export const CITATION_STYLE_IDS = ["cz", "eu", "oscola", "us-indigo"] as const;
 
 export type CitationStyleId = (typeof CITATION_STYLE_IDS)[number];
 
-const STYLE_BY_COUNTRY: ReadonlyMap<string, CitationStyleId> = new Map([
+/**
+ * The style for a country without a released one of its own, and for an
+ * organization that names no country: the EU guide is published for every
+ * official language of the Union, so it presumes no national convention.
+ */
+export const FALLBACK_CITATION_STYLE = "eu" satisfies ReleasedCitationStyleId &
+  CitationStyleId;
+
+/** By ISO 3166-1 alpha-2 code; a country not here takes the fallback. */
+const STYLE_BY_COUNTRY: ReadonlyMap<string, ReleasedCitationStyleId> = new Map([
   ["CZ", "cz"],
-  ["CZE", "cz"],
-  ["EU", "eu"],
   ["GB", "oscola"],
-  ["GBR", "oscola"],
-  ["US", "us-indigo"],
-  ["USA", "us-indigo"],
+  ["IE", "oscola"],
+  // Slovak publishers follow the same ISO 690 as Czech ones: the closest
+  // released style until Slovakia has its own.
+  ["SK", "cz"],
 ]);
 
-/** The style of the source's own country; null where stella has none yet. */
-export const citationStyleOfCountry = (
-  country: string,
-): CitationStyleId | null =>
-  STYLE_BY_COUNTRY.get(country.toUpperCase()) ?? null;
+type PracticeCountry = { countryCode: string; isPrimary: boolean };
+
+/** A decision or an act in the citation form of its own country. */
+export const NATIONAL_CITATION_STYLE = "national" as const;
+
+/** What a citation can be written in, by the name shown beside it. */
+export type CitationStyleName =
+  ReleasedCitationStyleId | typeof NATIONAL_CITATION_STYLE;
+
+/**
+ * The released style of an organization's primary jurisdiction, which is the
+ * first one where none is marked; null where that country has none.
+ */
+const styleOfPractice = (
+  jurisdictions: readonly PracticeCountry[],
+): ReleasedCitationStyleId | null => {
+  const primary =
+    jurisdictions.find(({ isPrimary }) => isPrimary) ?? jurisdictions.at(0);
+  return STYLE_BY_COUNTRY.get(primary?.countryCode.toUpperCase() ?? "") ?? null;
+};
+
+/** The style that practice implies for literature. */
+export const citationStyleOfPractice = (
+  jurisdictions: readonly PracticeCountry[],
+): ReleasedCitationStyleId =>
+  styleOfPractice(jurisdictions) ?? FALLBACK_CITATION_STYLE;
+
+type CitationStyleSettings = {
+  /** What the person picked for themselves; null when nothing. */
+  personal: ReleasedCitationStyleId | null;
+  /** What an administrator picked for the organization; null when nothing. */
+  organization: ReleasedCitationStyleId | null;
+  practiceJurisdictions: readonly PracticeCountry[];
+};
+
+/** The style in use and what can be picked instead. */
+export type ActiveCitationStyle<TName extends CitationStyleName> = {
+  style: TName;
+  choices: readonly TName[];
+};
+
+export type ActiveCitationStyles = {
+  literature: ActiveCitationStyle<ReleasedCitationStyleId>;
+  /** Decisions and acts. */
+  primary: ActiveCitationStyle<CitationStyleName>;
+};
+
+/**
+ * The styles a person cites in: their own pick, else the organization's, else
+ * that of its country, for every kind of source. In a country without a style
+ * of its own, literature takes the fallback and decisions and acts keep their
+ * national form, which can then be picked again: it is the absence of a pick.
+ */
+export const citationStylesFor = ({
+  organization,
+  personal,
+  practiceJurisdictions,
+}: CitationStyleSettings): ActiveCitationStyles => {
+  const shared = organization ?? styleOfPractice(practiceJurisdictions);
+  return {
+    literature: {
+      style: personal ?? shared ?? FALLBACK_CITATION_STYLE,
+      choices: RELEASED_CITATION_STYLE_IDS,
+    },
+    primary: {
+      style: personal ?? shared ?? NATIONAL_CITATION_STYLE,
+      choices:
+        shared === null
+          ? [NATIONAL_CITATION_STYLE, ...RELEASED_CITATION_STYLE_IDS]
+          : RELEASED_CITATION_STYLE_IDS,
+    },
+  };
+};
+
+/** A style an administrator can pick, and what is stored for it. */
+export type OrganizationStyleChoice = {
+  style: CitationStyleName;
+  /** Null for what the country implies: the organization then follows it. */
+  stored: ReleasedCitationStyleId | null;
+};
+
+/**
+ * What an administrator sees and picks. The country's own style, or the
+ * national form where it has none, is the absence of a stored pick.
+ */
+export const organizationStyleChoices = ({
+  organization,
+  practiceJurisdictions,
+}: Omit<CitationStyleSettings, "personal">): {
+  style: CitationStyleName;
+  choices: readonly OrganizationStyleChoice[];
+} => {
+  const own = styleOfPractice(practiceJurisdictions);
+  const released = RELEASED_CITATION_STYLE_IDS.map((style) => ({
+    style,
+    stored: style === own ? null : style,
+  }));
+  return {
+    style: organization ?? own ?? NATIONAL_CITATION_STYLE,
+    choices:
+      own === null
+        ? [{ style: NATIONAL_CITATION_STYLE, stored: null }, ...released]
+        : released,
+  };
+};

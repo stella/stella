@@ -861,6 +861,17 @@
         "ledes": "Fakturowanie elektroniczne (LEDES)",
         "title": "Projekty rozliczeń z AI"
       },
+      "citationStyle": {
+        "description": "Styl, w jakim kopiowane są cytowania.",
+        "example": "Przykład:",
+        "styles": {
+          "cz": "Styl czeski (ISO 690)",
+          "eu": "Styl instytucji UE",
+          "national": "Styl krajowy",
+          "oscola": "Styl brytyjski (OSCOLA)"
+        },
+        "title": "Styl cytowania"
+      },
       "connections": {
         "noneOffered": "SharePoint i OneDrive nie są skonfigurowane w tej instalacji. Poproś osobę, która nią zarządza, o ich skonfigurowanie."
       },
