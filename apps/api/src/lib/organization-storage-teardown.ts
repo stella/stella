@@ -1258,6 +1258,10 @@ export const completeOrganizationDeletion = async ({
     .select({ id: chatThreads.id })
     .from(chatThreads)
     .where(eq(chatThreads.organizationId, organizationId));
+  const organizationWorkspaceIds = tx
+    .select({ id: workspaces.id })
+    .from(workspaces)
+    .where(eq(workspaces.organizationId, organizationId));
 
   // audit: skip — the storage-owning rows of the organization deletion the
   // endpoint already answers for.
@@ -1267,6 +1271,9 @@ export const completeOrganizationDeletion = async ({
   await tx
     .delete(chatThreads)
     .where(eq(chatThreads.organizationId, organizationId));
+  await tx
+    .delete(propertyDependencies)
+    .where(inArray(propertyDependencies.workspaceId, organizationWorkspaceIds));
   // The organization delete guard admits exactly the row named here.
   await tx.execute(
     sql`SELECT pg_catalog.set_config(${SETTING_ORGANIZATION_DELETION_IDS}, ${organizationId}, true)`,
