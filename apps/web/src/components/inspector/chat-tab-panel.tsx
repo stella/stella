@@ -1,4 +1,4 @@
-import { Suspense, useCallback, useMemo, useRef, useState } from "react";
+import { Suspense, useRef, useState } from "react";
 /**
  * Inspector chat tab — full-fat chat surface backed by the same
  * `/chat` endpoint, persistence layer, and `useChat` runtime as the
@@ -230,16 +230,13 @@ const LoadedChatTabPanel = ({
   const tabActiveSkill = tab.activeSkill;
   const getActiveSkill = useLatestCallback(() => tabActiveSkill);
   const t = useTranslations();
-  const capturePromptSubmitError = useCallback(
-    (error: unknown): void => {
-      getAnalytics().captureError(error, {
-        fingerprintKey: "ChatTabPanel:failure",
-        scope: { type: "handler", handlerId: "ChatTabPanel:failure" },
-      });
-      notifyUserError(error, t("common.somethingWentWrong"));
-    },
-    [t],
-  );
+  const capturePromptSubmitError = (error: unknown): void => {
+    getAnalytics().captureError(error, {
+      fingerprintKey: "ChatTabPanel:failure",
+      scope: { type: "handler", handlerId: "ChatTabPanel:failure" },
+    });
+    notifyUserError(error, t("common.somethingWentWrong"));
+  };
   const { availability, ensureAIAvailable } = useAIKeyGate();
 
   // Read live tab state on every send. The Chat instance is created
@@ -743,57 +740,28 @@ const LoadedChatTabPanel = ({
     },
   );
 
-  // Bailed out of the React Compiler (scripts/react-compiler-bailouts.json),
-  // so the provider values are memoized by hand: a new object per render
-  // would re-render every consumer whenever this component renders.
-  const chatMatters = useMemo(
-    () => ({ createDocumentMattersView }),
-    [createDocumentMattersView],
-  );
-  const chatApproval = useMemo(
-    () => ({
-      activeOrganizationId,
-      threadRef,
-      approvalIdsAwaitedAtOpen,
-      questionAnswers,
-      browserGate,
-      alwaysApprovedTools,
-      conversationApprovedTools,
-      confirmStoredApprovalGrant,
-      handleAllowInConversation,
-      handleAlwaysAllow,
-      handleApprove,
-      handleDeny,
-      handleApproveForRun,
-      handleRequestSecret,
-      continueRequestSecret,
-      handleConnectConnector,
-      continueConnectConnector,
-      resolveSecretTarget,
-      secretAvailabilityKey,
-    }),
-    [
-      activeOrganizationId,
-      threadRef,
-      approvalIdsAwaitedAtOpen,
-      questionAnswers,
-      browserGate,
-      alwaysApprovedTools,
-      conversationApprovedTools,
-      confirmStoredApprovalGrant,
-      handleAllowInConversation,
-      handleAlwaysAllow,
-      handleApprove,
-      handleDeny,
-      handleApproveForRun,
-      handleRequestSecret,
-      continueRequestSecret,
-      handleConnectConnector,
-      continueConnectConnector,
-      resolveSecretTarget,
-      secretAvailabilityKey,
-    ],
-  );
+  const chatMatters = { createDocumentMattersView };
+  const chatApproval = {
+    activeOrganizationId,
+    threadRef,
+    approvalIdsAwaitedAtOpen,
+    questionAnswers,
+    browserGate,
+    alwaysApprovedTools,
+    conversationApprovedTools,
+    confirmStoredApprovalGrant,
+    handleAllowInConversation,
+    handleAlwaysAllow,
+    handleApprove,
+    handleDeny,
+    handleApproveForRun,
+    handleRequestSecret,
+    continueRequestSecret,
+    handleConnectConnector,
+    continueConnectConnector,
+    resolveSecretTarget,
+    secretAvailabilityKey,
+  };
   return (
     <ChatMattersContext value={chatMatters}>
       <AIUnavailableDialogTrigger />
