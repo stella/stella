@@ -210,6 +210,9 @@ impl Parent {
   }
 
   pub(super) fn remove(&self) -> io::Result<()> {
-    fs::remove_file(&self.path)
+    super::contended_rename::retrying(
+      || fs::remove_file(&self.path),
+      std::thread::sleep,
+    )
   }
 }

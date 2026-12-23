@@ -77,6 +77,31 @@ export const InvoiceRemovalAction = ({
   invoice,
   workspaceId,
 }: InvoiceRemovalProps) => {
+  const [correctingId, setCorrectingId] = useState<string | null>(null);
+  return (
+    <>
+      <InvoiceRemovalButton
+        invoice={invoice}
+        onCorrect={() => setCorrectingId(invoice.id)}
+        workspaceId={workspaceId}
+      />
+      {/* Outlives its button: a read that shows the correction already made
+          must not close the dialog before it opens the new draft. */}
+      <CorrectInvoiceDialog
+        invoice={invoice}
+        onClose={() => setCorrectingId(null)}
+        open={correctingId === invoice.id}
+        workspaceId={workspaceId}
+      />
+    </>
+  );
+};
+
+const InvoiceRemovalButton = ({
+  invoice,
+  onCorrect,
+  workspaceId,
+}: InvoiceRemovalProps & { onCorrect: () => void }) => {
   const { removal } = invoice;
   switch (removal.type) {
     case "deletable-draft":
@@ -91,9 +116,7 @@ export const InvoiceRemovalAction = ({
         />
       );
     case "correct-only":
-      return (
-        <CorrectInvoiceAction invoice={invoice} workspaceId={workspaceId} />
-      );
+      return <CorrectInvoiceButton onCorrect={onCorrect} />;
     case "blocked":
       return null;
     default:
@@ -389,39 +412,44 @@ const DeleteIssuedInvoiceForm = ({
   );
 };
 
-const CorrectInvoiceAction = ({
-  invoice,
-  workspaceId,
-}: InvoiceRemovalProps) => {
+const CorrectInvoiceButton = ({ onCorrect }: { onCorrect: () => void }) => {
   const t = useTranslations();
-  const [open, setOpen] = useState(false);
-  const submit = useIdempotentSubmit();
   const canCreate = usePermissions({ invoice: ["create"] });
-  if (!canCreate) {
-    return null;
-  }
+  return canCreate ? (
+    <InvoiceActionButton onClick={onCorrect} size="sm" variant="outline">
+      {t("billing.invoices.removal.correctInvoice")}
+    </InvoiceActionButton>
+  ) : null;
+};
+
+const CorrectInvoiceDialog = ({
+  invoice,
+  open,
+  onClose,
+  workspaceId,
+}: InvoiceRemovalProps & { open: boolean; onClose: () => void }) => {
+  // Outlives the form, so a retry after reopening repeats the same request.
+  const submit = useIdempotentSubmit();
   return (
-    <>
-      <InvoiceActionButton
-        onClick={() => setOpen(true)}
-        size="sm"
-        variant="outline"
-      >
-        {t("billing.invoices.removal.correctInvoice")}
-      </InvoiceActionButton>
-      <Dialog onOpenChange={setOpen} open={open}>
-        <DialogPopup className="max-w-md">
-          {open && (
-            <CorrectInvoiceForm
-              invoice={invoice}
-              onClose={() => setOpen(false)}
-              submit={submit}
-              workspaceId={workspaceId}
-            />
-          )}
-        </DialogPopup>
-      </Dialog>
-    </>
+    <Dialog
+      onOpenChange={(next) => {
+        if (!next) {
+          onClose();
+        }
+      }}
+      open={open}
+    >
+      <DialogPopup className="max-w-md">
+        {open && (
+          <CorrectInvoiceForm
+            invoice={invoice}
+            onClose={onClose}
+            submit={submit}
+            workspaceId={workspaceId}
+          />
+        )}
+      </DialogPopup>
+    </Dialog>
   );
 };
 

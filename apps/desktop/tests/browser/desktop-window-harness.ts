@@ -1,5 +1,5 @@
 import { expect } from "@playwright/test";
-import type { Page } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
 import { panic } from "better-result";
 
 import type { ActivitySettingsSnapshot } from "../../src/activity/activity-types";
@@ -94,7 +94,6 @@ const tour = (step: OnboardingSnapshot["step"]): OnboardingSnapshot => ({
   activityPermissions: ["accessibility"],
   dictationAvailable: true,
   dictationPermissions: ["microphone", "accessibility"],
-  documentApp: { name: "Microsoft Word" },
   linked: false,
   mode: { type: "tour" },
   step,
@@ -110,12 +109,14 @@ const tour = (step: OnboardingSnapshot["step"]): OnboardingSnapshot => ({
   },
 });
 
-/** Every screen the setup window shows: the tour's steps and both other modes. */
+/** Every screen the setup window shows: the tour's steps and both other modes.
+ *  The tour's first step is the opening, which asks for nothing and passes by
+ *  itself: `openHeldOpening` shows it. */
 export const ONBOARDING_SCREENS = [
   ...ONBOARDING_STEPS.map((step, index) => ({
     name: `${String(index + 1).padStart(2, "0")}-${step}`,
     snapshot: tour(step),
-  })),
+  })).filter(({ snapshot }) => snapshot.step !== "welcome"),
   {
     name: "fix",
     snapshot: {
@@ -172,6 +173,9 @@ type WindowFixture = {
   microphones: MicrophonesSnapshot;
   language: string;
   onboarding: OnboardingSnapshot | null;
+  /** Where a step change leads; without it the native side never answers and
+   *  the step stays on view. */
+  onboardingNext?: OnboardingSnapshot | undefined;
   permissions: PermissionsSnapshot;
   /** What the OS answers when the window asks for a permission. */
   requestOutcome: PermissionStatus;
@@ -191,6 +195,7 @@ const openWindow = async (
   page: Page,
   {
     fixture,
+    motion = "reduce",
     path,
     platform,
     scheme,
@@ -198,6 +203,7 @@ const openWindow = async (
     windowLabel,
   }: {
     fixture: WindowFixture;
+    motion?: "no-preference" | "reduce" | undefined;
     path: string;
     platform: DesktopTestPlatform;
     scheme: "dark" | "light";
@@ -210,7 +216,7 @@ const openWindow = async (
   }
   opened.add(page);
   await page.setViewportSize(size);
-  await page.emulateMedia({ colorScheme: scheme, reducedMotion: "reduce" });
+  await page.emulateMedia({ colorScheme: scheme, reducedMotion: motion });
   await page.addInitScript((userAgent) => {
     Object.defineProperty(navigator, "userAgent", { get: () => userAgent });
   }, DESKTOP_USER_AGENTS[platform]);
@@ -255,6 +261,13 @@ const openWindow = async (
       // The updater is idle, so About shows only its check button.
       updater_state: () => ({ revision: 1, state: { status: "idle" } }),
       onboarding_get_snapshot: () => data.onboarding,
+      onboarding_advance: async () => {
+        if (!data.onboardingNext) {
+          return await Promise.withResolvers<never>().promise;
+        }
+        data.onboarding = data.onboardingNext;
+        return data.onboarding;
+      },
       // Opens the browser; the account arrives with the next snapshot.
       open_stella_account: () => null,
       permissions_get_snapshot: () => data.permissions,
@@ -429,22 +442,32 @@ const openWindow = async (
     }),
   });
   await page.goto(path);
+  // Until React's first render the window shows an empty frame; a run's first
+  // page is also compiled in that time.
+  await expect(page.locator("#root > main:empty")).toHaveCount(0, {
+    timeout: 30_000,
+  });
 };
 
-/** Opens the setup window on one snapshot of the native flow. */
-export const openOnboardingWindow = async (
+type OnboardingWindowOptions = WindowVariant & {
+  /** What the reader's system asks of movement; less of it by default. */
+  motion?: "no-preference" | "reduce";
+  /** What stella AI offers, a model without labels first by default;
+   *  "pending" never answers. */
+  cloudModels?: unknown;
+  /** The dictation snapshot; dictation on and ready by default. */
+  dictation?: Record<string, unknown>;
+  requestOutcome?: PermissionStatus;
+  /** The step that follows; without it the window stays on its step. */
+  next?: OnboardingSnapshot;
+  /** The rows the native side reports; all of setup's by default. */
+  permissions?: PermissionsSnapshot;
+};
+
+const loadOnboardingWindow = async (
   page: Page,
   snapshot: OnboardingSnapshot,
-  options: WindowVariant & {
-    /** What stella AI offers, a model without labels first by default;
-     *  "pending" never answers. */
-    cloudModels?: unknown;
-    /** The dictation snapshot; dictation on and ready by default. */
-    dictation?: Record<string, unknown>;
-    requestOutcome?: PermissionStatus;
-    /** The rows the native side reports; all of setup's by default. */
-    permissions?: PermissionsSnapshot;
-  },
+  options: OnboardingWindowOptions,
 ) => {
   await openWindow(page, {
     fixture: {
@@ -458,20 +481,70 @@ export const openOnboardingWindow = async (
       language: options.language,
       microphones: MICROPHONES,
       onboarding: snapshot,
+      onboardingNext: options.next,
       permissions: options.permissions ?? SETUP_PERMISSIONS,
       requestOutcome: options.requestOutcome ?? "granted",
       shortcut: SHORTCUT,
       signingCertificates: null,
       signingDriver: null,
     },
+    motion: options.motion,
     path: "/",
     platform: options.platform,
     scheme: options.scheme,
     size: DESKTOP_WINDOW_SIZES.onboarding,
     windowLabel: "onboarding",
   });
+};
+
+/** Opens the setup window on one snapshot of the native flow. */
+export const openOnboardingWindow = async (
+  page: Page,
+  snapshot: OnboardingSnapshot,
+  options: OnboardingWindowOptions,
+) => {
+  await loadOnboardingWindow(page, snapshot, options);
   await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
   await settle(page);
+};
+
+/** Opens setup from its start and holds the opening at its first frame, so
+ *  that a test, and not the computer's speed, decides when it goes on. */
+export const openHeldOpening = async (
+  page: Page,
+  options: OnboardingWindowOptions,
+) => {
+  await page.addInitScript(() => {
+    new MutationObserver((_changes, observer) => {
+      const pane = document.querySelector("[data-opening]");
+      if (!(pane instanceof HTMLElement)) {
+        return;
+      }
+      observer.disconnect();
+      for (const animation of pane.getAnimations({ subtree: true })) {
+        animation.pause();
+      }
+      pane.dataset["held"] = "";
+    }).observe(document, { childList: true, subtree: true });
+  });
+  await loadOnboardingWindow(page, tour("welcome"), options);
+  const opening = page.locator("[data-opening][data-held]");
+  await expect(opening).toHaveCount(1);
+  await page.evaluate(async () => {
+    await document.fonts.ready;
+  });
+  return opening;
+};
+
+/** Shows the opening as it stands once everything in it has arrived. */
+export const finishOpening = async (opening: Locator) => {
+  await opening.evaluate((pane) => {
+    for (const animation of pane.getAnimations({ subtree: true })) {
+      if (animation.effect?.getComputedTiming().endTime !== Infinity) {
+        animation.finish();
+      }
+    }
+  });
 };
 
 /** Opens the panel dictation shows when it could not hear the microphone. */

@@ -5,7 +5,7 @@ import { Result } from "better-result";
 import { useTranslations } from "use-intl";
 
 import { Button } from "@stll/ui/button";
-import { Dialog, DialogPopup } from "@stll/ui/dialog";
+import { Dialog, DialogPopup, DialogTitle } from "@stll/ui/dialog";
 import { PlusIcon } from "@stll/ui/icons";
 
 import { ExpenseForm } from "@/components/billing/expense-form";
@@ -172,9 +172,9 @@ export const ExpenseListView = ({
       <Dialog onOpenChange={setFormOpen} open={formOpen}>
         <DialogPopup className="max-w-md">
           <div className="p-4">
-            <h3 className="mb-4 text-sm font-medium">
+            <DialogTitle className="mb-4" size="sm">
               {t("billing.addEntry")}
-            </h3>
+            </DialogTitle>
             <ExpenseForm
               defaultValues={{ dateIncurred: dateFrom }}
               onCancel={() => setFormOpen(false)}
@@ -196,9 +196,9 @@ export const ExpenseListView = ({
       >
         <DialogPopup className="max-w-md">
           <div className="p-4">
-            <h3 className="mb-4 text-sm font-medium">
+            <DialogTitle className="mb-4" size="sm">
               {t("billing.editEntry")}
-            </h3>
+            </DialogTitle>
             {editingExpense && (
               <ExpenseForm
                 contextState={

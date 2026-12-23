@@ -69,7 +69,7 @@ if [[ ! "${image_id}" =~ ^sha256:[0-9a-f]{64}$ ]]; then
   exit 1
 fi
 
-docker run --rm --platform "${platform}" \
+docker run --pull=never --rm --platform "${platform}" \
   --volume "${repo_dir}:/stella" \
   --volume "${volume_prefix}-cargo:/cache/cargo" \
   --volume "${volume_prefix}-target:/cache/target" \

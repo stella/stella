@@ -19,9 +19,3 @@ export const FEATURE_ICONS = {
   dictation: DictateIcon,
   signing: SignatureIcon,
 } as const satisfies Record<FeatureWithIcon, LucideIcon>;
-
-/** A feature's icon at the size a setup row draws it. */
-export const FeatureIcon = ({ feature }: { feature: FeatureWithIcon }) => {
-  const Icon = FEATURE_ICONS[feature];
-  return <Icon className="size-5" />;
-};

@@ -51,6 +51,9 @@ export const SOLO_TEST_PATHS: ReadonlySet<string> = new Set([
   // Split from the file above; alone its 64 generated histories peaked at
   // 1190 MB on macOS.
   "src/lib/legal-search/corpus-index-projection-restore-guard.db.test.ts",
+  // Split from corpus-index-projection-superseded-copy, which alone peaked at
+  // 2585 MB on Linux; its 64 generated histories grow PGlite's memory too.
+  "src/lib/legal-search/corpus-index-projection-superseded-restore-guard.db.test.ts",
   // Auth captures deployment config (public, auth and web addresses, rate
   // limits) once when it is built; this file sets the https public address,
   // so it owns its process.

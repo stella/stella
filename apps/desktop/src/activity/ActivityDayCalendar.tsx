@@ -2316,6 +2316,22 @@ function useSuggestionDrafts({
   };
 }
 
+/** The message for a failed batch, by the reason the native side gives. */
+const batchFailureKey = (error: unknown) => {
+  const reason =
+    typeof error === "object" && error !== null && "reason" in error
+      ? error.reason
+      : undefined;
+  switch (reason) {
+    case "missingRate":
+      return "batchMissingRate";
+    case "missingRateAskAdministrator":
+      return "batchMissingRateAskAdministrator";
+    default:
+      return "batchFailed";
+  }
+};
+
 type BatchSubmissionOptions = {
   date: string;
   pendingBatch: ActivityDaySnapshot["pendingBatch"];
@@ -2417,7 +2433,7 @@ function useBatchSubmission({
             items: pending.items,
           });
         }
-        setError(t("batchFailed"));
+        setError(t(batchFailureKey(error)));
       })
       .finally(() => {
         sending.current = false;

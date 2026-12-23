@@ -12,7 +12,6 @@ const nativeSnapshot = (trayLocation: unknown): unknown => ({
   activityPermissions: [],
   dictationAvailable: false,
   dictationPermissions: [],
-  documentApp: null,
   linked: false,
   mode: { type: "tour" },
   step: "done",

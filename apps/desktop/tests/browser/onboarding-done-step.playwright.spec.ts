@@ -23,7 +23,6 @@ const done = (trayLocation: TrayLocation | null): OnboardingSnapshot => ({
   activityPermissions: ["accessibility"],
   dictationAvailable: false,
   dictationPermissions: [],
-  documentApp: null,
   linked: true,
   mode: { type: "tour" },
   step: "done",

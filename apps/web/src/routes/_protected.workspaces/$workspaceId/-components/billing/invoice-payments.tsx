@@ -14,7 +14,12 @@ import {
 import { localeInputText, parseLocaleMinorUnits } from "@stll/money";
 import { Button } from "@stll/ui/button";
 import { DestructiveConfirm } from "@stll/ui/destructive-confirm-dialog";
-import { Dialog, DialogFooter, DialogPopup } from "@stll/ui/dialog";
+import {
+  Dialog,
+  DialogFooter,
+  DialogPopup,
+  DialogTitle,
+} from "@stll/ui/dialog";
 import { useIsMounted } from "@stll/ui/effects";
 import { Field, FieldError, FieldLabel } from "@stll/ui/field";
 import { Form } from "@stll/ui/form";
@@ -327,19 +332,11 @@ export const RecordPaymentDialog = ({
   onOpenChange,
   ...form
 }: RecordPaymentDialogProps) => {
-  const t = useTranslations();
   const { id, activeOrganizationId } = useAuthenticatedUser();
   const submit = useIdempotentSubmit();
   return (
     <Dialog onOpenChange={onOpenChange} open={open}>
-      <DialogPopup
-        aria-label={t(
-          form.kind === "refund"
-            ? "billing.refunds.record"
-            : "billing.invoices.payments.record",
-        )}
-        className="max-w-md"
-      >
+      <DialogPopup className="max-w-md">
         {open && (
           <OrganizationTodayGate>
             {(today) => (
@@ -526,13 +523,13 @@ const RecordPaymentForm = ({
         aria-busy={submission.pending}
         onSubmit={submission.submit}
       >
-        <h2 className="text-sm font-semibold">
+        <DialogTitle size="sm">
           {t(
             refund
               ? "billing.refunds.record"
               : "billing.invoices.payments.record",
           )}
-        </h2>
+        </DialogTitle>
         <BlockingFields pending={submission.pending}>
           <div className="flex gap-3">
             <form.Field name="amountInputValue">

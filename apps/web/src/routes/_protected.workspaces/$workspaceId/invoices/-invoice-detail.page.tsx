@@ -17,7 +17,7 @@ import { applyMarkupCents, timeEntryAmount } from "@stll/money";
 import { Temporal } from "@stll/time";
 import { Button } from "@stll/ui/button";
 import { DestructiveConfirm } from "@stll/ui/destructive-confirm-dialog";
-import { Dialog, DialogPopup } from "@stll/ui/dialog";
+import { Dialog, DialogPopup, DialogTitle } from "@stll/ui/dialog";
 import { Field, FieldError, FieldLabel } from "@stll/ui/field";
 import { Form } from "@stll/ui/form";
 import {
@@ -585,24 +585,25 @@ const IssueCreditNoteAction = ({
     invoice.status === "finalized" ||
     invoice.status === "sent" ||
     invoice.status === "paid";
-  if (
-    !canCreateInvoice ||
-    !issued ||
-    invoice.documentType === "credit_note" ||
-    !invoice.lines.some(isCreditableLine)
-  ) {
-    return null;
-  }
+  const offered =
+    canCreateInvoice &&
+    issued &&
+    invoice.documentType !== "credit_note" &&
+    invoice.lines.some(isCreditableLine);
   return (
     <>
-      <InvoiceActionButton
-        onClick={() => setOpen(true)}
-        size="sm"
-        variant="outline"
-      >
-        <UndoIcon className="size-3.5" />
-        {t("billing.invoices.issueCreditNote")}
-      </InvoiceActionButton>
+      {offered && (
+        <InvoiceActionButton
+          onClick={() => setOpen(true)}
+          size="sm"
+          variant="outline"
+        >
+          <UndoIcon className="size-3.5" />
+          {t("billing.invoices.issueCreditNote")}
+        </InvoiceActionButton>
+      )}
+      {/* Outlives its button: a read that shows every line credited must not
+          close the dialog before it opens the new draft. */}
       <CreditNoteDialog
         invoice={invoice}
         onOpenChange={setOpen}
@@ -1223,9 +1224,7 @@ const EditInvoiceForm = ({
         detached(form.handleSubmit(), "invoices.submit");
       }}
     >
-      <h2 className="text-sm font-semibold">
-        {t("billing.invoices.editInvoice")}
-      </h2>
+      <DialogTitle size="sm">{t("billing.invoices.editInvoice")}</DialogTitle>
       <form.Field name="invoiceNumber">
         {(field) => (
           <Field name={field.name}>

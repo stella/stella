@@ -1,8 +1,9 @@
-//! Windows refuses to rename a file for a moment after it was written: an
-//! antivirus scan or the search indexer opens it without delete sharing, and
-//! the rename fails with an access or sharing error until they let go. Every
-//! Windows rename in `local_store` goes through `retrying`, so a store,
-//! a published directory and a downloaded model all wait those holders out.
+//! Windows refuses to rename or remove a file for a moment after it was
+//! written: an antivirus scan or the search indexer opens it without delete
+//! sharing, and the call fails with an access or sharing error until they let
+//! go. Every Windows rename and removal in `local_store` goes through
+//! `retrying`, so a store, a published directory and a downloaded model all
+//! wait those holders out.
 
 use std::{io, time::Duration};
 
@@ -24,7 +25,7 @@ fn contended(error: &io::Error) -> bool {
   )
 }
 
-/// Runs `rename` until it succeeds, fails for another reason, or has failed
+/// Runs `rename`, or a removal, until it succeeds, fails for another reason, or has failed
 /// contended `ATTEMPTS` times; the pause between attempts doubles from
 /// `FIRST_PAUSE` up to `LONGEST_PAUSE`. The last error is returned as the
 /// rename gave it.

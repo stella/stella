@@ -11,10 +11,10 @@ import type { WorkspaceHandlerConfig } from "@/api/lib/api-handlers";
 import { AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
 import { auditedPresignDownload } from "@/api/lib/audited-download";
 import { ownerSyntheticSessionAuthorityReader } from "@/api/lib/auth";
-import { paidAmountOf } from "@/api/lib/billing/invoice-payments";
 import {
   invoiceDocumentError,
   invoicePdfFileName,
+  loadedInvoiceLedger,
   loadInvoiceDocument,
   renderInvoiceDocumentPdf,
   UNREADABLE_LOGO,
@@ -122,10 +122,7 @@ export const createInvoicePdfExport = (
       const body = yield* Result.await(
         renderInvoiceDocumentPdf({
           loaded,
-          ledger: {
-            paidAmount: paidAmountOf(loaded.invoice.payments),
-            creditedAmount: loaded.invoice.creditedAmount,
-          },
+          ledger: loadedInvoiceLedger(loaded),
           unreadableLogo: UNREADABLE_LOGO.refuse,
           renderInvoice,
         }),
