@@ -243,6 +243,7 @@ test.each(
                 suggestionId: row.id,
                 status: "accepted",
                 appliedMode: "direct",
+                draftApply: undefined,
               }),
             undo: async () =>
               await revertDocxSuggestionRequest({ ...target, suggestion: row }),
@@ -326,6 +327,7 @@ test.each([
         suggestionId: "11111111-1111-4111-8111-111111111111",
         status: "rejected",
         appliedMode: null,
+        draftApply: undefined,
       });
       expect(resolved).toBe("failed");
       expect(fetch).toHaveBeenCalledTimes(attempts);
@@ -470,6 +472,7 @@ test.each([
             suggestionId: row.id,
             status: "accepted",
             appliedMode: "direct",
+            draftApply: undefined,
           }),
         ).toBe("synced");
       } else {

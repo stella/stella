@@ -104,6 +104,7 @@ import {
   useDocxSessionFinish,
 } from "./use-docx-session-finish";
 import { useDocxUnlockTransition } from "./use-docx-unlock-transition";
+import { useDraftHistory } from "./use-draft-history";
 import type { EditSessionState } from "./use-edit-session.logic";
 import { useEvidenceReferenceInsertion } from "./use-evidence-reference-insertion";
 import type {
@@ -318,6 +319,9 @@ const DocxBrowserEditorContent = (props: DocxBrowserEditorContentProps) => {
     requestEditMode,
   });
 
+  const draftSessionId = activeEditSessionId(state);
+  const historyProps = useDraftHistory(evidence.plugins, draftSessionId);
+
   useExternalSyncEffect(() => {
     onUnlockedChange?.(isUnlocked);
   }, [isUnlocked, onUnlockedChange]);
@@ -338,7 +342,7 @@ const DocxBrowserEditorContent = (props: DocxBrowserEditorContentProps) => {
     isUnlocked,
     markDirty: editSession.markDirty,
     saveCheckpoint: editSession.saveCheckpoint,
-    sessionId: activeEditSessionId(state),
+    sessionId: draftSessionId,
     setAutosaveStatus,
     timingSurface: DOCX_TIMING_SURFACE[surface],
   });
@@ -494,7 +498,7 @@ const DocxBrowserEditorContent = (props: DocxBrowserEditorContentProps) => {
           onModeChange={handleEditorModeChange}
           onCompatibilityChange={handleCompatibilityChange}
           {...view.editorProps}
-          plugins={evidence.plugins}
+          {...historyProps}
           derivedFields={evidence.derivedFields}
           showToolbar={showActionBar ? true : isUnlocked}
           toolbarExtra={toolbarExtra}

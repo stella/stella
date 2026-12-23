@@ -15,6 +15,7 @@ import {
   useReviewStore,
 } from "@/components/ai-suggestions/review-store";
 import type { ReviewSuggestion } from "@/components/ai-suggestions/review-store";
+import { removeDraftSuggestions } from "@/components/docx/docx-draft-suggestions";
 
 /** What a suggestion write reports; a revert can also meet the pending cap. */
 export type DocxWriteResult = Awaited<
@@ -165,8 +166,10 @@ export const replayResolvedSuggestions = async ({
                 undoHandle: null,
                 readAppliedEditor: undefined,
                 applyMode: null,
+                draftApply: undefined,
               });
             }
+            removeDraftSuggestions(accepted.map(({ id }) => id));
             for (const row of live) {
               if (row.status === "rejected") {
                 updateSuggestion(row.id, { status: "pending" });

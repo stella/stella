@@ -74,6 +74,11 @@ import type {
   DocxEditModeBlockReason,
   DocxEditModeResult,
 } from "@/components/docx/docx-browser-editor.logic";
+import {
+  addDraftSuggestion,
+  noteDraftApply,
+  removeDraftSuggestions,
+} from "@/components/docx/docx-draft-suggestions";
 import { useDocxReviewViewGuidance } from "@/components/docx/use-docx-editor-mode";
 import { getWordEditAuthorName } from "@/features/chat/hooks/use-chat-user-context";
 import { useAsyncOwner } from "@/hooks/use-async-owner";
@@ -407,6 +412,11 @@ export const useReviewActions = ({
     // the original operation spec. The lifecycle's source of truth is
     // `status`, not the presence of `pendingOperation`.
     const readAppliedEditor = captureReviewEditor(docxEditorRef);
+    const draftApply = outcomes.some(
+      ({ outcome }) => outcome.status === "accepted",
+    )
+      ? noteDraftApply(docxEditorRef.current)
+      : undefined;
     for (const { member, outcome } of outcomes) {
       updateSuggestion(entityId, member.id, {
         status: outcome.status,
@@ -415,12 +425,13 @@ export const useReviewActions = ({
         readAppliedEditor:
           outcome.status === "accepted" ? readAppliedEditor : undefined,
         applyMode: outcome.status === "accepted" ? outcome.appliedMode : null,
+        draftApply: outcome.status === "accepted" ? draftApply : undefined,
         ...(outcome.skipReason !== undefined && {
           skipReason: outcome.skipReason,
         }),
       });
     }
-    return readAppliedEditor;
+    return { readEditor: readAppliedEditor, draftApply };
   };
 
   // --- Persistence (audit trail) -----------------------------------------
@@ -551,13 +562,15 @@ export const useReviewActions = ({
         undoHandle: null,
         readAppliedEditor: undefined,
         applyMode: null,
+        draftApply: undefined,
       });
     }
+    removeDraftSuggestions(outcomes.map(({ member }) => member.id));
   };
 
   const persistAccepted = async (
     outcomes: MemberApplyOutcomes,
-    readEditor: ReturnType<typeof captureReviewEditor>,
+    { readEditor, draftApply }: ReturnType<typeof recordOutcomes>,
   ): Promise<readonly DocxWriteResult[]> => {
     const resolutions = outcomes
       .filter(({ member }) => member.persisted === true)
@@ -571,6 +584,7 @@ export const useReviewActions = ({
             suggestionId: member.id,
             status: "accepted",
             appliedMode: outcome.appliedMode,
+            draftApply,
           }),
         undo: revertRequest(member),
       }));
@@ -594,8 +608,8 @@ export const useReviewActions = ({
       if (outcomes.some(({ outcome }) => outcome.status === "skipped")) {
         skipped.push(outcomes);
       } else {
-        const readEditor = recordOutcomes(outcomes);
-        persisting.push(persistAccepted(outcomes, readEditor));
+        const recorded = recordOutcomes(outcomes);
+        persisting.push(persistAccepted(outcomes, recorded));
       }
     }
     if (skipped.length > 0) {
@@ -790,6 +804,7 @@ export const useReviewActions = ({
             suggestionId: member.id,
             status: "rejected",
             appliedMode: null,
+            draftApply: undefined,
           }),
         undo: revertRequest(member),
       }));
@@ -853,6 +868,8 @@ export const useReviewActions = ({
         return;
       }
     }
+    const drafted = members.some(({ draftApply }) => draftApply !== undefined);
+    removeDraftSuggestions(members.map(({ id }) => id));
     // Keep every member claimed through compensation. A second decision
     // must not race a partial revert and then be overwritten by its rollback.
     const persists = members.some((member) => member.persisted === true);
@@ -863,6 +880,7 @@ export const useReviewActions = ({
         undoHandle: null,
         readAppliedEditor: undefined,
         applyMode: null,
+        draftApply: undefined,
         skipReason: undefined,
       });
     }
@@ -889,6 +907,9 @@ export const useReviewActions = ({
                     previousStatus === "accepted"
                       ? (previousMode ?? "tracked-changes")
                       : null,
+                  // Joins the open edit session again; the rollback below
+                  // names it once its text is back.
+                  draftApply: undefined,
                 })
               : "synced",
         }),
@@ -919,7 +940,15 @@ export const useReviewActions = ({
                 if (
                   outcomes.every(({ outcome }) => outcome.status === "accepted")
                 ) {
-                  recordOutcomes(outcomes);
+                  const { draftApply } = recordOutcomes(outcomes);
+                  if (drafted && draftApply !== undefined) {
+                    for (const { member, outcome } of outcomes) {
+                      addDraftSuggestion(
+                        { id: member.id, appliedMode: outcome.appliedMode },
+                        draftApply,
+                      );
+                    }
+                  }
                   return;
                 }
               }

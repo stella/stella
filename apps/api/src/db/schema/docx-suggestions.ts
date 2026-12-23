@@ -25,7 +25,7 @@ import {
   wsDataScopePolicies,
 } from "./common";
 import { documentReviewFindings } from "./document-reviews";
-import { entities } from "./entities";
+import { desktopEditSessions, entities } from "./entities";
 
 /**
  * Lifecycle of a persisted AI DOCX suggestion. A named union, not a
@@ -143,7 +143,7 @@ export const docxSuggestions = p.pgTable(
       .text("status", { enum: DOCX_SUGGESTION_STATUSES })
       .notNull()
       .default("pending"),
-    /** Mode the op was applied in; null until resolved as accepted. */
+    /** Mode the op was applied in; null until it is accepted or applied in a draft. */
     appliedMode: p.text("applied_mode", { enum: DOCX_SUGGESTION_APPLY_MODES }),
     // Nullable + set-null on user delete, like entities.createdBy: an account
     // deletion is never blocked by an old resolution record.
@@ -151,10 +151,21 @@ export const docxSuggestions = p.pgTable(
       .text("resolved_by_user_id")
       .references(() => user.id, { onDelete: "set null" }),
     resolvedAt: timestamptz("resolved_at"),
+    // The browser edit session that applied this still pending suggestion.
+    // It counts only while that session is open, so nothing withdraws it.
+    // Named FK below: online validation finds the constraint by name.
+    editSessionId: safeUuid<"desktopEditSession">("edit_session_id"),
+    /** Since when that session's stored draft holds the applied text. */
+    draftHeldAt: timestamptz("draft_held_at"),
     createdAt: timestamptz("created_at").notNull().defaultNow(),
   },
   (table) => [
     ...entityFeatureGateChecks(table),
+    // A decided suggestion is no draft's any more.
+    p.check(
+      "docx_suggestions_draft_pending_check",
+      sql`${table.status} = 'pending' OR ${table.draftHeldAt} IS NULL`,
+    ),
     ...entityFeaturePolicies(
       table,
       new Map([
@@ -187,6 +198,17 @@ export const docxSuggestions = p.pgTable(
         foreignColumns: [documentReviewFindings.id],
       })
       .onDelete("set null"),
+    p
+      .foreignKey({
+        name: "docx_suggestions_edit_session_fk",
+        columns: [table.editSessionId],
+        foreignColumns: [desktopEditSessions.id],
+      })
+      .onDelete("set null"),
+    p
+      .index("docx_suggestions_edit_session_idx")
+      .on(table.editSessionId)
+      .where(sql`${table.editSessionId} IS NOT NULL`),
     // One suggestion per finding. This is what makes re-finalizing a run
     // converge: the staging insert is a plain `ON CONFLICT DO NOTHING` against
     // this key rather than a read-then-insert that a concurrent replay could

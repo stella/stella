@@ -1,0 +1,5 @@
+{
+  "add-column": "Both columns are nullable without a default, so each statement changes only the catalog. The lock is awaited up to 1s and the statement runs up to 5s.",
+  "add-constraint": "Added NOT VALID, so no row is scanned; the online constraint entry validates it after deploy. The lock is awaited up to 1s.",
+  "add-foreign-key": "Added NOT VALID, so no row is scanned; the online constraint entry validates it after deploy. Both table locks are awaited up to 1s."
+}

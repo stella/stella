@@ -34,6 +34,14 @@ export const tResolveDocxSuggestionBody = v.union([
   v.object({
     status: v.literal("accepted"),
     appliedMode: tDocxSuggestionApplyMode,
+    editSessionId: v.optional(
+      v.pipe(
+        resourceIdSchema("desktopEditSession"),
+        v.description(
+          "The open edit session the change was applied in. Without it, the caller's own open session on the document is used.",
+        ),
+      ),
+    ),
   }),
   v.object({ status: v.literal("rejected") }),
 ]);

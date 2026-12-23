@@ -23,6 +23,10 @@ import {
   prepareSnapshot,
 } from "./checkpoint-protocol";
 import {
+  captureDraftSuggestions,
+  useDocxDraftStore,
+} from "./docx-draft-suggestions";
+import {
   createTrailingSingleFlight,
   resolveCheckpointAutosaveStatus,
 } from "./docx-edit-mode.logic";
@@ -112,6 +116,8 @@ const useCheckpointWriter = ({
       connection,
       changeRevision,
       markDirty,
+      captureSuggestions: () =>
+        sessionId === null ? () => [] : captureDraftSuggestions(sessionId),
       saveCheckpoint,
       setAutosaveStatus,
     });
@@ -426,6 +432,18 @@ export const useDocxCheckpointAutosave = (
     setAutosaveStatus("pending");
     queueChangeCheckpointSave();
   };
+
+  // A decision can reach the server after the save that held its text.
+  const { sessionId } = options;
+  const draftRevision = useDocxDraftStore((state) =>
+    sessionId === null ? 0 : (state.drafts[sessionId]?.revision ?? 0),
+  );
+  const saveDecisions = useLatestCallback(handleChange);
+  useExternalSyncEffect(() => {
+    if (draftRevision > 0) {
+      saveDecisions();
+    }
+  }, [draftRevision, saveDecisions]);
 
   return {
     finishAfterCheckpoints: async (finish: FinishAfterDrain) =>

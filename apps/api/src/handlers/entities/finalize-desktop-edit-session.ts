@@ -60,6 +60,7 @@ import {
   resolveEditVersionConflict,
 } from "@/api/lib/desktop-edit-sessions";
 import { DESKTOP_EDIT_DOCUMENT_SOURCE } from "@/api/lib/document-source";
+import { acceptHeldSuggestions } from "@/api/lib/docx/suggestion-draft";
 import {
   CELL_COMPANION_BATCH,
   planCellCompanions,
@@ -967,6 +968,13 @@ const finalizeSession = async (options: FinalizeSessionOptions) => {
         },
         recordTransitionAuditEvent: async (auditTx) => {
           finalizedFieldId = await completeFinalization(auditTx);
+          await acceptHeldSuggestions({
+            tx: auditTx,
+            session: editSession,
+            userId: brandPersistedUserId(authorizedSession.value.userId),
+            now: new Date(),
+            recordAuditEvent,
+          });
         },
       });
       switch (finalized.type) {

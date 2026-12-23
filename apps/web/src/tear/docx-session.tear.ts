@@ -89,6 +89,7 @@ const editor = host<Session, Action, Action["op"], Snapshot>({
           session.dirty = true;
         },
         setAutosaveStatus: () => undefined,
+        captureSuggestions: () => () => [],
         saveCheckpoint: async (buffer) => {
           session.uploads++;
           await Promise.resolve();

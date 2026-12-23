@@ -18,6 +18,7 @@ import type { SQL } from "drizzle-orm";
 import { documentReviewFindings } from "@/api/db/schema";
 import { DOCUMENT_REVIEW_DECISION } from "@/api/lib/document-review/run-contract";
 import type { DocumentReviewDecision } from "@/api/lib/document-review/run-contract";
+import { findingFixHeldByDraft } from "@/api/lib/docx/suggestion-draft";
 
 export type DocumentReviewDecisionCounts = Record<
   DocumentReviewDecision,
@@ -50,19 +51,32 @@ export const tallyDecisions = (
   return counts;
 };
 
-const decisionFilterCount = (decision: DocumentReviewDecision): SQL<number> =>
-  sql<number>`count(${documentReviewFindings.id}) filter (where ${documentReviewFindings.decision} = ${decision})::int`;
+/**
+ * The decision a reader sees. A fix that sits in an open, unfinished draft
+ * reads as accepted; the finding itself is decided when a version holds it.
+ */
+export const readDecision = (now: Date) => sql<DocumentReviewDecision>`CASE
+  WHEN ${documentReviewFindings.decision} = 'open'
+    AND ${findingFixHeldByDraft(sql`${documentReviewFindings.id}`, now)}
+  THEN 'accepted' ELSE ${documentReviewFindings.decision} END`;
+
+const decisionFilterCount = (
+  decision: DocumentReviewDecision,
+  now: Date,
+): SQL<number> =>
+  sql<number>`count(${documentReviewFindings.id}) filter (where ${readDecision(now)} = ${decision})::int`;
 
 /**
  * The aggregate expressions a run-list query selects alongside its page.
  * Written out per decision and checked total against the vocabulary, so a new
  * decision value fails typecheck here instead of silently going uncounted.
  */
-export const DECISION_COUNT_COLUMNS = {
-  open: decisionFilterCount(DOCUMENT_REVIEW_DECISION.OPEN),
-  accepted: decisionFilterCount(DOCUMENT_REVIEW_DECISION.ACCEPTED),
-  dismissed: decisionFilterCount(DOCUMENT_REVIEW_DECISION.DISMISSED),
-} as const satisfies Record<DocumentReviewDecision, SQL<number>>;
+export const decisionCountColumns = (now: Date) =>
+  ({
+    open: decisionFilterCount(DOCUMENT_REVIEW_DECISION.OPEN, now),
+    accepted: decisionFilterCount(DOCUMENT_REVIEW_DECISION.ACCEPTED, now),
+    dismissed: decisionFilterCount(DOCUMENT_REVIEW_DECISION.DISMISSED, now),
+  }) as const satisfies Record<DocumentReviewDecision, SQL<number>>;
 
 /** The counted columns, reassembled into the response shape. */
 export const toDecisionCounts = (row: {

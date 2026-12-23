@@ -21,8 +21,10 @@ docx_suggestions.comment                          text             null         
 docx_suggestions.severity                         text             not null                docx-suggestions.ts:138
 docx_suggestions.area                             varchar          not null                docx-suggestions.ts:141
 docx_suggestions.status                           text             default,not null        docx-suggestions.ts:142
-docx_suggestions.applied_mode                     text             null                    docx-suggestions.ts:147  Mode the op was applied in; null until resolved as accepted.
+docx_suggestions.applied_mode                     text             null                    docx-suggestions.ts:147  Mode the op was applied in; null until it is accepted or applied in a draft.
 docx_suggestions.resolved_by_user_id              text             fk,null                 docx-suggestions.ts:150  Nullable + set-null on user delete, like entities.createdBy: an account deletion is never blocked by an old resolution record.
 docx_suggestions.resolved_at                      timestamptz      null                    docx-suggestions.ts:153
-docx_suggestions.created_at                       timestamptz      default,not null        docx-suggestions.ts:154
+docx_suggestions.edit_session_id                  safeUuid         fk,null                 docx-suggestions.ts:157  The browser edit session that applied this still pending suggestion.
+docx_suggestions.draft_held_at                    timestamptz      null                    docx-suggestions.ts:159  Since when that session's stored draft holds the applied text.
+docx_suggestions.created_at                       timestamptz      default,not null        docx-suggestions.ts:160
 ```

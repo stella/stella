@@ -9,6 +9,8 @@ import type { CheckpointOutcome } from "./use-edit-session.logic";
 GlobalRegistrator.register({ url: "http://localhost:3000/document" });
 
 const { act, cleanup, renderHook } = await import("@testing-library/react");
+const { addDraftSuggestion, openDocxDraft, removeDraftSuggestions } =
+  await import("./docx-draft-suggestions");
 const { useDocxCheckpointAutosave } =
   await import("./use-docx-checkpoint-autosave");
 
@@ -59,7 +61,7 @@ test("a settled edit checkpoints without requestIdleCallback", async () => {
     await act(async () => jest.advanceTimersByTime(2000));
     expect(save).toHaveBeenCalledWith({ selective: true });
     expect(saveCheckpoint).toHaveBeenCalledTimes(1);
-    expect(saveCheckpoint).toHaveBeenCalledWith(buffer);
+    expect(saveCheckpoint).toHaveBeenCalledWith(buffer, []);
     expect(setAutosaveStatus).toHaveBeenLastCalledWith("synced");
   } finally {
     if (descriptor) {
@@ -126,7 +128,7 @@ test("moving to full view while opening cannot checkpoint the preview over a res
   rerender(true);
   await act(async () => await result.current.flushPendingChanges());
   expect(saveCheckpoint).toHaveBeenCalledTimes(1);
-  expect(saveCheckpoint).toHaveBeenCalledWith(draft);
+  expect(saveCheckpoint).toHaveBeenCalledWith(draft, []);
   expect(setAutosaveStatus).toHaveBeenLastCalledWith("synced");
 });
 
@@ -337,4 +339,49 @@ test("reconnecting retries a lost checkpoint once without waiting for another ed
     window.dispatchEvent(new Event("online"));
   });
   expect(save).toHaveBeenCalledTimes(2);
+});
+
+test("an acceptance recorded during a save goes out with the next one", async () => {
+  jest.useFakeTimers();
+  openDocxDraft({ sessionId: "session-1", entityId: "document", held: [] });
+  const accepted = { id: "suggestion", appliedMode: "direct" } as const;
+  const apply = { sessionId: "session-1", undone: false };
+  const serializing = Promise.withResolvers<ArrayBuffer>();
+  const save = mock(async () => new ArrayBuffer(4)).mockImplementationOnce(
+    async () => await serializing.promise,
+  );
+  const saveCheckpoint = mock(
+    async (
+      ..._args: Parameters<EditSession["saveCheckpoint"]>
+    ): Promise<CheckpointOutcome> => ({ type: "saved" }),
+  );
+  const { result } = renderHook(() =>
+    useDocxCheckpointAutosave({
+      editorRef: { current: { save } },
+      hasSessionChangesRef: { current: false },
+      isCollaborativeEditing: false,
+      isUnlocked: true,
+      markDirty: () => {},
+      saveCheckpoint,
+      sessionId: "session-1",
+      setAutosaveStatus: () => {},
+      timingSurface: "full-view",
+    }),
+  );
+  await act(async () => {
+    const flush = result.current.flushPendingChanges();
+    await Promise.resolve();
+    addDraftSuggestion(accepted, apply);
+    serializing.resolve(new ArrayBuffer(4));
+    await flush;
+  });
+  expect(saveCheckpoint.mock.calls).toEqual([[expect.any(ArrayBuffer), []]]);
+  await act(async () => jest.advanceTimersByTime(10_000));
+  expect(saveCheckpoint).toHaveBeenLastCalledWith(expect.any(ArrayBuffer), [
+    accepted,
+  ]);
+
+  act(() => removeDraftSuggestions([accepted.id]));
+  await act(async () => jest.advanceTimersByTime(10_000));
+  expect(saveCheckpoint).toHaveBeenLastCalledWith(expect.any(ArrayBuffer), []);
 });

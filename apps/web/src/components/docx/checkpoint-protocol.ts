@@ -1,5 +1,6 @@
 import type { DocxEditorRef } from "@stll/folio-react";
 
+import type { DraftSuggestion } from "./docx-draft-suggestions";
 import type { AutosaveStatus } from "./docx-edit-mode.logic";
 import type { CheckpointOutcome } from "./use-edit-session.logic";
 
@@ -22,7 +23,12 @@ type CheckpointWriterOptions = {
   connection: { readonly current: CheckpointConnection | null };
   changeRevision: { readonly current: number };
   markDirty: () => void;
-  saveCheckpoint: (buffer: ArrayBuffer) => Promise<CheckpointOutcome>;
+  /** Starts reading which suggestions the snapshot about to be taken holds. */
+  captureSuggestions: () => () => readonly DraftSuggestion[];
+  saveCheckpoint: (
+    buffer: ArrayBuffer,
+    suggestions: readonly DraftSuggestion[],
+  ) => Promise<CheckpointOutcome>;
   setAutosaveStatus: (status: AutosaveStatus) => void;
 };
 
@@ -34,17 +40,20 @@ export const prepareSnapshot = ({
   connection,
   changeRevision,
   markDirty,
+  captureSuggestions,
   saveCheckpoint,
   setAutosaveStatus,
 }: CheckpointWriterOptions): WriteSnapshot => {
   const generation = owner.generation;
   const revision = changeRevision.current;
+  const readSuggestions = captureSuggestions();
   // A close can stop before it has bytes to upload. Preserve any armed
   // retry until the upload actually starts.
   if (mode === "autosave") {
     owner.retryAfter = null;
   }
   return async (buffer) => {
+    const suggestions = readSuggestions();
     if (owner !== connection.current) {
       return null;
     }
@@ -52,7 +61,7 @@ export const prepareSnapshot = ({
       setAutosaveStatus("syncing");
     }
     owner.retryAfter = null;
-    const outcome = await saveCheckpoint(buffer);
+    const outcome = await saveCheckpoint(buffer, suggestions);
     if (owner !== connection.current) {
       return null;
     }

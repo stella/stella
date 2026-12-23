@@ -3,6 +3,7 @@ import type { ReservedSQL } from "bun";
 import {
   and,
   asc,
+  desc,
   eq,
   getColumns,
   getColumnTable,
@@ -84,6 +85,7 @@ import {
   correspondenceAllowedSenders,
   desktopEditSessions,
   documentReviewRuns,
+  docxSuggestions,
   entities,
   entityVersions,
   fields,
@@ -7860,3 +7862,45 @@ export const lockDesktopEditSession = async (
       .limit(1)
       .for("update")
   ).at(0);
+
+/**
+ * Hold the newest matching session open against its end while a row that
+ * points at it is written. Saves and finishes lock the session before its
+ * suggestions, so a writer of both takes this first.
+ */
+export const shareNewestDesktopEditSession = async (
+  tx: Pick<Transaction, "select">,
+  where: SQL | undefined,
+) =>
+  (
+    await tx
+      .select({ id: desktopEditSessions.id })
+      .from(desktopEditSessions)
+      .where(where ?? panic("A desktop session lock must identify its target"))
+      .orderBy(desc(desktopEditSessions.createdAt))
+      .limit(1)
+      .for("key share")
+  ).at(0);
+
+/**
+ * Lock a document's suggestions in id order, after its edit session's or its
+ * entity's lock.
+ */
+export const lockDocxSuggestions = async (
+  tx: Pick<Transaction, "select">,
+  where: SQL | undefined,
+  limit: number,
+) =>
+  await tx
+    .select({
+      id: docxSuggestions.id,
+      status: docxSuggestions.status,
+      appliedMode: docxSuggestions.appliedMode,
+      draftHeldAt: docxSuggestions.draftHeldAt,
+      originReviewFindingId: docxSuggestions.originReviewFindingId,
+    })
+    .from(docxSuggestions)
+    .where(where ?? panic("A suggestion lock must identify its rows"))
+    .orderBy(docxSuggestions.id)
+    .limit(limit)
+    .for("update");

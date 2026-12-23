@@ -136,7 +136,11 @@ export const useSyncDocxSuggestions = ({
         proposalBatchId: row.createdAt.toISOString(),
         severity: row.severity,
         area: row.area,
-        status: row.status,
+        // Already in this person's unfinished draft: accepted, not open.
+        status: row.draftHolder === "self" ? "accepted" : row.status,
+        ...(row.draftHolder === "self" && {
+          resumedFromDraft: true as const,
+        }),
         applyMode: row.appliedMode,
         revisionIds: null,
         undoHandle: null,
