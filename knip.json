@@ -147,8 +147,9 @@
         "@standard-schema/spec"
       ]
     },
-    // WXT discovers the service worker, content script and popup from
-    // src/entrypoints; knip cannot infer that, so they are listed as entries.
+    // scripts/build.ts bundles the service worker, content script, popup, and
+    // offscreen pages from src/entrypoints; knip cannot infer that, so they
+    // are listed as entries.
     "apps/extension": {
       "entry": [
         "src/entrypoints/**/*.ts",

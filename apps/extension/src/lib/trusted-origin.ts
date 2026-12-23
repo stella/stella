@@ -24,7 +24,7 @@ export const buildTrustsLoopback = (mode: string | undefined): boolean =>
   mode !== undefined && LOOPBACK_TRUSTING_BUILD_MODES.has(mode);
 
 /**
- * Parses the build-time `WXT_STELLA_ORIGINS` list (comma-separated exact
+ * Parses the build-time `STELLA_EXTENSION_ORIGINS` list (comma-separated exact
  * HTTPS origins). Self-hosters set it to their own app origin; unset means the
  * hosted origins of the build mode: staging for the `staging` build,
  * production for every other one. A malformed entry fails the build rather
@@ -47,7 +47,7 @@ export const parseTrustedOriginList = (
       const url = new URL(entry);
       if (url.protocol !== "https:" || url.origin !== entry) {
         return panic(
-          `WXT_STELLA_ORIGINS entries must be exact HTTPS origins: ${entry}`,
+          `STELLA_EXTENSION_ORIGINS entries must be exact HTTPS origins: ${entry}`,
         );
       }
       return url.origin;
