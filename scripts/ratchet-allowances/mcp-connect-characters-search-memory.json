@@ -1,0 +1,5 @@
+{
+  "metric": "mcp-connect-characters",
+  "delta": 1223,
+  "reason": "search_memory joins the registry in place of a chat-only definition: an agent can find what the firm, the member and the chat's matters have saved. The default audience a client connects to does not list it, so mcp-model-visible-tokens is unchanged; an agent run is served it."
+}

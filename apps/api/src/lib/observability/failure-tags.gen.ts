@@ -421,6 +421,7 @@ export const FAILURE_TAGS = [
   "McpOutputContractError",
   "McpProbeError",
   "McpProxyRegistrationError",
+  "McpRunChatUnavailable",
   "McpTokenVerificationError",
   "MemoryWriteRefusedError",
   "MessageFilesZipFetchError",

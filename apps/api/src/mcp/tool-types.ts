@@ -31,6 +31,7 @@ import type {
   McpValidationIssue,
   McpValidationIssues,
 } from "@/api/mcp/error-codes";
+import type { AgentRunSurface } from "@/api/mcp/gateway/mode-policy";
 import type { MCP_INTERNAL_TOOL_FAILURE } from "@/api/mcp/tool-call-outcome";
 import type { TextWindowResult } from "@/api/mcp/tool-utils";
 import type {
@@ -268,6 +269,12 @@ export type McpToolDefinition = McpToolAccessBranch &
      * be advertised or called with only one half of their consent contract.
      */
     additionalScopes?: readonly ToolScope[];
+    /**
+     * The surface that serves the tool to an agent run although its scopes
+     * keep it off that surface for every other client. The run's credential
+     * still needs those scopes.
+     */
+    agentRunSurface?: AgentRunSurface;
     anonymized: McpAnonymizedPolicy;
     consumesServices: boolean;
     description: string;

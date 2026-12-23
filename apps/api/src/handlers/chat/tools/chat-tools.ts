@@ -31,7 +31,10 @@ import {
 } from "@/api/handlers/chat/chat-schema";
 import type { MentionedEntity } from "@/api/handlers/chat/mentioned-entities";
 import type { ChatThirdPartyBoundary } from "@/api/handlers/chat/third-party-boundary";
-import type { AuthorizedToolWorkspaceIds } from "@/api/handlers/chat/tools/authorized-workspace-ids";
+import {
+  type AuthorizedToolWorkspaceIds,
+  intersectAccessibleWorkspaceIds,
+} from "@/api/handlers/chat/tools/authorized-workspace-ids";
 import { createAutoApplySuggestChangesTools } from "@/api/handlers/chat/tools/auto-apply-suggest-changes-tools";
 import { createBoeTools } from "@/api/handlers/chat/tools/boe-tools";
 import { createBrowserControlTool } from "@/api/handlers/chat/tools/browser-control-tool";
@@ -84,6 +87,10 @@ import type { PastChatScope } from "@/api/handlers/chat/tools/past-chat-tools";
 import { RAW_MODE_ONLY_CHAT_TOOL_NAMES } from "@/api/handlers/chat/tools/raw-mode-only-tools";
 import type { ChatRegistryContextDeps } from "@/api/handlers/chat/tools/registry-adapter/mcp-chat-context";
 import {
+  buildChatDirectReadTools,
+  type ChatDirectReadToolMap,
+} from "@/api/handlers/chat/tools/registry-read-tools";
+import {
   buildChatWriteTools,
   type ChatRegistryWriteToolMap,
 } from "@/api/handlers/chat/tools/registry-write-tools";
@@ -91,10 +98,6 @@ import {
   createRememberTool,
   REMEMBER_TOOL_NAME,
 } from "@/api/handlers/chat/tools/remember-tool";
-import {
-  createSearchMemoryTool,
-  SEARCH_MEMORY_TOOL_NAME,
-} from "@/api/handlers/chat/tools/search-memory-tool";
 import { createSecretTools } from "@/api/handlers/chat/tools/secret-tools";
 import {
   createShowAppTool,
@@ -180,12 +183,15 @@ import {
   CHAT_ONLY_FEATURE_TOOL_DEFINITIONS,
   FEATURE_REGISTRY,
   type FeatureRegistry,
+  SEARCH_MEMORY_TOOL_NAME,
 } from "@/api/lib/feature-access/registry";
 import { FIELD_VALUE_WRITE_PERMISSIONS } from "@/api/lib/fields/write-field";
+import { resolveEffectiveMatterIds } from "@/api/lib/memory/memory-read-scope";
 import { hasMemberPermission } from "@/api/lib/permission-authorization";
 import type { AuthorizedMemberRole } from "@/api/lib/permission-authorization";
 import type { ModelDispatchAdmission } from "@/api/lib/rate-limit/model-dispatch-admission";
 import type { SignedDownloadSource } from "@/api/lib/s3-presign";
+import { brandPersistedWorkspaceId } from "@/api/lib/safe-id-boundaries";
 import {
   linkSavedSkillToBuild,
   SKILL_BUILDER_SKILL_NAME,
@@ -196,6 +202,7 @@ import {
   actionRequestObserver,
 } from "@/api/lib/usage/action-costs/context";
 import type { ResolvedWebSearchProviders } from "@/api/lib/web-search/select-provider";
+import type { McpChatTurn } from "@/api/mcp/chat-facts";
 import { isMcpDescriptorFeatureEnabled } from "@/api/mcp/feature-access";
 import { getChatRegistryToolDefinition } from "@/api/mcp/static-tool-definitions";
 import { isMcpToolFeatureEnabled } from "@/api/mcp/tool-feature";
@@ -450,10 +457,9 @@ type TemplateAuthoringTools = ReturnType<typeof createTemplateAuthoringTools>;
 type FolderConsistencyReviewTools = ReturnType<
   typeof createFolderConsistencyReviewTools
 >;
-type RegistryWriteTools = ChatRegistryWriteToolMap;
+type RegistryDirectTools = ChatDirectReadToolMap & ChatRegistryWriteToolMap;
 type SubagentTools = ReturnType<typeof createSpawnSubagentsTool>;
 type RememberTools = ReturnType<typeof createRememberTools>;
-type SearchMemoryTools = ReturnType<typeof createSearchMemoryTools>;
 type LibraryTools = ReturnType<typeof createLibraryTools>;
 type ShowVisualTools = ReturnType<typeof createShowVisualTools>;
 type ShowAppTools = ReturnType<typeof createShowAppTool>;
@@ -488,10 +494,9 @@ type BuiltInChatTools = ReturnType<typeof createCalendarTools> &
   TemplateTools &
   TemplateAuthoringTools &
   FolderConsistencyReviewTools &
-  RegistryWriteTools &
+  RegistryDirectTools &
   SubagentTools &
   RememberTools &
-  SearchMemoryTools &
   LibraryTools &
   ShowVisualTools &
   ShowAppTools;
@@ -951,12 +956,6 @@ const createRememberTools = (
   [REMEMBER_TOOL_NAME]: createRememberTool(props),
 });
 
-const createSearchMemoryTools = (
-  props: Parameters<typeof createSearchMemoryTool>[0],
-) => ({
-  [SEARCH_MEMORY_TOOL_NAME]: createSearchMemoryTool(props),
-});
-
 /**
  * The organization's library, once it holds a readable book. A shared thread
  * keeps it: a thread is shared only inside its organization, and every member
@@ -978,32 +977,51 @@ const libraryToolsForTurn = (
     ? createLibraryTools({ organizationId, safeDb })
     : {};
 
-const resolveSearchMemoryTools = (
-  props: Pick<
-    GetChatToolsProps,
-    | "contextMode"
-    | "organizationId"
-    | "pastChatScope"
-    | "refRegistry"
-    | "safeDb"
-    | "userId"
-    | "workspaceId"
-  > & { enabled: boolean },
-) =>
-  props.enabled
-    ? createSearchMemoryTools({
-        contextMatterIds:
-          props.pastChatScope.type === PAST_CHAT_SCOPE_TYPE.matters
-            ? props.pastChatScope.workspaceIds
-            : [],
-        contextMode: props.contextMode ?? CHAT_THREAD_CONTEXT_MODE.private,
-        organizationId: props.organizationId,
-        refRegistry: props.refRegistry,
-        safeDb: props.safeDb,
-        userId: props.userId,
-        workspaceId: props.workspaceId,
-      })
-    : {};
+/** The turn's own chat, as a registry tool that reads it is told. */
+const chatTurnOf = ({
+  contextMode = CHAT_THREAD_CONTEXT_MODE.private,
+  pastChatScope,
+  workspaceId,
+}: Pick<
+  GetChatToolsProps,
+  "contextMode" | "pastChatScope" | "workspaceId"
+>): McpChatTurn => ({
+  type: "chat",
+  contextMode,
+  matterIds: resolveEffectiveMatterIds({
+    contextMatterIds:
+      pastChatScope.type === PAST_CHAT_SCOPE_TYPE.matters
+        ? pastChatScope.workspaceIds
+        : [],
+    workspaceId,
+  }),
+});
+
+const registryReadToolsForTurn = ({
+  forValidation,
+  memoryEnabled,
+  ...props
+}: Omit<
+  Parameters<typeof buildChatDirectReadTools>[0],
+  "featureGate" | "toolNames"
+> & {
+  forValidation: boolean;
+  memoryEnabled: boolean;
+}) =>
+  buildChatDirectReadTools({
+    ...props,
+    featureGate: forValidation ? "call-time" : "applied",
+    toolNames: memoryEnabled || forValidation ? [SEARCH_MEMORY_TOOL_NAME] : [],
+    // A chat's own matter stays readable beside the matters pinned to it.
+    toolWorkspaceIds: intersectAccessibleWorkspaceIds({
+      pinnedIds: [
+        ...new Set([...props.toolWorkspaceIds, ...props.chatTurn.matterIds]),
+      ],
+      accessibleWorkspaceIds: [...props.workspaceStatusById.keys()].map(
+        brandPersistedWorkspaceId,
+      ),
+    }),
+  });
 
 /* Contract-owned so browser approval UX and server enforcement cannot drift. */
 BUILT_IN_CHAT_TOOL_POLICY_KINDS satisfies Record<
@@ -1756,10 +1774,6 @@ const buildChatTools = (props: GetChatToolsProps): ChatToolMap => {
           workspaceId,
           workspaceStatusById,
         });
-  const searchMemoryTools = resolveSearchMemoryTools({
-    ...props,
-    enabled: memoryEnabled || forValidation,
-  });
   const libraryTools = libraryToolsForTurn(props, forValidation);
 
   const workspaceTools = createAuthorizedWorkspaceTools({
@@ -1851,7 +1865,7 @@ const buildChatTools = (props: GetChatToolsProps): ChatToolMap => {
   // write permissions gate its registration; handlers keep their
   // input-specific role checks. Real per-workspace statuses are threaded through so the
   // handlers' `ensureActiveWorkspace` gate keeps archived matters read-only.
-  const registryWriteTools = buildChatWriteTools({
+  const registryToolProps = {
     featureAccessSnapshot,
     testDependencies,
     memberRole,
@@ -1869,6 +1883,13 @@ const buildChatTools = (props: GetChatToolsProps): ChatToolMap => {
     userId,
     userEmail,
     workspaceStatusById,
+  };
+  const registryWriteTools = buildChatWriteTools(registryToolProps);
+  const registryReadTools = registryReadToolsForTurn({
+    ...registryToolProps,
+    chatTurn: chatTurnOf(props),
+    forValidation,
+    memoryEnabled,
   });
 
   // Delegation is capped at one level: a subagent's own toolset (built by
@@ -1949,7 +1970,6 @@ const buildChatTools = (props: GetChatToolsProps): ChatToolMap => {
       historyTools,
       pastChatTools,
       rememberTools,
-      searchMemoryTools,
       libraryTools,
       createDocumentTools,
       createWorkspaceDocumentTools,
@@ -1957,6 +1977,7 @@ const buildChatTools = (props: GetChatToolsProps): ChatToolMap => {
       folioAgentDocTools,
       folderConsistencyReviewTools,
       webSearchTools,
+      registryReadTools,
       registryWriteTools,
     ),
     external: externalTools,
@@ -1977,18 +1998,22 @@ const buildChatTools = (props: GetChatToolsProps): ChatToolMap => {
   const tools = Object.fromEntries(
     Object.entries(
       restrictChatToolsToSourceScope(projected, sourceScope),
-    ).filter(([name]) =>
-      isMcpDescriptorFeatureEnabled({
-        context: {
-          featureAccessSnapshot,
-          testDependencies,
-          organizationId,
-          userId,
-        },
-        kind: "tools",
-        id: name,
-        featureId: toolFeatureId(name),
-      }),
+    ).filter(
+      ([name]) =>
+        // Validation keeps the projected reads: a stored one replays with its
+        // feature off, and running one is refused at the call.
+        (forValidation && Object.hasOwn(registryReadTools, name)) ||
+        isMcpDescriptorFeatureEnabled({
+          context: {
+            featureAccessSnapshot,
+            testDependencies,
+            organizationId,
+            userId,
+          },
+          kind: "tools",
+          id: name,
+          featureId: toolFeatureId(name),
+        }),
     ),
   );
   scriptCallTools = {

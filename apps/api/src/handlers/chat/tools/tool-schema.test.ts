@@ -77,7 +77,6 @@ import {
 import { PAST_CHAT_SCOPE_TYPE } from "@/api/handlers/chat/tools/past-chat-tools";
 import { WRITE_TOOL_REF_FIELD_MAP } from "@/api/handlers/chat/tools/registry-adapter/ref-field-map";
 import { REMEMBER_TOOL_NAME } from "@/api/handlers/chat/tools/remember-tool";
-import { SEARCH_MEMORY_TOOL_NAME } from "@/api/handlers/chat/tools/search-memory-tool";
 import {
   createSubagentProposalBuffer,
   projectToolMapForSubagent,
@@ -112,6 +111,7 @@ import {
 import {
   AI_MEMORY_FEATURE_ID,
   FEATURE_REGISTRY,
+  SEARCH_MEMORY_TOOL_NAME,
 } from "@/api/lib/feature-access/registry";
 import { sessionMemberRole } from "@/api/lib/permission-authorization";
 import {

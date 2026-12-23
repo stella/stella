@@ -39,7 +39,7 @@ import { authorizedWorkspaceIdSubquery } from "@/api/lib/workspaces/authorized-w
 // owner-only and keep filtering on `chat_threads.user_id`; sending is the
 // owner's or a co-worker's (`chatThreadWriterOf`).
 
-type ChatThreadReader = {
+export type ChatThreadReader = {
   organizationId: SafeId<"organization">;
   userId: SafeId<"user">;
 };
@@ -349,6 +349,46 @@ export const lockedChatThreadContextModeOnTx = async ({
   ).at(0)?.shared === true
     ? CHAT_THREAD_CONTEXT_MODE.shared
     : CHAT_THREAD_CONTEXT_MODE.private;
+
+type ReadChatThreadScopeOptions = {
+  reader: ChatThreadReader;
+  threadId: SafeId<"chatThread">;
+  tx: Pick<Transaction, "select">;
+};
+
+/**
+ * The matters a thread is about and its context mode as they stand; `null`
+ * for a thread the reader cannot read.
+ */
+export const readChatThreadScopeOnTx = async ({
+  reader,
+  threadId,
+  tx,
+}: ReadChatThreadScopeOptions) => {
+  const row = (
+    await tx
+      .select({
+        contextMatterIds: chatThreads.contextMatterIds,
+        shared: chatThreadSharedColumn(),
+        workspaceId: chatThreads.workspaceId,
+      })
+      .from(chatThreads)
+      .where(
+        and(eq(chatThreads.id, threadId), readableChatThreadPredicate(reader)),
+      )
+      .limit(1)
+  ).at(0);
+  if (row === undefined) {
+    return null;
+  }
+  const { shared, ...matters } = row;
+  return {
+    ...matters,
+    contextMode: shared
+      ? CHAT_THREAD_CONTEXT_MODE.shared
+      : CHAT_THREAD_CONTEXT_MODE.private,
+  };
+};
 
 /**
  * Whether the reader may write a thread a readable-thread query returned, and

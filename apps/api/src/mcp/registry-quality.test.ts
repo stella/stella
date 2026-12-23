@@ -418,6 +418,10 @@ test("every read tool permission declaration stays visible in review", () => {
         "reason": "public legislation corpus",
       },
       {
+        "kind": "all",
+        "name": "search_memory",
+      },
+      {
         "kind": "open-read",
         "name": "verify_quote",
         "reason": "public case-law corpus",

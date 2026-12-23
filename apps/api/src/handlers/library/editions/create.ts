@@ -23,6 +23,7 @@ import { retirePublishedObjectCleanupIntentsInTransaction } from "@/api/lib/buff
 import { fileSchema } from "@/api/lib/custom-schema";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { assembleMultiPartLibraryRevision } from "@/api/lib/library/assemble-revision";
+import { LIBRARY_EDITION_COLUMNS } from "@/api/lib/library/library-columns";
 import { logicalPartIdAt } from "@/api/lib/library/logical-part-id";
 import { libraryProcessingMode } from "@/api/lib/library/process-revision";
 import { recordLibraryRevision } from "@/api/lib/library/revision-files";
@@ -178,7 +179,7 @@ const uploadLibraryEdition = createSafeRootHandler(
           createdBy: user.id,
           updatedBy: user.id,
         })
-        .returning();
+        .returning(LIBRARY_EDITION_COLUMNS);
 
       if (!edition) {
         return panic("Library edition insert returned no row");

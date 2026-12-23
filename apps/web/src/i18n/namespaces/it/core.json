@@ -609,7 +609,7 @@
       "invoiceSellerAddressMissing": "Il profilo emittente deve avere un indirizzo completo: via, città e paese.",
       "invoiceSellerLogoUnreadable": "Non è possibile leggere il logo del profilo emittente. Caricalo di nuovo o rimuovilo dal profilo emittente.",
       "invoiceSellerNameMissing": "Il profilo emittente non ha una ragione sociale.",
-      "invoiceSellerProfileMissing": "Aggiungi un profilo del venditore in Profili di fatturazione, nelle impostazioni dell’organizzazione, poi emetti la fattura.",
+      "invoiceSellerProfileMissing": "Scegli un profilo del venditore per la fattura. Se non ne hai uno, aggiungilo in Profili di fatturazione, nelle impostazioni dell’organizzazione.",
       "invoiceSellerRegisterEntryMissing": "Il profilo emittente non ha un’iscrizione al registro né un’iscrizione all’albo.",
       "invoiceSellerRegistrationIdMissing": "Il profilo emittente non ha un numero di registrazione (IČO).",
       "invoiceSellerTaxIdMissing": "Il profilo emittente non ha un codice fiscale valido (NIP).",
@@ -708,6 +708,7 @@
       "validationRequired": "Un campo obbligatorio è vuoto.",
       "validationTooLong": "Troppo lungo: usa al massimo {limit, number} caratteri.",
       "validationTooShort": "Troppo corto: usa almeno {limit, number} caratteri.",
+      "vatRateMissing": "Nessuna aliquota IVA è in vigore alla data di effettuazione dell’operazione. Aggiungine una in Aliquote IVA, nelle impostazioni dell’organizzazione, poi riprova.",
       "versionConflict": "Qualcun altro ha modificato questo contenuto mentre lo stavi modificando. Ricarica per ottenere la versione corrente."
     },
     "failedToChangeViewType": "Impossibile cambiare il tipo di vista",

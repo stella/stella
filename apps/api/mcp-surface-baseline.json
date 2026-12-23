@@ -407,6 +407,9 @@
       "default": {"title": 18, "description": 596, "inputSchema": 2431, "outputSchema": 2100, "annotations": 96, "payloadUtf8Bytes": 5389},
       "law": {"title": 18, "description": 596, "inputSchema": 2431, "outputSchema": 2100, "annotations": 96, "payloadUtf8Bytes": 5389}
     },
+    "search_memory": {
+      "advanced": {"title": 21, "description": 397, "inputSchema": 771, "outputSchema": 694, "annotations": 99, "payloadUtf8Bytes": 2125}
+    },
     "set_field_value": {
       "advanced": {"title": 15, "description": 299, "inputSchema": 2837, "outputSchema": 315, "annotations": 116, "payloadUtf8Bytes": 3727},
       "default": {"title": 15, "description": 299, "inputSchema": 2837, "outputSchema": 315, "annotations": 116, "payloadUtf8Bytes": 3727},

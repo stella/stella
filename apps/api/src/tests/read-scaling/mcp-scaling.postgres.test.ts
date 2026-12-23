@@ -1,6 +1,9 @@
 import { panic } from "better-result";
 import { describe, expect, test } from "bun:test";
 
+import { createTestState } from "@stll/test-state";
+
+import { env } from "@/api/env";
 import { createWebHandoffToolSet } from "@/api/mcp/web-handoff-links";
 import { withGatedTestClients } from "@/api/tests/gated-test-database";
 import {
@@ -10,10 +13,13 @@ import {
 import { mcpScalingScenarios } from "@/api/tests/read-scaling/mcp-scenarios";
 import { readScalingViolations } from "@/api/tests/read-scaling/measurement";
 
+const testState = createTestState({ file: import.meta.path, config: env });
+
 describe.skipIf(process.env["STELLA_RUN_POSTGRES_TESTS"] !== "true")(
   "registered MCP tool scaling",
   () => {
     test("every registered case measures production tool handlers at both cardinalities", async () => {
+      testState.setConfig("FEATURE_AI_MEMORY", true);
       const databaseUrl =
         process.env["DATABASE_URL"] ?? panic("DATABASE_URL required");
       await withGatedTestClients(databaseUrl, async ({ openClient }) => {

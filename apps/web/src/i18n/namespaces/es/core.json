@@ -609,7 +609,7 @@
       "invoiceSellerAddressMissing": "El perfil del vendedor necesita una dirección completa: calle, ciudad y país.",
       "invoiceSellerLogoUnreadable": "No se puede leer el logotipo del perfil de vendedor. Vuelve a subirlo o elimínalo en el perfil de vendedor.",
       "invoiceSellerNameMissing": "Al perfil del vendedor le falta el nombre legal.",
-      "invoiceSellerProfileMissing": "Añada un perfil de vendedor en Perfiles de facturación, en la configuración de la organización, y después emita la factura.",
+      "invoiceSellerProfileMissing": "Elija un perfil de vendedor para la factura. Si no tiene ninguno, añádalo en Perfiles de facturación, en la configuración de la organización.",
       "invoiceSellerRegisterEntryMissing": "Al perfil del vendedor le falta la inscripción registral o la inscripción en el colegio de abogados.",
       "invoiceSellerRegistrationIdMissing": "Al perfil del vendedor le falta el número de registro (IČO).",
       "invoiceSellerTaxIdMissing": "Al perfil del vendedor le falta un número de identificación fiscal válido (NIP).",
@@ -708,6 +708,7 @@
       "validationRequired": "Un campo obligatorio está vacío.",
       "validationTooLong": "Demasiado largo: usa como máximo {limit, number} caracteres.",
       "validationTooShort": "Demasiado corto: usa al menos {limit, number} caracteres.",
+      "vatRateMissing": "No hay ningún tipo de IVA vigente en la fecha de devengo de la factura. Añada uno en Tipos de IVA, en la configuración de la organización, e inténtelo de nuevo.",
       "versionConflict": "Otra persona lo modificó mientras editabas. Recarga para obtener la versión actual."
     },
     "failedToChangeViewType": "Error al cambiar el tipo de vista",

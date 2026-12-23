@@ -609,7 +609,7 @@
       "invoiceSellerAddressMissing": "Pārdevēja profilā vajadzīga pilna adrese: iela, pilsēta un valsts.",
       "invoiceSellerLogoUnreadable": "Pārdevēja profila logotipu nevar nolasīt. Augšupielādējiet to vēlreiz vai noņemiet to pārdevēja profilā.",
       "invoiceSellerNameMissing": "Pārdevēja profilā nav norādīts juridiskais nosaukums.",
-      "invoiceSellerProfileMissing": "Pievienojiet pārdevēja profilu organizācijas iestatījumu sadaļā Norēķinu profili un pēc tam izrakstiet rēķinu.",
+      "invoiceSellerProfileMissing": "Izvēlieties rēķinam pārdevēja profilu. Ja tāda nav, pievienojiet to organizācijas iestatījumu sadaļā Norēķinu profili.",
       "invoiceSellerRegisterEntryMissing": "Pārdevēja profilā nav norādīts ieraksts reģistrā vai reģistrācija advokatūrā.",
       "invoiceSellerRegistrationIdMissing": "Pārdevēja profilā nav norādīts reģistrācijas numurs (IČO).",
       "invoiceSellerTaxIdMissing": "Pārdevēja profilā nav norādīts derīgs nodokļu maksātāja numurs (NIP).",
@@ -708,6 +708,7 @@
       "validationRequired": "Obligātais lauks ir tukšs.",
       "validationTooLong": "Pārāk garš: izmantojiet ne vairāk kā {limit, number} rakstzīmes.",
       "validationTooShort": "Pārāk īss: izmantojiet vismaz {limit, number} rakstzīmes.",
+      "vatRateMissing": "Rēķina piegādes datumā nav spēkā neviena PVN likme. Pievienojiet to organizācijas iestatījumu sadaļā PVN likmes un mēģiniet vēlreiz.",
       "versionConflict": "Kāds cits to mainīja, kamēr rediģējāt. Pārlādējiet, lai iegūtu pašreizējo versiju."
     },
     "failedToChangeViewType": "Neizdevās mainīt skata veidu",

@@ -609,7 +609,7 @@
       "invoiceSellerAddressMissing": "Profil sprzedawcy wymaga pełnego adresu: ulicy, miasta i kraju.",
       "invoiceSellerLogoUnreadable": "Nie można odczytać logo profilu sprzedawcy. Prześlij je ponownie lub usuń je w profilu sprzedawcy.",
       "invoiceSellerNameMissing": "W profilu sprzedawcy brakuje nazwy prawnej.",
-      "invoiceSellerProfileMissing": "Dodaj profil sprzedawcy w ustawieniach organizacji w sekcji Profile rozliczeniowe, a następnie wystaw fakturę.",
+      "invoiceSellerProfileMissing": "Wybierz profil sprzedawcy dla faktury. Jeśli go nie masz, dodaj go w ustawieniach organizacji w sekcji Profile rozliczeniowe.",
       "invoiceSellerRegisterEntryMissing": "W profilu sprzedawcy brakuje wpisu do rejestru lub wpisu na listę adwokatów.",
       "invoiceSellerRegistrationIdMissing": "W profilu sprzedawcy brakuje numeru identyfikacyjnego (IČO).",
       "invoiceSellerTaxIdMissing": "W profilu sprzedawcy brakuje prawidłowego numeru NIP.",
@@ -708,6 +708,7 @@
       "validationRequired": "Wymagane pole jest puste.",
       "validationTooLong": "Za długie: użyj najwyżej {limit, number} znaków.",
       "validationTooShort": "Za krótkie: użyj co najmniej {limit, number} znaków.",
+      "vatRateMissing": "W dniu dostawy lub wykonania usługi podanym na fakturze nie obowiązuje żadna stawka VAT. Dodaj ją w ustawieniach organizacji w sekcji Stawki VAT i spróbuj ponownie.",
       "versionConflict": "Ktoś inny zmienił to podczas Twojej edycji. Wczytaj ponownie, aby pobrać aktualną wersję."
     },
     "failedToChangeViewType": "Nie udało się zmienić typu widoku",

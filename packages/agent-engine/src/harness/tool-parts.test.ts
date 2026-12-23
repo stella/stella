@@ -41,7 +41,8 @@ describe("MCP tool call names", () => {
 
   test("every chat-projected stella tool keeps its chat name", () => {
     const projected = Object.keys(MCP_CHAT_TOOL_POLICY_KINDS);
-    expect(projected.length).toBeGreaterThan(0);
+    // Reads as well as writes: the memory chips read this one by its name.
+    expect(projected).toContain("search_memory");
     for (const tool of projected) {
       expect(
         mcpToolCallName({ server: STELLA, tool, stellaServer: STELLA }),

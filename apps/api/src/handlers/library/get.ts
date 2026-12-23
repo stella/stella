@@ -14,6 +14,10 @@ import type { HandlerConfig } from "@/api/lib/api-handlers";
 import { arrayOrEmpty } from "@/api/lib/array";
 import { readCapped } from "@/api/lib/db/read-bounded";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
+import {
+  LIBRARY_EDITION_COLUMNS,
+  LIBRARY_WORK_COLUMNS,
+} from "@/api/lib/library/library-columns";
 
 import { libraryWorkParamsSchema } from "./schemas";
 
@@ -47,7 +51,7 @@ const getLibraryWork = createSafeRootHandler(
     const data = yield* Result.await(
       safeDb(async (tx) => {
         const [work] = await tx
-          .select()
+          .select(LIBRARY_WORK_COLUMNS)
           .from(libraryWorks)
           .where(
             and(
@@ -63,7 +67,7 @@ const getLibraryWork = createSafeRootHandler(
 
         const { rows: editions } = await readCapped(
           tx
-            .select()
+            .select(LIBRARY_EDITION_COLUMNS)
             .from(libraryEditions)
             .where(
               and(

@@ -1,11 +1,11 @@
 import { Result } from "better-result";
-import { and, eq, inArray, max } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import * as v from "valibot";
 
 import { withBillingRead } from "@stll/permissions";
 
 import { resultTx } from "@/api/db/safe-db";
-import { expenses, invoices, timeEntries } from "@/api/db/schema";
+import { invoices } from "@/api/db/schema";
 import { invoiceRealtimeUpdates } from "@/api/handlers/realtime-resource-sets";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
@@ -13,13 +13,14 @@ import {
   createDraftInvoice,
   createInvoiceInput,
   invoiceCreationError,
+  newDraftSupplyDate,
 } from "@/api/lib/billing/invoice-create-operation";
 import {
   matterInvoiceCounts,
   matterInvoiceLimitRefusal,
   recalculateInvoiceTotals,
 } from "@/api/lib/billing/invoice-lines";
-import { latestDate } from "@/api/lib/billing/invoice-prefill.logic";
+import { draftVatDate } from "@/api/lib/billing/invoice-prefill";
 import { invoiceTotalMoneyResponse } from "@/api/lib/billing/response-schemas";
 import { guardRunningTimeEntries } from "@/api/lib/billing/time-entry-running";
 import { resourceIdSchema } from "@/api/lib/custom-schema";
@@ -121,37 +122,15 @@ const createClientInvoice = createSafeRootHandler(
       const now = new Date();
       const timeIds = matters.flatMap((m) => m.timeEntryIds);
       const expenseIds = matters.flatMap((m) => m.expenseIds);
-      const [timeDate, expenseDate] = await Promise.all([
-        tx
-          .select({ date: max(timeEntries.dateWorked) })
-          .from(timeEntries)
-          .where(
-            and(
-              inArray(timeEntries.id, timeIds),
-              inArray(timeEntries.workspaceId, ids),
-              eq(timeEntries.organizationId, session.activeOrganizationId),
-            ),
-          ),
-        tx
-          .select({ date: max(expenses.dateIncurred) })
-          .from(expenses)
-          .where(
-            and(
-              inArray(expenses.id, expenseIds),
-              inArray(expenses.workspaceId, ids),
-              eq(expenses.organizationId, session.activeOrganizationId),
-            ),
-          ),
-      ]);
-      const supplyDate =
-        details.taxableSupplyDate ??
-        latestDate(
-          [timeDate.at(0)?.date, expenseDate.at(0)?.date].filter(
-            (date): date is string => date !== null && date !== undefined,
-          ),
-          details.invoiceDate,
-        );
-      const invoiceDetails = { ...details, taxableSupplyDate: supplyDate };
+      const taxableSupplyDate = await newDraftSupplyDate(tx, {
+        organizationId: session.activeOrganizationId,
+        workspaceIds: ids,
+        invoiceDate: details.invoiceDate,
+        taxableSupplyDate: details.taxableSupplyDate,
+        timeEntryIds: timeIds,
+        expenseIds,
+      });
+      const invoiceDetails = { ...details, taxableSupplyDate };
       const made = await createDraftInvoice(tx, {
         actorUserId: user.id,
         memberRole,
@@ -202,7 +181,10 @@ const createClientInvoice = createSafeRootHandler(
           }),
           workspaceId: matter.workspaceId,
           organizationId: session.activeOrganizationId,
-          supplyDate,
+          supplyDate: draftVatDate({
+            taxableSupplyDate,
+            invoiceDate: details.invoiceDate,
+          }),
           now,
           recordAuditEvent,
         });

@@ -17,6 +17,7 @@ import { createSafeDb, markRlsDatabase } from "@/api/db/scoped";
 import listLibraryDecisionBacklinks from "@/api/handlers/library/backlinks/decisions/list";
 import listLibraryProvisionBacklinks from "@/api/handlers/library/backlinks/provisions/list";
 import listLibraryCollections from "@/api/handlers/library/collections/list";
+import getLibraryCounts from "@/api/handlers/library/counts/get";
 import listLibrarySectionAnnotations from "@/api/handlers/library/editions/annotations/list";
 import getLibraryEdition from "@/api/handlers/library/editions/get";
 import searchLibraryEdition from "@/api/handlers/library/editions/search";
@@ -371,6 +372,20 @@ export const internalLibraryScalingScenarios = [
             }),
           ),
         (res) => res.items.length,
+      ),
+  },
+  {
+    name: "library counts",
+    definition: getLibraryCounts,
+    measure: async (fixture: LibraryScalingFixture) =>
+      await measureResponse(
+        async () =>
+          await getLibraryCounts.handler(
+            asTestRaw<Parameters<typeof getLibraryCounts.handler>[0]>({
+              ...baseContext(fixture, "/v1/library/counts"),
+            }),
+          ),
+        (res) => res.all,
       ),
   },
   {

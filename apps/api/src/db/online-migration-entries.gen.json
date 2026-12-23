@@ -2226,6 +2226,49 @@
     ]
   },
   {
+    "id": "indexes-library-list",
+    "lifecycle": "pending",
+    "type": "indexes",
+    "indexes": [
+      {
+        "name": "library_works_org_title_idx",
+        "tableName": "library_works",
+        "isUnique": false,
+        "definitionBody": "ON public.library_works USING btree (organization_id, title_key COLLATE \"C\", id)"
+      },
+      {
+        "name": "library_works_org_act_idx",
+        "tableName": "library_works",
+        "isUnique": false,
+        "definitionBody": "ON public.library_works USING btree (organization_id, primary_act_eli)"
+      },
+      {
+        "name": "library_editions_org_year_idx",
+        "tableName": "library_editions",
+        "isUnique": false,
+        "definitionBody": "ON public.library_editions USING btree (organization_id, publication_year, id) WHERE (publication_year IS NOT NULL)"
+      },
+      {
+        "name": "library_editions_org_isbn_idx",
+        "tableName": "library_editions",
+        "isUnique": false,
+        "definitionBody": "ON public.library_editions USING btree (organization_id, isbn_key) WHERE (isbn_key IS NOT NULL)"
+      },
+      {
+        "name": "library_editions_org_source_sha_idx",
+        "tableName": "library_editions",
+        "isUnique": false,
+        "definitionBody": "ON public.library_editions USING btree (organization_id, source_sha256_hex)"
+      },
+      {
+        "name": "library_revisions_org_unfinished_idx",
+        "tableName": "library_revisions",
+        "isUnique": false,
+        "definitionBody": "ON public.library_revisions USING btree (organization_id, edition_id) WHERE ((parse_status <> 'ready'::text) OR (citation_status <> 'ready'::text))"
+      }
+    ]
+  },
+  {
     "id": "indexes-library-usage-events-uncounted-idx",
     "lifecycle": "pending",
     "type": "indexes",

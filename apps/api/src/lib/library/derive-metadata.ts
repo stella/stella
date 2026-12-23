@@ -15,10 +15,7 @@ import type {
   FrontMatterProblem,
   LawDay,
 } from "@/api/lib/library/book-front-matter";
-import {
-  extractFirstValidIsbn,
-  validateIsbnChecksum,
-} from "@/api/lib/library/isbn";
+import { extractFirstValidIsbn } from "@/api/lib/library/isbn";
 import { logicalPartIdAt } from "@/api/lib/library/logical-part-id";
 import type { MarkdownBook } from "@/api/lib/library/markdown-book";
 import { OPENING_TEXT_MAX_CHARS } from "@/api/lib/library/opening-text-length";
@@ -66,19 +63,6 @@ export type DerivedLibraryFileMetadata = {
   commonStem: string;
 };
 
-export type ExistingWorkCandidate = {
-  workId: string;
-  title: string;
-  authors: string[];
-  primaryActEli: string | null;
-  editions: {
-    editionId: string;
-    editionLabel: string | null;
-    isbn: string | null;
-    sourceSha256Hex: string;
-  }[];
-};
-
 type LibraryImportGroupingMode =
   "one_book" | "separate_books" | "attach_existing_edition";
 
@@ -98,7 +82,7 @@ type LibraryImportPlannedPart = {
   warnings: LibraryImportPartWarning[];
 };
 
-type LibraryImportSuggestedTarget =
+export type LibraryImportSuggestedTarget =
   | { kind: "new_work" }
   | {
       kind: "new_edition";
@@ -987,60 +971,6 @@ const normalizeTitleForMatch = (title: string): string =>
     fallback: "",
   });
 
-const findBestExistingMatch = ({
-  title,
-  isbn,
-  primaryActEli,
-  existingWorks,
-}: {
-  title: string;
-  isbn: string | null;
-  primaryActEli: string | null;
-  existingWorks: readonly ExistingWorkCandidate[];
-}): LibraryImportSuggestedTarget => {
-  if (isbn !== null) {
-    for (const work of existingWorks) {
-      for (const edition of work.editions) {
-        if (edition.isbn && validateIsbnChecksum(edition.isbn) === isbn) {
-          return {
-            kind: "append_parts",
-            workId: work.workId,
-            workTitle: work.title,
-            editionId: edition.editionId,
-            editionLabel: edition.editionLabel,
-            reason: `Matched ISBN ${isbn}`,
-            confidence: "high",
-          };
-        }
-      }
-    }
-  }
-
-  const normalized = normalizeTitleForMatch(title);
-  if (normalized.length >= 4) {
-    for (const work of existingWorks) {
-      const workNorm = normalizeTitleForMatch(work.title);
-      if (
-        work.editions.length > 0 &&
-        (workNorm === normalized ||
-          (primaryActEli !== null &&
-            work.primaryActEli === primaryActEli &&
-            (workNorm.includes(normalized) || normalized.includes(workNorm))))
-      ) {
-        return {
-          kind: "new_edition",
-          workId: work.workId,
-          workTitle: work.title,
-          reason: `Matched existing work "${work.title}"`,
-          confidence: "medium",
-        };
-      }
-    }
-  }
-
-  return { kind: "new_work" };
-};
-
 const shouldGroupAsOneBook = (
   files: readonly DerivedLibraryFileMetadata[],
 ): boolean => {
@@ -1230,20 +1160,53 @@ const extractGroupBibliography = (sorted: readonly IndexedDerivedFile[]) => {
   };
 };
 
+type LibraryImportGroup = {
+  files: readonly IndexedDerivedFile[];
+  bibliography: ReturnType<typeof extractGroupBibliography>;
+};
+
+export type LibraryImportGroups = {
+  type: "one_book" | "separate_books";
+  groups: readonly LibraryImportGroup[];
+};
+
+/** The books the files make, before the library is asked for any of them. */
+export const groupLibraryImport = (
+  files: readonly DerivedLibraryFileMetadata[],
+): LibraryImportGroups => {
+  const indexed = files.map((meta, fileIndex) => ({ fileIndex, meta }));
+  const type = shouldGroupAsOneBook(files) ? "one_book" : "separate_books";
+  const books = type === "one_book" ? [indexed] : indexed.map((item) => [item]);
+  return {
+    type,
+    groups: books.map((book) => {
+      const sorted = book.toSorted(compareIndexedFiles);
+      return { files: sorted, bibliography: extractGroupBibliography(sorted) };
+    }),
+  };
+};
+
+/** What the library already holds of the files and the books they make. */
+export type LibraryImportMatches = {
+  /** One for each group, in the groups' order. */
+  suggestedTargets: readonly LibraryImportSuggestedTarget[];
+  /** The book that holds a file with the same bytes, by their SHA-256. */
+  workTitleBySha256: ReadonlyMap<string, string>;
+};
+
+type BuildGroupProposalOptions = {
+  groupId: string;
+  group: LibraryImportGroup;
+  suggestedTarget: LibraryImportSuggestedTarget;
+  workTitleBySha256: ReadonlyMap<string, string>;
+};
+
 const buildGroupProposal = ({
   groupId,
-  indexedFiles,
-  existingWorks,
-  existingShaIndex,
-}: {
-  groupId: string;
-  indexedFiles: readonly IndexedDerivedFile[];
-  existingWorks: readonly ExistingWorkCandidate[];
-  existingShaIndex: ReadonlyMap<string, string>;
-}): LibraryImportGroupProposal => {
-  const sorted = indexedFiles.toSorted(compareIndexedFiles);
-  const bib = extractGroupBibliography(sorted);
-
+  group: { files: sorted, bibliography },
+  suggestedTarget,
+  workTitleBySha256,
+}: BuildGroupProposalOptions): LibraryImportGroupProposal => {
   const seenNumbers = new Map<number, number>();
   for (const item of sorted) {
     if (item.meta.sequenceNumber !== null) {
@@ -1266,7 +1229,7 @@ const buildGroupProposal = ({
         message: `Duplicate part number ${String(seq)}`,
       });
     }
-    const dupWorkTitle = existingShaIndex.get(item.meta.sha256Hex);
+    const dupWorkTitle = workTitleBySha256.get(item.meta.sha256Hex);
     if (dupWorkTitle !== undefined) {
       partWarnings.push({
         kind: "duplicate_file",
@@ -1287,67 +1250,36 @@ const buildGroupProposal = ({
     };
   });
 
-  const suggestedTarget = findBestExistingMatch({
-    title: bib.suggestedTitle,
-    isbn: bib.isbn,
-    primaryActEli: bib.primaryActEli,
-    existingWorks,
-  });
-
   return {
     groupId,
-    ...bib,
+    ...bibliography,
     suggestedTarget,
     parts,
     warnings: groupWarnings,
   };
 };
 
-export const planLibraryImport = ({
-  files,
-  existingWorks,
-}: {
-  files: readonly DerivedLibraryFileMetadata[];
-  existingWorks: readonly ExistingWorkCandidate[];
-}): LibraryImportPlan => {
-  const existingShaIndex = new Map<string, string>();
-  for (const work of existingWorks) {
-    for (const edition of work.editions) {
-      existingShaIndex.set(edition.sourceSha256Hex, work.title);
-    }
-  }
+const recommendedModeOf = (
+  type: LibraryImportGroups["type"],
+  [target]: readonly LibraryImportSuggestedTarget[],
+): LibraryImportGroupingMode =>
+  type === "one_book" && target?.kind === "append_parts"
+    ? "attach_existing_edition"
+    : type;
 
-  const indexed = files.map((meta, fileIndex) => ({ fileIndex, meta }));
-  if (shouldGroupAsOneBook(files)) {
-    const group = buildGroupProposal({
-      groupId: "group-1",
-      indexedFiles: indexed,
-      existingWorks,
-      existingShaIndex,
-    });
-    const recommendedMode: LibraryImportGroupingMode =
-      group.suggestedTarget.kind === "append_parts"
-        ? "attach_existing_edition"
-        : "one_book";
-    return {
-      recommendedMode,
-      totalFiles: files.length,
-      groups: [group],
-    };
-  }
-
-  const groups = indexed.map((item, index) =>
+export const planLibraryImport = (
+  { type, groups }: LibraryImportGroups,
+  { suggestedTargets, workTitleBySha256 }: LibraryImportMatches,
+): LibraryImportPlan => ({
+  recommendedMode: recommendedModeOf(type, suggestedTargets),
+  totalFiles: groups.reduce((sum, { files }) => sum + files.length, 0),
+  groups: groups.map((group, index) =>
     buildGroupProposal({
       groupId: `group-${String(index + 1)}`,
-      indexedFiles: [item],
-      existingWorks,
-      existingShaIndex,
+      group,
+      suggestedTarget:
+        suggestedTargets[index] ?? panic("An import group was not looked up"),
+      workTitleBySha256,
     }),
-  );
-
-  return {
-    recommendedMode: "separate_books",
-    totalFiles: files.length,
-    groups,
-  };
-};
+  ),
+});
