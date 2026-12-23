@@ -107,7 +107,9 @@ jobs:
       || (github.event.workflow_run.event == 'pull_request'
       && github.event.workflow_run.path == '.github/workflows/release-npm-catch-up.yml')))
     runs-on: ubuntu-24.04
-    timeout-minutes: 5
+    # Three steps of 2 minutes each and the checkout fit, so a slow lookup
+    # never costs the alert.
+    timeout-minutes: 8
     permissions:
       actions: read
       statuses: read
