@@ -604,7 +604,7 @@
       "invoiceBuyerNameMissing": "Chybí název klienta.",
       "invoiceBuyerVatIdMissing": "Faktura s přenesením daňové povinnosti vyžaduje DIČ klienta.",
       "invoiceExemptionReasonMissing": "Každá položka osvobozená od daně potřebuje právní důvod osvobození.",
-      "invoiceLineVatOutdated": "DPH u některých položek neodpovídá dodavateli, klientovi a datu faktury. Zkontrolujte sazbu DPH u každé položky a pak fakturu vystavte.",
+      "invoiceLineVatOutdated": "DPH u některých položek už neodpovídá dodavateli, klientovi a datu faktury. Přepočítejte ji, zkontrolujte novou celkovou částku a pak fakturu vystavte.",
       "invoiceNumberSeriesMissing": "Nastavte výchozí číselnou řadu pro faktury v nastavení organizace v části Číselné řady a poté fakturu vystavte.",
       "invoiceOriginalMissing": "Dobropis musí odkazovat na vystavenou fakturu, kterou opravuje.",
       "invoiceSellerAddressMissing": "Profil dodavatele potřebuje úplnou adresu: ulici, město a zemi.",

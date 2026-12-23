@@ -308,6 +308,7 @@
         "void": "Anuliuoti mokėjimą",
         "voided": "Anuliuotas"
       },
+      "recalculateVat": "Perskaičiuoti PVM",
       "removal": {
         "acknowledgeRequired": "Patvirtinkite, kad klientas ją jau gavo",
         "correctConfirm": "Sukurti kreditinę sąskaitą ir naują juodraštį",

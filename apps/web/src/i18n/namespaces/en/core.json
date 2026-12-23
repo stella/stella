@@ -604,7 +604,7 @@
       "invoiceBuyerNameMissing": "The client's name is missing.",
       "invoiceBuyerVatIdMissing": "A reverse-charge invoice needs the client's VAT ID.",
       "invoiceExemptionReasonMissing": "Every exempt line needs the legal basis of its exemption.",
-      "invoiceLineVatOutdated": "The VAT of some lines does not match the invoice's seller, client and date. Check the VAT rate of each line, then issue the invoice.",
+      "invoiceLineVatOutdated": "The VAT of some lines no longer matches the invoice's seller, client and date. Recalculate it, check the new total, then issue the invoice.",
       "invoiceNumberSeriesMissing": "Set up a default invoice number series under Number series in organization settings, then issue the invoice.",
       "invoiceOriginalMissing": "A credit note must reference the issued invoice it corrects.",
       "invoiceSellerAddressMissing": "The seller profile needs a full address: street, city and country.",

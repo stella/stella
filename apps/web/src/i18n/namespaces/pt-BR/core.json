@@ -604,7 +604,7 @@
       "invoiceBuyerNameMissing": "Falta o nome do cliente.",
       "invoiceBuyerVatIdMissing": "Uma fatura com autoliquidação precisa do número de IVA do cliente.",
       "invoiceExemptionReasonMissing": "Cada linha isenta precisa da base legal da isenção.",
-      "invoiceLineVatOutdated": "O IVA de algumas linhas não corresponde ao emissor, ao cliente e à data da fatura. Confira a alíquota de IVA de cada linha e depois emita a fatura.",
+      "invoiceLineVatOutdated": "O IVA de algumas linhas não corresponde mais ao emissor, ao cliente e à data da fatura. Recalcule-o, confira o novo total e depois emita a fatura.",
       "invoiceNumberSeriesMissing": "Configure uma série de numeração padrão para faturas em Séries de numeração, nas configurações da organização, e depois emita a fatura.",
       "invoiceOriginalMissing": "Uma nota de crédito deve fazer referência à fatura emitida que corrige.",
       "invoiceSellerAddressMissing": "O perfil do vendedor precisa de um endereço completo: rua, cidade e país.",

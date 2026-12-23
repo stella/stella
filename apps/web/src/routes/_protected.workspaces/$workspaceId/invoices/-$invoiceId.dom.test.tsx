@@ -1193,3 +1193,56 @@ test("the other status actions wait while one is running", async () => {
     page.close();
   }
 });
+
+test("a draft refused for its VAT shows the new total after a recalculation and is not issued by it", async () => {
+  const page = await mountStatusActions("draft", {
+    shown: { totalAmount: cents(10_000) },
+  });
+  const pageFetch = globalThis.fetch;
+  const writes: unknown[] = [];
+  globalThis.fetch = Object.assign(
+    async (input: RequestInfo | URL, init?: RequestInit) => {
+      const request = new Request(input, init);
+      const { pathname } = new URL(request.url);
+      if (request.method === "POST" && pathname.endsWith("/transition")) {
+        writes.push(await request.json());
+        return Response.json(
+          { code: "invoice_line_vat_outdated", message: "Outdated VAT" },
+          { status: 409 },
+        );
+      }
+      if (request.method === "PATCH" && pathname.endsWith(INVOICE_ID)) {
+        writes.push(await request.json());
+        return Response.json({ id: INVOICE_ID });
+      }
+      if (request.method === "GET" && pathname.endsWith(INVOICE_ID)) {
+        return Response.json({
+          ...invoice,
+          status: "draft",
+          totalAmount: cents(12_100),
+        });
+      }
+      return await pageFetch(request);
+    },
+    { preconnect: () => undefined },
+  );
+  try {
+    await page.press(messages.billing.invoices.finalize);
+    const reason = await page.view.findByRole("alert");
+    expect(reason.textContent).toContain(
+      messages.errors.apiCodes.invoiceLineVatOutdated,
+    );
+    expect(page.toast).not.toHaveBeenCalled();
+
+    await page.press(messages.billing.invoices.recalculateVat);
+    await waitFor(() =>
+      expect(page.view.queryAllByRole("alert").length).toBe(0),
+    );
+    expect(writes).toEqual([{ action: "finalize" }, { recalculateVat: true }]);
+    expect(page.view.getByText(/121\.00/u)).toBeDefined();
+    const finalize = await page.findButton(messages.billing.invoices.finalize);
+    expect(finalize.getAttribute("aria-disabled")).not.toBe("true");
+  } finally {
+    page.close();
+  }
+});

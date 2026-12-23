@@ -604,7 +604,7 @@
       "invoiceBuyerNameMissing": "Hiányzik az ügyfél neve.",
       "invoiceBuyerVatIdMissing": "A fordított adózású számlához szükséges az ügyfél közösségi adószáma.",
       "invoiceExemptionReasonMissing": "Minden adómentes tételhez meg kell adni a mentesség jogalapját.",
-      "invoiceLineVatOutdated": "Egyes tételek áfája nem felel meg a számla kiállítójának, ügyfelének és dátumának. Ellenőrizze minden tétel áfakulcsát, majd állítsa ki a számlát.",
+      "invoiceLineVatOutdated": "Egyes tételek áfája már nem felel meg a számla kiállítójának, ügyfelének és dátumának. Számítsa újra, ellenőrizze az új végösszeget, majd állítsa ki a számlát.",
       "invoiceNumberSeriesMissing": "Állítson be alapértelmezett számsorozatot a számlákhoz a szervezeti beállítások Számsorozatok részében, majd állítsa ki a számlát.",
       "invoiceOriginalMissing": "A jóváírásnak hivatkoznia kell a kiállított számlára, amelyet helyesbít.",
       "invoiceSellerAddressMissing": "Az eladói profilhoz teljes cím kell: utca, város és ország.",

@@ -61,7 +61,7 @@ import { detached } from "@/lib/detached";
 import { unwrapApiResponse } from "@/lib/errors/api";
 import {
   INVOICE_ISSUE_ERROR_KEYS,
-  invoiceIssueFixOf,
+  INVOICE_ISSUE_FIXES,
 } from "@/lib/errors/invoice-issue";
 import { userErrorFromThrown } from "@/lib/errors/user-safe";
 import { notifyUserError } from "@/lib/errors/user-toast";
@@ -1465,7 +1465,7 @@ const IssueBlockerFix = ({
   onDetails,
 }: IssueBlockerFixProps) => {
   const t = useTranslations();
-  const fix = invoiceIssueFixOf(blocker);
+  const fix = INVOICE_ISSUE_FIXES[blocker.code];
   switch (fix.type) {
     case "settings":
       return (
@@ -1489,6 +1489,9 @@ const IssueBlockerFix = ({
           {t(fix.labelKey)}
         </Button>
       );
+    // The invoice being composed has no stored lines; a draft's page offers it.
+    case "recalculate_vat":
+      return null;
     default:
       fix satisfies never;
       return panic("Unknown invoice issue fix");
@@ -1855,6 +1858,7 @@ export const IssuedState = ({
     workspaceId,
     invoiceId: composed.id,
     read: detail,
+    issueRefusals: "toast",
   });
   const invoice =
     transition.state.type === "applied_unread"

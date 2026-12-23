@@ -604,7 +604,7 @@
       "invoiceBuyerNameMissing": "Kliendi nimi puudub.",
       "invoiceBuyerVatIdMissing": "Pöördmaksustatud arve vajab kliendi käibemaksukohustuslase numbrit.",
       "invoiceExemptionReasonMissing": "Iga maksuvaba rida vajab maksuvabastuse õiguslikku alust.",
-      "invoiceLineVatOutdated": "Mõne rea käibemaks ei vasta arve väljastajale, kliendile ja kuupäevale. Kontrollige iga rea käibemaksumäära ja seejärel väljastage arve.",
+      "invoiceLineVatOutdated": "Mõne rea käibemaks ei vasta enam arve väljastajale, kliendile ja kuupäevale. Arvutage see uuesti, kontrollige uut kogusummat ja seejärel väljastage arve.",
       "invoiceNumberSeriesMissing": "Seadistage organisatsiooni seadete jaotises Numbriseeriad arvete vaikimisi numbriseeria ja väljastage seejärel arve.",
       "invoiceOriginalMissing": "Kreeditarve peab viitama väljastatud arvele, mida see parandab.",
       "invoiceSellerAddressMissing": "Müüja profiil vajab täielikku aadressi: tänav, linn ja riik.",

@@ -308,6 +308,7 @@
         "void": "إلغاء الدفعة",
         "voided": "ملغاة"
       },
+      "recalculateVat": "إعادة حساب ضريبة القيمة المضافة",
       "removal": {
         "acknowledgeRequired": "أكّد أن العميل استلمها بالفعل",
         "correctConfirm": "إنشاء إشعار دائن ومسودة جديدة",

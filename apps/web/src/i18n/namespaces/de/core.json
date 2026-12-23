@@ -604,7 +604,7 @@
       "invoiceBuyerNameMissing": "Der Name des Mandanten fehlt.",
       "invoiceBuyerVatIdMissing": "Eine Rechnung mit Steuerschuldnerschaft des Leistungsempfängers braucht die USt-IdNr. des Mandanten.",
       "invoiceExemptionReasonMissing": "Jede steuerfreie Position braucht die Rechtsgrundlage der Steuerbefreiung.",
-      "invoiceLineVatOutdated": "Die USt. einiger Positionen passt nicht zu Rechnungssteller, Mandant und Datum der Rechnung. Prüfen Sie den USt.-Satz jeder Position und stellen Sie die Rechnung dann aus.",
+      "invoiceLineVatOutdated": "Die USt. einiger Positionen passt nicht mehr zu Rechnungssteller, Mandant und Datum der Rechnung. Berechnen Sie sie neu, prüfen Sie den neuen Gesamtbetrag und stellen Sie die Rechnung dann aus.",
       "invoiceNumberSeriesMissing": "Richten Sie in den Organisationseinstellungen unter Nummernkreise einen Standard-Nummernkreis für Rechnungen ein und stellen Sie die Rechnung dann aus.",
       "invoiceOriginalMissing": "Eine Gutschrift muss auf die ausgestellte Rechnung verweisen, die sie korrigiert.",
       "invoiceSellerAddressMissing": "Das Verkäuferprofil braucht eine vollständige Anschrift: Straße, Ort und Land.",

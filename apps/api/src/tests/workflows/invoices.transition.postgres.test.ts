@@ -1,8 +1,11 @@
+import { panic, Result } from "better-result";
+import { expect } from "bun:test";
 import { eq, isNotNull } from "drizzle-orm";
 
 import { INVOICE_STATUS, invoices, sellerProfiles } from "@/api/db/schema";
 import transitionInvoice from "@/api/handlers/invoices/transition";
 import { AUDIT_ACTION } from "@/api/lib/audit-log";
+import { redecideDraftLineVat } from "@/api/lib/billing/invoice-line-vat";
 import { createSafeId } from "@/api/lib/branded-types";
 import { createTestHandlerContext } from "@/api/tests/helpers/handler-context";
 import { withInvoiceWorkflow } from "@/api/tests/helpers/invoice-workflow";
@@ -46,6 +49,20 @@ testPostgresWriteWorkflow(
             .update(invoices)
             .set({ invoiceNumber, sellerProfileId })
             .where(eq(invoices.id, invoiceId));
+          // Choosing the seller decides the VAT of the lines, as in an update.
+          const [draft = panic("The draft was seeded")] = await tx
+            .select()
+            .from(invoices)
+            .where(eq(invoices.id, invoiceId))
+            .limit(1);
+          expect(
+            await redecideDraftLineVat(tx, {
+              invoiceId,
+              organizationId: session.activeOrganizationId,
+              draft,
+              now: target.seededAt,
+            }),
+          ).toEqual(Result.ok("changed"));
         });
         const input = (role: "intern" | "owner") =>
           createTestHandlerContext<

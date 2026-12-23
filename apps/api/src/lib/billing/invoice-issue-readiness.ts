@@ -1,4 +1,4 @@
-import { panic } from "better-result";
+import { panic, Result } from "better-result";
 import { and, eq } from "drizzle-orm";
 
 import type {
@@ -129,7 +129,7 @@ type InvoiceIssueReading = {
  * profile is share-locked, so the VAT status returned with the blockers holds
  * until the issuing transaction commits.
  */
-export const readInvoiceIssueBlockers = async (
+const readInvoiceIssueBlockers = async (
   tx: Transaction,
   candidate: InvoiceIssueCandidate,
   { organizationId, workspaceId }: ReadInvoiceIssueBlockersOptions,
@@ -296,7 +296,7 @@ const BLOCKER_TEXT = {
   invoice_line_vat_outdated: {
     message:
       "The VAT of a line is not what the invoice's seller, buyer and date decide",
-    hint: "Send sellerProfileId with invoices.update, also when it is unchanged, to decide the VAT again; or state the line's VAT with invoices.lines.update. Then finalize again.",
+    hint: "Send recalculateVat: true with invoices.update to decide the VAT again, check the new total, then finalize again.",
   },
   invoice_exemption_reason_missing: {
     message: "An exempt line has no statutory exemption basis",
@@ -332,3 +332,34 @@ export const invoiceIssueRefusal = ([first, ...rest]: readonly [
       message: `${BLOCKER_TEXT[blocker.code].message}${requiredBy(blocker)}`,
     })),
   });
+
+const issueCleared: unique symbol = Symbol("issueCleared");
+
+/**
+ * Proof that nothing stops the invoice from being issued as it is stored now.
+ * Only `clearInvoiceForIssue` makes one, and issuing asks for it.
+ */
+export type InvoiceIssueClearance = Pick<
+  InvoiceIssueReading,
+  "sellerVatPayer"
+> & { readonly [issueCleared]: true };
+
+/**
+ * Checks a stored invoice for issuing. Call it after the last write to the
+ * invoice's lines: a line written later would be issued unchecked.
+ */
+export const clearInvoiceForIssue = async (
+  tx: Transaction,
+  candidate: InvoiceIssueCandidate,
+  scope: ReadInvoiceIssueBlockersOptions,
+): Promise<Result<InvoiceIssueClearance, HandlerError>> => {
+  const { blockers, sellerVatPayer } = await readInvoiceIssueBlockers(
+    tx,
+    candidate,
+    scope,
+  );
+  const [blocker, ...others] = blockers;
+  return blocker === undefined
+    ? Result.ok({ sellerVatPayer, [issueCleared]: true })
+    : Result.err(invoiceIssueRefusal([blocker, ...others]));
+};
