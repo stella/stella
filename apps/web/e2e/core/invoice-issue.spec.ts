@@ -94,6 +94,10 @@ test(
       await expect(
         page.getByRole("heading", { name: /^Invoice \S+ issued$/u }),
       ).toBeVisible(ready);
+      // Nobody is told that an issued invoice could not be issued.
+      await expect(
+        page.getByText("The draft was saved but could not be issued."),
+      ).toHaveCount(0);
       expect(sent.filter((method) => method === "POST")).toHaveLength(1);
 
       const { items } = await apiGet<ApiOk<"v1/invoices/:workspaceId", "get">>(
