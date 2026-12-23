@@ -233,7 +233,7 @@ export const useLibrarySectionAnnotations = ({
         createAnnotationMutation.mutateAsync({ kind: "comment", ...args }),
       ),
     toggleVisibility: toggleVisibilityMutation.mutate,
-    deleteAnnotation: deleteMutation.mutate,
+    deleteAnnotation: deleteMutation.mutateAsync,
     isCreating: createAnnotationMutation.isPending,
   };
 };

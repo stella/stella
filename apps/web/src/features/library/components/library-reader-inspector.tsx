@@ -25,6 +25,7 @@ import { ScrollArea } from "@stll/ui/scroll-area";
 import { TruncatedText } from "@stll/ui/truncated-text";
 
 import { useCopyControl } from "@/components/copy-control";
+import { DeleteCommentConfirm } from "@/components/delete-comment-confirm";
 import { QueryViewFeedback } from "@/components/query-view-feedback";
 import { useOpenLibraryCitation } from "@/features/library/library-citation-anchors";
 import {
@@ -77,7 +78,7 @@ type LibraryReaderInspectorProps = {
     annotationId: string,
     visibility: ReaderAnnotationVisibility,
   ) => void;
-  onDeleteAnnotation: (annotationId: string) => void;
+  onDeleteAnnotation: (annotationId: string) => Promise<unknown>;
   onJumpToBlock: (blockAnchorId: string) => void;
   work: {
     title: string;
@@ -95,6 +96,44 @@ type LibraryReaderInspectorProps = {
     sourceFilename: string;
   };
   parts: readonly ReaderEditionPart[];
+};
+
+type AnnotationDeleteButtonProps = {
+  kind: ReaderAnnotationItem["kind"];
+  onDelete: () => Promise<unknown>;
+};
+
+/** A highlight is made again with one selection; a comment's words are not. */
+const AnnotationDeleteButton = ({
+  kind,
+  onDelete,
+}: AnnotationDeleteButtonProps) => {
+  const t = useTranslations();
+  const icon = <Trash2Icon className="size-3" />;
+  if (kind === "highlight") {
+    return (
+      <Button
+        aria-label={t("common.delete")}
+        onClick={() => {
+          detached(onDelete(), "library.annotation-delete");
+        }}
+        size="icon-xs"
+        variant="ghost"
+      >
+        {icon}
+      </Button>
+    );
+  }
+  return (
+    <DeleteCommentConfirm
+      onConfirm={onDelete}
+      trigger={
+        <Button aria-label={t("common.delete")} size="icon-xs" variant="ghost">
+          {icon}
+        </Button>
+      }
+    />
+  );
 };
 
 const BookDetailsTab = ({
@@ -572,14 +611,12 @@ export const LibraryReaderInspector = ({
                                 <LockIcon className="size-3" />
                               )}
                             </Button>
-                            <Button
-                              aria-label={t("common.delete")}
-                              onClick={() => onDeleteAnnotation(annotation.id)}
-                              size="icon-xs"
-                              variant="ghost"
-                            >
-                              <Trash2Icon className="size-3" />
-                            </Button>
+                            <AnnotationDeleteButton
+                              kind={annotation.kind}
+                              onDelete={async () =>
+                                await onDeleteAnnotation(annotation.id)
+                              }
+                            />
                           </div>
                         ) : null}
                       </div>

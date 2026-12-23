@@ -736,7 +736,7 @@ test.each(["create", "follow-up", "regenerate"])(
             onOpen={() => undefined}
             onFollowUp={() => undefined}
             onRegenerate={() => undefined}
-            onDelete={() => undefined}
+            onDelete={async () => undefined}
             onVisibility={() => undefined}
             onCitation={() => undefined}
             citationTarget={() => ({ type: "unresolved" })}
@@ -938,9 +938,7 @@ test("selecting decision text and clicking Explain opens the persisted margin an
             onRegenerate={() => {
               void answers.regenerate(answer.id);
             }}
-            onDelete={() => {
-              void answers.remove(answer.id);
-            }}
+            onDelete={async () => await answers.remove(answer.id)}
             onVisibility={(visibility) => {
               void answers.setVisibility(answer.id, visibility);
             }}

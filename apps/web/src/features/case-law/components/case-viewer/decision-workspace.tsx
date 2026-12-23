@@ -835,8 +835,7 @@ const DecisionWorkspaceContent = (props: DecisionWorkspaceProps) => {
         ),
       onRegenerate: () =>
         detached(answers.regenerate(answer.id), "reader-answer.regenerate"),
-      onDelete: () =>
-        detached(answers.remove(answer.id), "reader-answer.delete"),
+      onDelete: async () => await answers.remove(answer.id),
       onVisibility: (visibility) =>
         detached(
           answers.setVisibility(answer.id, visibility),

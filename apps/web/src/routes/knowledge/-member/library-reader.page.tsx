@@ -1747,7 +1747,9 @@ const MemberLibraryReaderPage = () => {
             currentUserId={user.id}
             edition={edition}
             editionId={editionId}
-            onDeleteAnnotation={(id) => sectionAnnotations.deleteAnnotation(id)}
+            onDeleteAnnotation={async (id) =>
+              await sectionAnnotations.deleteAnnotation(id)
+            }
             onJumpToBlock={(id) => {
               closeDrawer();
               jumpToBlock(id);

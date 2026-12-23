@@ -187,7 +187,7 @@ const mount = (
   const handlers = {
     onFollowUp: mock((_question: string) => {}),
     onRegenerate: mock(() => undefined),
-    onDelete: mock(() => undefined),
+    onDelete: mock(async () => undefined),
     onVisibility: mock((_visibility: ReaderAnswer["visibility"]) => undefined),
     onCitation: mock((_citation: ReaderAnswerCitation) => undefined),
     onOpen: mock(() => undefined),
@@ -257,6 +257,13 @@ test("citations preserve both decision and paragraph identity and each action ca
   expect(queryByRole("button", { name: "Delete" })).toBeNull();
   fireEvent.click(getByRole("button", { name: messages.common.actions }));
   fireEvent.click(await findByRole("menuitem", { name: "Delete" }));
+  await findByRole("alertdialog", { name: messages.readerAnswers.deleteTitle });
+  expect(handlers.onDelete).not.toHaveBeenCalled();
+  await act(async () => {
+    fireEvent.click(
+      getByRole("button", { name: messages.readerAnswers.delete }),
+    );
+  });
   fireEvent.click(
     getByRole("button", {
       name: messages.readerAnswers.share,

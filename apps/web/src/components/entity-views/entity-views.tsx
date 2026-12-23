@@ -435,7 +435,7 @@ export const EntityViews = ({ organizationId, scope }: EntityViewsProps) => {
                           onClick={() =>
                             setDeleting({
                               id: view.id,
-                              name: view.name || getNamePlaceholder(view),
+                              name: getNamePlaceholder(view) ?? view.name,
                             })
                           }
                         >
