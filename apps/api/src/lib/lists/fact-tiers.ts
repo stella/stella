@@ -17,6 +17,7 @@ import {
 } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
 import type { SafeId } from "@/api/lib/branded-types";
+import { boundedAll } from "@/api/lib/db/bounded-all";
 import { factTier, sourceKindOrDefault } from "@/api/lib/lists/source-kind";
 import type { FactTier, SourceKind } from "@/api/lib/lists/source-kind";
 
@@ -126,39 +127,48 @@ export const readFactTiers = async ({
   const cited =
     unique.length === 0
       ? []
-      : await tx
-          .select({
-            factEntityId: legalListItemSources.itemEntityId,
-            sourceKind: legalListSourceDocuments.sourceKind,
-          })
-          .from(legalListItemSources)
-          .leftJoin(
-            legalListSourceDocuments,
-            and(
-              eq(
-                legalListSourceDocuments.workspaceId,
-                legalListItemSources.workspaceId,
-              ),
-              eq(legalListSourceDocuments.listId, legalListItemSources.listId),
-              eq(
-                legalListSourceDocuments.documentEntityId,
-                legalListItemSources.sourceEntityId,
-              ),
-            ),
-          )
-          .where(
-            and(
-              eq(legalListItemSources.workspaceId, workspaceId),
-              eq(legalListItemSources.listId, listId),
-              inArray(legalListItemSources.itemEntityId, unique),
-              ne(legalListItemSources.verificationStatus, "rejected"),
-            ),
-          )
-          .groupBy(
-            legalListItemSources.itemEntityId,
-            legalListSourceDocuments.sourceKind,
-          )
-          .limit(unique.length * (LIST_SOURCE_KINDS.length + 1));
+      : await boundedAll({
+          invariant: "one group per fact and source kind, or none",
+          max: unique.length * (LIST_SOURCE_KINDS.length + 1),
+          table: "legal_list_item_sources",
+          query: (limit) =>
+            tx
+              .select({
+                factEntityId: legalListItemSources.itemEntityId,
+                sourceKind: legalListSourceDocuments.sourceKind,
+              })
+              .from(legalListItemSources)
+              .leftJoin(
+                legalListSourceDocuments,
+                and(
+                  eq(
+                    legalListSourceDocuments.workspaceId,
+                    legalListItemSources.workspaceId,
+                  ),
+                  eq(
+                    legalListSourceDocuments.listId,
+                    legalListItemSources.listId,
+                  ),
+                  eq(
+                    legalListSourceDocuments.documentEntityId,
+                    legalListItemSources.sourceEntityId,
+                  ),
+                ),
+              )
+              .where(
+                and(
+                  eq(legalListItemSources.workspaceId, workspaceId),
+                  eq(legalListItemSources.listId, listId),
+                  inArray(legalListItemSources.itemEntityId, unique),
+                  ne(legalListItemSources.verificationStatus, "rejected"),
+                ),
+              )
+              .groupBy(
+                legalListItemSources.itemEntityId,
+                legalListSourceDocuments.sourceKind,
+              )
+              .limit(limit),
+        });
   const kindsByFact = new Map<SafeId<"entity">, SourceKind[]>(
     unique.map((id) => [id, []]),
   );

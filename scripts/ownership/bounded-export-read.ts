@@ -6,6 +6,7 @@ export default {
   owner: [
     "apps/api/src/lib/db/read-bounded.ts",
     "apps/api/src/lib/db/read-all-pages.ts",
+    "apps/api/src/lib/db/complete-rows.ts",
   ],
   summary:
     "`readBounded` applies a cap-plus-one SQL limit and returns either the " +
@@ -21,7 +22,12 @@ export default {
     "one snapshot (`readInSnapshot`), so an export carries every row. " +
     "This owner handles expected export ceilings; `boundedAll` instead " +
     "panics when a write-path cardinality invariant is violated. " +
-    "`scripts/transfer-read-guard.ts` enumerates fixed-limit reads and " +
-    "enforces their shrink-only migration baseline.",
+    "Both `readAllPages` and `boundedAll` answer `CompleteRows`, the only " +
+    "rows an export's file builder takes. " +
+    "`scripts/transfer-read-guard.ts` lists the reads that can stop early " +
+    "with a class and a reason; the list only grows by a judged entry. " +
+    "`scripts/export-read-rule.ts` follows each download into its reads and " +
+    "refuses one that can leave rows out, unless " +
+    "`scripts/export-read-waivers.json` names it.",
   enforcement: { kind: "none" },
 } as const satisfies OwnershipEntry;

@@ -1,6 +1,7 @@
 import type { ScopedDb } from "@/api/db/safe-db-types";
 import { status } from "@/api/http/status";
 import type { SafeId } from "@/api/lib/branded-types";
+import { readLeading } from "@/api/lib/db/read-bounded";
 import { getKnownInfoSoudCourtName } from "@/api/lib/infosoud/client";
 import { projectionPayload } from "@/api/lib/projection-totality";
 
@@ -49,33 +50,48 @@ export const readVocabularyHandler = async ({
     // Every relation is read under the request's RLS context. In particular,
     // document feature gates apply before the recent-title sample is limited.
     const [linkedContacts, documents, cases] = await Promise.all([
-      tx.query.workspaceContacts.findMany({
-        where: {
-          workspaceId: { eq: workspaceId },
-          organizationId: { eq: organizationId },
-        },
-        columns: { role: true, createdAt: true },
-        orderBy: { createdAt: "desc", id: "desc" },
-        limit: VOCABULARY_LIMITS.contacts,
-        with: {
-          contact: {
-            columns: { displayName: true, type: true, updatedAt: true },
-            where: { organizationId: { eq: organizationId } },
-          },
-        },
-      }),
-      tx.query.entities.findMany({
-        where: { workspaceId: { eq: workspaceId }, kind: { eq: "document" } },
-        columns: { name: true, createdAt: true, updatedAt: true },
-        orderBy: { createdAt: "desc", id: "desc" },
-        limit: VOCABULARY_LIMITS.perKind,
-      }),
-      tx.query.infoSoudTrackedCases.findMany({
-        where: { workspaceId: { eq: workspaceId } },
-        columns: { spisZn: true, courtCode: true, updatedAt: true },
-        orderBy: { id: "desc" },
-        limit: VOCABULARY_LIMITS.perKind,
-      }),
+      readLeading(
+        (limit) =>
+          tx.query.workspaceContacts.findMany({
+            where: {
+              workspaceId: { eq: workspaceId },
+              organizationId: { eq: organizationId },
+            },
+            columns: { role: true, createdAt: true },
+            orderBy: { createdAt: "desc", id: "desc" },
+            limit,
+            with: {
+              contact: {
+                columns: { displayName: true, type: true, updatedAt: true },
+                where: { organizationId: { eq: organizationId } },
+              },
+            },
+          }),
+        VOCABULARY_LIMITS.contacts,
+      ),
+      readLeading(
+        (limit) =>
+          tx.query.entities.findMany({
+            where: {
+              workspaceId: { eq: workspaceId },
+              kind: { eq: "document" },
+            },
+            columns: { name: true, createdAt: true, updatedAt: true },
+            orderBy: { createdAt: "desc", id: "desc" },
+            limit,
+          }),
+        VOCABULARY_LIMITS.perKind,
+      ),
+      readLeading(
+        (limit) =>
+          tx.query.infoSoudTrackedCases.findMany({
+            where: { workspaceId: { eq: workspaceId } },
+            columns: { spisZn: true, courtCode: true, updatedAt: true },
+            orderBy: { id: "desc" },
+            limit,
+          }),
+        VOCABULARY_LIMITS.perKind,
+      ),
     ]);
 
     const sources: VocabularySource[] = [

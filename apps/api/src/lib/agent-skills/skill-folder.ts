@@ -33,7 +33,8 @@ import {
   workingCopyVersion,
 } from "@/api/lib/agent-skills/copy-version";
 import type { SafeId } from "@/api/lib/branded-types";
-import { type BoundedReadResult, readBounded } from "@/api/lib/db/read-bounded";
+import { boundedAll } from "@/api/lib/db/bounded-all";
+import type { BoundedReadResult } from "@/api/lib/db/read-bounded";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { LIMITS } from "@/api/lib/limits";
 import { VERSION_CONFLICT_ERROR_CODE } from "@/api/lib/optimistic-concurrency";
@@ -285,6 +286,12 @@ type ReadSkillFolderFilesOptions = {
   state: SkillState;
 };
 
+const SKILL_FILE_BOUND = {
+  invariant:
+    "LIMITS.agentSkillResourcesPerSkill, which every write of a skill keeps",
+  table: "agent_skill_resources",
+};
+
 /** The files of one state of a skill with their texts, in path order. */
 export const readSkillFolderFiles = async (
   tx: Transaction,
@@ -298,43 +305,38 @@ export const readSkillFolderFiles = async (
     originalTextOf === undefined
       ? sql<T>`${content}`
       : sql<T>`CASE WHEN ${mediaType} IS NULL OR ${inArray(path, [...originalTextOf])} THEN ${content} ELSE '' END`;
-  const limit = LIMITS.agentSkillResourcesPerSkill;
-  const tooMany = () =>
-    Result.err(
-      new HandlerError({
-        status: 413,
-        code: SKILL_PACKAGE_REFUSAL_CODE.tooLarge,
-        message: "This skill holds more files than one skill may have.",
-      }),
-    );
+  const max = LIMITS.agentSkillResourcesPerSkill;
   if (state === "published") {
-    const read = await readBounded(
-      tx
-        .select({
-          content: textOf<string>({
-            content: agentSkillResources.content,
-            mediaType: agentSkillResources.originalMediaType,
+    const rows = await boundedAll({
+      ...SKILL_FILE_BOUND,
+      max,
+      query: (limit) =>
+        tx
+          .select({
+            content: textOf<string>({
+              content: agentSkillResources.content,
+              mediaType: agentSkillResources.originalMediaType,
+              path: agentSkillResources.path,
+            }),
+            id: agentSkillResources.id,
+            originalMediaType: agentSkillResources.originalMediaType,
+            originalS3Key: agentSkillResources.originalS3Key,
+            originalSha256: agentSkillResources.originalSha256,
+            originalSizeBytes: agentSkillResources.originalSizeBytes,
             path: agentSkillResources.path,
-          }),
-          id: agentSkillResources.id,
-          originalMediaType: agentSkillResources.originalMediaType,
-          originalS3Key: agentSkillResources.originalS3Key,
-          originalSha256: agentSkillResources.originalSha256,
-          originalSizeBytes: agentSkillResources.originalSizeBytes,
-          path: agentSkillResources.path,
-          sizeBytes: agentSkillResources.sizeBytes,
-        })
-        .from(agentSkillResources)
-        .where(
-          and(
-            eq(agentSkillResources.skillId, skillId),
-            selectionCondition(selection, agentSkillResources),
-          ),
-        )
-        .orderBy(asc(agentSkillResources.path)),
-      limit,
-    );
-    return read.type === "overflow" ? tooMany() : Result.ok(read.rows);
+            sizeBytes: agentSkillResources.sizeBytes,
+          })
+          .from(agentSkillResources)
+          .where(
+            and(
+              eq(agentSkillResources.skillId, skillId),
+              selectionCondition(selection, agentSkillResources),
+            ),
+          )
+          .orderBy(asc(agentSkillResources.path))
+          .limit(limit),
+    });
+    return Result.ok(rows);
   }
   // The draft's text replaces the published one together with its original.
   const drafted = <T>(column: AnyPgColumn, published: AnyPgColumn) =>
@@ -344,90 +346,100 @@ export const readSkillFolderFiles = async (
     agentSkillDraftFiles.originalMediaType,
     agentSkillResources.originalMediaType,
   );
-  const kept = await readBounded(
-    tx
-      .select({
-        content: textOf<string>({
-          content: sql`COALESCE(${agentSkillDraftFiles.content}, ${agentSkillResources.content})`,
-          mediaType,
-          path: workingPath,
-        }),
-        id: agentSkillResources.id,
-        originalMediaType: mediaType,
-        originalS3Key: drafted<string | null>(
-          agentSkillDraftFiles.originalS3Key,
-          agentSkillResources.originalS3Key,
-        ),
-        originalSha256: drafted<string | null>(
-          agentSkillDraftFiles.originalSha256,
-          agentSkillResources.originalSha256,
-        ),
-        originalSizeBytes: drafted<number | null>(
-          agentSkillDraftFiles.originalSizeBytes,
-          agentSkillResources.originalSizeBytes,
-        ),
-        path: workingPath,
-        sizeBytes: sql<number>`COALESCE(${agentSkillDraftFiles.sizeBytes}, ${agentSkillResources.sizeBytes})`,
-      })
-      .from(agentSkillResources)
-      .leftJoin(
-        agentSkillDraftFiles,
-        eq(agentSkillDraftFiles.resourceId, agentSkillResources.id),
-      )
-      .where(
-        and(
-          eq(agentSkillResources.skillId, skillId),
-          sql`${workingPath} IS NOT NULL`,
-          isPathFree(),
-          selectionCondition(selection, {
-            id: agentSkillResources.id,
+  const kept = await boundedAll({
+    ...SKILL_FILE_BOUND,
+    max,
+    query: (limit) =>
+      tx
+        .select({
+          content: textOf<string>({
+            content: sql`COALESCE(${agentSkillDraftFiles.content}, ${agentSkillResources.content})`,
+            mediaType,
             path: workingPath,
           }),
-        ),
-      )
-      .orderBy(asc(workingPath)),
-    limit,
-  );
-  const added = await readBounded(
-    tx
-      .select({
-        content: textOf<string | null>({
-          content: agentSkillDraftFiles.content,
-          mediaType: agentSkillDraftFiles.originalMediaType,
+          id: agentSkillResources.id,
+          originalMediaType: mediaType,
+          originalS3Key: drafted<string | null>(
+            agentSkillDraftFiles.originalS3Key,
+            agentSkillResources.originalS3Key,
+          ),
+          originalSha256: drafted<string | null>(
+            agentSkillDraftFiles.originalSha256,
+            agentSkillResources.originalSha256,
+          ),
+          originalSizeBytes: drafted<number | null>(
+            agentSkillDraftFiles.originalSizeBytes,
+            agentSkillResources.originalSizeBytes,
+          ),
+          path: workingPath,
+          sizeBytes: sql<number>`COALESCE(${agentSkillDraftFiles.sizeBytes}, ${agentSkillResources.sizeBytes})`,
+        })
+        .from(agentSkillResources)
+        .leftJoin(
+          agentSkillDraftFiles,
+          eq(agentSkillDraftFiles.resourceId, agentSkillResources.id),
+        )
+        .where(
+          and(
+            eq(agentSkillResources.skillId, skillId),
+            sql`${workingPath} IS NOT NULL`,
+            isPathFree(),
+            selectionCondition(selection, {
+              id: agentSkillResources.id,
+              path: workingPath,
+            }),
+          ),
+        )
+        .orderBy(asc(workingPath))
+        .limit(limit),
+  });
+  const added = await boundedAll({
+    ...SKILL_FILE_BOUND,
+    max,
+    query: (limit) =>
+      tx
+        .select({
+          content: textOf<string | null>({
+            content: agentSkillDraftFiles.content,
+            mediaType: agentSkillDraftFiles.originalMediaType,
+            path: agentSkillDraftFiles.path,
+          }),
+          id: agentSkillDraftFiles.id,
+          originalMediaType: agentSkillDraftFiles.originalMediaType,
+          originalS3Key: agentSkillDraftFiles.originalS3Key,
+          originalSha256: agentSkillDraftFiles.originalSha256,
+          originalSizeBytes: agentSkillDraftFiles.originalSizeBytes,
           path: agentSkillDraftFiles.path,
-        }),
-        id: agentSkillDraftFiles.id,
-        originalMediaType: agentSkillDraftFiles.originalMediaType,
-        originalS3Key: agentSkillDraftFiles.originalS3Key,
-        originalSha256: agentSkillDraftFiles.originalSha256,
-        originalSizeBytes: agentSkillDraftFiles.originalSizeBytes,
-        path: agentSkillDraftFiles.path,
-        sizeBytes: agentSkillDraftFiles.sizeBytes,
-      })
-      .from(agentSkillDraftFiles)
-      .where(
-        and(
-          eq(agentSkillDraftFiles.skillId, skillId),
-          isNull(agentSkillDraftFiles.resourceId),
-          selectionCondition(selection, agentSkillDraftFiles),
-        ),
-      )
-      .orderBy(asc(agentSkillDraftFiles.path)),
-    limit,
-  );
-  if (kept.type === "overflow" || added.type === "overflow") {
-    return tooMany();
-  }
+          sizeBytes: agentSkillDraftFiles.sizeBytes,
+        })
+        .from(agentSkillDraftFiles)
+        .where(
+          and(
+            eq(agentSkillDraftFiles.skillId, skillId),
+            isNull(agentSkillDraftFiles.resourceId),
+            selectionCondition(selection, agentSkillDraftFiles),
+          ),
+        )
+        .orderBy(asc(agentSkillDraftFiles.path))
+        .limit(limit),
+  });
   const files = [
-    ...kept.rows,
-    ...added.rows.map(({ content, path: addedPath, sizeBytes, ...file }) =>
+    ...kept,
+    ...added.map(({ content, path: addedPath, sizeBytes, ...file }) =>
       content === null || addedPath === null || sizeBytes === null
         ? panic("An added draft file has a path and a text")
         : { ...file, content, path: addedPath, sizeBytes },
     ),
   ];
-  if (files.length > limit) {
-    return tooMany();
+  // Each read keeps the limit; kept and added files together may not.
+  if (files.length > max) {
+    return Result.err(
+      new HandlerError({
+        status: 413,
+        code: SKILL_PACKAGE_REFUSAL_CODE.tooLarge,
+        message: "This skill holds more files than one skill may have.",
+      }),
+    );
   }
   return Result.ok(
     files.toSorted((a, b) => {
@@ -455,22 +467,25 @@ export const readSkillFolderPaths = async (
   tx: Transaction,
   { skillId, state }: Pick<ReadSkillFolderFilesOptions, "skillId" | "state">,
 ): Promise<string[]> => {
-  const limit = LIMITS.agentSkillResourcesPerSkill;
+  const max = LIMITS.agentSkillResourcesPerSkill;
   if (state === "published") {
-    const rows = allFileRows(
-      await readBounded(
+    const rows = await boundedAll({
+      ...SKILL_FILE_BOUND,
+      max,
+      query: (limit) =>
         tx
           .select({ path: agentSkillResources.path })
           .from(agentSkillResources)
           .where(eq(agentSkillResources.skillId, skillId))
-          .orderBy(asc(agentSkillResources.path)),
-        limit,
-      ),
-    );
+          .orderBy(asc(agentSkillResources.path))
+          .limit(limit),
+    });
     return rows.map(({ path }) => path);
   }
-  const kept = allFileRows(
-    await readBounded(
+  const kept = await boundedAll({
+    ...SKILL_FILE_BOUND,
+    max,
+    query: (limit) =>
       tx
         .select({ path: agentSkillResources.path })
         .from(agentSkillResources)
@@ -484,21 +499,21 @@ export const readSkillFolderPaths = async (
             isNull(agentSkillDraftFiles.id),
             isPathFree(),
           ),
-        ),
-      limit,
-    ),
-  );
-  const changed = allFileRows(
-    await readBounded(
+        )
+        .limit(limit),
+  });
+  const changed = await boundedAll({
+    ...SKILL_FILE_BOUND,
+    max: SKILL_DRAFT_FILE_ROWS,
+    query: (limit) =>
       tx
         .select({ path: agentSkillDraftFiles.path })
         .from(agentSkillDraftFiles)
-        .where(eq(agentSkillDraftFiles.skillId, skillId)),
-      SKILL_DRAFT_FILE_ROWS,
-    ),
-  );
+        .where(eq(agentSkillDraftFiles.skillId, skillId))
+        .limit(limit),
+  });
   return [...kept, ...changed]
     .flatMap(({ path }) => (path === null ? [] : [path]))
     .toSorted()
-    .slice(0, limit);
+    .slice(0, max);
 };

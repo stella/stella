@@ -21,6 +21,7 @@ import { ACCOUNT_ACCESS, createSafeHandler } from "@/api/lib/api-handlers";
 import type { WorkspaceHandlerConfig } from "@/api/lib/api-handlers";
 import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
 import { resourceIdSchema, workspaceParams } from "@/api/lib/custom-schema";
+import { boundedAll } from "@/api/lib/db/bounded-all";
 import {
   buildIssuesTableRows,
   describeIssuesTableBasis,
@@ -112,24 +113,31 @@ const exportDocumentReviewRun = createSafeHandler(
         if (run === undefined) {
           return null;
         }
-        const findings = await tx
-          .select({
-            positionTitle: documentReviewFindings.positionTitle,
-            payload: documentReviewFindings.payload,
-            decision: documentReviewFindings.decision,
-          })
-          .from(documentReviewFindings)
-          .where(
-            and(
-              eq(documentReviewFindings.runId, params.runId),
-              eq(documentReviewFindings.workspaceId, workspaceId),
-            ),
-          )
-          .orderBy(
-            asc(documentReviewFindings.createdAt),
-            asc(documentReviewFindings.id),
-          )
-          .limit(DOCUMENT_REVIEW_FINDINGS_PER_RUN_MAX);
+        const findings = await boundedAll({
+          invariant:
+            "DOCUMENT_REVIEW_FINDINGS_PER_RUN_MAX (handlers/document-reviews/create-run.ts)",
+          max: DOCUMENT_REVIEW_FINDINGS_PER_RUN_MAX,
+          table: "document_review_findings",
+          query: (limit) =>
+            tx
+              .select({
+                positionTitle: documentReviewFindings.positionTitle,
+                payload: documentReviewFindings.payload,
+                decision: documentReviewFindings.decision,
+              })
+              .from(documentReviewFindings)
+              .where(
+                and(
+                  eq(documentReviewFindings.runId, params.runId),
+                  eq(documentReviewFindings.workspaceId, workspaceId),
+                ),
+              )
+              .orderBy(
+                asc(documentReviewFindings.createdAt),
+                asc(documentReviewFindings.id),
+              )
+              .limit(limit),
+        });
 
         // The precedent column quotes reference passages. Read through this
         // caller's own transaction, so a passage from a matter they cannot open

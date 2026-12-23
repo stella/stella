@@ -27,6 +27,7 @@ import {
 } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
 import type { SafeId } from "@/api/lib/branded-types";
+import { boundedAll } from "@/api/lib/db/bounded-all";
 import type {
   VerificationEvidence,
   VerificationEvidenceFact,
@@ -443,28 +444,35 @@ const readPageClaims = async ({
 }) =>
   ranges.length === 0
     ? []
-    : await tx
-        .select({
-          id: legalListClaims.id,
-          runId: legalListClaims.runId,
-          position: legalListClaims.position,
-          paragraphNumber: legalListClaims.paragraphNumber,
-          text: legalListClaims.text,
-          state: legalListClaims.state,
-          score: legalListClaims.score,
-          refs: legalListClaims.refs,
-          recordConflict: legalListClaims.recordConflict,
-          qualifiers: legalListClaims.qualifiers,
-        })
-        .from(legalListClaims)
-        .where(
-          and(
-            eq(legalListClaims.workspaceId, workspaceId),
-            anyOf(ranges.map(rangeCondition)),
-          ),
-        )
-        .orderBy(asc(legalListClaims.runId), asc(legalListClaims.position))
-        .limit(limit);
+    : await boundedAll({
+        invariant:
+          "planPage takes at most the page's claims, counted from finished runs",
+        max: limit,
+        table: "legal_list_claims",
+        query: (rowLimit) =>
+          tx
+            .select({
+              id: legalListClaims.id,
+              runId: legalListClaims.runId,
+              position: legalListClaims.position,
+              paragraphNumber: legalListClaims.paragraphNumber,
+              text: legalListClaims.text,
+              state: legalListClaims.state,
+              score: legalListClaims.score,
+              refs: legalListClaims.refs,
+              recordConflict: legalListClaims.recordConflict,
+              qualifiers: legalListClaims.qualifiers,
+            })
+            .from(legalListClaims)
+            .where(
+              and(
+                eq(legalListClaims.workspaceId, workspaceId),
+                anyOf(ranges.map(rangeCondition)),
+              ),
+            )
+            .orderBy(asc(legalListClaims.runId), asc(legalListClaims.position))
+            .limit(rowLimit),
+      });
 
 /** Each claim as its reviewers see it now, through the run read's owners. */
 const presentClaims = (

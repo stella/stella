@@ -28,6 +28,7 @@ import {
 } from "@/api/lib/audit-log";
 import type { SafeId } from "@/api/lib/branded-types";
 import { escapeCSV } from "@/api/lib/csv";
+import { boundedAll } from "@/api/lib/db/bounded-all";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { LIMITS } from "@/api/lib/limits";
 import { sanitizeFilename } from "@/api/lib/sanitize-filename";
@@ -111,40 +112,44 @@ export async function* exportContacts({
   const format = scope.type === "directory" ? scope.format : "csv";
   const exportResult = yield* Result.await(
     safeDb(async (tx) => {
-      const contactsToExport = await tx
-        .select({
-          type: contacts.type,
-          displayName: contacts.displayName,
-          prefix: contacts.prefix,
-          firstName: contacts.firstName,
-          middleName: contacts.middleName,
-          lastName: contacts.lastName,
-          suffix: contacts.suffix,
-          organizationName: contacts.organizationName,
-          emails: contacts.emails,
-          phones: contacts.phones,
-          addresses: contacts.addresses,
-          notes: contacts.notes,
-          tags: contacts.tags,
-          registrationNumber: contacts.registrationNumber,
-          taxId: contacts.taxId,
-          dateOfBirthYear: contacts.dateOfBirthYear,
-          dateOfBirthMonth: contacts.dateOfBirthMonth,
-          dateOfBirthDay: contacts.dateOfBirthDay,
-          nationalityCodes: contacts.nationalityCodes,
-        })
-        .from(contacts)
-        .where(
-          and(
-            eq(contacts.organizationId, organizationId),
-            ids && inArray(contacts.id, ids),
-          ),
-        )
-        .orderBy(asc(contacts.displayName), asc(contacts.id))
-        .limit(LIMITS.contactsCount + 1);
-      if (contactsToExport.length > LIMITS.contactsCount) {
-        return { status: "too-many" as const };
-      }
+      const contactsToExport = await boundedAll({
+        invariant:
+          "LIMITS.contactsCount, which every contact create and import keeps under the contactCapacity lock",
+        max: LIMITS.contactsCount,
+        table: "contacts",
+        query: (limit) =>
+          tx
+            .select({
+              type: contacts.type,
+              displayName: contacts.displayName,
+              prefix: contacts.prefix,
+              firstName: contacts.firstName,
+              middleName: contacts.middleName,
+              lastName: contacts.lastName,
+              suffix: contacts.suffix,
+              organizationName: contacts.organizationName,
+              emails: contacts.emails,
+              phones: contacts.phones,
+              addresses: contacts.addresses,
+              notes: contacts.notes,
+              tags: contacts.tags,
+              registrationNumber: contacts.registrationNumber,
+              taxId: contacts.taxId,
+              dateOfBirthYear: contacts.dateOfBirthYear,
+              dateOfBirthMonth: contacts.dateOfBirthMonth,
+              dateOfBirthDay: contacts.dateOfBirthDay,
+              nationalityCodes: contacts.nationalityCodes,
+            })
+            .from(contacts)
+            .where(
+              and(
+                eq(contacts.organizationId, organizationId),
+                ids && inArray(contacts.id, ids),
+              ),
+            )
+            .orderBy(asc(contacts.displayName), asc(contacts.id))
+            .limit(limit),
+      });
       if (ids && (ids.length === 0 || contactsToExport.length !== ids.length)) {
         return { status: "unavailable" as const };
       }
@@ -185,15 +190,6 @@ export async function* exportContacts({
         status: 413,
         code: "contact_export_too_large",
         message: "Contact export exceeds the download size limit",
-      }),
-    );
-  }
-  if (exportResult.status === "too-many") {
-    return Result.err(
-      new HandlerError({
-        status: 413,
-        code: "contact_export_too_large",
-        message: "Contact export exceeds the row limit",
       }),
     );
   }

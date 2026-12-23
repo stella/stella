@@ -1,5 +1,6 @@
 import { panic } from "better-result";
 import { and, desc, eq, inArray, isNotNull, isNull, sql } from "drizzle-orm";
+import type { SQL } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 
 import { ORGANIZATION_MANAGEMENT_ROLES } from "@stll/permissions";
@@ -33,32 +34,29 @@ type DraftScope = {
   entityId: SafeId<"entity">;
   userId: SafeId<"user">;
   organizationId: SafeId<"organization">;
-  sessionId?: SafeId<"desktopEditSession">;
 };
 
-// The grant and the list must agree even after a version is withdrawn or
-// a file property is removed. The delivery grant locks the current file first.
-export const eligibleDrafts = async (
+const canReadDrafts = async (
   tx: Transaction,
-  { workspaceId, entityId, sessionId, userId, organizationId }: DraftScope,
-  grantFieldId?: SafeId<"field">,
+  { workspaceId, userId, organizationId }: DraftScope,
 ) => {
   const access = await holdMemberAccessOnTx(tx, {
     organizationId,
     userId,
     workspaceIds: [workspaceId],
   });
-  if (access.type !== "held" || !access.workspaceIds.includes(workspaceId)) {
-    return [];
-  }
-  if (
-    grantFieldId !== undefined &&
-    !(await lockLiveVersionField(tx, grantFieldId, workspaceId))
-  ) {
-    return [];
-  }
+  return access.type === "held" && access.workspaceIds.includes(workspaceId);
+};
+
+// The grant and the list must agree even after a version is withdrawn or
+// a file property is removed. The delivery grant locks the current file first.
+const selectEligibleDrafts = (
+  tx: Transaction,
+  { workspaceId, entityId, userId, organizationId }: DraftScope,
+  narrowedTo?: SQL,
+) => {
   const base = alias(entityVersions, "draft_base");
-  const rows = await tx
+  return tx
     .select({
       id: drafts.id,
       fieldId: fields.id,
@@ -124,30 +122,82 @@ export const eligibleDrafts = async (
       and(
         eq(drafts.workspaceId, workspaceId),
         eq(drafts.entityId, entityId),
-        sessionId === undefined ? undefined : eq(drafts.id, sessionId),
         eq(drafts.status, "revoked"),
         isNull(drafts.finalizedVersionId),
         isNotNull(drafts.checkpointUpdatedAt),
         isNotNull(drafts.checkpointSha256Hex),
         isNotNull(drafts.checkpointSizeBytes),
-        grantFieldId === undefined ? undefined : eq(fields.id, grantFieldId),
+        narrowedTo,
         sql`${drafts.closedAt} > statement_timestamp() - (${UNLANDED_DESKTOP_CHECKPOINT_RETENTION_MS} * interval '1 millisecond')`,
       ),
-    )
+    );
+};
+
+type DraftRow = Awaited<ReturnType<typeof selectEligibleDrafts>>[number];
+
+const presentDraft = ({
+  checkpointedAt,
+  closedAt,
+  hash,
+  sizeBytes,
+  ...row
+}: DraftRow) => {
+  if (!checkpointedAt || !closedAt || !hash || sizeBytes === null) {
+    return panic("Incomplete recovery draft");
+  }
+  return {
+    ...row,
+    hash,
+    sizeBytes,
+    checkpointedAt: checkpointedAt.toISOString(),
+    expiresAt: new Date(
+      closedAt.getTime() + UNLANDED_DESKTOP_CHECKPOINT_RETENTION_MS,
+    ).toISOString(),
+  };
+};
+
+/** The most recent drafts the list shows. */
+const LISTED_DRAFTS_MAX = 50;
+
+export const listEligibleDrafts = async (
+  tx: Transaction,
+  scope: DraftScope,
+) => {
+  if (!(await canReadDrafts(tx, scope))) {
+    return [];
+  }
+  const rows = await selectEligibleDrafts(tx, scope)
     .orderBy(desc(drafts.closedAt), desc(drafts.id))
-    .limit(sessionId === undefined ? 50 : 1);
-  return rows.map(({ checkpointedAt, closedAt, hash, sizeBytes, ...row }) => {
-    if (!checkpointedAt || !closedAt || !hash || sizeBytes === null) {
-      return panic("Incomplete recovery draft");
-    }
-    return {
-      ...row,
-      hash,
-      sizeBytes,
-      checkpointedAt: checkpointedAt.toISOString(),
-      expiresAt: new Date(
-        closedAt.getTime() + UNLANDED_DESKTOP_CHECKPOINT_RETENTION_MS,
-      ).toISOString(),
-    };
-  });
+    .limit(LISTED_DRAFTS_MAX);
+  return rows.map(presentDraft);
+};
+
+type EligibleDraftOptions = DraftScope & {
+  sessionId: SafeId<"desktopEditSession">;
+  /** The current file a delivery is granted against, which it locks. */
+  grantFieldId?: SafeId<"field">;
+};
+
+export const readEligibleDraft = async (
+  tx: Transaction,
+  { sessionId, grantFieldId, ...scope }: EligibleDraftOptions,
+) => {
+  if (!(await canReadDrafts(tx, scope))) {
+    return undefined;
+  }
+  if (
+    grantFieldId !== undefined &&
+    !(await lockLiveVersionField(tx, grantFieldId, scope.workspaceId))
+  ) {
+    return undefined;
+  }
+  const rows = await selectEligibleDrafts(
+    tx,
+    scope,
+    and(
+      eq(drafts.id, sessionId),
+      grantFieldId === undefined ? undefined : eq(fields.id, grantFieldId),
+    ),
+  ).limit(1);
+  return rows.map(presentDraft).at(0);
 };

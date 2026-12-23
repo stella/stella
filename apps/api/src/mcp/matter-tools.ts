@@ -117,7 +117,7 @@ import {
   SAVE_TASK_PROJECTION,
 } from "@/api/lib/chat/projections";
 import { lockWorkspaceLifecycle } from "@/api/lib/db/aggregate-lock";
-import { readCapped } from "@/api/lib/db/read-bounded";
+import { readBounded, readCapped } from "@/api/lib/db/read-bounded";
 import {
   emailColumnMatches,
   normalizeEmail,
@@ -2664,24 +2664,29 @@ const resolveUnlinkWorkspaceContactId = async ({
   }
   // contact_id is guaranteed present by the schema when role is absent.
   const contact = brandPersistedContactId(contactId ?? "");
-  const rows = await context.scopedDb((tx) =>
-    tx.query.workspaceContacts.findMany({
-      where: {
-        workspaceId: { eq: workspaceId },
-        contactId: { eq: contact },
-      },
-      columns: { id: true },
-      limit: 2,
-    }),
+  const links = await context.scopedDb(
+    async (tx) =>
+      await readBounded(
+        (limit) =>
+          tx.query.workspaceContacts.findMany({
+            where: {
+              workspaceId: { eq: workspaceId },
+              contactId: { eq: contact },
+            },
+            columns: { id: true },
+            limit,
+          }),
+        1,
+      ),
   );
-  const first = rows.at(0);
-  if (!first) {
-    return errorResult("No matter-contact link found for that contact");
-  }
-  if (rows.length > 1) {
+  if (links.type === "overflow") {
     return errorResult(
       "That contact holds multiple roles on the matter; pass matter_contact_id to remove one link",
     );
+  }
+  const first = links.rows.at(0);
+  if (!first) {
+    return errorResult("No matter-contact link found for that contact");
   }
   return brandPersistedWorkspaceContactId(first.id);
 };

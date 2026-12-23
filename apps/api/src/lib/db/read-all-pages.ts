@@ -2,9 +2,10 @@ import { panic } from "better-result";
 import { sql } from "drizzle-orm";
 import type { SQLWrapper } from "drizzle-orm";
 
+import { isCompleteWithin } from "@/api/lib/db/complete-rows";
+import type { CompleteRows } from "@/api/lib/db/complete-rows";
 import { executedRows } from "@/api/lib/db/executed-rows";
 import { readCursorPage } from "@/api/lib/db/read-bounded";
-import type { BoundedReadResult } from "@/api/lib/db/read-bounded";
 import { iterateCursorPages } from "@/api/lib/pagination";
 import { isRecord } from "@/api/lib/type-guards";
 
@@ -28,6 +29,10 @@ type ReadAllPagesOptions<TKey extends { id: string }, TRow extends TKey> = {
   };
 };
 
+export type AllPagesResult<TRow> =
+  | { type: "complete"; rows: CompleteRows<TRow> }
+  | { type: "overflow"; cap: number };
+
 /**
  * Reads a whole set in keyset pages. Pages of different snapshots can miss or
  * repeat a row that moved between them, so any other isolation is refused.
@@ -40,7 +45,7 @@ export const readAllPages = async <
   pageRows,
   maxRows,
   pageAfter,
-}: ReadAllPagesOptions<TKey, TRow>): Promise<BoundedReadResult<TRow>> => {
+}: ReadAllPagesOptions<TKey, TRow>): Promise<AllPagesResult<TRow>> => {
   const isolation = executedRows(
     await tx.execute(
       sql`SELECT current_setting('transaction_isolation') AS isolation`,
@@ -70,5 +75,7 @@ export const readAllPages = async <
       rows.push(item);
     }
   }
-  return { type: "complete", rows };
+  return isCompleteWithin(rows, maxRows)
+    ? { type: "complete", rows }
+    : { type: "overflow", cap: maxRows };
 };

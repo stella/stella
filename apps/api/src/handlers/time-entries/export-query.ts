@@ -23,6 +23,7 @@ import {
 } from "@/api/lib/billing/timekeeper-names";
 import type { SafeId } from "@/api/lib/branded-types";
 import { resourceIdSchema } from "@/api/lib/custom-schema";
+import type { CompleteRows } from "@/api/lib/db/complete-rows";
 import { readAllPages } from "@/api/lib/db/read-all-pages";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { LIMITS } from "@/api/lib/limits";
@@ -123,7 +124,7 @@ export type TimeEntryExportRow = Awaited<
 
 /** What every export format renders: the whole selection, from one snapshot. */
 export type TimeEntryExportData = {
-  rows: readonly TimeEntryExportRow[];
+  rows: CompleteRows<TimeEntryExportRow>;
   /** Names of the organization members who logged `rows`, by user id. */
   userMap: ReadonlyMap<string, string>;
   timeZone: Awaited<ReturnType<typeof readOrganizationTimeZone>>;
