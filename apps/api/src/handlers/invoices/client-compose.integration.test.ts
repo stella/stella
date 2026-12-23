@@ -58,6 +58,10 @@ const quotaSources = matters.map(({ workspaceId }) => ({
   workspaceId,
   entryId: createSafeId<"timeEntry">(),
 }));
+const undatedSources = matters.map(({ workspaceId }) => ({
+  workspaceId,
+  entryId: createSafeId<"timeEntry">(),
+}));
 const scopeMatterIds = [...matterIds, quotaMatterId];
 // Fresh entries on the same two matters, one set per running-entry case.
 const runningCaseSources = (["delete", "void"] as const).map((operation) => ({
@@ -139,6 +143,7 @@ afterAll(async () => {
           ...entryIds,
           quotaEntryId,
           ...quotaSources.map(({ entryId }) => entryId),
+          ...undatedSources.map(({ entryId }) => entryId),
           ...runningCaseSources.flatMap(({ sources }) =>
             sources.map(({ entryId }) => entryId),
           ),
@@ -180,14 +185,27 @@ const context = <TContext extends SafeHandlerLogContext>(
     getOrgAISettings: createTestOrgAISettingsGetter(),
   });
 
-const create = async (sources: readonly InvoiceSource[] = matters) => {
+type ClientInvoiceDates = {
+  firstWorked?: string;
+  laterWorked?: string;
+  taxableSupplyDate?: string | null;
+};
+
+const create = async (
+  sources: readonly InvoiceSource[] = matters,
+  {
+    firstWorked = "2026-09-10",
+    laterWorked = "2026-09-25",
+    taxableSupplyDate,
+  }: ClientInvoiceDates = {},
+) => {
   await db.insert(timeEntries).values(
     sources.map(({ entryId: id, workspaceId }, index) => ({
       id,
       organizationId: ids.orgA,
       workspaceId,
       userId: ids.userAdmin,
-      dateWorked: index === 0 ? "2026-09-10" : "2026-09-25",
+      dateWorked: index === 0 ? firstWorked : laterWorked,
       timezoneId: "UTC",
       durationMinutes: 60,
       billedMinutes: 60,
@@ -202,6 +220,7 @@ const create = async (sources: readonly InvoiceSource[] = matters) => {
       createClientInvoice.handler,
       {
         invoiceDate: "2026-10-15",
+        taxableSupplyDate,
         currency: "CZK",
         sellerProfileId: sellerId,
         expectedTotalAmount: 49_200,
@@ -278,6 +297,26 @@ describe("client invoice composition", () => {
       { invoiceId: null, status: "approved" },
       { invoiceId: null, status: "approved" },
     ]);
+  });
+});
+
+describe("client invoice without a supply date", () => {
+  test("every matter takes the rate of the invoice date and the draft states no supply date", async () => {
+    const invoiceId = await create(undatedSources, {
+      firstWorked: "2026-09-10",
+      laterWorked: "2026-09-11",
+      taxableSupplyDate: null,
+    });
+    const invoice = await db.query.invoices.findFirst({
+      where: { id: { eq: invoiceId } },
+      with: { lines: true },
+    });
+    expect(invoice).toMatchObject({
+      taxableSupplyDate: null,
+      vatAmount: 9200,
+      totalAmount: 49_200,
+    });
+    expect(invoice?.lines.map((line) => line.vatRateBps)).toEqual([2300, 2300]);
   });
 });
 

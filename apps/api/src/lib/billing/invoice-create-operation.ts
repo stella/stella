@@ -1,5 +1,5 @@
 import { panic, Result } from "better-result";
-import { and, eq, inArray, isNotNull, isNull, sql } from "drizzle-orm";
+import { and, eq, inArray, isNotNull, isNull, max, sql } from "drizzle-orm";
 import type * as v from "valibot";
 
 import { parseIntegerToken } from "@stll/agent-input/numeric-token";
@@ -540,42 +540,64 @@ const applyEntryAdjustments = async (
   return Result.ok(undefined);
 };
 
-type SupplyDateOptions = {
-  workspaceId: SafeId<"workspace">;
-  body: CreateInvoiceInput;
+type NewDraftSupplyDateOptions = Pick<
+  CreateInvoiceInput,
+  "expenseIds" | "invoiceDate" | "taxableSupplyDate" | "timeEntryIds"
+> & {
+  organizationId: SafeId<"organization">;
+  workspaceIds: readonly SafeId<"workspace">[];
 };
-/** The last day of included work, which is when the supply took place. */
-const lastWorkDate = async (
+
+/**
+ * The supply date a new draft stores. An omitted date is the last day of the
+ * included work, which is when the supply took place; an explicit null leaves
+ * the draft without one.
+ */
+export const newDraftSupplyDate = async (
   tx: Transaction,
-  { workspaceId, body }: SupplyDateOptions,
-) => {
+  {
+    organizationId,
+    workspaceIds,
+    invoiceDate,
+    taxableSupplyDate,
+    timeEntryIds,
+    expenseIds,
+  }: NewDraftSupplyDateOptions,
+): Promise<string | null> => {
+  if (taxableSupplyDate !== undefined) {
+    return taxableSupplyDate;
+  }
   const [entryDates, expenseDates] = await Promise.all([
-    body.timeEntryIds.length === 0
+    timeEntryIds.length === 0
       ? []
       : tx
-          .select({ date: timeEntries.dateWorked })
+          .select({ date: max(timeEntries.dateWorked) })
           .from(timeEntries)
           .where(
             and(
-              eq(timeEntries.workspaceId, workspaceId),
-              inArray(timeEntries.id, body.timeEntryIds),
+              eq(timeEntries.organizationId, organizationId),
+              inArray(timeEntries.workspaceId, workspaceIds),
+              inArray(timeEntries.id, timeEntryIds),
             ),
           ),
-    body.expenseIds.length === 0
+    expenseIds.length === 0
       ? []
       : tx
-          .select({ date: expenses.dateIncurred })
+          .select({ date: max(expenses.dateIncurred) })
           .from(expenses)
           .where(
             and(
-              eq(expenses.workspaceId, workspaceId),
-              inArray(expenses.id, body.expenseIds),
+              eq(expenses.organizationId, organizationId),
+              inArray(expenses.workspaceId, workspaceIds),
+              inArray(expenses.id, expenseIds),
             ),
           ),
   ]);
   return latestDate(
-    [...entryDates, ...expenseDates].map((row) => row.date),
-    body.invoiceDate,
+    [...entryDates, ...expenseDates].flatMap(({ date }) =>
+      date === null ? [] : [date],
+    ),
+    invoiceDate,
   );
 };
 
@@ -615,9 +637,13 @@ const resolveCreationDefaults = async (
     );
   }
   const taxableSupplyDate =
-    body.taxableSupplyDate === undefined && documentType !== "credit_note"
-      ? await lastWorkDate(tx, { workspaceId, body })
-      : (body.taxableSupplyDate ?? null);
+    documentType === "credit_note"
+      ? (body.taxableSupplyDate ?? null)
+      : await newDraftSupplyDate(tx, {
+          ...body,
+          organizationId,
+          workspaceIds: [workspaceId],
+        });
   const resolvedPrefill = await resolveInvoicePrefill(tx, {
     organizationId,
     workspaceId,
