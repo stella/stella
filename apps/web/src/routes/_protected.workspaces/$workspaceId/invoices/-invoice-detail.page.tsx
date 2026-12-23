@@ -585,24 +585,25 @@ const IssueCreditNoteAction = ({
     invoice.status === "finalized" ||
     invoice.status === "sent" ||
     invoice.status === "paid";
-  if (
-    !canCreateInvoice ||
-    !issued ||
-    invoice.documentType === "credit_note" ||
-    !invoice.lines.some(isCreditableLine)
-  ) {
-    return null;
-  }
+  const offered =
+    canCreateInvoice &&
+    issued &&
+    invoice.documentType !== "credit_note" &&
+    invoice.lines.some(isCreditableLine);
   return (
     <>
-      <InvoiceActionButton
-        onClick={() => setOpen(true)}
-        size="sm"
-        variant="outline"
-      >
-        <UndoIcon className="size-3.5" />
-        {t("billing.invoices.issueCreditNote")}
-      </InvoiceActionButton>
+      {offered && (
+        <InvoiceActionButton
+          onClick={() => setOpen(true)}
+          size="sm"
+          variant="outline"
+        >
+          <UndoIcon className="size-3.5" />
+          {t("billing.invoices.issueCreditNote")}
+        </InvoiceActionButton>
+      )}
+      {/* Outlives its button: a read that shows every line credited must not
+          close the dialog before it opens the new draft. */}
       <CreditNoteDialog
         invoice={invoice}
         onOpenChange={setOpen}

@@ -1263,3 +1263,95 @@ test("the other status actions wait while one is running", async () => {
     page.close();
   }
 });
+
+const FOLLOW_UP_ID = toSafeId<"invoice">(
+  "019a0000-0000-7000-8000-000000000008",
+);
+
+test.each([
+  {
+    opens: "the draft that corrects it",
+    start: messages.billing.invoices.removal.correctInvoice,
+    confirm: messages.billing.invoices.removal.correctConfirm,
+    reply: {
+      creditNoteId: "019a0000-0000-7000-8000-000000000009",
+      replacementInvoiceId: FOLLOW_UP_ID,
+    },
+    afterwards: {
+      lines: [BILLED_LINE],
+      removal: { type: "blocked", reason: "draft_credit_note", nextStep: "" },
+    },
+  },
+  {
+    opens: "its credit note",
+    start: messages.billing.invoices.issueCreditNote,
+    confirm: messages.billing.invoices.credit.create,
+    reply: { id: FOLLOW_UP_ID },
+    afterwards: {
+      lines: [{ ...BILLED_LINE, creditedById: FOLLOW_UP_ID }],
+      removal: { type: "correct-only" },
+    },
+  },
+] satisfies readonly {
+  opens: string;
+  start: string;
+  confirm: string;
+  reply: Record<string, string>;
+  afterwards: Partial<Invoice>;
+}[])(
+  "an invoice read again before the reply still opens $opens",
+  async ({ start, confirm, reply, afterwards }) => {
+    const page = await mountStatusActions("sent", {
+      shown: { lines: [BILLED_LINE] },
+    });
+    const pageFetch = globalThis.fetch;
+    const created = Promise.withResolvers<Response>();
+    let writes = 0;
+    globalThis.fetch = Object.assign(
+      async (input: RequestInfo | URL, init?: RequestInit) => {
+        const request = new Request(input, init);
+        const { pathname } = new URL(request.url);
+        if (pathname.endsWith("/corrections") || request.method === "PUT") {
+          writes += 1;
+          return await created.promise;
+        }
+        if (request.method === "GET" && pathname.endsWith(INVOICE_ID)) {
+          return Response.json({ ...invoice, ...afterwards, status: "sent" });
+        }
+        if (request.method === "GET" && pathname.endsWith(FOLLOW_UP_ID)) {
+          return Response.json({ ...draftInvoice, id: FOLLOW_UP_ID });
+        }
+        return await pageFetch(request);
+      },
+      { preconnect: () => undefined },
+    );
+    try {
+      await page.press(start);
+      await page.press(confirm);
+      await waitFor(() => expect(writes).toBe(1));
+      await act(async () => {
+        await page.client.invalidateQueries({
+          queryKey: invoiceByIdOptions(WORKSPACE_ID, INVOICE_ID).queryKey,
+        });
+      });
+      await waitFor(() =>
+        // The open dialog hides the page behind it from the default query.
+        expect(
+          page.view.queryAllByRole("button", { name: start, hidden: true })
+            .length,
+        ).toBe(0),
+      );
+      await act(async () => {
+        created.resolve(Response.json(reply));
+      });
+      await waitFor(() =>
+        expect(page.history.location.pathname).toBe(
+          `/workspaces/${WORKSPACE_ID}/invoices/${FOLLOW_UP_ID}`,
+        ),
+      );
+      expect(page.view.queryByRole("dialog")).toBeNull();
+    } finally {
+      page.close();
+    }
+  },
+);
