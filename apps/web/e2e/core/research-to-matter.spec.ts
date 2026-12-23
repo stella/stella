@@ -85,7 +85,7 @@ test(
     );
     const targetRow = page
       .getByRole("main")
-      .getByText(TARGET_CASE_NUMBER, { exact: true });
+      .getByRole("link", { name: TARGET_CASE_NUMBER, exact: true });
     await expect(targetRow).toBeVisible(ready);
     await targetRow.click(ready);
     const inspector = page.locator('[data-slot="inspector-dock-pane"]');
@@ -213,13 +213,17 @@ test(
         return false;
       }, ready)
       .toBe(true);
-    const targetDecisionRow = page
-      .getByRole("row")
-      .filter({ hasText: TARGET_CASE_NUMBER });
-    await expect(targetDecisionRow.getByText(answeredText)).toBeVisible(ready);
+    const targetDecisionRow = page.getByRole("row").filter({
+      has: page.getByRole("link", { name: TARGET_CASE_NUMBER, exact: true }),
+    });
+    const answerCell = targetDecisionRow.getByRole("gridcell", {
+      name: answeredText,
+      exact: true,
+    });
+    await expect(answerCell).toBeVisible(ready);
     await page.reload({ waitUntil: "commit" });
     await expect(columnHeader).toBeVisible(ready);
-    await expect(targetDecisionRow.getByText(answeredText)).toBeVisible(ready);
+    await expect(answerCell).toBeVisible(ready);
 
     // Matter links currently have no screen; exercise the write and idempotent replay via API.
     const idempotencyKey = randomUUID();
