@@ -82,7 +82,10 @@ export const lockRunDocument = async (tx: Transaction, runId: RunId) => {
     aggregate: "entity",
     id: { id: run.entityId, workspaceId: run.workspaceId },
     mode: "share",
-    select: (lockTx) => lockTx.select({ id: entities.id }).from(entities),
+    select: (lockTx) =>
+      lockTx
+        .select({ id: entities.id, workspaceId: entities.workspaceId })
+        .from(entities),
   });
   return document.status === "locked" ? run : null;
 };

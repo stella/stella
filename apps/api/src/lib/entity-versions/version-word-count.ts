@@ -153,7 +153,10 @@ const requeueDueRetry = async ({ tx, run, now }: RequeueOptions) => {
     mode: "update",
     select: (lockTx) =>
       lockTx
-        .select({ id: documentProcessingRuns.id })
+        .select({
+          id: documentProcessingRuns.id,
+          workspaceId: documentProcessingRuns.workspaceId,
+        })
         .from(documentProcessingRuns),
     where:
       and(
@@ -253,7 +256,10 @@ const storeCounts = async ({
       mode: "update",
       select: (lockTx) =>
         lockTx
-          .select({ id: documentProcessingRuns.id })
+          .select({
+            id: documentProcessingRuns.id,
+            workspaceId: documentProcessingRuns.workspaceId,
+          })
           .from(documentProcessingRuns),
       where:
         and(

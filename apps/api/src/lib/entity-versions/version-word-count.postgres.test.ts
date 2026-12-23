@@ -1,6 +1,6 @@
 import { panic } from "better-result";
 import { describe, expect, test } from "bun:test";
-import { eq, sql } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import { TransactionRollbackError } from "drizzle-orm/errors";
 
 import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
@@ -159,7 +159,12 @@ const seedMatter = async (gatedDb: GatedTestDb) => {
     await db
       .select()
       .from(documentProcessingRuns)
-      .where(eq(documentProcessingRuns.entityVersionId, entityVersionId));
+      .where(
+        and(
+          eq(documentProcessingRuns.entityVersionId, entityVersionId),
+          eq(documentProcessingRuns.kind, "version-word-count"),
+        ),
+      );
 
   const read = async (entityVersionId: SafeId<"entityVersion">) => {
     const [version] = await db
@@ -628,7 +633,12 @@ if (!databaseUrl || !runPostgresTests) {
                     },
                     mode: "update",
                     select: (lockTx) =>
-                      lockTx.select({ id: entities.id }).from(entities),
+                      lockTx
+                        .select({
+                          id: entities.id,
+                          workspaceId: entities.workspaceId,
+                        })
+                        .from(entities),
                   });
                   await block(async () => {
                     proceed.resolve(undefined);

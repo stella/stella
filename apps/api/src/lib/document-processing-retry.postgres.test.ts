@@ -1021,7 +1021,12 @@ if (!databaseUrl || !runPostgresTests) {
                     },
                     mode: "update",
                     select: (lockTx) =>
-                      lockTx.select({ id: entities.id }).from(entities),
+                      lockTx
+                        .select({
+                          id: entities.id,
+                          workspaceId: entities.workspaceId,
+                        })
+                        .from(entities),
                   });
                   await block(
                     async () =>

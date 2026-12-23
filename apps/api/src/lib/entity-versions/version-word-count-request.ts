@@ -199,12 +199,15 @@ export const carryVersionWordCounts = async ({
     .select({ id: entityVersions.id, entityId: entityVersions.entityId })
     .from(entityVersions)
     .where(
-      inArray(
-        entityVersions.id,
-        owed.map(
-          ({ versionId }) =>
-            targetOf.get(versionId) ?? panic("A moved version has a target"),
+      and(
+        inArray(
+          entityVersions.id,
+          owed.map(
+            ({ versionId }) =>
+              targetOf.get(versionId) ?? panic("A moved version has a target"),
+          ),
         ),
+        isNull(entityVersions.deletedAt),
       ),
     )
     .limit(owed.length);

@@ -769,7 +769,10 @@ const reconcileFilingNotice = async (
       aggregate: "entity",
       id: { id: scope.entityId, workspaceId: scope.workspaceId },
       mode: "share",
-      select: (lockTx) => lockTx.select({ id: entities.id }).from(entities),
+      select: (lockTx) =>
+        lockTx
+          .select({ id: entities.id, workspaceId: entities.workspaceId })
+          .from(entities),
     });
     if (document.status !== "locked") {
       return undefined;

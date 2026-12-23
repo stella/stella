@@ -43,7 +43,10 @@ export const recordEntityVersionDetectedLanguage = async (
       aggregate: "entity",
       id: { id: entityId, workspaceId },
       mode: "share",
-      select: (lockTx) => lockTx.select({ id: entities.id }).from(entities),
+      select: (lockTx) =>
+        lockTx
+          .select({ id: entities.id, workspaceId: entities.workspaceId })
+          .from(entities),
     });
     await tx
       .update(entityVersions)
