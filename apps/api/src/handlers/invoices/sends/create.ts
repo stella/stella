@@ -35,11 +35,7 @@ import {
   INVOICE_SENDS_PER_ORGANIZATION_PER_DAY,
   invoiceLinkUrl,
 } from "@/api/lib/billing/invoice-links";
-import {
-  invoiceAmountDue,
-  invoiceCreditedAmountSql,
-  invoicePaidAmountSql,
-} from "@/api/lib/billing/invoice-payments";
+import { invoiceAmountDue } from "@/api/lib/billing/invoice-payments";
 import type { AmountDue } from "@/api/lib/billing/invoice-payments";
 import {
   layOutInvoiceDocument,
@@ -316,14 +312,6 @@ const validateInvoiceSend = async (
   if (limit !== null) {
     return Result.err(limit);
   }
-  const document = await loadInvoiceDocument(tx, options);
-  if (document === null) {
-    return Result.err(invoiceChangedError());
-  }
-  const page = layOutInvoiceDocument(document, loadedInvoiceLedger(document));
-  if (page.isErr()) {
-    return Result.err(page.error);
-  }
   const sender = await readInvoiceEmailSender(tx, {
     organizationId: options.organizationId,
     userId: options.userId,
@@ -338,7 +326,11 @@ const validateInvoiceSend = async (
   });
 };
 
-/** Record the send under the validation locks before any transport starts. */
+/**
+ * Records the send under the validation locks before any transport starts. The
+ * page behind the link is laid out here only: an earlier layout could be of an
+ * invoice changed since, and a refusal here still releases the reservation.
+ */
 export const prepareInvoiceSend = async (
   tx: Transaction,
   options: PrepareSendOptions,
@@ -346,6 +338,15 @@ export const prepareInvoiceSend = async (
   const validated = await validateInvoiceSend(tx, options);
   if (validated.isErr()) {
     return Result.err(validated.error);
+  }
+  const document = await loadInvoiceDocument(tx, options);
+  if (document === null) {
+    return Result.err(invoiceChangedError());
+  }
+  const ledger = loadedInvoiceLedger(document);
+  const page = layOutInvoiceDocument(document, ledger);
+  if (page.isErr()) {
+    return Result.err(page.error);
   }
   const { invoice: locked, firmName, replyTo } = validated.value;
   const sendId = options.requestId ?? createSafeId<"invoiceSend">();
@@ -380,19 +381,11 @@ export const prepareInvoiceSend = async (
       expiresAt: expiresAt.toISOString(),
     },
   });
-  const [paymentRow] = await tx
-    .select({
-      totalAmount: invoices.totalAmount,
-      paidAmount: invoicePaidAmountSql(invoices),
-      creditedAmount: invoiceCreditedAmountSql(invoices),
-    })
-    .from(invoices)
-    .where(eq(invoices.id, options.invoiceId));
-  if (paymentRow === undefined) {
-    return panic("Locked invoice disappeared while preparing its email");
-  }
   return Result.ok({
-    amountDue: invoiceAmountDue(paymentRow),
+    amountDue: invoiceAmountDue({
+      totalAmount: document.invoice.totalAmount,
+      ...ledger,
+    }),
     sendId,
     expiresAt,
     replyTo,
