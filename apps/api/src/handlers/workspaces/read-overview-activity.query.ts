@@ -46,6 +46,7 @@ import {
 import type { AuditReadContext } from "@/api/lib/audit-log-details";
 import type { SafeId } from "@/api/lib/branded-types";
 import { createTimestampIdCursorCodec } from "@/api/lib/db-pagination";
+import { readInIndexOrder } from "@/api/lib/db/index-order-read";
 import { boundedReadLimit, readBounded } from "@/api/lib/db/read-bounded";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import type { FeatureAccessSnapshot } from "@/api/lib/feature-access/policy";
@@ -753,7 +754,7 @@ export type MatterActivityPage = {
 
 type ActivityReadTransaction = Pick<
   PgAsyncDatabase<PgQueryResultHKT>,
-  "select" | "selectDistinct"
+  "execute" | "select" | "selectDistinct"
 > & { query: Pick<Transaction["query"], "workspaces"> };
 
 type ReadOverviewActivityPageOptions = {
@@ -907,12 +908,6 @@ const readOverviewActivity = async ({
 
     const result = yield* Result.await(
       safeDb(async (tx) => {
-        // Every walk below has an index that hands its rows out newest first.
-        // The category and visibility conditions name the same resource types
-        // several times, so the planner expects fewer matches than a page
-        // holds; it would then gather the organization's rows of those types
-        // from another index and sort them.
-        await tx.execute(sql`SET LOCAL enable_sort = off`);
         const category = categoryRows(filters.category);
         const inScope = allOf(conditions);
         const pageRows = newestAuditRows(tx, {
@@ -970,10 +965,16 @@ const readOverviewActivity = async ({
           .from(pageRows)
           .orderBy(desc(auditLogs.createdAt), desc(auditLogs.id));
 
-        const bounded =
+        // Every walk of the page has an index that hands its rows out newest
+        // first. The category and visibility conditions name the same resource
+        // types several times, so the planner expects fewer matches than a
+        // page holds; it would then gather the organization's rows of those
+        // types from another index and sort them.
+        const bounded = await readInIndexOrder(tx, async () =>
           read.type === "export"
             ? await readBounded(query, read.cap)
-            : { type: "complete" as const, rows: await query.limit(rowLimit) };
+            : { type: "complete" as const, rows: await query.limit(rowLimit) },
+        );
         if (bounded.type === "overflow") {
           return bounded;
         }
