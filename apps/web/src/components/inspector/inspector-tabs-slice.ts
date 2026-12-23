@@ -437,6 +437,7 @@ export const createInspectorTabsSlice = (
   flashSeq: 0,
   minimized: false,
   reviveSuggestion: null,
+  attachedScopeKey: null,
 
   createGroup: ({ name, color }) => {
     const id = `custom:${createUuid()}`;

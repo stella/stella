@@ -248,6 +248,12 @@ export type InspectorTabsState = {
   flashSeq: number;
   minimized: boolean;
   reviveSuggestion: InspectorTab | null;
+  /**
+   * Whose saved tabs this store restored and keeps saving, as
+   * `inspectorScopeKey` names them. Null while it is attached to no member:
+   * a visitor's inspector, or a member's before their saved state is in.
+   */
+  attachedScopeKey: string | null;
 };
 
 type InspectorCommandState = {
