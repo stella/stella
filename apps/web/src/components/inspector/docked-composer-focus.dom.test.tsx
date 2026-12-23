@@ -184,6 +184,9 @@ const NewChatShortcut = () => {
 /** The page and its inspector; the conversation loads on `answer`. */
 const openPage = async () => {
   const answered = Promise.withResolvers<null>();
+  // The suggested skills stay under way behind the conversation.
+  const skills = Promise.withResolvers<Response>();
+  let skillReads = 0;
   globalThis.fetch = Object.assign(
     async (input: string | URL | Request, init?: RequestInit) => {
       const { pathname } = new URL(new Request(input, init).url);
@@ -193,6 +196,10 @@ const openPage = async () => {
       }
       if (pathname.endsWith(`/chat/threads/${THREAD_ID}/queue`)) {
         return Response.json({ hold: null, items: [] });
+      }
+      if (pathname.endsWith("/v1/skills")) {
+        skillReads += 1;
+        return await skills.promise;
       }
       if (pathname.endsWith("/organization-settings/ai-availability")) {
         return Response.json(aiAvailableResponse());
@@ -258,6 +265,7 @@ const openPage = async () => {
   );
   return {
     answer: () => answered.resolve(null),
+    skillReads: () => skillReads,
     button: await testing.screen.findByRole("button", { name: PAGE_BUTTON }),
     field: await testing.screen.findByLabelText("Page field"),
   };
@@ -307,6 +315,16 @@ test("a restored chat that loads leaves the focus where it is", async () => {
   await dockedComposerSettled();
 
   expect(focused()).toBe(PAGE_BUTTON);
+});
+
+test("a chat that loads keeps the read of the suggested skills its shell began", async () => {
+  restoreTab();
+  const { answer, skillReads } = await openPage();
+  await testing.waitFor(() => expect(skillReads()).toBe(1));
+  answer();
+  await dockedComposerSettled();
+
+  expect(skillReads()).toBe(1);
 });
 
 test("a restored chat that loads while the person types leaves their caret", async () => {
