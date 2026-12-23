@@ -1041,7 +1041,9 @@ const enabledControls = (page: HTMLElement): string[] => [
         !control.hasAttribute("disabled") &&
         control.getAttribute("aria-busy") !== "true",
     )
-    .map((control) => control.getAttribute("aria-label") ?? control.innerText),
+    .map(
+      (control) => control.getAttribute("aria-label") ?? control.textContent,
+    ),
   ...within(page)
     .queryAllByRole("textbox")
     .filter((control) => !control.hasAttribute("disabled"))
