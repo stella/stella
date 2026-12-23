@@ -116,7 +116,7 @@ test("the whole clause library is read past one page", async () => {
   });
   queryClient.setQueryData(sessionOptions.queryKey, MEMBER_SESSION);
 
-  const { items } = await queryClient.fetchQuery(allClausesOptions(ORG));
+  const { items } = await queryClient.query(allClausesOptions(ORG));
 
   expect(items.map((clause) => String(clause.id))).toEqual(
     ordered().map((row) => row.id),

@@ -358,7 +358,7 @@ test("each language group reads its own capped versions, however large another g
       },
     );
     if (read.type !== "partial") {
-      return panic("Two groups hold more than the cap");
+      panic("Two groups hold more than the cap");
     }
     const languagesOf = (groupKey: string) =>
       read.shown

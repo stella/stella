@@ -87,7 +87,7 @@ test("every comment is reached through the pages, none twice", async () => {
 
   const first = await list(skillId);
   if (!("items" in first)) {
-    return panic("expected the first page of comments");
+    panic("expected the first page of comments");
   }
   expect(first.items).toHaveLength(PAGE);
   const second = await list(
@@ -95,7 +95,7 @@ test("every comment is reached through the pages, none twice", async () => {
     first.nextCursor ?? panic("expected a second page"),
   );
   if (!("items" in second)) {
-    return panic("expected the second page of comments");
+    panic("expected the second page of comments");
   }
 
   expect(second.nextCursor).toBeNull();
