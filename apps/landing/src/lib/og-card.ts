@@ -78,7 +78,7 @@ const cardSvg = async ({
     )
     .join("\n  ");
 
-  const backgroundImage = cardBackground();
+  const backgroundImage = cardBackground(direction);
   return String.raw`<svg width="${WIDTH}" height="${HEIGHT}" viewBox="0 0 ${WIDTH} ${HEIGHT}" fill="none" xmlns="http://www.w3.org/2000/svg">
   <defs>
     <style>
@@ -110,21 +110,37 @@ const cardSvg = async ({
 
 const WORDMARK_WIDTH = 236;
 
-let background: string | undefined;
+/** How much of the card's width the glass may take, from the edge the words
+ *  end at. The rays thin out towards the words. */
+const GLASS_SHARE = 0.62;
+/** How far the glass moves out over that edge. */
+const GLASS_SHIFT = 0.1;
+
+const backgrounds = new Map<CardDirection, string>();
 
 /**
- * The brand's glass, drawn at card size once: its blur dominates a card's
- * render time, and every page gets a card.
+ * The brand's glass opposite the edge the page's direction starts at, so the
+ * wordmark and the start of every line stand on clear ground; only a long
+ * line's end reaches the rays, where they are palest. Drawn at card size once
+ * per direction: its blur dominates a card's render time, and every page gets
+ * a card.
  */
-const cardBackground = (): string => {
-  background ??= new Resvg(
-    `<svg width="${WIDTH}" height="${HEIGHT}" xmlns="http://www.w3.org/2000/svg"><rect width="100%" height="100%" fill="white" />${flutedGlassSvg()}</svg>`,
+export const cardBackground = (direction: CardDirection): string => {
+  const cached = backgrounds.get(direction);
+  if (cached !== undefined) {
+    return cached;
+  }
+  // The drawing is densest at its left edge, which is where Arabic ends.
+  const side = direction === "rtl" ? "" : `translate(${WIDTH} 0) scale(-1 1) `;
+  const drawn = new Resvg(
+    `<svg width="${WIDTH}" height="${HEIGHT}" xmlns="http://www.w3.org/2000/svg"><defs><clipPath id="side"><rect width="${WIDTH * GLASS_SHARE}" height="${HEIGHT}" /></clipPath></defs><rect width="100%" height="100%" fill="white" /><g transform="${side}" clip-path="url(#side)"><g transform="translate(${-WIDTH * GLASS_SHIFT} 0)">${flutedGlassSvg()}</g></g></svg>`,
     { fitTo: { mode: "width", value: WIDTH } },
   )
     .render()
     .asPng()
     .toString("base64");
-  return background;
+  backgrounds.set(direction, drawn);
+  return drawn;
 };
 
 const logos = new Map<string, string>();
