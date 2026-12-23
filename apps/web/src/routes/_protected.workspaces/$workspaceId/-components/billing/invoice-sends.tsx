@@ -33,6 +33,7 @@ import { stellaToast } from "@stll/ui/toast";
 import { TruncatedText } from "@stll/ui/truncated-text";
 import { cn } from "@stll/ui/utils";
 
+import { InvoiceActionButton } from "@/features/billing/invoice-transition";
 import { useFormatter } from "@/i18n/formatting-context";
 import { api } from "@/lib/api";
 import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
@@ -584,14 +585,14 @@ const InvoiceSendRow = ({
           </AlertDialog>
         ) : null}
         {sendControl.type === "available" ? (
-          <Button
+          <InvoiceActionButton
             onClick={() => sendControl.onSendAgain(send.recipients)}
             size="sm"
             variant="outline"
           >
             <SendIcon className="size-3.5" />
             {t("sendAgain")}
-          </Button>
+          </InvoiceActionButton>
         ) : null}
       </div>
     </li>

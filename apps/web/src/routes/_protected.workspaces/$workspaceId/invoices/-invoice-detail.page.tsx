@@ -1,4 +1,5 @@
 import { Suspense, useState } from "react";
+import type { ReactNode } from "react";
 
 import { useForm, useSelector } from "@tanstack/react-form";
 import {
@@ -51,6 +52,8 @@ import {
   InvoiceRemovalAction,
 } from "@/features/billing/invoice-removal-action";
 import {
+  InvoiceActionButton,
+  InvoiceActionGate,
   InvoiceTransitionButton,
   InvoiceTransitionNotice,
 } from "@/features/billing/invoice-transition";
@@ -186,6 +189,19 @@ const showErrorToast = (error: unknown, title: string) => {
   notifyUserError(error, title);
 };
 
+/** The page's sections, whose actions all wait while the status is unknown. */
+const GatedDetailBody = ({
+  transition,
+  children,
+}: {
+  transition: InvoiceTransition;
+  children: ReactNode;
+}) => (
+  <InvoiceActionGate transition={transition}>
+    <InvoiceDetailBody>{children}</InvoiceDetailBody>
+  </InvoiceActionGate>
+);
+
 const InvoiceDetail = ({
   workspaceId,
   invoiceId,
@@ -278,7 +294,7 @@ const InvoiceDetail = ({
   const invoiceStatus: InvoiceStatus = invoice.status;
 
   return (
-    <InvoiceDetailBody>
+    <GatedDetailBody transition={transition}>
       {/* Header */}
       <div className="flex items-start justify-between">
         <div className="flex flex-col gap-1">
@@ -445,7 +461,7 @@ const InvoiceDetail = ({
           </div>
         </DialogPopup>
       </Dialog>
-    </InvoiceDetailBody>
+    </GatedDetailBody>
   );
 };
 
@@ -584,10 +600,14 @@ const IssueCreditNoteAction = ({
   }
   return (
     <>
-      <Button onClick={() => setOpen(true)} size="sm" variant="outline">
+      <InvoiceActionButton
+        onClick={() => setOpen(true)}
+        size="sm"
+        variant="outline"
+      >
         <UndoIcon className="size-3.5" />
         {t("billing.invoices.issueCreditNote")}
-      </Button>
+      </InvoiceActionButton>
       <CreditNoteDialog
         invoice={invoice}
         onOpenChange={setOpen}
@@ -768,14 +788,14 @@ const InvoiceLegacyEntries = ({
                 </TableCell>
                 {invoiceStatus === "draft" && (
                   <TableCell>
-                    <Button
+                    <InvoiceActionButton
                       aria-label={t("common.remove")}
                       onClick={() => onRemoveEntry(entry.id)}
                       size="icon-xs"
                       variant="ghost"
                     >
                       <XCircleIcon className="text-muted-foreground size-3.5" />
-                    </Button>
+                    </InvoiceActionButton>
                   </TableCell>
                 )}
               </TableRow>
@@ -831,14 +851,14 @@ const InvoiceLegacyEntries = ({
                     </TableCell>
                     {invoiceStatus === "draft" && (
                       <TableCell>
-                        <Button
+                        <InvoiceActionButton
                           aria-label={t("common.remove")}
                           onClick={() => onRemoveExpense(expense.id)}
                           size="icon-xs"
                           variant="ghost"
                         >
                           <XCircleIcon className="text-muted-foreground size-3.5" />
-                        </Button>
+                        </InvoiceActionButton>
                       </TableCell>
                     )}
                   </TableRow>
@@ -940,26 +960,16 @@ const InvoiceActions = ({
   const t = useTranslations("billing.invoices");
   const rootT = useTranslations();
   const canUpdateInvoice = usePermissions({ invoice: ["update"] });
-  const outOfDate =
-    transition.state.type === "applied_unread"
-      ? t("statusOutOfDate")
-      : undefined;
 
   switch (invoiceStatus) {
     case "draft":
       return (
         <>
           {canUpdateInvoice && (
-            <Button
-              disabled={outOfDate !== undefined}
-              disabledReason={outOfDate}
-              onClick={onEdit}
-              size="sm"
-              variant="outline"
-            >
+            <InvoiceActionButton onClick={onEdit} size="sm" variant="outline">
               <EditIcon className="size-3.5" />
               {t("editInvoice")}
-            </Button>
+            </InvoiceActionButton>
           )}
           {canUpdateInvoice && (
             <InvoiceTransitionButton
@@ -985,7 +995,6 @@ const InvoiceActions = ({
               {(admission) => (
                 <SendInvoiceButton
                   admission={admission}
-                  blockedReason={outOfDate}
                   onSend={onSend}
                   variant="outline"
                   label={t("send")}
@@ -1038,7 +1047,6 @@ const InvoiceActions = ({
             {(admission) => (
               <SendInvoiceButton
                 admission={admission}
-                blockedReason={outOfDate}
                 onSend={onSend}
                 variant="ghost"
                 label={t("sendByEmail")}
@@ -1283,25 +1291,17 @@ const EditInvoiceForm = ({
 };
 
 const SendInvoiceButton = ({
-  blockedReason,
   onSend,
   variant,
   label,
 }: {
   admission: FeatureAdmission<"invoice-links">;
-  blockedReason: string | undefined;
   onSend: () => void;
   variant: "outline" | "ghost";
   label: string;
 }) => (
-  <Button
-    disabled={blockedReason !== undefined}
-    disabledReason={blockedReason}
-    onClick={onSend}
-    size="sm"
-    variant={variant}
-  >
+  <InvoiceActionButton onClick={onSend} size="sm" variant={variant}>
     <SendIcon className="size-3.5" />
     {label}
-  </Button>
+  </InvoiceActionButton>
 );

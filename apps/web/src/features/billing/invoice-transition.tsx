@@ -1,3 +1,4 @@
+import { createContext, use } from "react";
 import type { ComponentProps, ReactNode } from "react";
 
 import { useTranslations } from "use-intl";
@@ -9,6 +10,54 @@ import type {
   InvoiceTransition,
   InvoiceTransitionAction,
 } from "@/lib/workspaces/mutations/invoices";
+
+/** Why the invoice's status cannot be acted on now, whatever the action. */
+const useTransitionBlock = ({
+  type,
+}: InvoiceTransition["state"]): string | undefined => {
+  const t = useTranslations();
+  const reasons = {
+    idle: undefined,
+    running: t("common.saving"),
+    unconfirmed: t("billing.invoices.statusUnconfirmed"),
+    applied_unread: t("billing.invoices.statusOutOfDate"),
+  } satisfies Record<typeof type, string | undefined>;
+  return reasons[type];
+};
+
+const InvoiceBlockContext = createContext<string | undefined>(undefined);
+
+/** Blocks every `InvoiceActionButton` inside it until the status is known. */
+export const InvoiceActionGate = ({
+  transition,
+  children,
+}: {
+  transition: InvoiceTransition;
+  children: ReactNode;
+}) => (
+  <InvoiceBlockContext value={useTransitionBlock(transition.state)}>
+    {children}
+  </InvoiceBlockContext>
+);
+
+/** For a control that is no button; undefined while the status is known. */
+export const useInvoiceBlock = () => use(InvoiceBlockContext);
+
+/** The button of any action the invoice's status allows or refuses. */
+export const InvoiceActionButton = ({
+  disabled,
+  disabledReason,
+  ...props
+}: ComponentProps<typeof Button>) => {
+  const block = useInvoiceBlock();
+  return (
+    <Button
+      {...props}
+      disabled={block !== undefined || disabled}
+      disabledReason={block ?? disabledReason}
+    />
+  );
+};
 
 type InvoiceTransitionButtonProps = {
   transition: InvoiceTransition;
@@ -32,14 +81,8 @@ export const InvoiceTransitionButton = ({
   confirmation,
   blockedReason,
 }: InvoiceTransitionButtonProps) => {
-  const t = useTranslations();
-  const reasons = {
-    idle: blockedReason,
-    running: t("common.saving"),
-    unconfirmed: t("billing.invoices.statusUnconfirmed"),
-    applied_unread: t("billing.invoices.statusOutOfDate"),
-  } satisfies Record<InvoiceTransition["state"]["type"], string | undefined>;
-  const disabledReason = reasons[state.type];
+  const block = useTransitionBlock(state);
+  const disabledReason = block ?? blockedReason;
   const button = (
     <Button
       disabled={disabledReason !== undefined}

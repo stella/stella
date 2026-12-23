@@ -1862,6 +1862,10 @@ export const IssuedState = ({
       : lastRead;
   const unconfirmed =
     invoice.status === "unconfirmed" || transition.state.type === "unconfirmed";
+  const needsRefresh =
+    unconfirmed ||
+    transition.state.type === "applied_unread" ||
+    (invoice.status === "issued" && invoice.invoiceNumber === null);
   const composedTitle = useComposedTitle(invoice);
   const title = unconfirmed
     ? t("billing.invoices.statusUnconfirmed")
@@ -1893,7 +1897,7 @@ export const IssuedState = ({
         </p>
       </div>
       <div className="flex flex-wrap justify-center gap-2">
-        {(unconfirmed || transition.state.type === "applied_unread") && (
+        {needsRefresh && (
           <Button
             loading={transition.check.pending}
             onClick={transition.check.run}

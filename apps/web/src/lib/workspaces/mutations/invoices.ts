@@ -107,16 +107,28 @@ const hasReached = (
   return reached.includes(status);
 };
 
+/** Drops reads that may have left before a write and would answer its old status. */
+const cancelInvoiceReads = async (
+  queryClient: QueryClient,
+  workspaceId: string,
+  invoiceId: string,
+) =>
+  await queryClient.cancelQueries({
+    queryKey: invoicesKeys.byId(workspaceId, invoiceId),
+    exact: true,
+  });
+
 /** Reads the invoice as it is now, past the cache and any earlier read. */
 export const readCurrentInvoice = async (
   queryClient: QueryClient,
   workspaceId: string,
   invoiceId: string,
 ): Promise<InvoiceDetail> => {
-  const options = invoiceByIdOptions(workspaceId, invoiceId);
-  // A read already on its way may have left before the write.
-  await queryClient.cancelQueries({ queryKey: options.queryKey, exact: true });
-  return await queryClient.query({ ...options, staleTime: 0 });
+  await cancelInvoiceReads(queryClient, workspaceId, invoiceId);
+  return await queryClient.query({
+    ...invoiceByIdOptions(workspaceId, invoiceId),
+    staleTime: 0,
+  });
 };
 
 /** When the cached invoice was last read; 0 when it never was. */
@@ -195,6 +207,7 @@ export const transitionInvoice = async ({
     isExpectedRefusal: leavesStatusOpen,
   });
   if (Result.isOk(reply)) {
+    await cancelInvoiceReads(queryClient, workspaceId, invoiceId);
     return {
       type: "applied_unread",
       action,

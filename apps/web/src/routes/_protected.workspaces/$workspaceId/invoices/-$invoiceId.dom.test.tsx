@@ -43,6 +43,8 @@ const { AuthenticatedUserProvider } =
   await import("@/lib/authenticated-user-context");
 const { invoiceByIdOptions } =
   await import("@/lib/workspaces/queries/invoices");
+const { transitionInvoice } =
+  await import("@/lib/workspaces/mutations/invoices");
 const { Route: invoiceRoute } =
   await import("@/routes/_protected.workspaces/$workspaceId/invoices/$invoiceId");
 
@@ -494,6 +496,22 @@ test("clearing an invoice field sends null for that field alone", async () => {
   client.clear();
 });
 
+const PAST_SEND = {
+  id: toSafeId<"invoiceSend">("019a0000-0000-7000-8000-000000000004"),
+  recipients: ["billing@example.test"],
+  failedRecipients: [],
+  message: null,
+  replyTo: "member@example.test",
+  language: "en",
+  deliveryStatus: "delivered",
+  linkStatus: "active",
+  sentBy: null,
+  createdAt: "2026-10-30T10:00:00Z",
+  expiresAt: "2026-11-30T10:00:00Z",
+  revokedAt: null,
+  firstViewedAt: null,
+} satisfies InvoiceSends["items"][number];
+
 for (const deploymentEnabled of [false, true]) {
   for (const grantEnabled of [false, true]) {
     test(`invoice email controls follow deployment availability ${deploymentEnabled}, grant ${grantEnabled}`, async () => {
@@ -501,23 +519,7 @@ for (const deploymentEnabled of [false, true]) {
         "member",
         deploymentEnabled,
         grantEnabled,
-        [
-          {
-            id: toSafeId<"invoiceSend">("019a0000-0000-7000-8000-000000000004"),
-            recipients: ["billing@example.test"],
-            failedRecipients: [],
-            message: null,
-            replyTo: "member@example.test",
-            language: "en",
-            deliveryStatus: "delivered",
-            linkStatus: "active",
-            sentBy: null,
-            createdAt: "2026-10-30T10:00:00Z",
-            expiresAt: "2026-11-30T10:00:00Z",
-            revokedAt: null,
-            firstViewedAt: null,
-          },
-        ],
+        [PAST_SEND],
       );
       expect(await view.findByText(invoice.invoiceNumber)).toBeDefined();
       const send = view.queryByRole("button", {
@@ -554,20 +556,30 @@ for (const deploymentEnabled of [false, true]) {
   }
 }
 
-const mountStatusActions = async (status: InvoiceStatus) => {
+type StatusPageOptions = {
+  shown?: Partial<Invoice>;
+  /** Whether invoices can be emailed; one was already. */
+  sending?: boolean;
+};
+
+const mountStatusActions = async (
+  status: InvoiceStatus,
+  { shown = {}, sending = false }: StatusPageOptions = {},
+) => {
   const server = new InvoiceStatusServer(status);
   const toast = spyOn(stellaToast, "add").mockReturnValue("toast");
   const { client, view, history } = await mountInvoice(
     "member",
-    false,
-    false,
-    [],
-    { ...invoice, status },
+    sending,
+    sending,
+    sending ? [PAST_SEND] : [],
+    { ...invoice, ...shown, status },
     server,
   );
   const findButton = async (name: string) =>
     await view.findByRole("button", { name });
   return {
+    client,
     server,
     toast,
     view,
@@ -883,6 +895,232 @@ test("an action the current status no longer allows says so and shows that statu
       title: messages.errors.apiCodes.invoiceTransitionUnavailable,
     });
   } finally {
+    page.close();
+  }
+});
+
+const BILLED_LINE = {
+  workspaceId: toSafeId<"workspace">(WORKSPACE_ID),
+  id: toSafeId<"invoiceLine">("019a0000-0000-7000-8000-000000000005"),
+  position: 0,
+  recordedDescription: "Lease review",
+  recordedQuantity: "1",
+  recordedUnit: "h",
+  recordedUnitPrice: cents(10_000),
+  recordedNetAmount: cents(10_000),
+  description: "Lease review, first draft",
+  quantity: "1",
+  unit: "h",
+  unitPrice: cents(10_000),
+  vatRateBps: 0,
+  vatTreatment: "not_vat_payer",
+  exemptionReason: null,
+  netAmount: cents(10_000),
+  vatAmount: cents(0),
+  grossAmount: cents(10_000),
+  source: "time_entry",
+  billingPurpose: "ordinary",
+  timeEntryId: null,
+  expenseId: null,
+  releasedAt: null,
+  creditedLineId: null,
+  creditedById: null,
+  workspace: {
+    id: toSafeId<"workspace">(WORKSPACE_ID),
+    name: "Lease",
+    color: null,
+  },
+} satisfies Invoice["lines"][number];
+
+const DEPOSIT = {
+  id: toSafeId<"invoicePayment">("019a0000-0000-7000-8000-000000000006"),
+  invoiceId: toSafeId<"invoice">(INVOICE_ID),
+  amount: cents(2000),
+  reference: "Deposit",
+  paidOn: "2026-01-16",
+  method: "bank_transfer",
+  note: null,
+  recordedBy: null,
+  createdAt: "2026-01-16T10:00:00.000Z",
+  voidedAt: null,
+  voidedBy: null,
+} satisfies Invoice["payments"][number];
+
+/** Pages that together offer every action an invoice's status decides on. */
+const FULL_PAGES = [
+  {
+    from: "draft",
+    label: messages.billing.invoices.finalize,
+    shown: {
+      finalizedAt: null,
+      sentAt: null,
+      lines: [BILLED_LINE],
+      removal: { type: "deletable-draft" },
+      deductibleAdvances: {
+        type: "complete",
+        rows: [
+          {
+            id: toSafeId<"invoice">("019a0000-0000-7000-8000-000000000007"),
+            invoiceNumber: "ADV-2026-001",
+            invoiceDate: "2026-01-02",
+            totalAmount: cents(1000),
+            paidAmount: cents(1000),
+            deductedAmount: cents(0),
+            deductibleAmount: cents(1000),
+          },
+        ],
+      },
+    },
+    offers: [
+      messages.billing.invoices.editInvoice,
+      messages.common.delete,
+      messages.billing.invoices.deduction.deductAdvance,
+      messages.common.remove,
+      messages.billing.invoices.lineOverrides.resetRecorded,
+    ],
+  },
+  {
+    from: "finalized",
+    label: messages.billing.invoices.markSent,
+    shown: {
+      lines: [BILLED_LINE],
+      payments: [DEPOSIT],
+      paidAmount: cents(2000),
+      outstandingAmount: cents(8000),
+      removal: { type: "correct-only" },
+    },
+    offers: [
+      messages.billing.invoices.send,
+      messages.billing.invoices.sending.sendAgain,
+      messages.billing.invoices.issueCreditNote,
+      messages.billing.invoices.removal.correctInvoice,
+      messages.billing.invoices.payments.record,
+      messages.billing.invoices.payments.void,
+    ],
+  },
+] satisfies readonly {
+  from: InvoiceStatus;
+  label: string;
+  shown: Partial<Invoice>;
+  offers: readonly string[];
+}[];
+
+/** What stays available whatever the status: reading, and closing a link. */
+const STATUS_FREE_BUTTONS = new Set<string>([
+  messages.common.refresh,
+  messages.templates.downloadPdf,
+  messages.clauses.export,
+  messages.billing.invoices.sending.revoke,
+]);
+
+const enabledControls = (page: HTMLElement): string[] => [
+  ...within(page)
+    .getAllByRole("button")
+    .filter(
+      (control) =>
+        control.getAttribute("aria-disabled") !== "true" &&
+        !control.hasAttribute("disabled") &&
+        control.getAttribute("aria-busy") !== "true",
+    )
+    .map((control) => control.getAttribute("aria-label") ?? control.innerText),
+  ...within(page)
+    .queryAllByRole("textbox")
+    .filter((control) => !control.hasAttribute("disabled"))
+    .map((control) => control.getAttribute("aria-label") ?? ""),
+];
+
+/** How each state that blocks the page comes about. */
+const BLOCKING_STATES = [
+  { blocking: "running", readable: true, lostReply: null },
+  { blocking: "unconfirmed", readable: false, lostReply: "after_commit" },
+  { blocking: "applied_unread", readable: false, lostReply: null },
+] satisfies {
+  blocking: string;
+  readable: boolean;
+  lostReply: LostReply | null;
+}[];
+
+test.each(
+  FULL_PAGES.flatMap((full) =>
+    BLOCKING_STATES.map((state) => ({ ...full, ...state })),
+  ),
+)(
+  "every action on a $from invoice waits while its status is $blocking",
+  async ({ from, label, shown, offers, blocking, readable, lostReply }) => {
+    const page = await mountStatusActions(from, { shown, sending: true });
+    const gate = Promise.withResolvers<undefined>();
+    const answer = page.server.answer.bind(page.server);
+    const held = spyOn(page.server, "answer").mockImplementation(
+      async (request) => {
+        if (blocking === "running") {
+          await gate.promise;
+        }
+        return await answer(request);
+      },
+    );
+    page.server.readable = readable;
+    page.server.lostReply = lostReply;
+    try {
+      for (const offer of offers) {
+        expect(await page.findButton(offer)).toBeDefined();
+      }
+      expect(enabledControls(page.view.container)).toEqual(
+        expect.arrayContaining([...offers]),
+      );
+
+      await page.press(label);
+      if (blocking !== "running") {
+        await page.view.findByRole("alert");
+      }
+
+      await waitFor(() =>
+        expect(
+          enabledControls(page.view.container).filter(
+            (name) => !STATUS_FREE_BUTTONS.has(name),
+          ),
+        ).toEqual([]),
+      );
+    } finally {
+      await act(async () => gate.resolve(undefined));
+      await page.settled();
+      held.mockRestore();
+      page.close();
+    }
+  },
+);
+
+test("a read that left before the change cannot settle after it", async () => {
+  const page = await mountStatusActions("draft");
+  const late = Promise.withResolvers<Response>();
+  const { queryKey } = invoiceByIdOptions(WORKSPACE_ID, INVOICE_ID);
+  const answer = page.server.answer.bind(page.server);
+  const held = spyOn(page.server, "answer").mockImplementation(
+    async (request) =>
+      request.method === "GET" ? await late.promise : await answer(request),
+  );
+  try {
+    const reading = page.client.refetchQueries({ queryKey, exact: true });
+    const outcome = await act(
+      async () =>
+        await transitionInvoice({
+          queryClient: page.client,
+          workspaceId: WORKSPACE_ID,
+          invoiceId: INVOICE_ID,
+          action: "finalize",
+          onFoundUndone: () => undefined,
+        }),
+    );
+    await act(async () => {
+      late.resolve(
+        Response.json({ ...invoice, status: "draft", reference: "late" }),
+      );
+      await reading;
+    });
+
+    expect(outcome.type).toBe("applied_unread");
+    expect(page.client.getQueryData(queryKey)?.reference).toBeNull();
+  } finally {
+    held.mockRestore();
     page.close();
   }
 });

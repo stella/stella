@@ -561,6 +561,14 @@ test("an issued invoice that cannot be read is never called a draft", async () =
     }),
   ).toBeDefined();
   expect(toastText("title")).toEqual([]);
+
+  invoiceReadable = true;
+  await click(messages.common.refresh);
+
+  expect(
+    await screen.findByRole("heading", { name: ISSUED_TITLE }),
+  ).toBeDefined();
+  expect(issueRequests()).toHaveLength(1);
 });
 
 test("an issue found not to have happened after all says so and can be retried", async () => {
