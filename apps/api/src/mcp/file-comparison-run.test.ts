@@ -352,7 +352,7 @@ const createHarness = ({
           rights: {
             permissions: { workspace: ["read"] },
             featureId: null,
-            scope: "stella:read",
+            scopes: ["stella:read"],
           },
           signal: AbortSignal.any([]),
           targetTrackedChanges: "accept",

@@ -96,7 +96,7 @@ testPostgresWriteWorkflow(
                 rights: {
                   permissions: { billing: ["read"], workspace: ["read"] },
                   featureId: "time-billing",
-                  scope: "stella:billing_write",
+                  scopes: ["stella:billing_write"],
                 },
                 organizationId,
                 fileName: "invoice-INV-421.pdf",

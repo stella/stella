@@ -41,7 +41,7 @@ const ANY_FILE: OwnedDeliveryFile = {
   rights: {
     permissions: { workspace: ["read"] },
     featureId: null,
-    scope: "stella:read",
+    scopes: ["stella:read"],
   },
   source: {
     type: "temporary",
@@ -183,7 +183,7 @@ test("a grant whose permissions this release does not know does not open", async
             rights: asTestRaw<OwnedDeliveryFile["rights"]>({
               permissions,
               featureId: null,
-              scope: "stella:read",
+              scopes: ["stella:read"],
             }),
           },
         })
@@ -195,6 +195,32 @@ test("a grant whose permissions this release does not know does not open", async
     { workspace: ["read", "retired"] },
   ]) {
     expect(await redeemFileDeliveryLink(await issued(permissions))).toBeNull();
+  }
+});
+
+test("a grant without a list of scopes answers like an expired one", async () => {
+  const { scopes: _scopes, ...rights } = ANY_FILE.rights;
+  for (const scope of [
+    { scope: "stella:read" },
+    { scopes: [] },
+    { scopes: ["stella:retired"] },
+  ]) {
+    const { downloadUrl } = (
+      await issueFileDeliveryLink({
+        url: "https://storage.example.test/object",
+        expiresAt: FAR_EXPIRY,
+        ownedFile: {
+          ...ANY_FILE,
+          rights: asTestRaw<OwnedDeliveryFile["rights"]>({
+            ...rights,
+            ...scope,
+          }),
+        },
+      })
+    ).unwrap();
+    expect(
+      (await readFileDeliveryGrant(tokenOf(downloadUrl))).unwrap(),
+    ).toBeNull();
   }
 });
 
@@ -253,6 +279,7 @@ const anyText = (maxLength: number) =>
     .map((text) => Array.from(text).slice(0, maxLength).join(""));
 
 const uuid = fc.uuid({ version: 4 });
+const anyScope = fc.constantFrom(...MCP_ADVANCED_RESOURCE_SCOPES);
 
 /** Owned files as the issuers write them, at and past realistic extremes. */
 const ownedFile: fc.Arbitrary<OwnedDeliveryFile> = fc
@@ -266,7 +293,13 @@ const ownedFile: fc.Arbitrary<OwnedDeliveryFile> = fc
         { template: ["use" as const] },
       ),
       featureId: fc.option(anyText(64), { nil: null }),
-      scope: fc.constantFrom(...MCP_ADVANCED_RESOURCE_SCOPES),
+      // From one scope up to every scope a tool can ask for.
+      scopes: fc
+        .tuple(anyScope, fc.uniqueArray(anyScope))
+        .map(([first, more]): OwnedDeliveryFile["rights"]["scopes"] => [
+          first,
+          ...more,
+        ]),
     }),
     source: fc.oneof(
       fc.record({

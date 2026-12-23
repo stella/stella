@@ -711,7 +711,7 @@ const OVERSIZED_OWNED_DELIVERY_URL = (
       rights: {
         permissions: { workspace: ["read"] },
         featureId: null,
-        scope: "stella:read",
+        scopes: ["stella:read"],
       },
       source: {
         type: "temporary",

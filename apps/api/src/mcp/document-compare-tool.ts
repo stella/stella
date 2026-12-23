@@ -23,7 +23,6 @@ import {
   fileDeliverySchema,
   fileDeliveryTextInput,
 } from "@/api/lib/file-delivery/delivery";
-import { deliveryRights } from "@/api/lib/file-delivery/grant";
 import {
   FILE_DELIVERY_LEGACY_PATHS,
   fileDeliveryOutputAliases,
@@ -43,6 +42,7 @@ import {
 import { runFileComparison } from "@/api/mcp/file-comparison-run";
 import type { FileComparisonRunResult } from "@/api/mcp/file-comparison-run";
 import { nullAsAbsent, uuidInputSchema } from "@/api/mcp/input-schemas";
+import { toolDeliveryRights } from "@/api/mcp/tool-delivery-rights";
 import type {
   InternalToolErrorResult,
   InternalToolResult,
@@ -730,7 +730,7 @@ const runComparison = async (
     access === "read"
       ? COMPARE_DOCUMENTS_DOWNLOAD_TOOL_DEFINITION
       : COMPARE_DOCUMENTS_TOOL_DEFINITION;
-  const rights = deliveryRights(definition.permissions, definition.scope);
+  const rights = toolDeliveryRights(definition);
   if (input.source.type === "uploads") {
     if (input.output_mode === "version") {
       return structuredErrorResult({

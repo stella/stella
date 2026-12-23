@@ -112,7 +112,7 @@ describe("template version download", () => {
       rights: {
         permissions: { workspace: ["read"] },
         featureId: null,
-        scope: "stella:templates",
+        scopes: ["stella:templates"],
       },
       scopedDb,
       userId,
@@ -196,7 +196,7 @@ describe("template version download", () => {
       rights: {
         permissions: { workspace: ["read"] },
         featureId: null,
-        scope: "stella:templates",
+        scopes: ["stella:templates"],
       },
       scopedDb,
       userId,
@@ -228,7 +228,7 @@ describe("template version download", () => {
       rights: {
         permissions: { workspace: ["read"] },
         featureId: null,
-        scope: "stella:templates",
+        scopes: ["stella:templates"],
       },
       scopedDb,
       userId,
@@ -260,7 +260,7 @@ describe("template version download", () => {
       rights: {
         permissions: { workspace: ["read"] },
         featureId: null,
-        scope: "stella:templates",
+        scopes: ["stella:templates"],
       },
       scopedDb,
       userId,

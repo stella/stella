@@ -17219,7 +17219,7 @@ test("reports the text size limit for an owned file delivery", async () => {
     ...createContext({
       scopedDb: createScopedDbMock({ select: selectDeliveryReader }).scopedDb,
     }),
-    grantedScopes: ["stella:read"],
+    grantedScopes: ["stella:read", "stella:templates"],
   } satisfies AuthorizedMcpRequestContext;
   const delivery = (
     await describeFileDelivery({
@@ -17235,7 +17235,7 @@ test("reports the text size limit for an owned file delivery", async () => {
         rights: {
           permissions: { workspace: ["read"] },
           featureId: null,
-          scope: "stella:read",
+          scopes: ["stella:read", "stella:templates"],
         },
         source: {
           type: "temporary",
@@ -17246,12 +17246,18 @@ test("reports the text size limit for an owned file delivery", async () => {
       },
     })
   ).unwrap();
-  const result = await handleMcpToolCall({
-    args: { download_url: delivery.downloadUrl, text_cursor: 0 },
-    context,
-    toolName: "read_file_delivery_text",
-  });
-  expect(result.structuredContent).toEqual({ text: { status: "too_large" } });
+  const readWith = async (grantedScopes: string[]) =>
+    await handleMcpToolCall({
+      args: { download_url: delivery.downloadUrl, text_cursor: 0 },
+      context: { ...context, grantedScopes },
+      toolName: "read_file_delivery_text",
+    });
+  const allowed = await readWith(context.grantedScopes);
+  expect(allowed.structuredContent).toEqual({ text: { status: "too_large" } });
+  // The token may call this tool, but not the one that made the file.
+  const refused = await readWith(["stella:read"]);
+  expect(refused.isError).toBe(true);
+  expect(JSON.stringify(refused.content)).toContain("not_found");
 });
 
 test("search_memory answers an outside client with a firm memory in full", async () => {

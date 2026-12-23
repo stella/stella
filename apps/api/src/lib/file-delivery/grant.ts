@@ -11,6 +11,8 @@ import { Temporal } from "@stll/time";
 
 import { env } from "@/api/env";
 import { deriveSigningKey } from "@/api/lib/auth/signing-keys";
+import { DELIVERY_CAPABILITY_SCOPES } from "@/api/lib/file-delivery/capability-scopes";
+import type { DeliveringCapability } from "@/api/lib/file-delivery/capability-scopes";
 import {
   type FileDeliveryGrantStore,
   installedFileDeliveryGrantStore,
@@ -49,6 +51,8 @@ const knownPermissionsSchema = v.pipe(
   }),
 );
 
+const deliveryScopeSchema = v.picklist(MCP_ADVANCED_RESOURCE_SCOPES);
+
 const ownedFileSchema = v.strictObject({
   organizationId: v.string(),
   userId: v.string(),
@@ -57,8 +61,11 @@ const ownedFileSchema = v.strictObject({
   rights: v.strictObject({
     permissions: knownPermissionsSchema,
     featureId: v.nullable(v.string()),
-    // What a token needs to call that operation.
-    scope: v.picklist(MCP_ADVANCED_RESOURCE_SCOPES),
+    // Every scope a token needs to call that operation.
+    scopes: v.pipe(
+      v.tupleWithRest([deliveryScopeSchema], deliveryScopeSchema),
+      v.readonly(),
+    ),
   }),
   source: v.variant("type", [
     v.strictObject({
@@ -89,14 +96,14 @@ type DeliveringOperation = {
   featureAccess?: { featureId: string; type: "required" };
 };
 
-/** The rights to open a file, read from the operation that delivers it. */
+/** The rights to open a file, read from the capability that delivers it. */
 export const deliveryRights = (
   { permissions, featureAccess }: DeliveringOperation,
-  scope: DeliveryRights["scope"],
+  capability: DeliveringCapability,
 ): DeliveryRights => ({
   permissions,
   featureId: featureAccess?.featureId ?? null,
-  scope,
+  scopes: DELIVERY_CAPABILITY_SCOPES[capability],
 });
 
 /** An address of this API whose own handler checks its reader. */

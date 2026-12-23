@@ -22,7 +22,6 @@ import type { WorkspaceHandlerConfig } from "@/api/lib/api-handlers";
 import { ownerSyntheticSessionAuthorityReader } from "@/api/lib/auth";
 import { resourceIdSchema, workspaceParams } from "@/api/lib/custom-schema";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
-import { DELIVERY_CAPABILITY_SCOPES } from "@/api/lib/file-delivery/capability-scopes";
 import { describeFileDelivery } from "@/api/lib/file-delivery/delivery";
 import type { FileDelivery } from "@/api/lib/file-delivery/delivery";
 import { deliveryRights } from "@/api/lib/file-delivery/grant";
@@ -188,10 +187,7 @@ const readReportExport = createSafeHandler(
             owner: {
               organizationId: scope.organizationId,
               userId: user.id,
-              rights: deliveryRights(
-                config,
-                DELIVERY_CAPABILITY_SCOPES["reports.exports.get"],
-              ),
+              rights: deliveryRights(config, "reports.exports.get"),
               source: {
                 type: "stored",
                 workspaceId,

@@ -66,7 +66,6 @@ import {
   fileDeliverySchema,
   fileDeliveryTextInput,
 } from "@/api/lib/file-delivery/delivery";
-import { deliveryRights } from "@/api/lib/file-delivery/grant";
 import {
   FILE_DELIVERY_LEGACY_PATHS,
   fileDeliveryOutputAliases,
@@ -203,6 +202,7 @@ import {
   deriveTextFieldPaths,
   runTextFieldSpecs,
 } from "@/api/mcp/text-field-spec";
+import { toolDeliveryRights } from "@/api/mcp/tool-delivery-rights";
 import type {
   InternalToolErrorResult,
   InternalToolSuccess,
@@ -1217,10 +1217,7 @@ const deliverFilledTemplateDocx = async ({
     kind: "delivery",
     organizationId: context.organizationId,
     readSessionAuthority: ownerSyntheticSessionAuthorityReader,
-    rights: deliveryRights(
-      FILL_TEMPLATE_TOOL_DEFINITION.permissions,
-      FILL_TEMPLATE_TOOL_DEFINITION.scope,
-    ),
+    rights: toolDeliveryRights(FILL_TEMPLATE_TOOL_DEFINITION),
     scopedDb: context.scopedDb,
     signal: context.request?.signal ?? AbortSignal.any([]),
     source: { kind: "background", reason: "MCP template fill" },

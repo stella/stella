@@ -6,6 +6,8 @@ import type { OwnedDeliveryFile } from "@/api/lib/file-delivery/grant";
 import { mayOpenDelivery } from "@/api/lib/file-delivery/reader-rights";
 import type { McpRequestContext } from "@/api/mcp/context";
 import { mcpDeliveryOpener } from "@/api/mcp/delivery-opener";
+import { REFORMAT_INTO_TEMPLATE_DOWNLOAD_TOOL_DEFINITION } from "@/api/mcp/reformat-into-template-tool";
+import { toolDeliveryRights } from "@/api/mcp/tool-delivery-rights";
 import { transactionDouble } from "@/api/tests/helpers/test-transaction";
 import { createSelectQueryMock } from "@/api/tests/scoped-db-mock";
 
@@ -28,12 +30,12 @@ const fileUnder = (rights: OwnedDeliveryFile["rights"]): OwnedDeliveryFile => ({
 const BILLING_EXPORT = fileUnder({
   permissions: BILLING_MATTER_READ_PERMISSION,
   featureId: null,
-  scope: "stella:billing_write",
+  scopes: ["stella:billing_write"],
 });
 const MATTER_FILE = fileUnder({
   permissions: { workspace: ["read"] },
   featureId: null,
-  scope: "stella:read",
+  scopes: ["stella:read"],
 });
 
 type Live = { role: string; billingAccess: boolean };
@@ -100,4 +102,20 @@ test("the live membership bounds a request that was granted more", async () => {
   expect(
     await opened(FULL_TOKEN, { role: "member", billingAccess: false }),
   ).toEqual({ billingExport: false, matterFile: true });
+});
+
+test("a delivery asks for every scope of the tool that made it", async () => {
+  const file = fileUnder(
+    toolDeliveryRights(REFORMAT_INTO_TEMPLATE_DOWNLOAD_TOOL_DEFINITION),
+  );
+  const openedWith = async (grantedScopes: string[]) =>
+    await mayOpenDelivery(
+      tx(OWNER),
+      file,
+      mcpDeliveryOpener({ memberRole: "owner", grantedScopes }),
+    );
+
+  expect(await openedWith(["stella:read"])).toBe(false);
+  expect(await openedWith(["stella:templates"])).toBe(false);
+  expect(await openedWith(["stella:read", "stella:templates"])).toBe(true);
 });

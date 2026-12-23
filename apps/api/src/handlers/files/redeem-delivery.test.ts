@@ -37,7 +37,7 @@ test("a delivery grant hands a fetch its signed URL and redirects a normal downl
         rights: {
           permissions: { workspace: ["read"] },
           featureId: null,
-          scope: "stella:read",
+          scopes: ["stella:read"],
         },
         source: {
           type: "stored",
@@ -115,7 +115,7 @@ test("a generated matter delivery checks current access before opening storage",
         rights: {
           permissions: { workspace: ["read"] },
           featureId: null,
-          scope: "stella:read",
+          scopes: ["stella:read"],
         },
         source: { type: "temporary", uploadId, workspaceId },
       },

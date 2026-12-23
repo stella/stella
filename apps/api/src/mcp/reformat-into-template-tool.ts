@@ -40,7 +40,6 @@ import {
   fileDeliverySchema,
   fileDeliveryTextInput,
 } from "@/api/lib/file-delivery/delivery";
-import { deliveryRights } from "@/api/lib/file-delivery/grant";
 import {
   FILE_DELIVERY_LEGACY_PATHS,
   fileDeliveryOutputAliases,
@@ -92,6 +91,7 @@ import {
 import { hasEffectiveAuthority } from "@/api/mcp/effective-authority";
 import { refusalIssues } from "@/api/mcp/error-codes";
 import { nullAsAbsent, uuidInputSchema } from "@/api/mcp/input-schemas";
+import { toolDeliveryRights } from "@/api/mcp/tool-delivery-rights";
 import type {
   InternalToolErrorResult,
   TypedMcpToolHandler,
@@ -892,10 +892,7 @@ export const handleReformatIntoTemplateDownloadTool = async (
     kind: "delivery",
     organizationId: context.organizationId,
     readSessionAuthority: ownerSyntheticSessionAuthorityReader,
-    rights: deliveryRights(
-      REFORMAT_INTO_TEMPLATE_DOWNLOAD_TOOL_DEFINITION.permissions,
-      REFORMAT_INTO_TEMPLATE_DOWNLOAD_TOOL_DEFINITION.scope,
-    ),
+    rights: toolDeliveryRights(REFORMAT_INTO_TEMPLATE_DOWNLOAD_TOOL_DEFINITION),
     scopedDb: context.scopedDb,
     signal: context.request?.signal ?? AbortSignal.any([]),
     source: { kind: "background", reason: "MCP template reformat" },

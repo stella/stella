@@ -95,7 +95,7 @@ testPostgresWriteWorkflow(
                 rights: {
                   permissions: { chat: ["create"] },
                   featureId: null,
-                  scope: "stella:chat",
+                  scopes: ["stella:chat"],
                 },
                 organizationId,
                 fileName: "Lease review.docx",

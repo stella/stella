@@ -1,4 +1,5 @@
-import { expect, test } from "bun:test";
+import { panic } from "better-result";
+import { expect, spyOn, test } from "bun:test";
 
 import { Temporal } from "@stll/time";
 
@@ -6,6 +7,7 @@ import type { ScopedDb } from "@/api/db/safe-db-types";
 import { envBase } from "@/api/env-base";
 import { toSafeId } from "@/api/lib/branded-types";
 import { deliverFile } from "@/api/lib/file-delivery/delivery";
+import { installedFileDeliveryGrantStore } from "@/api/lib/file-delivery/grant-store";
 import {
   FileDeliverySourceTooLarge,
   FileDeliverySourceUnavailable,
@@ -45,7 +47,7 @@ test("reads only the caller's live delivery directly from scoped storage", async
           rights: {
             permissions: { workspace: ["read"] },
             featureId: null,
-            scope: "stella:read",
+            scopes: ["stella:read"],
           },
           source: { type: "temporary", uploadId, workspaceId },
         },
@@ -104,7 +106,7 @@ test("reads only the caller's live delivery directly from scoped storage", async
           rights: {
             permissions: { workspace: ["read"] },
             featureId: null,
-            scope: "stella:read",
+            scopes: ["stella:read"],
           },
           source: {
             type: "stored",
@@ -141,6 +143,23 @@ test("reads only the caller's live delivery directly from scoped storage", async
       code: "upstream_unavailable",
       retryable: true,
     });
+    const grantStore =
+      installedFileDeliveryGrantStore() ??
+      panic("Expected the hermetic file delivery grant store");
+    const storeRead = spyOn(grantStore, "read").mockRejectedValue(
+      new Error("connection refused"),
+    );
+    try {
+      const unread = await readOwnedFileDelivery(options);
+      expect(unread.isErr() && unread.error).toMatchObject({
+        status: 503,
+        code: "upstream_unavailable",
+        retryable: true,
+        hint: "Repeat the request in a moment.",
+      });
+    } finally {
+      storeRead.mockRestore();
+    }
     const oversized = await readOwnedFileDelivery({ ...options, maxBytes: 2 });
     expect(
       oversized.isErr() && FileDeliverySourceTooLarge.is(oversized.error),

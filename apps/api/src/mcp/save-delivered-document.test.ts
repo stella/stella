@@ -18,7 +18,8 @@ import {
   selectDeliveryReader,
 } from "@/api/tests/scoped-db-mock";
 
-test("saving a delivered file reports when deduplication prevents the requested placement", async () => {
+/** Saves a file whose tool asks for both scopes, with a token of these. */
+const saveDeliveredFile = async (grantedScopes: string[]) => {
   const storage = startFakeS3();
   try {
     const organizationId = toSafeId<"organization">("org_1");
@@ -54,7 +55,7 @@ test("saving a delivered file reports when deduplication prevents the requested 
           rights: {
             permissions: { workspace: ["read"] },
             featureId: null,
-            scope: "stella:read",
+            scopes: ["stella:read", "stella:templates"],
           },
           source: { type: "temporary", uploadId },
         },
@@ -93,7 +94,7 @@ test("saving a delivered file reports when deduplication prevents the requested 
         accessibleWorkspaceIdSet: new Set([matterId]),
         accessibleWorkspaceStatusById: new Map([[matterId, "active"]]),
         accessibleWorkspaces: [{ id: matterId, status: "active" }],
-        grantedScopes: ["stella:documents_write", "stella:read"],
+        grantedScopes,
         memberRole: "owner",
         organizationId,
         recordAuditEvent: async () => await Promise.resolve(),
@@ -105,20 +106,47 @@ test("saving a delivered file reports when deduplication prevents the requested 
       }),
     });
 
-    expect(createEntityFromBufferOnce).toHaveBeenCalledWith(
-      expect.objectContaining({
-        parentId: folderId,
-        fileName: "Requested agreement.docx",
-      }),
-    );
-    expect(result).toMatchObject({
-      status: "error",
-      error: {
-        code: "conflict",
-        message: expect.stringContaining(existingId),
-      },
-    });
+    return { createEntityFromBufferOnce, existingId, folderId, result };
   } finally {
     storage.stop();
   }
+};
+
+test("saving a delivered file reports when deduplication prevents the requested placement", async () => {
+  const { createEntityFromBufferOnce, existingId, folderId, result } =
+    await saveDeliveredFile([
+      "stella:documents_write",
+      "stella:read",
+      "stella:templates",
+    ]);
+
+  expect(createEntityFromBufferOnce).toHaveBeenCalledWith(
+    expect.objectContaining({
+      parentId: folderId,
+      fileName: "Requested agreement.docx",
+    }),
+  );
+  expect(result).toMatchObject({
+    status: "error",
+    error: {
+      code: "conflict",
+      message: expect.stringContaining(existingId),
+    },
+  });
+});
+
+test("saving a delivered file needs every scope of the tool that made it", async () => {
+  const { createEntityFromBufferOnce, result } = await saveDeliveredFile([
+    "stella:documents_write",
+    "stella:read",
+  ]);
+
+  expect(createEntityFromBufferOnce).not.toHaveBeenCalled();
+  expect(result).toMatchObject({
+    status: "error",
+    error: {
+      code: "validation_error",
+      issues: [{ path: "download_url" }],
+    },
+  });
 });

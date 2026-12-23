@@ -13,7 +13,6 @@ import { grantThirdPartyOutboundPermit } from "@/api/lib/auth/third-party-outbou
 import type { SafeId } from "@/api/lib/branded-types";
 import { fileSchema } from "@/api/lib/custom-schema";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
-import { DELIVERY_CAPABILITY_SCOPES } from "@/api/lib/file-delivery/capability-scopes";
 import { fileDeliveryRestTextQuery } from "@/api/lib/file-delivery/delivery";
 import { deliveryRights } from "@/api/lib/file-delivery/grant";
 import { scanErrorForHandler } from "@/api/lib/file-scan/scan-upload-handler";
@@ -360,10 +359,7 @@ const fillTemplateHandler = createSafeRootHandler(
               filled: result,
               organizationId: session.activeOrganizationId,
               readSessionAuthority: ownerSyntheticSessionAuthorityReader,
-              rights: deliveryRights(
-                config,
-                DELIVERY_CAPABILITY_SCOPES["templates.fill"],
-              ),
+              rights: deliveryRights(config, "templates.fill"),
               scopedDb,
               signal: request.signal,
               source: callerDownloadSource(session),

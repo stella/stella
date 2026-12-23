@@ -84,7 +84,7 @@ testRlsWriteWorkflow(
             rights: {
               permissions: { chat: ["create"] },
               featureId: null,
-              scope: "stella:skills",
+              scopes: ["stella:skills"],
             },
             organizationId,
             fileName: `${slug}.skill`,

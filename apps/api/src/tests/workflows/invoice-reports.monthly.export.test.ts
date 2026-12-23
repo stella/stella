@@ -129,7 +129,7 @@ testWriteWorkflow(
             rights: {
               permissions: { billing: ["read"], workspace: ["read"] },
               featureId: "time-billing",
-              scope: "stella:billing_write",
+              scopes: ["stella:billing_write"],
             },
             organizationId,
             fileName: "invoices-2026-02-issue.zip",

@@ -1255,7 +1255,7 @@ describe("MCP adversarial runtime isolation", () => {
             rights: {
               permissions: { workspace: ["read"] },
               featureId: null,
-              scope: "stella:read",
+              scopes: ["stella:read"],
             },
             source: {
               type: "temporary",
@@ -1350,7 +1350,7 @@ describe("MCP adversarial runtime isolation", () => {
               rights: {
                 permissions: { workspace: ["read"] },
                 featureId: null,
-                scope: "stella:read",
+                scopes: ["stella:read"],
               },
               source: {
                 type: "temporary",
@@ -1446,7 +1446,7 @@ describe("MCP adversarial runtime isolation", () => {
               rights: {
                 permissions: { workspace: ["read"] },
                 featureId: null,
-                scope: "stella:read",
+                scopes: ["stella:read"],
               },
               source: {
                 type: "temporary",

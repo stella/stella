@@ -798,7 +798,7 @@ describe("file URL grants", () => {
             rights: {
               permissions: { workspace: ["read"] },
               featureId: null,
-              scope: "stella:read",
+              scopes: ["stella:read"],
             },
             source:
               type === "temporary"
@@ -1006,17 +1006,17 @@ describe("file URL grants", () => {
     const plain = await issue({
       permissions: { workspace: ["read"] },
       featureId: null,
-      scope: "stella:read",
+      scopes: ["stella:read"],
     });
     const billing = await issue({
       permissions: BILLING_MATTER_READ_PERMISSION,
       featureId: null,
-      scope: "stella:billing_write",
+      scopes: ["stella:billing_write"],
     });
     const hidden = await issue({
       permissions: { workspace: ["read"] },
       featureId: "feature-no-one-has",
-      scope: "stella:read",
+      scopes: ["stella:read"],
     });
     try {
       await setBillingAccess(true);

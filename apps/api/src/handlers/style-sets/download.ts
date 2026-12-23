@@ -13,7 +13,6 @@ import { auditedPresignDownload } from "@/api/lib/audited-download";
 import { ownerSyntheticSessionAuthorityReader } from "@/api/lib/auth";
 import { resourceIdSchema } from "@/api/lib/custom-schema";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
-import { DELIVERY_CAPABILITY_SCOPES } from "@/api/lib/file-delivery/capability-scopes";
 import { describeFileDelivery } from "@/api/lib/file-delivery/delivery";
 import { deliveryRights } from "@/api/lib/file-delivery/grant";
 import { fileDeliveryOutputAliases } from "@/api/lib/file-delivery/output-aliases";
@@ -130,10 +129,7 @@ export default createSafeRootHandler(
         owner: {
           organizationId: session.activeOrganizationId,
           userId: user.id,
-          rights: deliveryRights(
-            config,
-            DELIVERY_CAPABILITY_SCOPES["style-sets.download"],
-          ),
+          rights: deliveryRights(config, "style-sets.download"),
           source: {
             type: "stored",
             workspaceId: null,

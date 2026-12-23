@@ -44,7 +44,7 @@ const setup = () => {
     rights: {
       permissions: { workspace: ["read"] },
       featureId: null,
-      scope: "stella:read",
+      scopes: ["stella:read"],
     },
     scopedDb,
     signal: AbortSignal.any([]),

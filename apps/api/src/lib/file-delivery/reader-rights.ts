@@ -68,7 +68,8 @@ const openerHolds = (opener: DeliveryOpener, rights: DeliveryRights) => {
     case "request":
       return (
         hasMemberPermission(opener.authority, rights.permissions) &&
-        (opener.scopes === null || opener.scopes.includes(rights.scope))
+        (opener.scopes === null ||
+          rights.scopes.every((scope) => opener.scopes?.includes(scope)))
       );
     default:
       opener satisfies never;
