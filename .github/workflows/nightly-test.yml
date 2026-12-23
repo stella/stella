@@ -726,10 +726,5 @@ jobs:
           bun scripts/ci-generated-sources.ts restore "$RUNNER_TEMP/generated-sources"
 
       - name: Trace repository script tests
-        timeout-minutes: 20
-        run: bun scripts/run-unlisted-script-tests.ts --verify-declarations --timeout 35000
-
-      - name: Trace depth repository script tests
-        if: ${{ !cancelled() }}
-        timeout-minutes: 20
-        run: bun scripts/run-unlisted-script-tests.ts --depth --verify-declarations --timeout 120000
+        timeout-minutes: 40
+        run: bun scripts/run-unlisted-script-tests.ts --verify-declarations --timeout 35000 --depth-timeout 120000
