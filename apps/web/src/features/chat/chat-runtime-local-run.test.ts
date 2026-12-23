@@ -23,6 +23,7 @@ import {
 import { openMemberWaitKeys } from "@/components/chat/chat-ui-tools";
 import type { PersistedChatMessage } from "@/components/chat/chat-ui-tools";
 import { UNREAD_APPROVAL_CEILING } from "@/features/chat/chat-test-fixtures";
+import { keysOf } from "@/lib/arrays";
 import { toChatThreadId } from "@/lib/chat-thread-ref";
 import { toSafeId } from "@/lib/safe-id";
 
@@ -708,7 +709,8 @@ describe("a step the run asks the member to approve", () => {
       server.replyToAnswer(
         Response.json({ message: "Unavailable" }, { status: 503 }),
       );
-      expect(await failed).toBe("not_sent");
+      // The run may have it: an unavailable server may have passed it on.
+      expect(await failed).toBe("unknown");
       expect(errors).not.toEqual([]);
       expect(runtime.getSnapshot().error).toBeDefined();
       expect(statusShown()).toBeUndefined();
@@ -733,6 +735,34 @@ describe("a step the run asks the member to approve", () => {
       await close();
     }
   });
+
+  const DECIDED_WITHOUT_IT = {
+    already_resolved: "another answer decided",
+    cancelled: "the run withdrew",
+    expired: "ran out of time",
+  } as const satisfies Record<
+    Exclude<ChatLocalRunRequestAnswerOutcome["type"], "answered" | "refused">,
+    string
+  >;
+  for (const type of keysOf(DECIDED_WITHOUT_IT)) {
+    test(`an answer to a step that ${DECIDED_WITHOUT_IT[type]} decides nothing`, async () => {
+      const { close, runtime, server } = await openAsking(
+        approvalRequest,
+        "command_execution",
+      );
+      try {
+        const answered = runtime.resolveToolApproval({
+          approved: true,
+          id: APPROVAL_REQUEST_ID,
+        });
+        await server.answerPosted();
+        server.replyToAnswer(outcome({ type }));
+        expect(await answered).toBe("closed");
+      } finally {
+        await close();
+      }
+    });
+  }
 
   test("draws the same on a page rebuilt from the stored answer as on the page that streamed it", async () => {
     const { close, runtime, server } = await openAsking(

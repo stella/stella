@@ -22,7 +22,10 @@ import {
   ACTION_ADMISSION_CODES,
   ACTION_ADMISSION_REFUSALS,
 } from "@stll/api-contract/action-admission";
-import { CHAT_COMMAND_ERROR_CODE } from "@stll/api-contract/chat-command";
+import {
+  CHAT_COMMAND_ERROR_CODE,
+  CHAT_COMMAND_MAX_RETRIES,
+} from "@stll/api-contract/chat-command";
 import { CHAT_RESPONSE_HEADER } from "@stll/api-contract/chat-response-headers";
 import type { ChatRunTarget } from "@stll/api-contract/chat-run-target";
 import { CHAT_TURN_INTENT } from "@stll/api-contract/chat-turn-request";
@@ -39,6 +42,7 @@ import type {
   ActiveFileContext,
   ChatThreadOptionsContext,
 } from "@/features/chat/chat-query-contract";
+import type { ChatAnswerDelivery } from "@/features/chat/chat-question-answers";
 import { findChatRequestError } from "@/features/chat/chat-request-error";
 import {
   ACTIVE_DOCUMENT_SEND_FIELD,
@@ -3591,11 +3595,12 @@ describe("chat runtime", () => {
     });
   }
 
-  // An answer to one card of a batch waits for the rest of the batch before
-  // it is submitted. A message that supersedes the batch withdraws what the
-  // answer waited for; the answer concludes then, it does not wait forever.
-  test("concludes a partly answered approval batch when a new message supersedes it", async () => {
-    const threadId = toChatThreadId("thread-superseded-batch");
+  /** A page on a turn that waits for two approvals, which go together; every
+   *  later request of the page is answered with `respond`. */
+  const openTwoApprovals = async (
+    respond: (runId: string) => Response | Promise<Response>,
+  ) => {
+    const threadId = toChatThreadId("thread-two-approvals");
     const requests: unknown[] = [];
     const toolCallChunks = (id: string) => [
       {
@@ -3621,34 +3626,25 @@ describe("chat runtime", () => {
     globalThis.fetch = createFetchMock(async (_input, init) => {
       const runId = parseChatRequestRunId(init);
       requests.push(parseJsonRequestBody(init));
-      if (requests.length === 1) {
-        return createSseResponse([
-          { type: "RUN_STARTED", threadId, runId },
-          ...toolCallChunks("tool-first"),
-          ...toolCallChunks("tool-second"),
-          {
-            type: "RUN_FINISHED",
-            threadId,
-            runId,
-            finishReason: "tool_calls",
-            outcome: {
-              type: "interrupt",
-              interrupts: [
-                createApprovalInterrupt(runId, "tool-first"),
-                createApprovalInterrupt(runId, "tool-second"),
-              ],
-            },
-          },
-        ]);
+      if (requests.length > 1) {
+        return await respond(runId);
       }
       return createSseResponse([
         { type: "RUN_STARTED", threadId, runId },
+        ...toolCallChunks("tool-first"),
+        ...toolCallChunks("tool-second"),
         {
           type: "RUN_FINISHED",
           threadId,
           runId,
-          finishReason: "stop",
-          outcome: { type: "success" },
+          finishReason: "tool_calls",
+          outcome: {
+            type: "interrupt",
+            interrupts: [
+              createApprovalInterrupt(runId, "tool-first"),
+              createApprovalInterrupt(runId, "tool-second"),
+            ],
+          },
         },
       ]);
     });
@@ -3658,12 +3654,11 @@ describe("chat runtime", () => {
       context: undefined,
       initialMessages: [],
       key: { scope: "global", threadId },
-      onError: (error) => {
-        throw error;
-      },
+      onError: () => {},
       onFinish: () => {},
       reloadThread: () => {},
     });
+    const leave = runtime.subscribe(() => {});
     await sendThreadChatMessage(
       runtime,
       createOutgoingMessage(
@@ -3671,11 +3666,32 @@ describe("chat runtime", () => {
         "Save both playbooks",
       ),
     );
+    const approve = async (card: "first" | "second") =>
+      await runtime.resolveToolApproval({
+        approved: true,
+        id: `approval_tool-${card}`,
+      });
+    return { approve, leave, requests, runtime };
+  };
 
-    const firstAnswer = runtime.resolveToolApproval({
-      approved: true,
-      id: "approval_tool-first",
-    });
+  const finishedRun = (runId: string) =>
+    createSseResponse([
+      { type: "RUN_STARTED", threadId: "thread-two-approvals", runId },
+      {
+        type: "RUN_FINISHED",
+        threadId: "thread-two-approvals",
+        runId,
+        finishReason: "stop",
+        outcome: { type: "success" },
+      },
+    ]);
+
+  // An answer to one card of a batch waits for the rest of the batch before
+  // it is submitted. A message that supersedes the batch withdraws what the
+  // answer waited for; the answer concludes then, it does not wait forever.
+  test("concludes a partly answered approval batch when a new message supersedes it", async () => {
+    const { approve, requests, runtime } = await openTwoApprovals(finishedRun);
+    const firstAnswer = approve("first");
     // The answer is applied on a microtask; let it wait for the batch.
     await flushMicrotasks();
     await sendThreadChatMessage(
@@ -3695,6 +3711,64 @@ describe("chat runtime", () => {
       status: "ready",
     });
   });
+
+  // Another tab decides, this one reads the thread anew, and the last view of
+  // this runtime goes.
+  test("an approval that waits for another one does not go with a page that leaves", async () => {
+    const { approve, leave, requests } = await openTwoApprovals(finishedRun);
+    const firstAnswer = approve("first");
+    await flushMicrotasks();
+    leave();
+    expect(await firstAnswer).toBe("not_sent");
+    expect(requests).toHaveLength(1);
+  });
+
+  const TWO_APPROVALS_ENDS = {
+    "that the server takes are sent": [finishedRun, "sent", 1],
+    "that another tab decided meanwhile are not sent": [
+      () =>
+        Response.json(
+          { code: CHAT_CONTINUATION_REJECTED_ERROR_CODE, message: "Decided" },
+          { status: 400 },
+        ),
+      "not_sent",
+      1,
+    ],
+    "to a turn settled meanwhile are closed": [
+      () =>
+        Response.json(
+          { code: CHAT_TURN_NOT_OWNED_ERROR_CODE, message: "Settled" },
+          { status: 409 },
+        ),
+      "closed",
+      1,
+    ],
+    "whose response is lost may have arrived": [
+      () => {
+        throw new TypeError("Failed to fetch");
+      },
+      "unknown",
+      1 + CHAT_COMMAND_MAX_RETRIES,
+    ],
+  } as const satisfies Record<
+    string,
+    readonly [(runId: string) => Response, ChatAnswerDelivery, number]
+  >;
+  for (const [name, [respond, delivery, attempts]] of Object.entries(
+    TWO_APPROVALS_ENDS,
+  )) {
+    test(`two approvals ${name}`, async () => {
+      const { approve, requests } = await openTwoApprovals(respond);
+      const firstAnswer = approve("first");
+      await flushMicrotasks();
+      expect(await Promise.all([firstAnswer, approve("second")])).toEqual([
+        delivery,
+        delivery,
+      ]);
+      // After the one that started the turn.
+      expect(requests).toHaveLength(1 + attempts);
+    });
+  }
 
   // The local interrupt state is dropped before the server accepts the new
   // message. A send that then fails is the turn's error: the runtime reports
