@@ -130,6 +130,7 @@ export const createComputer = () => {
         lostReason: null,
         acceptedAt: new Date(0),
       }),
+    answerApproval: async () => Result.ok({ type: "queued" }),
     interruptRun: async () => {
       queued.interrupts += 1;
       return Result.ok({ type: "queued" });

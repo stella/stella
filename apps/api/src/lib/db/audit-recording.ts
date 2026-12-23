@@ -355,6 +355,7 @@ const AUDIT_ACTIVITY_CATEGORY_BY_RESOURCE_TYPE = {
   agent_skill: "other",
   agent_skill_comment: "other",
   agent_skill_proposal: "other",
+  skill_blind_test: "other",
   ai_memory: "other",
   conflict_check: "other",
   announcement: "other",

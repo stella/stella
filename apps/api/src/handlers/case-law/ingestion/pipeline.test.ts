@@ -38,6 +38,7 @@ import type {
 } from "@stll/case-law-ingestion-core/ingestion-types";
 import { WALK_WINDOW_REWALK } from "@stll/case-law-ingestion-core/item-build-failure";
 import { plainTextIngestionResult } from "@stll/case-law-ingestion-core/plain-text-assembly";
+import { getPublisherRequestGate } from "@stll/case-law-ingestion-core/publisher-request-gate-hook";
 import { DECISION_IDENTIFIER_TYPES } from "@stll/legal-ast/decision-identifier";
 import type { DecisionIdentifiers } from "@stll/legal-ast/decision-identifier";
 import type { DocumentAst } from "@stll/legal-ast/document-ast";
@@ -975,6 +976,7 @@ describe("runIngestionPipeline — database timeouts", () => {
     };
 
     const result = await runIngestionPipeline({
+      publisherGate: getPublisherRequestGate(),
       checkPublisherProceedings: undefined,
       source,
       sourceLease: testSourceLease(source),
@@ -1214,6 +1216,7 @@ describe("runIngestionPipeline — failure records", () => {
       // the next transaction and must not receive a synthetic write failure.
       const { scopedDb, state } = failingDecisionDb(null, false);
       const result = await runIngestionPipeline({
+        publisherGate: getPublisherRequestGate(),
         checkPublisherProceedings: undefined,
         source,
         sourceLease: testSourceLease(source),
@@ -1264,6 +1267,7 @@ describe("runIngestionPipeline — failure records", () => {
       });
     const { scopedDb, state } = failingDecisionDb(null, false);
     const result = await runIngestionPipeline({
+      publisherGate: getPublisherRequestGate(),
       checkPublisherProceedings: undefined,
       source,
       sourceLease: testSourceLease(source),
@@ -1324,6 +1328,7 @@ describe("runIngestionPipeline — failure records", () => {
       const { scopedDb, state } = failingDecisionDb(null, false);
 
       const result = await runIngestionPipeline({
+        publisherGate: getPublisherRequestGate(),
         checkPublisherProceedings: undefined,
         source,
         sourceLease: testSourceLease(source),
@@ -1365,6 +1370,7 @@ describe("runIngestionPipeline — failure records", () => {
     logs = installRecordingLogger();
 
     const result = await runIngestionPipeline({
+      publisherGate: getPublisherRequestGate(),
       checkPublisherProceedings: undefined,
       source,
       sourceLease: testSourceLease(source),
@@ -1409,6 +1415,7 @@ describe("runIngestionPipeline — failure records", () => {
         });
       const { scopedDb, state } = failingDecisionDb(null, false);
       const result = await runIngestionPipeline({
+        publisherGate: getPublisherRequestGate(),
         checkPublisherProceedings: undefined,
         source,
         sourceLease: testSourceLease(source),
@@ -1436,6 +1443,7 @@ describe("runIngestionPipeline — failure records", () => {
       });
     const { scopedDb, state } = failingDecisionDb(null, false);
     const result = await runIngestionPipeline({
+      publisherGate: getPublisherRequestGate(),
       checkPublisherProceedings: undefined,
       source,
       sourceLease: testSourceLease(source),
@@ -1466,6 +1474,7 @@ describe("runIngestionPipeline — failure records", () => {
         });
       const { scopedDb, state } = failingDecisionDb(null, false);
       const result = await runIngestionPipeline({
+        publisherGate: getPublisherRequestGate(),
         checkPublisherProceedings: undefined,
         source,
         sourceLease: testSourceLease(source),
@@ -1509,6 +1518,7 @@ describe("runIngestionPipeline — failure records", () => {
     const { scopedDb, state } = failingDecisionDb(null, false);
     logs = installRecordingLogger();
     const result = await runIngestionPipeline({
+      publisherGate: getPublisherRequestGate(),
       checkPublisherProceedings: undefined,
       source,
       sourceLease: testSourceLease(source),
@@ -1592,6 +1602,7 @@ describe("runIngestionPipeline — failure records", () => {
     );
     logs = installRecordingLogger();
     const result = await runIngestionPipeline({
+      publisherGate: getPublisherRequestGate(),
       checkPublisherProceedings: undefined,
       source,
       sourceLease: testSourceLease(source),
@@ -1622,6 +1633,7 @@ describe("runIngestionPipeline — failure records", () => {
       });
     const { scopedDb, state } = failingDecisionDb(null, false);
     const result = await runIngestionPipeline({
+      publisherGate: getPublisherRequestGate(),
       checkPublisherProceedings: undefined,
       source,
       sourceLease: testSourceLease(source),
@@ -1645,6 +1657,7 @@ describe("runIngestionPipeline — failure records", () => {
     logs = installRecordingLogger();
 
     const result = await runIngestionPipeline({
+      publisherGate: getPublisherRequestGate(),
       checkPublisherProceedings: undefined,
       source,
       sourceLease: testSourceLease(source),
@@ -1677,6 +1690,7 @@ describe("runIngestionPipeline — failure records", () => {
     const { scopedDb, state } = failingDecisionDb(postgresError("40001"));
 
     const result = await runIngestionPipeline({
+      publisherGate: getPublisherRequestGate(),
       checkPublisherProceedings: undefined,
       source,
       sourceLease: testSourceLease(source),
@@ -1769,6 +1783,7 @@ describe("runIngestionPipeline — empty-page cursor progress", () => {
     };
 
     const result = await runIngestionPipeline({
+      publisherGate: getPublisherRequestGate(),
       checkPublisherProceedings: undefined,
       source,
       sourceLease: testSourceLease(source),
@@ -1815,6 +1830,7 @@ describe("runIngestionPipeline — document observer failures", () => {
       const logs = installRecordingLogger();
       const leaseEffects: string[] = [];
       const result = await runIngestionPipeline({
+        publisherGate: getPublisherRequestGate(),
         checkPublisherProceedings: undefined,
         source,
         sourceLease: {
@@ -1904,6 +1920,7 @@ describe("runIngestionPipeline — cycle deadline", () => {
       });
     };
     const result = await runIngestionPipeline({
+      publisherGate: getPublisherRequestGate(),
       checkPublisherProceedings: undefined,
       source,
       sourceLease: testSourceLease(source),
@@ -1943,6 +1960,7 @@ describe("runIngestionPipeline — cycle deadline", () => {
       });
     let persistedCursor: string | null | undefined;
     const result = await runIngestionPipeline({
+      publisherGate: getPublisherRequestGate(),
       checkPublisherProceedings: undefined,
       source,
       sourceLease: testSourceLease(source),
@@ -1984,6 +2002,7 @@ describe("runIngestionPipeline — cycle deadline", () => {
         );
       let persistedCursor: string | null | undefined;
       const result = await runIngestionPipeline({
+        publisherGate: getPublisherRequestGate(),
         checkPublisherProceedings: undefined,
         source,
         sourceLease: testSourceLease(source),
@@ -2011,6 +2030,7 @@ describe("runIngestionPipeline — cycle deadline", () => {
         }),
       );
     const result = await runIngestionPipeline({
+      publisherGate: getPublisherRequestGate(),
       checkPublisherProceedings: undefined,
       source,
       sourceLease: testSourceLease(source),
@@ -2044,6 +2064,7 @@ describe("runIngestionPipeline — cycle deadline", () => {
     });
     const run = async () =>
       await runIngestionPipeline({
+        publisherGate: getPublisherRequestGate(),
         checkPublisherProceedings: undefined,
         source,
         sourceLease: testSourceLease(source),
@@ -2093,6 +2114,7 @@ describe("runIngestionPipeline — cycle deadline", () => {
       };
       let persistedCursor: string | null | undefined;
       const result = await runIngestionPipeline({
+        publisherGate: getPublisherRequestGate(),
         checkPublisherProceedings: undefined,
         source,
         sourceLease: testSourceLease(source),
@@ -2123,6 +2145,7 @@ describe("runIngestionPipeline — cycle deadline", () => {
       });
     try {
       const result = await runIngestionPipeline({
+        publisherGate: getPublisherRequestGate(),
         checkPublisherProceedings: undefined,
         source,
         sourceLease: testSourceLease(source),
@@ -2156,6 +2179,7 @@ describe("runIngestionPipeline — cycle deadline", () => {
       );
     };
     const result = await runIngestionPipeline({
+      publisherGate: getPublisherRequestGate(),
       checkPublisherProceedings: undefined,
       source,
       sourceLease: testSourceLease(source),
@@ -2186,6 +2210,7 @@ describe("runIngestionPipeline — cycle deadline", () => {
     };
     try {
       const result = await runIngestionPipeline({
+        publisherGate: getPublisherRequestGate(),
         checkPublisherProceedings: undefined,
         source,
         sourceLease: testSourceLease(source),
@@ -2244,6 +2269,7 @@ describe("runIngestionPipeline — cycle deadline", () => {
       let persistedCursor: string | null | undefined;
       try {
         const result = await runIngestionPipeline({
+          publisherGate: getPublisherRequestGate(),
           checkPublisherProceedings: undefined,
           source,
           sourceLease: lease,
@@ -2296,6 +2322,7 @@ describe("runIngestionPipeline — cycle deadline", () => {
       };
       try {
         const result = await runIngestionPipeline({
+          publisherGate: getPublisherRequestGate(),
           checkPublisherProceedings: undefined,
           source,
           sourceLease: testSourceLease(source),
@@ -2334,6 +2361,7 @@ describe("runIngestionPipeline — cycle deadline", () => {
     };
     let persistedCursor: string | null | undefined;
     const result = await runIngestionPipeline({
+      publisherGate: getPublisherRequestGate(),
       checkPublisherProceedings: undefined,
       source,
       sourceLease: testSourceLease(source),
@@ -2369,6 +2397,7 @@ describe("runIngestionPipeline — cycle deadline", () => {
     // the cycle deadline long before it can finish. The deadline has not
     // fired yet: it is the remaining budget, not the abort, that decides.
     const result = await runIngestionPipeline({
+      publisherGate: getPublisherRequestGate(),
       checkPublisherProceedings: undefined,
       source,
       sourceLease: testSourceLease(source),
@@ -2415,6 +2444,7 @@ describe("runIngestionPipeline — cycle deadline", () => {
 
     let persistedCursor: string | null | undefined;
     const result = await runIngestionPipeline({
+      publisherGate: getPublisherRequestGate(),
       checkPublisherProceedings: undefined,
       source,
       sourceLease: lease,
@@ -2448,6 +2478,7 @@ describe("runIngestionPipeline — cycle deadline", () => {
 
     let persistedCursor: string | null | undefined;
     const result = await runIngestionPipeline({
+      publisherGate: getPublisherRequestGate(),
       checkPublisherProceedings: undefined,
       source,
       sourceLease: testSourceLease(source),

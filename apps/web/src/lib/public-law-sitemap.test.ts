@@ -1346,6 +1346,7 @@ describe("public law sitemap", () => {
     const runsAnalysis = {
       enabled: true,
       gated: false,
+      pending: false,
     } as const satisfies Record<AiMode, boolean>;
 
     const authenticatedCarriesGate: CarriesAvailabilityGate<AuthenticatedMode> = true;

@@ -36,7 +36,7 @@ import { loadWindowedThreadMessages } from "@/api/handlers/chat/history-window";
 import { loadChatMessagePage } from "@/api/handlers/chat/message-page";
 import { readLatestChatCompactionOnTx } from "@/api/handlers/chat/persistent-compaction";
 import { refreshSkillLawNotices } from "@/api/handlers/chat/skill-law-notices";
-import { readChatThreadAuthorshipOnTx } from "@/api/handlers/chat/thread-shares/authorship";
+import { readPageAuthorshipOnTx } from "@/api/handlers/chat/thread-shares/authorship";
 import { callerVisibleMessages } from "@/api/handlers/chat/thread-shares/reader-view";
 import {
   EMPTY_CHAT_THREAD_ATTACHED_FILES,
@@ -427,18 +427,13 @@ const getMessages = createSafeRootHandler(
         const page = unwrapTxRead(
           await loadChatMessagePage({ tx, threadId, userId: ownerUserId }),
         );
-        // Decided by the page's own snapshot: a thread first shared after
-        // the thread read may hold a new co-worker's message on this page.
-        // A private thread names no one, so its page pays for no lookup.
-        const authorship = page.shared
-          ? await readChatThreadAuthorshipOnTx({
-              tx,
-              organizationId: session.activeOrganizationId,
-              threadId,
-              ownerUserId,
-              messageIds: page.messages.map((message) => message.id),
-            })
-          : ({ type: "private" } as const);
+        const authorship = await readPageAuthorshipOnTx({
+          tx,
+          organizationId: session.activeOrganizationId,
+          threadId,
+          ownerUserId,
+          page,
+        });
         const attachedFiles = await readChatThreadAttachedFiles({
           threadId,
           tx,
@@ -533,7 +528,7 @@ const getMessages = createSafeRootHandler(
             sharing: CHAT_THREAD_SHARING.private,
           },
           activeSkill: null,
-          authorship: { type: "private" } as const,
+          authorship: { type: "owner" } as const,
           activeTurnId: null,
           activeTurnSteering: CHAT_TURN_STEERING.notSteerable,
           attachedFiles: EMPTY_CHAT_THREAD_ATTACHED_FILES,
@@ -659,7 +654,7 @@ const getMessages = createSafeRootHandler(
       /** Whether the active turn takes a message mid-turn (`ChatTurnSteering`). */
       activeTurnSteering,
       attachedFiles,
-      /** Who wrote the page, for a shared thread (`ChatThreadAuthorship`). */
+      /** Who wrote the page, unless its owner alone did (`ChatThreadAuthorship`). */
       authorship,
       forkProvenance: resolveForkProvenance({
         forkedFromMessageId: thread.forkedFromMessageId,

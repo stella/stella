@@ -224,6 +224,11 @@ export const InvoiceSummary = ({
                 : t(SETTLEMENT_STATEMENT[invoice.settlement.kind])}
             </p>
           )}
+          {invoice.refunded && (
+            <p className="text-sm tabular-nums">
+              {rootT("billing.refunds.summary", { amount: invoice.refunded })}
+            </p>
+          )}
           {invoice.payment === null ? null : (
             <section className="flex flex-col gap-3 rounded-lg border p-4 sm:flex-row sm:items-start sm:justify-between">
               <div className="flex flex-col gap-2">

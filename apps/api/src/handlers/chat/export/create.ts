@@ -322,6 +322,7 @@ const createMessageExport = createSafeRootHandler(
             source: {
               type: "stored",
               workspaceId: thread.workspaceId ?? null,
+              requiredWorkspaceIds: [],
               key,
               keyspace: "exports",
             },

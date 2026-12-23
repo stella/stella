@@ -7,11 +7,11 @@ import type {
   DesktopRunnerHarnessReport,
   DesktopRunnerLinkedFolder,
 } from "./desktop-runner";
+import { DESKTOP_RUNNER_MAX_INPUT_TEXT_LENGTH } from "./desktop-runner-answers";
 import {
   DESKTOP_RUNNER_APPROVAL_MODES,
   DESKTOP_RUNNER_DEFAULT_APPROVAL_MODE,
   DESKTOP_RUNNER_HARNESS_STATE,
-  DESKTOP_RUNNER_MAX_INPUT_TEXT_LENGTH,
   DESKTOP_RUNNER_REASONING_EFFORTS,
   type DesktopRunnerApprovalMode,
 } from "./desktop-runner-stored";
@@ -249,6 +249,50 @@ export const CHAT_CLOUD_RUN_TARGET = {
 export const chatCloudRunTarget = (
   approvals: DesktopRunnerApprovalMode,
 ): ChatCloudRunTarget => ({ kind: CHAT_RUN_TARGET_KIND.cloud, approvals });
+
+/**
+ * Where an answer to a turn that waits goes. Only a turn on stella's own
+ * models waits to be resumed (a computer's run takes its answers beside the
+ * running turn), so that is always stella, whatever was picked since.
+ *
+ * The turn goes on at the level it ran at, or lower: never above the level it
+ * was last sent with, the level picked now for stella's models, or the
+ * organization's ceiling. A computer, as the turn's target or as the pick,
+ * says nothing about stella's level.
+ */
+export const answerRunTarget = ({
+  turn,
+  lastSent,
+  picked,
+  ceiling = CHAT_LOWEST_APPROVAL_CEILING,
+}: {
+  /** Where the turn that asked ran, as far as the client knows. */
+  turn: ChatRunTarget | undefined;
+  /** The level the client last sent the turn with, when it did. */
+  lastSent?: DesktopRunnerApprovalMode | undefined;
+  picked?: ChatRunTarget | undefined;
+  /** The organization's ceiling. Until the client has read it, the answer
+   *  stays within what every organization allows. */
+  ceiling?: DesktopRunnerApprovalMode | undefined;
+}): ChatCloudRunTarget => {
+  let approvals = approvalModeWithin({
+    mode:
+      turn?.kind === CHAT_RUN_TARGET_KIND.cloud
+        ? turn.approvals
+        : DESKTOP_RUNNER_DEFAULT_APPROVAL_MODE,
+    ceiling,
+  });
+  if (lastSent !== undefined) {
+    approvals = approvalModeWithin({ mode: approvals, ceiling: lastSent });
+  }
+  if (picked?.kind === CHAT_RUN_TARGET_KIND.cloud) {
+    approvals = approvalModeWithin({
+      mode: approvals,
+      ceiling: picked.approvals,
+    });
+  }
+  return chatCloudRunTarget(approvals);
+};
 
 /**
  * Why a send bound for a computer was refused before anything of it was

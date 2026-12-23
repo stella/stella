@@ -1215,6 +1215,30 @@ describe("Codex adapter over a stdio app-server", () => {
     expect(terminal(events)?.type).toBe("turn.completed");
   });
 
+  test("a question left unanswered goes back with no answer", async () => {
+    const { events, received } = await run("question_set", {
+      onEvent: async (event, turn) => {
+        if (event.type !== "question.requested") {
+          return;
+        }
+        const answered = await turn.respond({
+          type: "answers",
+          requestId: event.request.requestId,
+          answers: { law: ["First"], term: [] },
+        });
+        expect(Result.isOk(answered)).toBe(true);
+      },
+    });
+    expect(received()).toContainEqual(
+      expect.objectContaining({
+        result: {
+          answers: { law: { answers: ["First"] }, term: { answers: [] } },
+        },
+      }),
+    );
+    expect(terminal(events)?.type).toBe("turn.completed");
+  });
+
   test('questions under ids 7 and "7" stay apart, and a secret answer reaches only the harness', async () => {
     const secret = "registry-token-value";
     const requestIds: string[] = [];
@@ -2026,6 +2050,7 @@ describe("Codex adapter over a stdio app-server", () => {
         "steer",
         "fork",
         "completion",
+        "partial_answers",
       ],
       approvalModes: ["ask", "auto", "full_auto"],
       // The plan's main window is at 40 %.
@@ -3638,6 +3663,7 @@ describe.skipIf(codex === null)("the installed codex CLI", () => {
       ].join("\n"),
     );
     const session = new CodexTurnSession({
+      workspaceDir: "/tmp/chat",
       gracePeriodMs: 5000,
       detached: () => undefined,
       stellaServer: "stella",

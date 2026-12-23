@@ -193,7 +193,13 @@ export const createInvoicePdfExport = (
             owner: {
               organizationId: session.activeOrganizationId,
               userId: user.id,
-              source: { type: "stored", workspaceId, key, keyspace: "exports" },
+              source: {
+                type: "stored",
+                workspaceId,
+                requiredWorkspaceIds: [],
+                key,
+                keyspace: "exports",
+              },
             },
             contentType: PDF_MIME_TYPE,
             bytes: body,

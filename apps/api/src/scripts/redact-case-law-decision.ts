@@ -9,6 +9,7 @@ import { redactCaseLawDecisionWithSupplementHolders } from "@/api/handlers/case-
 // oxlint-disable-next-line no-restricted-imports -- CLI boundary: brands the decision id parsed from argv
 import { toSafeId } from "@/api/lib/branded-types";
 import { enterCaseLawMaintenanceLane } from "@/api/lib/case-law/maintenance-lane";
+import { registerSharedPublisherGate } from "@/api/lib/rate-limit/publisher-request-gate";
 import { refreshCorpusS3, refreshS3 } from "@/api/lib/s3";
 
 /**
@@ -29,6 +30,8 @@ const safeErrorMessage = (error: unknown): string => {
   const safeError = sanitizeErrorForOutput(error);
   return safeError instanceof Error ? safeError.message : String(safeError);
 };
+
+registerSharedPublisherGate();
 
 // Hold the maintenance lane before the first statement: operator passes over
 // the case-law tables serialize here instead of deadlocking on row locks.

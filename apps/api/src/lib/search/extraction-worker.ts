@@ -161,6 +161,11 @@ import { extractStructuredDocument } from "@/api/lib/files/structured-document-w
 import { extractZipArchivePreview } from "@/api/lib/files/zip-archive-preview";
 import { zipArchiveText } from "@/api/lib/files/zip-archive-text";
 import { readWorkerZipNameCodePage } from "@/api/lib/files/zip-name-code-page";
+import { readMarkdownBook } from "@/api/lib/library/markdown-book";
+import {
+  LIBRARY_MARKDOWN_WORKER_MODE,
+  type MarkdownWorkerReply,
+} from "@/api/lib/library/markdown-worker-protocol";
 import { LIMITS } from "@/api/lib/limits";
 import { sanitizeFilename } from "@/api/lib/sanitize-filename";
 import {
@@ -1248,6 +1253,16 @@ try {
       process.exit(ARCHIVE_PREVIEW_WORKER_EXIT.unreadable);
     }
     await writeWorkerStdout(JSON.stringify(preview.value));
+    process.exit(0);
+  }
+  if (mimeType === LIBRARY_MARKDOWN_WORKER_MODE) {
+    const book = readMarkdownBook(fileBytes, new Set(process.argv.slice(4)));
+    const reply = (
+      book.isOk()
+        ? { type: "book", book: book.value }
+        : { type: "rejected", message: book.error.message }
+    ) satisfies MarkdownWorkerReply;
+    await writeWorkerStdout(JSON.stringify(reply));
     process.exit(0);
   }
   if (mimeType === E_INVOICE_WORKER_MODE.preview) {

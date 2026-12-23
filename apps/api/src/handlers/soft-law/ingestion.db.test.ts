@@ -5,6 +5,7 @@ import fc from "fast-check";
 import { readFile } from "node:fs/promises";
 import { gunzipSync } from "node:zlib";
 
+import { getPublisherRequestGate } from "@stll/case-law-ingestion-core/publisher-request-gate-hook";
 import type { fetchWithTimeout } from "@stll/fetch";
 import { load } from "@stll/html";
 import { assertProperty } from "@stll/property-testing";
@@ -184,6 +185,7 @@ const withSource = async (
       options: TestRunOptions = {},
     ) =>
       await runSoftLawIngestion({
+        publisherGate: getPublisherRequestGate(),
         sourceId,
         adapter: { ...sourceAdapter, key: `soft-law-test-${sourceId}` },
         scopedDb:

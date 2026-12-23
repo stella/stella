@@ -1,7 +1,11 @@
 import { Result } from "better-result";
 import { and, eq, sql } from "drizzle-orm";
 
-import { EPUB_MIME_TYPE, PDF_MIME_TYPE } from "@stll/api-contract/mime-types";
+import {
+  EPUB_MIME_TYPE,
+  MARKDOWN_MIME_TYPE,
+  PDF_MIME_TYPE,
+} from "@stll/api-contract/mime-types";
 import { Temporal } from "@stll/time";
 
 import type { SafeDb, SafeDbError } from "@/api/db/safe-db-types";
@@ -37,18 +41,20 @@ import {
   LIBRARY_REVISION_PARSE_LIFECYCLE,
   NOOP_LIBRARY_TRANSITION_AUDIT,
 } from "@/api/lib/library/revision-transitions";
+import { getAppOrigins } from "@/api/lib/mcp-connectors/app-origins";
 import { failureSink } from "@/api/lib/observability/failure";
 import { observeFailure } from "@/api/lib/observability/observe-failure";
 
 import { readPublicActProvisions } from "./act-provisions";
 import { bindBookSections } from "./bind-book-sections";
+import type { ActProvisionsReader } from "./cited-acts";
 import {
-  type ActProvisionsReader,
   extractLibraryRevisionCitations,
   LIBRARY_CITATION_EXTRACTOR_VERSION,
   type LibraryCaseLawCitationExtractor,
   type LibraryCitationSectionInput,
 } from "./extract-citations";
+import { readPublicHeldLaws } from "./held-laws";
 import {
   ingestDocxBook,
   type IngestDocxError,
@@ -61,11 +67,22 @@ import {
   LIBRARY_EPUB_PROCESSOR_VERSION,
 } from "./ingest-epub";
 import {
+  ingestMarkdownBook,
+  type IngestMarkdownError,
+  LIBRARY_MARKDOWN_PROCESSOR_VERSION,
+} from "./ingest-markdown";
+import {
   ingestPdfBook,
   type IngestPdfError,
   LIBRARY_PDF_PROCESSOR_VERSION,
 } from "./ingest-pdf";
 import { readLocalPages } from "./pdf-recovery";
+import {
+  countStatedLinks,
+  type HeldLawReader,
+  type StatedLinkCounts,
+} from "./stated-citations";
+import type { LawReaders } from "./stated-law-before-saving";
 
 const LIBRARY_CITATION_EXTRACTION_FAILED_SINK = failureSink({
   event: "library.citation_extraction_failed",
@@ -85,7 +102,7 @@ const LIBRARY_PARSE_FAILED_STATUS_SINK = failureSink({
 });
 
 export type IngestBookError =
-  IngestDocxError | IngestPdfError | IngestEpubError;
+  IngestDocxError | IngestPdfError | IngestEpubError | IngestMarkdownError;
 
 export const libraryProcessingMode = async (
   tx: Transaction,
@@ -125,12 +142,23 @@ export const ingestLibrarySourceFile = async (
       errorCode: "epub_parse_failed",
     };
   }
+  if (file.mimeType === MARKDOWN_MIME_TYPE) {
+    return {
+      result: await ingestMarkdownBook(file),
+      processorVersion: LIBRARY_MARKDOWN_PROCESSOR_VERSION,
+      errorCode: "markdown_parse_failed",
+    };
+  }
   return {
     result: await ingestDocxBook(file),
     processorVersion: LIBRARY_DOCX_PROCESSOR_VERSION,
     errorCode: "docx_parse_failed",
   };
 };
+
+/** What became of a revision's citations, with its author's links counted. */
+export type StoredCitations =
+  ({ type: "stored" } & StatedLinkCounts) | { type: "not_stored" };
 
 export const extractAndPersistCitations = async ({
   safeDb,
@@ -140,6 +168,7 @@ export const extractAndPersistCitations = async ({
   sections,
   caseLawExtractor,
   readActProvisions = readPublicActProvisions,
+  readHeldLaws = readPublicHeldLaws,
   recordAuditEvent,
 }: {
   safeDb: SafeDb;
@@ -149,9 +178,10 @@ export const extractAndPersistCitations = async ({
   sections: readonly LibraryCitationSectionInput[];
   caseLawExtractor?: LibraryCaseLawCitationExtractor;
   readActProvisions?: ActProvisionsReader;
+  readHeldLaws?: HeldLawReader;
   recordAuditEvent: AuditRecorder;
-}): Promise<void> => {
-  const markCitationFailed = async () => {
+}): Promise<StoredCitations> => {
+  const markCitationFailed = async (): Promise<StoredCitations> => {
     const failedResult = await safeDb(async (tx) => {
       await transitionLifecycle({
         tx,
@@ -170,6 +200,7 @@ export const extractAndPersistCitations = async ({
         sink: LIBRARY_CITATION_FAILED_STATUS_SINK,
       });
     }
+    return { type: "not_stored" };
   };
 
   const editionMeta = await safeDb(async (tx) => {
@@ -198,12 +229,11 @@ export const extractAndPersistCitations = async ({
     observeFailure(editionMeta.error, {
       sink: LIBRARY_CITATION_EXTRACTION_FAILED_SINK,
     });
-    await markCitationFailed();
-    return;
+    return await markCitationFailed();
   }
   // The edition was deleted, and its revision with it.
   if (editionMeta.value === null) {
-    return;
+    return { type: "not_stored" };
   }
 
   const meta = editionMeta.value;
@@ -221,6 +251,8 @@ export const extractAndPersistCitations = async ({
     extractedAt,
     resolveDecisionIds: resolvePublishedDecisionIdsByKeys,
     readActProvisions,
+    readHeldLaws,
+    readerOrigins: getAppOrigins(),
     ...(caseLawExtractor === undefined ? {} : { caseLawExtractor }),
   });
 
@@ -228,8 +260,7 @@ export const extractAndPersistCitations = async ({
     observeFailure(extracted.error, {
       sink: LIBRARY_CITATION_EXTRACTION_FAILED_SINK,
     });
-    await markCitationFailed();
-    return;
+    return await markCitationFailed();
   }
 
   const occurrences = extracted.value;
@@ -260,6 +291,10 @@ export const extractAndPersistCitations = async ({
           targetReferenceLabel: occ.targetReferenceLabel,
           actContextBasis: occ.actContextBasis,
           temporalBasis: occ.temporalBasis,
+          origin: occ.origin,
+          resolutionReason: occ.resolutionReason,
+          statedAddress: occ.statedAddress,
+          appliedOn: occ.appliedOn,
           createdAt: new Date(extractedAt.epochMilliseconds),
         })),
       );
@@ -297,8 +332,16 @@ export const extractAndPersistCitations = async ({
     observeFailure(persisted.error, {
       sink: LIBRARY_CITATION_PERSISTENCE_FAILED_SINK,
     });
-    await markCitationFailed();
+    return await markCitationFailed();
   }
+  return {
+    type: "stored",
+    ...countStatedLinks(
+      occurrences.flatMap(({ origin, resolutionReason }) =>
+        origin === "stated" ? [resolutionReason] : [],
+      ),
+    ),
+  };
 };
 
 export type ProcessedLibraryRevision = {
@@ -306,6 +349,7 @@ export type ProcessedLibraryRevision = {
   parseStatus: "ready" | "incomplete";
   sectionCount: number;
   blockCount: number;
+  citations: StoredCitations;
 };
 
 export const markRevisionParseFailed = async ({
@@ -469,6 +513,7 @@ export const processLibraryParseRevision = async ({
   editionId,
   revisionId,
   file,
+  lawReaders,
   caseLawExtractor,
   recordAuditEvent,
 }: {
@@ -477,6 +522,8 @@ export const processLibraryParseRevision = async ({
   editionId: SafeId<"libraryEdition">;
   revisionId: SafeId<"libraryRevision">;
   file: ScannedFile;
+  /** What was read of the law before the revision was stored. */
+  lawReaders: LawReaders;
   caseLawExtractor?: LibraryCaseLawCitationExtractor;
   recordAuditEvent: AuditRecorder;
 }): Promise<
@@ -604,7 +651,7 @@ export const processLibraryParseRevision = async ({
     return committed;
   }
 
-  await extractAndPersistCitations({
+  const citations = await extractAndPersistCitations({
     safeDb,
     organizationId,
     editionId,
@@ -616,8 +663,9 @@ export const processLibraryParseRevision = async ({
       title: section.title,
       blocks: section.blocks,
       notes: section.notes,
-      scopeActEli: null,
+      stated: section.stated,
     })),
+    ...lawReaders,
     ...(caseLawExtractor === undefined ? {} : { caseLawExtractor }),
     recordAuditEvent,
   });
@@ -627,5 +675,6 @@ export const processLibraryParseRevision = async ({
     parseStatus,
     sectionCount: completenessManifest.sectionCount,
     blockCount: completenessManifest.blockCount,
+    citations,
   });
 };

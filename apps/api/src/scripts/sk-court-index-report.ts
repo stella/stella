@@ -16,8 +16,6 @@ import { rename } from "node:fs/promises";
 import path from "node:path";
 import { parseArgs } from "node:util";
 
-// Registers the shared publisher budget every request below reserves from.
-import "@/api/lib/rate-limit/publisher-request-gate";
 import { runScriptWithErrorOutput } from "@stll/errors/script-error";
 
 import { createSkCollectionConnector } from "@/api/handlers/case-law/ingestion/adapters/sk-collections";
@@ -30,6 +28,7 @@ import {
 import { openCaseLawReadOnlySession } from "@/api/lib/case-law/maintenance-lane";
 import { readSkCourtIndexHeldDecisions } from "@/api/lib/case-law/sk-court-index-held";
 import type { SkCourtIndexRun } from "@/api/lib/legal-search/sk-collection-enrichment";
+import { registerSharedPublisherGate } from "@/api/lib/rate-limit/publisher-request-gate";
 
 const RUN_FILE = "run.json";
 const REPORT_FILE = "report.json";
@@ -84,6 +83,8 @@ const walk = async (
   }
   return Result.ok(run);
 };
+
+registerSharedPublisherGate();
 
 await runScriptWithErrorOutput(async () => {
   const { values } = parseArgs({

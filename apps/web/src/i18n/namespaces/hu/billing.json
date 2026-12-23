@@ -1,5 +1,19 @@
 {
   "billing": {
+    "accountant": {
+      "advances": "Előlegszámlák",
+      "changed": "Az összegek megváltoztak. Letöltés előtt ellenőrizze a frissített kimutatást.",
+      "download": "ZIP letöltése",
+      "fallback": "Ha nincs teljesítési dátum, a számla kelte számít.",
+      "large": "A kimutatás túl nagy. Exportálja az ügyeket egyenként.",
+      "noImport": "Könyvelési import nélkül",
+      "outstanding": "E bizonylatok fennmaradó összege",
+      "received": "Beérkezett befizetések",
+      "refunded": "Visszatérítve",
+      "scope": "Minden elérhető ügy. A befizetések és visszatérítések saját dátumuk szerint szerepelnek.",
+      "title": "Havi export a könyveléshez",
+      "unsupported": "Egyes bizonylatok nem importálhatók ebben a formátumban. Töltse le a fájlt könyvelési import nélkül."
+    },
     "addEntry": "Bejegyzés hozzáadása",
     "amount": "Összeg",
     "amountMustBePositive": "Az összegnek nullánál nagyobbnak kell lennie",
@@ -462,6 +476,18 @@
         "organization": "A csapat díjszabásából"
       },
       "tableNamePlaceholder": "pl. Standard 2025"
+    },
+    "refunds": {
+      "confirmVoid": "Érvényteleníti a visszatérítés bejegyzését? Az összeg ismét esedékes lesz.",
+      "date": "Visszatérítés dátuma",
+      "empty": "Nincs rögzített visszatérítés",
+      "record": "Visszatérítés rögzítése",
+      "summary": "Visszatérítve {amount}",
+      "title": "Visszatérítések",
+      "unavailable": "Ellenőrizze, hogy a visszatérítés dátuma nem előzi meg a jóváíró számla keltét, és az összeg nem haladja meg a visszatéríthető egyenleget.",
+      "unconfirmed": "Újabb próbálkozás előtt ellenőrizze az előzményeket. Lehet, hogy a visszatérítést már rögzítették.",
+      "void": "Visszatérítés érvénytelenítése",
+      "voidFirst": "A befizetés érvénytelenítése előtt érvénytelenítse a kapcsolódó visszatérítési bejegyzéseket."
     },
     "revertToDraft": "Visszaállítás tervezetre",
     "savedNarratives": {

@@ -43,6 +43,9 @@ import type { SupportedLanguage } from "../i18n";
 import { NEVER_REQUESTED } from "../onboarding/onboarding-types";
 import { accountExpiryDelay } from "../shared/account-expiry";
 import { subscribeDesktopEvent } from "../shared/desktop-events";
+import { disconnectStepAfter } from "../shared/disconnect-step";
+import type { DisconnectStep } from "../shared/disconnect-step";
+import { DisconnectDialog } from "../shared/DisconnectDialog";
 import { PERMISSIONS } from "../shared/permissions";
 import { isAppSnapshot } from "../shared/rpc";
 import type {
@@ -1139,14 +1142,16 @@ const App = () => {
     }
   };
 
+  const [disconnecting, setDisconnecting] = useState<DisconnectStep>("idle");
   const handleOpenStellaWeb = async () => {
     try {
       if (accountState.status === "reconnectRequired") {
-        await invoke("account_disconnect");
+        const files = await invoke<unknown>("account_disconnect");
         setAccountState({
           status: "disconnected",
           server: accountState.server,
         });
+        setDisconnecting(disconnectStepAfter(files));
       }
       await invoke("open_stella_account");
       setError(null);
@@ -1157,6 +1162,26 @@ const App = () => {
 
   const language = isSupportedLanguage(locale) ? locale : "en";
 
+  const disconnectAccount = () => {
+    setDisconnecting("idle");
+    if (accountState.status !== "connected") {
+      return;
+    }
+    const { server } = accountState;
+    void invoke<unknown>("account_disconnect")
+      .then((files) => {
+        setAccountState({ status: "disconnected", server });
+        setDisconnecting(disconnectStepAfter(files));
+        setError(null);
+        return;
+      })
+      .catch((disconnectError: unknown) => {
+        setError(
+          commandErrorMessage(disconnectError, t("errorDisconnectAccount")),
+        );
+      });
+  };
+
   const handleAccountAction = () => {
     if (accountState.status === "unavailable") {
       setAccountState({ status: "loading" });
@@ -1164,20 +1189,7 @@ const App = () => {
       return;
     }
     if (accountState.status === "connected") {
-      void invoke("account_disconnect")
-        .then(() => {
-          setAccountState({
-            status: "disconnected",
-            server: accountState.server,
-          });
-          setError(null);
-          return;
-        })
-        .catch((disconnectError: unknown) => {
-          setError(
-            commandErrorMessage(disconnectError, t("errorDisconnectAccount")),
-          );
-        });
+      setDisconnecting("asking");
       return;
     }
     void handleOpenStellaWeb();
@@ -1314,6 +1326,11 @@ const App = () => {
             </div>
           </ScrollArea>
         </div>
+        <DisconnectDialog
+          onChange={setDisconnecting}
+          onDisconnect={disconnectAccount}
+          step={disconnecting}
+        />
       </main>
     </NativeStatusMemoryProvider>
   );

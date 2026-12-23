@@ -125,6 +125,7 @@ import { cn } from "@stll/ui/utils";
 import { RegistrySearch } from "../registry/RegistrySearch";
 import type { DesktopConnectionStatus } from "../registry/RegistrySearch";
 import { subscribeDesktopEvent } from "../shared/desktop-events";
+import type { DisconnectStep } from "../shared/disconnect-step";
 import { formatShortcut } from "../shared/shortcut-keys";
 import {
   DESKTOP_PLATFORM,
@@ -219,6 +220,7 @@ import {
   isClipboardCopyError,
   isClipboardSnapshot,
   isClipboardWindowSession,
+  shortensClipboardRetention,
 } from "./clipboard-types";
 import type {
   ClipboardCaptureStatus,
@@ -228,12 +230,14 @@ import type {
   ClipboardGroup,
   ClipboardGroupColor,
   ClipboardItem,
+  ClipboardRetention,
   ClipboardSettingsSnapshot,
   ClipboardSnapshot,
   ClipboardSourceAppExclusion,
   ClipboardSourceAppVisual,
   ClipboardWindowSession,
 } from "./clipboard-types";
+import { CLIPBOARD_WINDOW_CLASS } from "./clipboard-window-class";
 import { ClipboardCardPreview } from "./ClipboardCardPreview";
 import {
   ClipboardGroupDialogBody,
@@ -286,11 +290,26 @@ const CLIPBOARD_NO_GROUP_DROP_ID = "__no_group__";
 // The search field shows which scope it searches; the up/down glyph beside
 // the icon is the affordance for the arrow keys that switch it.
 const CLIPBOARD_SCOPE_PRESENTATION = {
-  clips: { icon: ClipboardIcon, label: "clips" },
-  registry: { icon: BusinessRegistryIcon, label: "externalRegistry" },
+  clips: {
+    icon: ClipboardIcon,
+    label: "clips",
+    placeholder: "searchPlaceholder",
+    searchLabel: "search",
+  },
+  registry: {
+    icon: BusinessRegistryIcon,
+    label: "externalRegistry",
+    placeholder: "registrySearchPlaceholder",
+    searchLabel: "registrySearch",
+  },
 } as const satisfies Record<
   ClipboardSearchScope,
-  { icon: LucideIcon; label: "clips" | "externalRegistry" }
+  {
+    icon: LucideIcon;
+    label: "clips" | "externalRegistry";
+    placeholder: "searchPlaceholder" | "registrySearchPlaceholder";
+    searchLabel: "search" | "registrySearch";
+  }
 >;
 const SEARCH_OPTION_LABELS = {
   exactPhrase: "searchOptionExactPhrase",
@@ -301,11 +320,6 @@ const SEARCH_OPTION_LABELS = {
 const PRIMARY_MODIFIER_LABEL = navigator.userAgent.includes("Mac")
   ? "⌘"
   : "Ctrl+";
-// Only macOS gives the window a native material; elsewhere the page paints the
-// surface its rounded corners clip.
-const CLIPBOARD_WINDOW_CLASS = navigator.userAgent.includes("Mac")
-  ? "clipboard-window"
-  : "clipboard-window clipboard-window-painted";
 const IMAGE_CLIPBOARD_CAPTURE_SUPPORTED =
   !navigator.userAgent.includes("Linux");
 
@@ -652,6 +666,19 @@ const ClipboardKindIcon = ({ item }: { item: ClipboardItem }) => {
   return <FileTextIcon aria-hidden="true" className={className} />;
 };
 
+const DELETE_ITEM_COMMAND = "clipboard_delete_item";
+const RESTORE_DELETED_ITEM_COMMAND = "clipboard_restore_deleted_item";
+const CLEAR_HISTORY_COMMAND = "clipboard_clear_history";
+/** After these the clip deleted last cannot be put back (again). */
+/** The native answer to a deletion says whether the clip can come back. */
+const isUndoableDeletion = (value: object) =>
+  "undo" in value && value.undo === "available";
+
+const ENDS_UNDO_COMMANDS = new Set([
+  CLEAR_HISTORY_COMMAND,
+  RESTORE_DELETED_ITEM_COMMAND,
+]);
+
 const CLIPBOARD_SKELETON_CARDS = ["first", "second", "third", "fourth"];
 
 /** Placeholder cards in the rail's own layout while history loads. */
@@ -882,8 +909,8 @@ const ClipboardCard = ({
           number: index + 1,
         })}
         className="flex min-h-0 flex-1 flex-col self-stretch"
-        // The card clips its overflow; an outside ring would be cut off.
-        focusRing="inside"
+        // Focus makes the card active, and its blue border then shows it.
+        focusRing="container"
         data-clipboard-card-trigger=""
         aria-pressed={selected}
         onClick={(event) => {
@@ -1030,6 +1057,8 @@ const ClipboardCard = ({
 type ClipboardDialogState =
   | { type: "closed" }
   | { type: "clearHistory" }
+  | { type: "shortenRetention"; retention: ClipboardRetention }
+  | { type: "disconnectAccount"; step: Exclude<DisconnectStep, "idle"> }
   | PinAction
   | ClipboardGroupDialogState;
 
@@ -1148,6 +1177,7 @@ type ClipboardDialogProps = {
     dialog: ClipboardGroupDialogState,
     onSuccess: () => void,
   ) => void;
+  onRetention: (retention: ClipboardRetention, onSuccess: () => void) => void;
 };
 
 const ClipboardDialog = ({
@@ -1155,12 +1185,15 @@ const ClipboardDialog = ({
   onChange,
   onCommand,
   onGroupDialogSubmit,
+  onRetention,
 }: ClipboardDialogProps) => {
   const t = useTranslations("clipboard");
   const close = () => onChange({ type: "closed" });
 
   switch (dialog.type) {
     case "closed":
+    case "disconnectAccount":
+      // The registry search shows the question about disconnecting.
       return null;
     case "receivePins":
     case "publishPins":
@@ -1172,13 +1205,29 @@ const ClipboardDialog = ({
           destructive
           onClose={close}
           onSubmit={() => {
-            onCommand("clipboard_clear_history", {}, close);
+            onCommand(CLEAR_HISTORY_COMMAND, {}, close);
           }}
           submitLabel={t("clear")}
           title={t("clear")}
         >
           <p className="text-muted-foreground text-sm leading-relaxed text-pretty">
             {t("clearConfirmation")}
+          </p>
+        </DialogShell>
+      );
+    case "shortenRetention":
+      return (
+        <DialogShell
+          destructive
+          onClose={close}
+          onSubmit={() => {
+            onRetention(dialog.retention, close);
+          }}
+          submitLabel={t("deleteOlderClips")}
+          title={t("deleteOlderClips")}
+        >
+          <p className="text-muted-foreground text-sm leading-relaxed text-pretty">
+            {t("shorterRetentionConfirmation")}
           </p>
         </DialogShell>
       );
@@ -1782,6 +1831,7 @@ const ClipboardApp = () => {
   const t = useTranslations("clipboard");
   const locale = useLocale();
   const tTranscribe = useTranslations("transcribe");
+  const tAction = useTranslations("shortcut.action");
   const dictationAvailability = useDictationAvailability(
     DESKTOP_TELEMETRY_WINDOWS.clipboard,
   );
@@ -1836,6 +1886,10 @@ const ClipboardApp = () => {
     activeClipboardSearchOptionCount(searchOptions);
   const [searchSource, setSearchSource] =
     useState<ClipboardSearchScope>("clips");
+  const [registryQueryHeld, setRegistryQueryHeld] = useState(false);
+  // The clip deleted last can be put back until the window closes.
+  const [deletion, setDeletion] = useState<"none" | "undoable">("none");
+  const deletionShown = deletion === "undoable" && searchSource === "clips";
   const [searchComposing, setSearchComposing] = useState(false);
   const [cursor, setCursor] = useState<ClipboardCursor>({ id: null, index: 0 });
   const setSelectedIndex = (index: number) => setCursor({ id: null, index });
@@ -2197,6 +2251,7 @@ const ClipboardApp = () => {
 
   const startSession = () => {
     dispatchClipboard({ type: "sessionStarted" });
+    setDeletion("none");
     setAgeReferenceTime(Temporal.Now.instant().epochMilliseconds);
     // The pointer may have moved while the window was hidden; the next
     // pointer move only seeds the position.
@@ -2303,6 +2358,12 @@ const ClipboardApp = () => {
             holdCursor();
             dispatchClipboard({ type: "snapshotReceived", snapshot: value });
             snapshotAppliedRef.current = true;
+            if (command === DELETE_ITEM_COMMAND) {
+              setDeletion(isUndoableDeletion(value) ? "undoable" : "none");
+            }
+            if (ENDS_UNDO_COMMANDS.has(command)) {
+              setDeletion("none");
+            }
             onSuccess?.();
             return undefined;
           }
@@ -2332,6 +2393,14 @@ const ClipboardApp = () => {
     },
     [holdCursor, t],
   );
+
+  const deleteItem = (id: string) => {
+    applySnapshotCommand(DELETE_ITEM_COMMAND, { id });
+  };
+
+  const undoDeletion = () => {
+    applySnapshotCommand(RESTORE_DELETED_ITEM_COMMAND);
+  };
 
   /** Applies the settings a settings command answers with; the change event
    *  it sends brings the clips it touched. */
@@ -2375,6 +2444,16 @@ const ClipboardApp = () => {
     },
     [t],
   );
+
+  const setRetention = (
+    retention: ClipboardRetention,
+    onSuccess?: () => void,
+  ) => {
+    applySettingsCommand(
+      clipboardSettingsCommands.setRetention(retention),
+      onSuccess,
+    );
+  };
 
   const closeWelcome = () => {
     setWelcomeDismissed(true);
@@ -2893,15 +2972,18 @@ const ClipboardApp = () => {
       current: searchSource,
     });
     if (next !== null) {
-      applyScope({ next, focusSearch: false });
+      applyScope({ next, focusSearch: false, typedQuery: "held" });
     }
   };
   type ApplyScopeOptions = {
     next: ClipboardSearchScope;
     /** A click hands focus to the field; the keyboard keeps the switcher. */
     focusSearch: boolean;
+    /** Text typed to find a clip can name a client: switching scope holds it
+     *  until the user asks a registry for it. */
+    typedQuery: "held" | "requested";
   };
-  const applyScope = ({ next, focusSearch }: ApplyScopeOptions) => {
+  const applyScope = ({ next, focusSearch, typedQuery }: ApplyScopeOptions) => {
     setContextMenu({ type: "closed" });
     switch (next) {
       case "clips":
@@ -2909,6 +2991,7 @@ const ClipboardApp = () => {
         break;
       case "registry":
         setSearchSource("registry");
+        setRegistryQueryHeld(typedQuery === "held");
         break;
       default:
         next satisfies never;
@@ -2927,7 +3010,7 @@ const ClipboardApp = () => {
     if (next === undefined) {
       return;
     }
-    applyScope({ next, focusSearch: true });
+    applyScope({ next, focusSearch: true, typedQuery: "held" });
   };
   const handleSwitcherKeyDown = (event: ReactKeyboardEvent<HTMLElement>) => {
     const action = clipboardScopeKeyAction(event.key);
@@ -2949,6 +3032,18 @@ const ClipboardApp = () => {
       metaKey: event.metaKey,
     };
     const primaryModifier = hasClipboardPrimaryModifier(modifiers);
+    if (
+      deletionShown &&
+      primaryModifier &&
+      !event.shiftKey &&
+      event.key.toLocaleLowerCase() === "z" &&
+      // A field with text keeps its own undo.
+      !(event.target instanceof HTMLInputElement && event.target.value !== "")
+    ) {
+      event.preventDefault();
+      undoDeletion();
+      return;
+    }
     if (primaryModifier && event.key.toLocaleLowerCase() === "k") {
       event.preventDefault();
       searchInputRef.current?.focus();
@@ -3039,6 +3134,7 @@ const ClipboardApp = () => {
     if (typed !== null) {
       event.preventDefault();
       setQuery((currentQuery) => currentQuery + typed);
+      setRegistryQueryHeld(false);
       setSelectedIndex(0);
       searchInputRef.current?.focus();
       return;
@@ -3072,7 +3168,7 @@ const ClipboardApp = () => {
       const item = resolveActionItem();
       if (item) {
         event.preventDefault();
-        applySnapshotCommand("clipboard_delete_item", { id: item.id });
+        deleteItem(item.id);
       }
     }
   });
@@ -3203,6 +3299,7 @@ const ClipboardApp = () => {
         dialog={dialog}
         onChange={setDialog}
         onCommand={applySnapshotCommand}
+        onRetention={setRetention}
         onGroupDialogSubmit={(submitted, close) => {
           applySettingsCommand(
             clipboardSettingsCommands.submitGroupDialog(submitted),
@@ -3232,9 +3329,7 @@ const ClipboardApp = () => {
               type: "createGroup",
             })
           }
-          onDelete={(id) =>
-            applySnapshotCommand("clipboard_delete_item", { id })
-          }
+          onDelete={deleteItem}
           onDuplicate={(id) =>
             applySnapshotCommand("clipboard_duplicate_item", { id })
           }
@@ -3255,6 +3350,18 @@ const ClipboardApp = () => {
         query={query}
         composing={searchComposing}
         source={searchSource}
+        queryHeld={registryQueryHeld}
+        onQueryReleased={() => setRegistryQueryHeld(false)}
+        disconnecting={
+          dialog.type === "disconnectAccount" ? dialog.step : "idle"
+        }
+        onDisconnectingChange={(next) =>
+          setDialog(
+            next === "idle"
+              ? { type: "closed" }
+              : { type: "disconnectAccount", step: next },
+          )
+        }
         onConnectAccount={async () => await invoke("open_stella_account")}
         onConnectionFlowChange={(flow) => {
           connectionFlowRef.current = flow;
@@ -3287,7 +3394,11 @@ const ClipboardApp = () => {
                     filterQuery={filterQuery}
                     loading={historyLoading}
                     onSearchRegistries={() =>
-                      applyScope({ next: "registry", focusSearch: true })
+                      applyScope({
+                        next: "registry",
+                        focusSearch: true,
+                        typedQuery: "requested",
+                      })
                     }
                     title={
                       filterQuery || activeGroupId ? emptyStateTitle : null
@@ -3528,7 +3639,9 @@ const ClipboardApp = () => {
                   </Button>
                 </InputGroupAddon>
                 <InputGroupInput
-                  aria-label={t("search")}
+                  aria-label={t(
+                    CLIPBOARD_SCOPE_PRESENTATION[searchSource].searchLabel,
+                  )}
                   aria-describedby={
                     searchSource === "registry" ? "registry-error" : undefined
                   }
@@ -3537,6 +3650,7 @@ const ClipboardApp = () => {
                   className="clipboard-search-input h-full px-0 text-sm"
                   onChange={(event) => {
                     setQuery(event.target.value);
+                    setRegistryQueryHeld(false);
                     if (!event.target.value.trim()) {
                       setSearchSource("clips");
                     }
@@ -3544,7 +3658,9 @@ const ClipboardApp = () => {
                   }}
                   onCompositionStart={() => setSearchComposing(true)}
                   onCompositionEnd={() => setSearchComposing(false)}
-                  placeholder={t("searchPlaceholder")}
+                  placeholder={t(
+                    CLIPBOARD_SCOPE_PRESENTATION[searchSource].placeholder,
+                  )}
                   ref={searchInputRef}
                   role="searchbox"
                   spellCheck={false}
@@ -3685,6 +3801,29 @@ const ClipboardApp = () => {
                     </Button>
                   </div>
                 )}
+                <span className="sr-only" role="status">
+                  {deletionShown ? t("clipDeleted") : null}
+                </span>
+                {deletionShown ? (
+                  <div
+                    className="bg-foreground/6 flex shrink-0 items-center gap-0.5 rounded-full ps-3"
+                    data-clipboard-deletion-bar=""
+                  >
+                    <span
+                      aria-hidden="true"
+                      className="text-xs font-medium whitespace-nowrap"
+                    >
+                      {t("clipDeleted")}
+                    </span>
+                    <Button
+                      className="h-11 rounded-full px-3 text-xs"
+                      onClick={undoDeletion}
+                      variant="ghost"
+                    >
+                      {tAction("undo")}
+                    </Button>
+                  </div>
+                ) : null}
                 {controls}
                 {registryFeedback}
                 <nav
@@ -3897,11 +4036,19 @@ const ClipboardApp = () => {
                               className="min-h-11 rounded-xl"
                               key={retention}
                               onClick={() => {
-                                applySettingsCommand(
-                                  clipboardSettingsCommands.setRetention(
+                                if (
+                                  shortensClipboardRetention(
                                     retention,
-                                  ),
-                                );
+                                    snapshot.retention,
+                                  )
+                                ) {
+                                  setDialog({
+                                    retention,
+                                    type: "shortenRetention",
+                                  });
+                                  return;
+                                }
+                                setRetention(retention);
                               }}
                               value={retention}
                             >

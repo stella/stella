@@ -36,6 +36,7 @@ export const LOCAL_ONLY_FEATURES = [
         "src/clipboard/ClipboardImagePreview.tsx",
         "src/clipboard/clips-copy-routing.ts",
         "src/registry/RegistrySearch.tsx",
+        "src/shared/DisconnectDialog.tsx",
         "src/shared/use-clipboard-shortcut.ts",
         "src/shared/use-dictation-availability.ts",
       ],

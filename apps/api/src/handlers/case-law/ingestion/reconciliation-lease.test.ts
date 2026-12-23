@@ -4,6 +4,7 @@ import { getTableColumns } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pg-proxy";
 
 import type { SourceReconciliation } from "@stll/case-law-ingestion-core/ingestion-types";
+import { getPublisherRequestGate } from "@stll/case-law-ingestion-core/publisher-request-gate-hook";
 import { rejectionOf } from "@stll/property-testing/rejection";
 import { Temporal } from "@stll/time";
 
@@ -463,6 +464,7 @@ const leaseFixture = (
     expectedClaimExpiresAtMs =
       nowMs + RECONCILIATION_INGEST_BUDGET_MS + RECONCILIATION_UNIT_SETTLE_MS;
     return await runReconciliationWorkUnit({
+      publisherGate: getPublisherRequestGate(),
       adapterKey: pilot ? "cz-us" : ADAPTER_KEY,
       sourceId,
       reconciliation: {

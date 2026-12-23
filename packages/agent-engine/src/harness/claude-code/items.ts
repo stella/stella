@@ -6,6 +6,7 @@ import {
 } from "@stll/api-contract/chat-local-run-tool";
 import type { DESKTOP_RUNNER_APPROVAL_KINDS } from "@stll/api-contract/desktop-runner";
 
+import type { GivenChange } from "../approval-fields";
 import type { HarnessToolCall, HarnessToolResult } from "../events";
 import {
   type HarnessFileDiff,
@@ -425,6 +426,56 @@ const fileDiff = (
       name satisfies never;
       return panic("Unhandled Claude file tool");
   }
+};
+
+/** What the tool's input gives of the file's text, which its diff shows. */
+const writtenTexts = (
+  name: keyof typeof FILE_TOOL_PATHS,
+  input: Readonly<Record<string, unknown>>,
+): string[] => {
+  const fields = (value: unknown, names: readonly string[]) =>
+    typeof value === "object" && value !== null
+      ? names.map((field) => textOf(Reflect.get(value, field)))
+      : [];
+  switch (name) {
+    case "Write":
+      return fields(input, ["content"]);
+    case "NotebookEdit":
+      return fields(input, ["new_source"]);
+    case "Edit":
+      return fields(input, ["old_string", "new_string"]);
+    case "MultiEdit": {
+      const edits = input["edits"];
+      return Array.isArray(edits)
+        ? edits.flatMap((edit: unknown) =>
+            fields(edit, ["old_string", "new_string"]),
+          )
+        : [];
+    }
+    default:
+      name satisfies never;
+      return panic("Unhandled Claude file tool");
+  }
+};
+
+/**
+ * What an editing tool asks to do to its file, `null` for any other tool.
+ * Only a write can make a file, and `isThere` says whether this one does.
+ */
+export const givenChange = (
+  { name, input }: Pick<ClaudeToolUse, "name" | "input">,
+  isThere: (file: string) => boolean,
+): GivenChange | null => {
+  if (!isFileTool(name)) {
+    return null;
+  }
+  const { path, diff } = fileDiff(name, input);
+  return {
+    kind: name === "Write" && !isThere(path) ? "add" : "update",
+    path,
+    content: diff,
+    drawn: writtenTexts(name, input),
+  };
 };
 
 /** A call as the main thread reports it. */

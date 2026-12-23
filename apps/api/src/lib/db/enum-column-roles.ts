@@ -668,7 +668,9 @@ export const ENUM_COLUMN_ROLES = {
   library_citation_occurrences: {
     act_context_basis: ATTRIBUTE,
     evidence: ATTRIBUTE,
+    origin: ATTRIBUTE,
     relation: ATTRIBUTE,
+    resolution_reason: ATTRIBUTE,
     target_kind: ATTRIBUTE,
     temporal_basis: ATTRIBUTE,
   },
@@ -851,6 +853,10 @@ export const ENUM_COLUMN_ROLES = {
     kind: ATTRIBUTE,
     origin: ATTRIBUTE,
     severity: ATTRIBUTE,
+  },
+  skill_blind_tests: {
+    contaminations: ATTRIBUTE,
+    error_code: ATTRIBUTE,
   },
   skill_builds: {
     book_use: ATTRIBUTE,

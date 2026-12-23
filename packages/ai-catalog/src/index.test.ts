@@ -1,9 +1,6 @@
 import { describe, expect, test } from "bun:test";
 
-import {
-  getModelBenchmarkMeasurements,
-  getModelUnratedReason,
-} from "./benchmarks";
+import { getModelBenchmarkMeasurements } from "./benchmarks";
 import type { ReasoningEffort } from "./index";
 import {
   BYOK_DEFAULT_MODELS,
@@ -18,6 +15,7 @@ import {
   getModelImageInputCapability,
   getModelRate,
   getModelReasoningEfforts,
+  getModelReleaseDate,
   getOutputTokenLimit,
   isBYOKModelRoleSupported,
   isBYOKProviderRoleSupported,
@@ -158,7 +156,6 @@ describe("Claude Haiku 5.5 routes", () => {
         "max",
       ]);
       expect(getModelBenchmarkMeasurements(modelId)).toEqual([]);
-      expect(getModelUnratedReason(modelId)).toBe("too_new");
     },
   );
 
@@ -221,6 +218,17 @@ describe("output token limits", () => {
 
   test("knows no limit for an id the catalog does not list", () => {
     expect(getOutputTokenLimit("a-model-no-catalog-lists")).toBeUndefined();
+  });
+});
+
+describe("release dates", () => {
+  test("come from the catalog, through aliases too", () => {
+    expect(getModelReleaseDate("claude-opus-5-6")).toBe("2026-12-21");
+    expect(getModelReleaseDate("claude-opus-5.6")).toBe("2026-12-21");
+  });
+
+  test("are unknown for an id the catalog does not list", () => {
+    expect(getModelReleaseDate("toString")).toBeNull();
   });
 });
 

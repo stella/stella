@@ -295,6 +295,11 @@
     "type": "constraints"
   },
   {
+    "id": "constraints-library-stated-citations-constraints",
+    "lifecycle": "pending",
+    "type": "constraints"
+  },
+  {
     "id": "constraints-library-usage-organization-keys",
     "lifecycle": "pending",
     "type": "constraints"
@@ -2248,6 +2253,31 @@
     ]
   },
   {
+    "id": "indexes-monthly-invoice-reports",
+    "lifecycle": "pending",
+    "type": "indexes",
+    "indexes": [
+      {
+        "name": "invoices_org_issue_date_idx",
+        "tableName": "invoices",
+        "isUnique": false,
+        "definitionBody": "ON public.invoices USING btree (organization_id, invoice_date)"
+      },
+      {
+        "name": "invoices_org_supply_date_idx",
+        "tableName": "invoices",
+        "isUnique": false,
+        "definitionBody": "ON public.invoices USING btree (organization_id, COALESCE(taxable_supply_date, invoice_date))"
+      },
+      {
+        "name": "invoice_payments_org_paid_on_idx",
+        "tableName": "invoice_payments",
+        "isUnique": false,
+        "definitionBody": "ON public.invoice_payments USING btree (organization_id, paid_on, invoice_id) WHERE (voided_at IS NULL)"
+      }
+    ]
+  },
+  {
     "id": "indexes-number-series-allocations-invoice-idx",
     "lifecycle": "pending",
     "type": "indexes",
@@ -3227,6 +3257,11 @@
   },
   {
     "id": "repairs-library-last-editor-constraint-validations",
+    "lifecycle": "pending",
+    "type": "repairs"
+  },
+  {
+    "id": "repairs-library-stated-citations-constraint-validation",
     "lifecycle": "pending",
     "type": "repairs"
   },

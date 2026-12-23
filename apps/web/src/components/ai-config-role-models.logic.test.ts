@@ -61,10 +61,10 @@ const GOOGLE_DEFAULTS = {
 } satisfies RoleModelSelections;
 const ANTHROPIC_DEFAULTS = {
   chat: { provider: "anthropic", modelId: "claude-opus-5-5" },
-  fast: { provider: "anthropic", modelId: "claude-haiku-5-5" },
+  fast: { provider: "anthropic", modelId: "claude-sonnet-5-6" },
   reasoning: { provider: "anthropic", modelId: "claude-opus-5-5" },
   pdf: { provider: "anthropic", modelId: "claude-opus-5-5" },
-  browse: { provider: "anthropic", modelId: "claude-haiku-5-5" },
+  browse: { provider: "anthropic", modelId: "claude-sonnet-5-6" },
 } satisfies RoleModelSelections;
 const OPENAI_DEFAULTS = {
   chat: { provider: "openai", modelId: "gpt-6-sol" },
@@ -75,10 +75,10 @@ const OPENAI_DEFAULTS = {
 } satisfies RoleModelSelections;
 const OPENROUTER_DEFAULTS = {
   chat: { provider: "openrouter", modelId: "openai/gpt-6-sol" },
-  fast: { provider: "openrouter", modelId: "anthropic/claude-haiku-5.5" },
+  fast: { provider: "openrouter", modelId: "anthropic/claude-sonnet-5.6" },
   reasoning: { provider: "openrouter", modelId: "openai/gpt-6-sol" },
   pdf: { provider: "openrouter", modelId: "openai/gpt-6-sol" },
-  browse: { provider: "openrouter", modelId: "anthropic/claude-haiku-5.5" },
+  browse: { provider: "openrouter", modelId: "anthropic/claude-sonnet-5.6" },
 } satisfies RoleModelSelections;
 const MISTRAL_DEFAULTS = {
   chat: { provider: "mistral", modelId: "mistral-large-4" },
@@ -210,7 +210,7 @@ describe("BYOK provider and model configuration", () => {
       fast: { provider: "openai", modelId: "gpt-5.4-mini" },
       reasoning: { provider: "anthropic", modelId: "claude-opus-5-5" },
       pdf: { provider: "anthropic", modelId: "claude-opus-5-5" },
-      browse: { provider: "anthropic", modelId: "claude-haiku-5-5" },
+      browse: { provider: "anthropic", modelId: "claude-sonnet-5-6" },
     });
   });
 

@@ -162,6 +162,13 @@ testPostgresWriteWorkflow(
                 parseStatus: "ready",
                 parseError: null,
                 sectionCount: 1,
+                statedLinks: {
+                  type: "stored",
+                  stated: 0,
+                  found: 0,
+                  notChecked: 0,
+                  notFound: 0,
+                },
               }),
             },
             created: (revisionId) => ({

@@ -1,4 +1,5 @@
 import {
+  registerSharedPublisherGate,
   resetPublisherGateFixtures,
   withPublisherGateFixture,
 } from "./publisher-request-gate";
@@ -60,6 +61,8 @@ import { isRecord } from "@/api/lib/type-guards";
 import { readPublisherFixture } from "@/api/tests/helpers/publisher-read";
 import { createTestFetch } from "@/api/tests/helpers/test-fetch";
 import { asFetchMock } from "@/api/tests/helpers/test-tool-set";
+
+registerSharedPublisherGate();
 
 const testFetchState = createTestFetch();
 

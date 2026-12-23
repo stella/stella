@@ -101,6 +101,45 @@ describe("what a reader of a shared thread receives", () => {
     expect(notice.review.proposalId).toBeDefined();
   });
 
+  test("what a run asked its sender stays out of a reader's stream and its snapshot", async () => {
+    const metadata = {
+      localRunRequests: [{ requestId: "request-1", ask: { paths: ["/x"] } }],
+      localRunNotices: [{ kind: "agent_notice" }],
+      unknownToThisReader: true,
+      turnTiming: null,
+      tanstack: { model: "model" },
+    };
+    const shown = { turnTiming: null, tanstack: { model: "model" } };
+    const none = async () => await Promise.resolve([]);
+    for (const type of [
+      EventType.TEXT_MESSAGE_START,
+      EventType.TEXT_MESSAGE_END,
+      EventType.REASONING_MESSAGE_END,
+    ] as const) {
+      const event = asTestRaw<StreamChunk>({
+        type,
+        messageId: "answer",
+        metadata,
+      });
+      expect(await readerReplayChunk(event, none)).toEqual(
+        asTestRaw<StreamChunk>({ type, messageId: "answer", metadata: shown }),
+      );
+    }
+    const snapshot = buildWireSnapshot([
+      {
+        id: "answer",
+        role: "assistant",
+        parts: [{ type: "text", content: "Answer" }],
+        metadata,
+      },
+    ]);
+    const read = await readerReplayChunk(snapshot, none);
+    expect(JSON.stringify(read)).not.toMatch(
+      /localRunRequests|localRunNotices|unknownToThisReader/u,
+    );
+    expect(JSON.stringify(read)).toContain("Answer");
+  });
+
   test("a run's end reaches a reader as its identity alone", () => {
     expect(
       readerStreamChunk(
@@ -179,7 +218,7 @@ describe("what a reader of a shared thread receives", () => {
       image: null,
     });
     const authorship = {
-      type: "shared" as const,
+      type: "members" as const,
       owner: person("owner"),
       authors: [
         {
@@ -207,7 +246,7 @@ describe("what a reader of a shared thread receives", () => {
     // A thread shared with no one is its owner's alone, whole: the page is
     // the very messages it was read as, byte for byte.
     const privatePage = callerVisibleMessages({
-      authorship: { type: "private" },
+      authorship: { type: "owner" },
       callerId: "owner",
       messages,
     });

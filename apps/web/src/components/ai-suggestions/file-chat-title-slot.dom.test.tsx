@@ -46,7 +46,7 @@ const threadRead = (threadExists: boolean): ChatThreadFetched => ({
   threadRevision: null,
   activeSkill: null,
   access: { type: "owner", sharing: "private" },
-  authorship: { type: "private" },
+  authorship: { type: "owner" },
   threadExists,
   usedAnonymization: false,
   webSearchAvailable: false,

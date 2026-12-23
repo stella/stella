@@ -68,6 +68,24 @@ export const LIBRARY_CITATION_RESOLUTION_STATUSES = [
 export type LibraryCitationResolutionStatus =
   (typeof LIBRARY_CITATION_RESOLUTION_STATUSES)[number];
 
+/** Whether a citation was read from the text or linked by the book's author. */
+export const LIBRARY_CITATION_ORIGINS = ["detected", "stated"] as const;
+export type LibraryCitationOrigin = (typeof LIBRARY_CITATION_ORIGINS)[number];
+
+/** Why the target of a stated link could not be confirmed. */
+export const LIBRARY_CITATION_RESOLUTION_REASONS = [
+  "act_not_held",
+  "no_text_on_date",
+  "provision_not_found",
+  "decision_not_held",
+  "address_not_understood",
+  "reference_not_found",
+  /** The target is understood, and nothing held here can confirm it. */
+  "not_checked",
+] as const;
+export type LibraryCitationResolutionReason =
+  (typeof LIBRARY_CITATION_RESOLUTION_REASONS)[number];
+
 /** Public legal corpus target kind referenced by a library occurrence. */
 export const LIBRARY_CITATION_TARGET_KINDS = [
   "statute_provision",
@@ -155,11 +173,13 @@ export const LIBRARY_WORK_AUTHORS_MAX_COUNT = 32;
 export const LIBRARY_EDITION_LABEL_MAX_LENGTH = 128;
 export const LIBRARY_PUBLICATION_YEAR_MIN = 1400;
 export const LIBRARY_PUBLICATION_YEAR_MAX = 2100;
+export const LIBRARY_PUBLISHER_MAX_LENGTH = 160;
 export const LIBRARY_ISBN_MAX_LENGTH = 32;
 export const LIBRARY_JURISDICTION_MIN_LENGTH = 2;
 export const LIBRARY_JURISDICTION_MAX_LENGTH = 16;
 export const LIBRARY_LANGUAGE_MAX_LENGTH = 16;
 export const LIBRARY_ELI_MAX_LENGTH = 512;
+export const LIBRARY_STATED_ADDRESS_MAX_LENGTH = 2048;
 export const LIBRARY_ANCHOR_MAX_LENGTH = 256;
 export const LIBRARY_SEARCH_QUERY_MAX_LENGTH = 200;
 export const LIBRARY_MIN_NON_EMPTY_LENGTH = 1;

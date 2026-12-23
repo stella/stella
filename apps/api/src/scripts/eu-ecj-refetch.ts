@@ -3,6 +3,7 @@ import { eq } from "drizzle-orm";
 
 import { withPublisherRequestRateLimit } from "@stll/case-law-adapters/publisher-policy";
 import { ADAPTER_KEYS } from "@stll/case-law-ingestion-core/case-law-consts";
+import type { RegisteredPublisherGate } from "@stll/case-law-ingestion-core/publisher-request-gate-hook";
 import { printError } from "@stll/errors";
 
 import { caseLawSources } from "@/api/db/schema";
@@ -24,6 +25,7 @@ import { DECISION_REFRESH } from "@/api/handlers/case-law/ingestion/pipeline/typ
 import { enterCaseLawMaintenanceLane } from "@/api/lib/case-law/maintenance-lane";
 import type { CaseLawSourceIngestionLease } from "@/api/lib/legal-search/case-law-source-ingestion-lease";
 import { holdCaseLawSourceIngestionLease } from "@/api/lib/legal-search/case-law-source-ingestion-lease";
+import { registerSharedPublisherGate } from "@/api/lib/rate-limit/publisher-request-gate";
 import { refreshCorpusS3, refreshS3 } from "@/api/lib/s3";
 import {
   openEcjFormexRefreshSource,
@@ -77,6 +79,7 @@ const USAGE = `Usage: bun run src/scripts/eu-ecj-refetch.ts [options]
 A publisher rate-limit stop exits 1; resume after its reported cooldown.`;
 
 type FormexOnlyOptions = {
+  publisherGate: RegisteredPublisherGate;
   flagValue: ReturnType<typeof operatorFlags>["flagValue"];
   apply: boolean;
   limit: number | null;
@@ -128,6 +131,7 @@ export const acquireFormexBatch = async <TDb, TLease>({
 };
 
 const runStoredFormexRefresh = async ({
+  publisherGate,
   idsFile,
   apply,
   limit,
@@ -150,6 +154,7 @@ const runStoredFormexRefresh = async ({
   process.once("SIGTERM", interrupt);
   try {
     return await runEcjFormexRefresh({
+      publisherGate,
       signal: interruption.signal,
       ingestionDb,
       sourceId: source.id,
@@ -175,6 +180,7 @@ const runStoredFormexRefresh = async ({
 };
 
 const runFormexOnly = async ({
+  publisherGate,
   flagValue,
   apply,
   limit,
@@ -196,7 +202,14 @@ const runFormexOnly = async ({
     );
     return 1;
   }
-  const summary = await refresh({ idsFile, apply, limit, after, resultsOut });
+  const summary = await refresh({
+    publisherGate,
+    idsFile,
+    apply,
+    limit,
+    after,
+    resultsOut,
+  });
   if (summary === null) {
     return 1;
   }
@@ -302,15 +315,23 @@ type CelexRefreshOptions = Omit<FormexOnlyOptions, "resultsOut"> & {
   delayMs: number;
   failedOutPath: string;
 };
-const readCelexUnderLease = async (
-  celex: string,
-  sourceLease: Pick<CaseLawSourceIngestionLease, "beforeRemoteEffect">,
-  counts: { variantsExpected: number },
-) => {
+type ReadCelexUnderLeaseOptions = {
+  celex: string;
+  publisherGate: RegisteredPublisherGate;
+  sourceLease: Pick<CaseLawSourceIngestionLease, "beforeRemoteEffect">;
+  counts: { variantsExpected: number };
+};
+const readCelexUnderLease = async ({
+  celex,
+  publisherGate,
+  sourceLease,
+  counts,
+}: ReadCelexUnderLeaseOptions) => {
   // The expected listing count detects variants missing from the full read.
   const expected = await sourceLease.beforeRemoteEffect(
     async () =>
       await listCelexVariants({
+        publisherGate,
         celexNumbers: [celex],
         signal: AbortSignal.timeout(ECJ_LISTING_TIMEOUT_MS),
       }),
@@ -319,6 +340,7 @@ const readCelexUnderLease = async (
   const results = await sourceLease.beforeRemoteEffect(
     async () =>
       await readDecisionsByCelex({
+        publisherGate,
         celexNumbers: [celex],
         signal: AbortSignal.timeout(CELEX_FETCH_TIMEOUT_MS),
       }),
@@ -372,6 +394,7 @@ export const createCelexRefetchTracker = () => {
 };
 
 const runCelexRefresh = async ({
+  publisherGate,
   flagValue,
   apply,
   limit,
@@ -493,11 +516,12 @@ const runCelexRefresh = async ({
         lastAttempted = celex;
         const outcome = await tracker.visit(celex, async () => {
           let celexFailed = false;
-          const { expected, results } = await readCelexUnderLease(
+          const { expected, results } = await readCelexUnderLease({
             celex,
+            publisherGate,
             sourceLease,
             counts,
-          );
+          });
           if (results.length < expected.length) {
             // The missing variants stay stored as they were; the CELEX goes to
             // the failed set so a retry revisits every variant.
@@ -591,20 +615,23 @@ const runCelexRefresh = async ({
 const MISSING_LANGUAGES_FLAG = "--missing-languages";
 
 type EuEcjRefetchOptions = {
+  /** The gate this process registered; its publisher requests wait on it. */
+  publisherGate: RegisteredPublisherGate;
   formexRefresh?: typeof runStoredFormexRefresh;
   missingLanguages?: typeof runEuEcjLanguageBackfill;
 };
 export const runEuEcjRefetch = async (
   argv: readonly string[],
   {
+    publisherGate,
     formexRefresh = runStoredFormexRefresh,
     missingLanguages = runEuEcjLanguageBackfill,
-  }: EuEcjRefetchOptions = {},
+  }: EuEcjRefetchOptions,
 ): Promise<number> => {
   if (argv[0] === "--maintenance") {
     const { runEuEcjMaintenance } =
       await import("@/api/scripts/eu-ecj-maintenance");
-    return await runEuEcjMaintenance(argv.slice(1));
+    return await runEuEcjMaintenance(argv.slice(1), publisherGate);
   }
   if (
     argv.some(
@@ -624,6 +651,7 @@ export const runEuEcjRefetch = async (
   if (argv.includes(MISSING_LANGUAGES_FLAG)) {
     return await missingLanguages(
       argv.filter((arg) => arg !== MISSING_LANGUAGES_FLAG),
+      publisherGate,
     );
   }
   if (argv.includes("--help") || argv.includes("-h")) {
@@ -665,6 +693,7 @@ export const runEuEcjRefetch = async (
       }
       if (hasFlag("formex-only")) {
         return await runFormexOnly({
+          publisherGate,
           refresh: formexRefresh,
           flagValue,
           apply,
@@ -678,6 +707,7 @@ export const runEuEcjRefetch = async (
         return 1;
       }
       return await runCelexRefresh({
+        publisherGate,
         flagValue,
         apply,
         limit,
@@ -690,5 +720,6 @@ export const runEuEcjRefetch = async (
 };
 
 if (import.meta.main) {
-  process.exit(await runEuEcjRefetch(process.argv.slice(2)));
+  const publisherGate = registerSharedPublisherGate();
+  process.exit(await runEuEcjRefetch(process.argv.slice(2), { publisherGate }));
 }

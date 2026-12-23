@@ -35,9 +35,9 @@ type EnsureAccount = (options?: EnsureAccountOptions) => AccountGateOutcome;
  * `no-custom-account-modal` keeps it that way.
  */
 export const useRequireAccount = (): EnsureAccount => {
-  // The session itself, not the provider around it: the public shell mounts
-  // `AuthenticatedUserProvider` only once the session read resolves, so
-  // provider absence alone cannot tell a visitor from a member still loading.
+  // The session itself, not the provider around it: `AuthenticatedUserProvider`
+  // holds no user until the session read resolves, so it alone cannot tell a
+  // visitor from a member still loading.
   const authStatus = useClientAuthStatus();
   const requestSignIn = usePublicSignInRequest();
   const navigate = useNavigate();

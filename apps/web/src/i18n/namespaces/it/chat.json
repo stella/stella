@@ -196,6 +196,7 @@
       "deny": "Nega",
       "externalMcpDescription": "Verranno inviate solo le informazioni necessarie per questa chiamata allo strumento.",
       "externalMcpQuestion": "stella può inviare questa richiesta a {provider}?",
+      "externalMcpToolQuestion": "stella può eseguire «{tool}» in {provider}?",
       "searchAllPastChatsDescription": "Questa ricerca include anche le tue chat su altre pratiche.",
       "searchAllPastChatsQuestion": "Cercare in tutte le tue chat?",
       "uploadedDocumentPlaceholder": "(documento caricato)"
@@ -209,6 +210,7 @@
       "noAnswer": "Nessuna risposta",
       "noOptionsSelected": "Non ci sono opzioni selezionate da deselezionare.",
       "placeholder": "La tua risposta",
+      "replyPlaceholder": "Rispondi o scegli un'opzione qui sopra",
       "rerun": "Riesegui da qui",
       "submit": "Invia risposte",
       "waitsForOthers": "In attesa delle altre risposte"
@@ -508,6 +510,23 @@
       "sendKeepFiles": "Invia e mantieni i file"
     },
     "localRun": {
+      "approvalAgentRemembers": "L’agente sul computer decide che cosa ricordare di questa risposta.",
+      "approvalAlsoAllows": "Consentendo questa azione consenti anche:",
+      "approvalAlsoAllowsInConversation": "Consentendola nella conversazione consenti anche, senza altre richieste:",
+      "approvalChangeAdd": "Crea file",
+      "approvalChangeMove": "Sposta file",
+      "approvalChangeUpdate": "Modifica file",
+      "approvalCommand": "Comando completo",
+      "approvalCommandShortened": "È mostrato solo l’inizio del comando.",
+      "approvalCommandShow": "Mostra il comando completo",
+      "approvalContentShow": "Mostra contenuto",
+      "approvalGrantFolder": "Tutto il contenuto della cartella",
+      "approvalGrantRule": "Ogni azione che corrisponde alla regola",
+      "approvalGrantTool": "Ogni uso dello strumento",
+      "approvalLinesNotShown": "{count, plural, one {# riga non è mostrata.} many {# righe non sono mostrate.} other {# righe non sono mostrate.}}",
+      "approvalMorePaths": "{count, plural, one {e # altro file} many {e altri # file} other {e altri # file}}",
+      "approvalPaths": "File e cartelle",
+      "approvalScopeUnknown": "Non si sa quali file siano interessati né cos’altro venga consentito.",
       "backgroundTasks": "{count, plural, one {# attività in background in esecuzione} many {# attività in background in esecuzione} other {# attività in background in esecuzione}}",
       "desktopSettingsSteps": "In stella desktop sul tuo computer, apri Impostazioni › Generale › Abbonamenti AI.",
       "errorActionsUnchecked": "L’agente di programmazione sul tuo computer non è riuscito a verificare alcune delle sue azioni, che quindi non sono state eseguite. Scegli un’altra opzione in Permessi in modo che ti chieda conferma, poi invia di nuovo.",
@@ -540,6 +559,8 @@
       "limitResumeScheduled": "Continua automaticamente alle {time}.",
       "notices": {
         "agentNotice": "L’agente di programmazione sul tuo computer ha segnalato un problema ed è andato avanti. Se la risposta non sembra corretta, controlla l’agente su quel computer o invia di nuovo il messaggio.",
+        "approvalChanged": "L’agente di programmazione sul tuo computer ha modificato un’azione dopo averti chiesto il permesso, quindi la tua approvazione non è stata usata e l’azione è stata rifiutata. Chiedila di nuovo se la vuoi ancora.",
+        "approvalNotShown": "L’agente di programmazione sul tuo computer ha chiesto di eseguire un’azione che non era possibile mostrare per intero, quindi è stata rifiutata. Chiedi il lavoro in passaggi più piccoli.",
         "browserUnavailable": "Non è stato possibile avviare il browser per questo messaggio, quindi l’agente ha lavorato senza.",
         "configWarning": "L’agente di programmazione sul tuo computer ha segnalato un problema con le proprie impostazioni ed è andato avanti. Se qualcosa non torna, controlla le sue impostazioni su quel computer.",
         "recovered": "Il modello ha risposto di nuovo dopo il nuovo tentativo dell’agente di programmazione sul tuo computer.",
@@ -769,6 +790,16 @@
     "removeSuggestion": "(rimuovi)",
     "renameThread": "Rinomina conversazione",
     "renameUnavailableEmptyThread": "Invia prima un messaggio, poi la conversazione potrà essere rinominata.",
+    "replyKept": {
+      "answerUnconfirmed": "La tua risposta potrebbe essere arrivata. Controlla la conversazione prima di inviarla di nuovo.",
+      "messageRefused": "Le tue scelte sono state inviate, ma il messaggio no",
+      "messageUnconfirmed": "L’agente potrebbe non aver ricevuto il tuo messaggio. Controlla la sua risposta prima di inviarlo di nuovo.",
+      "notSent": "La tua risposta non è stata inviata. Riprova.",
+      "partialNotTaken": "Questa versione di stella desktop accetta solo le risposte a tutte le domande insieme. Aggiorna stella desktop o rispondi a ogni domanda nella scheda.",
+      "questionClosed": "Questa domanda non è più aperta, quindi la tua risposta non è stata inviata.",
+      "secretInCard": "Una scheda chiede un dato segreto. Inseriscilo nella scheda; il tuo messaggio non è stato inviato.",
+      "tooLong": "Il tuo messaggio è troppo lungo per rispondere a questa domanda. Accorcialo e invialo di nuovo."
+    },
     "requestSecret": {
       "checkingTarget": "Verifica dei dettagli del connettore…",
       "confirmReceiptOnly": "Conferma che il connettore deve ricevere solo una ricevuta.",

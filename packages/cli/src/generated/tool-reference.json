@@ -1601,6 +1601,20 @@
   },
   {
     "access": "write",
+    "command": ["capability", "invoice-reports", "monthly-export"],
+    "description": "Download a monthly ZIP of accessible invoice PDFs, document, payment and VAT tables, and optional accounting XML by seller and currency. Use the same month, basis and revision as invoice-reports.monthly.get. Choose none for no XML.",
+    "name": "capability:invoice-reports.monthly.export",
+    "title": "invoice-reports.monthly.export"
+  },
+  {
+    "access": "read",
+    "command": ["capability", "invoice-reports", "monthly-get"],
+    "description": "Preview monthly issued documents and cash movements across accessible matters, grouped by seller and currency. Amounts are minor units. Outstanding is current for the selected documents. Returns the revision needed by invoice-reports.monthly.export.",
+    "name": "capability:invoice-reports.monthly.get",
+    "title": "invoice-reports.monthly.get"
+  },
+  {
+    "access": "write",
     "command": ["capability", "invoices", "corrections-create"],
     "description": "Correct a VAT payer's invoice that already reached the client (its removal.type from invoices.get is correct-only): creates a draft credit note crediting the amount of every line (the work stays billed) and a draft replacement invoice with the original's buyer, dates, currency and lines as editable manual lines, whose correctsInvoiceId names the original. Edit the replacement, then finalize both with invoices.transition. Returns creditNoteId and replacementInvoiceId. Any other invoice is refused: delete it with invoices.delete, or follow the hint of invoice_removal_blocked.",
     "name": "capability:invoices.corrections.create",
@@ -1679,7 +1693,7 @@
   {
     "access": "write",
     "command": ["capability", "invoices", "payments-create"],
-    "description": "Record a payment on a finalized or sent invoice: amount in minor units of the invoice currency, paidOn no later than today. Reaching the total marks it paid; more than the outstanding amount is refused.",
+    "description": "Record a payment on a finalized or sent invoice: amount in minor units of the invoice currency, paidOn no later than today. Reaching the total marks it paid; more than the outstanding amount is refused. On a credit note this records money refunded, limited to its refundLimit and dated on or after issue.",
     "name": "capability:invoices.payments.create",
     "title": "invoices.payments.create"
   },
@@ -1994,14 +2008,14 @@
   {
     "access": "write",
     "command": ["capability", "library", "imports-uploads-create"],
-    "description": "Open a presigned upload slot for a DOCX, PDF, or EPUB file to inspect or commit into the organization library.",
+    "description": "Open a presigned upload slot for a DOCX, PDF, EPUB, or Markdown file to inspect or commit into the organization library.",
     "name": "capability:library.imports.uploads.create",
     "title": "library.imports.uploads.create"
   },
   {
     "access": "write",
     "command": ["capability", "library", "imports-uploads-previews-create"],
-    "description": "Inspect 1 to 100 presigned library import uploads to derive bibliographic metadata, detect duplicates, group multi-file parts, and suggest existing works or editions.",
+    "description": "Inspect 1 to 100 presigned library import uploads to derive bibliographic metadata, check the links to the law a Markdown book states, detect duplicates, group multi-file parts, and suggest existing works or editions.",
     "name": "capability:library.imports.uploads.previews.create",
     "title": "library.imports.uploads.previews.create"
   },

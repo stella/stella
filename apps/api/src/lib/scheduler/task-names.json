@@ -85,6 +85,8 @@
     "search.repairProjections",
     "search.repairSemanticTimestamps",
     "sharepoint.syncPoll",
+    "skillBlindTests.reconcileQueuedRuns",
+    "skillBlindTests.sweepExpired",
     "softLaw.sync",
     "styleSets.reconcilePackageCleanups",
     "templates.cleanDeletionObjects",

@@ -41,6 +41,8 @@ type DeclarationOptions = {
   sources: ReadonlyMap<string, string>;
   /** Derived from the reviewed invoice management route group. */
   invoiceManagementFiles?: ReadonlySet<string>;
+  /** Generation passes one; checks read every module anew. */
+  summaryStore?: ModuleSummaryStore | undefined;
 };
 export type FeatureAccessDeclarationViolation = {
   file: string;
@@ -575,6 +577,16 @@ const summarizeModule = (ast: DeclarationSource): ModuleSummary => {
   };
 };
 
+/** Summaries kept outside the process; see `module-summary-store.ts`. */
+export type ModuleSummaryStore = {
+  readonly read: (file: string, source: string) => ModuleSummary | undefined;
+  readonly write: (
+    file: string,
+    source: string,
+    summary: ModuleSummary,
+  ) => void;
+};
+
 /**
  * Summaries by file name, reused across validations in one process (the
  * capability exporter validates on every export). A hit needs the identical
@@ -584,12 +596,20 @@ const moduleSummaries = new Map<
   string,
   { source: string; summary: ModuleSummary }
 >();
-export const moduleSummary = (file: string, source: string): ModuleSummary => {
+export const moduleSummary = (
+  file: string,
+  source: string,
+  store?: ModuleSummaryStore,
+): ModuleSummary => {
   const cached = moduleSummaries.get(file);
   if (cached?.source === source) {
     return cached.summary;
   }
-  const summary = summarizeModule(parseDeclarationSource(file, source));
+  let summary = store?.read(file, source);
+  if (summary === undefined) {
+    summary = summarizeModule(parseDeclarationSource(file, source));
+    store?.write(file, source, summary);
+  }
   moduleSummaries.set(file, { source, summary });
   return summary;
 };
@@ -604,9 +624,15 @@ class DeclarationSourceGraph {
   >();
   readonly sources: ReadonlyMap<string, string>;
   private readonly registry: FeatureRegistry;
-  constructor(sources: ReadonlyMap<string, string>, registry: FeatureRegistry) {
+  private readonly summaryStore: ModuleSummaryStore | undefined;
+  constructor(
+    sources: ReadonlyMap<string, string>,
+    registry: FeatureRegistry,
+    summaryStore?: ModuleSummaryStore,
+  ) {
     this.sources = sources;
     this.registry = registry;
+    this.summaryStore = summaryStore;
   }
   sourceFile(file: string) {
     const cached = this.parsed.get(file);
@@ -623,7 +649,9 @@ class DeclarationSourceGraph {
   }
   summary(file: string) {
     const source = this.sources.get(file);
-    return source === undefined ? undefined : moduleSummary(file, source);
+    return source === undefined
+      ? undefined
+      : moduleSummary(file, source, this.summaryStore);
   }
   resolve(from: string, specifier: string) {
     const base = moduleBase(from, specifier);
@@ -1340,9 +1368,14 @@ export const validateFeatureAccessDeclarations = ({
   endpoints,
   sources,
   invoiceManagementFiles = new Set<string>(),
+  summaryStore,
 }: DeclarationOptions): FeatureAccessDeclarationViolation[] => {
   const dispatch = dispatchEntryEndpoints(sources);
-  const graph = new DeclarationSourceGraph(dispatch.sources, registry);
+  const graph = new DeclarationSourceGraph(
+    dispatch.sources,
+    registry,
+    summaryStore,
+  );
   const tasks = new Map<string, DeclarationOptions["endpoints"][number]>();
   for (const entry of dispatch.entries) {
     const summary = graph.summary(entry.file);

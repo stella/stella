@@ -85,6 +85,7 @@ test.each([400, 580, 1440])(
           </header>
           <DecisionWorkspace
             aiMode="gated"
+            onRequestAnalysis={() => {}}
             decision={decision}
             rest={DOCUMENT_REST_COMPLETE}
             decisionId={decision.id}

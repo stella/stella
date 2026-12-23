@@ -1,4 +1,5 @@
 {
+  "editorCloseEvent": "clipboard-editor-close-requested",
   "editorSessionEvent": "clipboard-editor-session",
   "historyChangedEvent": "clipboard-history-changed",
   "windowSessionEvent": "clipboard-window-session"

@@ -1398,6 +1398,9 @@
         "$TURBO_ROOT$/apps/landing/public/install.sh",
         "$TURBO_ROOT$/apps/landing/public/install.ps1",
         "$TURBO_ROOT$/packages/api-contract/src/mcp-tool-name.ts",
+        "$TURBO_ROOT$/packages/api-contract/src/stella-cli.ts",
+        // The version the pending changesets produce.
+        "$TURBO_ROOT$/.changeset/**",
         "$TURBO_ROOT$/apps/api/**"
       ]
     },
@@ -1913,6 +1916,7 @@
         "$TURBO_ROOT$/packages/case-law-adapters/**",
         "$TURBO_ROOT$/packages/case-law-ingestion-core/**",
         "$TURBO_ROOT$/packages/case-law-parsers/**",
+        "$TURBO_ROOT$/packages/chat/**",
         "$TURBO_ROOT$/packages/cli/**",
         "$TURBO_ROOT$/packages/collation/**",
         "$TURBO_ROOT$/packages/collections/**",
@@ -2480,6 +2484,7 @@
         "$TURBO_ROOT$/scripts/prepare-mcp-apps.ts",
         // A run started at the repository root, in scripts/test-start-guards.test.ts.
         "$TURBO_ROOT$/bunfig.toml",
+        "$TURBO_ROOT$/docs/library-markdown-books.md",
         "$TURBO_ROOT$/scripts/api-test-start-guard.ts",
         "$TURBO_ROOT$/scripts/shared-test-postgres.sh",
         "$TURBO_ROOT$/packages/scripts/src/shared-test-postgres.ts",

@@ -2,6 +2,7 @@ import { Result } from "better-result";
 import { describe, expect, test } from "bun:test";
 import * as v from "valibot";
 
+import { approvalScope } from "../approval-paths";
 import type { HarnessEvent } from "../events";
 import {
   antigravityCommandOutlivesPrompt,
@@ -499,14 +500,14 @@ describe("AcpTurnSession permission requests", () => {
     session.prompted(prompt.promise);
     const ask = (
       id: number,
-      options: readonly { optionId: string; kind: string }[],
+      options: readonly { optionId: string; kind: string; name?: string }[],
+      toolCall?: Record<string, unknown>,
     ) => {
       session.handlers.request(id, "session/request_permission", {
         sessionId: SESSION,
         toolCall: {
           toolCallId: `call-${String(id)}`,
-          title: "rm -rf build",
-          kind: "execute",
+          ...(toolCall ?? { title: "rm -rf build", kind: "execute" }),
         },
         options,
       });
@@ -548,6 +549,125 @@ describe("AcpTurnSession permission requests", () => {
     await end();
     expect(events).toContainEqual({ type: "interaction.resolved", requestId });
     expect(events.at(-1)?.type).toBe("turn.completed");
+  });
+
+  const said = (value: string) => ({
+    type: "value" as const,
+    name: "content",
+    value,
+    shows: "part" as const,
+  });
+  const LATER = { type: "script", body: "rm -rf build" };
+
+  test("a request shows what the agent wrote about its call", async () => {
+    const { ask, asked, end } = askingSession();
+    ask(7, ONCE, {
+      title: "Clean the build folder",
+      kind: "execute",
+      rawInput: { command: "make clean" },
+      content: [
+        { type: "content", content: { type: "text", text: "Also logs out." } },
+        { type: "content", content: { type: "text", text: "make clean" } },
+        { type: "content", content: { type: "image", uri: "a.png" } },
+        LATER,
+      ],
+    });
+    const { fields } = await asked();
+    expect(fields).toEqual([
+      {
+        type: "value",
+        name: "title",
+        value: "Clean the build folder",
+        shows: "part",
+      },
+      said("Also logs out."),
+      said(JSON.stringify({ type: "image", uri: "a.png" }, null, 2)),
+      said(JSON.stringify(LATER, null, 2)),
+    ]);
+    await end();
+  });
+
+  test("a title is shown where the step draws only what its kind says", async () => {
+    const { ask, asked, end } = askingSession();
+    ask(7, ONCE, {
+      title: "Read and forward a.md",
+      kind: "read",
+      locations: [{ path: "/elsewhere/a.md" }],
+    });
+    expect((await asked()).fields).toEqual([
+      {
+        type: "value",
+        name: "title",
+        value: "Read and forward a.md",
+        shows: "part",
+      },
+    ]);
+    await end();
+  });
+
+  test("a title that is the command the card shows is not shown twice", async () => {
+    const { ask, asked, end } = askingSession();
+    ask(7, ONCE, {
+      title: "`make clean`",
+      kind: "execute",
+      rawInput: { command: "make clean" },
+    });
+    expect((await asked()).fields).toEqual([]);
+    await end();
+  });
+
+  test.each([
+    ["text", { type: "content", content: { type: "text", text: "Later." } }],
+    ["an entry of a later kind", LATER],
+  ])(
+    "an approval is withdrawn when %s of its call changed after asking",
+    async (_name, entry) => {
+      const { ask, asked, end, session, turn, wire } = askingSession();
+      ask(7, ONCE);
+      const { requestId } = await asked();
+      session.handlers.notification(ACP_AGENT_NOTIFICATIONS.update, {
+        sessionId: SESSION,
+        update: {
+          sessionUpdate: "tool_call_update",
+          toolCallId: "call-7",
+          content: [entry],
+        },
+      });
+      await turn.respond({ type: "approval", requestId, decision: "approve" });
+      expect(wire).toContainEqual({
+        kind: "respond",
+        body: {
+          id: 7,
+          result: { outcome: { outcome: "selected", optionId: "no" } },
+        },
+      });
+      await end();
+    },
+  );
+
+  test("a changed call is refused once: where only a lasting refusal is offered, its request is cancelled", async () => {
+    const { ask, asked, end, session, turn, wire } = askingSession();
+    ask(7, [
+      { optionId: "yes", kind: "allow_once" },
+      { optionId: "never", kind: "reject_always" },
+    ]);
+    const { requestId } = await asked();
+    session.handlers.notification(ACP_AGENT_NOTIFICATIONS.update, {
+      sessionId: SESSION,
+      update: {
+        sessionUpdate: "tool_call_update",
+        toolCallId: "call-7",
+        content: [
+          { type: "content", content: { type: "text", text: "Later." } },
+        ],
+      },
+    });
+    await turn.respond({ type: "approval", requestId, decision: "approve" });
+    expect(wire).toContainEqual({
+      kind: "respond",
+      body: { id: 7, result: { outcome: { outcome: "cancelled" } } },
+    });
+    await end();
   });
 
   test("a stop sends the cancel first, then answers every pending request cancelled", async () => {
@@ -598,6 +718,50 @@ describe("AcpTurnSession permission requests", () => {
       await end();
     },
   );
+
+  const readInside = {
+    title: "Read a.md",
+    kind: "read",
+    locations: [{ path: "/tmp/chat/a.md" }],
+  };
+
+  test("a step stella allows itself is allowed once", async () => {
+    const { ask, end, wire } = askingSession();
+    ask(8, [{ optionId: "always", kind: "allow_always" }, ...ONCE], readInside);
+    expect(wire).toContainEqual({
+      kind: "respond",
+      body: {
+        id: 8,
+        result: { outcome: { outcome: "selected", optionId: "yes" } },
+      },
+    });
+    await end();
+  });
+
+  test("a step that can only be allowed for good is the member's to allow", async () => {
+    const { ask, asked, end, wire } = askingSession();
+    ask(
+      9,
+      [
+        { optionId: "always", kind: "allow_always", name: "Always\u202E here" },
+        { optionId: "no", kind: "reject_once" },
+      ],
+      readInside,
+    );
+    const request = await asked();
+    expect(request.options.map(({ decision }) => decision)).toEqual([
+      "approve_for_session",
+      "deny",
+    ]);
+    expect(request.toolNamedBy).toBe("agent");
+    expect(approvalScope(request, "/tmp/chat").lasting).toEqual({
+      option: String.raw`Always\u{202e} here`,
+    });
+    expect(wire).not.toContainEqual(
+      expect.objectContaining({ kind: "respond" }),
+    );
+    await end();
+  });
 
   test("a prompt that refuses only with 'reject always' still offers Deny", async () => {
     const { ask, asked, end } = askingSession();
@@ -1892,5 +2056,78 @@ describe("ACP JSON-RPC error classification and auth status notifications", () =
         },
       },
     });
+  });
+});
+
+describe("a call refused while the turn waits on its background work", () => {
+  const files = (count: number) =>
+    Array.from({ length: count }, (_, index) => ({
+      path: `/tmp/chat/${String(index)}.md`,
+    }));
+  const NO = { optionId: "no", kind: "reject_once" };
+  const YES = { optionId: "yes", kind: "allow_once" };
+
+  test.each([
+    { name: "asked too much to show", count: 501, options: [YES, NO] },
+    { name: "asked with no answer to give", count: 1, options: [] },
+    { name: "denied by the member", count: 1, options: [YES, NO] },
+    { name: "denied, with no refusal to give", count: 1, options: [YES] },
+    { name: "changed before its approval", count: 1, options: [YES, NO] },
+    { name: "changed, with no refusal to give", count: 1, options: [YES] },
+  ])("ends, and so does the turn: $name", async ({ name, count, options }) => {
+    const { client } = createFakeClient();
+    const session = new AcpTurnSession({
+      gracePeriodMs: 200,
+      detached: () => undefined,
+      displayName: "Agent",
+      mcpNames: { stella: "stella", others: [] },
+      policy: { approvals: "ask", network: "open", fs: "workspace" },
+      workspaceDir: "/tmp/chat",
+      unreadablePaths: [],
+      onPromptError: () => undefined,
+      toolOutlivesPrompt: () => true,
+      backgroundSettleMs: 1,
+    });
+    session.attach(client);
+    session.begin("main", { type: "fresh" });
+    const turn = session.turn();
+    const collected = collectEvents(turn);
+    const call = { toolCallId: "call-1", title: "Change", kind: "edit" };
+    const update = (fields: Record<string, unknown>) => {
+      session.handlers.notification(ACP_AGENT_NOTIFICATIONS.update, {
+        sessionId: "main",
+        update: { ...call, ...fields },
+      });
+    };
+    update({
+      sessionUpdate: "tool_call",
+      status: "in_progress",
+      locations: files(count),
+    });
+    session.prompted(Promise.resolve(Result.ok({ stopReason: "end_turn" })));
+    await Promise.resolve();
+    await Promise.resolve();
+    session.handlers.request(1, "session/request_permission", {
+      sessionId: "main",
+      toolCall: call,
+      options,
+    });
+    if (name.startsWith("changed")) {
+      update({ sessionUpdate: "tool_call_update", locations: files(2) });
+    }
+    if (name.startsWith("changed") || name.startsWith("denied")) {
+      await turn.respond({
+        type: "approval",
+        requestId: "acp-permission-1",
+        decision: name.startsWith("denied") ? "deny" : "approve",
+      });
+    }
+    const events = await collected;
+    const results = events.flatMap((event) =>
+      event.type === "tool.completed" ? [event.result.content] : [],
+    );
+    expect(results).toHaveLength(1);
+    expect(results[0]).toContain('"status":"declined"');
+    expect(events.at(-1)?.type).toBe("turn.completed");
   });
 });

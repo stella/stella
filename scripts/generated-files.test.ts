@@ -986,6 +986,54 @@ test.each([
   );
 });
 
+test("dispatched proofs check the original connect weights until the layout changes", async () => {
+  const cli = ciGeneratedStepRun(
+    "CLI sharded registry and derived runtime guard",
+  );
+  const guard =
+    /^if \[\[ "\$GITHUB_EVENT_NAME"[^\n]*check-connect-weight-files\.ts[^\n]*\n[\s\S]*?^fi$/mu.exec(
+      cli,
+    )?.[0];
+  if (!guard) {
+    panic("Missing connect weights guard");
+  }
+  const cwd = await mkdtemp(nodePath.join(tmpdir(), "connect-proof-"));
+  const file = "apps/api/mcp-connect-tool-weights.json";
+  const env = { PATH: process.env["PATH"], HOME: cwd };
+  const run = (event: string) =>
+    Bun.spawnSync(["bash", "-eu", "-c", guard], {
+      cwd,
+      env: { ...env, GITHUB_EVENT_NAME: event },
+    }).exitCode;
+  try {
+    await mkdir(nodePath.join(cwd, "apps/api"), { recursive: true });
+    const output = nodePath.join(cwd, file);
+    await writeFile(output, "{}");
+    const git = (...args: string[]) =>
+      expect(Bun.spawnSync(["git", ...args], { cwd, env }).exitCode).toBe(0);
+    git("init", "--quiet");
+    expect(run("workflow_dispatch")).not.toBe(0);
+    git("add", file);
+    git(
+      "-c",
+      "user.name=Fixture",
+      "-c",
+      "user.email=fixture@example.test",
+      "commit",
+      "-m",
+      "test(ci): record original weights",
+    );
+    expect(run("workflow_dispatch")).toBe(0);
+    expect(run("pull_request")).not.toBe(0);
+    await writeFile(output, '{"changed":true}');
+    expect(run("workflow_dispatch")).not.toBe(0);
+    await rm(output);
+    expect(run("workflow_dispatch")).not.toBe(0);
+  } finally {
+    await rm(cwd, { force: true, recursive: true });
+  }
+});
+
 test("CI diff path guards stay pinned to manifest outputs", () => {
   const cli = ciGeneratedStepRun(
     "CLI sharded registry and derived runtime guard",
@@ -1001,7 +1049,9 @@ test("CI diff path guards stay pinned to manifest outputs", () => {
     }
   }
   // Its own script checks the connect weight directory, untracked files too.
-  expect(cli).toContain("\nbun scripts/check-connect-weight-files.ts\n");
+  expect(cli).toContain(
+    "\nelse\n  bun scripts/check-connect-weight-files.ts\nfi\n",
+  );
   paths.push(MCP_CONNECT_WEIGHT_DIRECTORY);
   expect(paths.toSorted()).toEqual(
     generator("cli-registry")

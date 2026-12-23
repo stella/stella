@@ -325,6 +325,14 @@ const NON_DRAFT_OWNERS = new Map<
   { type: "autosaved" | "search" | "parent-owned"; reason: string }
 >([
   [
+    "features/library/components/staging-parts-section.tsx#StagedPartRow",
+    {
+      type: "parent-owned",
+      reason:
+        "Name, order and removal go to the registered import draft; the row holds only its drag state.",
+    },
+  ],
+  [
     "components/matter-target-picker.tsx#MatterTargetPicker",
     {
       type: "search",
@@ -424,6 +432,14 @@ const NON_DRAFT_OWNERS = new Map<
       type: "search",
       reason:
         "Development-only primitive previews do not create or edit persisted data.",
+    },
+  ],
+  [
+    "routes/_protected.workspaces/$workspaceId/-components/billing/monthly-report-dialog.tsx#MonthlyReport",
+    {
+      type: "search",
+      reason:
+        "Month and date basis filter the preview. The format only selects the download type.",
     },
   ],
   [

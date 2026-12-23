@@ -624,6 +624,11 @@ describe("ACP adapter over a stdio agent", () => {
         name: HARNESS_TOOL_NAMES.commandExecution,
         input: { command: "rm -rf build" },
       },
+      paths: [],
+      fields: [],
+      grants: [],
+      lasting: { option: "Always allow" },
+      toolNamedBy: "agent",
       reason: null,
       // `reject_always` is never offered.
       options: [

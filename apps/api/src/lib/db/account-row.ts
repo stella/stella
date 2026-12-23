@@ -371,6 +371,7 @@ const ACCOUNT_ROW_ERASURE = {
   preferredName: "written",
   readerAnswerLanguage: "kept",
   memoryInAnswers: "kept",
+  checkCitationsWhileWriting: "kept",
   wordEditShortcut: "written",
   userShortcuts: "written",
   guideProgress: "written",

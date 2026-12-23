@@ -7,8 +7,12 @@ import { parseIntegerToken } from "@stll/agent-input/numeric-token";
 import { scopeGranted } from "../auth/command-scopes.js";
 import type { Context } from "../context.js";
 import {
+  LIBRARY_PUBLICATION_YEAR_MAX,
+  LIBRARY_PUBLICATION_YEAR_MIN,
+  LIBRARY_WORK_KINDS,
+} from "../generated/mcp-contract.js";
+import {
   CLI_LIBRARY_IMPORT_MODES,
-  CLI_LIBRARY_WORK_KINDS,
   type CliLibraryImportMode,
   type CliLibraryWorkKind,
   createImportLibraryDependencies,
@@ -52,13 +56,13 @@ const validateWorkKind = (
   if (raw === undefined) {
     return Result.ok(undefined);
   }
-  for (const kind of CLI_LIBRARY_WORK_KINDS) {
+  for (const kind of LIBRARY_WORK_KINDS) {
     if (kind === raw) {
       return Result.ok(kind);
     }
   }
   return Result.err(
-    `Invalid --work-kind "${raw}". Expected one of: ${CLI_LIBRARY_WORK_KINDS.join(", ")}.`,
+    `Invalid --work-kind "${raw}". Expected one of: ${LIBRARY_WORK_KINDS.join(", ")}.`,
   );
 };
 
@@ -69,9 +73,13 @@ const validatePublicationYear = (
     return Result.ok(undefined);
   }
   const parsed = parseIntegerToken(raw);
-  if (Result.isError(parsed) || parsed.value < 1400 || parsed.value > 2100) {
+  if (
+    Result.isError(parsed) ||
+    parsed.value < LIBRARY_PUBLICATION_YEAR_MIN ||
+    parsed.value > LIBRARY_PUBLICATION_YEAR_MAX
+  ) {
     return Result.err(
-      `Invalid --year "${raw}". Expected an integer between 1400 and 2100.`,
+      `Invalid --year "${raw}". Expected an integer between ${String(LIBRARY_PUBLICATION_YEAR_MIN)} and ${String(LIBRARY_PUBLICATION_YEAR_MAX)}.`,
     );
   }
   return Result.ok(parsed.value);
@@ -102,9 +110,10 @@ export const libraryImportCommand: Command<Context> = buildCommand<
   Context
 >({
   docs: {
-    brief: "Import local DOCX, PDF, or EPUB files into the internal library",
+    brief:
+      "Import local DOCX, PDF, EPUB, or Markdown files into the internal library",
     fullDescription:
-      "Reserves presigned uploads for one or more local .docx, .pdf, or .epub files, uploads them to object storage, inspects bibliographic metadata and part order via MCP, and commits them as a new work, a new edition, or additional parts. Pass --dry-run to preview derived metadata without committing.",
+      "Reserves presigned uploads for one or more local .docx, .pdf, .epub, or .md files, uploads them to object storage, inspects bibliographic metadata and part order via MCP, and commits them as a new work, a new edition, or additional parts. The links to the law a Markdown book states are checked and those not found are listed with their line. Pass --dry-run to preview derived metadata and that list without committing.",
   },
   func: async function func(this: Context, flags) {
     const writers = writersFor(this);
@@ -207,6 +216,12 @@ export const libraryImportCommand: Command<Context> = buildCommand<
           setExit(this, EXIT_CODES.server);
           return;
         }
+        if (outcome.value.imported.statedLinks.type === "not_stored") {
+          writers.stderr(
+            `Import persisted (workId=${workId}, editionId=${editionId}, revisionId=${revisionId}), and its text is saved, but its links to the law were not saved.\n`,
+          );
+          setExit(this, EXIT_CODES.server);
+        }
         if (outcome.value.imported.collectionError !== undefined) {
           writers.stderr(
             `Import persisted (workId=${workId}, editionId=${editionId}, revisionId=${revisionId}), but collection assignment failed: ${outcome.value.imported.collectionError}\n`,
@@ -228,7 +243,8 @@ export const libraryImportCommand: Command<Context> = buildCommand<
     flags: {
       ...buildCommonFlags(),
       file: {
-        brief: "Local DOCX, PDF, or EPUB file (repeat for multi-part books)",
+        brief:
+          "Local DOCX, PDF, EPUB, or Markdown file (repeat for multi-part books)",
         kind: "parsed",
         variadic: true,
         parse: parseString,
@@ -277,7 +293,7 @@ export const libraryImportCommand: Command<Context> = buildCommand<
         parse: parseString,
       },
       year: {
-        brief: "Override the derived publication year (1400-2100)",
+        brief: `Override the derived publication year (${String(LIBRARY_PUBLICATION_YEAR_MIN)}-${String(LIBRARY_PUBLICATION_YEAR_MAX)})`,
         kind: "parsed",
         optional: true,
         parse: parseString,

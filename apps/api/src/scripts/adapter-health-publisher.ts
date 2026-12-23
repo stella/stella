@@ -2,6 +2,10 @@ import { panic } from "better-result";
 
 import { isOptInAdapterInactive } from "@stll/case-law-ingestion-core/adapter-manifest";
 import type { SourceTotalCount } from "@stll/case-law-ingestion-core/ingestion-types";
+import {
+  assertRegisteredPublisherGate,
+  type RegisteredPublisherGate,
+} from "@stll/case-law-ingestion-core/publisher-request-gate-hook";
 
 import { readIngestionAdapterActivation } from "@/api/env-ingestion";
 import { loadAdapterByKey } from "@/api/handlers/case-law/ingestion/adapters/adapter-registry-lazy";
@@ -38,6 +42,13 @@ const remoteTotalOf = (answer: SourceTotalCount): number | null => {
 type SourceTotalOutcome =
   { status: "ok"; total: number | null } | { status: "failed" };
 
+type GetSourceTotalOptions = {
+  /** The gate this process registered; its publisher requests wait on it. */
+  publisherGate: RegisteredPublisherGate;
+  activation?: ReturnType<typeof readIngestionAdapterActivation>;
+  recordedTotal?: number | null;
+};
+
 /**
  * Use the selected total for adapters that require a source lease to probe.
  * Other adapters can fetch their publisher total with a bounded timeout.
@@ -45,9 +56,13 @@ type SourceTotalOutcome =
  */
 export const getSourceTotal = async (
   adapterKey: string,
-  activation = readIngestionAdapterActivation(),
-  recordedTotal: number | null = null,
+  {
+    publisherGate,
+    activation = readIngestionAdapterActivation(),
+    recordedTotal = null,
+  }: GetSourceTotalOptions,
 ): Promise<SourceTotalOutcome> => {
+  assertRegisteredPublisherGate(publisherGate);
   try {
     const adapter = await loadAdapterByKey(adapterKey);
     if (!adapter) {

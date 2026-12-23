@@ -78,6 +78,20 @@ type RedeemDeliveryDependencies = {
   openObject?: typeof openS3ObjectStreamWithSignal;
 };
 
+/** Every matter whose content the file holds: the reader needs all of them. */
+const deliveryMatterIds = (
+  source: NonNullable<FileDeliveryGrant["ownedFile"]>["source"],
+) => {
+  const ids = source.type === "stored" ? source.requiredWorkspaceIds : [];
+  return [
+    ...new Set(
+      source.workspaceId === undefined || source.workspaceId === null
+        ? ids
+        : [source.workspaceId, ...ids],
+    ),
+  ].map(brandPersistedWorkspaceId);
+};
+
 export const createRedeemDeliveryEndpoint = ({
   database = createRootMembershipScopedDb,
   openObject = openS3ObjectStreamWithSignal,
@@ -87,34 +101,32 @@ export const createRedeemDeliveryEndpoint = ({
     verifyDeliveryGrant,
     async function* ({ caller, request, query }) {
       const file = caller.ownedFile;
-      const source = file?.source;
-      if (
-        source?.workspaceId !== undefined &&
-        source.workspaceId !== null &&
-        file !== undefined
-      ) {
-        const workspaceId = brandPersistedWorkspaceId(source.workspaceId);
+      const matterIds =
+        file === undefined ? [] : deliveryMatterIds(file.source);
+      if (file !== undefined && matterIds.length > 0) {
+        const { source } = file;
         const organizationId = brandPersistedOrganizationId(
           file.organizationId,
         );
         const userId = brandPersistedUserId(file.userId);
         const scopedDb = database({ organizationId, userId });
-        const workspace = yield* Result.await(
+        const readable = yield* Result.await(
           Result.tryPromise(
             async () =>
               await scopedDb(
                 async (tx) =>
-                  await tx.query.workspaces.findFirst({
+                  await tx.query.workspaces.findMany({
                     columns: { id: true },
                     where: {
-                      id: { eq: workspaceId },
+                      id: { in: matterIds },
                       status: VISIBLE_WORKSPACE_FILTER,
                     },
+                    limit: matterIds.length,
                   }),
               ),
           ),
         );
-        if (workspace === undefined) {
+        if (readable.length !== matterIds.length) {
           return Result.err(unavailable());
         }
         let key: string;
@@ -129,7 +141,10 @@ export const createRedeemDeliveryEndpoint = ({
             if (
               !isS3KeyInSigningScope(source.key, {
                 organizationId,
-                workspaceId,
+                workspaceId:
+                  source.workspaceId === null
+                    ? null
+                    : brandPersistedWorkspaceId(source.workspaceId),
                 keyspace: source.keyspace,
               })
             ) {

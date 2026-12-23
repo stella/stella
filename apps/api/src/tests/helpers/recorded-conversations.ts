@@ -143,6 +143,9 @@ export const registerRecordedConversationSuite = (
     /** The page answers an approval on its own, under a conversation grant. */
     | { toolCallId: string; type: "auto-approve" }
     | { answer: string; toolCallId: string; type: "answer" }
+    /** A message from the composer that answers the whole card, with the
+     *  option picked on it. */
+    | { picked: string; reply: string; toolCallId: string; type: "reply" }
     /** The page posts a client tool's result on its own. */
     | { tool: string; toolCallId: string; type: "client-tool" }
     | { type: "stop" }
@@ -199,6 +202,17 @@ export const registerRecordedConversationSuite = (
   });
   const ASK_USER_QUESTION = "Which side?";
   const ASK_USER_ANSWER = "Buyer";
+  const ASK_USER_SET_INPUT = {
+    analysis: "The draft depends on the side and the term.",
+    questions: [
+      {
+        question: "Which side?",
+        reason: "It decides the draft.",
+        options: ["Buyer", "Seller"],
+      },
+      { question: "Which term?", reason: "It sets the end date." },
+    ],
+  };
   const DRAFT_ARGUMENTS = JSON.stringify({
     name: "Mutual NDA",
     source:
@@ -218,6 +232,12 @@ export const registerRecordedConversationSuite = (
   const askUserCall = (toolCallId: string) => ({
     arguments: ASK_USER_STRICT_ARGUMENTS,
     input: ASK_USER_INPUT,
+    toolCallId,
+    toolName: ASK_USER_TOOL_NAME,
+  });
+  const askUserSetCall = (toolCallId: string) => ({
+    arguments: JSON.stringify(ASK_USER_SET_INPUT),
+    input: ASK_USER_SET_INPUT,
     toolCallId,
     toolName: ASK_USER_TOOL_NAME,
   });
@@ -336,6 +356,27 @@ return { id: document.documentId, name: document.name };`;
         await recorder.client.answer(toolCallId, {
           // In the order the web app's ask-user card builds it.
           answers: [{ question: ASK_USER_QUESTION, answer: ASK_USER_ANSWER }],
+        }),
+    );
+  };
+
+  /** The user answers the two questions of `toolCallId` with one message. */
+  const replyToQuestions = async (
+    recorder: Recorder,
+    toolCallId: string,
+    { picked, reply }: { picked: string; reply: string },
+    ...runs: (readonly ScriptedTurn[])[]
+  ) => {
+    recorder.harness.script(recorder.threadId, ...runs);
+    await step(
+      recorder,
+      { picked, reply, toolCallId, type: "reply" },
+      async () =>
+        await recorder.client.answer(toolCallId, {
+          answers: [
+            { index: 0, question: ASK_USER_QUESTION, selected: [picked] },
+          ],
+          reply,
         }),
     );
   };
@@ -487,6 +528,18 @@ return { id: document.documentId, name: document.name };`;
       "ask-user": async (recorder) => {
         await send(recorder, "Draft the NDA", [asks([askUserCall("call-1")])]);
         await answerQuestion(recorder, "call-1", [answers("Drafted")]);
+      },
+      // The message is the reply to the card, never a message of its own.
+      "ask-user-reply": async (recorder) => {
+        await send(recorder, "Draft the NDA", [
+          asks([askUserSetCall("call-1")]),
+        ]);
+        await replyToQuestions(
+          recorder,
+          "call-1",
+          { picked: "Buyer", reply: "Two years, and keep it short" },
+          [answers("Drafted")],
+        );
       },
       // After the answer the model lists one matter first: the document it
       // refs there must not take a ref the earlier listing showed for another.

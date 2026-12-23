@@ -18,7 +18,10 @@ import {
   chatToolExecutor,
   isServerChatToolCall,
 } from "@stll/api-contract/chat";
-import type { AskUserAnswer } from "@stll/api-contract/chat-ask-user";
+import type {
+  AskUserAnswer,
+  AskUserPick,
+} from "@stll/api-contract/chat-ask-user";
 import { memberWaitsOf } from "@stll/api-contract/chat-member-wait";
 import { createChatPastedTextPart } from "@stll/api-contract/chat-pasted-text";
 import { CHAT_TURN_INTENT } from "@stll/api-contract/chat-turn-request";
@@ -1753,8 +1756,9 @@ describe("validateMessage", () => {
       ],
     } as const;
     const validateAnswers = (
-      answers: AskUserAnswer[],
+      answers: (AskUserAnswer | AskUserPick)[],
       callInput: unknown = input,
+      reply?: string,
     ) =>
       validateToolCallParts({
         message: {
@@ -1766,7 +1770,7 @@ describe("validateMessage", () => {
               id: "ask-user-answers",
               input: callInput,
               name: "ask-user",
-              output: { answers },
+              output: reply === undefined ? { answers } : { answers, reply },
               state: "complete",
               metadata: { [CHAT_TOOL_EXECUTOR_METADATA_KEY]: "client" },
               type: "tool-call",
@@ -1817,6 +1821,36 @@ describe("validateMessage", () => {
       expect(refusal([side, documents(["NDA C"])])).toBe(
         "Invalid answers for ask-user: Answer 1 is for a different question.",
       );
+    });
+
+    test("accepts a reply to the whole card with only the options picked beside it", () => {
+      const read = (selected: string[]) => ({
+        index: 0,
+        ...documents(selected),
+      });
+      const tenant = {
+        index: 1,
+        question: side.question,
+        selected: ["Tenant"],
+      };
+      for (const answers of [[], [read(["NDA C"])], [tenant]]) {
+        expect(
+          Result.isOk(validateAnswers(answers, input, "Tenant, only the NDA")),
+        ).toBe(true);
+      }
+      for (const refused of [
+        read(["Lease D"]),
+        { ...tenant, selected: ["Landlord", "Tenant"] },
+        { ...tenant, index: 0 },
+        // Typed words are never an option picked.
+        side,
+        documents(["NDA C"]),
+      ]) {
+        expect(Result.isOk(validateAnswers([refused], input, "Both"))).toBe(
+          false,
+        );
+      }
+      expect(Result.isOk(validateAnswers([], input, "  "))).toBe(false);
     });
 
     test("refuses a question that offers the same option twice", () => {

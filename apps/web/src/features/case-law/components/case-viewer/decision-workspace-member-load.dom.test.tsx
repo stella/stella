@@ -29,6 +29,14 @@ globalThis.fetch = Object.assign(
   async (input: RequestInfo | URL, init?: RequestInit) => {
     const request = new Request(input, init);
     const path = new URL(request.url).pathname;
+    if (path.endsWith("/get-session")) {
+      // Still being read until a test answers it through the cache.
+      return await new Promise<Response>((_resolve, reject) => {
+        request.signal.addEventListener("abort", () => {
+          reject(new DOMException("Aborted", "AbortError"));
+        });
+      });
+    }
     if (path.endsWith("/organization-settings/ai-availability")) {
       return Response.json(aiAvailableResponse());
     }
@@ -87,11 +95,19 @@ const { resolveActionCapabilities } =
 const { PublicDecisionViewer } = await import("@/routes/law/-case-detail.page");
 const { dockedChatLegalPayloads } =
   await import("../../../../../e2e/helpers/docked-chat-legal-payloads");
+const { PresentationPrefsProvider } =
+  await import("@/lib/account/presentation-prefs/provider");
+const { defaultPresentationPrefs } =
+  await import("@/lib/account/presentation-prefs/preferences");
+const { createPresentationPrefsSync } =
+  await import("@/lib/account/presentation-prefs/sync");
 const { DECISION_AI_MODE } = await import("./decision-ai-mode");
 
 // The member chunk and the chat overlay it enables are lazy; their first load
 // under a busy runner outlasts the default per-test timeout.
 const READER_SCROLL_TOP = 480;
+const SIGN_IN_OFFERS =
+  '[data-slot^="gated-analysis-invitation"], [data-slot="gated-chat-sign-in"]';
 const initialInspector = useInspectorTabsStore.getState();
 const clients: InstanceType<typeof QueryClient>[] = [];
 
@@ -110,12 +126,15 @@ afterAll(async () => {
   await unregisterDomEnvironment();
 });
 
-/** A member's session, already read: the page renders as a member at once. */
-const memberClient = () => {
+const createClient = () => {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   });
   clients.push(client);
+  return client;
+};
+
+const answerMemberSession = (client: InstanceType<typeof QueryClient>) => {
   client.setQueryData(sessionOptions.queryKey, MEMBER_SESSION);
   client.setQueryData(
     professionalUseOptions(MEMBER_SESSION.session.userId).queryKey,
@@ -126,10 +145,28 @@ const memberClient = () => {
       acceptedAt: MEMBER_SESSION.session.createdAt.toISOString(),
     },
   );
-  return client;
 };
 
-const renderDecisionPage = async (client: InstanceType<typeof QueryClient>) => {
+/** The preferences a browser holds after its last visit as `audienceHint`. */
+const prefsAfterVisitAs = (
+  audienceHint: typeof defaultPresentationPrefs.audienceHint,
+) => {
+  const initialPrefs = { ...defaultPresentationPrefs, audienceHint };
+  return {
+    initialPrefs,
+    sync: createPresentationPrefsSync({
+      initialPrefs,
+      read: async () => await Promise.resolve(initialPrefs),
+      write: async (patch) =>
+        await Promise.resolve({ ...initialPrefs, ...patch }),
+    }),
+  };
+};
+
+const renderDecisionPage = async (
+  client: InstanceType<typeof QueryClient>,
+  lastVisit: typeof defaultPresentationPrefs.audienceHint,
+) => {
   const router = createRouter({
     history: createMemoryHistory({ initialEntries: [DECISION_PATH] }),
     routeTree: createRootRoute({
@@ -159,7 +196,9 @@ const renderDecisionPage = async (client: InstanceType<typeof QueryClient>) => {
               })}
             >
               <WebReaderPresentationProvider>
-                <RouterProvider router={router} />
+                <PresentationPrefsProvider {...prefsAfterVisitAs(lastVisit)}>
+                  <RouterProvider router={router} />
+                </PresentationPrefsProvider>
               </WebReaderPresentationProvider>
             </ActionCapabilitiesProvider>
           </TooltipProvider>
@@ -178,19 +217,22 @@ const readerIn = (container: HTMLElement) => {
   return reader ?? panic("Expected the decision reader");
 };
 
-// A member's page shows the text before the member chunk (the AI key gate, the
-// chat opener) has arrived. The chunk's arrival must reach the reader already
+// A member's page shows the text before the session and the member chunk (the
+// AI key gate, the chat opener) have arrived. Both must reach the reader already
 // on screen rather than replace it: a replaced reader drops the member back to
 // the top of the decision and takes the focus out of the page.
-test("a member's reader keeps its node, scroll position and focus when the member chunk arrives", async () => {
-  const view = await renderDecisionPage(memberClient());
+test("a member's reader keeps its node, scroll position and focus when the session and the member chunk arrive", async () => {
+  const client = createClient();
+  const view = await renderDecisionPage(client, "member");
 
-  const gated = readerIn(view.container);
-  expect(gated.dataset["aiMode"]).toBe(DECISION_AI_MODE.gated);
+  const waiting = readerIn(view.container);
+  expect(waiting.dataset["aiMode"]).toBe(DECISION_AI_MODE.pending);
+  // They have the account: nothing on the way there may ask for one.
+  expect(view.container.querySelector(SIGN_IN_OFFERS)).toBeNull();
   const scroller =
-    gated.querySelector<HTMLElement>(".reader-scroll") ??
+    waiting.querySelector<HTMLElement>(".reader-scroll") ??
     panic("Expected the reader's scroll container");
-  const zoomIn = within(gated).getByRole("button", { name: "Zoom in" });
+  const zoomIn = within(waiting).getByRole("button", { name: "Zoom in" });
   act(() => {
     scroller.scrollTop = READER_SCROLL_TOP;
     zoomIn.focus();
@@ -200,6 +242,10 @@ test("a member's reader keeps its node, scroll position and focus when the membe
   expect(scroller.scrollTop).toBe(READER_SCROLL_TOP);
   expect(zoomIn.ownerDocument.activeElement).toBe(zoomIn);
 
+  await act(async () => {
+    answerMemberSession(client);
+    await Promise.resolve();
+  });
   await waitFor(() => {
     expect(readerIn(view.container).dataset["aiMode"]).toBe(
       DECISION_AI_MODE.enabled,
@@ -207,9 +253,38 @@ test("a member's reader keeps its node, scroll position and focus when the membe
   });
 
   const enabled = readerIn(view.container);
-  expect(enabled).toBe(gated);
+  expect(enabled).toBe(waiting);
   expect(enabled.querySelector(".reader-scroll")).toBe(scroller);
   expect(scroller.isConnected).toBe(true);
   expect(scroller.scrollTop).toBe(READER_SCROLL_TOP);
   expect(zoomIn.ownerDocument.activeElement).toBe(zoomIn);
+});
+
+// A browser with no member visit behind it draws the visitor's page first.
+test("a visitor's reader keeps its node and scroll position when the session answers", async () => {
+  const client = createClient();
+  const view = await renderDecisionPage(client, "visitor");
+
+  const checking = readerIn(view.container);
+  expect(checking.dataset["aiMode"]).toBe(DECISION_AI_MODE.gated);
+  const scroller =
+    checking.querySelector<HTMLElement>(".reader-scroll") ??
+    panic("Expected the reader's scroll container");
+  act(() => {
+    scroller.scrollTop = READER_SCROLL_TOP;
+  });
+
+  await act(async () => {
+    answerMemberSession(client);
+    await Promise.resolve();
+  });
+  await waitFor(() => {
+    expect(readerIn(view.container).dataset["aiMode"]).toBe(
+      DECISION_AI_MODE.enabled,
+    );
+  });
+
+  expect(readerIn(view.container)).toBe(checking);
+  expect(scroller.isConnected).toBe(true);
+  expect(scroller.scrollTop).toBe(READER_SCROLL_TOP);
 });

@@ -374,20 +374,6 @@ describe("getChatModelBenchmarkOptions", () => {
     }
   });
 
-  test("explains every route the catalog has no exact Arena row for", () => {
-    const options = getChatModelBenchmarkOptions(null);
-
-    expect(
-      options.find(({ value }) => value === "openai::gpt-6.1-sol")
-        ?.unratedReason,
-    ).toBe("too_new");
-    for (const option of options) {
-      if (option.unratedReason !== null) {
-        expect(option.tradeoff.type).toBe("unmeasured");
-      }
-    }
-  });
-
   test("measures only efforts the route can be sent with", () => {
     for (const option of getChatModelBenchmarkOptions(null)) {
       for (const { reasoningEffort } of option.measurements) {

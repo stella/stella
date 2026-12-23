@@ -81,7 +81,7 @@ const getMessageRewrite = createSafeRootHandler(
       abortableTx(safeDb, async (tx) => {
         const thread = (
           await tx
-            .select({ ownerUserId: chatThreads.userId })
+            .select({ id: chatThreads.id })
             .from(chatThreads)
             .where(
               and(
@@ -114,7 +114,6 @@ const getMessageRewrite = createSafeRootHandler(
           })),
           threadId,
           tx,
-          userId: brandPersistedUserId(thread.ownerUserId),
         });
         const personOf = await readChatThreadPeopleOnTx({
           organizationId,

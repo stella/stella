@@ -13,7 +13,10 @@ import {
   usesGeneratedApiConfig,
   writeApiTypecheckArtifact,
 } from "./api-typecheck-config";
-import { typescriptModuleReferences } from "./api-typecheck-declarations";
+import {
+  moduleTargetReader,
+  readApiModule,
+} from "./api-typecheck-declarations";
 import {
   apiProgramTypecheckInputs,
   apiResolvedTypecheckInputs,
@@ -43,7 +46,9 @@ export const deriveApiTestPartition = async (directory: string) => {
   const parsed = await readApiSourceConfig(root);
   const compiler = new API({ cwd: root });
   try {
-    const resolver = await compiler.createModuleResolver(parsed.options);
+    const targetOf = moduleTargetReader(
+      await compiler.createModuleResolver(parsed.options),
+    );
     const surface = await readApiTypecheckConfig(
       path.join(api, "tsconfig.declarations.json"),
     );
@@ -68,7 +73,7 @@ export const deriveApiTestPartition = async (directory: string) => {
       const text = readFileSync(file, "utf-8");
       // Source reachability needs only literal imports, which the compiler's
       // preprocessor scans without constructing every implementation AST.
-      const references = typescriptModuleReferences(text, file);
+      const references = readApiModule(file, text);
       const imports =
         mode === "source"
           ? { imports: references.imports, dynamic: false }
@@ -76,17 +81,13 @@ export const deriveApiTestPartition = async (directory: string) => {
       const dependencies = new Set<string>();
       let unsafe = imports.dynamic;
       for (const specifier of imports.imports) {
-        const resolved = (
-          await resolver.resolveModuleName(specifier, path.dirname(file))
-        ).resolvedModule;
-        if (!resolved) {
+        const dependency = await targetOf(specifier, path.dirname(file));
+        if (dependency === undefined) {
           if (specifier.startsWith(".") || specifier.startsWith("@/api/")) {
             unsafe = true;
           }
           continue;
         }
-        const resolvedFile = path.resolve(resolved.resolvedFileName);
-        const dependency = realpathSync(resolvedFile);
         if (
           dependency.startsWith(`${root}${path.sep}`) &&
           !dependency.includes(`${path.sep}node_modules${path.sep}`) &&

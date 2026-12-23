@@ -306,6 +306,7 @@ export const FEATURE_REGISTRY = defineFeatureRegistry({
         "apps/api/src/handlers/billing-codes",
         "apps/api/src/handlers/client-invoices",
         "apps/api/src/handlers/expenses",
+        "apps/api/src/handlers/invoice-reports",
         "apps/api/src/handlers/invoices",
         "apps/api/src/handlers/number-series",
         "apps/api/src/handlers/rates",

@@ -4,6 +4,7 @@ import * as v from "valibot";
 
 import { parseIntegerToken } from "@stll/agent-input/numeric-token";
 import { LIBRARY_WORK_NOT_FOUND_CODE } from "@stll/api-contract/library";
+import { Temporal } from "@stll/time";
 
 import {
   libraryEditions,
@@ -33,6 +34,10 @@ import {
   scanLibrarySourceFile,
   storeLibraryEditionSource,
 } from "@/api/lib/library/source-upload";
+import {
+  readMarkdownBooks,
+  readStatedLawBeforeSaving,
+} from "@/api/lib/library/stated-law-before-saving";
 import { FILE_SIZE_LIMIT_BYTES } from "@/api/lib/limits";
 import { noResourceSetUpdates } from "@/api/lib/resource-set-realtime";
 
@@ -117,6 +122,14 @@ const uploadLibraryEdition = createSafeRootHandler(
 
     const scannedSource = yield* Result.await(
       scanLibrarySourceFile(body.source),
+    );
+
+    const lawReaders = yield* Result.await(
+      readStatedLawBeforeSaving({
+        books: await readMarkdownBooks([scannedSource.file]),
+        editorialCutoffDate: body.editorialCutoffDate ?? null,
+        now: Temporal.Now.instant(),
+      }),
     );
 
     const editionId = createSafeId<"libraryEdition">();
@@ -245,6 +258,7 @@ const uploadLibraryEdition = createSafeRootHandler(
       editionId,
       revisionId,
       file: scannedSource.file,
+      lawReaders,
       caseLawExtractor: {
         extractCitations,
         normalizeDecisionIdentifierValueIn,
@@ -267,6 +281,7 @@ const uploadLibraryEdition = createSafeRootHandler(
           ...persisted.value.job,
           status: "completed" as const,
         },
+        statedLinks: processed.value.citations,
       });
     }
 
@@ -282,6 +297,7 @@ const uploadLibraryEdition = createSafeRootHandler(
         status: "failed" as const,
         lastErrorMessage: processed.error.message,
       },
+      statedLinks: { type: "not_stored" } as const,
     });
   },
 );

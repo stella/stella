@@ -55,8 +55,6 @@ const INGESTION_ROLE_HELPER_EXEMPTIONS = {
     "Postgres replay fixture owns its transaction boundary",
   "handlers/case-law/ingestion/pipeline-canonical.test.ts":
     "in-memory transaction double has no Drizzle PGlite handle",
-  "handlers/case-law/ingestion/pipeline-unread-items.db.test.ts":
-    "inline ingestion role from PR 7679; moves to the helper with its owner",
   "handlers/case-law/ingestion/pipeline.test.ts":
     "unit transaction doubles have no Drizzle PGlite handle",
   "handlers/case-law/ingestion/primary-reference.db.test.ts":

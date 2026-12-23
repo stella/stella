@@ -16,7 +16,7 @@ import { applyMarkupCents, timeEntryAmount } from "@stll/money";
 import { Temporal } from "@stll/time";
 import { Button } from "@stll/ui/button";
 import { Dialog, DialogPopup } from "@stll/ui/dialog";
-import { Field, FieldError } from "@stll/ui/field";
+import { Field, FieldError, FieldLabel } from "@stll/ui/field";
 import { Form } from "@stll/ui/form";
 import {
   CheckIcon,
@@ -319,27 +319,7 @@ const InvoiceDetail = ({
             corrected={invoice.correctedInvoice}
             workspaceId={workspaceId}
           />
-          {(invoiceTakesPayments(invoiceStatus) ||
-            invoiceStatus === "paid") && (
-            <p className="text-muted-foreground text-sm tabular-nums">
-              {t("billing.invoices.payments.outstandingAmount", {
-                amount: formatCurrencyAmount(
-                  invoice.outstandingAmount,
-                  invoice.currency,
-                ),
-              })}
-            </p>
-          )}
-          {invoice.settlement.kind === "overpaid" && (
-            <p className="text-muted-foreground text-sm tabular-nums">
-              {t("billing.invoices.payments.refundAmount", {
-                amount: formatCurrencyAmount(
-                  invoice.settlement.refundAmount,
-                  invoice.currency,
-                ),
-              })}
-            </p>
-          )}
+          <InvoiceBalance invoice={invoice} />
           {invoice.reference && (
             <p className="text-muted-foreground text-sm">{invoice.reference}</p>
           )}
@@ -413,11 +393,16 @@ const InvoiceDetail = ({
         />
       )}
       <RecordPaymentDialog
+        kind={invoice.documentType === "credit_note" ? "refund" : "payment"}
         currency={invoice.currency}
         invoiceId={invoiceId}
         onOpenChange={setRecordPaymentOpen}
         open={recordPaymentOpen}
-        outstandingAmount={invoice.outstandingAmount}
+        outstandingAmount={
+          invoice.documentType === "credit_note"
+            ? (invoice.refundLimit ?? 0)
+            : invoice.outstandingAmount
+        }
         workspaceId={workspaceId}
       />
       <AdvanceDeductedBySection advance={invoice} workspaceId={workspaceId} />
@@ -634,6 +619,45 @@ const IssueCreditNoteAction = ({
   );
 };
 
+const InvoiceBalance = ({ invoice }: { invoice: InvoiceData }) => {
+  const t = useTranslations();
+  return (
+    <>
+      {invoice.refundedAmount > 0 && (
+        <p className="text-muted-foreground text-sm tabular-nums">
+          {t("billing.refunds.summary", {
+            amount: formatCurrencyAmount(
+              invoice.refundedAmount,
+              invoice.currency,
+            ),
+          })}
+        </p>
+      )}
+      {invoice.documentType !== "credit_note" &&
+        (invoiceTakesPayments(invoice.status) || invoice.status === "paid") && (
+          <p className="text-muted-foreground text-sm tabular-nums">
+            {t("billing.invoices.payments.outstandingAmount", {
+              amount: formatCurrencyAmount(
+                invoice.outstandingAmount,
+                invoice.currency,
+              ),
+            })}
+          </p>
+        )}
+      {invoice.settlement.kind === "overpaid" && (
+        <p className="text-muted-foreground text-sm tabular-nums">
+          {t("billing.invoices.payments.refundAmount", {
+            amount: formatCurrencyAmount(
+              invoice.settlement.refundAmount,
+              invoice.currency,
+            ),
+          })}
+        </p>
+      )}
+    </>
+  );
+};
+
 /** The original a credit note corrects, or the credit notes that correct this invoice. */
 const InvoiceCreditLinks = ({
   invoice,
@@ -690,6 +714,18 @@ const InvoiceCreditLinks = ({
           to="/workspaces/$workspaceId/invoices/$invoiceId"
         >
           {credit.invoiceNumber ?? t("billing.invoices.statuses.draft")}
+          {credit.refundedAmount > 0 && (
+            <>
+              {" "}
+              ·{" "}
+              {t("billing.refunds.summary", {
+                amount: formatCurrencyAmount(
+                  credit.refundedAmount,
+                  invoice.currency,
+                ),
+              })}
+            </>
+          )}
         </Link>
       ))}
     </p>
@@ -1070,36 +1106,53 @@ const EditInvoiceForm = ({
 }) => {
   const t = useTranslations();
   const queryClient = useQueryClient();
+  // Held for as long as the form is open: an edit is a difference from what the
+  // form opened with, not from a newer invoice that arrived meanwhile.
+  const [openingValues] = useState({
+    invoiceNumber: initialNumber,
+    invoiceDate: initialDate,
+    dueDate: initialDueDate,
+    reference: initialReference,
+    currency: initialCurrency,
+    notes: initialNotes,
+  });
 
   const form = useForm(
     schemaFormOptions({
       schema: editInvoiceSchema,
-      defaultValues: {
-        invoiceNumber: initialNumber,
-        invoiceDate: initialDate,
-        dueDate: initialDueDate,
-        reference: initialReference,
-        currency: initialCurrency,
-        notes: initialNotes,
-      },
+      defaultValues: openingValues,
       submitValues: "schema-output",
-      onSubmit: async ({ value }) => {
+      onSubmit: async ({ formApi, value }) => {
+        // Only what was edited here: the invoice may have changed since the
+        // form opened, and a field left alone must keep its newer value.
+        // The schema trims, so a typed difference can still submit the same value.
+        const isEdited = (name: keyof typeof value) =>
+          formApi.getFieldMeta(name)?.isDefaultValue === false &&
+          value[name] !== openingValues[name];
+        const changes = {
+          ...(isEdited("invoiceNumber")
+            ? { invoiceNumber: value.invoiceNumber || null }
+            : {}),
+          ...(isEdited("invoiceDate")
+            ? { invoiceDate: value.invoiceDate }
+            : {}),
+          ...(isEdited("dueDate") ? { dueDate: value.dueDate || null } : {}),
+          ...(isEdited("reference")
+            ? { reference: value.reference || null }
+            : {}),
+          ...(isEdited("currency") ? { currency: value.currency } : {}),
+          ...(isEdited("notes") ? { notes: value.notes || null } : {}),
+        };
+        if (Object.keys(changes).length === 0) {
+          onClose();
+          return;
+        }
         await invokeCapability("invoices.update", async (request) => {
           const response = await api
             .invoices({ workspaceId: toSafeId<"workspace">(workspaceId) })({
               invoiceId: toSafeId<"invoice">(invoiceId),
             })
-            .patch(
-              {
-                invoiceNumber: value.invoiceNumber || null,
-                invoiceDate: value.invoiceDate,
-                dueDate: value.dueDate || null,
-                reference: value.reference || null,
-                currency: value.currency,
-                notes: value.notes || null,
-              },
-              request,
-            );
+            .patch(changes, request);
           if (response.error) {
             showErrorToast(
               toAPIError(response.error),
@@ -1140,7 +1193,7 @@ const EditInvoiceForm = ({
       <form.Field name="invoiceNumber">
         {(field) => (
           <Field name={field.name}>
-            <Label>{t("billing.invoices.invoiceNumber")}</Label>
+            <FieldLabel>{t("billing.invoices.invoiceNumber")}</FieldLabel>
             <Input
               onBlur={field.handleBlur}
               onChange={(e) => field.handleChange(e.target.value)}
@@ -1179,7 +1232,7 @@ const EditInvoiceForm = ({
       <form.Field name="reference">
         {(field) => (
           <Field name={field.name}>
-            <Label>{t("common.reference")}</Label>
+            <FieldLabel>{t("common.reference")}</FieldLabel>
             <Input
               onBlur={field.handleBlur}
               onChange={(e) => field.handleChange(e.target.value)}
@@ -1192,7 +1245,7 @@ const EditInvoiceForm = ({
       <form.Field name="currency">
         {(field) => (
           <Field name={field.name}>
-            <Label>{t("common.currency")}</Label>
+            <FieldLabel>{t("common.currency")}</FieldLabel>
             <Input
               dir="ltr"
               maxLength={CURRENCY_CODE_LENGTH}
@@ -1207,7 +1260,7 @@ const EditInvoiceForm = ({
       <form.Field name="notes">
         {(field) => (
           <Field name={field.name}>
-            <Label>{t("common.notes")}</Label>
+            <FieldLabel>{t("common.notes")}</FieldLabel>
             <Textarea
               onBlur={field.handleBlur}
               onChange={(e) => field.handleChange(e.target.value)}

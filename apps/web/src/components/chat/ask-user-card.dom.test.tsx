@@ -25,6 +25,8 @@ const { default: messages } = await import("@/i18n/langs/en.json");
 const { AskUserCard } = await import("@/components/chat/ask-user-card");
 const { createShownQuestionAnswers } =
   await import("@/components/chat/chat-question-answers.test-fixtures");
+const { askUserCardDrafts } =
+  await import("@/features/chat/chat-question-drafts");
 
 afterEach(async () => {
   await act(async () => cleanup());
@@ -82,7 +84,7 @@ const mountCard = (
       content: JSON.stringify(output),
       deliver,
       questionId,
-      reply: "answers",
+      given: { type: "output", output },
     });
   const submitted: AskUserOutput[] = [];
   const rerun: AskUserOutput[] = [];
@@ -374,6 +376,67 @@ describe("an answer that waits for the turn's other card", () => {
       expect(kept).toEqual([`${side.question}\nThe guarantor`]);
     },
   );
+});
+
+describe("a card answered by a message", () => {
+  const REPLY = "Skip the annexes";
+  const repliedPart: AskUserPart = {
+    ...pendingPart(input.questions),
+    output: {
+      answers: [{ index: 1, question: side.question, selected: ["Tenant"] }],
+      reply: REPLY,
+    },
+    state: "complete",
+  };
+
+  test("offers what is picked to the message, until it closes", async () => {
+    const { view } = mountCard(pendingPart(input.questions));
+    fireEvent.click(button("NDA C"));
+    expect(askUserCardDrafts.read("tool-call-ask-user")?.[0]?.picked).toEqual([
+      "NDA C",
+    ]);
+    await act(async () => {
+      view.unmount();
+    });
+    expect(askUserCardDrafts.read("tool-call-ask-user")).toBeUndefined();
+  });
+
+  test("shows the reply once, and no question as unanswered", () => {
+    mountCard(repliedPart);
+    expect(screen.getAllByText(REPLY)).toHaveLength(1);
+    expect(screen.getByText("Tenant")).not.toBeNull();
+    expect(screen.queryByText(messages.chat.askUser.noAnswer)).toBeNull();
+  });
+
+  test("Edit answers sends the edited reply with the options", async () => {
+    const { kept, rerun } = mountCard(repliedPart);
+    fireEvent.click(button(messages.chat.askUser.edit));
+    fireEvent.change(screen.getByDisplayValue(REPLY), {
+      target: { value: "Include the annexes" },
+    });
+    await act(async () => {
+      fireEvent.click(button(messages.chat.askUser.rerun));
+    });
+    expect(rerun).toEqual([
+      {
+        answers: [{ index: 1, question: side.question, selected: ["Tenant"] }],
+        reply: "Include the annexes",
+      },
+    ]);
+    expect(kept).toEqual([]);
+  });
+
+  test("a reply edited but not sent is kept", async () => {
+    const { kept, view } = mountCard(repliedPart);
+    fireEvent.click(button(messages.chat.askUser.edit));
+    fireEvent.change(screen.getByDisplayValue(REPLY), {
+      target: { value: "Include the annexes" },
+    });
+    await act(async () => {
+      view.unmount();
+    });
+    expect(kept).toEqual(["Include the annexes"]);
+  });
 });
 
 describe("words left in an ask-user card that closed", () => {

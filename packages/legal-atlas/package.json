@@ -103,6 +103,10 @@
       "types": "./src/eu-provision-citations.ts",
       "import": "./src/eu-provision-citations.ts"
     },
+    "./eu-provision-path": {
+      "types": "./src/eu-provision-path.ts",
+      "import": "./src/eu-provision-path.ts"
+    },
     "./sk-document-fetch-diagnostics": {
       "types": "./src/sk-document-fetch-diagnostics.ts",
       "import": "./src/sk-document-fetch-diagnostics.ts"

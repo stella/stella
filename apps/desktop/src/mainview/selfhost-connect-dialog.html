@@ -89,8 +89,13 @@
         font-size: 12px;
         line-height: 1.4;
         overflow-wrap: anywhere;
+        /* The value keeps its own direction and lines up with its label. */
+        text-align: left;
         -webkit-user-select: text;
         user-select: text;
+      }
+      html[dir="rtl"] .value {
+        text-align: right;
       }
       .actions {
         display: flex;

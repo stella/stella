@@ -17,6 +17,8 @@ import { Result } from "better-result";
 
 import { ADAPTER_KEYS } from "@stll/case-law-ingestion-core/case-law-consts";
 import { czDecisionCourt } from "@stll/case-law-ingestion-core/cz-ecli-courts";
+import type { PublisherGateId } from "@stll/case-law-ingestion-core/publisher-gates";
+import { reservePublisherGateSlot } from "@stll/case-law-ingestion-core/publisher-policy";
 import { parseNssDecisionHtml } from "@stll/case-law-parsers/cz-nss";
 import type { DocumentAst } from "@stll/legal-ast/document-ast";
 
@@ -33,6 +35,9 @@ const FETCH_TIMEOUT_MS = 20_000;
 
 /** The publisher's origin, a literal so the outbound target is provable. */
 const NSS_BASE_URL = "https://vyhledavac.nssoud.cz";
+
+/** The publisher's gate, which its ingestion waits on too. */
+const NSS_GATE = "nssoud-cz" satisfies PublisherGateId;
 
 /** The publisher's own id, the only part of a stored URL that is used. */
 const NSS_DOCUMENT_ID = /\/DokumentDetail\/Index\/(?<id>\d+)(?:[/?#]|$)/u;
@@ -62,15 +67,15 @@ const reparseNss = async (
   if (documentId === undefined) {
     return null;
   }
-  const html = await withPublicReadIo(
-    "development",
-    async (io) =>
-      await io.fetch(
-        `${NSS_BASE_URL}/DokumentOriginal/Html/${documentId}`,
-        { timeoutMs: FETCH_TIMEOUT_MS },
-        async (response) => (response.ok ? await response.text() : null),
-      ),
-  );
+  const html = await withPublicReadIo("development", async (io) => {
+    await reservePublisherGateSlot(NSS_GATE, io.signal);
+    return await io.fetch(
+      `${NSS_BASE_URL}/DokumentOriginal/Html/${documentId}`,
+      // One slot pays for one request, so a redirect fails the read.
+      { redirect: "error", timeoutMs: FETCH_TIMEOUT_MS },
+      async (response) => (response.ok ? await response.text() : null),
+    );
+  });
   if (html === null) {
     return null;
   }

@@ -24,6 +24,7 @@
       "bull:push-notifications:*",
       "bull:recording-transcriptions:*",
       "bull:report-exports:*",
+      "bull:skill-blind-tests:*",
       "bull:style-set-package-cleanup:*",
       "bull:timer-activity-updates:*",
       "bull:uploaded-mail-correspondence:*",

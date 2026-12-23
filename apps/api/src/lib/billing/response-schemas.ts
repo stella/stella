@@ -102,6 +102,11 @@ const deductibleAdvance = v.looseObject({
 });
 export const invoiceDetailMoneyResponse = v.looseObject({
   ...invoiceAmounts,
+  refundedAmount: moneySchema,
+  refundLimit: v.nullable(moneySchema),
+  creditNotes: v.looseObject({
+    rows: v.optional(v.array(v.looseObject({ refundedAmount: moneySchema }))),
+  }),
   netAmount: moneySchema,
   vatAmount: moneySchema,
   flatFeeAmount: v.nullable(moneySchema),

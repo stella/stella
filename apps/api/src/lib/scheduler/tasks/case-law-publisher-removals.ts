@@ -1,6 +1,7 @@
 import { panic, Result } from "better-result";
 import { and, eq } from "drizzle-orm";
 
+import type { RegisteredPublisherGate } from "@stll/case-law-ingestion-core/publisher-request-gate-hook";
 import { isUuid } from "@stll/uuid-codec";
 
 import {
@@ -27,52 +28,55 @@ export const RECONCILE_PUBLISHER_REMOVALS_TASK =
   "caseLaw.reconcilePublisherRemovals" as const;
 
 /** A source-scoped task; registration creates no schedule or source configuration. */
-export const reconcilePublisherRemovalsTask: SchedulerTask = async ({
-  payload,
-  signal,
-  scheduleContinuation,
-  logger,
-  dueAt,
-}) => {
-  const sourceId = payload?.["sourceId"];
-  if (typeof sourceId !== "string" || !isUuid(sourceId)) {
-    panic("Publisher removal task requires a source UUID");
-  }
-  const result = await reconcilePublisherRemovals({
-    scopedDb: getCaseLawIngestionDb(),
-    sourceId: brandPersistedCaseLawSourceId(sourceId),
-    signal,
-  });
-  if (result.isErr()) {
-    return Result.err(
-      new SchedulerTaskFailure({
-        message: "Publisher removal sweep did not complete",
-        cause: result.error,
-      }),
-    );
-  }
-  logger.info("scheduler.publisher_removals", {
-    outcome: result.value.type,
-    checked: result.value.checked,
-    retried: result.value.retried,
-  });
-  if (result.value.type === "budget" || result.value.type === "contended") {
-    scheduleContinuation(new Date(dueAt.claimedAtDate().getTime() + 1000));
-  }
-  if (
-    result.value.type !== "budget" &&
-    result.value.type !== "contended" &&
-    result.value.nextRetryAt !== null
-  ) {
-    scheduleContinuation(result.value.nextRetryAt);
-  }
-  return Result.ok();
-};
+export const createReconcilePublisherRemovalsTask =
+  ({
+    publisherGate,
+  }: {
+    publisherGate: RegisteredPublisherGate;
+  }): SchedulerTask =>
+  async ({ payload, signal, scheduleContinuation, logger, dueAt }) => {
+    const sourceId = payload?.["sourceId"];
+    if (typeof sourceId !== "string" || !isUuid(sourceId)) {
+      panic("Publisher removal task requires a source UUID");
+    }
+    const result = await reconcilePublisherRemovals({
+      publisherGate,
+      scopedDb: getCaseLawIngestionDb(),
+      sourceId: brandPersistedCaseLawSourceId(sourceId),
+      signal,
+    });
+    if (result.isErr()) {
+      return Result.err(
+        new SchedulerTaskFailure({
+          message: "Publisher removal sweep did not complete",
+          cause: result.error,
+        }),
+      );
+    }
+    logger.info("scheduler.publisher_removals", {
+      outcome: result.value.type,
+      checked: result.value.checked,
+      retried: result.value.retried,
+    });
+    if (result.value.type === "budget" || result.value.type === "contended") {
+      scheduleContinuation(new Date(dueAt.claimedAtDate().getTime() + 1000));
+    }
+    if (
+      result.value.type !== "budget" &&
+      result.value.type !== "contended" &&
+      result.value.nextRetryAt !== null
+    ) {
+      scheduleContinuation(result.value.nextRetryAt);
+    }
+    return Result.ok();
+  };
 
 export const RECONCILE_CLAIMED_ERASURES_TASK =
   "caseLaw.reconcileClaimedErasures" as const;
 
 type ClaimedErasureTaskOptions = {
+  /** The gate this process registered; its publisher requests wait on it. */
+  publisherGate: RegisteredPublisherGate;
   createRuntime?: typeof createScriptBackfillRuntime;
   scopedDb?: ScopedDb;
   reconcile?: typeof reconcilePublisherRemovals;
@@ -81,10 +85,11 @@ type ClaimedErasureTaskOptions = {
 /** One admitted source page per run, independent of publisher discovery configuration. */
 export const createReconcileClaimedErasuresTask =
   ({
+    publisherGate,
     createRuntime = createScriptBackfillRuntime,
     scopedDb: database,
     reconcile = reconcilePublisherRemovals,
-  }: ClaimedErasureTaskOptions = {}): SchedulerTask =>
+  }: ClaimedErasureTaskOptions): SchedulerTask =>
   async ({ db, job, payload, signal, scheduleContinuation, dueAt }) => {
     const cursor = payload?.["cursor"] ?? null;
     if (cursor !== null && (typeof cursor !== "string" || !isUuid(cursor))) {
@@ -117,6 +122,7 @@ export const createReconcileClaimedErasuresTask =
               const source = sources.at(0);
               if (source !== undefined) {
                 const result = await reconcile({
+                  publisherGate,
                   scopedDb,
                   sourceId: source.id,
                   signal,
@@ -181,6 +187,3 @@ export const createReconcileClaimedErasuresTask =
     }
     return Result.ok();
   };
-
-export const reconcileClaimedErasuresTask =
-  createReconcileClaimedErasuresTask();

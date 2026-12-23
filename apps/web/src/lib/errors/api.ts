@@ -249,8 +249,15 @@ export const deletedOrGone = async <T>(
     throw error;
   });
 
+/** The status a proxy refused with, when its answer was not the API's own. */
+const protocolRefusalStatus = (cause: unknown): number | undefined =>
+  ApiProtocolFailure.is(cause) && cause.httpStatus >= CLIENT_ERROR_STATUS
+    ? cause.httpStatus
+    : undefined;
+
 export const toAPIError = (error: ToAPIErrorProps): APIError => {
   if (error.kind !== undefined) {
+    const refusalStatus = protocolRefusalStatus(error.cause);
     const t = getCoreTranslator();
     let message: string;
     switch (error.kind) {
@@ -261,7 +268,10 @@ export const toAPIError = (error: ToAPIErrorProps): APIError => {
         message = t("transportErrors.timeout");
         break;
       case "protocol":
-        message = t("errors.api.unknown");
+        message =
+          refusalStatus === undefined
+            ? t("errors.api.unknown")
+            : localizeAPIError({ status: refusalStatus });
         break;
       case "aborted":
         message = "Request aborted";
@@ -271,7 +281,7 @@ export const toAPIError = (error: ToAPIErrorProps): APIError => {
         panic("Unknown API transport kind", error.kind);
     }
     return new APIError({
-      status: error.status,
+      status: refusalStatus ?? error.status,
       transportKind: error.kind,
       cause: error.cause,
       message,
@@ -617,6 +627,8 @@ const CODE_ERROR_KEYS = {
   access_denied: "errors.apiCodes.accessDenied",
   advance_deducted: "billing.invoices.deduction.advanceDeducted",
   advance_deduction_refused: "billing.invoices.deduction.refused",
+  invoice_refund_unavailable: "billing.refunds.unavailable",
+  invoice_receipt_refunded: "billing.refunds.voidFirst",
   invoice_export_advance_deduction_unsupported:
     "billing.invoices.deduction.exportUnsupported",
   account_deletion_otp_expired: "errors.apiCodes.accountDeletionOtpExpired",
