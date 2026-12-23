@@ -48,6 +48,12 @@ const config = {
   params: pdfSigningSessionParamsSchema,
 } satisfies TokenHandlerConfig;
 
+type PdfSigningPreview = {
+  preview: { base64: string; mimeType: string } | null;
+};
+
+const NO_PREVIEW: PdfSigningPreview = { preview: null };
+
 type PdfSigningPreviewDependencies = {
   readFile: typeof readTenantStoredFile;
 };
@@ -77,11 +83,11 @@ export const createPdfSigningPreviewHandler = ({
         ),
       );
       if (found?.target.status !== "signable") {
-        return Result.ok({ preview: null });
+        return Result.ok(NO_PREVIEW);
       }
       const { thumbnailFileId } = found.target.fileContent;
       if (!thumbnailFileId) {
-        return Result.ok({ preview: null });
+        return Result.ok(NO_PREVIEW);
       }
 
       const file = yield* Result.await(
@@ -141,7 +147,7 @@ export const createPdfSigningPreviewHandler = ({
         ),
       );
       if (delivery === LIVE_VERSION_DELIVERY.withdrawn) {
-        return Result.ok({ preview: null });
+        return Result.ok(NO_PREVIEW);
       }
       // From here the page leaves the server, so the audit row must exist.
       markContentDeliveryIntent();
