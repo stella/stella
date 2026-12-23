@@ -246,7 +246,10 @@
       "entry": ["src/read-parameter.ts", "src/**/*.test.ts"]
     },
     "packages/pdf-engine": {
-      "entry": ["*.test.ts"]
+      "entry": ["*.test.ts"],
+      // The image fixtures resolve the decoder's sample photos by a computed
+      // name, which the dependency scan cannot follow.
+      "ignoreDependencies": ["@stll/heic-decoder"]
     },
     "packages/png-encode": {
       "entry": ["src/**/*.test.ts"]
