@@ -121,6 +121,13 @@ export const isClipboardRetention = (
 ): value is ClipboardRetention =>
   CLIPBOARD_RETENTIONS.some((retention) => retention === value);
 
+/** Whether choosing `next` deletes clips `current` still keeps; the periods
+ *  above run from the shortest to the longest. */
+export const shortensClipboardRetention = (
+  next: ClipboardRetention,
+  current: ClipboardRetention,
+) => CLIPBOARD_RETENTIONS.indexOf(next) < CLIPBOARD_RETENTIONS.indexOf(current);
+
 /**
  * How history is kept and how its groups are named and ordered, never a clip
  * (`clipboard::ClipboardSettingsSnapshot`). The Settings window reads only
@@ -329,6 +336,8 @@ export const isClipboardCaptureUpdate = (
 // Rust constants.
 export const CLIPBOARD_HISTORY_CHANGED_EVENT = "clipboard-history-changed";
 export const CLIPBOARD_EDITOR_SESSION_EVENT = "clipboard-editor-session";
+/** Asks the editor to close, so it can ask about unsaved changes first. */
+export const CLIPBOARD_EDITOR_CLOSE_EVENT = "clipboard-editor-close-requested";
 export const CLIPBOARD_WINDOW_SESSION_EVENT = "clipboard-window-session";
 
 const CLIPBOARD_HIDE_REASONS = ["requested", "deactivated"] as const;

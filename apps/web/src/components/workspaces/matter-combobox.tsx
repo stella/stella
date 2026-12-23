@@ -42,7 +42,10 @@ import type { TranslationKey } from "@/i18n/types";
 import { detached } from "@/lib/detached";
 import { usePinnedStore } from "@/lib/pinned-store";
 import { queryView } from "@/lib/query-view.logic";
-import { workspacesNavigationOptions } from "@/lib/workspaces/queries";
+import {
+  workspacesNavigationOptions,
+  workspacesWithArchivedOptions,
+} from "@/lib/workspaces/queries";
 
 export type MatterOption = {
   clientName: string | null;
@@ -86,6 +89,8 @@ type MatterComboboxProps = {
   userId: string;
   /** The control's id, so a label outside it can point at the field. */
   id: string;
+  /** Archived matters too, for an action that only reads the matter. */
+  matters?: "active" | "active-and-archived";
   onChange: (matter: MatterOption | null) => void;
   value: MatterOption | null;
 };
@@ -107,23 +112,28 @@ export const MatterCombobox = ({
   activeOrganizationId,
   userId,
   id,
+  matters: offered = "active",
   onChange,
   value,
 }: MatterComboboxProps) => {
   const t = useTranslations();
   const [query, setQuery] = useState(value?.name ?? "");
   const pinnedOrder = usePinnedStore((state) => state.pinnedOrder);
+  const caller = { organizationId: activeOrganizationId, userId };
+  const activeQuery = useQuery({
+    ...workspacesNavigationOptions(caller),
+    enabled: offered === "active",
+  });
+  const withArchivedQuery = useQuery({
+    ...workspacesWithArchivedOptions(caller),
+    enabled: offered === "active-and-archived",
+  });
   const {
     data: navigation,
     error,
     isPending,
     refetch,
-  } = useQuery(
-    workspacesNavigationOptions({
-      organizationId: activeOrganizationId,
-      userId,
-    }),
-  );
+  } = offered === "active" ? activeQuery : withArchivedQuery;
   // Chat activity only reorders the recent group; without it the group falls
   // back to matter activity, so its failure is not the picker's to show.
   const groupedThreadsQuery = useInfiniteQuery(

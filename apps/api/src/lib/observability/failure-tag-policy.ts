@@ -516,7 +516,6 @@ export const TAGGED_FAILURE_REASON = {
   // built from it carries the time.
   PublisherGateClosedError: "tagged_failure",
   PublisherGateReplyError: "tagged_failure",
-  PublisherGateUnavailableError: "tagged_failure",
   PublisherTargetError: "tagged_failure",
   PushDeliveryRejectedError: "tagged_failure",
   PushDeliveryRetryError: "upstream_unavailable",
@@ -771,6 +770,9 @@ export const TAGGED_FAILURE_REASON = {
   AwsCredentialEndpointError: "upstream_unavailable",
   IngestDocxError: "tagged_failure",
   IngestEpubError: "tagged_failure",
+  IngestMarkdownError: "tagged_failure",
+  MarkdownBookError: "tagged_failure",
+  HeldLawReadError: "tagged_failure",
   IngestPdfError: "tagged_failure",
   OpeningTextError: "tagged_failure",
   ActTextUnreadableError: "tagged_failure",

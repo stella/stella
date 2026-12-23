@@ -14,6 +14,7 @@ import {
 } from "@stll/ui/settings";
 import { Switch } from "@stll/ui/switch";
 
+import { ConfirmDialog } from "../shared/ConfirmDialog";
 import { subscribeDesktopEvent } from "../shared/desktop-events";
 import type {
   LearnFromEditsChoice,
@@ -53,6 +54,7 @@ export const DictationLearnedFixes = ({
   const t = useTranslations("dictation.learned");
   const tSettings = useTranslations("settings");
   const [stored, setStored] = useState<Stored>({ status: "reading" });
+  const [deleting, setDeleting] = useState<"idle" | "asking">("idle");
   const ids = settingsRowIds(ROW_ID);
   const storedFixes = stored.status === "read" ? stored.fixes : NO_FIXES;
   const {
@@ -152,16 +154,25 @@ export const DictationLearnedFixes = ({
         <li className="px-4 py-2.5">
           <Button
             aria-describedby={ids.description}
-            onClick={() => {
-              void act(
-                "delete",
-                save(async () => invoke<unknown>("dictation_learned_delete")),
-              );
-            }}
+            onClick={() => setDeleting("asking")}
             variant="outline"
           >
             {t("delete")}
           </Button>
+          {deleting === "asking" ? (
+            <ConfirmDialog
+              description={t("deleteConfirmation")}
+              onClose={() => setDeleting("idle")}
+              onConfirm={() => {
+                setDeleting("idle");
+                void act(
+                  "delete",
+                  save(async () => invoke<unknown>("dictation_learned_delete")),
+                );
+              }}
+              title={t("delete")}
+            />
+          ) : null}
         </li>
       )}
     </SettingsSection>

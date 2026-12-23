@@ -12,11 +12,15 @@ import { drizzle } from "drizzle-orm/pglite";
 
 import { ADAPTER_KEYS } from "@stll/case-law-ingestion-core/case-law-consts";
 import { orderedDocumentHoldState } from "@stll/case-law-ingestion-core/ordered-document-hold";
+import { getPublisherRequestGate } from "@stll/case-law-ingestion-core/publisher-request-gate-hook";
 
 import { authRelationsPart } from "@/api/db/auth-schema";
 import type { ScopedDb } from "@/api/db/safe-db";
 import { caseLawDecisions, caseLawSources, relations } from "@/api/db/schema";
-import { withPublisherGateFixture } from "@/api/handlers/case-law/ingestion/adapters/publisher-request-gate";
+import {
+  registerSharedPublisherGate,
+  withPublisherGateFixture,
+} from "@/api/handlers/case-law/ingestion/adapters/publisher-request-gate";
 import { runIngestionPipeline } from "@/api/handlers/case-law/ingestion/pipeline";
 import { createSafeId } from "@/api/lib/branded-types";
 import {
@@ -33,6 +37,8 @@ import {
   createIngestionRoleScopedDb,
   createTestPglite,
 } from "@/api/tests/pglite-test-db";
+
+registerSharedPublisherGate();
 
 let client: Awaited<ReturnType<typeof createTestPglite>>;
 let db: ReturnType<typeof drizzle>;
@@ -91,6 +97,7 @@ test.each(["served", "refused"] as const)(
         panic("Expected the fixture source lease");
       try {
         return await runIngestionPipeline({
+          publisherGate: getPublisherRequestGate(),
           checkPublisherProceedings: undefined,
           source: sourceLease.source,
           sourceLease,

@@ -77,9 +77,11 @@ import {
   CLIPBOARD_RETENTIONS,
   isClipboardRetention,
   isClipboardSettingsSnapshot,
+  shortensClipboardRetention,
 } from "../clipboard/clipboard-types";
 import type {
   ClipboardGroup,
+  ClipboardRetention,
   ClipboardSettingsSnapshot,
 } from "../clipboard/clipboard-types";
 import {
@@ -87,6 +89,7 @@ import {
   useClipboardGroupDialogFrame,
 } from "../clipboard/ClipboardGroupDialog";
 import { nextClipboardGroupColor } from "../clipboard/ClipboardGroupFields";
+import { ConfirmDialog } from "../shared/ConfirmDialog";
 import { useSettingChanges } from "../shared/use-setting-changes";
 import {
   DESKTOP_TELEMETRY_ERROR_CODES,
@@ -428,8 +431,22 @@ const ClipboardHistorySection = ({
   const retentionIds = settingsRowIds("clipboard-retention");
   const recordingsIds = settingsRowIds("clipboard-recordings");
   const exclusions = settings.sourceAppExclusions;
+  const [shorterRetention, setShorterRetention] =
+    useState<ClipboardRetention | null>(null);
   return (
     <SettingsSection title={t("history")}>
+      {shorterRetention === null ? null : (
+        <ConfirmDialog
+          confirmLabel={tClipboard("deleteOlderClips")}
+          description={tClipboard("shorterRetentionConfirmation")}
+          onClose={() => setShorterRetention(null)}
+          onConfirm={() => {
+            setShorterRetention(null);
+            onRetention(shorterRetention);
+          }}
+          title={tClipboard("deleteOlderClips")}
+        />
+      )}
       <SettingsRow
         description={t("captureDescription")}
         id="clipboard-capture"
@@ -453,6 +470,10 @@ const ClipboardHistorySection = ({
         <Select<string>
           onValueChange={(value) => {
             if (isClipboardRetention(value) && value !== settings.retention) {
+              if (shortensClipboardRetention(value, settings.retention)) {
+                setShorterRetention(value);
+                return;
+              }
               onRetention(value);
             }
           }}

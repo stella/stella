@@ -1,5 +1,5 @@
 import { useRef, useState } from "react";
-import type { ReactNode } from "react";
+import type { ComponentProps, ReactNode } from "react";
 
 import {
   replaceEqualDeep,
@@ -136,6 +136,7 @@ import { catalogueKeys } from "@/lib/knowledge/queries/catalogue";
 import { toSafeId } from "@/lib/safe-id";
 
 import { SkillAvailabilitySummary } from "./skill-availability-field";
+import { SkillBlindTests } from "./skill-blind-tests/skill-blind-tests";
 import { SkillDetailPending } from "./skill-detail.pending";
 import { exportSkillPackage, SkillExportMenu } from "./skill-export-menu";
 import { SkillFileWorkspace } from "./skill-file-workspace";
@@ -206,16 +207,21 @@ type SelectedFile = {
   path: string;
 } | null;
 
-type SkillEditorTab = "configure" | "monitor" | "settings";
+type SkillEditorTab = "configure" | "monitor" | "settings" | "tests";
 
 const isSkillEditorTab = (value: string): value is SkillEditorTab =>
-  value === "configure" || value === "monitor" || value === "settings";
+  value === "configure" ||
+  value === "monitor" ||
+  value === "settings" ||
+  value === "tests";
 
 const resolveSkillEditorTab = (
   activeTab: SkillEditorTab,
   canViewMonitor: boolean,
 ): SkillEditorTab =>
-  activeTab === "monitor" && !canViewMonitor ? "configure" : activeTab;
+  (activeTab === "monitor" || activeTab === "tests") && !canViewMonitor
+    ? "configure"
+    : activeTab;
 
 /** The text alone can fill the page, so only its view offers it. */
 const fullScreenOf = (
@@ -435,6 +441,26 @@ const useSkillEditorTab = (
       setView({ onMove: "stay", place, tab });
     },
   };
+};
+
+type SkillRecordPanelProps = ComponentProps<typeof SkillBlindTests> & {
+  tab: SkillEditorTab;
+};
+
+/** How the skill did: its use so far, or the tests run on it. */
+const SkillRecordPanel = ({ tab, ...skill }: SkillRecordPanelProps) => {
+  if (tab === "monitor") {
+    return <SkillMonitorPanel skillId={skill.skillId} />;
+  }
+  return (
+    tab === "tests" && (
+      <ScrollArea axis="vertical" className="min-h-0 flex-1">
+        <div className="mx-auto w-full max-w-4xl px-6 py-5">
+          <SkillBlindTests {...skill} />
+        </div>
+      </ScrollArea>
+    )
+  );
 };
 
 type SkillTextGuardProps = { text: SkillText; work: SkillPageWork };
@@ -721,7 +747,10 @@ export function SkillEditor({
   const views: { label: string; value: SkillEditorTab }[] = [
     { label: t("organization.aiConfig.configure"), value: "configure" },
     ...(canViewMonitor
-      ? [{ label: tSkills("tabMonitor"), value: "monitor" as const }]
+      ? [
+          { label: tSkills("tabMonitor"), value: "monitor" as const },
+          { label: tSkills("blindTests.title"), value: "tests" as const },
+        ]
       : []),
     { label: tSkills("howItRuns"), value: "settings" },
   ];
@@ -1560,7 +1589,12 @@ export function SkillEditor({
       )}
       {header}
 
-      {resolvedTab === "monitor" && <SkillMonitorPanel skillId={skillId} />}
+      <SkillRecordPanel
+        organizationId={activeOrganizationId}
+        skillId={skillId}
+        tab={resolvedTab}
+        userId={userId}
+      />
       {resolvedTab === "settings" && detail.data && (
         <SkillSettingsPanel
           boundClientId={detail.data.boundClientId}

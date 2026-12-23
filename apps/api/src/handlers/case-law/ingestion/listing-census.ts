@@ -50,6 +50,10 @@ import {
   type CanaryPublisherPart,
   orderedDocumentHoldState,
 } from "@stll/case-law-ingestion-core/ordered-document-hold";
+import {
+  assertRegisteredPublisherGate,
+  type RegisteredPublisherGate,
+} from "@stll/case-law-ingestion-core/publisher-request-gate-hook";
 
 import type { ScopedDb } from "@/api/db/safe-db-types";
 import { caseLawSources } from "@/api/db/schema";
@@ -420,6 +424,8 @@ export type RunListingCensusOptions = InspectListingCensusOptions & {
   activation?: ReturnType<typeof readIngestionAdapterActivation>;
   /** Slices this call may list, at most `MAX_LISTING_CENSUS_SLICES_PER_RUN`. */
   maxSlices: number;
+  /** The gate this process registered; its publisher requests wait on it. */
+  publisherGate: RegisteredPublisherGate;
   /** The ingestion role protects publisher requests with the source lease. */
   publisherProbeDb?: ScopedDb;
   sleep: (ms: number) => Promise<void>;
@@ -510,6 +516,7 @@ export const recordSlice = async ({
 
 type CountSliceOptions = {
   adapter: ListingCensusAdapter;
+  publisherGate: RegisteredPublisherGate;
   publisherProbeDb: ScopedDb | undefined;
   scopedDb: ScopedDb;
   slice: string;
@@ -519,6 +526,7 @@ type CountSliceOptions = {
 
 const countSlice = async ({
   adapter,
+  publisherGate,
   publisherProbeDb,
   scopedDb,
   slice: target,
@@ -555,6 +563,7 @@ const countSlice = async ({
       await listReconciliationSlice({
         adapterKey: adapter.key,
         proof: SLICE_LISTING_PROOF.COUNT,
+        publisherGate,
         // A census can span many pages or slices. Each request gets a fresh
         // lease and rechecks the hold before contacting the publisher.
         listSlicePage:
@@ -566,6 +575,7 @@ const countSlice = async ({
                     adapterKey: adapter.key,
                     minimumHoldMs: publisherRefusalHoldMs,
                     probe: async () => await listPage(page),
+                    publisherGate,
                     scopedDb: publisherProbeDb,
                     sourceId,
                   })
@@ -656,10 +666,12 @@ export const runListingCensus = async (
     activation = readIngestionAdapterActivation(),
     adapter,
     maxSlices,
+    publisherGate,
     publisherProbeDb,
     scopedDb,
     sleep,
   } = options;
+  assertRegisteredPublisherGate(publisherGate);
   if (isOptInAdapterInactive(adapter.key, activation)) {
     return refuse(adapter.key, "adapter is inactive");
   }
@@ -695,6 +707,7 @@ export const runListingCensus = async (
     // db-await-in-loop: each slice lists under the publisher hold check and settles its checkpoint before the next slice
     const counted = await countSlice({
       adapter,
+      publisherGate,
       publisherProbeDb,
       scopedDb,
       slice: target,

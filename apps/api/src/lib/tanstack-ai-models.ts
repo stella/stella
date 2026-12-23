@@ -537,6 +537,14 @@ const deploymentCatalogLimitsModelId = (
   }
 };
 
+/** The context window an organization states for a model it runs itself. */
+export const configuredContextWindowTokens = ({
+  deployment,
+}: ModelRuntimeTarget): number | undefined =>
+  deployment?.provider === "openai_compatible"
+    ? deployment.contextWindowTokens
+    : undefined;
+
 /** The catalog output limit of the model behind a request, if it has one. */
 export const modelOutputTokenLimit = (
   model: ModelRuntimeTarget,

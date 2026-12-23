@@ -3,7 +3,7 @@
     "activeTurnId": null,
     "messages": [],
     "olderCursor": null,
-    "shared": false,
+    "writers": "owner",
     "usedAnonymization": false,
     "lastActivityAt": null
   },
@@ -243,7 +243,7 @@
               }
             ],
             "olderCursor": null,
-            "shared": false,
+            "writers": "owner",
             "usedAnonymization": false,
             "lastActivityAt": "2026-01-01T00:00:10.000Z"
           }
@@ -324,6 +324,10 @@
               "threadId": "00000000-0000-7000-8000-000000000002",
               "runId": "run-recorded-2",
               "sendMode": "rawOverride",
+              "runTarget": {
+                "kind": "cloud",
+                "approvals": "ask"
+              },
               "browserExtension": {
                 "protocolVersion": 9,
                 "status": "unsupported-browser"
@@ -504,7 +508,7 @@
               }
             ],
             "olderCursor": null,
-            "shared": false,
+            "writers": "owner",
             "usedAnonymization": false,
             "lastActivityAt": "2026-01-01T00:00:15.000Z"
           }
@@ -576,6 +580,10 @@
               "threadId": "00000000-0000-7000-8000-000000000002",
               "runId": "run-recorded-2",
               "sendMode": "rawOverride",
+              "runTarget": {
+                "kind": "cloud",
+                "approvals": "ask"
+              },
               "browserExtension": {
                 "protocolVersion": 9,
                 "status": "unsupported-browser"
@@ -756,7 +764,7 @@
               }
             ],
             "olderCursor": null,
-            "shared": false,
+            "writers": "owner",
             "usedAnonymization": false,
             "lastActivityAt": "2026-01-01T00:00:20.000Z"
           }
@@ -967,7 +975,7 @@
               }
             ],
             "olderCursor": null,
-            "shared": false,
+            "writers": "owner",
             "usedAnonymization": false,
             "lastActivityAt": "2026-01-01T00:00:29.000Z"
           }

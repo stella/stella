@@ -58,8 +58,10 @@ describe("Label variants", () => {
       </Label>,
     );
 
-    expect(markup).toContain("has-checked:border-primary");
-    expect(markup).toContain("border");
+    expect(markup).toContain("has-checked:after:border-(--choice-border)");
+    // Drawn over the card's own border, so choosing changes no size.
+    expect(markup).not.toMatch(/has-checked:(?:border|p)-/u);
+    expect(markup).toContain("has-focus-visible:ring-offset-2");
     expect(markup).not.toContain("font-medium");
   });
 });

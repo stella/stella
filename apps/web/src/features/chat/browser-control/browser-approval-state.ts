@@ -210,7 +210,10 @@ export const createBrowserApprovalState = () => {
       visited.set(threadId, chat);
       notify();
     },
-    /** Keeps the permission level a chat turn was sent with. */
+    forgetTurnLevels(): void {
+      turnLevels.clear();
+    },
+    /** Keeps the permission level a chat turn was last sent with. */
     recordTurnLevel(
       threadId: string,
       turnId: string,
@@ -227,7 +230,7 @@ export const createBrowserApprovalState = () => {
         }
       }
     },
-    /** The level a chat turn was sent with; null for one not sent here. */
+    /** The level a chat turn was last sent with; null for one not sent here. */
     turnLevel(
       threadId: string,
       turnId: string,
@@ -306,6 +309,10 @@ export const recordBrowserTurnLevel = (
   level: DesktopRunnerApprovalMode,
 ): void => {
   getState().recordTurnLevel(threadId, turnId, level);
+};
+
+export const forgetBrowserTurnLevels = (): void => {
+  getState().forgetTurnLevels();
 };
 
 export const browserTurnLevel = (

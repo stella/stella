@@ -14,6 +14,7 @@ import { RESOURCE_TYPE, resourceRef } from "@stll/api-contract";
 import {
   CHAT_MEMBER_SEND_ACTION,
   CHAT_SEND_INTENT,
+  CHAT_SEND_WAIT,
   type ChatMemberSendAction,
   type ChatThreadSendState,
   type ChatTurnSteering,
@@ -22,7 +23,7 @@ import {
 import {
   type ChatThreadSeat,
   sharedChatEnded,
-  withOlderAuthors,
+  threadAuthorshipOf,
 } from "@stll/api-contract/chat-thread-seat";
 import { Button, buttonVariants } from "@stll/ui/button";
 import {
@@ -68,6 +69,7 @@ import { continuePausedTurnWhenReady } from "@/components/chat/continue-paused-t
 import { McpReconnectNotice } from "@/components/chat/mcp-reconnect-notice";
 import { PromptSuggestions } from "@/components/chat/prompt-suggestions";
 import { useChatComposerModels } from "@/components/chat/use-chat-composer-models";
+import { useQuestionPlaceholder } from "@/components/chat/use-question-placeholder";
 import { useUserMessageEditActions } from "@/components/chat/user-message-edit";
 import { INSPECTOR_FOCUS_INTENT } from "@/components/inspector/inspector-store-types";
 import { useInspectorTabsStore } from "@/components/inspector/inspector-tabs-store";
@@ -278,7 +280,8 @@ export const ChatThreadPage = ({
     viewOnly,
     participantOnly,
     readOnly,
-    viewer,
+    actsOnTurnOf,
+    viewerOf,
     shared,
     seat,
     sendsAs,
@@ -338,7 +341,7 @@ export const ChatThreadPage = ({
     messages,
     refreshAnswers,
     loadOlder,
-    olderAuthors,
+    olderPages,
     olderCursor,
     isLoadingOlder,
     loadOlderError,
@@ -348,8 +351,7 @@ export const ChatThreadPage = ({
     continuePausedTurn,
     resendLatestMessage,
     sendMessage,
-    queueMessage,
-    sendIntentOf,
+    sendDestinationOf,
     queue,
     stop,
     stopPending,
@@ -389,6 +391,7 @@ export const ChatThreadPage = ({
     approvalPendingMessageId,
     localRunQuestion,
     answerLocalRunQuestion,
+    messageAnswers,
     turnAwaitsMember,
   } = useChatSession({
     exceptionScope: { type: "handler", handlerId: "chat-session.thread-page" },
@@ -397,6 +400,7 @@ export const ChatThreadPage = ({
       label: t("chat.share.continueInOwnChat"),
       continueInOwnChat: continueInOwnChat.mutate,
     }),
+    actsOnTurnOf,
     chat,
     timingSurface: "chat-thread",
     conversationId: threadRef.threadId,
@@ -410,6 +414,13 @@ export const ChatThreadPage = ({
     threadRef,
     workspaceId,
   });
+  const authorship = threadAuthorshipOf([
+    ...olderPages,
+    {
+      authorship: data.authorship,
+      messageIds: data.messages.map((message) => message.id),
+    },
+  ]);
   const userMessageEdit = useUserMessageEditActions({
     editUserMessage,
     ensureAIAvailable,
@@ -486,8 +497,13 @@ export const ChatThreadPage = ({
       seedWebSearch();
     }
   };
+  const { placeholder } = useQuestionPlaceholder(
+    threadRef,
+    messageAnswers,
+    composerPlaceholder,
+  );
   const controller = useChatEditor({
-    placeholder: composerPlaceholder,
+    placeholder,
     sentMessageHistory,
     threadRef,
   });
@@ -668,10 +684,12 @@ export const ChatThreadPage = ({
       // with a message starts a new thread's turn; any other message goes
       // where this thread's send routing puts it, and one steered into or
       // queued behind a running turn opens nothing.
+      // What it answers is read here too, not once the message is ready.
+      const destination = sendDestinationOf(action);
       if (newThreadMessages.length > 0) {
         composerModels.openDesktopForSend(CHAT_SEND_INTENT.start);
       } else if (!handledReserved) {
-        composerModels.openDesktopForSend(sendIntentOf(action));
+        composerModels.openDesktopForSend(destination.intent);
       }
       if (handledReserved) {
         const newThreadMessage = newThreadMessages.at(0);
@@ -744,11 +762,7 @@ export const ChatThreadPage = ({
         notifyUserError(message.error, t("chat.sendErrorMessageEmpty"));
         return CHAT_SEND_KEPT;
       }
-      const send = {
-        [CHAT_MEMBER_SEND_ACTION.send]: sendMessage,
-        [CHAT_MEMBER_SEND_ACTION.queue]: queueMessage,
-      } satisfies Record<ChatMemberSendAction, typeof sendMessage>;
-      return await send[action](message.value);
+      return await sendMessage(message.value, destination);
     },
   );
   const handleSend = useLatestCallback(
@@ -878,10 +892,7 @@ export const ChatThreadPage = ({
                           <ChatThreadMessages
                             activeSkill={activeSkill}
                             activitySession={activitySession}
-                            authorship={withOlderAuthors(
-                              data.authorship,
-                              olderAuthors,
-                            )}
+                            authorship={authorship}
                             onAnswerEdited={writerOnly(refreshAnswers)}
                             answerRewriteAvailability={
                               data.usedAnonymization
@@ -903,10 +914,11 @@ export const ChatThreadPage = ({
                                 );
                                 detached(
                                   controller.submit(async (draft) => {
+                                    const destination = sendDestinationOf(
+                                      CHAT_MEMBER_SEND_ACTION.send,
+                                    );
                                     composerModels.openDesktopForSend(
-                                      sendIntentOf(
-                                        CHAT_MEMBER_SEND_ACTION.send,
-                                      ),
+                                      destination.intent,
                                     );
                                     if (!(await ensureAIAvailable())) {
                                       return CHAT_SEND_KEPT;
@@ -920,7 +932,10 @@ export const ChatThreadPage = ({
                                       );
                                       return CHAT_SEND_KEPT;
                                     }
-                                    return await sendMessage(message.value);
+                                    return await sendMessage(
+                                      message.value,
+                                      destination,
+                                    );
                                   }),
                                   "chat-thread-page.submit",
                                 );
@@ -956,7 +971,7 @@ export const ChatThreadPage = ({
                             )}
                             queue={writerOnly(queue)}
                             readOnly={readOnly}
-                            viewer={viewer}
+                            viewer={viewerOf(authorship)}
                             stickyUserMessages
                             streamdownComponents={streamdownComponents}
                             computerWait={computerWait}
@@ -1176,7 +1191,8 @@ const composerSendState = ({
   steering: ChatTurnSteering;
 }): ChatThreadSendState => {
   if (turnAwaitsMember) {
-    return { type: "waiting_on_member", steering };
+    // Its caller names a steer only while the turn works.
+    return { type: "waiting_on_member", steering, wait: CHAT_SEND_WAIT.other };
   }
   return isGenerating ? { type: "working", steering } : { type: "idle" };
 };

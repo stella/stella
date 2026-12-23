@@ -37,6 +37,7 @@ import {
   STORED_RAW_REPARSE_REJECTION,
 } from "@stll/case-law-ingestion-core/ingestion-types";
 import { DECISION_JUDGE_ROLE } from "@stll/case-law-ingestion-core/judges-consts";
+import { getPublisherRequestGate } from "@stll/case-law-ingestion-core/publisher-request-gate-hook";
 import { parseFormexBibliography } from "@stll/case-law-parsers/eu-ecj-formex-bibliography";
 import { parseEcjNotice } from "@stll/case-law-parsers/eu-ecj-notice";
 import { ZipArchive } from "@stll/docx-core/zip";
@@ -88,7 +89,12 @@ import { createTestFetch } from "@/api/tests/helpers/test-fetch";
 import { asFetchMock } from "@/api/tests/helpers/test-tool-set";
 import { transactionDouble } from "@/api/tests/helpers/test-transaction";
 
-import { resetPublisherGateFixtures } from "./publisher-request-gate";
+import {
+  registerSharedPublisherGate,
+  resetPublisherGateFixtures,
+} from "./publisher-request-gate";
+
+registerSharedPublisherGate();
 
 const testFetchState = createTestFetch();
 
@@ -505,6 +511,7 @@ describe("notice publication outcomes", () => {
       const decisions =
         page?.decisions ??
         (await readDecisionsByCelex({
+          publisherGate: getPublisherRequestGate(),
           celexNumbers: [CELEX],
           signal: new AbortController().signal,
         }));
@@ -591,6 +598,7 @@ describe("notice publication outcomes", () => {
       const decisions =
         page?.decisions ??
         (await readDecisionsByCelex({
+          publisherGate: getPublisherRequestGate(),
           celexNumbers: [CELEX],
           signal: new AbortController().signal,
         }));
@@ -1272,6 +1280,7 @@ describe("stored Formex refresh", () => {
       "future-part": "Zażółć gęślą jaźń 🧑🏽‍⚖️",
     };
     const outcome = await refreshEcjStoredFormex({
+      publisherGate: getPublisherRequestGate(),
       stored: refreshStored(before),
       signal,
       fetchFormex: async () => response("<JUDGMENT />"),
@@ -1297,6 +1306,7 @@ describe("stored Formex refresh", () => {
 
   test("a successful Formex refresh preserves prior refusal provenance without marking the recovered document incomplete", async () => {
     const outcome = await refreshEcjStoredFormex({
+      publisherGate: getPublisherRequestGate(),
       stored: refreshStored({
         ...ecjRawParts({
           binding,
@@ -1323,6 +1333,7 @@ describe("stored Formex refresh", () => {
     archive.set("FORMEX/main.xml", "<JUDGMENT />");
     const bytes = await archive.generate({ compression: "store" });
     const outcome = await refreshEcjStoredFormex({
+      publisherGate: getPublisherRequestGate(),
       stored: refreshStored({
         ...ecjRawParts({
           binding: { ...binding },
@@ -1353,6 +1364,7 @@ describe("stored Formex refresh", () => {
     archive.set("FORMEX/main.xml", "<service />");
     const bytes = await archive.generate({ compression: "store" });
     const outcome = await refreshEcjStoredFormex({
+      publisherGate: getPublisherRequestGate(),
       stored: refreshStored(
         ecjRawParts({
           binding,
@@ -1369,6 +1381,7 @@ describe("stored Formex refresh", () => {
 
   test("rejects a refreshed decision whose source identity differs from the stored row", async () => {
     const mismatched = await refreshEcjStoredFormex({
+      publisherGate: getPublisherRequestGate(),
       stored: {
         ...refreshStored(
           ecjRawParts({
@@ -1398,6 +1411,7 @@ describe("stored Formex refresh", () => {
     });
     expect(
       await refreshEcjStoredFormex({
+        publisherGate: getPublisherRequestGate(),
         stored: refreshStored(withoutNotice),
         signal,
         fetchFormex: async () =>
@@ -1409,6 +1423,7 @@ describe("stored Formex refresh", () => {
     $notice("NOTICE > MANIFESTATION").remove();
     expect(
       await refreshEcjStoredFormex({
+        publisherGate: getPublisherRequestGate(),
         stored: refreshStored({
           ...ecjRawParts({
             binding: { ...binding },
@@ -1431,6 +1446,7 @@ describe("stored Formex refresh", () => {
       [503, "retryable-exhausted"],
     ] as const) {
       const outcome = await refreshEcjStoredFormex({
+        publisherGate: getPublisherRequestGate(),
         stored: refreshStored({
           ...ecjRawParts({
             binding: { ...binding },
@@ -1450,6 +1466,7 @@ describe("stored Formex refresh", () => {
       retryAfter: "60",
     });
     const unreadable = await refreshEcjStoredFormex({
+      publisherGate: getPublisherRequestGate(),
       stored: refreshStored(
         ecjRawParts({
           binding: { ...binding },
@@ -1463,6 +1480,7 @@ describe("stored Formex refresh", () => {
     });
     expect(unreadable).toEqual({ type: "formex-unreadable" });
     const rateLimited = await refreshEcjStoredFormex({
+      publisherGate: getPublisherRequestGate(),
       stored: refreshStored({
         ...ecjRawParts({
           binding: { ...binding },
@@ -1513,12 +1531,14 @@ describe("stored Formex refresh", () => {
     };
     expect(
       await refreshEcjStoredFormex({
+        publisherGate: getPublisherRequestGate(),
         stored,
         signal,
         fetchFormex: async () => new Response(null, { status: 204 }),
       }),
     ).toEqual({ type: "retryable-exhausted" });
     const candidate = await refreshEcjStoredFormex({
+      publisherGate: getPublisherRequestGate(),
       stored,
       signal,
       fetchFormex: async () => response("<JUDGMENT />"),
@@ -1550,6 +1570,7 @@ describe("stored Formex refresh", () => {
   test("reports a 72-hour refusal from a Formex stand-in with a successful HTTP status", async () => {
     const before = Temporal.Now.instant().epochMilliseconds;
     const outcome = await refreshEcjStoredFormex({
+      publisherGate: getPublisherRequestGate(),
       stored: refreshStored(
         ecjRawParts({
           binding: { ...binding },
@@ -1579,6 +1600,7 @@ describe("stored Formex refresh", () => {
     const currentFormex = await readEcjFormexArchive(formexOriginalZip);
 
     const outcome = await refreshEcjStoredFormex({
+      publisherGate: getPublisherRequestGate(),
       stored: refreshStored({
         ...ecjRawParts({
           binding: { ...binding },
@@ -1682,6 +1704,7 @@ describe("original Formex ZIP retention", () => {
     );
     const before = await reparse(old);
     const refreshed = await refreshEcjStoredFormex({
+      publisherGate: getPublisherRequestGate(),
       stored: old,
       signal: AbortSignal.timeout(5000),
       fetchFormex: async () =>

@@ -73,10 +73,10 @@ const tokens = (text: string): string[] =>
       (token) => token.length >= 4 && !STOP_WORDS.has(token.toLowerCase()),
     );
 
-const words = (text: string): Set<string> =>
+export const words = (text: string): Set<string> =>
   new Set(tokens(text).map((token) => token.toLowerCase()));
 
-const sentencesOf = (text: string): string[] =>
+export const sentencesOf = (text: string): string[] =>
   text
     // A paragraph number is not a sentence of its own.
     .replace(/^\s*\d+\.\s+/u, "")

@@ -51,6 +51,7 @@ const ACTIVATION_FLOATS_COMPOSER = {
   active: true,
   deferred: false,
   gated: true,
+  pending: true,
 } as const satisfies Record<FileChatOverlayActivation, boolean>;
 
 export const FileViewerWithAI = ({
@@ -140,6 +141,9 @@ export const FileViewerWithAI = ({
               docxEditSafety={docxEditSafety}
             />
           </FileChatOverlayBoundary>
+        )}
+        {overlayActivation === FILE_CHAT_OVERLAY_ACTIVATION.pending && (
+          <DockedComposerPending surface="chat" />
         )}
         {overlayIsActive && (
           <FileChatOverlayBoundary

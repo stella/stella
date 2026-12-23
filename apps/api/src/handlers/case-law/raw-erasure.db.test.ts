@@ -33,6 +33,7 @@ import {
   SOURCE_RAW_ENVELOPE_CONTENT_TYPE,
 } from "@stll/case-law-ingestion-core/ingestion-types";
 import { plainTextIngestionResult } from "@stll/case-law-ingestion-core/plain-text-assembly";
+import { getPublisherRequestGate } from "@stll/case-law-ingestion-core/publisher-request-gate-hook";
 import { DECISION_IDENTIFIER_TYPES } from "@stll/legal-ast/decision-identifier";
 import type { Block, DocumentAst } from "@stll/legal-ast/document-ast";
 import { createSha256 } from "@stll/sha256/node";
@@ -1705,6 +1706,7 @@ describe("an attachment its publisher removed", () => {
 
     // The publisher stops serving it: the row goes, no object is deleted.
     const removal = await reconcilePublisherRemovals({
+      publisherGate: getPublisherRequestGate(),
       scopedDb,
       sourceId: collection,
       signal: signal(),

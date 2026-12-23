@@ -10,6 +10,7 @@ import {
 import { createSafeId } from "@/api/lib/branded-types";
 
 import { extractLibraryRevisionCitations } from "./extract-citations";
+import { nothingStated } from "./section-statements";
 
 describe("extractLibraryRevisionCitations", () => {
   test("extracts explicit and implicit statute provisions and preserves case-law occurrences across sections without deduplication", async () => {
@@ -24,7 +25,7 @@ describe("extractLibraryRevisionCitations", () => {
           sectionIndex: 0,
           slug: "par-1729",
           title: "§ 1729 Předsmluvní odpovědnost",
-          scopeActEli: null,
+          stated: nothingStated(),
           blocks: [
             {
               id: "b-1",
@@ -77,7 +78,7 @@ describe("extractLibraryRevisionCitations", () => {
           sectionIndex: 1,
           slug: "par-1730",
           title: "§ 1730",
-          scopeActEli: null,
+          stated: nothingStated(),
           blocks: [
             {
               id: "b-3",
@@ -200,7 +201,7 @@ describe("extractLibraryRevisionCitations", () => {
             },
           ],
           notes: [],
-          scopeActEli: null,
+          stated: nothingStated(),
         },
       ],
       workKind: "commentary",
@@ -258,7 +259,13 @@ test.each([
               sectionIndex: 0,
               slug: "chapter",
               title,
-              scopeActEli,
+              stated: {
+                ...nothingStated(),
+                actScope:
+                  scopeActEli === null
+                    ? { type: "edition" }
+                    : { type: "act", eli: scopeActEli },
+              },
               notes: [],
               blocks: [
                 {

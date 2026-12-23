@@ -73,6 +73,7 @@ export * from "./schema/data-exports";
 export * from "./schema/skills";
 export * from "./schema/skill-drafts";
 export * from "./schema/skill-grants";
+export * from "./schema/skill-blind-tests";
 export * from "./schema/skill-builds";
 export * from "./schema/style-sets";
 export * from "./schema/library-usage";

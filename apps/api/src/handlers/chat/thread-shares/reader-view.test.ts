@@ -218,7 +218,7 @@ describe("what a reader of a shared thread receives", () => {
       image: null,
     });
     const authorship = {
-      type: "shared" as const,
+      type: "members" as const,
       owner: person("owner"),
       authors: [
         {
@@ -246,7 +246,7 @@ describe("what a reader of a shared thread receives", () => {
     // A thread shared with no one is its owner's alone, whole: the page is
     // the very messages it was read as, byte for byte.
     const privatePage = callerVisibleMessages({
-      authorship: { type: "private" },
+      authorship: { type: "owner" },
       callerId: "owner",
       messages,
     });

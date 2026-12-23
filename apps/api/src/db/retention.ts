@@ -128,6 +128,10 @@ export const TABLE_RETENTION = {
   agent_skills: {
     boundedBy: "Organization-owned skill configuration and deletion.",
   },
+  skill_blind_tests: {
+    ttlColumn: "expires_at",
+    sweeper: "skillBlindTests.sweepExpired",
+  },
   skill_builds: {
     boundedBy:
       "One row per build chat or saved skill of a user, removed with the unsaved chat, the skill, the organization or the user.",

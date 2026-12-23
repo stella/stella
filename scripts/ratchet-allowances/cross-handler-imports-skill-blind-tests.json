@@ -1,0 +1,5 @@
+{
+  "metric": "cross-handler-imports",
+  "delta": 1,
+  "reason": "Starting a test takes its matter through resolveChatScope, the one owner of access to a matter for a model run. A second access check beside it could drift from it."
+}

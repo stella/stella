@@ -162,6 +162,7 @@ const approveInBrowser = async (
   return {
     kind: "success",
     code: callback.searchParams.get("code") ?? "",
+    organizationName: callback.searchParams.get("organization_name"),
     state: callback.searchParams.get("state") ?? "",
   };
 };

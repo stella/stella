@@ -336,6 +336,30 @@ const canUseTool = (
 });
 
 /** A connector tool: any MCP server other than the stella binding. */
+/** Two questions asked in one call. */
+const FAKE_QUESTION_SET = {
+  questions: [
+    {
+      question: "Which law governs the lease?",
+      header: "Governing law",
+      options: [
+        { label: "Czech", description: "Czech Civil Code" },
+        { label: "Slovak", description: "Slovak Civil Code" },
+      ],
+      multiSelect: false,
+    },
+    {
+      question: "Which term?",
+      header: "Term",
+      options: [
+        { label: "One year", description: "" },
+        { label: "Two years", description: "" },
+      ],
+      multiSelect: false,
+    },
+  ],
+};
+
 export const FAKE_MCP_CALL = {
   id: "call-mcp",
   name: "mcp__docs__search",
@@ -1363,6 +1387,15 @@ export const FAKE_SCENARIOS = {
     }),
     toolResult("ask-1", "User answered: Czech"),
     assistant("msg-2", [{ type: "text", text: "Using Czech law." }]),
+    result(),
+  ],
+  question_set: [
+    ...freshTurn(),
+    assistant("msg-1", [
+      toolUse("ask-1", "AskUserQuestion", FAKE_QUESTION_SET),
+    ]),
+    canUseTool("ask-1", "AskUserQuestion", FAKE_QUESTION_SET),
+    toolResult("ask-1", "User answered: Czech"),
     result(),
   ],
   /** The CLI withdraws a prompt it no longer needs answered. */

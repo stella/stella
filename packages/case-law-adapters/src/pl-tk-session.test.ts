@@ -1,6 +1,11 @@
 import { expect, setSystemTime, spyOn, test } from "bun:test";
 
+import { registerPublisherRequestGate } from "@stll/case-law-ingestion-core/publisher-request-gate-hook";
+import { UNPACED_PUBLISHER_GATE } from "@stll/case-law-ingestion-core/test-fixtures/unpaced-publisher-gate";
+
 import { plTkAdapter, plTkSessionCooldown } from "./pl-tk";
+
+registerPublisherRequestGate(UNPACED_PUBLISHER_GATE);
 
 // This package test uses the default runtime; no API gate has been installed.
 test("a real 429 yields the response-owned cooldown with no gate configured", async () => {

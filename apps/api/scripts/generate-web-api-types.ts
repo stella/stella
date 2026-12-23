@@ -79,6 +79,7 @@ import {
 import compilerPackage from "tsrs/package.json" with { type: "json" };
 import * as v from "valibot";
 
+import { liveBrowserRoutes } from "@stll/api-contract/browser-routes";
 import { pushEach } from "@stll/collections";
 import { printError } from "@stll/errors";
 import { repoRelativePath } from "@stll/portable-path";
@@ -134,6 +135,10 @@ const CHECK_PATH = path.join(API_DIR, "src/__web-api-contract-check__.ts");
 const WIRE_CHECK_PATH = path.join(
   WEB_DIR,
   "src/generated/__api-routes-wire-check__.ts",
+);
+const LEGACY_WIRE_PATH = path.join(
+  WEB_DIR,
+  "src/generated/__api-routes-legacy-wire__.ts",
 );
 // Local, gitignored: the last printout and the compiler inputs it came from.
 const CACHE_DIR = path.join(REPO_ROOT, ".cache/web-api-types");
@@ -278,9 +283,25 @@ const FUNCTION_TYPE = /[=]>/u;
 // The compiler names a property keyed by a unique symbol `__@name@id`.
 const LATE_BOUND_NAME = "__@";
 
-// Whether route responses print as JSON delivers them or as the API declares
-// them; the latter exists only for the identity check.
-const RESPONSE_MODE = { wire: "wire", declared: "declared" } as const;
+// Browser output imports the enrolled method. Only --check also prints
+// the inferred wire contract and the unconverted declarations independently.
+const RESPONSE_MODE = {
+  browser: "browser",
+  wire: "wire",
+  declared: "declared",
+} as const;
+type Enrollment = readonly { method: string; path: string }[];
+
+const operationKeys = (operations: Enrollment) =>
+  operations.map(({ method, path: template }) => {
+    const keys = [...template.split("/").slice(1), method.toLowerCase()];
+    return {
+      keys,
+      label: `${method} ${template}`,
+      index: keys.map((key) => `[${JSON.stringify(key)}]`).join(""),
+    };
+  });
+
 type ResponseMode = (typeof RESPONSE_MODE)[keyof typeof RESPONSE_MODE];
 
 // The members every route carries in the web route tree (`RouteIO`).
@@ -490,6 +511,7 @@ type PrinterOptions = {
   webDependencies: ReadonlySet<string>;
   readFile?: CompilerInputRecorder["readFile"];
   responseMode: ResponseMode;
+  operations?: Enrollment;
 };
 
 export const printContract = async ({
@@ -501,6 +523,7 @@ export const printContract = async ({
   webDependencies,
   readFile = (fileName) => readFileSync(fileName, "utf-8"),
   responseMode,
+  operations = Object.values(liveBrowserRoutes),
 }: PrinterOptions): Promise<PrintResult> => {
   const { checker, contractSource, fileNameOf, moduleOfPackage } = program;
   const compiler = cachedCompiler(program);
@@ -1076,13 +1099,17 @@ export const printContract = async ({
       : undefined;
   };
 
+  const routes =
+    responseMode === RESPONSE_MODE.browser ? operationKeys(operations) : [];
+  const projected = new Set<string>();
   const objectBody = async (
     type: Type,
     position: "value" | "statuses" = "value",
+    pendingRoutes?: ReturnType<typeof operationKeys>,
   ): Promise<string> => {
     const members: string[] = [];
     const wireResponse =
-      responseMode === RESPONSE_MODE.wire && (await isRouteType(type));
+      responseMode !== RESPONSE_MODE.declared && (await isRouteType(type));
     for (const [index, sig] of (
       await compiler.callSignatures(type)
     ).entries()) {
@@ -1123,6 +1150,42 @@ export const printContract = async ({
         }
       }
       const printed = await at(key, async () => {
+        const matches = pendingRoutes?.filter(
+          ({ keys }) => keys.at(0) === property.name,
+        );
+        const first = matches?.at(0);
+        if (matches !== undefined && first !== undefined) {
+          if (optional || propertyType.isUnionType()) {
+            panic(
+              `generate-web-api-types: optional or ambiguous route segment ${key} for ${first.label}`,
+            );
+          }
+          // A route group may be mounted twice. Its projected ancestors must
+          // never reuse or populate the ordinary type-id memo for the other mount.
+          if (matches.every(({ keys }) => keys.length > 1)) {
+            return await objectBody(
+              propertyType,
+              "value",
+              matches.map((route) => ({ ...route, keys: route.keys.slice(1) })),
+            );
+          }
+          if (
+            matches.length !== 1 ||
+            projected.has(first.index) ||
+            !(await isRouteType(propertyType))
+          ) {
+            panic(
+              `generate-web-api-types: invalid or duplicate operation ${first.label}`,
+            );
+          }
+          projected.add(first.index);
+          typeImports.set("__BrowserOperations", {
+            name: "BrowserOperations",
+            local: "__BrowserOperations",
+            specifier: "@stll/api-contract/operations",
+          });
+          return `__BrowserOperations<never>${first.index}`;
+        }
         // The status map itself is metadata. Only its values are serialized.
         if (wireResponse && key === "response") {
           return await memo(
@@ -1501,13 +1564,27 @@ export const printContract = async ({
   for (const property of await compiler.properties(contractType)) {
     printedDeclarations.push({
       name: property.name,
-      text: await at(
-        property.name,
-        async () => await print(await compiler.typeOfSymbol(property)),
-      ),
+      text: await at(property.name, async () => {
+        const type = await compiler.typeOfSymbol(property);
+        if (routes.length === 0 || property.name !== "WebRoutes") {
+          return await print(type);
+        }
+        if (
+          hasFlag(property.flags, SymbolFlags.Optional) ||
+          type.isUnionType()
+        ) {
+          panic("generate-web-api-types: optional or ambiguous WebRoutes");
+        }
+        return await objectBody(type, "value", routes);
+      }),
     });
   }
 
+  for (const route of routes) {
+    if (!projected.has(route.index)) {
+      panic(`generate-web-api-types: missing ${route.label}`);
+    }
+  }
   // --- resolve tokens: inline single-use nodes, alias shared or recursive ones
   const aliasNames = nameAliases(nodes, edges);
   const inlined = new Map<number, string>();
@@ -1671,18 +1748,30 @@ const renderOutput = (result: PrintResult): string => {
 
 // --- Identity check ---------------------------------------------------------------
 
-const renderIdentityCheck = (names: readonly string[]): string => {
-  const specifier = moduleSpecifier(
-    path.dirname(CHECK_PATH),
-    OUTPUT_PATH,
-  ).replace(/\.ts$/u, "");
+const renderIdentityCheck = (
+  names: readonly string[],
+  operations: Enrollment,
+): string => {
+  const specifier = (file: string) =>
+    moduleSpecifier(path.dirname(CHECK_PATH), file).replace(/\.ts$/u, "");
   return [
-    `import type * as Generated from "${specifier}";`,
+    `import type * as Generated from "${specifier(OUTPUT_PATH)}";`,
+    `import type * as Legacy from "${specifier(LEGACY_WIRE_PATH)}";`,
+    `import type * as Browser from "${specifier(WIRE_CHECK_PATH)}";`,
     `import type { ${CONTRACT_TYPE} } from "./web-contract";`,
     // Identity, not mutual assignability: assignability forgives a lost
     // optional or readonly modifier, a dropped brand, and generic identity.
     "type Identical<A, B> = (<T>() => T extends A ? 1 : 2) extends <T>() => T extends B ? 1 : 2 ? true : false;",
     "type Assert<T extends true> = T;",
+    // Compare the independently printed wire method, including every status.
+    "type Different<A, B> = { [K in keyof A | keyof B]: K extends keyof A & keyof B ? Identical<Pick<A, K>, Pick<B, K>> extends true ? never : K : K }[keyof A | keyof B];",
+    "type NoDrift<T extends never> = T;",
+    ...operationKeys(operations).flatMap(({ index }, i) => [
+      `type Before${i} = Legacy.WebRoutes${index};`,
+      `type After${i} = Browser.WebRoutes${index};`,
+      `export type CheckMethod${i} = NoDrift<Different<Before${i}, After${i}>>;`,
+      `export type CheckStatuses${i} = NoDrift<Different<Before${i}['response'], After${i}['response']>>;`,
+    ]),
     ...names.map(
       (name) =>
         `export type Check${name} = Assert<Identical<Generated.${name}, ${CONTRACT_TYPE}["${name}"]>>;`,
@@ -1692,9 +1781,15 @@ const renderIdentityCheck = (names: readonly string[]): string => {
 
 // --- CLI --------------------------------------------------------------------------
 
+type IdentityInputs = {
+  declared: string;
+  legacyWire: string;
+  wire: string | Uint8Array;
+};
+
 type GenerateOptions = {
   validation:
-    | { type: "identity"; declared: string; wire: string | Uint8Array }
+    | ({ type: "identity" } & IdentityInputs)
     | { type: "print"; includeDeclared?: boolean };
   recorder?: CompilerInputRecorder;
 };
@@ -1702,6 +1797,7 @@ type GenerateOptions = {
 type Printed = {
   output: string;
   declared?: string;
+  legacyWire?: string;
   diagnostics?: readonly Diagnostic[];
   sources?: ReadonlyMap<string, string>;
 };
@@ -1713,6 +1809,17 @@ const exportedTypeNames = (output: string): string[] =>
   [...output.matchAll(EXPORTED_TYPE)].flatMap((match) =>
     match[1] === undefined ? [] : [match[1]],
   );
+
+export const identityFiles = (
+  { declared, legacyWire, wire }: IdentityInputs,
+  operations: Enrollment = Object.values(liveBrowserRoutes),
+) =>
+  new Map([
+    [CHECK_PATH, renderIdentityCheck(exportedTypeNames(declared), operations)],
+    [OUTPUT_PATH, declared],
+    [WIRE_CHECK_PATH, Buffer.from(wire).toString("utf-8")],
+    [LEGACY_WIRE_PATH, legacyWire],
+  ]);
 
 // The route types mark what they cannot type (`UntypedRoutes` in
 // src/http/route.ts, `RouteTypeError` in src/http/route-types.ts) instead of
@@ -1746,21 +1853,8 @@ const printWithProgram = async ({
   validation,
   recorder,
 }: GenerateOptions): Promise<Printed> => {
-  const declared =
-    validation.type === "identity" ? validation.declared : undefined;
-  const wire =
-    validation.type === "identity"
-      ? Buffer.from(validation.wire).toString("utf-8")
-      : undefined;
-  const names = declared === undefined ? [] : exportedTypeNames(declared);
   const virtualFiles: ReadonlyMap<string, string> =
-    declared === undefined || wire === undefined
-      ? new Map()
-      : new Map([
-          [CHECK_PATH, renderIdentityCheck(names)],
-          [OUTPUT_PATH, declared],
-          [WIRE_CHECK_PATH, wire],
-        ]);
+    validation.type === "identity" ? identityFiles(validation) : new Map();
   const readFile =
     recorder?.readFile ??
     ((fileName: string) => readFileSync(fileName, "utf-8"));
@@ -1787,7 +1881,7 @@ const printWithProgram = async ({
       program,
       webDependencies,
       readFile,
-      responseMode: RESPONSE_MODE.wire,
+      responseMode: RESPONSE_MODE.browser,
     });
     const output = renderOutput(result);
     assertEveryRouteTyped(output);
@@ -1816,10 +1910,18 @@ const printWithProgram = async ({
 
     // Consumer tasks only need the printout. The dedicated CI --check owns
     // identity validation and determinism, without charging each compiler job.
-    if (declared === undefined) {
-      return validation.type === "print" && validation.includeDeclared === true
+    if (validation.type === "print") {
+      return validation.includeDeclared === true
         ? {
             output,
+            legacyWire: renderOutput(
+              await printContract({
+                program,
+                webDependencies,
+                readFile,
+                responseMode: RESPONSE_MODE.wire,
+              }),
+            ),
             declared: renderOutput(
               await printContract({
                 program,
@@ -1835,6 +1937,7 @@ const printWithProgram = async ({
     const diagnostics = await program.diagnosticsOf([
       OUTPUT_PATH,
       WIRE_CHECK_PATH,
+      LEGACY_WIRE_PATH,
       CHECK_PATH,
     ]);
     console.log(
@@ -1852,16 +1955,17 @@ const printWithProgram = async ({
 
 const generate = async ({ validation, recorder }: GenerateOptions) => {
   const started = performance.now();
-  const { output, declared, diagnostics, sources } = await printWithProgram({
-    validation,
-    ...(recorder === undefined ? {} : { recorder }),
-  });
+  const { output, declared, legacyWire, diagnostics, sources } =
+    await printWithProgram({
+      validation,
+      ...(recorder === undefined ? {} : { recorder }),
+    });
   const printed = performance.now();
   if (diagnostics === undefined) {
     console.log(
       `generate-web-api-types: printed in ${Math.round(printed - started)} ms`,
     );
-    return { output, declared };
+    return { output, declared, legacyWire };
   }
 
   if (diagnostics.length > 0) {
@@ -2046,7 +2150,7 @@ const main = async () => {
   let output = first.output;
   let outcome = "wrote";
   if (check) {
-    if (first.declared === undefined) {
+    if (first.declared === undefined || first.legacyWire === undefined) {
       panic("generate-web-api-types: declared printout was not produced");
     }
     Bun.gc(true);
@@ -2059,6 +2163,7 @@ const main = async () => {
       validation: {
         type: "identity",
         declared: first.declared,
+        legacyWire: first.legacyWire,
         wire: reference,
       },
     });

@@ -19,6 +19,7 @@ import {
 } from "@/lib/knowledge/skill-build-queries";
 import { queryView } from "@/lib/query-view.logic";
 import { useQueryViewError } from "@/lib/use-query-view";
+import { SkillBlindTests } from "@/routes/knowledge/-components/skill-blind-tests/skill-blind-tests";
 import { SkillBuildPending } from "@/routes/knowledge/-member/new-skill.pending";
 import { SkillBuildChecks } from "@/routes/knowledge/-member/skill-build/skill-build-checks";
 import { SkillBuildFields } from "@/routes/knowledge/-member/skill-build/skill-build-fields";
@@ -135,6 +136,11 @@ const SkillBuildTabs = ({
               </span>
             )}
           </TabsTab>
+          {skillId !== undefined && (
+            <TabsTab value="tests">
+              {t("knowledge.agentSkills.blindTests.title")}
+            </TabsTab>
+          )}
         </TabsList>
       </div>
       <ScrollArea axis="vertical" className="min-h-0 flex-1">
@@ -231,6 +237,15 @@ const SkillBuildTabs = ({
               <SkillBuildChecks checks={checks} />
             </div>
           </TabsPanel>
+          {skillId !== undefined && (
+            <TabsPanel value="tests">
+              <SkillBlindTests
+                organizationId={organizationId}
+                skillId={skillId}
+                userId={userId}
+              />
+            </TabsPanel>
+          )}
         </div>
       </ScrollArea>
     </Tabs>

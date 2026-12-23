@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import * as v from "valibot";
 
+import { localRunQuestionResultContent } from "@stll/api-contract/chat-local-run-question";
 import {
   chatLocalRunAnswersRefusal,
   chatLocalRunQuestionsSchema,
@@ -132,9 +133,6 @@ const PERMISSION_OPTIONS = [
 const requestIdFor = (jsonRpcId: CodexRequestId) =>
   `codex-request-${typeof jsonRpcId}-${String(jsonRpcId)}`;
 
-/** Stands in for a secret answer anywhere outside the reply to the harness. */
-const SECRET_ANSWER = "[secret answer]";
-
 type PendingInteraction =
   | { type: "approval"; jsonRpcId: CodexRequestId; about: AskedAbout }
   | {
@@ -210,14 +208,14 @@ const ZERO_USAGE: HarnessUsage = {
 };
 
 /**
- * The JSON-RPC result for an answer (`reply`), and the same result as the
- * turn's stream may show it (`shown`), or why the answer does not fit.
+ * The JSON-RPC result for an answer (`reply`), and the content the call ends
+ * with on the turn's stream (`shown`), or why the answer does not fit.
  */
-type InteractionResult = { reply: unknown; shown: unknown };
+type InteractionResult = { reply: unknown; shown: string };
 
 const sameResult = (reply: unknown): InteractionResult => ({
   reply,
-  shown: reply,
+  shown: JSON.stringify(reply),
 });
 
 const interactionResult = (
@@ -244,12 +242,12 @@ const interactionResult = (
         case "approve":
           return Result.ok({
             reply: { permissions: pending.requested, scope: "turn" },
-            shown: { status: "granted" },
+            shown: JSON.stringify({ status: "granted" }),
           });
         case "deny":
           return Result.ok({
             reply: { permissions: {}, scope: "turn" },
-            shown: { status: "declined" },
+            shown: JSON.stringify({ status: "declined" }),
           });
         case "approve_for_session":
           return Result.err("The harness does not offer this decision.");
@@ -268,20 +266,20 @@ const interactionResult = (
       if (refusal !== null) {
         return Result.err(refusal);
       }
-      const answers: [string, { answers: readonly string[] }][] = [];
-      const shown: [string, { answers: readonly string[] }][] = [];
-      for (const question of pending.questions) {
-        // Native replies are option labels; the label is the option's id.
-        const given = response.answers[question.id] ?? [];
-        answers.push([question.id, { answers: given }]);
-        shown.push([
-          question.id,
-          { answers: question.secret ? given.map(() => SECRET_ANSWER) : given },
-        ]);
-      }
       return Result.ok({
-        reply: { answers: Object.fromEntries(answers) },
-        shown: { answers: Object.fromEntries(shown) },
+        reply: {
+          // Native replies are option labels; the label is the option's id.
+          answers: Object.fromEntries(
+            pending.questions.map(({ id }) => [
+              id,
+              { answers: response.answers[id] ?? [] },
+            ]),
+          ),
+        },
+        shown: localRunQuestionResultContent(
+          pending.questions,
+          response.answers,
+        ),
       });
     }
     default:
@@ -1755,7 +1753,7 @@ export class CodexTurnSession {
         type: "tool.completed",
         toolCall: interaction.toolCall,
         result: {
-          content: JSON.stringify(result.value.shown),
+          content: result.value.shown,
           status: "succeeded",
         },
       });

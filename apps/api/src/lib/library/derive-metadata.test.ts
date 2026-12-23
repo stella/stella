@@ -1,10 +1,11 @@
 import { describe, expect, test } from "bun:test";
 
 import {
+  cutoffOfNewEdition,
   deriveLibraryFileMetadata,
   planLibraryImport,
-  validateIsbnChecksum,
 } from "@/api/lib/library/derive-metadata";
+import { validateIsbnChecksum } from "@/api/lib/library/isbn";
 
 const buildStoredZip = (entries: Record<string, string>): Uint8Array => {
   const encoder = new TextEncoder();
@@ -297,5 +298,23 @@ test("states only the year and edition the book states", () => {
   ).toEqual({
     year: 2028,
     edition: null,
+  });
+});
+
+describe("the day of the law of a new edition", () => {
+  const files = [
+    { lawAsOf: { type: "not_stated" as const } },
+    { lawAsOf: { type: "day" as const, day: "2091-01-01" } },
+    { lawAsOf: { type: "day" as const, day: "2092-01-01" } },
+  ];
+
+  test("is the one asked for, and none where the person leaves it open", () => {
+    expect(cutoffOfNewEdition("2090-01-01", files)).toBe("2090-01-01");
+    expect(cutoffOfNewEdition(null, files)).toBeNull();
+  });
+
+  test("is otherwise the first its files state", () => {
+    expect(cutoffOfNewEdition(undefined, files)).toBe("2091-01-01");
+    expect(cutoffOfNewEdition(undefined, files.slice(0, 1))).toBeNull();
   });
 });

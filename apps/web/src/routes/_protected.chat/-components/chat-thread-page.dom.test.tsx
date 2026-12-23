@@ -99,9 +99,11 @@ const builder = { skillName: "playbook-builder" };
 
 type ThreadResponse =
   WebApiRoutes["chat"]["threads"][":threadId"]["messages"]["get"]["response"][200];
+type OlderPageResponse =
+  WebApiRoutes["chat"]["threads"][":threadId"]["messages"]["older"]["get"]["response"][200];
 const savedThread = {
   access: { type: "owner" as const, sharing: "private" as const },
-  authorship: { type: "private" as const },
+  authorship: { type: "owner" as const },
   activeSkill: builder,
   activeTurnId: null,
   activeTurnSteering: "not_steerable",
@@ -204,6 +206,8 @@ type ServeOptions = {
   queuedBy?: readonly string[];
   /** The refusal every send answers with, as the API sends it. */
   refuseSend?: Record<string, unknown> & { status: number };
+  /** What the read of the page before the newest answers. */
+  older?: OlderPageResponse;
   /** What a kept rewrite's read answers, as the API sends it. */
   rewrite?: unknown;
 };
@@ -225,6 +229,7 @@ const serveSavedBuilder = ({
   threadGone = () => false,
   queuedBy = [],
   refuseSend,
+  older,
   rewrite,
 }: ServeOptions = {}) => {
   globalThis.fetch = Object.assign(
@@ -239,6 +244,12 @@ const serveSavedBuilder = ({
               { status: 404 },
             )
           : Response.json({ ...thread, ...meterResponse });
+      }
+      if (
+        older !== undefined &&
+        pathname.endsWith(`/chat/threads/${threadRef.threadId}/messages/older`)
+      ) {
+        return Response.json(older);
       }
       if (
         pathname.endsWith(`/chat/threads/${threadRef.threadId}/fork`) &&
@@ -810,7 +821,7 @@ const sharedThread = (via: "member" | "matter") =>
     activeSkill: null,
     // A shared thread names its owner and who asked each question.
     authorship: {
-      type: "shared" as const,
+      type: "members" as const,
       owner: OWNER_PERSON,
       authors: [
         {
@@ -1154,7 +1165,7 @@ const turnBy = (
         ? { type: "owner" as const, sharing: "shared" as const }
         : coworkThread().access,
     authorship: {
-      type: "shared" as const,
+      type: "members" as const,
       owner: access === "owner" ? SELF_PERSON : OWNER_PERSON,
       authors: [
         { messageId: QUESTION_ID, author: sender, edit: null, rewrite: null },
@@ -1224,7 +1235,7 @@ const editedByCoworker = (role: "view" | "cowork") =>
     ...coworkThread(),
     access: { ...coworkThread().access, role },
     authorship: {
-      type: "shared" as const,
+      type: "members" as const,
       owner: OWNER_PERSON,
       authors: [
         {
@@ -1457,7 +1468,7 @@ test("a shared chat names who wrote each message, a private one names no one", a
     thread: {
       ...sharedThread("member"),
       access: { type: "owner" as const, sharing: "private" as const },
-      authorship: { type: "private" as const },
+      authorship: { type: "owner" as const },
     },
   });
   const own = await openThreadPage(createClient());
@@ -1467,6 +1478,70 @@ test("a shared chat names who wrote each message, a private one names no one", a
     own.container.querySelectorAll("[data-chat-message-sender]").length,
   ).toBe(0);
   expect(requests).toHaveLength(1);
+  expect(unexpected).toEqual([]);
+});
+
+test("a chat no longer shared draws on personal context again and still names who wrote its older page", async () => {
+  const OLDER_QUESTION_ID = toSafeId<"chatMessage">(
+    "00000000-0000-7000-8000-0000000000e1",
+  );
+  const OLDER_QUESTION = "Who signs for the landlord?";
+  serveSavedBuilder({
+    thread: {
+      ...sharedThread("member"),
+      access: { type: "owner" as const, sharing: "private" as const },
+      authorship: { type: "owner" as const },
+      olderCursor: "older-page",
+    },
+    older: {
+      authorship: {
+        type: "members" as const,
+        owner: SELF_PERSON,
+        authors: [
+          {
+            messageId: OLDER_QUESTION_ID,
+            author: COWORKER_PERSON,
+            edit: null,
+            rewrite: null,
+          },
+        ],
+      },
+      messages: [
+        {
+          createdAt: "2026-10-10T11:00:00.000Z",
+          edited: false,
+          id: OLDER_QUESTION_ID,
+          revision: 0,
+          parts: [{ content: OLDER_QUESTION, type: "text" }],
+          role: "user",
+        },
+      ],
+      olderCursor: null,
+    },
+  });
+  const ui = await openThreadPage(createClient());
+  await ui.findByText(ANSWER);
+  const loadEarlier = ui.queryByRole("button", {
+    name: messages.chat.loadEarlierMessages,
+  });
+  if (loadEarlier !== null) {
+    await testing.act(async () => {
+      testing.fireEvent.click(loadEarlier);
+    });
+  }
+  await ui.findByText(OLDER_QUESTION);
+
+  expect(
+    [...ui.container.querySelectorAll("[data-chat-message-sender]")].map(
+      (node) => node.textContent,
+    ),
+  ).toEqual([
+    expect.stringContaining(COWORKER_PERSON.name),
+    expect.stringContaining(SELF_PERSON.name),
+  ]);
+  expect(
+    ui.container.querySelector("[data-chat-shared-context-notice]"),
+  ).toBeNull();
   expect(unexpected).toEqual([]);
 });
 

@@ -20,6 +20,10 @@ import {
   SOURCE_RAW_ENVELOPE_CONTENT_TYPE,
   toPlainTextIngestionResult,
 } from "@stll/case-law-ingestion-core/ingestion-types";
+import {
+  type PublisherRequestGateImplementation,
+  registerPublisherRequestGate,
+} from "@stll/case-law-ingestion-core/publisher-request-gate-hook";
 import { parseNssDecisionHtml } from "@stll/case-law-parsers/cz-nss";
 import { parseRegionalDecision } from "@stll/case-law-parsers/cz-regional";
 import { parseUsDecisionHtml } from "@stll/case-law-parsers/cz-us";
@@ -1088,11 +1092,34 @@ const collectOutputs = async (fixtureRoot: string, warnings: LogRecord[]) => {
   );
 };
 
+/**
+ * Every request here is answered by a recorded fixture, so nothing is paced.
+ * Declared in this file because the comparison runs it inside the base
+ * checkout too, against that checkout's packages.
+ */
+const FIXTURE_PUBLISHER_GATE = {
+  createPublisherRequestSlot: () =>
+    Object.assign(async () => await Promise.resolve(), {
+      tryReserve: async () => await Promise.resolve(true),
+      readCooldown: async () => await Promise.resolve(null),
+      defer: async () => await Promise.resolve(null),
+      observe: async () => await Promise.resolve(null),
+    }),
+  publisherGateReserves: () => false,
+  openPublisherConnection: async () =>
+    await Promise.resolve({
+      reserve: async () => await Promise.resolve(),
+      pause: async () => await Promise.resolve(),
+      release: async () => await Promise.resolve(),
+    }),
+} as const satisfies PublisherRequestGateImplementation;
+
 export const collectParserOutputs = async (
   fixtureRoot: string,
 ): Promise<Record<string, Record<string, unknown>>> => {
   // Adapter fixtures answer over HTTP without a corpus row, as under bun test.
   markPublisherGateTestRunner();
+  registerPublisherRequestGate(FIXTURE_PUBLISHER_GATE);
   const warnings: LogRecord[] = [];
   setLogSinkForTesting((record) => {
     if (record.severityText === "WARN" || record.severityText === "ERROR") {

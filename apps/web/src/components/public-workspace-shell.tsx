@@ -8,6 +8,7 @@ import {
   useNavigate,
   useRouterState,
 } from "@tanstack/react-router";
+import { panic } from "better-result";
 import { useTranslations } from "use-intl";
 
 import { Avatar, AvatarFallback } from "@stll/ui/avatar";
@@ -24,6 +25,7 @@ import {
 } from "@/components/app-sidebar-surface";
 import { resolveFeedbackChannel } from "@/components/feedback-dialog.logic";
 import { FeedbackSidebarItem } from "@/components/feedback-sidebar-item";
+import { MemberSidebarLoading } from "@/components/member-sidebar-loading";
 import { PublicInspectorRail } from "@/components/public-inspector-rail";
 import { PublicSignInRequestContext } from "@/components/public-sign-in-request";
 import {
@@ -47,6 +49,10 @@ import { getWorkspacePrimaryNavItems } from "@/components/workspace-primary-nav"
 import { useClientAuthStatus } from "@/hooks/use-client-auth-status";
 import { useFormatHotkey } from "@/hooks/use-hydration-safe-hotkey-platform";
 import { usePublicShellInboxEntryEnabled } from "@/hooks/use-inbox-preview";
+import {
+  type PublicAudience,
+  usePublicAudience,
+} from "@/hooks/use-public-audience";
 import { getAnalytics } from "@/lib/analytics/provider";
 import { AuthenticatedUserProvider } from "@/lib/authenticated-user-context";
 import { HOTKEYS } from "@/lib/hotkeys";
@@ -112,6 +118,7 @@ export const PublicWorkspaceShell = ({
   topBar,
 }: PublicWorkspaceShellProps) => {
   const authStatus = useClientAuthStatus();
+  const audience = usePublicAudience();
   const createMatterDialogMounted = useCreateMatterStore(
     (state) => state.dialog.status !== "closed",
   );
@@ -139,71 +146,89 @@ export const PublicWorkspaceShell = ({
 
   const defaultInspector = <PublicInspectorRail onActivate={openChat} />;
 
-  const shell = (
-    <AppHotkeysProvider>
-      <div className="contents" style={matterChromeStyle(null)}>
-        <PublicSignInRequestContext value={requestAuth}>
-          <SidebarProvider>
-            <SidebarToggleHotkey />
-            <WorkspaceShell
-              endDock={inspector ?? defaultInspector}
-              navigation={{
-                content: authStatus.isAuthenticated ? (
-                  <Suspense
-                    fallback={
-                      <PublicSidebar
-                        authStatus={authStatus}
-                        requestAuth={requestAuth}
-                      />
-                    }
-                  >
-                    <AppSidebar surface={UNTINTED_APP_SIDEBAR_SURFACE} />
-                  </Suspense>
-                ) : (
-                  <PublicSidebar
-                    authStatus={authStatus}
-                    requestAuth={requestAuth}
+  // Always mounted, for every audience: the session answers while the page is
+  // on screen, and a provider added then would replace all of it.
+  return (
+    <AuthenticatedUserProvider
+      user={audience.type === "member" ? audience.user : null}
+    >
+      <AppHotkeysProvider>
+        <div className="contents" style={matterChromeStyle(null)}>
+          <PublicSignInRequestContext value={requestAuth}>
+            <SidebarProvider>
+              <SidebarToggleHotkey />
+              <WorkspaceShell
+                endDock={inspector ?? defaultInspector}
+                navigation={{
+                  content: (
+                    <PublicShellSidebar
+                      audience={audience}
+                      authStatus={authStatus}
+                      requestAuth={requestAuth}
+                    />
+                  ),
+                  mode: "responsive",
+                }}
+                topBar={() => topBar}
+              >
+                {content ?? <Outlet />}
+              </WorkspaceShell>
+              {authRedirectTo !== null && (
+                <Suspense fallback={null}>
+                  <SignInDialog
+                    onOpenChange={(open) => {
+                      if (!open) {
+                        setAuthRedirectTo(null);
+                      }
+                    }}
+                    open
+                    redirectTo={authRedirectTo}
                   />
-                ),
-                mode: "responsive",
-              }}
-              topBar={() => topBar}
-            >
-              {content ?? <Outlet />}
-            </WorkspaceShell>
-            {authRedirectTo !== null && (
-              <Suspense fallback={null}>
-                <SignInDialog
-                  onOpenChange={(open) => {
-                    if (!open) {
-                      setAuthRedirectTo(null);
-                    }
-                  }}
-                  open
-                  redirectTo={authRedirectTo}
-                />
-              </Suspense>
-            )}
-            {authStatus.isAuthenticated && createMatterDialogMounted && (
-              <Suspense fallback={null}>
-                <CreateMatterDialog />
-              </Suspense>
-            )}
-          </SidebarProvider>
-        </PublicSignInRequestContext>
-      </div>
-    </AppHotkeysProvider>
+                </Suspense>
+              )}
+              {authStatus.isAuthenticated && createMatterDialogMounted && (
+                <Suspense fallback={null}>
+                  <CreateMatterDialog />
+                </Suspense>
+              )}
+            </SidebarProvider>
+          </PublicSignInRequestContext>
+        </div>
+      </AppHotkeysProvider>
+    </AuthenticatedUserProvider>
   );
+};
 
-  if (authStatus.isAuthenticated) {
-    return (
-      <AuthenticatedUserProvider user={authStatus.user}>
-        {shell}
-      </AuthenticatedUserProvider>
-    );
+type PublicShellSidebarProps = {
+  audience: PublicAudience;
+  authStatus: ReturnType<typeof useClientAuthStatus>;
+  requestAuth: (redirectTo: string) => void;
+};
+
+const PublicShellSidebar = ({
+  audience,
+  authStatus,
+  requestAuth,
+}: PublicShellSidebarProps) => {
+  switch (audience.type) {
+    case "visitor":
+      return (
+        <PublicSidebar authStatus={authStatus} requestAuth={requestAuth} />
+      );
+    // Outside the boundary below: one that suspends after showing this would
+    // keep it in the page, hidden, beside its fallback.
+    case "member-loading":
+      return <MemberSidebarLoading />;
+    case "member":
+      return (
+        <Suspense fallback={<MemberSidebarLoading />}>
+          <AppSidebar surface={UNTINTED_APP_SIDEBAR_SURFACE} />
+        </Suspense>
+      );
+    default:
+      audience satisfies never;
+      return panic("Unhandled public audience");
   }
-
-  return shell;
 };
 
 const PublicSidebar = ({

@@ -20,6 +20,7 @@ import {
   PUBLISHER_REQUEST,
 } from "@stll/case-law-ingestion-core/ingestion-types";
 import { plainTextIngestionResult } from "@stll/case-law-ingestion-core/plain-text-assembly";
+import { getPublisherRequestGate } from "@stll/case-law-ingestion-core/publisher-request-gate-hook";
 import { Temporal } from "@stll/time";
 
 import { authRelationsPart } from "@/api/db/auth-schema";
@@ -439,6 +440,7 @@ describe("case-law source ingestion lease", () => {
     const fakeS3 = startFakeS3();
     try {
       const cycle = await runIngestionPipeline({
+        publisherGate: getPublisherRequestGate(),
         checkPublisherProceedings: undefined,
         maxPages: 1,
         scopedDb,
@@ -501,6 +503,7 @@ describe("case-law source ingestion lease", () => {
         });
       try {
         const cycle = await runIngestionPipeline({
+          publisherGate: getPublisherRequestGate(),
           checkPublisherProceedings: undefined,
           maxPages: 1,
           scopedDb,
@@ -601,6 +604,7 @@ describe("case-law source ingestion lease", () => {
 
     try {
       const result = await runIngestionPipeline({
+        publisherGate: getPublisherRequestGate(),
         checkPublisherProceedings: undefined,
         maxPages: 1,
         scopedDb,
@@ -674,6 +678,7 @@ describe("case-law last sync", () => {
     }
     try {
       await runIngestionPipeline({
+        publisherGate: getPublisherRequestGate(),
         checkPublisherProceedings: undefined,
         maxPages: 1,
         scopedDb,
@@ -806,6 +811,7 @@ describe("a parked adapter run keeps the last sync", () => {
         }
         try {
           const result = await runIngestionPipeline({
+            publisherGate: getPublisherRequestGate(),
             checkPublisherProceedings: undefined,
             maxPages: 1,
             scopedDb,

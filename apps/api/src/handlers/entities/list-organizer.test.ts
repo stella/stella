@@ -11,6 +11,7 @@ import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 const workspaceId = toSafeId<"workspace">("ws_organizer_lists");
 const organizationId = toSafeId<"organization">("org_organizer_lists");
 const userId = toSafeId<"user">("user_organizer_lists");
+const UPLOADED_AT = "2026-03-01T09:00:00.000Z";
 const createdAt = new Date("2026-01-01T00:00:00.000Z");
 const folder1 = toSafeId<"entity">("folder_1");
 const folder2 = toSafeId<"entity">("folder_2");
@@ -86,6 +87,7 @@ describe("organizer entity lists", () => {
             name: "Document",
             parentId: null,
             createdAt,
+            uploadedAt: new Date(UPLOADED_AT),
             fieldContent: {
               type: "file",
               version: 1,
@@ -105,6 +107,7 @@ describe("organizer entity lists", () => {
             name: "Notes",
             parentId: null,
             createdAt,
+            uploadedAt: new Date(UPLOADED_AT),
             fieldContent: {
               type: "file",
               version: 1,
@@ -136,6 +139,7 @@ describe("organizer entity lists", () => {
         fileName: "Document.pdf",
         mimeType: "application/pdf",
         sizeBytes: 42,
+        uploadedAt: UPLOADED_AT,
       },
     ]);
     expect(result.nextCursor).toEqual(expect.any(String));

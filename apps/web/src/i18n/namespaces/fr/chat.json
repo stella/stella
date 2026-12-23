@@ -210,6 +210,7 @@
       "noAnswer": "Aucune réponse",
       "noOptionsSelected": "Aucune option n’est sélectionnée.",
       "placeholder": "Votre réponse",
+      "replyPlaceholder": "Répondez ou choisissez une option ci-dessus",
       "rerun": "Relancer à partir d'ici",
       "submit": "Envoyer les réponses",
       "waitsForOthers": "En attente de vos autres réponses"
@@ -789,6 +790,16 @@
     "removeSuggestion": "(supprimer)",
     "renameThread": "Renommer la conversation",
     "renameUnavailableEmptyThread": "Envoyez d'abord un message, la conversation pourra ensuite être renommée.",
+    "replyKept": {
+      "answerUnconfirmed": "Votre réponse est peut-être arrivée. Vérifiez la conversation avant de la renvoyer.",
+      "messageRefused": "Vos choix ont été envoyés, mais pas votre message",
+      "messageUnconfirmed": "L’agent n’a peut-être pas reçu votre message. Vérifiez sa réponse avant de le renvoyer.",
+      "notSent": "Votre réponse n’a pas été envoyée. Réessayez.",
+      "partialNotTaken": "Cette version de stella desktop n’accepte que des réponses à toutes les questions à la fois. Mettez à jour stella desktop ou répondez à chaque question de la carte.",
+      "questionClosed": "Cette question n’est plus ouverte, votre réponse n’a donc pas été envoyée.",
+      "secretInCard": "Une carte demande une information secrète. Saisissez-la dans la carte ; votre message n’a pas été envoyé.",
+      "tooLong": "Votre message est trop long pour répondre à cette question. Raccourcissez-le, puis renvoyez-le."
+    },
     "requestSecret": {
       "checkingTarget": "Vérification des détails du connecteur…",
       "confirmReceiptOnly": "Confirmez que le connecteur doit recevoir uniquement un reçu.",

@@ -21,6 +21,8 @@
     "allow-clipboard-open-text-recognition-settings",
     "allow-clipboard-save-marked-up-image",
     "allow-clipboard-close-editor",
+    "allow-clipboard-open-editor",
+    "allow-clipboard-set-editor-draft",
     "allow-clipboard-copy-selection",
     "allow-account-record-use",
     "allow-desktop-report-error",

@@ -150,6 +150,7 @@ wire_values!(HarnessCapability {
   CompletionAttachments => "completion_attachments",
   NetworkPolicy => "network_policy",
   NetworkAsk => "network_ask",
+  PartialAnswers => "partial_answers",
 });
 
 wire_values!(RejectReason {

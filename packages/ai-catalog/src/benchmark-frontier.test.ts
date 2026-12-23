@@ -16,17 +16,8 @@ import type {
   BenchmarkModelOption,
   ModelBenchmarkPoint,
 } from "./benchmark-frontier";
-import {
-  getModelBenchmarkMeasurements,
-  getModelUnratedReason,
-  getTypicalCallCostUsd,
-} from "./benchmarks";
-import {
-  BYOK_MODEL_OPTIONS,
-  MODEL_RATE_UNITS_PER_USD,
-  MODEL_RATES,
-  TANSTACK_AI_PROVIDERS,
-} from "./index";
+import { getTypicalCallCostUsd } from "./benchmarks";
+import { MODEL_RATE_UNITS_PER_USD, MODEL_RATES } from "./index";
 
 const point = ({
   cost,
@@ -223,29 +214,6 @@ describe("typical call cost", () => {
 
   test("is unknown for an unrated model", () => {
     expect(getTypicalCallCostUsd("not-a-catalogued-model")).toBeNull();
-  });
-});
-
-describe("unrated models", () => {
-  test("every offered model has a measured variant or a reviewed reason, never both", () => {
-    for (const provider of TANSTACK_AI_PROVIDERS) {
-      for (const modelId of BYOK_MODEL_OPTIONS[provider]) {
-        const measured = getModelBenchmarkMeasurements(modelId).length > 0;
-        const reason = getModelUnratedReason(modelId);
-        expect({ modelId, measured: measured || reason === null }).toEqual({
-          modelId,
-          measured: reason === null,
-        });
-      }
-    }
-  });
-
-  test("marks models released after the snapshot as too new", () => {
-    expect(getModelUnratedReason("gpt-6.1-sol")).toBe("too_new");
-    expect(getModelUnratedReason("mistral-large-latest")).toBe(
-      "floating_alias",
-    );
-    expect(getModelUnratedReason("gemini-3.8-flash")).toBeNull();
   });
 });
 

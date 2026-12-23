@@ -1,7 +1,6 @@
 // parser-output-unchanged: The new ITA entry leaves existing jurisdictions and their outputs unchanged.
 // parser-output-unchanged: the cz-ns-sbirka adapter entry is new; existing adapters read only their own keys, so their parsed output is unchanged.
 // parser-output-unchanged: the br-tjdft adapter entry is new; existing adapters read only their own keys, so their parsed output is unchanged.
-import "@/api/handlers/case-law/ingestion/adapters/publisher-request-gate";
 import "@/api/lib/case-law/citation-storage-bounds";
 import "@/api/lib/case-law/ingestion-user-agent";
 import type { Result } from "better-result";
@@ -70,6 +69,11 @@ export { listDeferredDocumentDrains } from "@/api/handlers/case-law/ingestion/ad
  * drains so a drain outside this slice grades a slow publisher the same way.
  */
 export { startDocumentFetchBudget } from "@/api/lib/legal-search/document-fetch-budget";
+/**
+ * The runner registers its gate through the module it already imports. Nothing
+ * here calls it: the process that runs the adapters does.
+ */
+export { registerSharedPublisherGate } from "@/api/lib/rate-limit/publisher-request-gate";
 
 type AdapterRegistry = {
   readonly [TKey in AdapterKey]: SourceAdapter & { readonly key: TKey };

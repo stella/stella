@@ -210,6 +210,7 @@
       "noAnswer": "Nessuna risposta",
       "noOptionsSelected": "Non ci sono opzioni selezionate da deselezionare.",
       "placeholder": "La tua risposta",
+      "replyPlaceholder": "Rispondi o scegli un'opzione qui sopra",
       "rerun": "Riesegui da qui",
       "submit": "Invia risposte",
       "waitsForOthers": "In attesa delle altre risposte"
@@ -789,6 +790,16 @@
     "removeSuggestion": "(rimuovi)",
     "renameThread": "Rinomina conversazione",
     "renameUnavailableEmptyThread": "Invia prima un messaggio, poi la conversazione potrà essere rinominata.",
+    "replyKept": {
+      "answerUnconfirmed": "La tua risposta potrebbe essere arrivata. Controlla la conversazione prima di inviarla di nuovo.",
+      "messageRefused": "Le tue scelte sono state inviate, ma il messaggio no",
+      "messageUnconfirmed": "L’agente potrebbe non aver ricevuto il tuo messaggio. Controlla la sua risposta prima di inviarlo di nuovo.",
+      "notSent": "La tua risposta non è stata inviata. Riprova.",
+      "partialNotTaken": "Questa versione di stella desktop accetta solo le risposte a tutte le domande insieme. Aggiorna stella desktop o rispondi a ogni domanda nella scheda.",
+      "questionClosed": "Questa domanda non è più aperta, quindi la tua risposta non è stata inviata.",
+      "secretInCard": "Una scheda chiede un dato segreto. Inseriscilo nella scheda; il tuo messaggio non è stato inviato.",
+      "tooLong": "Il tuo messaggio è troppo lungo per rispondere a questa domanda. Accorcialo e invialo di nuovo."
+    },
     "requestSecret": {
       "checkingTarget": "Verifica dei dettagli del connettore…",
       "confirmReceiptOnly": "Conferma che il connettore deve ricevere solo una ricevuta.",

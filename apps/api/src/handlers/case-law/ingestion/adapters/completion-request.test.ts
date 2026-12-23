@@ -1,4 +1,3 @@
-import "@/api/handlers/case-law/ingestion/adapters/publisher-request-gate";
 import { panic, Result } from "better-result";
 import { afterEach, describe, expect, mock, test } from "bun:test";
 
@@ -12,10 +11,13 @@ import type { AdapterFetchError } from "@stll/case-law-ingestion-core/adapter-fe
 import { ADAPTER_KEYS } from "@stll/case-law-ingestion-core/ingestion-constants";
 import { cooldownOf } from "@stll/case-law-ingestion-core/ordered-document-hold";
 
+import { registerSharedPublisherGate } from "@/api/handlers/case-law/ingestion/adapters/publisher-request-gate";
 import { publisherGateRedisFixture } from "@/api/tests/helpers/publisher-gate-redis-fixture";
 import { createTestFetch } from "@/api/tests/helpers/test-fetch";
 import { asFetchMock } from "@/api/tests/helpers/test-tool-set";
 import { HAPPY_PATH_TIMEOUT_MS } from "@/api/tests/test-timeouts";
+
+registerSharedPublisherGate();
 
 const testFetchState = createTestFetch();
 

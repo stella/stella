@@ -389,7 +389,7 @@ const renderWorkspace = async (
           decisionId={decision.id}
           {...(aiMode === "enabled"
             ? { aiMode, ensureAIAvailable: async () => true }
-            : { aiMode })}
+            : { aiMode, onRequestAnalysis: () => {} })}
         />
       </ChatEditorProvider>
     ),

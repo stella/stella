@@ -44,6 +44,10 @@ export const workspacesKeys = {
     organizationId,
     userId,
   ],
+  navigationWithArchived: (caller: WorkspaceNavigationCaller) => [
+    ...workspacesKeys.navigation(caller),
+    "with-archived",
+  ],
   byId: (workspaceId: string) => [...workspacesKeys.all, workspaceId],
   overview: (workspaceId: string) => [
     ...workspacesKeys.byId(workspaceId),

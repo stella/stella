@@ -2162,6 +2162,7 @@ test("an addition that failed midway finishes as first submitted, its fields hel
       mimeType:
         "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
       sizeBytes: 12_000,
+      uploadedAt: "2026-03-01T09:00:00.000Z",
     },
   ]);
   selectClaim(4);
@@ -2319,6 +2320,7 @@ test("an addition whose create answer was lost replays that create on retry, eve
       mimeType:
         "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
       sizeBytes: 12_000,
+      uploadedAt: "2026-03-01T09:00:00.000Z",
     },
   ]);
   selectClaim(4);

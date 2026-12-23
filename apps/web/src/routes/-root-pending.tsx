@@ -1,8 +1,7 @@
-import { useRouter, useRouterState } from "@tanstack/react-router";
+import { useRouter } from "@tanstack/react-router";
 import type { RouteComponent } from "@tanstack/react-router";
 import { IntlProvider } from "use-intl";
 
-import { useLeafRouteInspectorEntry } from "@/components/inspector/route-inspector-entry";
 import { PendingTextIntlScope } from "@/components/pending-text";
 import {
   DefaultPendingComponent,
@@ -17,16 +16,14 @@ import { intlErrorHandlers } from "@/i18n/intl-errors";
 import { isPublicKnowledgeEnabled } from "@/lib/knowledge/public-knowledge-launch";
 import { matchedAppFrameScope } from "@/routes/-app-frame-scope";
 import { selectAppFrame } from "@/routes/-app-frame.logic";
-import {
-  AuthFrameNotePending,
-  useAuthFrameNote,
-} from "@/routes/-auth-frame-note";
+import { AuthFrameNotePending } from "@/routes/-auth-frame-note";
 import { AuthFrameShell } from "@/routes/-auth-frame.pending";
+import { useHydrationSafeMatches } from "@/routes/-hydration-matches";
 import { ProtectedPendingSkeleton } from "@/routes/-protected-pending-skeleton";
 import {
+  leafPendingView,
   leafRedirectFrameScope,
   PendingViewOf,
-  useLeafPendingView,
 } from "@/routes/-route-pending-view";
 
 // The request-local message snapshot is also restored before the browser
@@ -58,30 +55,25 @@ const LocalizedStandalonePending = ({ view }: { view: RouteComponent }) => {
  */
 export function RootPendingComponent() {
   const router = useRouter();
-  const frame = useRouterState({
-    select: (state) =>
-      selectAppFrame({
-        scope: matchedAppFrameScope(state.matches),
-        routeIds: state.matches.map((match) => match.routeId),
-        // No guard has run yet: a member page answers with the frame it
-        // shows while the session is read.
-        hasRouteUser: false,
-        publicKnowledge: isPublicKnowledgeEnabled(),
-        redirectScope: leafRedirectFrameScope(router.routesById, state.matches),
-      }),
+  // Everything below follows one list of matches, so the frame and the page
+  // in it never come from two different locations.
+  const matches = useHydrationSafeMatches();
+  const leaf = matches.at(-1)?.staticData;
+  const frame = selectAppFrame({
+    scope: matchedAppFrameScope(matches),
+    routeIds: matches.map((match) => match.routeId),
+    // No guard has run yet: a member page answers with the frame it
+    // shows while the session is read.
+    hasRouteUser: false,
+    publicKnowledge: isPublicKnowledgeEnabled(),
+    redirectScope: leafRedirectFrameScope(router.routesById, matches),
   });
-  const pagePending = useLeafPendingView();
-  const inspectorOnEntry = useLeafRouteInspectorEntry();
-  const authFrameNote = useAuthFrameNote();
-  const localizeStandalone = useRouterState({
-    select: ({ matches }) =>
-      matches.at(-1)?.staticData.pendingText === "request-locale",
-  });
+  const pagePending = leafPendingView(router.routesById, matches);
   if (frame === "auth") {
     return (
       <div {...PENDING_STATUS_PROPS}>
         <AuthFrameShell
-          note={authFrameNote === undefined ? null : <AuthFrameNotePending />}
+          note={leaf?.authFrameNote ? <AuthFrameNotePending /> : null}
         >
           {pagePending ? (
             <PendingViewOf view={pagePending} />
@@ -95,7 +87,7 @@ export function RootPendingComponent() {
   if (frame === "none" && pagePending) {
     return (
       <div {...PENDING_STATUS_PROPS} className="flex h-dvh w-full flex-col">
-        {localizeStandalone ? (
+        {leaf?.pendingText === "request-locale" ? (
           <LocalizedStandalonePending view={pagePending} />
         ) : (
           <PendingViewOf view={pagePending} />
@@ -114,7 +106,7 @@ export function RootPendingComponent() {
     <div {...PENDING_STATUS_PROPS} className="flex h-dvh w-full flex-col">
       <ProtectedPendingSkeleton
         body={pagePending}
-        inspectorOnEntry={inspectorOnEntry}
+        inspectorOnEntry={leaf?.inspector}
       />
     </div>
   );

@@ -300,6 +300,11 @@
     "type": "constraints"
   },
   {
+    "id": "constraints-library-stated-citations-constraints",
+    "lifecycle": "pending",
+    "type": "constraints"
+  },
+  {
     "id": "constraints-library-usage-organization-keys",
     "lifecycle": "pending",
     "type": "constraints"
@@ -3237,6 +3242,11 @@
   },
   {
     "id": "repairs-library-last-editor-constraint-validations",
+    "lifecycle": "pending",
+    "type": "repairs"
+  },
+  {
+    "id": "repairs-library-stated-citations-constraint-validation",
     "lifecycle": "pending",
     "type": "repairs"
   },

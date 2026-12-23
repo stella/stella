@@ -35,7 +35,7 @@ const config = {
     "and this one was not sent. `expired` with an `expiry` " +
     "(`run_finished`, `run_failed`, `withdrawn`, `run_lost`): the run no " +
     "longer waits for it. `cancelled`: the turn was stopped first. " +
-    "`refused` with a `reason` (`invalid_answer`, `run_full`). A request " +
+    "`refused` with a `reason` (`invalid_answer`, `partial_answer_not_taken`, `run_full`). A request " +
     "outside the turn, or one you cannot see, is a 404.",
   permissions: CHAT_TURN_PERMISSIONS,
   accountAccess: ACCOUNT_ACCESS.sandbox,

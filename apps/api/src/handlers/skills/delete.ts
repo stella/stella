@@ -14,6 +14,7 @@ import type { HandlerConfig } from "@/api/lib/api-handlers";
 import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
 import { resourceIdSchema } from "@/api/lib/custom-schema";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
+import { deleteOwnTestsOfSkill } from "@/api/lib/skill-blind-tests/store";
 
 const deleteSkillParamsSchema = v.object({
   skillId: resourceIdSchema("agentSkill"),
@@ -61,6 +62,16 @@ const deleteSkill = createSafeRootHandler(
 
     yield* Result.await(
       resultTx(safeDb, async (tx) => {
+        // Before the skill: its deletion clears the tests' reference to it.
+        await deleteOwnTestsOfSkill(
+          tx,
+          {
+            organizationId: session.activeOrganizationId,
+            skillId: params.skillId,
+            userId: user.id,
+          },
+          recordAuditEvent,
+        );
         // The preflight explains a refusal. The delete must still authorize
         // and audit the row it actually removes after a concurrent edit.
         const [deleted] = await tx

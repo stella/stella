@@ -5,14 +5,12 @@ import { cents } from "@stll/money";
 import { apiDateTimeSchema } from "./api-date";
 import { INVOICE_LANGUAGES } from "./billing";
 import { persistedContactDateSchema } from "./contact-date";
-import {
-  contactAddressSchema,
-  contactEmailSchema,
-  contactPhoneSchema,
-} from "./contact-write";
 import { isJsonObject, type JsonObject } from "./json-value";
 import { type SafeId, safeIdSchema } from "./safe-id";
 import {
+  CONTACT_ADDRESS_TYPES,
+  CONTACT_EMAIL_TYPES,
+  CONTACT_PHONE_TYPES,
   CONTACT_TYPES,
   SANCTIONS_CONTACT_MODES,
   TIME_BILLING_FORMATS,
@@ -34,18 +32,18 @@ const address = {
 // Read the persisted shapes without applying today's write limits or
 // normalizing existing values such as bank names and currency codes.
 const email = v.object({
-  type: contactEmailSchema.entries.type,
+  type: v.picklist(CONTACT_EMAIL_TYPES),
   address: v.string(),
   ...primary,
 });
 const phone = v.object({
-  type: contactPhoneSchema.entries.type,
+  type: v.picklist(CONTACT_PHONE_TYPES),
   number: v.string(),
   ...primary,
 });
 const postalAddress = v.object({
   ...address,
-  type: contactAddressSchema.entries.type,
+  type: v.picklist(CONTACT_ADDRESS_TYPES),
   line1: v.string(),
   ...primary,
 });

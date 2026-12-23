@@ -83,7 +83,7 @@ const AnsweringChat = ({
       content: how,
       deliver,
       questionId: id,
-      reply: "answers",
+      given: { type: "approval" },
     });
   };
   return (

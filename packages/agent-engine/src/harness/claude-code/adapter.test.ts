@@ -1081,10 +1081,45 @@ describe("Claude Code adapter over stream-json stdio", () => {
         },
       },
     ]);
-    expect(toolCompletions(events).map(({ toolCall }) => toolCall)).toEqual([
-      expect.objectContaining({ id: "ask-1", name: "request_user_input" }),
+    expect(toolCompletions(events)).toEqual([
+      expect.objectContaining({
+        toolCall: expect.objectContaining({
+          id: "ask-1",
+          name: "request_user_input",
+        }),
+        // Under the question's id, whatever the harness words its result as.
+        result: expect.objectContaining({
+          content: JSON.stringify({ answers: { "0": { answers: ["Czech"] } } }),
+        }),
+      }),
     ]);
     expect(terminal(events)?.type).toBe("turn.completed");
+  });
+
+  test("a question left unanswered is left out of the answers", async () => {
+    const { answers } = await run("question_set", {
+      onEvent: async (event, turn) => {
+        if (event.type !== "question.requested") {
+          return;
+        }
+        const answered = await turn.respond({
+          type: "answers",
+          requestId: event.request.requestId,
+          answers: { "0": ["Czech"], "1": [] },
+        });
+        expect(Result.isOk(answered)).toBe(true);
+      },
+    });
+    expect(answers()).toEqual([
+      expect.objectContaining({
+        response: {
+          behavior: "allow",
+          updatedInput: expect.objectContaining({
+            answers: { "Which law governs the lease?": "Czech" },
+          }),
+        },
+      }),
+    ]);
   });
 
   test("a prompt the harness withdraws resolves and takes no answer", async () => {
@@ -1848,6 +1883,7 @@ describe("Claude Code adapter over stream-json stdio", () => {
         // The fake CLI is a release that keeps a network limit, on macOS.
         "network_policy",
         "network_ask",
+        "partial_answers",
       ],
       approvalModes: ["plan", "ask", "auto", "full_auto"],
       // The exhausted model-specific window does not count.

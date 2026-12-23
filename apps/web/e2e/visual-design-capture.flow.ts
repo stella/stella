@@ -16,6 +16,7 @@ import { installDockedChatHistory } from "./helpers/docked-chat-fixtures";
 import { dockedChatMessagePage } from "./helpers/docked-chat-history";
 import { setPresentationPrefs } from "./helpers/presentation-prefs";
 import { apiJson, contractJson, respond } from "./helpers/route-mock";
+import { openSubmenu } from "./helpers/submenu";
 
 type VisualDesignCaptureContext = {
   page: Page;
@@ -230,9 +231,13 @@ const captureVisualDesign = async ({
   const accountMenu = page
     .locator('[data-slot="sidebar-footer"] button[aria-haspopup="menu"]')
     .last();
+  const appearance = page.getByRole("menuitem", {
+    name: /appearance|vzhled/iu,
+  });
   await accountMenu.click();
-  await page.getByRole("menuitem", { name: /appearance|vzhled/iu }).hover();
-  await page.getByRole("menuitemradio", { name: /dark|tmavý/iu }).click();
+  const darkTheme = page.getByRole("menuitemradio", { name: /dark|tmavý/iu });
+  await openSubmenu({ trigger: appearance, item: darkTheme });
+  await darkTheme.click();
   // Theme radio choices keep the menu open so further preferences can change.
   await accountMenu.click();
   await expect(accountMenu).toHaveAttribute("aria-expanded", "false");
@@ -246,8 +251,11 @@ const captureVisualDesign = async ({
   await snap("visual-design-dark-desktop", { waitFor: selector });
 
   await accountMenu.click();
-  await page.getByRole("menuitem", { name: /appearance|vzhled/iu }).hover();
-  await page.getByRole("menuitemradio", { name: /light|světlý/iu }).click();
+  const lightTheme = page.getByRole("menuitemradio", {
+    name: /light|světlý/iu,
+  });
+  await openSubmenu({ trigger: appearance, item: lightTheme });
+  await lightTheme.click();
   await accountMenu.click();
   await expect(accountMenu).toHaveAttribute("aria-expanded", "false");
   await page.setViewportSize({ width: 390, height: 844 });

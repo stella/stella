@@ -3,9 +3,14 @@ import { afterEach, describe, expect, test } from "bun:test";
 import path from "node:path";
 import { SymbolFlags, type Type } from "tsrs/async";
 
+import { readContact } from "@stll/api-contract/read-contact";
 import { rejectionOf } from "@stll/property-testing/rejection";
 
-import { printContract, verifyDeterminism } from "./generate-web-api-types";
+import {
+  identityFiles,
+  printContract,
+  verifyDeterminism,
+} from "./generate-web-api-types";
 import { nameAliases } from "./lib/web-api-alias-names";
 import {
   type ContractProgram,
@@ -94,6 +99,7 @@ afterEach(async () => {
 const programOf = async (
   source: string,
   exactOptionalPropertyTypes = false,
+  files: ReadonlyMap<string, string> = new Map(),
 ): Promise<ContractProgram> => {
   const program = await openContractProgram({
     contractPath: CONTRACT_FILE,
@@ -105,7 +111,7 @@ const programOf = async (
       module: "esnext",
       moduleResolution: "bundler",
     },
-    virtualFiles: new Map([[CONTRACT_FILE, source]]),
+    virtualFiles: new Map([...files, [CONTRACT_FILE, source]]),
   });
   opened.push(program);
   return program;
@@ -124,6 +130,139 @@ const aliasesOf = async (source: string): Promise<Map<string, string>> =>
       ({ name, text }) => [name, text],
     ),
   );
+
+const sharedMount = `
+  type Read = {
+    body: unknown; params: { contactId: string }; query: unknown; headers: unknown;
+    response: { 200: { createdAt: Date } }
+  };
+  type Contacts = { ":contactId": { get: Read; delete: Read } };
+`;
+
+test.each([
+  "contacts: Contacts; mirror: Contacts",
+  "mirror: Contacts; contacts: Contacts",
+])(
+  "projects only the enrolled GET despite a shared route group (%s)",
+  async (mounts) => {
+    const program = await programOf(`${sharedMount}
+      export type WebApiContract = { WebRoutes: { v1: { ${mounts} } } };
+    `);
+    const browser = await printContract({
+      program,
+      webDependencies: new Set(["@stll/api-contract"]),
+      responseMode: "browser",
+      operations: [readContact],
+    });
+    const text = browser.declarations.at(0)?.text;
+    expect(text).toContain(
+      'contacts: { ":contactId": { get: __BrowserOperations<never>["v1"]["contacts"][":contactId"]["get"]; delete: ',
+    );
+    expect(text?.match(/__BrowserOperations/gu)).toHaveLength(1);
+    expect(text).toContain('mirror: { ":contactId": { get: ');
+    expect(browser.typeImports).toEqual([
+      {
+        local: "__BrowserOperations",
+        name: "BrowserOperations",
+        specifier: "@stll/api-contract/operations",
+      },
+    ]);
+    const legacy = await printSource(program);
+    expect(legacy.typeImports).toEqual([]);
+    expect(JSON.stringify(legacy.aliases)).toContain("createdAt: string");
+    expect(JSON.stringify(legacy.declarations)).not.toContain(
+      "__BrowserOperations",
+    );
+  },
+);
+
+test("projects neighboring operations once and refuses duplicate enrollment", async () => {
+  const program = await programOf(`${sharedMount}
+    export type WebApiContract = { WebRoutes: { v1: { contacts: Contacts } } };
+  `);
+  const options = {
+    program,
+    responseMode: "browser",
+    webDependencies: new Set(["@stll/api-contract"]),
+  } as const;
+  const browser = await printContract({
+    ...options,
+    operations: [readContact, { path: readContact.path, method: "DELETE" }],
+  });
+  const text = browser.declarations.at(0)?.text;
+  expect(text?.match(/__BrowserOperations/gu)).toHaveLength(2);
+  expect(text).toContain('[":contactId"]["delete"]');
+  expect(browser.typeImports).toHaveLength(1);
+  const error = await rejectionOf(
+    printContract({
+      ...options,
+      operations: [readContact, readContact],
+    }),
+  );
+  expect(String(error)).toContain(
+    "duplicate operation GET /v1/contacts/:contactId",
+  );
+});
+
+test.each([
+  { mount: "mirror: Contacts", reason: "missing GET /v1/contacts/:contactId" },
+  {
+    mount: "contacts?: Contacts",
+    reason: "optional or ambiguous route segment contacts",
+  },
+  {
+    mount: "contacts: Contacts | undefined",
+    reason: "optional or ambiguous route segment contacts",
+  },
+])(
+  "refuses an unavailable operation under $mount",
+  async ({ mount, reason }) => {
+    const program = await programOf(`${sharedMount}
+    export type WebApiContract = { WebRoutes: { v1: { ${mount} } } };
+  `);
+    const error = await rejectionOf(
+      printContract({
+        program,
+        webDependencies: new Set(["@stll/api-contract"]),
+        responseMode: "browser",
+        operations: [readContact],
+      }),
+    );
+    expect(String(error)).toContain(reason);
+  },
+);
+
+test.each([
+  { change: "unchanged", before: "createdAt: string", errors: 0 },
+  { change: "legacy date", before: "createdAt: Date", errors: 2 },
+])(
+  "checks method and status independently against the $change wire shape",
+  async ({ before, errors }) => {
+    const shape = `${sharedMount}
+    export type WebRoutes = { v1: { contacts: Contacts } };
+  `;
+    const wire = shape.replace("createdAt: Date", "createdAt: string");
+    const files = identityFiles(
+      {
+        declared: shape,
+        wire,
+        legacyWire: shape.replace("createdAt: Date", () => before),
+      },
+      [readContact],
+    );
+    files.set(
+      path.resolve(import.meta.dir, "../src/web-contract.ts"),
+      `${shape}
+    export type WebApiContract = { WebRoutes: WebRoutes };
+  `,
+    );
+    const program = await programOf("export {};", false, files);
+    const diagnostics = await program.diagnosticsOf([...files.keys()]);
+    expect(diagnostics.map(({ code }) => code)).toEqual(
+      Array.from({ length: errors }, () => 2344),
+    );
+  },
+);
 
 test("projects undefined at the JSON boundary without changing requests or status keys", async () => {
   const program = await programOf(`

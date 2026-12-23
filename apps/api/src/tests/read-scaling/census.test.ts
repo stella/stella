@@ -131,6 +131,10 @@ import { signaturePreviewScalingScenario } from "./signature-preview";
 import { signedDossierPreviewScalingScenario } from "./signed-dossier";
 import { similarDocumentsScalingScenarios } from "./similar-documents";
 import {
+  skillBlindTestDetailScalingScenario,
+  skillBlindTestListScalingScenario,
+} from "./skill-blind-tests";
+import {
   skillBuildReadScalingScenario,
   skillCitationCheckScalingScenario,
 } from "./skill-builds";
@@ -168,6 +172,8 @@ const measuredApiScenarios = [
   globalSearchHitsScalingScenario,
   globalSearchAggregationsScalingScenario,
   savedSearchReadScalingScenario,
+  skillBlindTestDetailScalingScenario,
+  skillBlindTestListScalingScenario,
   skillBuildReadScalingScenario,
   skillCitationCheckScalingScenario,
   ...dataExportReadScalingScenarios,

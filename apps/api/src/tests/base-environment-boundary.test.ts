@@ -5,6 +5,7 @@ import nodePath from "node:path";
 import {
   apiSourceRoot,
   collectApiModuleGraph,
+  collectWorkspaceImportGraph,
 } from "@/api/tests/api-module-graph";
 
 /**
@@ -22,13 +23,18 @@ const FORBIDDEN_ENV_MODULES = [
 
 const ADAPTER_DIRECTORY = "handlers/case-law/ingestion/adapters";
 const PUBLISHER_REQUEST_GATE = `${ADAPTER_DIRECTORY}/publisher-request-gate.ts`;
+/** What every publisher request reads its gate from. */
+const PUBLISHER_GATE_HOOK = nodePath.resolve(
+  apiSourceRoot,
+  "../../../packages/case-law-ingestion-core/src/publisher-request-gate-hook.ts",
+);
 
 /**
- * The adapters that reserve a publisher slot, read off the gate's reachability
- * rather than listed here: an adapter added to the gate is covered by the
- * assertions below without anyone remembering to extend a list. Reachability
- * is transitive, because an adapter reaches the gate through its publisher's
- * throttle rather than importing it directly.
+ * The adapters that reserve a publisher slot, read off the gate hook's
+ * reachability rather than listed here: an adapter that starts sending requests
+ * is covered by the assertions below without anyone remembering to extend a
+ * list. Reachability is transitive and crosses packages, because an adapter
+ * reaches the hook through the publisher client.
  */
 const gatedAdapterEntrypoints = async (): Promise<string[]> => {
   const gateModule = nodePath.resolve(apiSourceRoot, PUBLISHER_REQUEST_GATE);
@@ -42,8 +48,13 @@ const gatedAdapterEntrypoints = async (): Promise<string[]> => {
       if (modulePath === gateModule) {
         return null;
       }
-      const modules = await collectApiModuleGraph(modulePath);
-      return modules.has(gateModule) ? `${ADAPTER_DIRECTORY}/${entry}` : null;
+      const importers = await collectWorkspaceImportGraph({
+        entrypoints: [modulePath],
+        leaves: new Set(),
+      });
+      return importers.has(PUBLISHER_GATE_HOOK)
+        ? `${ADAPTER_DIRECTORY}/${entry}`
+        : null;
     }),
   );
   return gated.filter((entry): entry is string => entry !== null).toSorted();
@@ -57,18 +68,34 @@ const GATED_ADAPTER_ENTRYPOINTS = await gatedAdapterEntrypoints();
  * dynamically, and a dynamic edge is still an edge: the module it names
  * validates its environment the first time the gate reserves a slot.
  */
-const BASE_ENVIRONMENT_ENTRYPOINTS = [
+const BASE_ENVIRONMENT_READERS = [
   "lib/redis-client.ts",
   PUBLISHER_REQUEST_GATE,
+];
+const BASE_ENVIRONMENT_ENTRYPOINTS = [
+  ...BASE_ENVIRONMENT_READERS,
   ...GATED_ADAPTER_ENTRYPOINTS,
 ];
 
 describe("modules reachable with the base environment only", () => {
   // Asserted on its own: a derivation that found no gated adapter would leave
   // every case below passing while covering nothing.
-  test("the gated adapters are derived from the publisher gate", () => {
+  test("the gated adapters are derived from the publisher gate hook", () => {
     expect(GATED_ADAPTER_ENTRYPOINTS.length).toBeGreaterThan(0);
   });
+
+  // Asserted on its own too: a graph that never reaches the Redis client would
+  // leave the cases below passing for the wrong reason. An adapter reads its
+  // gate through the hook, so it need not reach either module.
+  test.each(BASE_ENVIRONMENT_READERS)(
+    "%s reads the base environment",
+    async (entrypoint) => {
+      const modules = await collectApiModuleGraph(
+        nodePath.resolve(apiSourceRoot, entrypoint),
+      );
+      expect(modules).toContain(nodePath.resolve(apiSourceRoot, "env-base.ts"));
+    },
+  );
 
   test.each(BASE_ENVIRONMENT_ENTRYPOINTS)(
     "%s requires neither the API nor the document-processing environment",
@@ -76,10 +103,6 @@ describe("modules reachable with the base environment only", () => {
       const modules = await collectApiModuleGraph(
         nodePath.resolve(apiSourceRoot, entrypoint),
       );
-
-      // Asserted first: a graph that never reaches the Redis client would
-      // leave everything below passing for the wrong reason.
-      expect(modules).toContain(nodePath.resolve(apiSourceRoot, "env-base.ts"));
 
       for (const forbidden of FORBIDDEN_ENV_MODULES) {
         expect(modules).not.toContain(
