@@ -35,15 +35,11 @@ export const isProviderDraftStarted = (
   (draft.provider === "openai_compatible" &&
     (draft.endpoint.trim() !== "" || draft.models.length > 0));
 
-const PROVIDER_KEY_PREVIEW_LEN = 8;
-
-const fingerprintKey = (key: string) =>
-  `${key.length}:${key.slice(-PROVIDER_KEY_PREVIEW_LEN)}`;
-
 /**
- * What a check covers, so an edit to any of it asks for a new one: the key,
- * and for an OpenAI-compatible server also its address and models. Null while
- * there is not enough to check.
+ * What a check covers, so an edit to any of it asks for a new one: the whole
+ * key, and for an OpenAI-compatible server also its address and models. Null
+ * while there is not enough to check. It holds the key, so it stays where the
+ * draft is, in memory.
  */
 export const fingerprintProviderDraft = (
   draft: ProviderCredentialDraft,
@@ -56,10 +52,10 @@ export const fingerprintProviderDraft = (
     return JSON.stringify([
       draft.endpoint.trim(),
       draft.models.map(serializeOpenAICompatibleModel),
-      apiKey ? fingerprintKey(apiKey) : null,
+      apiKey || null,
     ]);
   }
-  return apiKey ? fingerprintKey(apiKey) : null;
+  return apiKey || null;
 };
 
 type ProviderValidationBody =
