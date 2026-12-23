@@ -25,15 +25,20 @@ import { Badge } from "@stll/ui/badge";
 import { BidiText } from "@stll/ui/bidi-text";
 import { Button } from "@stll/ui/button";
 import { InfoIcon, LogOutIcon } from "@stll/ui/icons";
+import { ScrollArea } from "@stll/ui/scroll-area";
 import { stellaToast } from "@stll/ui/toast";
 import { TruncatedText } from "@stll/ui/truncated-text";
 import { cn } from "@stll/ui/utils";
 
+import { chatDraftTextContent } from "@/components/chat/chat-draft-text";
+import { CopyControl } from "@/components/copy-control";
 import Tooltip from "@/components/tooltip";
 import type { ChatThreadRef } from "@/features/chat/chat-thread-ref-types";
 import { ChatThreadPersonAvatar } from "@/features/chat/thread-shares/chat-thread-person";
 import { ContinueInOwnChatButton } from "@/features/chat/thread-shares/continue-in-own-chat-button";
 import { useLeaveChatThread } from "@/features/chat/thread-shares/thread-shares-queries";
+import { useChatDraftStore } from "@/lib/chat-draft-store";
+import { getChatThreadKey } from "@/lib/chat-thread-ref";
 import { detached } from "@/lib/detached";
 import { notifyUserError } from "@/lib/errors/user-toast";
 
@@ -123,8 +128,19 @@ export const ChatThreadReaderFooter = ({
  * Where a chat stood once its share ended while it was open: the reader can
  * no longer read it, so the page says so and leads back to their chats.
  */
-export const ChatThreadShareEnded = () => {
+export const ChatThreadShareEnded = ({
+  threadRef,
+}: {
+  threadRef?: ChatThreadRef | undefined;
+}) => {
   const t = useTranslations();
+  const threadKey = threadRef ? getChatThreadKey(threadRef) : null;
+  const draft = useChatDraftStore((state) =>
+    threadKey === null ? null : (state.draftsByThreadKey[threadKey] ?? null),
+  );
+  const draftText =
+    draft === null ? "" : chatDraftTextContent(draft.doc).trim();
+
   return (
     <div
       className="m-auto flex max-w-md flex-col items-center gap-3 px-4 py-10 text-center"
@@ -132,6 +148,18 @@ export const ChatThreadShareEnded = () => {
       role="status"
     >
       <p className="text-sm text-pretty">{t("chat.share.noLongerShared")}</p>
+      {draftText.length > 0 && (
+        <div className="bg-muted/50 w-full rounded-lg border p-3 text-start">
+          <ScrollArea axis="vertical" className="max-h-40">
+            <pre className="text-foreground font-sans text-sm wrap-break-word whitespace-pre-wrap select-text">
+              {draftText}
+            </pre>
+          </ScrollArea>
+          <div className="mt-2 flex justify-end">
+            <CopyControl size="xs" text={draftText} variant="outline" />
+          </div>
+        </div>
+      )}
       <Button render={<Link to="/chat/history" />} size="sm" variant="outline">
         {t("chat.switcher.allChats")}
       </Button>

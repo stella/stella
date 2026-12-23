@@ -8,13 +8,21 @@ import { pendingLocalRunQuestionOf } from "@stll/api-contract/chat-local-run-req
 import { CHAT_LOCAL_RUN_REFUSAL } from "@stll/api-contract/chat-run-target";
 import { maxOf } from "@stll/collections";
 
+import { chatDraftTextContent } from "@/components/chat/chat-draft-text";
 import {
   isChatTurnInFlight,
   openMemberWaitKeys,
 } from "@/components/chat/chat-ui-tools";
 import type { PersistedChatMessage } from "@/components/chat/chat-ui-tools";
-import { getChatRuntimeContextKind } from "@/features/chat/chat-query-contract";
+import { setChatConsult } from "@/features/chat/chat-consult-store";
+import {
+  getChatRuntimeContextKind,
+  parseChatThreadQueryKey,
+} from "@/features/chat/chat-query-contract";
 import { getAnalytics } from "@/lib/analytics/provider";
+import { useChatDraftStore } from "@/lib/chat-draft-store";
+import type { ChatThreadRef } from "@/lib/chat-thread-ref";
+import { getChatThreadKey } from "@/lib/chat-thread-ref";
 import { detached } from "@/lib/detached";
 import { emitDevCanaryError } from "@/lib/dev-canary";
 import { toSafeId } from "@/lib/safe-id";
@@ -40,6 +48,7 @@ import {
   invalidateChatThread,
   invalidateChatThreadLists,
   localRunnersOptions,
+  matchesChatThread,
   nextChatThreadTick,
 } from "./queries";
 import type { ChatThreadFetched, ChatThreadTick } from "./queries";
@@ -1058,6 +1067,85 @@ export const acquireChatRuntime = ({
     threadIdentity,
   });
   return runtime;
+};
+
+/**
+ * End a shared chat thread on this device: abort and remove any active or idle
+ * runtime (including an in-flight stream) and evict every cached read that
+ * carries data from that thread (rewrites, recap, suggested prompts, answer
+ * snapshots and history, thread title, queue, background tasks, and — unless
+ * `keepMainQuery` is set for an open `<ChatThreadShareEnded />` page — the
+ * main thread query itself).
+ */
+export const endSharedChatThreadOnDevice = ({
+  activeOrganizationId,
+  keepMainQuery,
+  queryClient,
+  threadRef,
+}: {
+  activeOrganizationId: string;
+  keepMainQuery: boolean;
+  queryClient: QueryClient;
+  threadRef: ChatThreadRef;
+}): void => {
+  const threadIdentity = chatThreadIdentity({
+    activeOrganizationId,
+    key: threadRef,
+  });
+  for (const [registryKey, entry] of chatRuntimeRegistry) {
+    if (entry.threadIdentity === threadIdentity) {
+      entry.runtime.leave();
+      chatRuntimeRegistry.delete(registryKey);
+    }
+  }
+  chatRuntimeRebuildTimes.delete(threadIdentity);
+
+  const cache = queryClient.getQueryCache();
+  const threadId = threadRef.threadId;
+  const threadKey = getChatThreadKey(threadRef);
+
+  setChatConsult(threadRef, null);
+  const draftStore = useChatDraftStore.getState();
+  const draft = draftStore.getDraft(threadKey);
+  if (draft !== null) {
+    if (chatDraftTextContent(draft.doc).trim().length > 0) {
+      if (draft.attachments.length > 0) {
+        draftStore.setDraft(threadKey, { ...draft, attachments: [] });
+      }
+    } else {
+      draftStore.clearDraft(threadKey);
+    }
+  }
+
+  for (const query of cache.getAll()) {
+    const key = query.queryKey;
+    if (key.at(0) !== "chat" || key.at(1) !== activeOrganizationId) {
+      continue;
+    }
+    const isMainThreadQuery =
+      parseChatThreadQueryKey(key, activeOrganizationId) !== null;
+    if (matchesChatThread(key, threadRef)) {
+      if (keepMainQuery && isMainThreadQuery) {
+        continue;
+      }
+      cache.remove(query);
+      continue;
+    }
+    const matchesTitle = key.at(2) === "thread-title" && key.at(4) === threadId;
+    const matchesLimitReminder =
+      key.at(3) === "limit-reminder" && key.at(4) === threadKey;
+    const matchesPerUserThreadRead =
+      (key.at(3) === "answer" ||
+        key.at(3) === "queue" ||
+        key.at(3) === "background-tasks" ||
+        key.at(3) === "tool-grants" ||
+        key.at(3) === "local-files-undo" ||
+        key.at(3) === "local-run-step-output") &&
+      key.at(4) === threadId;
+    if (matchesTitle || matchesLimitReminder || matchesPerUserThreadRead) {
+      cache.remove(query);
+    }
+  }
 };
 
 /**

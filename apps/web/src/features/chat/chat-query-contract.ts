@@ -14,6 +14,7 @@ import type {
   ChatEditApplyMode,
   DocxEditRepresentation,
 } from "@/lib/chat-edit-mode";
+import { toChatThreadId } from "@/lib/chat-thread-ref";
 import type { QueryOptionsInput } from "@/lib/react-query";
 
 type SnapshotBlock = DocxEditSnapshot["blocks"][number];
@@ -375,19 +376,21 @@ export const chatKeys = {
     key.workspaceId ?? "global",
     key.threadId,
   ],
+  /** Every cached thread read of one organization (for shared-access refreshes). */
+  threads: (activeOrganizationId: string) => [
+    ...chatKeys.all,
+    activeOrganizationId,
+    "thread",
+  ],
   threadPrefix: (activeOrganizationId: string, threadRef: ChatThreadRef) =>
     threadRef.scope === "global"
       ? [
-          ...chatKeys.all,
-          activeOrganizationId,
-          "thread",
+          ...chatKeys.threads(activeOrganizationId),
           threadRef.scope,
           threadRef.threadId,
         ]
       : [
-          ...chatKeys.all,
-          activeOrganizationId,
-          "thread",
+          ...chatKeys.threads(activeOrganizationId),
           threadRef.scope,
           threadRef.workspaceId,
           threadRef.threadId,
@@ -474,5 +477,57 @@ export type ChatThreadOptionsInput = QueryOptionsInput<
   ChatThreadKey,
   ChatThreadOptionsContext
 >;
+
+/**
+ * Narrow a query key to a main `chatKeys.thread(...)` read for the given
+ * organization, excluding sibling keys under `threadPrefix` (recap, rewrite,
+ * suggested prompts, shares, draftMeta).
+ */
+export const parseChatThreadQueryKey = (
+  queryKey: readonly unknown[],
+  activeOrganizationId: string,
+): ChatThreadRef | null => {
+  if (
+    queryKey.at(0) !== "chat" ||
+    queryKey.at(1) !== activeOrganizationId ||
+    queryKey.at(2) !== "thread"
+  ) {
+    return null;
+  }
+  const scope = queryKey.at(3);
+  if (scope === "global") {
+    const threadId = queryKey.at(4);
+    if (
+      queryKey.length === 8 &&
+      typeof threadId === "string" &&
+      typeof queryKey.at(5) === "boolean" &&
+      typeof queryKey.at(6) === "string" &&
+      queryKey.at(7) === CHAT_TRANSPORT_VERSION
+    ) {
+      return { scope: "global", threadId: toChatThreadId(threadId) };
+    }
+    return null;
+  }
+  if (scope === "workspace") {
+    const workspaceId = queryKey.at(4);
+    const threadId = queryKey.at(5);
+    if (
+      queryKey.length === 9 &&
+      typeof workspaceId === "string" &&
+      typeof threadId === "string" &&
+      typeof queryKey.at(6) === "boolean" &&
+      typeof queryKey.at(7) === "string" &&
+      queryKey.at(8) === CHAT_TRANSPORT_VERSION
+    ) {
+      return {
+        scope: "workspace",
+        workspaceId,
+        threadId: toChatThreadId(threadId),
+      };
+    }
+    return null;
+  }
+  return null;
+};
 
 export type { ActiveFileContext };
