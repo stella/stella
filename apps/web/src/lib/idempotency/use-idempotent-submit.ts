@@ -4,10 +4,10 @@ import { QueryClientContext } from "@tanstack/react-query";
 import type { QueryKey } from "@tanstack/react-query";
 import { panic } from "better-result";
 
+import { clientKeyedState } from "@/lib/account/query-client-state";
 import { useMaybeAuthenticatedUser } from "@/lib/authenticated-user-context";
 import { createSubmitFingerprint } from "@/lib/idempotency/idempotent-submit-fingerprint";
 import { createSubmitIntent } from "@/lib/idempotency/idempotent-submit.logic";
-import { clientKeyedState } from "@/lib/query-client-state";
 import { createUuid } from "@/lib/uuid";
 
 export type IdempotentRequest = { headers: { "Idempotency-Key": string } };
