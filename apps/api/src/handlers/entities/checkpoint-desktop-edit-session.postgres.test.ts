@@ -11,9 +11,11 @@ import {
   test,
 } from "bun:test";
 import { and, eq, sql } from "drizzle-orm";
+import fc from "fast-check";
 
 import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
 import { markdownToStellaDocx } from "@stll/docx-authoring/markdown";
+import { assertProperty } from "@stll/property-testing";
 import { waitForExternalState } from "@stll/property-testing/external-state";
 import { sha256Hex } from "@stll/sha256/node";
 import { createTestClock } from "@stll/test-kit";
@@ -60,7 +62,10 @@ import {
 import { storedDocumentConsumerFixture } from "@/api/tests/helpers/stored-document-consumer";
 
 import { checkpointDesktopEditSessionHandler } from "./checkpoint-desktop-edit-session";
-import { finalizeDesktopEditSessionHandler } from "./finalize-desktop-edit-session";
+import {
+  finalizeDesktopEditSessionHandler,
+  finalizeExpiredDocxDraft,
+} from "./finalize-desktop-edit-session";
 import openDesktopEditSession from "./open-desktop-edit-session";
 
 const clock = createTestClock();
@@ -751,12 +756,15 @@ describe.skipIf(!enabled)("suggestions accepted in an edit session", () => {
       },
       as,
     );
-  const revert = async (suggestionId: SafeId<"docxSuggestion">) =>
+  const revert = async (
+    suggestionId: SafeId<"docxSuggestion">,
+    as?: SafeId<"user">,
+  ) =>
     await revertDocxSuggestion.handler(
       createTestHandlerContext<
         Parameters<typeof revertDocxSuggestion.handler>[0]
       >({
-        ...context(),
+        ...context(as),
         params: { entityId: fixture.document.entityId, suggestionId },
       }),
     );
@@ -773,10 +781,7 @@ describe.skipIf(!enabled)("suggestions accepted in an edit session", () => {
         body: { suggestionIds: ids },
       }),
     );
-  const holderSeenBy = async (
-    as: SafeId<"user">,
-    id: SafeId<"docxSuggestion">,
-  ) => {
+  const listFor = async (as: SafeId<"user">) => {
     const listed = await listDocxSuggestions.handler(
       createTestHandlerContext<
         Parameters<typeof listDocxSuggestions.handler>[0]
@@ -786,10 +791,15 @@ describe.skipIf(!enabled)("suggestions accepted in an edit session", () => {
         query: {},
       }),
     );
-    if (isHttpStatusResponse(listed)) {
-      return panic("The suggestions were not listed");
-    }
-    const item = listed.items.find((row) => row.id === id);
+    return isHttpStatusResponse(listed)
+      ? panic("The suggestions were not listed")
+      : listed.items;
+  };
+  const holderSeenBy = async (
+    as: SafeId<"user">,
+    id: SafeId<"docxSuggestion">,
+  ) => {
+    const item = (await listFor(as)).find((row) => row.id === id);
     return { status: item?.status, draftHolder: item?.draftHolder };
   };
   const saveWith = async (
@@ -875,7 +885,8 @@ describe.skipIf(!enabled)("suggestions accepted in an edit session", () => {
         mimeType: DOCX_MIME_TYPE,
       });
       const mine = await propose();
-      const unclaimed = await propose();
+      // Its acceptance has not arrived, or never will: the save names it.
+      const early = await propose();
       const decided = await propose({ status: "rejected" });
       const inAnnex = await propose({
         entityId: elsewhere.entityId,
@@ -888,16 +899,25 @@ describe.skipIf(!enabled)("suggestions accepted in an edit session", () => {
       });
       const unknown = createSafeId<"docxSuggestion">();
       expect(await accept(mine, opened.sessionId)).toEqual({ updated: true });
-      const foreign = [unclaimed, decided, inAnnex, otherTenant, unknown];
+      const foreign = [decided, inAnnex, otherTenant, unknown];
       const before = await Promise.all(foreign.slice(0, -1).map(stored));
 
-      const saved = await saveWith(opened, first, applied(mine, ...foreign));
+      const saved = await saveWith(
+        opened,
+        first,
+        applied(mine, early, ...foreign),
+      );
       expect(saved.suggestions).toEqual({
         type: "recorded",
         refusedIds: foreign,
       });
       expect((await fixture.read()).storedDraft).toEqual(first);
       expect((await stored(mine)).draftHeldAt).not.toBeNull();
+      expect(await stored(early)).toMatchObject({
+        status: "pending",
+        appliedMode: "tracked-changes",
+        editSessionId: opened.sessionId,
+      });
       expect(await Promise.all(foreign.slice(0, -1).map(stored))).toEqual(
         before,
       );
@@ -994,7 +1014,7 @@ describe.skipIf(!enabled)("suggestions accepted in an edit session", () => {
     });
   });
 
-  test.each(["cancelled", "revoked", "lapsed", "deleted"] as const)(
+  test.each(["cancelled", "revoked", "deleted"] as const)(
     "a %s session offers the suggestion again",
     async (ending) => {
       const opened = await openBrowser();
@@ -1015,9 +1035,6 @@ describe.skipIf(!enabled)("suggestions accepted in an edit session", () => {
       const session = eq(desktopEditSessions.id, opened.sessionId);
       if (ending === "deleted") {
         await rootDb.delete(desktopEditSessions).where(session);
-      } else if (ending === "lapsed") {
-        // Nothing has closed the row yet.
-        setSystemTime(new Date(clock.now() + SESSION_TOKEN_TTL_MS + 1000));
       } else {
         await rootDb
           .update(desktopEditSessions)
@@ -1030,36 +1047,283 @@ describe.skipIf(!enabled)("suggestions accepted in an edit session", () => {
           draftHolder: null,
         });
       }
-      // A lapsed session can still be resumed by the person who holds it.
-      expect(await accept(mine, opened.sessionId)).toEqual({
-        updated: ending === "lapsed",
-      });
+      expect(await accept(mine, opened.sessionId)).toEqual({ updated: false });
+      // It is pending already, whatever session it still names.
+      expect(await revert(mine)).toEqual({ updated: false });
       expect(await decide(mine, { status: "rejected" }, colleague)).toEqual({
         updated: true,
       });
     },
   );
 
-  test("undo and reject inside the draft stand when it is published", async () => {
+  const publishExpired = async (
+    sessionId: SafeId<"desktopEditSession">,
+    now: Date,
+  ) => {
+    const session =
+      (await rootDb.query.desktopEditSessions.findFirst({
+        where: { id: { eq: sessionId } },
+      })) ?? panic("The edit session is missing");
+    return await finalizeExpiredDocxDraft(
+      {
+        sessionId,
+        tokenHash: session.sessionTokenHash,
+        type: "expiry",
+        cutoff: now,
+        signal: new AbortController().signal,
+      },
+      rootDb,
+    );
+  };
+
+  test("a lapsed draft keeps what it holds until it is published", async () => {
+    const opened = await openBrowser();
+    const [mine, late] = [await propose(), await propose()];
+    const colleague = fixture.colleagueId;
+    await accept(mine, opened.sessionId);
+    await saveWith(opened, first, applied(mine));
+    const lapsed = new Date(clock.now() + SESSION_TOKEN_TTL_MS + 1000);
+    setSystemTime(lapsed);
+
+    expect(await decide(mine, { status: "rejected" }, colleague)).toEqual({
+      updated: false,
+    });
+    expect(await rejectPending([mine], colleague)).toMatchObject({
+      rejectedIds: [],
+    });
+    expect(await revert(mine, colleague)).toEqual({ updated: false });
+    expect(await holderSeenBy(colleague, mine)).toEqual({
+      status: "pending",
+      draftHolder: "other",
+    });
+    // The owner may still resume the draft, so this joins it as well.
+    expect(await accept(late)).toEqual({ updated: true });
+    expect(await stored(late)).toMatchObject({
+      status: "pending",
+      editSessionId: opened.sessionId,
+    });
+
+    expect(await publishExpired(opened.sessionId, lapsed)).toMatchObject({
+      outcome: "finalized",
+    });
+    expect((await stored(mine)).status).toBe("accepted");
+    expect((await stored(late)).status).toBe("pending");
+  });
+
+  test("accepting a held suggestion again keeps it in the draft", async () => {
+    const opened = await openBrowser();
+    const mine = await propose();
+    await accept(mine, opened.sessionId);
+    const saved = await saveWith(opened, first, applied(mine));
+    const row = await stored(mine);
+    setSystemTime(new Date(clock.now() + 1000));
+    for (const sessionId of [opened.sessionId, undefined]) {
+      expect(await accept(mine, sessionId)).toEqual({ updated: true });
+      expect(await stored(mine)).toEqual(row);
+    }
+    await fixture.finish(opened, saved.rotatedSessionToken);
+    expect((await stored(mine)).status).toBe("accepted");
+  });
+
+  test("a save without a suggestion opens it to everyone", async () => {
     const opened = await openBrowser();
     const [undone, rejected] = [await propose(), await propose()];
+    const colleague = fixture.colleagueId;
     await accept(undone, opened.sessionId);
     await accept(rejected, opened.sessionId);
     const saved = await saveWith(opened, first, applied(undone, rejected));
-    expect(await revert(undone)).toEqual({ updated: true });
+    // The stored draft would still publish their text.
+    expect(await revert(undone)).toEqual({ updated: false });
     expect(await decide(rejected, { status: "rejected" })).toEqual({
-      updated: true,
+      updated: false,
     });
-    await fixture.finish(opened, saved.rotatedSessionToken);
+
+    const next = await saveWith(
+      opened,
+      second,
+      applied(),
+      saved.rotatedSessionToken,
+    );
     expect(await stored(undone)).toMatchObject({
       status: "pending",
       appliedMode: null,
       editSessionId: null,
+      draftHeldAt: null,
     });
-    expect(await stored(rejected)).toMatchObject({
-      status: "rejected",
-      appliedMode: null,
+    expect(await decide(undone, { status: "rejected" }, colleague)).toEqual({
+      updated: true,
     });
+    expect(await decide(rejected, { status: "rejected" })).toEqual({
+      updated: true,
+    });
+    await fixture.finish(opened, next.rotatedSessionToken);
+    for (const id of [undone, rejected]) {
+      expect(await stored(id)).toMatchObject({
+        status: "rejected",
+        appliedMode: null,
+      });
+    }
+  });
+
+  test("a suggestion ends accepted exactly when its text is published", async () => {
+    const which = fc.integer({ min: 0, max: 2 });
+    let revision = 0;
+    let elapsed = 0;
+    await assertProperty(
+      "a suggestion ends accepted exactly when its text is published",
+      fc.asyncProperty(
+        fc.array(
+          fc.oneof(
+            fc.record({
+              type: fc.constantFrom("accept", "reject", "revert"),
+              which,
+            }),
+            fc.record({
+              type: fc.constantFrom("colleague-reject", "colleague-revert"),
+              which,
+            }),
+            fc.record({
+              type: fc.constant("save"),
+              contains: fc.uniqueArray(which),
+            }),
+            fc.record({ type: fc.constantFrom("lapse", "resume") }),
+          ),
+          { minLength: 3, maxLength: 12 },
+        ),
+        fc.constantFrom("finish", "expire", "cancel"),
+        async (steps, ending) => {
+          const pass = (milliseconds: number) => {
+            elapsed += milliseconds;
+            const now = new Date(clock.now() + elapsed);
+            setSystemTime(now);
+            return now;
+          };
+          pass(1000);
+          const colleague = fixture.colleagueId;
+          const ids = [await propose(), await propose(), await propose()];
+          const at = (index: number) =>
+            ids.at(index) ?? panic("A generated suggestion is missing");
+          let opened = await openBrowser();
+          let token = opened.sessionToken;
+          /** The suggestions whose text the stored draft contains. */
+          let inDraft = new Set<SafeId<"docxSuggestion">>();
+
+          const step = async (event: (typeof steps)[number]) => {
+            switch (event.type) {
+              case "accept":
+                await accept(at(event.which), opened.sessionId);
+                return;
+              case "reject":
+                await decide(at(event.which), { status: "rejected" });
+                return;
+              case "revert":
+                await revert(at(event.which));
+                return;
+              case "colleague-reject":
+                await decide(
+                  at(event.which),
+                  { status: "rejected" },
+                  colleague,
+                );
+                return;
+              case "colleague-revert":
+                await revert(at(event.which), colleague);
+                return;
+              case "save": {
+                revision += 1;
+                const listed = event.contains.map(at);
+                const saved = await fixture.send(
+                  opened,
+                  await draft(`Revision ${revision}.`),
+                  token,
+                  applied(...listed),
+                );
+                // A lapsed session stores nothing until it is resumed.
+                if (isHttpStatusResponse(saved)) {
+                  return;
+                }
+                token = saved.rotatedSessionToken;
+                const refused = new Set<string>(
+                  saved.suggestions.type === "recorded"
+                    ? saved.suggestions.refusedIds
+                    : panic("The save did not record its list"),
+                );
+                // Someone else decided a refused one: its text stays as the
+                // person's own edit.
+                inDraft = new Set(listed.filter((id) => !refused.has(id)));
+                return;
+              }
+              case "lapse":
+                pass(SESSION_TOKEN_TTL_MS + 1000);
+                return;
+              case "resume": {
+                const resumed = await openBrowser();
+                if (resumed.sessionId !== opened.sessionId) {
+                  expect(inDraft.size).toBe(0);
+                }
+                opened = resumed;
+                token = resumed.sessionToken;
+                expect(resumed.heldSuggestions.map(({ id }) => id)).toEqual(
+                  [...inDraft].toSorted(),
+                );
+                return;
+              }
+              default:
+                event satisfies never;
+                panic("Unhandled step");
+            }
+          };
+          for (const event of steps) {
+            await step(event);
+            expect(
+              (await listFor(fixture.f.userId))
+                .filter(({ draftHolder }) => draftHolder === "self")
+                .map(({ id }) => id)
+                .toSorted(),
+            ).toEqual([...inDraft].toSorted());
+          }
+
+          switch (ending) {
+            case "finish": {
+              const resumed = await openBrowser();
+              opened = resumed;
+              await fixture.finish(resumed);
+              break;
+            }
+            case "expire":
+              await publishExpired(
+                opened.sessionId,
+                pass(SESSION_TOKEN_TTL_MS + 1000),
+              );
+              break;
+            case "cancel":
+              inDraft = new Set();
+              break;
+            default:
+              ending satisfies never;
+              panic("Unhandled ending");
+          }
+          await rootDb
+            .update(desktopEditSessions)
+            .set({ status: "cancelled", closedAt: new Date(clock.now()) })
+            .where(
+              and(
+                eq(desktopEditSessions.entityId, fixture.document.entityId),
+                eq(desktopEditSessions.status, "open"),
+              ),
+            );
+          for (const id of ids) {
+            expect((await stored(id)).status === "accepted").toBe(
+              inDraft.has(id),
+            );
+          }
+          await rootDb
+            .delete(docxSuggestions)
+            .where(eq(docxSuggestions.entityId, fixture.document.entityId));
+        },
+      ),
+      { numRuns: 8 },
+    );
   });
 
   test("a resumed draft names what it holds", async () => {

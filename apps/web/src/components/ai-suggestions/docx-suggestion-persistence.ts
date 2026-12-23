@@ -43,6 +43,7 @@ import type { ReviewSuggestion } from "@/components/ai-suggestions/review-store"
 import {
   addDraftSuggestion,
   type DraftApply,
+  leftSavedDrafts,
 } from "@/components/docx/docx-draft-suggestions";
 import type { ChatThreadId } from "@/features/chat/chat-thread-ref-types";
 import { api } from "@/lib/api";
@@ -258,6 +259,9 @@ export const resolveDocxSuggestionRequest = async ({
   // owns a fresh receipt, shared only by its transport retry.
   const intent = createSubmitIntent(createUuid);
   const request = intent.request();
+  if (body.status === "rejected") {
+    await leftSavedDrafts([suggestionId]);
+  }
   const { result } = await sendWithReceipt(
     { queryClient, workspaceId, entityId },
     async () => {
@@ -378,6 +382,7 @@ export const rejectPendingDocxSuggestionsRequest = async ({
 }: RejectPendingDocxSuggestionsRequestArgs): Promise<
   Result<void, UnhandledException>
 > => {
+  await leftSavedDrafts(suggestionIds);
   // No chunking: create caps a document's pending rows at the same bound the
   // bulk reject body accepts, so every pending id fits in one request.
   const result = await Result.tryPromise(async () => {

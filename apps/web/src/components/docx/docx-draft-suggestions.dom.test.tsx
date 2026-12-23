@@ -28,8 +28,12 @@ const { DocxEditor } = await import("./app-docx-editor");
 const {
   addDraftSuggestion,
   captureDraftSuggestions,
+  closeDocxDraft,
   createDraftHistory,
+  leftSavedDrafts,
   noteDraftApply,
+  noteDraftSaved,
+  noteDraftSent,
   openDocxDraft,
   readDraftSuggestions,
 } = await import("./docx-draft-suggestions");
@@ -189,4 +193,35 @@ test("an undone step takes back only its own changes, once", () => {
   history.follow("redo");
   expect(history.follow("undo")).toEqual([]);
   expect(history.follow("undo")).toEqual([first]);
+});
+
+test("another decision waits until no saved draft holds the suggestion", async () => {
+  const waiting = () => {
+    let left = false;
+    const settled = leftSavedDrafts(["term"]).then(() => {
+      left = true;
+      return undefined;
+    });
+    return { hasLeft: () => left, settled };
+  };
+  openDocxDraft({
+    sessionId: SESSION_ID,
+    entityId: ENTITY_ID,
+    held: [{ id: "term", appliedMode: "direct" }],
+  });
+  const undone = waiting();
+  noteDraftSent(SESSION_ID, ["other"]);
+  await Promise.resolve();
+  expect(undone.hasLeft()).toBe(false);
+  noteDraftSaved(SESSION_ID, ["other"]);
+  await undone.settled;
+
+  // An unanswered save may have been stored, so it counts as well.
+  noteDraftSent(SESSION_ID, ["term"]);
+  const ended = waiting();
+  await Promise.resolve();
+  expect(ended.hasLeft()).toBe(false);
+  closeDocxDraft(SESSION_ID, "no_changes");
+  await ended.settled;
+  await leftSavedDrafts(["term"]);
 });
