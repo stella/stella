@@ -303,78 +303,39 @@ const isSyncProperty = <Ts>(
 ): property is fc.IProperty<Ts> => !property.isAsync();
 
 /**
- * Counts the values a replay runs. A failure lifts the limit, so shrinking the
- * failing value still runs what it needs.
- */
-const createRunLimit = (limit: number) => {
-  let runs = 0;
-  let failed = false;
-  let active = true;
-  return {
-    begin: () => {
-      active = failed || runs < limit;
-      runs += 1;
-      return active;
-    },
-    isActive: () => active,
-    note: <Outcome extends object | null>(outcome: Outcome) => {
-      failed ||= outcome !== null && "error" in outcome;
-      return outcome;
-    },
-  };
-};
-
-/**
  * fast-check follows a shrunk path (`3:0:1`) to its value and then runs every
- * remaining shrink beside it, without a limit. These run no more values than
- * the property runs for a seed alone; the recorded value comes first.
+ * remaining shrink beside it, without a limit. This ends the replay after
+ * `limit` tested values, the count a seed alone gets; the recorded value comes
+ * first. A value its precondition skips (`fc.pre`) is not tested, and a
+ * failure lifts the limit so that shrinking runs what it needs.
  */
-const limitSyncReplay = <Ts>(
-  property: fc.IProperty<Ts>,
-  limit: number,
-): fc.IRawProperty<Ts, false> => {
-  const runs = createRunLimit(limit);
-  return {
-    generate: (random, runId) => property.generate(random, runId),
-    isAsync: () => false,
-    run: (value) => (runs.isActive() ? runs.note(property.run(value)) : null),
-    runAfterEach: () => {
-      if (runs.isActive()) {
-        property.runAfterEach();
+const endReplayAfter =
+  <Ts>(limit: number): fc.Plugin<Ts> =>
+  () => {
+    let tested = 0;
+    let failed = false;
+    const count = <Outcome extends object | null>(outcome: Outcome) => {
+      if (!fc.PreconditionFailure.isFailure(outcome)) {
+        tested += 1;
+        failed ||= outcome !== null;
       }
-    },
-    runBeforeEach: () => {
-      if (runs.begin()) {
-        property.runBeforeEach();
-      }
-    },
-    shrink: (value) => property.shrink(value),
+      return outcome;
+    };
+    return {
+      // Synchronous for a synchronous property, so not an async function.
+      decorateRun:
+        (run) =>
+        (value): ReturnType<typeof run> => {
+          if (!failed && tested >= limit) {
+            return new fc.PreconditionFailure(true);
+          }
+          const outcome = run(value);
+          return outcome instanceof Promise
+            ? outcome.then(count)
+            : count(outcome);
+        },
+    };
   };
-};
-
-const limitAsyncReplay = <Ts>(
-  property: fc.IRawProperty<Ts>,
-  limit: number,
-): fc.IRawProperty<Ts, true> => {
-  const runs = createRunLimit(limit);
-  return {
-    generate: (random, runId) => property.generate(random, runId),
-    isAsync: () => true,
-    run: async (value) =>
-      runs.isActive() ? runs.note(await property.run(value)) : null,
-    runAfterEach: async () => {
-      if (runs.isActive()) {
-        await property.runAfterEach();
-      }
-    },
-    runBeforeEach: async () => {
-      if (runs.begin()) {
-        await property.runBeforeEach();
-      }
-    },
-    shrink: (value) => property.shrink(value),
-  };
-};
 
 type PropertyRunOptions<Ts> = {
   file: string;
@@ -462,28 +423,28 @@ export function runProperty<Ts>({
   const reportPlugin: fc.Plugin<Ts> = () => ({ onAllRunsComplete: report });
   const plugins = [...(params.plugins ?? []), reportPlugin];
   const generated = propertyConfig({ ...params, plugins });
+  const replayRuns = generated.numRuns ?? FAST_CHECK_DEFAULT_NUM_RUNS;
   // Pinned runs preserve their recorded path and cannot be truncated by a nightly time box.
   const replays = pinned.map(({ seed, path: replayPath }) => {
     const { path: _path, plugins: _plugins, ...base } = generated;
     return {
       ...base,
-      plugins,
+      plugins: [endReplayAfter<Ts>(replayRuns), ...plugins],
       seed,
       ...(replayPath === undefined ? {} : { path: replayPath }),
       examples: [],
     };
   });
-  const replayRuns = generated.numRuns ?? FAST_CHECK_DEFAULT_NUM_RUNS;
   if (isSyncProperty(property)) {
     for (const replay of replays) {
-      fc.assert(limitSyncReplay(property, replayRuns), replay);
+      fc.assert(property, replay);
     }
     fc.assert(property, generated);
     return;
   }
   return (async () => {
     for (const replay of replays) {
-      await fc.assert(limitAsyncReplay(property, replayRuns), replay);
+      await fc.assert(property, replay);
     }
     await fc.assert(property, generated);
   })();

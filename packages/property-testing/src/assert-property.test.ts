@@ -1,13 +1,13 @@
 import { expect, spyOn, test } from "bun:test";
 import fc from "fast-check";
 
+import { propertyConfig } from "@stll/property-testing";
 import { createTestState } from "@stll/test-state";
 
 import {
   assertProperty,
   failureFingerprint,
   PropertyAssertionError,
-  propertyConfig,
   runProperty,
 } from "./index";
 
@@ -70,6 +70,45 @@ test("replays pins before examples and generation for sync and async properties"
   }
 });
 
+test("a pinned shrunk path tests its full count when most values are skipped", async () => {
+  neutralEnv();
+  for (const asyncMode of [false, true]) {
+    let skipping = false;
+    let seen = 0;
+    let tested = 0;
+    const predicate = (value: string): boolean => {
+      seen += 1;
+      // Two of three values do not meet the precondition.
+      fc.pre(!skipping || seen % 3 === 0);
+      tested += 1;
+      return skipping || value.length <= 3;
+    };
+    const arbitrary = fc.string({ maxLength: 200, minLength: 100 });
+    const property = asyncMode
+      ? fc.asyncProperty(arbitrary, async (value) => predicate(value))
+      : fc.property(arbitrary, predicate);
+    const found = await fc.check(
+      property,
+      propertyConfig({ numRuns: 1, seed: 123 }),
+    );
+    expect(found.counterexamplePath ?? "").toContain(":");
+
+    skipping = true;
+    seen = 0;
+    tested = 0;
+    await runProperty({
+      file: FILE,
+      id: "bounded replay with a precondition",
+      property,
+      params: { numRuns: 5 },
+      pinned: [{ ...PIN, path: "0:0" }],
+    });
+    // Five replayed values, then the generated five.
+    expect(tested).toBe(10);
+    expect(seen).toBe(30);
+  }
+});
+
 test("a pinned shrunk path runs no more values than the property's own count", async () => {
   neutralEnv();
   for (const asyncMode of [false, true]) {
@@ -85,14 +124,8 @@ test("a pinned shrunk path runs no more values than the property's own count", a
     };
     const arbitrary = fc.string({ maxLength: 200, minLength: 100 });
     const property = asyncMode
-      ? fc
-          .asyncProperty(arbitrary, async (value) => predicate(value))
-          .beforeEach(countHook)
-          .afterEach(countHook)
-      : fc
-          .property(arbitrary, predicate)
-          .beforeEach(countHook)
-          .afterEach(countHook);
+      ? fc.asyncProperty(arbitrary, async (value) => predicate(value))
+      : fc.property(arbitrary, predicate);
     const found = await fc.check(
       property,
       propertyConfig({ numRuns: 1, seed: 123 }),
@@ -104,7 +137,10 @@ test("a pinned shrunk path runs no more values than the property's own count", a
       file: FILE,
       id: "bounded replay",
       property,
-      params: { numRuns: 2 },
+      params: {
+        numRuns: 2,
+        plugins: [fc.beforeEach(countHook), fc.afterEach(countHook)],
+      },
       pinned: [{ ...pin, path: "0:0" }],
     };
 
