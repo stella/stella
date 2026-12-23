@@ -442,7 +442,7 @@
     },
     "callbackAccount": "Fiók",
     "callbackCloseTab": "Ezt a lapot bezárhatja.",
-    "callbackConnectedBody": "A stella MI-kérései mostantól a ChatGPT-csomagját használják.",
+    "callbackConnectedBody": "A stella AI-kérései mostantól a ChatGPT-csomagját használják.",
     "callbackConnectedTitle": "A ChatGPT csatlakoztatva",
     "callbackNotConnectedBody": "Az okot a stella alkalmazás mutatja. Az újrapróbálkozáshoz nyissa meg az {section} › {group} részt, és kattintson a „{button}” gombra.",
     "callbackNotConnectedTitle": "A ChatGPT nem csatlakozott",

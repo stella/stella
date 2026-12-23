@@ -983,7 +983,7 @@
     "descriptionCloud": "Laikykite {shortcut} ir kalbėkite. Tekstas atsiras programoje, kurią naudojate. Kalbą paverčia tekstu stella DI, o stella jos nesaugo.",
     "destination": {
       "chooseModel": "Pasirinkite modelį",
-      "cloud": "stella AI",
+      "cloud": "stella DI",
       "cloudDescription": "Garsas palieka šį kompiuterį: jis siunčiamas į stella, o per stella DI teikėją – pasirinkto modelio teikėjui, kad būtų paverstas tekstu. stella jo nesaugo.",
       "local": "Šį kompiuterį",
       "localDescription": "Kalba perrašoma šiame kompiuteryje ir nesaugoma.",
@@ -1405,7 +1405,7 @@
         "body": "Vėliau tai galėsite pakeisti nustatymuose.",
         "bodyLocal": "Kalbos modelis veikia čia, todėl diktavimas veikia ir be interneto.",
         "cloudBody": "Aukštesnė kokybė. Garsas siunčiamas DI paslaugų teikėjui; stella jo nesaugo.",
-        "cloudTitle": "stella AI",
+        "cloudTitle": "stella DI",
         "localBody": "Veikia be interneto. Garsas niekada nepalieka šio kompiuterio.",
         "localModel": "Reikia kalbos modelio ({size} MB), atsisiunčiamo vieną kartą.",
         "localTitle": "Šiame kompiuteryje",
@@ -1704,7 +1704,7 @@
       "plain": "Kaip paprastą tekstą"
     },
     "destination": {
-      "cloud": "stella AI",
+      "cloud": "stella DI",
       "cloudDescription": "Garsas transkribuoti siunčiamas programai stella ir diktavimo nustatymuose pasirinkto modelio teikėjui. stella jo nesaugo.",
       "cloudDescriptionModel": "Garsas transkribuoti siunčiamas programai stella ir modelio {model} teikėjui. stella jo nesaugo.",
       "loadingModel": "Tikrinamas stella DI transkribavimo modelis…",
@@ -1815,7 +1815,7 @@
     },
     "result": {
       "alreadySaved": "Transkripcija jau išsaugota byloje.",
-      "cloud": "stella AI, {model}",
+      "cloud": "stella DI, {model}",
       "copied": "Nukopijuota",
       "copy": "Kopijuoti",
       "documentTitle": "{title} – transkripcija",

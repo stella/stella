@@ -309,18 +309,13 @@
       "fr"
     ],
     "dictation.destination.cloud": [
-      "ar",
       "cs",
-      "de",
-      "es",
       "et",
       "fr",
       "hu",
       "it",
-      "lt",
       "lv",
       "pl",
-      "pt-BR",
       "sk"
     ],
     "dictation.groups.transcription": [
@@ -365,18 +360,13 @@
       "fr"
     ],
     "onboarding.dictationSetup.transcription.cloudTitle": [
-      "ar",
       "cs",
-      "de",
-      "es",
       "et",
       "fr",
       "hu",
       "it",
-      "lt",
       "lv",
       "pl",
-      "pt-BR",
       "sk"
     ],
     "onboarding.scenes.sidebar.chat": [
@@ -455,32 +445,23 @@
       "pl"
     ],
     "transcribe.destination.cloud": [
-      "ar",
       "cs",
-      "de",
-      "es",
       "et",
       "fr",
       "hu",
       "it",
-      "lt",
       "lv",
       "pl",
-      "pt-BR",
       "sk"
     ],
     "transcribe.result.cloud": [
       "cs",
-      "de",
-      "es",
       "et",
       "fr",
       "hu",
       "it",
-      "lt",
       "lv",
       "pl",
-      "pt-BR",
       "sk"
     ],
     "transcribe.result.minutes": [

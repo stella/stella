@@ -983,7 +983,7 @@
     "descriptionCloud": "Mantenha {shortcut} pressionado e fale. O texto aparece no aplicativo que você está usando. A fala é transcrita pela stella IA e não é armazenada pela stella.",
     "destination": {
       "chooseModel": "Escolha um modelo",
-      "cloud": "stella AI",
+      "cloud": "stella IA",
       "cloudDescription": "O áudio sai deste computador: é enviado à stella e, por meio do provedor de IA da stella, ao provedor do modelo selecionado para transcrição. A stella não o armazena.",
       "local": "Este computador",
       "localDescription": "A fala é transcrita neste computador e não é armazenada.",
@@ -1405,7 +1405,7 @@
         "body": "Você pode mudar isso depois nas Configurações.",
         "bodyLocal": "O modelo de fala roda aqui, então o ditado também funciona offline.",
         "cloudBody": "Qualidade superior. O áudio é enviado a um provedor de IA; a stella não o armazena.",
-        "cloudTitle": "stella AI",
+        "cloudTitle": "stella IA",
         "localBody": "Funciona offline. O áudio nunca sai deste computador.",
         "localModel": "Precisa do modelo de fala ({size} MB), baixado uma vez.",
         "localTitle": "Neste computador",
@@ -1704,7 +1704,7 @@
       "plain": "Como texto simples"
     },
     "destination": {
-      "cloud": "stella AI",
+      "cloud": "stella IA",
       "cloudDescription": "O áudio é enviado para a stella e para o provedor do modelo escolhido nas configurações de Ditado para ser transcrito. A stella não o armazena.",
       "cloudDescriptionModel": "O áudio é enviado para a stella e para o provedor de {model} para ser transcrito. A stella não o armazena.",
       "loadingModel": "Verificando o modelo de transcrição da stella IA…",
@@ -1815,7 +1815,7 @@
     },
     "result": {
       "alreadySaved": "A transcrição já foi salva no caso.",
-      "cloud": "stella AI, {model}",
+      "cloud": "stella IA, {model}",
       "copied": "Copiado",
       "copy": "Copiar",
       "documentTitle": "{title} - transcrição",

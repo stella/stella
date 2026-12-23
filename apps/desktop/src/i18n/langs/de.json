@@ -983,7 +983,7 @@
     "descriptionCloud": "Halten Sie {shortcut} gedrückt und sprechen Sie. Der Text erscheint in der App, die Sie gerade verwenden. Die Sprache wird von stella KI umgewandelt und von stella nicht gespeichert.",
     "destination": {
       "chooseModel": "Wählen Sie ein Modell",
-      "cloud": "stella AI",
+      "cloud": "stella KI",
       "cloudDescription": "Der Ton verlässt diesen Computer: Er wird zur Umwandlung an stella und über den KI-Anbieter von stella an den Anbieter des ausgewählten Modells gesendet. stella speichert ihn nicht.",
       "local": "Diesem Computer",
       "localDescription": "Die Sprache wird auf diesem Computer umgewandelt und nicht gespeichert.",
@@ -1405,7 +1405,7 @@
         "body": "Sie können das später in den Einstellungen ändern.",
         "bodyLocal": "Das Sprachmodell läuft hier, daher funktioniert das Diktieren auch offline.",
         "cloudBody": "Höhere Qualität. Audio geht an einen KI-Anbieter; stella speichert es nicht.",
-        "cloudTitle": "stella AI",
+        "cloudTitle": "stella KI",
         "localBody": "Funktioniert offline. Audio verlässt diesen Computer nie.",
         "localModel": "Benötigt das Sprachmodell ({size} MB), das einmal heruntergeladen wird.",
         "localTitle": "Auf diesem Computer",
@@ -1704,7 +1704,7 @@
       "plain": "Als reiner Text"
     },
     "destination": {
-      "cloud": "stella AI",
+      "cloud": "stella KI",
       "cloudDescription": "Der Ton wird zur Transkription an stella und an den Anbieter des in den Diktiereinstellungen gewählten Modells gesendet. stella speichert ihn nicht.",
       "cloudDescriptionModel": "Der Ton wird zur Transkription an stella und an den Anbieter von {model} gesendet. stella speichert ihn nicht.",
       "loadingModel": "Das Transkriptionsmodell von stella KI wird geprüft…",
@@ -1815,7 +1815,7 @@
     },
     "result": {
       "alreadySaved": "Das Transkript wurde bereits in der Akte gespeichert.",
-      "cloud": "stella AI, {model}",
+      "cloud": "stella KI, {model}",
       "copied": "Kopiert",
       "copy": "Kopieren",
       "documentTitle": "{title} – Transkript",

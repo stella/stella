@@ -340,7 +340,7 @@ export const ConnectScene = ({
   connection: ConnectionState;
 }) => {
   const t = useTranslations("onboarding.scenes");
-  const destinationT = useTranslations("dictation.destination");
+  const transcribeT = useTranslations("transcribe");
   const lease = useMatterName();
   const focus = connection === "joined" ? "shown" : "hidden";
   const matters = [lease, t("matterShares"), t("matterEmployment")];
@@ -349,7 +349,9 @@ export const ConnectScene = ({
       <div className="absolute inset-0 flex flex-col items-center justify-center">
         <Surface className="flex items-center gap-3 px-5 py-3.5">
           <LaptopIcon className="text-muted-foreground size-5 shrink-0" />
-          <span className="text-sm font-medium">{destinationT("local")}</span>
+          <span className="text-sm font-medium">
+            {transcribeT("result.thisComputer")}
+          </span>
         </Surface>
         <ConnectionLine connection={connection} />
         <SidebarPreviewFrame

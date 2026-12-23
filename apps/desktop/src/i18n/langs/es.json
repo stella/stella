@@ -983,7 +983,7 @@
     "descriptionCloud": "Mantenga pulsado {shortcut} y hable. El texto aparece en la aplicación que está usando. stella IA transcribe la voz y stella no la guarda.",
     "destination": {
       "chooseModel": "Elige un modelo",
-      "cloud": "stella AI",
+      "cloud": "stella IA",
       "cloudDescription": "El audio sale de este ordenador: se envía a stella y, a través del proveedor de IA de stella, al proveedor del modelo seleccionado para transcribirlo. stella no lo guarda.",
       "local": "Este ordenador",
       "localDescription": "La voz se transcribe en este ordenador y no se guarda.",
@@ -1405,7 +1405,7 @@
         "body": "Puede cambiarlo más tarde en Ajustes.",
         "bodyLocal": "El modelo de voz se ejecuta aquí, así que el dictado también funciona sin conexión.",
         "cloudBody": "Mayor calidad. El audio se envía a un proveedor de IA; stella no lo guarda.",
-        "cloudTitle": "stella AI",
+        "cloudTitle": "stella IA",
         "localBody": "Funciona sin conexión. El audio nunca sale de este ordenador.",
         "localModel": "Necesita el modelo de voz ({size} MB), que se descarga una vez.",
         "localTitle": "En este ordenador",
@@ -1704,7 +1704,7 @@
       "plain": "Como texto sin formato"
     },
     "destination": {
-      "cloud": "stella AI",
+      "cloud": "stella IA",
       "cloudDescription": "El audio se envía a stella y al proveedor del modelo elegido en la configuración de Dictado para transcribirlo. stella no lo guarda.",
       "cloudDescriptionModel": "El audio se envía a stella y al proveedor de {model} para transcribirlo. stella no lo guarda.",
       "loadingModel": "Comprobando el modelo de transcripción de stella IA…",
@@ -1815,7 +1815,7 @@
     },
     "result": {
       "alreadySaved": "La transcripción ya se ha guardado en el asunto.",
-      "cloud": "stella AI, {model}",
+      "cloud": "stella IA, {model}",
       "copied": "Copiado",
       "copy": "Copiar",
       "documentTitle": "{title} - transcripción",
