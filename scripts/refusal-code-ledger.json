@@ -2980,11 +2980,6 @@
     "reason": "Predates the rule: a client refusal without a code; give it a stable code and, when a person acts on it, a web message."
   },
   {
-    "id": "require-refusal-code::apps/api/src/handlers/time-entries/ledes/export.ts::exportLedesHandler::status 400",
-    "count": 2,
-    "reason": "Predates the rule: a client refusal without a code; give it a stable code and, when a person acts on it, a web message."
-  },
-  {
     "id": "require-refusal-code::apps/api/src/handlers/time-entries/list.ts::<module>::status 400",
     "count": 2,
     "reason": "Predates the rule: a client refusal without a code; give it a stable code and, when a person acts on it, a web message."

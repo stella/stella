@@ -4,6 +4,7 @@ import { describe, expect, test } from "bun:test";
 import type { ApiRoutePath } from "@/api/http/api-route-types";
 import { toSafeId } from "@/api/lib/branded-types";
 import { sessionMemberRole } from "@/api/lib/permission-authorization";
+import { unreachableSafeDb } from "@/api/tests/helpers/intercept-safe-db";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 
 import calendarTasks from "./list";
@@ -164,9 +165,7 @@ describe("calendar task handler", () => {
       const result = await calendarTasks.handler(
         createContext({
           body: { ...baseBody, dateFrom },
-          safeDb: async () => {
-            throw new Error("safeDb should not be called");
-          },
+          safeDb: unreachableSafeDb,
         }),
       );
       expect(result).toEqual({
@@ -185,9 +184,7 @@ describe("calendar task handler", () => {
     const result = await calendarTasks.handler(
       createContext({
         body: { ...baseBody, ...ids },
-        safeDb: async () => {
-          throw new Error("safeDb should not be called");
-        },
+        safeDb: unreachableSafeDb,
       }),
     );
     expect(result).toEqual({
@@ -204,9 +201,7 @@ describe("calendar task handler", () => {
           dateFrom: "2026-10-02T12:00:00Z",
           dateTo: "2026-10-02T15:00:00+05:45",
         },
-        safeDb: async () => {
-          throw new Error("safeDb should not be called");
-        },
+        safeDb: unreachableSafeDb,
       }),
     );
     expect(result).toEqual({
@@ -216,12 +211,6 @@ describe("calendar task handler", () => {
   });
 
   test("rejects inverted date ranges", async () => {
-    const safeDb: Parameters<
-      typeof calendarTasks.handler
-    >[0]["safeDb"] = async () => {
-      throw new Error("safeDb should not be called");
-    };
-
     const result = await calendarTasks.handler(
       createContext({
         body: {
@@ -229,7 +218,7 @@ describe("calendar task handler", () => {
           dateFrom: "2026-06-01T00:00:00.000Z",
           dateTo: "2026-05-01T00:00:00.000Z",
         },
-        safeDb,
+        safeDb: unreachableSafeDb,
       }),
     );
 

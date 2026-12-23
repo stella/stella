@@ -1207,24 +1207,6 @@
       }
     },
     {
-      "id": "GET /v1/time-entries/:workspaceId/export/csv",
-      "reason": {
-        "type": "awaits-read-scenario"
-      }
-    },
-    {
-      "id": "GET /v1/time-entries/:workspaceId/export/ledes",
-      "reason": {
-        "type": "awaits-read-scenario"
-      }
-    },
-    {
-      "id": "GET /v1/time-entries/:workspaceId/export/pdf",
-      "reason": {
-        "type": "awaits-read-scenario"
-      }
-    },
-    {
       "id": "GET /v1/time-entries/:workspaceId/suggestions",
       "reason": {
         "type": "awaits-read-scenario"
@@ -2387,6 +2369,27 @@
     },
     {
       "id": "GET /v1/templates/:templateId/versions/:versionId",
+      "reason": {
+        "type": "awaits-write-harness",
+        "note": "Reads stored content; its one write is the delivery audit row. Still a read surface to measure."
+      }
+    },
+    {
+      "id": "GET /v1/time-entries/:workspaceId/export/csv",
+      "reason": {
+        "type": "awaits-write-harness",
+        "note": "Reads stored content; its one write is the delivery audit row. Still a read surface to measure."
+      }
+    },
+    {
+      "id": "GET /v1/time-entries/:workspaceId/export/ledes",
+      "reason": {
+        "type": "awaits-write-harness",
+        "note": "Reads stored content; its one write is the delivery audit row. Still a read surface to measure."
+      }
+    },
+    {
+      "id": "GET /v1/time-entries/:workspaceId/export/pdf",
       "reason": {
         "type": "awaits-write-harness",
         "note": "Reads stored content; its one write is the delivery audit row. Still a read surface to measure."

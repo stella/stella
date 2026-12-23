@@ -163,7 +163,8 @@ type DictationIdentity = {
 };
 
 type UsageCaller = DictationIdentity &
-  Pick<MemberCaller, "safeDb" | "recordAuditEvent"> & {
+  Pick<MemberCaller, "recordAuditEvent"> & {
+    readonly safeDb: SafeDb;
     /** The endpoint that served the audio, whose price is billed. */
     readonly transcriptionEndpoint: TranscriptionEndpoint;
   };
@@ -171,7 +172,8 @@ type UsageCaller = DictationIdentity &
 /** What transcription reads from its caller, whichever credential proved it. */
 export type DictationCaller = Readonly<OrgSettingsForAuth> &
   DictationIdentity &
-  Pick<MemberCaller, "safeDb" | "recordAuditEvent" | "getWorkspaceAccess"> & {
+  Pick<MemberCaller, "recordAuditEvent" | "getWorkspaceAccess"> & {
+    readonly safeDb: SafeDb;
     /** A caller that shows members which models leave the region may send
      *  a model the region does not serve to the global endpoint. Only a
      *  model named in the request goes there; a default never does. */
