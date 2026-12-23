@@ -693,32 +693,60 @@ fn learned(stored: &mut Stored, edits: &DictationEdits) -> bool {
 /// Forgets every account's fixes on this computer, as the account
 /// disconnects: the server keeps the speaker's list for their other devices.
 /// Files of an account that expired before are erased too, since its
-/// namespace is no longer known.
-pub fn erase_all() {
+/// namespace is no longer known. An error once any file is left.
+pub fn erase_all() -> Result<(), NotErased> {
+  erase_except(None)
+}
+
+/// Erases the files of every account but `connected`, the namespace of the
+/// one this computer is on now.
+pub fn erase_except(connected: Option<&str>) -> Result<(), NotErased> {
   let _files = FILES.lock().unwrap_or_else(|error| error.into_inner());
-  let Some(directory) = crate::app_data::root_dir() else {
-    return;
+  crate::app_data::root_dir()
+    .map_or(Ok(()), |directory| erase_files(&directory, connected))
+}
+
+/// A file of learned fixes is still on this computer.
+#[derive(Debug, PartialEq, Eq)]
+pub struct NotErased;
+
+/// Removes every file of learned fixes in `directory` but the one of
+/// `connected`, past one that stays.
+fn erase_files(
+  directory: &std::path::Path,
+  connected: Option<&str>,
+) -> Result<(), NotErased> {
+  let not_erased = |error: &std::io::Error| {
+    tracing::warn!(%error, "learned dictation fixes were not erased");
+    NotErased
   };
-  let entries = match std::fs::read_dir(&directory) {
+  let entries = match std::fs::read_dir(directory) {
     Ok(entries) => entries,
-    Err(error) if error.kind() == std::io::ErrorKind::NotFound => return,
-    Err(error) => {
-      tracing::warn!(%error, "learned dictation fixes were not erased");
-      return;
-    }
+    Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+    Err(error) => return Err(not_erased(&error)),
   };
-  for entry in entries.flatten() {
-    let name = entry.file_name();
-    let Some(name) = name.to_str() else {
-      continue;
-    };
-    if !name.starts_with(FILE_PREFIX) {
-      continue;
-    }
-    if let Err(error) = DevicePreference::in_app_data(name).remove() {
-      tracing::warn!(%error, "learned dictation fixes were not erased");
+  let mut erased = Ok(());
+  for entry in entries {
+    let removed = entry.and_then(|entry| {
+      let learned = entry
+        .file_name()
+        .to_str()
+        .and_then(|name| name.strip_prefix(FILE_PREFIX))
+        .is_some_and(|namespace| Some(namespace) != connected);
+      if learned {
+        std::fs::remove_file(entry.path())
+      } else {
+        Ok(())
+      }
+    });
+    match removed {
+      Err(error) if error.kind() != std::io::ErrorKind::NotFound => {
+        erased = Err(not_erased(&error));
+      }
+      _ => {}
     }
   }
+  erased
 }
 
 #[tauri::command]
@@ -1022,6 +1050,36 @@ mod tests {
     );
     assert_eq!(changed, Ok(None));
     assert!(!applied);
+  }
+
+  #[test]
+  fn erasing_goes_past_a_file_that_stays_and_says_so() {
+    let directory = std::env::temp_dir()
+      .join(format!("stella-learned-fixes-{}", uuid::Uuid::new_v4()));
+    // Removing a directory as a file fails on every platform.
+    let stays = directory.join(format!("{FILE_PREFIX}a"));
+    let goes = directory.join(format!("{FILE_PREFIX}b"));
+    let other = directory.join("other");
+    crate::local_store::create_private_dir(&stays).unwrap();
+    crate::local_store::write_test_fixture(&goes, "{}").unwrap();
+    crate::local_store::write_test_fixture(&other, "{}").unwrap();
+
+    assert_eq!(erase_files(&directory, None), Err(NotErased));
+    assert!(!goes.exists());
+    std::fs::remove_dir(&stays).unwrap();
+
+    // The account connected since keeps its own file.
+    crate::local_store::write_test_fixture(&stays, "{}").unwrap();
+    crate::local_store::write_test_fixture(&goes, "{}").unwrap();
+    assert_eq!(erase_files(&directory, Some("a")), Ok(()));
+    assert!(stays.exists());
+    assert!(!goes.exists());
+    assert_eq!(erase_files(&directory, None), Ok(()));
+    assert!(!stays.exists());
+    assert!(other.exists());
+
+    std::fs::remove_dir_all(&directory).unwrap();
+    assert_eq!(erase_files(&directory, None), Ok(()));
   }
 
   fn fix(from: &str, to: &str, status: FixStatus) -> LearnedFix {

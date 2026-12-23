@@ -125,6 +125,7 @@ import { cn } from "@stll/ui/utils";
 import { RegistrySearch } from "../registry/RegistrySearch";
 import type { DesktopConnectionStatus } from "../registry/RegistrySearch";
 import { subscribeDesktopEvent } from "../shared/desktop-events";
+import type { DisconnectStep } from "../shared/disconnect-step";
 import { formatShortcut } from "../shared/shortcut-keys";
 import {
   DESKTOP_PLATFORM,
@@ -1057,7 +1058,7 @@ type ClipboardDialogState =
   | { type: "closed" }
   | { type: "clearHistory" }
   | { type: "shortenRetention"; retention: ClipboardRetention }
-  | { type: "disconnectAccount" }
+  | { type: "disconnectAccount"; step: Exclude<DisconnectStep, "idle"> }
   | PinAction
   | ClipboardGroupDialogState;
 
@@ -3351,11 +3352,15 @@ const ClipboardApp = () => {
         source={searchSource}
         queryHeld={registryQueryHeld}
         onQueryReleased={() => setRegistryQueryHeld(false)}
-        disconnecting={dialog.type === "disconnectAccount" ? "asking" : "idle"}
+        disconnecting={
+          dialog.type === "disconnectAccount" ? dialog.step : "idle"
+        }
         onDisconnectingChange={(next) =>
-          setDialog({
-            type: next === "asking" ? "disconnectAccount" : "closed",
-          })
+          setDialog(
+            next === "idle"
+              ? { type: "closed" }
+              : { type: "disconnectAccount", step: next },
+          )
         }
         onConnectAccount={async () => await invoke("open_stella_account")}
         onConnectionFlowChange={(flow) => {

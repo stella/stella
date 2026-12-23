@@ -76,6 +76,8 @@ const ACCOUNT = {
 type Native = {
   activity?: boolean;
   dictation?: DictationAccess;
+  /** What each attempt to delete the account's files answers, in order. */
+  files?: ("erased" | "left" | Promise<"erased" | "left">)[];
   /** "pending" never answers `get_state`, as before the snapshot arrives. */
   snapshot?: "ready" | "pending";
 };
@@ -84,9 +86,11 @@ type Native = {
 const renderApp = async ({
   activity = false,
   dictation = "unavailable",
+  files = [],
   snapshot = "ready",
 }: Native) => {
   const commands: string[] = [];
+  const answers = [...files];
   mockWindows("main");
   mockIPC(
     async (command) => {
@@ -94,6 +98,9 @@ const renderApp = async ({
       switch (command) {
         case "account_get_state":
           return ACCOUNT;
+        case "account_disconnect":
+        case "account_erase_left_files":
+          return (await answers.shift()) ?? "erased";
         case "get_state":
           return snapshot === "ready"
             ? APP_STATE
@@ -305,6 +312,87 @@ test("Disconnect asks before it takes this computer off the account", async () =
   await waitFor(() => {
     expect(commands).toContain("account_disconnect");
   });
+});
+
+test("Disconnect says when files stay on this computer, until they are gone", async () => {
+  const { commands, getAllByRole, getByRole, queryByRole } = await renderApp({
+    files: ["left", "left", "erased"],
+  });
+  const { settings } = defaultMessages;
+  const press = async (button: HTMLElement) => {
+    await act(async () => {
+      button.click();
+    });
+  };
+  const [disconnect] = getAllByRole("button", { name: settings.disconnect });
+  if (!disconnect) {
+    throw new TypeError("Disconnect is not shown");
+  }
+  await press(disconnect);
+  await press(
+    within(getByRole("dialog", { name: settings.disconnectTitle })).getByRole(
+      "button",
+      { name: settings.disconnect },
+    ),
+  );
+
+  const left = await waitFor(() =>
+    getByRole("dialog", { name: settings.filesLeftTitle }),
+  );
+  expect(left.textContent).toContain(settings.filesLeft);
+  await press(within(left).getByRole("button", { name: settings.tryAgain }));
+  await waitFor(() => {
+    expect(left.textContent).toContain(settings.filesStillLeft);
+  });
+  await press(within(left).getByRole("button", { name: settings.tryAgain }));
+  await waitFor(() => {
+    expect(queryByRole("dialog", { name: settings.filesLeftTitle })).toBeNull();
+  });
+  expect(
+    commands.filter((command) => command === "account_erase_left_files"),
+  ).toHaveLength(2);
+});
+
+test("an answer after the dialog closed leaves the next one open", async () => {
+  const late = Promise.withResolvers<"erased" | "left">();
+  const { getAllByRole, getByRole, queryByRole } = await renderApp({
+    files: ["left", late.promise],
+  });
+  const { activity, settings } = defaultMessages;
+  const press = async (button: HTMLElement) => {
+    await act(async () => {
+      button.click();
+    });
+  };
+  const ask = async () => {
+    const [disconnect] = getAllByRole("button", { name: settings.disconnect });
+    if (!disconnect) {
+      throw new TypeError("Disconnect is not shown");
+    }
+    await press(disconnect);
+    return within(getByRole("dialog", { name: settings.disconnectTitle }));
+  };
+  const question = await ask();
+  await press(question.getByRole("button", { name: settings.disconnect }));
+  const left = within(
+    await waitFor(() => getByRole("dialog", { name: settings.filesLeftTitle })),
+  );
+  await press(left.getByRole("button", { name: settings.tryAgain }));
+  await press(left.getByRole("button", { name: activity.cancel }));
+  await waitFor(() => {
+    expect(queryByRole("dialog", { name: settings.filesLeftTitle })).toBeNull();
+  });
+  // The account is connected again and the person asks to disconnect it.
+  await act(async () => {
+    await emit("desktop-account-changed");
+  });
+  await ask();
+  await act(async () => {
+    late.resolve("erased");
+    await late.promise;
+    await drainReactScheduler();
+  });
+  expect(getByRole("dialog", { name: settings.disconnectTitle })).toBeTruthy();
 });
 
 test("the native side opens a page by its id", async () => {

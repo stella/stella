@@ -46,8 +46,10 @@ import {
 import { TruncatedText } from "@stll/ui/truncated-text";
 
 import { accountExpiryDelay } from "../shared/account-expiry";
-import { ConfirmDialog } from "../shared/ConfirmDialog";
 import { subscribeDesktopEvent } from "../shared/desktop-events";
+import { disconnectStepAfter } from "../shared/disconnect-step";
+import type { DisconnectStep } from "../shared/disconnect-step";
+import { DisconnectDialog } from "../shared/DisconnectDialog";
 import {
   describeError,
   DESKTOP_TELEMETRY_ERROR_CODES,
@@ -218,8 +220,8 @@ type RegistrySearchProps = {
    *  user asks, with Enter, the search button or by choosing a registry. */
   queryHeld: boolean;
   /** The window owns the question, so its shortcuts wait for the answer. */
-  disconnecting: "idle" | "asking";
-  onDisconnectingChange: (next: "idle" | "asking") => void;
+  disconnecting: DisconnectStep;
+  onDisconnectingChange: (next: DisconnectStep) => void;
   onQueryReleased: () => void;
   onConnectAccount: () => Promise<unknown>;
   onConnectionFlowChange: (flow: "signIn" | "idle") => void;
@@ -487,6 +489,13 @@ export const RegistrySearch = ({
     !abandoned
       ? searchState
       : ({ status: "idle" } as const);
+  // Leaves any other dialog the window opened meanwhile alone.
+  const showFilesLeft = (files: unknown) => {
+    const step = disconnectStepAfter(files);
+    if (step !== "idle") {
+      onDisconnectingChange(step);
+    }
+  };
   const connect = () => {
     generation.current += 1;
     setSearchState({ status: "idle" });
@@ -495,8 +504,9 @@ export const RegistrySearch = ({
     onConnectionFlowChange("signIn");
     const reconnect = async () => {
       if (connection?.status === "reconnectRequired") {
-        await invoke("account_disconnect");
+        const files = await invoke<unknown>("account_disconnect");
         setConnection({ status: "disconnected" });
+        showFilesLeft(files);
       }
       await onConnectAccount();
     };
@@ -510,10 +520,11 @@ export const RegistrySearch = ({
     connectionGeneration.current += 1;
     generation.current += 1;
     setSearchState({ status: "idle" });
-    void invoke("account_disconnect")
-      .then(() => {
+    void invoke<unknown>("account_disconnect")
+      .then((files) => {
         connectionGeneration.current += 1;
         setConnection({ status: "disconnected" });
+        showFilesLeft(files);
         setRegistryId("");
         setError(null);
         return;
@@ -1043,15 +1054,11 @@ export const RegistrySearch = ({
   return (
     <>
       {content}
-      {disconnecting === "asking" ? (
-        <ConfirmDialog
-          confirmLabel={settingsT("disconnect")}
-          description={settingsT("disconnectConfirmation")}
-          onClose={() => onDisconnectingChange("idle")}
-          onConfirm={disconnect}
-          title={settingsT("disconnectTitle")}
-        />
-      ) : null}
+      <DisconnectDialog
+        onChange={onDisconnectingChange}
+        onDisconnect={disconnect}
+        step={disconnecting}
+      />
     </>
   );
 };
