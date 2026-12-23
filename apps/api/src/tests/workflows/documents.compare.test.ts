@@ -78,6 +78,11 @@ testWriteWorkflow(
             metadata: {
               organizationId,
               userId,
+              rights: {
+                permissions: { entity: ["update"] },
+                featureId: null,
+                scopes: ["stella:documents_write"],
+              },
               workspaceId,
               fileName: "Agreement redline.docx",
               contentType: DOCX_MIME_TYPE,
