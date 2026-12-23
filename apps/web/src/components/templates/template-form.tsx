@@ -1465,6 +1465,8 @@ const templateSubmissionState = ({
   };
 };
 
+const VALIDATION_ERRORS_TOAST_ID = "template-form-validation-errors";
+
 export const TemplateForm = ({
   fields: allFields,
   conditions,
@@ -1872,6 +1874,9 @@ export const TemplateForm = ({
 
       setTouched((prev) => ({ ...prev, ...Object.fromEntries(nextTouched) }));
       setErrors(Object.fromEntries(nextErrors));
+      if (valid) {
+        stellaToast.close(VALIDATION_ERRORS_TOAST_ID);
+      }
       return valid;
     },
     [fields, conditions, resolveError],
@@ -1958,7 +1963,9 @@ export const TemplateForm = ({
             break;
           }
         }
-        notifyUserProblem("expected", t("templates.validationErrors"));
+        notifyUserProblem("expected", t("templates.validationErrors"), {
+          id: VALIDATION_ERRORS_TOAST_ID,
+        });
         return;
       }
 
@@ -2110,7 +2117,9 @@ export const TemplateForm = ({
       return;
     }
     if (!validateAll(values)) {
-      notifyUserProblem("expected", t("templates.validationErrors"));
+      notifyUserProblem("expected", t("templates.validationErrors"), {
+        id: VALIDATION_ERRORS_TOAST_ID,
+      });
       return;
     }
 
@@ -2295,7 +2304,9 @@ export const TemplateForm = ({
    *  submittable form. */
   const handleChooseMatter = () => {
     if (!validateAll(values)) {
-      notifyUserProblem("expected", t("templates.validationErrors"));
+      notifyUserProblem("expected", t("templates.validationErrors"), {
+        id: VALIDATION_ERRORS_TOAST_ID,
+      });
       return;
     }
     if (!confirmEmptyFields("moveToMatter", values)) {
@@ -2311,7 +2322,9 @@ export const TemplateForm = ({
       return;
     }
     if (!validateAll(values)) {
-      notifyUserProblem("expected", t("templates.validationErrors"));
+      notifyUserProblem("expected", t("templates.validationErrors"), {
+        id: VALIDATION_ERRORS_TOAST_ID,
+      });
       return;
     }
     if (!skipEmptyGate && !confirmEmptyFields("createDocument", values)) {
