@@ -722,6 +722,8 @@ const resolveScopeAgainstPrimitives = ({
 
 type BuildResult = {
   entries: CapabilityEntry[];
+  /** Capability id to the mounted routes that serve it, as `METHOD /path`. */
+  routesById: ReadonlyMap<string, readonly string[]>;
   dispatchRecords: CapabilityDispatchRecord[];
   errors: string[];
   /**
@@ -1764,8 +1766,21 @@ const buildCatalog = async (
 
   entries.sort((a, b) => compareCapabilityIds(a.id, b.id));
   dispatchRecords.sort((a, b) => compareCapabilityIds(a.id, b.id));
+  const routesByDefinition = Map.groupBy<object, (typeof apiRoutes)[number]>(
+    apiRoutes,
+    ({ definition }) => definition,
+  );
+  const routesById = new Map(
+    [...entryDefinitions].map(([id, definition]) => [
+      id,
+      (routesByDefinition.get(definition) ?? []).map(
+        ({ method, path: routePath }) => `${method} ${routePath}`,
+      ),
+    ]),
+  );
   return {
     entries,
+    routesById,
     dispatchRecords,
     errors,
     internalWaiverCounts,
@@ -1928,7 +1943,7 @@ export const exportCapabilityCatalog = async (
   const checkMode = mode === "check";
   const shardsInScope = scope !== "runtime";
   const runtimeInScope = scope !== "shards";
-  const { entries, errors, internalWaiverCounts } =
+  const { entries, routesById, errors, internalWaiverCounts } =
     await buildRepositoryCatalog();
 
   if (errors.length > 0) {
@@ -1987,7 +2002,10 @@ export const exportCapabilityCatalog = async (
   // Unpadded rows keep a wider cell from rewriting every other row. This
   // generated document is excluded from the formatter for the same reason.
   const doc = serializeCoverageDoc({
-    entries,
+    entries: entries.map((entry) => ({
+      ...entry,
+      routes: routesById.get(entry.id) ?? [],
+    })),
     cliCommandPathById,
     internalWaiverCounts,
   });
