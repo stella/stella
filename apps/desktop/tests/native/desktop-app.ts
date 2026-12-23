@@ -1,5 +1,5 @@
 import { chromium, expect, test as base } from "@playwright/test";
-import type { Browser, Locator, Page } from "@playwright/test";
+import type { Browser, Page } from "@playwright/test";
 import { panic } from "better-result";
 import { execFileSync, spawn } from "node:child_process";
 import type { ChildProcess } from "node:child_process";
@@ -113,18 +113,23 @@ class Computer {
   }
 }
 
-/** Its first-run message lies over the timeline and hides it from roles. */
-const clipsTimeline = (page: Page) =>
-  page.getByRole("application", {
-    name: "Clipboard timeline",
-    includeHidden: true,
-  });
+/**
+ * What the app itself calls a window: `CLIPBOARD_WINDOW_LABEL` and
+ * `ONBOARDING_WINDOW_LABEL`. The texts and titles in them change.
+ */
+const WINDOW_LABEL = { clips: "clipboard", setup: "onboarding" } as const;
 
-const setupWelcome = (page: Page) =>
-  page.getByRole("heading", { name: "Welcome to stella desktop" });
+type WindowLabel = (typeof WINDOW_LABEL)[keyof typeof WINDOW_LABEL];
+
+/** The label the page starts with; undefined while it still loads. */
+const labelOf = async (page: Page) =>
+  await page
+    .evaluate("globalThis.__TAURI_INTERNALS__?.metadata?.currentWindow?.label")
+    // swallow-ok: a page still loading has no label yet; the caller asks again
+    .catch(() => undefined);
 
 const describePage = async (page: Page) =>
-  `${page.url()} "${await page.title()}" ${await page
+  `${String(await labelOf(page))} ${page.url()} "${await page.title()}" ${await page
     .locator("body")
     .ariaSnapshot({ timeout: 5000 })
     .catch(String)}`;
@@ -173,8 +178,8 @@ class DesktopApp {
     this.#running = { process: child, browser };
   }
 
-  /** The window with the content `shows` looks for, once it has loaded. */
-  async #window(name: string, shows: (page: Page) => Locator): Promise<Page> {
+  /** The window the app gave this label, once it has loaded. */
+  async #window(label: WindowLabel): Promise<Page> {
     const { browser, process: child } =
       this.#running ?? panic("The app is not running");
     const pages = () =>
@@ -182,7 +187,7 @@ class DesktopApp {
     let found: Page | undefined;
     await expect(async () => {
       for (const page of pages()) {
-        if ((await shows(page).count()) === 1) {
+        if ((await labelOf(page)) === label) {
           found = page;
         }
       }
@@ -192,19 +197,19 @@ class DesktopApp {
       .catch(async (error: unknown) => {
         const seen = await Promise.all(pages().map(describePage));
         return panic(
-          `The ${name} window was not among the ${String(seen.length)} windows:\n${seen.join("\n")}\n${this.#describe(child)}`,
+          `The ${label} window was not among the ${String(seen.length)} windows:\n${seen.join("\n")}\n${this.#describe(child)}`,
           error,
         );
       });
-    return found ?? panic(`The ${name} window did not open`);
+    return found ?? panic(`The ${label} window did not open`);
   }
 
   async clips() {
-    return await this.#window("Clips", clipsTimeline);
+    return await this.#window(WINDOW_LABEL.clips);
   }
 
   async setup() {
-    return await this.#window("setup", setupWelcome);
+    return await this.#window(WINDOW_LABEL.setup);
   }
 
   /** Whether the app still runs, and what it wrote about itself. */
