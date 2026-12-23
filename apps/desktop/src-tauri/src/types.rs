@@ -409,7 +409,8 @@ pub struct CheckpointResponse {
   // Serde surface: mirrors the server checkpoint contract; not branched on yet.
   #[allow(dead_code)]
   pub noop: bool,
-  /// Present when the server rotates the session token on a non-noop checkpoint.
+  /// The token the next request must carry. Sending the same bytes again under the
+  /// token they consumed answers with the same one.
   pub rotated_session_token: Option<String>,
 }
 

@@ -1,4 +1,5 @@
 use crate::logging::best_effort;
+use crate::unanswered_upload::UnansweredUpload;
 use futures_util::{StreamExt, future::join_all};
 use notify::{
   Event, EventKind, RecommendedWatcher, RecursiveMode, Watcher,
@@ -1850,6 +1851,28 @@ impl SessionManager {
     self.mark_session_taken_over(session_id, message).await;
   }
 
+  /// A status answer that names another holder also describes this device's
+  /// own save when its reply is still missing, or a token replaced since the
+  /// question was asked. The save's own answer decides then. Returns whether
+  /// the session was given up.
+  pub async fn accept_probed_takeover(
+    &mut self,
+    session_id: &str,
+    probed_token: &str,
+    message: &str,
+  ) -> bool {
+    if let Some(session) = self.sessions.get(session_id)
+      && (session.session_token != probed_token
+        || session.checkpoint_in_flight
+        || UnansweredUpload::beside(Path::new(&session.file_path), probed_token)
+          .is_waiting())
+    {
+      return false;
+    }
+    self.mark_session_taken_over(session_id, message).await;
+    true
+  }
+
   /// A finalize in flight closes the remote session itself, and only its
   /// answer says whether the edit became a version.
   pub async fn close_remote_session_public(
@@ -2110,11 +2133,27 @@ impl SessionManager {
         };
 
         // Apply rotated token from server
-        if let Some(ref new_token) = rotated_token {
-          session.session_token = new_token.clone();
-          if let Err(e) = crate::keychain::store_token(&session.id, new_token) {
-            tracing::warn!(error = %e, "failed to store rotated token in keychain");
+        let answered = UnansweredUpload::beside(
+          Path::new(&session.file_path),
+          &session.session_token,
+        );
+        let token_stored = match rotated_token {
+          Some(ref new_token) => {
+            session.session_token = new_token.clone();
+            match crate::keychain::store_token(&session.id, new_token) {
+              Ok(()) => true,
+              Err(e) => {
+                tracing::warn!(error = %e, "failed to store rotated token in keychain");
+                false
+              }
+            }
           }
+          None => true,
+        };
+        // After a restart with the earlier token, the copy still leads to the
+        // current one.
+        if token_stored {
+          answered.discard();
         }
 
         session.last_checkpoint_sha = Some(next_sha.clone());
@@ -2174,19 +2213,38 @@ impl SessionManager {
     file_system: &dyn SessionFileSystem,
     input: &SyncCheckpointInput,
   ) -> CheckpointResult {
-    let file_bytes = match file_system.read(Path::new(&input.file_path)).await {
-      Ok(b) => b,
-      Err(e) => return CheckpointResult::Error(format!("Failed to read file: {e}")),
+    let unanswered =
+      UnansweredUpload::beside(Path::new(&input.file_path), &input.session_token);
+    let resent = match unanswered.read().await {
+      Ok(bytes) => bytes,
+      Err(e) => {
+        return CheckpointResult::Error(format!("Failed to read the last upload: {e}"));
+      }
+    };
+    let resends = resent.is_some();
+    let file_bytes = match resent {
+      Some(bytes) => bytes,
+      None => match file_system.read(Path::new(&input.file_path)).await {
+        Ok(bytes) => bytes,
+        Err(e) => return CheckpointResult::Error(format!("Failed to read file: {e}")),
+      },
     };
 
     let next_sha = hash_bytes(&file_bytes);
 
-    if Some(next_sha.as_str()) == input.last_checkpoint_sha.as_deref()
-      || (input.last_checkpoint_sha.is_none()
-        && !input.pending_finalize
-        && next_sha == input.last_local_sha)
-    {
-      return CheckpointResult::Unchanged { sha: next_sha };
+    if !resends {
+      if Some(next_sha.as_str()) == input.last_checkpoint_sha.as_deref()
+        || (input.last_checkpoint_sha.is_none()
+          && !input.pending_finalize
+          && next_sha == input.last_local_sha)
+      {
+        return CheckpointResult::Unchanged { sha: next_sha };
+      }
+      // Without the copy the save still goes ahead; only a lost reply would
+      // then need the document to stay as it was sent.
+      if let Err(error) = unanswered.keep(&file_bytes).await {
+        tracing::warn!(%error, "failed to keep a copy of the upload");
+      }
     }
 
     let form = reqwest::multipart::Form::new()
@@ -2238,6 +2296,11 @@ impl SessionManager {
         );
       }
 
+      // Refused for its content, so never stored: later edits may replace it.
+      if matches!(status.as_u16(), 400 | 413 | 422) {
+        unanswered.discard();
+      }
+
       return CheckpointResult::Error(
         error_body.and_then(|e| e.message).unwrap_or_else(|| {
           "stella desktop could not save the latest checkpoint.".to_string()
@@ -2247,11 +2310,12 @@ impl SessionManager {
 
     match response.json::<CheckpointResponse>().await {
       Ok(cp) => {
-        let current_sha = if file_system
-          .fingerprint(Path::new(&input.file_path))
-          .ok()
-          .as_ref()
-          == Some(&input.fingerprint)
+        let current_sha = if !resends
+          && file_system
+            .fingerprint(Path::new(&input.file_path))
+            .ok()
+            .as_ref()
+            == Some(&input.fingerprint)
         {
           next_sha.clone()
         } else {
@@ -2638,6 +2702,8 @@ impl SessionManager {
     session.retry_notice_shown = false;
     session.status = SessionStatus::Error;
     session.takeover_detected = true;
+    UnansweredUpload::beside(Path::new(&session.file_path), &session.session_token)
+      .discard();
     let file_name = session.file_name.clone();
 
     self.persist_sessions().await;
@@ -2689,6 +2755,8 @@ impl SessionManager {
       .remove(session_id)
       .expect("session was present while retiring");
     session.cancel_timers();
+    UnansweredUpload::beside(Path::new(&session.file_path), &session.session_token)
+      .discard();
     self.session_ids_by_key.remove(&session.key);
     self.unconfirmed_sessions.remove(session_id);
     self.persist_sessions_result().await?;
@@ -4778,6 +4846,206 @@ mod tests {
     assert_eq!(checkpoint, Some(hash_bytes(changed)));
     server.abort();
     std::fs::remove_file(&manager.lock().await.store_path).unwrap();
+  }
+
+  type SentUpload = (String, Vec<u8>);
+
+  /// Stores every upload, then answers from `answers`; `None` cuts the reply.
+  async fn upload_server(
+    answers: Vec<Option<(u16, serde_json::Value)>>,
+  ) -> (
+    String,
+    Arc<std::sync::Mutex<Vec<SentUpload>>>,
+    JoinHandle<()>,
+  ) {
+    use axum::{Router, body::Bytes, response::IntoResponse, routing::post};
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let base_url = format!("http://{}", listener.local_addr().unwrap());
+    let sent = Arc::new(std::sync::Mutex::new(Vec::new()));
+    let received = Arc::clone(&sent);
+    let answers = Arc::new(std::sync::Mutex::new(answers.into_iter()));
+    let router = Router::new().route(
+      "/v1/desktop-edit-sessions/{id}/checkpoint",
+      post(move |body: Bytes| {
+        let received = Arc::clone(&received);
+        let answers = Arc::clone(&answers);
+        async move {
+          let text = String::from_utf8_lossy(&body);
+          let part = |name: &str| {
+            let from = text.find(&format!("name=\"{name}\"")).unwrap();
+            let value = &text[from..];
+            let start = value.find("\r\n\r\n").unwrap() + 4;
+            let end = start + value[start..].find("\r\n--").unwrap();
+            value[start..end].to_string()
+          };
+          received
+            .lock()
+            .unwrap()
+            .push((part("sessionToken"), part("file").into_bytes()));
+          match answers.lock().unwrap().next().expect("an expected upload") {
+            Some((status, answer)) => (
+              axum::http::StatusCode::from_u16(status).unwrap(),
+              axum::Json(answer),
+            )
+              .into_response(),
+            None => axum::response::Response::new(axum::body::Body::from_stream(
+              futures_util::stream::once(async {
+                Err::<Bytes, _>(std::io::Error::other("reply lost"))
+              }),
+            )),
+          }
+        }
+      }),
+    );
+    let server = tokio::spawn(async move {
+      axum::serve(listener, router).await.unwrap();
+    });
+    (base_url, sent, server)
+  }
+
+  fn stored_answer(rotated: &str) -> Option<(u16, serde_json::Value)> {
+    Some((
+      200,
+      serde_json::json!({
+        "checkpointedAt": "2026-01-01T00:00:00Z",
+        "noop": true,
+        "rotatedSessionToken": rotated,
+      }),
+    ))
+  }
+
+  async fn start_lost_upload(
+    manager: &Arc<Mutex<SessionManager>>,
+    fs: &CountingFileSystem,
+    base_url: String,
+  ) -> SyncCheckpointInput {
+    let mut mgr = manager.lock().await;
+    let session = mgr.sessions.get_mut("idle-0").unwrap();
+    session.api_base_url = base_url;
+    let path = session.file_path.clone();
+    crate::local_store::create_private_dir(Path::new(&path).parent().unwrap()).unwrap();
+    fs.put(&path, b"first edit", 2);
+    let input = mgr.prepare_checkpoint("idle-0").await.unwrap();
+    let lost =
+      SessionManager::do_sync_checkpoint(&mgr.http_client.clone(), fs, &input).await;
+    assert!(matches!(lost, CheckpointResult::Error(_)));
+    mgr
+      .apply_checkpoint("idle-0", input.fingerprint.clone(), input.generation, lost)
+      .await;
+    drop(mgr);
+    input
+  }
+
+  #[tokio::test]
+  async fn an_upload_with_a_lost_reply_is_sent_again_before_newer_edits() {
+    let (manager, fs, _) = idle_test_manager();
+    let (base_url, sent, server) =
+      upload_server(vec![None, stored_answer("recovered")]).await;
+    let input = start_lost_upload(&manager, &fs, base_url).await;
+    fs.put(&input.file_path, b"second edit", 3);
+
+    let client = manager.lock().await.http_client.clone();
+    let next = manager
+      .lock()
+      .await
+      .prepare_checkpoint("idle-0")
+      .await
+      .unwrap();
+    let CheckpointResult::Uploaded {
+      next_sha,
+      current_sha,
+      rotated_token,
+      ..
+    } = SessionManager::do_sync_checkpoint(&client, fs.as_ref(), &next).await
+    else {
+      panic!("the repeated upload was not answered");
+    };
+    assert_eq!(
+      *sent.lock().unwrap(),
+      vec![
+        (input.session_token.clone(), b"first edit".to_vec()),
+        (input.session_token.clone(), b"first edit".to_vec()),
+      ]
+    );
+    // The newer edit is still unsent, so the save owner uploads it next.
+    assert_eq!(next_sha, hash_bytes(b"first edit"));
+    assert_eq!(current_sha, hash_bytes(b"second edit"));
+    assert_eq!(rotated_token.as_deref(), Some("recovered"));
+    server.abort();
+    std::fs::remove_dir_all(manager.lock().await.store_path.parent().unwrap()).unwrap();
+  }
+
+  #[tokio::test]
+  async fn an_undone_edit_still_settles_the_unanswered_upload() {
+    let (manager, fs, _) = idle_test_manager();
+    let (base_url, sent, server) =
+      upload_server(vec![None, stored_answer("recovered")]).await;
+    let input = start_lost_upload(&manager, &fs, base_url).await;
+    fs.put(&input.file_path, b"unchanged document", 3);
+    let mut mgr = manager.lock().await;
+    let next = mgr.prepare_checkpoint("idle-0").await.unwrap();
+    let result =
+      SessionManager::do_sync_checkpoint(&mgr.http_client.clone(), fs.as_ref(), &next)
+        .await;
+    assert!(matches!(result, CheckpointResult::Uploaded { .. }));
+    assert_eq!(sent.lock().unwrap().len(), 2);
+    let root = mgr.store_path.parent().unwrap().to_path_buf();
+    mgr.sessions.clear();
+    drop(mgr);
+    server.abort();
+    std::fs::remove_dir_all(root).unwrap();
+  }
+
+  #[tokio::test]
+  async fn an_upload_refused_for_its_content_gives_way_to_later_edits() {
+    let (manager, fs, _) = idle_test_manager();
+    let (base_url, sent, server) = upload_server(vec![
+      None,
+      Some((422, serde_json::json!({"message": "refused"}))),
+      stored_answer("next"),
+    ])
+    .await;
+    let input = start_lost_upload(&manager, &fs, base_url).await;
+    fs.put(&input.file_path, b"second edit", 3);
+    let client = manager.lock().await.http_client.clone();
+    let refused =
+      SessionManager::do_sync_checkpoint(&client, fs.as_ref(), &input).await;
+    assert!(matches!(refused, CheckpointResult::Error(_)));
+    SessionManager::do_sync_checkpoint(&client, fs.as_ref(), &input).await;
+    assert_eq!(sent.lock().unwrap().last().unwrap().1, b"second edit");
+    server.abort();
+    std::fs::remove_dir_all(manager.lock().await.store_path.parent().unwrap()).unwrap();
+  }
+
+  #[tokio::test]
+  async fn a_status_answer_waits_for_the_devices_own_save() {
+    let (manager, fs, _) = idle_test_manager();
+    let (base_url, _, server) = upload_server(vec![None]).await;
+    let input = start_lost_upload(&manager, &fs, base_url).await;
+    let token = input.session_token.as_str();
+    let upload = UnansweredUpload::beside(Path::new(&input.file_path), token);
+    let mut mgr = manager.lock().await;
+
+    assert!(!mgr.accept_probed_takeover("idle-0", token, "moved").await);
+    assert!(
+      !mgr
+        .accept_probed_takeover("idle-1", "earlier", "moved")
+        .await
+    );
+    mgr.sessions.get_mut("idle-2").unwrap().checkpoint_in_flight = true;
+    assert!(!mgr.accept_probed_takeover("idle-2", token, "moved").await);
+    assert!(mgr.sessions.values().all(|s| !s.takeover_detected));
+
+    // The live event says who holds the session, so it is always believed.
+    mgr.mark_session_taken_over_public("idle-0", "moved").await;
+    assert!(mgr.sessions["idle-0"].takeover_detected);
+    assert!(!upload.is_waiting());
+    assert!(mgr.accept_probed_takeover("idle-3", token, "moved").await);
+    assert!(mgr.sessions["idle-3"].takeover_detected);
+    let root = mgr.store_path.parent().unwrap().to_path_buf();
+    drop(mgr);
+    server.abort();
+    std::fs::remove_dir_all(root).unwrap();
   }
 
   #[tokio::test]
