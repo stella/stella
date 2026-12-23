@@ -299,6 +299,15 @@ const chatHasBuild = () =>
       "This chat already has a skill build. Read it and change that one.",
   });
 
+/** The chat's build made a skill its author may no longer open. */
+const chatSkillOutOfReach = () =>
+  new HandlerError({
+    status: 404,
+    code: "not_found",
+    message:
+      "The skill this chat made is no longer available to you. Start a new chat to build another one, or ask an administrator for access.",
+  });
+
 /** The author's record of files they brought, one per skill. */
 const findOwnFilesBuild = async (
   tx: Transaction,
@@ -413,9 +422,14 @@ export const createSkillBuild = async (
   }
   const overtakenBy =
     skillId === null ? null : await findOwnFilesBuild(tx, { owner, skillId });
-  return overtakenBy === null
-    ? Result.err(chatHasBuild())
-    : await repeatOwnFilesBuild(tx, { ...options, recorded: overtakenBy });
+  if (overtakenBy !== null) {
+    return await repeatOwnFilesBuild(tx, { ...options, recorded: overtakenBy });
+  }
+  const stored =
+    build.threadId === null
+      ? null
+      : await findStoredThreadBuild(tx, { owner, threadId: build.threadId });
+  return Result.err(stored === null ? chatSkillOutOfReach() : chatHasBuild());
 };
 
 /** The fields a caller named; one left out must not overwrite a default. */

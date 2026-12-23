@@ -6,6 +6,7 @@ import type { SkillBuildCheck } from "@stll/api-contract/skill-build";
 import { rejectionOf } from "@stll/property-testing/rejection";
 
 import {
+  agentSkillGrants,
   agentSkills,
   chatThreads,
   organizationSettings,
@@ -189,6 +190,37 @@ describe("one build per chat", () => {
       checks: [],
     });
     expect(await read(threadId)).toEqual(created);
+  });
+
+  test("the build of a skill its author may no longer open is closed to them until it is shared again", async () => {
+    const skillId = await insertTestSkill(testDb, {
+      ...colleague(),
+      scope: "team",
+    });
+    const threadId = createSafeId<"chatThread">();
+    const created = await start(threadId);
+    await storeChecks(created.id, { skillId });
+    const grants = await testDb
+      .delete(agentSkillGrants)
+      .where(eq(agentSkillGrants.skillId, skillId))
+      .returning();
+    expect(await read(threadId)).toBeNull();
+    expect(handlerFailure(await patch(created, { country: "SVK" }))?.code).toBe(
+      404,
+    );
+    // The chat keeps its one build, so a second one is refused, with why.
+    const again = await createSkillBuild.handler(
+      skillHandlerContext(
+        contextFor(author(), { body: { mode: "stella", threadId } }),
+      ),
+    );
+    expect(handlerFailure(again)).toMatchObject({
+      code: 404,
+      message: expect.stringContaining("no longer available"),
+    });
+    expect(await buildCount(created.id)).toBe(1);
+    await testDb.insert(agentSkillGrants).values(grants);
+    expect(await read(threadId)).toMatchObject({ id: created.id, skillId });
   });
 
   test("a second start is a conflict and keeps the first build", async () => {

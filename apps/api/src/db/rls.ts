@@ -2403,7 +2403,16 @@ export const agentSkillCitationPolicies = () => [
 ];
 
 const skillBuildOwner = sql`current_user = (SELECT pg_catalog.pg_get_userbyid(relowner) FROM pg_catalog.pg_class WHERE oid = 'public.skill_builds'::regclass)`;
-const skillBuildCheck = sql`(${organizationCheck} AND ${userCheck})`;
+/** The author, while they can open the skill the build made, if it made one. */
+// sql-perf-allow: bounded by the author's own builds; the probe seeks each skill by agent_skills_pkey
+const skillBuildCheck = sql`(
+  ${organizationCheck} AND ${userCheck}
+  AND (skill_id IS NULL OR EXISTS (
+    SELECT 1 FROM agent_skills s
+    WHERE s.id = skill_builds.skill_id
+      AND s.organization_id = skill_builds.organization_id
+  ))
+)`;
 /** A build joins only its author's own chat, and a skill `skillRule` allows. */
 // sql-perf-allow: bounded by one build row; the probes seek its chat by chat_threads_pkey and its skill by agent_skills_pkey
 const skillBuildWriteCheck = (skillRule: SQL) => sql`(
@@ -2458,9 +2467,12 @@ export const skillBuildPolicies = () => [
 ];
 
 const skillBlindTestOwner = sql`current_user = (SELECT pg_catalog.pg_get_userbyid(relowner) FROM pg_catalog.pg_class WHERE oid = 'public.skill_blind_tests'::regclass)`;
-/** The author alone, and only while they can open the matter. */
-const skillBlindTestCheck = sql`(${organizationCheck} AND ${userCheck} AND ${workspaceCheck})`;
-const skillBlindTestInsertCheck = sql`(
+/**
+ * The author alone, and only while they can open both the matter and the
+ * skill, whose text a finished test quotes. The skill's own policy decides,
+ * so a deleted skill's tests are nobody's until the sweep removes them.
+ */
+const skillBlindTestCheck = sql`(
   ${organizationCheck} AND ${userCheck} AND ${workspaceCheck}
   AND EXISTS (
     SELECT 1 FROM agent_skills s
@@ -2485,7 +2497,7 @@ export const skillBlindTestPolicies = () => [
   p.pgPolicy("skill_blind_test_insert", {
     for: "insert",
     to: stella,
-    withCheck: skillBlindTestInsertCheck,
+    withCheck: skillBlindTestCheck,
   }),
   p.pgPolicy("skill_blind_test_update", {
     for: "update",
