@@ -48,6 +48,8 @@ export type ReadProvisionReference = {
    * between (`§ 12 odst. 1 zákona č. …`); null where a list goes on.
    */
   actNumberStart: number | null;
+  /** Whether an act named before it may govern it (`OZ § 12`). */
+  followsAct: boolean;
 };
 
 type ReadProvisionActContextsOptions = {
@@ -544,15 +546,37 @@ const contextBefore = ({
     : UNNAMED;
 };
 
+/** Whether a name closes the reference before and another opens the next. */
+const namesSecondAct = (reader: ActNameReader, between: string): boolean => {
+  const own =
+    reader.knownExact.exec(between) ?? reader.knownFolded.exec(between);
+  const next =
+    reader.beforeKnownExact.exec(between) ??
+    reader.beforeKnownFolded.exec(between);
+  return own !== null && next !== null && next.index >= own[0].length;
+};
+
+type ReadContinuationOptions = {
+  reader: Pick<ActNameReader, "continuation" | "joiningWord">;
+  text: string;
+  from: number;
+  /**
+   * The next reference. Reading stops once it is reached: past it the words
+   * are read for that one, and a long list would be read again for each item.
+   */
+  until: number;
+};
+
 /** The end of what continues a reference, and whether it ended open. */
-const readContinuation = (
-  { continuation, joiningWord }: ActNameReader,
-  text: string,
-  from: number,
-): { end: number; separated: boolean } => {
+const readContinuation = ({
+  reader: { continuation, joiningWord },
+  text,
+  from,
+  until,
+}: ReadContinuationOptions): { end: number; separated: boolean } => {
   let end = from;
   let separated = false;
-  while (true) {
+  while (end < until) {
     continuation.lastIndex = end;
     const match = continuation.exec(text);
     if (
@@ -719,6 +743,7 @@ const readListItems = ({
         unit,
         context: isMisread ? OTHER_ACT : context,
         actNumberStart: null,
+        followsAct: false,
       });
     } else if (last !== undefined) {
       last.end = end;
@@ -753,7 +778,12 @@ export const readProvisionActContexts = ({
     }
     const next = matches[index + 1];
     const from = match.index + match[0].length;
-    const { end, separated } = readContinuation(reader, text, from);
+    const { end, separated } = readContinuation({
+      reader,
+      text,
+      from,
+      until: next?.index ?? text.length,
+    });
     if (next !== undefined && end >= next.index) {
       contexts[index] = contexts[index + 1] ?? UNNAMED;
       continue;
@@ -788,6 +818,7 @@ export const readProvisionActContexts = ({
   let previousEnd = 0;
   let previous: ProvisionActContext = UNNAMED;
   let previousIsNamed = false;
+  let previousHasOwnName = false;
   return matches.flatMap((match, index) => {
     const between = text.slice(
       Math.max(previousEnd, match.index - NAME_WINDOW),
@@ -800,7 +831,12 @@ export const readProvisionActContexts = ({
       clauseStart === undefined
         ? between
         : between.slice(clauseStart.index + clauseStart[0].length);
-    const continued = readContinuation(reader, text, previousEnd);
+    const continued = readContinuation({
+      reader,
+      text,
+      from: previousEnd,
+      until: match.index,
+    });
     const isJoined =
       continued.end >= match.index ||
       (!continued.separated &&
@@ -813,9 +849,19 @@ export const readProvisionActContexts = ({
       reader.afterListConnector.test(between);
     const named = contexts[index] ?? UNNAMED;
     let context: ProvisionActContext = named;
+    const preceding = contextBefore({ ...options, reader, before });
     if (context.type === "unnamed") {
-      context = contextBefore({ ...options, reader, before });
+      context = preceding;
     }
+    // In `§ 5 OZ, § 12` the name before closes the reference before; in
+    // `§ 5 OZ, jakož i OSŘ § 12` a second one stands between them.
+    const followsAct =
+      preceding.type !== "unnamed" &&
+      !(
+        previousHasOwnName &&
+        clauseStart === undefined &&
+        !namesSecondAct(reader, between)
+      );
     if (
       context.type === "unnamed" &&
       previous.type === "other_act" &&
@@ -827,6 +873,7 @@ export const readProvisionActContexts = ({
     previousEnd = match.index + match[0].length;
     previous = context;
     previousIsNamed = named.type === "other_act";
+    previousHasOwnName = named.type !== "unnamed";
     const unit =
       reader.sectionTerms.get((match.groups?.["term"] ?? "").toLowerCase()) ??
       "section";
@@ -847,6 +894,7 @@ export const readProvisionActContexts = ({
         unit,
         context,
         actNumberStart: actNumberStarts[index] ?? null,
+        followsAct,
       },
       ...items,
     ];
