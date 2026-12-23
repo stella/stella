@@ -49,8 +49,6 @@ import { createBullMqJobId } from "@/api/lib/bullmq-job-id";
 import * as auditInsertionOwner from "@/api/lib/db/audit-recording";
 import { hashDesktopEditSessionToken } from "@/api/lib/desktop-edit-sessions";
 import * as enqueueOwner from "@/api/lib/document-processing-enqueue";
-import * as diffOwner from "@/api/lib/entity-versions/compute-version-diff";
-import * as derivativeOwner from "@/api/lib/file-derivative-queue";
 import { createFileKey } from "@/api/lib/files/utils";
 import { FILE_SIZE_LIMIT_BYTES } from "@/api/lib/limits";
 import {
@@ -72,6 +70,7 @@ import {
   mintAuthProviderIdValue,
 } from "@/api/tests/helpers/auth-provider-id";
 import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
+import { observeFinishTails } from "@/api/tests/helpers/finish-tails";
 import { createTestHandlerContext } from "@/api/tests/helpers/handler-context";
 import { deleteOrganizationsForTest } from "@/api/tests/helpers/organization-deletion";
 import {
@@ -677,54 +676,18 @@ const expectedDesktopPublications = (
 
 /** Observe real background work through its existing callable boundary. */
 const finalizeWithObservedTails = async (fixture: DesktopCloseFixture) => {
-  type TailOutcome = { type: "success" } | { type: "failure"; error: unknown };
-  const derivativeDone = Promise.withResolvers<TailOutcome>();
-  const diffDone = Promise.withResolvers<TailOutcome>();
-  const derivative = derivativeOwner.enqueuePdfDerivativeOrMarkFailed;
-  const diff = diffOwner.computeVersionDiffStats;
-  const derivativeSpy = spyOn(
-    derivativeOwner,
-    "enqueuePdfDerivativeOrMarkFailed",
-  ).mockImplementation(async (options) => {
-    try {
-      await derivative(options);
-      derivativeDone.resolve({ type: "success" });
-    } catch (error) {
-      derivativeDone.resolve({ type: "failure", error });
-      throw error;
-    }
-  });
-  const diffSpy = spyOn(
-    diffOwner,
-    "computeVersionDiffStats",
-  ).mockImplementation(async (options) => {
-    try {
-      await diff(options);
-      diffDone.resolve({ type: "success" });
-    } catch (error) {
-      diffDone.resolve({ type: "failure", error });
-      throw error;
-    }
-  });
+  const tails = observeFinishTails();
   try {
     const result = await fixture.finalize();
     if (
       !(result instanceof HttpStatusResponse) &&
       result.outcome === "finalized"
     ) {
-      const outcomes = await settledWithin(
-        Promise.all([derivativeDone.promise, diffDone.promise]),
-        {
-          description: "desktop finalized background completion",
-          timeoutMs: HAPPY_PATH_TIMEOUT_MS,
-        },
-      );
-      expect(outcomes).toEqual([{ type: "success" }, { type: "success" }]);
+      await tails.settled(1);
     }
     return result;
   } finally {
-    derivativeSpy.mockRestore();
-    diffSpy.mockRestore();
+    tails.restore();
   }
 };
 
@@ -959,6 +922,9 @@ describe.skipIf(!enabled)("desktop close transition ownership", () => {
             : await fixture.finalize();
         if (kind === "released") {
           expect(again).toEqual({ released: false });
+        } else if (kind !== "base_version_diverged") {
+          // A finish whose reply was lost learns the result it already had.
+          expect(again).toEqual(result);
         } else {
           expect(again).toBeInstanceOf(HttpStatusResponse);
           if (again instanceof HttpStatusResponse) {

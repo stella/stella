@@ -44,6 +44,8 @@ type DocumentSaveOptions = Pick<DriveScriptContext, "page"> &
           | "handoff"
           | "switchFile"
           | "checkpoints"
+          | "lostAutosave"
+          | "lostFinish"
           | "pageExit"
           | "unchanged";
       }
@@ -188,6 +190,51 @@ export const verifyDocumentSave = async ({
         response.url().endsWith("/checkpoint"),
       ready,
     );
+  // Commit through the real endpoint, then drop only the reply.
+  const loseReplies = async (
+    action: "checkpoint" | "finalize",
+    times: number,
+  ) => {
+    const lost: { token: string; committed: unknown }[] = [];
+    let dropped = 0;
+    await page.route(
+      ({ pathname }) =>
+        pathname.includes("/desktop-edit-sessions/") &&
+        pathname.endsWith(`/${action}`),
+      async (route) => {
+        const response = await route.fetch(ready);
+        expect(response.ok()).toBe(true);
+        lost.push({
+          token:
+            route
+              .request()
+              .postDataBuffer()
+              ?.toString("latin1")
+              .match(/[a-f0-9]{64}/u)
+              ?.at(0) ?? panic("The request carried no edit token"),
+          committed: await response.json(),
+        });
+        await route.abort("connectionreset");
+        dropped += 1;
+      },
+      { times },
+    );
+    // Collaborative editing saves through its room and sends neither request.
+    const allDropped = async () =>
+      await expect
+        .poll(() => dropped, {
+          ...ready,
+          message: `edit session "${action}" replies dropped; none means the page saved another way, such as through a collaboration room`,
+        })
+        .toBe(times);
+    return { lost, allDropped };
+  };
+  // The editor asks once more at once, so both of those replies are lost and
+  // the next edit meets a token the server has already replaced.
+  const lostAutosaves =
+    surface === "lostAutosave" ? await loseReplies("checkpoint", 2) : undefined;
+  const lostFinish =
+    surface === "lostFinish" ? await loseReplies("finalize", 1) : undefined;
   const checkpoint =
     surface === "resume" || surface === "checkpoints" || surface === "pageExit"
       ? waitForCheckpoint()
@@ -271,6 +318,27 @@ export const verifyDocumentSave = async ({
       await expect(edited()).toBeVisible(ready);
     }
   }
+  if (lostAutosaves) {
+    await lostAutosaves.allDropped();
+    const [first, repeated] = lostAutosaves.lost;
+    expect(repeated).toMatchObject({
+      token: first?.token,
+      committed: {
+        rotatedSessionToken: expect.any(String),
+        noop: true,
+      },
+    });
+    const recovered = waitForCheckpoint();
+    await page.keyboard.type("SECONDPASS");
+    expect((await recovered).ok()).toBe(true);
+    expect(await readDocumentVersionIds(request, entityPath)).toEqual(
+      previousVersions,
+    );
+    await page.keyboard.type("LASTKEYS");
+    await expect(
+      page.locator(".layout-run-text", { hasText: "LASTKEYS" }),
+    ).toBeVisible(ready);
+  }
   const leaveDocument = async () => {
     const [finalized] = await Promise.all([
       page.waitForResponse(
@@ -334,8 +402,20 @@ export const verifyDocumentSave = async ({
   expect(versions).toHaveLength(previousVersions.length + 1);
   const bytes = await apiDownloadFileField(request, workspace.id, saved.id);
   const text = plainDocumentText(await readDocumentXml(bytes));
-  const typed =
-    surface === "checkpoints" ? `${editToken}SECONDPASSLASTKEYS` : editToken;
+  if (lostFinish) {
+    await lostFinish.allDropped();
+    expect(lostFinish.lost).toEqual([
+      expect.objectContaining({
+        committed: expect.objectContaining({
+          outcome: "finalized",
+          fieldId: saved.id,
+        }),
+      }),
+    ]);
+    await expect(page.getByText("Could not upload save")).toHaveCount(0);
+  }
+  const typedTwice = surface === "checkpoints" || surface === "lostAutosave";
+  const typed = typedTwice ? `${editToken}SECONDPASSLASTKEYS` : editToken;
   const continued = surface === "handoff" ? "CONTINUED" : "";
   expect(text).toBe(
     originalText.replace(
@@ -345,10 +425,14 @@ export const verifyDocumentSave = async ({
   );
   await openInInspector();
   await expect(edited()).toBeVisible(ready);
-  if (surface === "pageExit" || surface === "resume") {
+  if (
+    surface === "pageExit" ||
+    surface === "resume" ||
+    surface === "lostFinish"
+  ) {
     expect(await readDocumentVersionIds(request, entityPath)).toEqual(versions);
   }
-  if (surface === "checkpoints") {
+  if (typedTwice) {
     for (const token of ["SECONDPASS", "LASTKEYS"]) {
       await expect(
         page.locator(".layout-run-text", { hasText: token }),

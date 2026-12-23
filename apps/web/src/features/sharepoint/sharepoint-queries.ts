@@ -6,7 +6,10 @@ import {
 import { Result } from "better-result";
 
 import { RESOURCE_TYPE } from "@stll/api-contract";
-import { SHAREPOINT_ROOT_ITEM_ID } from "@stll/api-contract/sharepoint";
+import {
+  SHAREPOINT_ORGANIZATION_ACCESS,
+  SHAREPOINT_ROOT_ITEM_ID,
+} from "@stll/api-contract/sharepoint";
 
 import { getAnalytics } from "@/lib/analytics/provider";
 import { api } from "@/lib/api";
@@ -72,6 +75,14 @@ export const sharepointAccessOptions = ({
             transport: failure.transportKind !== undefined,
           });
           return gate ?? readQueryResult(Result.err(failure));
+        }
+        // The API still refuses with 403 here. Tabs stay open across releases,
+        // so the web reads the named state before the API answers with it.
+        if (
+          "type" in response.data &&
+          response.data.type === SHAREPOINT_ORGANIZATION_ACCESS.disabled
+        ) {
+          return { type: SHAREPOINT_ACCESS.disabled };
         }
         return {
           type: SHAREPOINT_ACCESS.enabled,

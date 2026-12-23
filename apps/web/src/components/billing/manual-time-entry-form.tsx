@@ -6,9 +6,7 @@ import {
   useState,
 } from "react";
 
-import { useQuery } from "@tanstack/react-query";
-import { Link } from "@tanstack/react-router";
-import { Result } from "better-result";
+import { panic, Result } from "better-result";
 import { useTranslations } from "use-intl";
 
 import { Button } from "@stll/ui/button";
@@ -17,21 +15,22 @@ import { Form } from "@stll/ui/form";
 import { Label } from "@stll/ui/label";
 
 import { DurationInput } from "@/components/billing/duration-input";
+import { MissingRateNotice } from "@/components/billing/missing-rate-notice";
 import { TimeEntryDateField } from "@/components/billing/time-entry-date-field";
 import { TimeEntryNarrativeField } from "@/components/billing/time-entry-narrative-field";
-import { isTimeEntryRateRequired } from "@/components/billing/time-entry-rate-error.logic";
 import { useTimeEntryDates } from "@/components/billing/use-time-entry-dates";
 import type { RecordedDay } from "@/components/billing/use-time-entry-dates";
+import {
+  useMissingRateMessage,
+  useTimeEntryRate,
+} from "@/components/billing/use-time-entry-rate";
+import type { TimeEntryRateStatus } from "@/components/billing/use-time-entry-rate";
 import {
   BlockingFields,
   useBlockingSubmission,
 } from "@/components/blocking-form";
 import { QueryViewFeedback } from "@/components/query-view-feedback";
-import { usePermissions } from "@/hooks/use-permissions";
-import { detached } from "@/lib/detached";
 import { notifyUserError } from "@/lib/errors/user-toast";
-import { queryView } from "@/lib/query-view.logic";
-import { resolvedRateOptions } from "@/lib/workspaces/queries/rates";
 
 export type ManualTimeEntryValues = {
   dateWorked: string;
@@ -71,70 +70,16 @@ type ManualTimeEntryFormProps = {
   ) => Promise<void | Result<void, unknown>>;
 };
 
-type TimeEntryRateOptions = {
-  workspaceId: string;
-  userId: string;
-  activityCode: string | null | undefined;
-  date: string;
-  billable: boolean;
-};
-
-const useTimeEntryRate = ({
-  workspaceId,
-  userId,
-  activityCode,
-  date,
-  billable,
-}: TimeEntryRateOptions) => {
-  const [rateRefusal, setRateRefusal] = useState<{
-    workspaceId: string;
-    userId: string;
-    date: string;
-    activityCode: string | null;
-    dataUpdatedAt: number;
-  } | null>(null);
-  const rateQuery = useQuery({
-    ...resolvedRateOptions({
-      workspaceId,
-      userId,
-      date,
-      activityCode: activityCode ?? "",
-    }),
-    enabled: billable && date.length > 0,
-  });
-  const missingRate =
-    billable &&
-    (rateQuery.data?.hourlyRate === null ||
-      (rateRefusal?.workspaceId === workspaceId &&
-        rateRefusal.userId === userId &&
-        rateRefusal.date === date &&
-        rateRefusal.activityCode === (activityCode ?? null) &&
-        rateRefusal.dataUpdatedAt >= rateQuery.dataUpdatedAt));
-  const rateReady = !billable || (rateQuery.isSuccess && !missingRate);
-
-  const recordRefusal = () =>
-    setRateRefusal({
-      workspaceId,
-      userId,
-      date,
-      activityCode: activityCode ?? null,
-      dataUpdatedAt: rateQuery.dataUpdatedAt,
-    });
-  return { rateQuery, missingRate, rateReady, recordRefusal };
-};
-
 type TimeEntrySaveDisabledReasonOptions = {
   pending: boolean;
-  rateReady: boolean;
-  rateReadFailed: boolean;
-  missingRate: boolean;
+  rateStatus: TimeEntryRateStatus;
+  missingRateMessage: string;
   dateRefusal: string | null;
   durationMinutes: number;
   tCommon: (key: "saving" | "loading") => string;
   tBilling: (
     key:
       | "quickEntry.rateReadFailed"
-      | "rates.effectiveRateRequired"
       | "quickEntry.positiveDurationRequired"
       | "quickEntry.narrativeRequired",
   ) => string;
@@ -142,9 +87,8 @@ type TimeEntrySaveDisabledReasonOptions = {
 
 const timeEntrySaveDisabledReason = ({
   pending,
-  rateReady,
-  rateReadFailed,
-  missingRate,
+  rateStatus,
+  missingRateMessage,
   dateRefusal,
   durationMinutes,
   tCommon,
@@ -153,13 +97,18 @@ const timeEntrySaveDisabledReason = ({
   if (pending) {
     return tCommon("saving");
   }
-  if (!rateReady) {
-    if (rateReadFailed) {
+  switch (rateStatus) {
+    case "failed":
       return tBilling("quickEntry.rateReadFailed");
-    }
-    return missingRate
-      ? tBilling("rates.effectiveRateRequired")
-      : tCommon("loading");
+    case "missing":
+      return missingRateMessage;
+    case "loading":
+      return tCommon("loading");
+    case "ready":
+      break;
+    default:
+      rateStatus satisfies never;
+      return panic("Unhandled time entry rate status");
   }
   if (dateRefusal !== null) {
     return dateRefusal;
@@ -205,19 +154,18 @@ export const ManualTimeEntryForm = ({
 
   const dateRefusal = dates.refusalOf(dateWorked);
 
-  const canManageRates = usePermissions({ rate: ["create"] });
-  const { rateQuery, missingRate, rateReady, recordRefusal } = useTimeEntryRate(
-    {
-      workspaceId,
-      userId,
-      activityCode,
-      date: dateWorked,
-      billable,
-    },
-  );
+  const rate = useTimeEntryRate({
+    workspaceId,
+    userId,
+    activityCode: activityCode ?? null,
+    date: dateWorked,
+    billable,
+  });
+  const missingRate = rate.status === "missing";
+  const missingRateMessage = useMissingRateMessage();
 
   const valid =
-    rateReady &&
+    rate.status === "ready" &&
     dateRefusal === null &&
     Number.isInteger(durationMinutes) &&
     durationMinutes > 0 &&
@@ -234,11 +182,10 @@ export const ManualTimeEntryForm = ({
     if (result === undefined || Result.isOk(result)) {
       return;
     }
-    if (isTimeEntryRateRequired(result.error)) {
-      recordRefusal();
-      return;
+    const failure = rate.saveFailure(result.error);
+    if (failure.type === "error") {
+      notifyUserError(failure.error, tErrors("actionFailed"));
     }
-    notifyUserError(result.error, tErrors("actionFailed"));
   };
   const submission = useBlockingSubmission({
     busy,
@@ -248,9 +195,8 @@ export const ManualTimeEntryForm = ({
   const { pending } = submission;
   const saveDisabledReason = timeEntrySaveDisabledReason({
     pending,
-    rateReady,
-    rateReadFailed: rateQuery.isError,
-    missingRate,
+    rateStatus: rate.status,
+    missingRateMessage,
     dateRefusal,
     durationMinutes,
     tCommon,
@@ -330,52 +276,15 @@ export const ManualTimeEntryForm = ({
               {tBilling("billable")}
             </Label>
           </div>
-          {billable && <QueryViewFeedback view={queryView(rateQuery)} />}
+          {rate.view !== null && <QueryViewFeedback view={rate.view} />}
           {missingRate && (
-            <div
-              className="flex flex-col gap-2"
-              role="alert"
+            <MissingRateNotice
               id={`${fieldId}-rate-error`}
-            >
-              <p className="text-destructive text-sm">
-                {tBilling("rates.effectiveRateRequired")}
-              </p>
-              <div className="flex flex-wrap gap-2">
-                <Button
-                  type="button"
-                  variant="outline"
-                  onClick={() => setBillable(false)}
-                >
-                  {tBilling("rates.logNonBillable")}
-                </Button>
-                <Button
-                  type="button"
-                  variant="ghost"
-                  onClick={() =>
-                    detached(
-                      rateQuery.refetch(),
-                      "manual-time-entry-form.retry-rate",
-                    )
-                  }
-                >
-                  {tCommon("retry")}
-                </Button>
-                {canManageRates && (
-                  <Button
-                    variant="outline"
-                    render={
-                      <Link
-                        to="/workspaces/$workspaceId/timesheets"
-                        params={{ workspaceId }}
-                        search={{ rates: "manage" }}
-                      />
-                    }
-                  >
-                    {tBilling("rates.addRate")}
-                  </Button>
-                )}
-              </div>
-            </div>
+              matterId={workspaceId}
+              onLogNonBillable={() => setBillable(false)}
+              onRetry={rate.retry}
+              size="default"
+            />
           )}
         </div>
 

@@ -41,6 +41,7 @@ import { ORGANIZATION_MANAGEMENT_ROLES } from "@stll/permissions";
 import { entityFeaturePolicies } from "@/api/db/entity-feature-policies";
 import {
   completeInvoiceVisibilityPolicy,
+  invoiceAdvanceDeductionOwnerReadPolicy,
   invoiceLineOwnerReadPolicy,
   invoicePaymentNoDeletePolicy,
   invoicePaymentOwnerBackfillPolicies,
@@ -49,6 +50,7 @@ import {
   organizationCheck,
   organizationOwnedRowPolicies,
   rateTableOwnedEntryPolicies,
+  sellerProfileOwnerReadPolicy,
   timeEntryPolicies,
   timeTimerOwnerReadPolicy,
 } from "@/api/db/rls";
@@ -784,6 +786,7 @@ export const sellerProfiles = p.pgTable(
       "seller_profiles_invoice_layout_check",
       sql`${table.invoiceLayout} IN (${sql.join(INVOICE_LAYOUT_SQL_VALUES, sql`, `)})`,
     ),
+    sellerProfileOwnerReadPolicy(),
     ...reviewResetOwnerPolicies("seller_profiles"),
     ...orgPolicies(),
   ],
@@ -1850,6 +1853,7 @@ export const invoiceAdvanceDeductions = p.pgTable(
     // Part of the final invoice's content: visible with that invoice, as its
     // lines are. Writers lock the advance through the caller's own access.
     completeInvoiceVisibilityPolicy("invoice_advance_deductions", table),
+    invoiceAdvanceDeductionOwnerReadPolicy(),
     ...reviewResetOwnerPolicies("invoice_advance_deductions"),
     ...orgPolicies(),
   ],

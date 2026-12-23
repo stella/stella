@@ -31,7 +31,9 @@ import {
 } from "@/api/lib/legal-search/backfill-statement-timeout";
 import { readCorpusText } from "@/api/lib/legal-search/corpus-reads";
 import { redistributableLegislationSource } from "@/api/lib/legal-search/legislation-redistribution";
+import { maintainsPgFtsProjection } from "@/api/lib/legal-search/pg-fts-projection";
 import { writeProjectionWithinTsvectorCeiling } from "@/api/lib/legal-search/tsvector-bounds";
+import type { LegalSearchEngine } from "@/api/lib/legal-search/types";
 import { handlerErrorContext } from "@/api/lib/observability/exception-context";
 import { logger } from "@/api/lib/observability/logger";
 import { pgErrorFields } from "@/api/lib/pg-error";
@@ -39,8 +41,8 @@ import { pgErrorFields } from "@/api/lib/pg-error";
 /**
  * Postgres FTS projection for legislation, mirroring
  * case-law/search-index.ts: maintains `legislation_search_documents`
- * (tsvector) as a background backfill so the pre-corpus index search path
- * works for statutes too.
+ * (tsvector) as a background backfill for the pg-fts provider, its only
+ * reader. Under any other provider nothing here reads or writes the table.
  */
 
 const SEARCH_INDEX_CONCURRENCY = 4;
@@ -67,6 +69,8 @@ const sectionsToPlainText = (
 type LegislationSearchIndexDependencies = {
   readText: typeof readCorpusText;
   resolveConfig: typeof resolveLocalFtsConfig;
+  /** The search provider, `LEGAL_SEARCH_PROVIDER` when absent. */
+  provider?: LegalSearchEngine;
 };
 
 const DEFAULT_DEPENDENCIES: LegislationSearchIndexDependencies = {
@@ -78,11 +82,15 @@ export const indexLegislationDocument = async (
   documentId: SafeId<"legislationDocument">,
   scopedDb: ScopedDb,
   {
+    provider,
     readText,
     resolveConfig,
   }: LegislationSearchIndexDependencies = DEFAULT_DEPENDENCIES,
   writeScope?: ProjectionWriteScope,
 ): Promise<Result<void, unknown>> => {
+  if (!maintainsPgFtsProjection(provider)) {
+    return Result.ok(undefined);
+  }
   const projectionWriteScope =
     writeScope ??
     ({ type: "shared", scopedDb } as const satisfies ProjectionWriteScope);
@@ -233,6 +241,9 @@ export const backfillLegislationSearchIndex = async (
   dependencies: LegislationSearchIndexDependencies = DEFAULT_DEPENDENCIES,
   withProjectionDb: typeof withDedicatedCorpusBackfillDb = withDedicatedCorpusBackfillDb,
 ): Promise<LegislationSearchIndexBackfillResult> => {
+  if (!maintainsPgFtsProjection(dependencies.provider)) {
+    return { found: 0, indexed: 0 };
+  }
   const staleReserved = Math.max(1, Math.floor(batchSize / 4));
   const missingLimit = Math.max(1, batchSize - staleReserved);
 

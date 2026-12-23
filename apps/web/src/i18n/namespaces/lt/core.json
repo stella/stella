@@ -885,6 +885,7 @@
     "noUpcomingDeadlines": "Nėra artėjančių terminų",
     "openMatter": "Atidaryti bylą <bdi>{name}</bdi>",
     "placeholder": "Ieškoti visose bylose…",
+    "previewBeginningOnly": "Teksto pradžia. Atitikmuo gali būti toliau.",
     "previewUnavailable": "Peržiūra nepasiekiama",
     "recentDocuments": "Naujausi dokumentai",
     "recentSearches": "Naujausios paieškos",

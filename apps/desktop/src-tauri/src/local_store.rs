@@ -548,12 +548,18 @@ pub(crate) fn local_file_creation_child(test_name: &str) -> bool {
 /// Only application roots are accepted; a place the user chose in a save
 /// dialog is written with [`write_user_picked_atomic`].
 pub fn write_private_atomic(path: &Path, bytes: &[u8]) -> Result<(), String> {
-  write_private_atomic_with(path, bytes, fs::File::sync_all)
+  write_private_atomic_parts(path, &[bytes])
+}
+
+/// [`write_private_atomic`] for contents the caller holds in pieces, so a large
+/// one need not be copied into a joined buffer first.
+pub fn write_private_atomic_parts(path: &Path, parts: &[&[u8]]) -> Result<(), String> {
+  write_private_atomic_with(path, parts, fs::File::sync_all)
 }
 
 fn write_private_atomic_with(
   path: &Path,
-  bytes: &[u8],
+  parts: &[&[u8]],
   sync: impl Fn(&fs::File) -> std::io::Result<()>,
 ) -> Result<(), String> {
   let destination = platform::Parent::at(path).map_err(|error| error.to_string())?;
@@ -573,7 +579,10 @@ fn write_private_atomic_with(
   let mut file = temporary
     .open(OpenMode::CreateNew)
     .map_err(|error| error.to_string())?;
-  let written = file.write_all(bytes).and_then(|()| sync(&file));
+  let written = parts
+    .iter()
+    .try_for_each(|part| file.write_all(part))
+    .and_then(|()| sync(&file));
   drop(file);
   let replaced = written.and_then(|()| temporary.rename_to_with(&destination, &sync));
   if let Err(error) = replaced {
@@ -1110,7 +1119,7 @@ mod tests {
     fs::create_dir_all(path.parent().unwrap()).unwrap();
     write_private_atomic(&path, b"old").unwrap();
     let synced = std::cell::RefCell::new(Vec::new());
-    write_private_atomic_with(&path, b"new", |file| {
+    write_private_atomic_with(&path, &[b"ne", b"w"], |file| {
       // The temporary is synced holding the new bytes while the old file is
       // still in place; then the directory holding the rename.
       let metadata = file.metadata()?;
@@ -1143,7 +1152,7 @@ mod tests {
     write_private_atomic(&path, b"old").unwrap();
     let pinned_inode = fs::metadata(&original).unwrap().ino();
     let directory_synced = std::cell::Cell::new(false);
-    write_private_atomic_with(&path, b"new", |file| {
+    write_private_atomic_with(&path, &[b"ne", b"w"], |file| {
       if file.metadata()?.is_dir() {
         assert_eq!(file.metadata()?.ino(), pinned_inode);
         assert_eq!(fs::read(moved.join("store.json"))?, b"new");
@@ -1169,7 +1178,7 @@ mod tests {
     let path = unique_path();
     create_private_dir(path.parent().unwrap()).unwrap();
     write_private_atomic(&path, b"old").unwrap();
-    let result = write_private_atomic_with(&path, b"new", |file| {
+    let result = write_private_atomic_with(&path, &[b"ne", b"w"], |file| {
       if file.metadata()?.is_dir() {
         return Err(std::io::Error::other("directory sync unavailable"));
       }
@@ -1187,7 +1196,7 @@ mod tests {
     let directory = path.parent().unwrap().to_owned();
     fs::create_dir_all(&directory).unwrap();
     write_private_atomic(&path, b"old").unwrap();
-    let failed = write_private_atomic_with(&path, b"new", |_| {
+    let failed = write_private_atomic_with(&path, &[b"new"], |_| {
       Err(std::io::Error::other("disk full"))
     });
     assert!(failed.is_err());

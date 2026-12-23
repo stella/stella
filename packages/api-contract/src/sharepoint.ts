@@ -231,6 +231,12 @@ export const SHAREPOINT_LINK_SYNC_RESULT = {
   superseded: "superseded",
 } as const;
 
+/** Whether an organization lets its members use SharePoint; off by default. */
+export const SHAREPOINT_ORGANIZATION_ACCESS = {
+  disabled: "disabled",
+  enabled: "enabled",
+} as const;
+
 /** Whether this deployment keeps linked files up to date (`FEATURE_SHAREPOINT_SYNC`). */
 export const SHAREPOINT_SYNC_AVAILABILITY = {
   available: "available",

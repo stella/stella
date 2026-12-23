@@ -18,7 +18,7 @@ import { Button } from "@stll/ui/button";
 import { Checkbox } from "@stll/ui/checkbox";
 import { DestructiveConfirm } from "@stll/ui/destructive-confirm-dialog";
 import type { DestructiveConfirmOutcome } from "@stll/ui/destructive-confirm-dialog";
-import { Dialog, DialogPopup } from "@stll/ui/dialog";
+import { Dialog, DialogPopup, DialogTitle } from "@stll/ui/dialog";
 import { Field, FieldError, FieldLabel } from "@stll/ui/field";
 import { Form } from "@stll/ui/form";
 import { PlusIcon, TrashIcon } from "@stll/ui/icons";
@@ -266,9 +266,9 @@ const BillingCodesPanel = ({
         <BlockingSubmissionGroup>
           <div className="flex flex-col gap-4 p-4">
             <div className="flex items-center justify-between pe-6">
-              <h3 className="text-sm font-medium">
+              <DialogTitle size="sm">
                 {t(CODE_DIALOG_HEADINGS[owner.scope])}
-              </h3>
+              </DialogTitle>
             </div>
 
             <Tabs

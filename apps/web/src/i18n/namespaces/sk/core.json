@@ -885,6 +885,7 @@
     "noUpcomingDeadlines": "Žiadne nadchádzajúce lehoty",
     "openMatter": "Otvoriť spis <bdi>{name}</bdi>",
     "placeholder": "Vyhľadávať vo všetkých spisoch…",
+    "previewBeginningOnly": "Začiatok textu. Výskyt môže byť ďalej.",
     "previewUnavailable": "Náhľad nie je k dispozícii",
     "recentDocuments": "Nedávne dokumenty",
     "recentSearches": "Nedávne vyhľadávania",

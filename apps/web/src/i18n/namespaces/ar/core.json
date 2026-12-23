@@ -885,6 +885,7 @@
     "noUpcomingDeadlines": "لا توجد مواعيد نهائية قادمة",
     "openMatter": "فتح الملف القانوني <bdi>{name}</bdi>",
     "placeholder": "البحث عبر جميع الملفات القانونية…",
+    "previewBeginningOnly": "بداية النص. قد ترد نتيجة في موضع لاحق.",
     "previewUnavailable": "المعاينة غير متوفرة",
     "recentDocuments": "المستندات الحديثة",
     "recentSearches": "عمليات البحث الأخيرة",

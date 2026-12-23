@@ -5,7 +5,11 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Result } from "better-result";
 import { useTranslations } from "use-intl";
 
-import { DEFAULT_CHAT_ANON_ENTITY_LABELS } from "@stll/anonymize-chat";
+import {
+  type ChatAnonEntityLabel,
+  GENERIC_CHAT_ANON_ENTITY_LABEL,
+  toChatAnonEntityLabel,
+} from "@stll/anonymize-chat";
 import { anonymizationTermKey } from "@stll/api-contract/anonymization-term";
 import {
   AlertDialog,
@@ -37,8 +41,11 @@ import { matchesComboboxItem } from "@/components/combobox-filter.logic";
 import { SettledQueryViewFeedback } from "@/components/query-view-feedback";
 import { usePermissions } from "@/hooks/use-permissions";
 import { useFormatter } from "@/i18n/formatting-context";
-import type { TranslationKey } from "@/i18n/types";
 import { getAnalytics } from "@/lib/analytics/provider";
+import {
+  ANONYMIZATION_LABEL_OPTIONS,
+  ANONYMIZATION_LABEL_TRANSLATION_KEY,
+} from "@/lib/anonymize/entity-label";
 import { api } from "@/lib/api";
 import { normalizeOptionalArray } from "@/lib/arrays";
 import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
@@ -61,7 +68,7 @@ import { organizationAnonymizationBlacklistOptions } from "@/routes/_protected.s
 
 type OrgAnonymizationBlacklistEntry = {
   canonical: string;
-  label: string;
+  label: ChatAnonEntityLabel;
   variants?: readonly string[];
 };
 
@@ -70,61 +77,6 @@ type DenyListChange = {
   /** Canonical forms of the terms to remove. */
   remove?: readonly string[];
 };
-
-// Entity labels come from the pipeline package so the firm-wide
-// catalog never drifts out of sync with the recogniser's known
-// kinds. The wasm matcher keys gazetteer hits on canonical text
-// only — the label is metadata for grouping/display — so we
-// prepend a generic "miscellaneous" bucket that paste-in lists
-// can land in without forcing the user to pick a category they
-// don't care about.
-const MISCELLANEOUS_LABEL = "miscellaneous" as const;
-const LABEL_OPTIONS = [
-  MISCELLANEOUS_LABEL,
-  ...DEFAULT_CHAT_ANON_ENTITY_LABELS,
-] as const;
-
-type LabelOption = (typeof LABEL_OPTIONS)[number];
-
-const DEFAULT_LABEL: LabelOption = MISCELLANEOUS_LABEL;
-
-// Saved values stay in their canonical English form (the
-// pipeline matches by string equality); the dropdown + sublabel
-// render via i18n. `as const satisfies` keeps the literal key
-// types so the typed `t()` accepts a single argument and the
-// `satisfies TranslationKey` check fails the build if a key
-// goes stale.
-const LABEL_TRANSLATION_KEY = {
-  miscellaneous: "common.anonymizationLabels.miscellaneous",
-  person: "common.anonymizationLabels.person",
-  organization: "common.anonymizationLabels.organization",
-  "phone number": "common.anonymizationLabels.phoneNumber",
-  address: "common.anonymizationLabels.address",
-  country: "common.country",
-  "email address": "common.anonymizationLabels.emailAddress",
-  date: "common.anonymizationLabels.date",
-  "date of birth": "common.anonymizationLabels.dateOfBirth",
-  "bank account number": "common.anonymizationLabels.bankAccountNumber",
-  iban: "common.anonymizationLabels.iban",
-  "tax identification number":
-    "common.anonymizationLabels.taxIdentificationNumber",
-  "identity card number": "common.anonymizationLabels.identityCardNumber",
-  "birth number": "common.anonymizationLabels.birthNumber",
-  "national identification number":
-    "common.anonymizationLabels.nationalIdentificationNumber",
-  "social security number": "common.anonymizationLabels.socialSecurityNumber",
-  "registration number": "common.anonymizationLabels.registrationNumber",
-  "case number": "caseLaw.columns.caseNumber",
-  "credit card number": "common.anonymizationLabels.creditCardNumber",
-  "passport number": "common.anonymizationLabels.passportNumber",
-  crypto: "common.anonymizationLabels.crypto",
-  "monetary amount": "common.anonymizationLabels.monetaryAmount",
-  "land parcel": "common.anonymizationLabels.landParcel",
-  misc: "common.anonymizationLabels.miscellaneous",
-} as const satisfies Record<LabelOption, TranslationKey>;
-
-const isKnownLabel = (label: string): label is LabelOption =>
-  LABEL_OPTIONS.some((option) => option === label);
 
 /**
  * Best-effort parse of an uploaded deny list. Supports:
@@ -161,7 +113,7 @@ const trimNonEmpty = (values: readonly string[]): string[] => {
 
 const parseJsonItem = (
   item: unknown,
-  defaultLabel: LabelOption,
+  defaultLabel: ChatAnonEntityLabel,
 ): OrgAnonymizationBlacklistEntry | null => {
   if (typeof item === "string") {
     const canonical = item.trim();
@@ -175,7 +127,7 @@ const parseJsonItem = (
   const rawLabel = readField(item, "label");
   const label =
     typeof rawLabel === "string" && rawLabel.trim().length > 0
-      ? rawLabel.trim()
+      ? toChatAnonEntityLabel(rawLabel)
       : defaultLabel;
   const rawVariants = readField(item, "variants");
   const variants = isStringArray(rawVariants)
@@ -190,7 +142,7 @@ const parseJsonItem = (
 
 const parseJson = (
   trimmed: string,
-  defaultLabel: LabelOption,
+  defaultLabel: ChatAnonEntityLabel,
 ): OrgAnonymizationBlacklistEntry[] | null => {
   const parsed = Result.try((): unknown => JSON.parse(trimmed));
   if (Result.isError(parsed) || !Array.isArray(parsed.value)) {
@@ -208,7 +160,7 @@ const parseJson = (
 
 const parseCsvLine = (
   line: string,
-  defaultLabel: LabelOption,
+  defaultLabel: ChatAnonEntityLabel,
 ): OrgAnonymizationBlacklistEntry | null => {
   // Naive split — quoted CSV values aren't expected for PII
   // canonicals, so the unquoted parser keeps the import short
@@ -220,7 +172,7 @@ const parseCsvLine = (
     return null;
   }
   const cellLabel = cells[1];
-  const label = cellLabel && cellLabel.length > 0 ? cellLabel : defaultLabel;
+  const label = cellLabel ? toChatAnonEntityLabel(cellLabel) : defaultLabel;
   const variantsCell = cells[2];
   const variants = variantsCell
     ? variantsCell
@@ -238,7 +190,7 @@ const parseCsvLine = (
 const parseImport = (
   text: string,
   fileName: string,
-  defaultLabel: LabelOption,
+  defaultLabel: ChatAnonEntityLabel,
 ): OrgAnonymizationBlacklistEntry[] | null => {
   const lower = fileName.toLowerCase();
   const trimmed = text.trim();
@@ -343,7 +295,9 @@ export const AnonymizationDenyListCard = () => {
   const { blacklistView, updateMutation } = useDenyList();
 
   const [pendingCanonical, setPendingCanonical] = useState("");
-  const [pendingLabel, setPendingLabel] = useState<LabelOption>(DEFAULT_LABEL);
+  const [pendingLabel, setPendingLabel] = useState<ChatAnonEntityLabel>(
+    GENERIC_CHAT_ANON_ENTITY_LABEL,
+  );
   const [pendingDelete, setPendingDelete] = useState<string | null>(null);
 
   const entries =
@@ -377,7 +331,7 @@ export const AnonymizationDenyListCard = () => {
       return;
     }
     setPendingCanonical("");
-    setPendingLabel(DEFAULT_LABEL);
+    setPendingLabel(GENERIC_CHAT_ANON_ENTITY_LABEL);
     stellaToast.add({
       title: t("settings.organization.anonymization.termAddedToast", {
         value: canonical,
@@ -474,12 +428,14 @@ export const AnonymizationDenyListCard = () => {
             value={pendingCanonical}
           />
           <div className={ANONYMIZATION_FORM_ROW_CLASS}>
-            <Combobox<LabelOption>
+            <Combobox<ChatAnonEntityLabel>
               autoHighlight
               disabled={!canEdit || updateMutation.isPending}
               filter={matchesComboboxItem}
-              items={[...LABEL_OPTIONS]}
-              itemToStringLabel={(option) => t(LABEL_TRANSLATION_KEY[option])}
+              items={[...ANONYMIZATION_LABEL_OPTIONS]}
+              itemToStringLabel={(option) =>
+                t(ANONYMIZATION_LABEL_TRANSLATION_KEY[option])
+              }
               onValueChange={(next) => {
                 if (next) {
                   setPendingLabel(next);
@@ -499,9 +455,9 @@ export const AnonymizationDenyListCard = () => {
               />
               <ComboboxPopup>
                 <ComboboxList>
-                  {(option: LabelOption) => (
+                  {(option: ChatAnonEntityLabel) => (
                     <ComboboxItem key={option} value={option}>
-                      {t(LABEL_TRANSLATION_KEY[option])}
+                      {t(ANONYMIZATION_LABEL_TRANSLATION_KEY[option])}
                     </ComboboxItem>
                   )}
                 </ComboboxList>
@@ -708,11 +664,11 @@ const DenyListEntries = ({
             </TruncatedText>
           }
           key={entry.canonical}
-          label={
-            isKnownLabel(entry.label)
-              ? t(LABEL_TRANSLATION_KEY[entry.label])
-              : entry.label
-          }
+          label={t(
+            ANONYMIZATION_LABEL_TRANSLATION_KEY[
+              toChatAnonEntityLabel(entry.label)
+            ],
+          )}
         />
       ))}
       <DeleteDenyListEntryDialog

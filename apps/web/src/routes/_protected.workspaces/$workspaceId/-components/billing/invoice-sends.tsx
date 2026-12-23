@@ -23,6 +23,7 @@ import {
   AlertDialogTrigger,
 } from "@stll/ui/alert-dialog";
 import { Button } from "@stll/ui/button";
+import { DialogTitle } from "@stll/ui/dialog";
 import {
   Field,
   FieldDescription,
@@ -193,9 +194,13 @@ export const SendInvoiceForm = ({
     onClose();
   };
 
+  const title = rootT("billing.invoices.sending.title", {
+    number: invoiceNumber,
+  });
   if (sends.type === "pending") {
     return (
       <div className="flex flex-col gap-3 p-4">
+        <DialogTitle className="sr-only">{title}</DialogTitle>
         <Skeleton className="h-4 w-40" />
         <Skeleton className="h-20 w-full" />
         <Skeleton className="h-16 w-full" />
@@ -217,7 +222,7 @@ export const SendInvoiceForm = ({
       outcomeUnknown={unanswered?.outcome === "unknown"}
       recordedSend={recordedSend}
       send={send}
-      title={rootT("billing.invoices.sending.title", { number: invoiceNumber })}
+      title={title}
     />
   );
 };
@@ -290,7 +295,7 @@ const SendInvoiceFields = ({
         }}
       >
         <div className="flex flex-col gap-1">
-          <h2 className="text-sm font-semibold">{title}</h2>
+          <DialogTitle size="sm">{title}</DialogTitle>
           <p className="text-muted-foreground text-xs">{t("linkInfo")}</p>
         </div>
         <form.Field name="recipients">

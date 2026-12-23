@@ -8,6 +8,7 @@ import {
   setSystemTime,
   test,
 } from "bun:test";
+import { eq } from "drizzle-orm";
 /**
  * A scheduled flow's weekly / monthly day is the day of the slot the job was
  * due for, whatever the wall clock says when the runner gets to it. Driven
@@ -21,6 +22,7 @@ import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
 import { flowScheduleToSchedulerSchedule } from "@/api/lib/flows/flow-trigger-logic";
 import type { FlowTrigger } from "@/api/lib/flows/flow-types";
+import type { AutomatedFlowRunStart } from "@/api/lib/flows/start-automated-flow-run";
 import { logger } from "@/api/lib/observability/logger";
 import { DueSlot } from "@/api/lib/scheduler/due-slot";
 import {
@@ -51,14 +53,15 @@ describe("scheduled flow due day", () => {
   const authorId = mintAuthProviderId<"user">();
   const workspaceId = createSafeId<"workspace">();
   const started: string[] = [];
-  /** Definitions whose author the organization's two-factor requirement blocks. */
-  const blocked = new Set<string>();
+  /** What a definition's start answers instead of starting. */
+  const answers = new Map<string, AutomatedFlowRunStart>();
   const task = createScheduledFlowTask(async (input) => {
-    if (blocked.has(input.definitionId)) {
-      return "actor_two_factor_setup_required";
+    const answer = answers.get(input.definitionId);
+    if (answer !== undefined) {
+      return answer;
     }
     started.push(input.definitionId);
-    return "started";
+    return { status: "started" };
   });
 
   beforeAll(async () => {
@@ -165,29 +168,73 @@ describe("scheduled flow due day", () => {
     });
   };
 
-  test("a tick the author's missing two-factor blocks is declined, not a success", async () => {
-    const schedule: Schedule = {
-      frequency: "weekly",
-      hourUtc: 23,
-      dayOfWeek: 1,
-    };
-    const definitionId = await createDefinition(schedule);
-    blocked.add(definitionId);
+  const declineReason = (outcome: Awaited<ReturnType<typeof runTick>>) =>
+    outcome !== undefined &&
+    Result.isError(outcome) &&
+    outcome.error instanceof SchedulerTaskDeclined
+      ? outcome.error.reason
+      : null;
 
-    const outcome = await runTick(
-      definitionId,
-      schedule,
-      MONDAY_SLOT,
-      MONDAY_SLOT,
-    );
+  const MONDAY_WEEKLY: Schedule = {
+    frequency: "weekly",
+    hourUtc: 23,
+    dayOfWeek: 1,
+  };
 
-    const declined =
-      outcome !== undefined && Result.isError(outcome) ? outcome.error : null;
-    expect(declined).toBeInstanceOf(SchedulerTaskDeclined);
+  test.each([
+    ["actor_missing", "ActorMissing"],
+    ["actor_two_factor_setup_required", "ActorTwoFactorSetupRequired"],
+    ["actor_unauthorized", "ActorUnauthorized"],
+    ["daily_limit_reached", "DailyLimitReached"],
+    ["definition_disabled", null],
+    ["definition_missing", null],
+  ] as const)(
+    "a due tick whose start is skipped (%s) records %s",
+    async (reason, recorded) => {
+      const definitionId = await createDefinition(MONDAY_WEEKLY);
+      answers.set(definitionId, { status: "skipped", reason });
+
+      const outcome = await runTick(
+        definitionId,
+        MONDAY_WEEKLY,
+        MONDAY_SLOT,
+        MONDAY_SLOT,
+      );
+
+      expect(declineReason(outcome)).toBe(recorded);
+      expect(started).not.toContain(definitionId);
+    },
+  );
+
+  test("a due tick whose start failed is declined, not a success", async () => {
+    const definitionId = await createDefinition(MONDAY_WEEKLY);
+    answers.set(definitionId, { status: "failed" });
+
     expect(
-      declined instanceof SchedulerTaskDeclined ? declined.reason : null,
-    ).toBe("ActorTwoFactorSetupRequired");
-    expect(started.filter((id) => id === definitionId)).toHaveLength(0);
+      declineReason(
+        await runTick(definitionId, MONDAY_WEEKLY, MONDAY_SLOT, MONDAY_SLOT),
+      ),
+    ).toBe("StartFailed");
+  });
+
+  test("a due tick in an archived matter is declined and starts nothing", async () => {
+    const definitionId = await createDefinition(MONDAY_WEEKLY);
+    const setStatus = async (status: "active" | "archived") =>
+      await testDb
+        .update(workspaces)
+        .set({ status })
+        .where(eq(workspaces.id, workspaceId));
+    await setStatus("archived");
+    try {
+      expect(
+        declineReason(
+          await runTick(definitionId, MONDAY_WEEKLY, MONDAY_SLOT, MONDAY_SLOT),
+        ),
+      ).toBe("MatterUnavailable");
+    } finally {
+      await setStatus("active");
+    }
+    expect(started).not.toContain(definitionId);
   });
 
   test("a Monday slot claimed after midnight still starts Monday's weekly run", async () => {

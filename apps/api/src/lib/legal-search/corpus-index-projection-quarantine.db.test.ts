@@ -2257,7 +2257,9 @@ const publicReadDb = asTestRaw<CaseLawPublicReadDb>(
         await read(asTestRaw<CaseLawPublicReadTransaction>(roleTx)),
     ),
 );
-const resolveConfig: Parameters<typeof indexDecision>[2] = async () => ({
+const resolveConfig: NonNullable<
+  Parameters<typeof indexDecision>[2]
+>["resolveConfig"] = async () => ({
   regconfig: "simple",
   useUnaccent: false,
 });
@@ -2474,7 +2476,7 @@ describe("a canonical erasure of a state that names a stalled copy", () => {
     await underStateGuard(async () => {
       const erased = decisionId(1);
       expect(
-        Result.isOk(await indexDecision(erased, scopedDb, resolveConfig)),
+        Result.isOk(await indexDecision(erased, scopedDb, { resolveConfig })),
       ).toBe(true);
       const stalled = await stallServedCopy(erased);
       const indexId =
@@ -2540,7 +2542,7 @@ describe("a decision over the cap", () => {
     for (const id of DECISIONS) {
       // db-await-in-loop: three fixture decisions indexed for pg-fts search
       expect(
-        Result.isOk(await indexDecision(id, scopedDb, resolveConfig)),
+        Result.isOk(await indexDecision(id, scopedDb, { resolveConfig })),
       ).toBe(true);
     }
     // The cycle appends what it can and quarantines the decision over the
@@ -2611,7 +2613,7 @@ describe("a decision over the cap", () => {
     for (const decision of both) {
       // db-await-in-loop: two fixture decisions re-indexed one at a time
       expect(
-        Result.isOk(await indexDecision(decision, scopedDb, resolveConfig)),
+        Result.isOk(await indexDecision(decision, scopedDb, { resolveConfig })),
       ).toBe(true);
     }
     expect((await publicReads(both)).pgFts).toEqual([]);

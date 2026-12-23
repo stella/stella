@@ -885,6 +885,7 @@
     "noUpcomingDeadlines": "Nenhum prazo próximo",
     "openMatter": "Abrir caso <bdi>{name}</bdi>",
     "placeholder": "Pesquisar em todos os casos…",
+    "previewBeginningOnly": "Início do texto. Pode haver uma ocorrência mais adiante.",
     "previewUnavailable": "Prévia indisponível",
     "recentDocuments": "Documentos recentes",
     "recentSearches": "Pesquisas recentes",
