@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import type { ReactElement, ReactNode } from "react";
 
 import { panic } from "better-result";
 
@@ -10,9 +10,9 @@ import type { PermissionGrant } from "@/lib/permissions/permission-grant";
 type PermissionGateProps<P> = {
   permissions: P;
   /** Shown while the member's role loads. */
-  pending: ReactNode;
+  pending: ReactElement;
   /** Shown to a member without the permissions, usually a way back. */
-  denied: ReactNode;
+  denied: ReactElement;
   children: (grant: PermissionGrant<P>) => ReactNode;
 };
 
