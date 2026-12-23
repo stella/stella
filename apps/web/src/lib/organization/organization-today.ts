@@ -5,9 +5,9 @@ import { todayFor } from "@stll/time";
 import { useClockReading } from "@stll/ui/effects";
 
 import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
-import { organizationSettingsOptions } from "@/lib/organization/settings-queries";
 import { queryView } from "@/lib/query-view.logic";
 import { useQueryViewError } from "@/lib/use-query-view";
+import { organizationSettingsOptions } from "@/queries/organization-settings";
 
 type OrganizationCaller = Parameters<typeof organizationSettingsOptions>[0];
 
