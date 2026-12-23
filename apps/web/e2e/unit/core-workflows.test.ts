@@ -1017,3 +1017,124 @@ test("a download begun before navigation or in an earlier workflow cannot certif
     }
   }
 });
+
+test("contact-to-matter binds created contact, matter, and invoice targets", async () => {
+  const tag = CORE_WORKFLOW.contactToMatter;
+  const annotations: TestInfo["annotations"] = [];
+  const workflow =
+    startWorkflow({ tags: [tag], annotations }) ?? panic("Missing observer");
+  const ok = () => true;
+  const write = (method: string, path: string, reply?: unknown) =>
+    workflow.response({
+      ok,
+      json: async () => await Promise.resolve(reply),
+      request: () => ({
+        method: () => method,
+        url: () => `http://localhost/v1${path}`,
+      }),
+      serverAddr: async () => ({ ipAddress: "127.0.0.1", port: 3001 }),
+    });
+  const read = async (path: string) =>
+    await observeRead("GET", async () => ({
+      response: { ok, url: () => `http://localhost/v1${path}` },
+      value: undefined,
+    }));
+  try {
+    write("PUT", "/contacts", { id: "c1" });
+    await read("/contacts/other");
+    await read("/contacts/c1");
+    write("PUT", "/workspaces", { id: "m1" });
+    await read("/workspaces/other");
+    await read("/workspaces/m1");
+    write("POST", "/contacts/other");
+    write("POST", "/contacts/c1");
+    write("POST", "/contacts/c1");
+    workflow.navigation({ ok, url: () => "http://localhost/contacts/c1" });
+    await read("/contacts/c1");
+    write("PUT", "/invoices/m1", { id: "inv1" });
+    await read("/invoices/m1/inv1");
+    workflow.navigation({ ok, url: () => "http://localhost/contacts/c1" });
+    await read("/contacts/c1");
+  } finally {
+    await workflow.stop();
+  }
+  expect(annotations.map(({ description }) => description)).toEqual([
+    ...REQUIRED_EVIDENCE[tag],
+  ]);
+});
+
+test("contacts-import, list-check, and library-import bind their write and readback targets", async () => {
+  const ok = () => true;
+  const serverAddr = async () => ({ ipAddress: "127.0.0.1", port: 3001 });
+  const runCase = async (
+    tag:
+      | typeof CORE_WORKFLOW.contactsImport
+      | typeof CORE_WORKFLOW.listCheck
+      | typeof CORE_WORKFLOW.libraryImport,
+    drive: (workflow: Observer) => Promise<void>,
+  ) => {
+    const annotations: TestInfo["annotations"] = [];
+    const workflow =
+      startWorkflow({ tags: [tag], annotations }) ?? panic("Missing observer");
+    try {
+      await drive(workflow);
+    } finally {
+      await workflow.stop();
+    }
+    expect(annotations.map(({ description }) => description)).toEqual([
+      ...REQUIRED_EVIDENCE[tag],
+    ]);
+  };
+  const write = (workflow: Observer, method: string, path: string) =>
+    workflow.response({
+      ok,
+      request: () => ({
+        method: () => method,
+        url: () => `http://localhost/v1${path}`,
+      }),
+      serverAddr,
+    });
+  const read = async (path: string) =>
+    await observeRead("GET", async () => ({
+      response: { ok, url: () => `http://localhost/v1${path}` },
+      value: undefined,
+    }));
+
+  await runCase(CORE_WORKFLOW.contactsImport, async (workflow) => {
+    write(workflow, "PUT", "/contacts/import");
+    await read("/contacts");
+    workflow.navigation({ ok, url: () => "http://localhost/contacts" });
+    await read("/contacts");
+    await readDownload(async () => ({
+      ok,
+      body: async () => Buffer.from("csv"),
+    }));
+  });
+
+  await runCase(CORE_WORKFLOW.listCheck, async (workflow) => {
+    write(workflow, "POST", "/lists/m1/verifications");
+    await read("/lists/other/verifications/r1");
+    await read("/lists/m1/verifications/r1");
+    write(workflow, "POST", "/lists/other/claim-reviews");
+    write(workflow, "POST", "/lists/m1/claim-reviews");
+    workflow.navigation({ ok, url: () => "http://localhost/workspaces/m1" });
+    await read("/lists/m1/verifications/r1");
+    write(workflow, "POST", "/lists/m1/verifications");
+    await read("/lists/m1/verifications/r2");
+  });
+
+  await runCase(CORE_WORKFLOW.libraryImport, async (workflow) => {
+    write(workflow, "POST", "/library/imports/commit");
+    await read("/library/editions/ed1");
+    write(workflow, "POST", "/library/editions/ed1/sections/sec1/annotations");
+    workflow.navigation({
+      ok,
+      url: () => "http://localhost/knowledge/library/w1/ed1?section=sec1",
+    });
+    await read("/library/editions/other/sections/sec1/annotations");
+    await read("/library/editions/ed1/sections/other/annotations");
+    await read("/library/editions/ed1/sections/sec1/annotations");
+    await read("/library/editions/other");
+    await read("/library/editions/ed1");
+  });
+});
