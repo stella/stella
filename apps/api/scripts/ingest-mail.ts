@@ -1,6 +1,11 @@
 import { Result, TaggedError } from "better-result";
+import { Resolver } from "node:dns/promises";
 
-import { verifyMailLocally } from "@/api/lib/email/inbound/authentication";
+import {
+  createLocalMailVerifier,
+  createMailDnsResolver,
+  createOriginalSignatureVerifier,
+} from "@/api/lib/email/inbound/authentication";
 import { parseInboundDevInput } from "@/api/lib/email/inbound/dev-input";
 import { INBOUND_MAIL_LIMITS } from "@/api/lib/email/inbound/limits";
 import { isLocalDevOpen } from "@/api/runtime-mode";
@@ -13,6 +18,7 @@ const USAGE = `Development inbound ingest (NODE_ENV=development STELLA_LOCAL_DEV
 Repeat --rcpt-to for multiple envelope recipients. Authentication is verified
 locally against DNS and the supplied SMTP peer. Supply the actual trusted virus
 scanner verdict (pass, fail, unavailable). No message header is trusted as a verdict.
+--dns-server 127.0.0.1:PORT asks a DNS server on this machine instead.
 `;
 
 class InboundDevRunError extends TaggedError("InboundDevRunError")<{
@@ -41,6 +47,18 @@ const run = async () => {
     });
   }
   const raw = new Uint8Array(await file.arrayBuffer());
+  const { dnsServer } = input.value;
+  const createResolver = () => {
+    if (dnsServer === undefined) {
+      return createMailDnsResolver();
+    }
+    const resolver = new Resolver({
+      timeout: INBOUND_MAIL_LIMITS.dnsTimeoutMs,
+      tries: 1,
+    });
+    resolver.setServers([dnsServer]);
+    return createMailDnsResolver(resolver);
+  };
   const { receiveInboundMail } =
     await import("@/api/lib/email/inbound/runtime");
   const result = await receiveInboundMail({
@@ -48,7 +66,8 @@ const run = async () => {
     envelope: input.value.envelope,
     inboundDomain: input.value.inboundDomain,
     scan: input.value.scan,
-    verify: verifyMailLocally,
+    verify: createLocalMailVerifier(createResolver),
+    verifyOriginal: createOriginalSignatureVerifier(createResolver),
     receivedAt: new Date().toISOString(),
   });
   if (result.isErr()) {
@@ -66,5 +85,6 @@ if (result.isErr()) {
   process.stderr.write(
     "Inbound ingest did not complete. Retain the source and retry. Use --help for arguments.\n",
   );
-  process.exitCode = 1;
 }
+// Open database and queue connections would keep the process alive.
+process.exit(result.isErr() ? 1 : 0);
