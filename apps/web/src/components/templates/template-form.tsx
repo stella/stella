@@ -1339,7 +1339,7 @@ const RegistryAutofillControl = ({
         </SelectPopup>
       </Select>
       <Input
-        aria-label={t("templates.registryIdPlaceholder")}
+        aria-label={t("templates.inputTypes.company")}
         className="w-44"
         onChange={(e) => setCompanyId(e.target.value)}
         onKeyDown={(e) => {

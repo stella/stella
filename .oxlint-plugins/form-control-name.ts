@@ -14,15 +14,17 @@
 //   <Input aria-label={…} /> and <SelectTrigger aria-labelledby={…} />
 //   <Label id={id} render={<span />}> with aria-labelledby={id} on its group
 //
-// The fix copies a placeholder into `aria-label`: the text already shown in
-// the field. A control without one has no text to copy, so it gets no fix.
+// The fix ties a Label to the control right after it when one of the two
+// already carries the id. Which words name a control is for its author: a
+// placeholder is often an example ("0.00"), so none is copied.
 //
 // Detection is single-file. A control that spreads its props may receive its
-// name through them. An `id` this file makes (a literal or `useId`) counts once
+// name through them. An `id` this file makes (a literal, a template or `useId`) counts once
 // a `htmlFor` written the same way uses it; an `id` that comes from elsewhere,
-// such as a prop, is taken to have its label there.
+// such as a prop, is taken to have its label there. A Field with a label is
+// taken to hold one control.
 
-import type { Plugin } from "@oxlint/plugins";
+import type { Fixer, Plugin } from "@oxlint/plugins";
 
 import { guardEnforcesLine } from "../scripts/guard-rollouts.ts";
 import type { AstNode } from "./utils.ts";
@@ -68,6 +70,8 @@ const NAMED_INPUT_PROPS = /"aria-label(?:ledby)?"\s*:/u;
 /** `FieldLabel`, or a row built around it. */
 const FIELD_LABEL = /^FieldLabel/u;
 const LEGEND = /<legend\b/u;
+/** The ids in a normalised attribute, where `${…}` stands for an expression. */
+const ID_TOKENS = /(?:\$\{[^}]*\}|\S)+/gu;
 const LABELLED_BY = /^(?:aria-)?labelledby$/iu;
 
 type Attributes = {
@@ -97,6 +101,77 @@ const attributesOf = (element: AstNode): Attributes => {
   }
   return { spread, values };
 };
+
+const sourceOf = (source: string, node: unknown): string =>
+  isAstNode(node) && Array.isArray(node.range)
+    ? source.slice(node.range[0], node.range[1])
+    : "";
+
+/** An id as a template would hold it, however the attribute writes it. */
+const idIn = (source: string, value: unknown): string => {
+  const id =
+    isAstNode(value) && value.type === "JSXExpressionContainer"
+      ? value.expression
+      : value;
+  if (!isAstNode(id)) {
+    return "";
+  }
+  if (id.type === "Literal") {
+    return typeof id.value === "string" ? id.value : "";
+  }
+  const text = sourceOf(source, id);
+  return id.type === "TemplateLiteral" ? text.slice(1, -1) : `\${${text}}`;
+};
+
+/** A label that wraps whatever its caller hands it. */
+const holdsChildren = (source: string, element: AstNode) =>
+  everyNode(element).some(
+    (node) =>
+      node.type === "JSXExpressionContainer" &&
+      sourceOf(source, node.expression) === "children",
+  );
+
+const isBlankText = (node: unknown) =>
+  isAstNode(node) &&
+  node.type === "JSXText" &&
+  typeof node.value === "string" &&
+  node.value.trim() === "";
+
+/** The element drawn right before (-1) or after (1) this one. */
+const besideOf = (element: AstNode, step: -1 | 1): AstNode | null => {
+  const siblings =
+    isAstNode(element.parent) && Array.isArray(element.parent.children)
+      ? element.parent.children.filter((child) => !isBlankText(child))
+      : [];
+  const index = siblings.indexOf(element) + step;
+  const beside = index < 0 ? undefined : siblings.at(index);
+  return isAstNode(beside) ? beside : null;
+};
+
+const addAttribute =
+  (element: AstNode, name: string, value: string) => (fixer: Fixer) => {
+    const opening = element.openingElement;
+    const tag = isAstNode(opening) ? opening.name : null;
+    return isAstNode(tag)
+      ? fixer.insertTextAfter(tag, ` ${name}=${value}`)
+      : null;
+  };
+
+const holds = (element: AstNode, matches: (name: string) => boolean) =>
+  everyNode(element).some((node) => {
+    const name = elementName(node);
+    return name !== null && matches(name);
+  });
+
+/** The name a `const id = useId()` gives its id. */
+const madeIdName = (node: AstNode): string | null =>
+  node.type === "VariableDeclarator" &&
+  isIdentifier(node.id) &&
+  isAstNode(node.init) &&
+  node.init.type === "CallExpression" &&
+  isIdentifier(node.init.callee, "useId")
+    ? node.id.name
+    : null;
 
 type NamedImport = { imported: string; local: string; module: string };
 
@@ -147,37 +222,34 @@ export default {
         const tiedIds = new Set<string>();
         const captionIds = new Set<string>();
         const selects = new Set<string>();
+        const collected = [
+          controls,
+          holdable,
+          labels,
+          fields,
+          madeIds,
+          tiedIds,
+        ].concat(captionIds, selects);
 
         const textOf = (node: unknown): string =>
-          isAstNode(node) && Array.isArray(node.range)
-            ? context.sourceCode.text.slice(node.range[0], node.range[1])
-            : "";
-        const holds = (element: AstNode, matches: (name: string) => boolean) =>
-          everyNode(element).some((node) => {
-            const name = elementName(node);
-            return name !== null && matches(name);
-          });
+          sourceOf(context.sourceCode.text, node);
+        const idTextOf = (value: unknown) =>
+          idIn(context.sourceCode.text, value);
         /** Whether something outside this file, or a `htmlFor` in it, has the id. */
         const idIsTied = (id: unknown) => {
-          const text = textOf(id);
+          const text = idTextOf(id);
           return (
             text !== "" &&
             (tiedIds.has(text) ||
               !(
-                text.startsWith('"') ||
+                // Text of its own beside or instead of an expression.
+                text.replaceAll(/\$\{[^}]*\}/gu, "") !== "" ||
                 [...madeIds].some((made) =>
                   new RegExp(`\\b${made}\\b`, "u").test(text),
                 )
               ))
           );
         };
-        /** A label that wraps whatever its caller hands it. */
-        const holdsChildren = (element: AstNode) =>
-          everyNode(element).some(
-            (node) =>
-              node.type === "JSXExpressionContainer" &&
-              textOf(node.expression) === "children",
-          );
         const enforced = (element: AstNode) =>
           guardEnforcesLine({
             file: repoRelativeFilename(context),
@@ -186,16 +258,7 @@ export default {
           });
 
         const collectImports = (program: AstNode) => {
-          for (const set of [
-            controls,
-            holdable,
-            labels,
-            fields,
-            madeIds,
-            tiedIds,
-            captionIds,
-            selects,
-          ]) {
+          for (const set of collected) {
             set.clear();
           }
           for (const native of NATIVE_CONTROLS) {
@@ -223,23 +286,22 @@ export default {
 
         const collectTiedIds = (program: AstNode) => {
           for (const node of everyNode(program)) {
-            if (
-              node.type === "VariableDeclarator" &&
-              isIdentifier(node.id) &&
-              isAstNode(node.init) &&
-              node.init.type === "CallExpression" &&
-              isIdentifier(node.init.callee, "useId")
-            ) {
-              madeIds.add(node.id.name);
+            const made = madeIdName(node);
+            if (made !== null) {
+              madeIds.add(made);
             }
             const { values } = attributesOf(node);
             const tied = values.get("htmlFor");
             if (tied !== undefined) {
-              tiedIds.add(textOf(tied.value));
+              tiedIds.add(idTextOf(tied.value));
             }
             for (const [name, attribute] of values) {
               if (LABELLED_BY.test(name)) {
-                captionIds.add(textOf(attribute.value));
+                for (const [id] of idTextOf(attribute.value).matchAll(
+                  ID_TOKENS,
+                )) {
+                  captionIds.add(id);
+                }
               }
             }
           }
@@ -250,7 +312,7 @@ export default {
           let current = isAstNode(element.parent) ? element.parent : null;
           while (current !== null) {
             const name = elementName(current);
-            if (name !== null && labels.has(name)) {
+            if (name === "label" || (name !== null && labels.has(name))) {
               return true;
             }
             // `Select` hands its id to the trigger.
@@ -284,20 +346,18 @@ export default {
           ) {
             return;
           }
-          const placeholder = values.get("placeholder");
+          const label = besideOf(element, -1);
+          const htmlFor =
+            label !== null && labels.has(elementName(label) ?? "")
+              ? attributesOf(label).values.get("htmlFor")
+              : undefined;
           context.report({
             node: element,
             messageId: "unnamedControl",
             data: { control },
-            ...(placeholder === undefined
+            ...(htmlFor === undefined || values.has("id")
               ? {}
-              : {
-                  fix: (fixer) =>
-                    fixer.insertTextBefore(
-                      placeholder,
-                      `aria-label=${textOf(placeholder.value)} `,
-                    ),
-                }),
+              : { fix: addAttribute(element, "id", textOf(htmlFor.value)) }),
           });
         };
 
@@ -306,15 +366,26 @@ export default {
           if (
             spread ||
             values.has("htmlFor") ||
-            captionIds.has(textOf(values.get("id")?.value)) ||
+            captionIds.has(idTextOf(values.get("id")?.value)) ||
             LEGEND.test(textOf(values.get("render")?.value)) ||
             holds(element, (part) => holdable.has(part)) ||
-            holdsChildren(element) ||
+            holdsChildren(context.sourceCode.text, element) ||
             !enforced(element)
           ) {
             return;
           }
-          context.report({ node: element, messageId: "looseLabel" });
+          const control = besideOf(element, 1);
+          const id =
+            control !== null && controls.has(elementName(control) ?? "")
+              ? attributesOf(control).values.get("id")
+              : undefined;
+          context.report({
+            node: element,
+            messageId: "looseLabel",
+            ...(id === undefined
+              ? {}
+              : { fix: addAttribute(element, "htmlFor", textOf(id.value)) }),
+          });
         };
 
         return {

@@ -71,6 +71,8 @@ export type ConditionBuilderLabels = {
   clearDate: string;
   selectDate: string;
   today: string;
+  /** Accessible name of the operator select. */
+  operatorName: string;
   /** How an operator reads for a given value type. */
   operator: (valueType: FieldValueType, op: ConditionOperator) => string;
 };
@@ -694,7 +696,7 @@ const OperatorSelect = ({
       value={operator}
     >
       <SelectTrigger
-        aria-label={field.label}
+        aria-label={labels.operatorName}
         className="h-7 min-h-0 w-auto min-w-24"
         size="sm"
       >
@@ -746,7 +748,7 @@ const OperatorSelectFormula = ({
       value={operator}
     >
       <SelectTrigger
-        aria-label={labels.useFormula}
+        aria-label={labels.operatorName}
         className="h-7 min-h-0 w-auto min-w-24"
         size="sm"
       >

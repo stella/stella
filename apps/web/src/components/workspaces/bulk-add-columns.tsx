@@ -965,7 +965,7 @@ const DraftCard = ({
           aria-label={
             isWorkspace
               ? t("workspaces.properties.newColumnName")
-              : t("caseLaw.research.questionPlaceholder")
+              : t("knowledge.playbooks.askQuestionLabel")
           }
           autoComplete="off"
           autoFocus

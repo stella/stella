@@ -17,6 +17,7 @@
     "apps/desktop/src",
     "apps/outlook/src",
     "apps/web/src",
+    "packages/chat/src",
     "packages/mcp-apps/src",
     "packages/workspace-ui/src"
   ]

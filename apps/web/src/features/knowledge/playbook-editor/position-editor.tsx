@@ -431,7 +431,7 @@ export const PositionEditor = ({
         }
         title={
           <Input
-            aria-label={t("knowledge.playbooks.issuePlaceholder")}
+            aria-label={t("knowledge.playbooks.issueLabel")}
             aria-invalid={showErrors && errors.issue !== undefined}
             className="hover:border-input focus-visible:bg-background h-8 w-full border-transparent bg-transparent px-1.5 text-sm font-medium shadow-none"
             onChange={(e) => onChange({ ...position, issue: e.target.value })}
@@ -1147,7 +1147,7 @@ const IdealEditor = ({
       </div>
       {ideal.source === "inline" ? (
         <Textarea
-          aria-label={t("knowledge.playbooks.idealInlinePlaceholder")}
+          aria-label={t("knowledge.playbooks.idealInline")}
           className="min-h-[52px] text-sm"
           onChange={(e) => onChange({ source: "inline", text: e.target.value })}
           placeholder={t("knowledge.playbooks.idealInlinePlaceholder")}
@@ -1748,7 +1748,7 @@ const CheckEditor = ({
           value={check.expectation}
         >
           <SelectTrigger
-            aria-label={t("knowledge.playbooks.check")}
+            aria-label={t(CHECK_KIND_LABEL_KEYS.presence)}
             className="h-7 w-40 text-xs"
           >
             <SelectValue />

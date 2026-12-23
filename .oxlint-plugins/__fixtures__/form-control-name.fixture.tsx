@@ -34,6 +34,8 @@ export const Unnamed = () => {
     {/* oxlint-disable-next-line form-control-name/form-control-name */}
     <Input id="untied" />
     {/* oxlint-disable-next-line form-control-name/form-control-name */}
+    <Input id={`row-${unused}`} />
+    {/* oxlint-disable-next-line form-control-name/form-control-name */}
     <NumberInput inputProps={{ autoFocus: true }} />
     {/* oxlint-disable-next-line form-control-name/form-control-name */}
     <Checkbox />
@@ -69,6 +71,19 @@ export const Named = (props: { "aria-label": string }) => (
     <Label>
       <input name="kind" type="radio" />
       {t("common.kind")}
+    </Label>
+    <label>
+      {t("common.name")}
+      <Input />
+    </label>
+    <Label htmlFor={`${id}-date`}>{t("common.date")}</Label>
+    <Input id={`${id}-date`} />
+    <Label id={id} render={<span />}>
+      {t("common.name")}
+    </Label>
+    <Input aria-labelledby={`${id} unit`} />
+    <Label id="unit" render={<span />}>
+      {t("common.unit")}
     </Label>
     <Label render={<legend />}>{t("common.kind")}</Label>
     <div aria-labelledby="kinds" role="group">

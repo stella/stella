@@ -832,7 +832,7 @@ const ConditionQuestionBuilder = ({
         {t("templates.studio.conditionAskQuestionHelp")}
       </p>
       <Input
-        aria-label={t("templates.studio.conditionAskQuestionPlaceholder")}
+        aria-label={t("knowledge.playbooks.askQuestionLabel")}
         className="h-9 text-sm"
         onBlur={commit}
         onChange={(e) => setLabel(e.currentTarget.value)}

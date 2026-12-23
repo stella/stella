@@ -2471,6 +2471,7 @@ function FolderCreateActions({
   onCreateFolder,
 }: FolderCreateActionsProps) {
   const tCommon = useTranslations("common");
+  const t = useTranslations();
   const tSkills = useTranslations("knowledge.agentSkills");
   const [newFileOpen, setNewFileOpen] = useState(false);
   const [filename, setFilename] = useState("");
@@ -2512,7 +2513,7 @@ function FolderCreateActions({
         <PopoverContent className="w-64">
           <div className="flex flex-col gap-2">
             <Input
-              aria-label={tSkills("newFileFilenamePlaceholder")}
+              aria-label={t("sharepoint.save.fileName")}
               autoFocus
               onChange={(event) => setFilename(event.target.value)}
               onKeyDown={(event) => {
@@ -2624,7 +2625,7 @@ function RootAddMenu({
         <PopoverContent anchor={triggerRef} className="w-72">
           <div className="flex flex-col gap-2">
             <Input
-              aria-label={tSkills("newFilePathPlaceholder")}
+              aria-label={t("sharepoint.save.fileName")}
               autoFocus
               onChange={(event) => setPath(event.target.value)}
               onKeyDown={(event) => {

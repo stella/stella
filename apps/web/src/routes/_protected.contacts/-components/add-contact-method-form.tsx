@@ -11,6 +11,7 @@ export const AddContactMethodForm = ({
   buttonLabel,
   disabled,
   inputMode,
+  label,
   maxLength,
   onSubmit,
   onValueChange,
@@ -21,6 +22,7 @@ export const AddContactMethodForm = ({
   buttonLabel: string;
   disabled: boolean;
   inputMode?: "email" | "tel";
+  label: string;
   maxLength?: number;
   onSubmit: () => void;
   onValueChange: (value: string) => void;
@@ -36,7 +38,7 @@ export const AddContactMethodForm = ({
     layout="inline"
   >
     <Input
-      aria-label={placeholder}
+      aria-label={label}
       className="h-8 min-w-0 flex-1 text-sm"
       disabled={disabled}
       inputMode={inputMode}
