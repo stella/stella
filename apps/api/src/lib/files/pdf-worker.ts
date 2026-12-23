@@ -33,6 +33,7 @@ import {
   DARKLINE_ENCRYPTED,
   openDarklineDocument,
 } from "@/api/lib/files/darkline-document";
+import { readBookLines } from "@/api/lib/files/pdf-break-marks";
 import { renderPdfFirstPagePng } from "@/api/lib/files/pdf-first-page";
 import {
   readPdfGlyphPages,
@@ -222,7 +223,7 @@ try {
         const content =
           operationName === PDF_WORKER_OPERATION.verificationPages
             ? pdf.glyphs(index).map(verificationPage)
-            : pdf.lines(index).map((lines) => ({
+            : readBookLines(pdf, index).map((lines) => ({
                 text: lines.map((line) => line.text).join("\n"),
                 // Darkline measures from the top left. The reader uses PDF user space.
                 lineBoxes: lines.map(({ x, y, width, height }) => ({
