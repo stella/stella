@@ -8,6 +8,10 @@ import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
 import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
+import {
+  libraryPeopleColumns,
+  withContributors,
+} from "@/api/lib/library/contributors";
 import { libraryEdit } from "@/api/lib/library/last-editor";
 import { noResourceSetUpdates } from "@/api/lib/resource-set-realtime";
 
@@ -28,7 +32,7 @@ const config = {
       "Updates bibliographic metadata on a single internal library work row.",
   },
   description:
-    "Update bibliographic metadata (title, authors, kind, language, jurisdiction, primary act ELI) for an internal library work.",
+    "Update bibliographic metadata (title, people with their roles, kind, language, jurisdiction, primary act ELI) for an internal library work.",
   permissions: { libraryWork: ["update"] },
   accountAccess: ACCOUNT_ACCESS.sandbox,
   mcp: {
@@ -67,7 +71,7 @@ const updateLibraryWork = createSafeRootHandler(
           .update(libraryWorks)
           .set({
             ...(body.title !== undefined ? { title: body.title } : {}),
-            ...(body.authors !== undefined ? { authors: body.authors } : {}),
+            ...libraryPeopleColumns(body),
             ...(body.workKind !== undefined ? { workKind: body.workKind } : {}),
             ...(body.language !== undefined ? { language: body.language } : {}),
             ...(body.jurisdiction !== undefined
@@ -96,6 +100,10 @@ const updateLibraryWork = createSafeRootHandler(
           resourceId: row.id,
           changes: {
             title: { old: existing.title, new: row.title },
+            contributors: {
+              old: withContributors(existing).contributors,
+              new: withContributors(row).contributors,
+            },
             workKind: { old: existing.workKind, new: row.workKind },
             primaryActEli: {
               old: existing.primaryActEli,
@@ -118,7 +126,7 @@ const updateLibraryWork = createSafeRootHandler(
       );
     }
 
-    return Result.ok(updated);
+    return Result.ok(withContributors(updated));
   },
 );
 

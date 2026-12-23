@@ -32,6 +32,7 @@ import {
   listLibraryWorkIds,
   type ListLibraryWorkIdsOptions,
 } from "@/api/lib/library/library-work-page";
+import { withContributors } from "@/api/lib/library/contributors";
 import type {
   UnbackedProjectionKeys,
   UnprojectedColumns,
@@ -267,7 +268,7 @@ export const listLibraryWorks = async ({
       /** Whether a listed work has editions or revisions beyond the read. */
       editionsTruncated,
       items: works.map((work) => ({
-        ...work,
+        ...withContributors(work),
         editions: arrayOrEmpty(editionsByWork.get(work.id)),
         collectionIds: arrayOrEmpty(collectionIdsByWork.get(work.id)),
       })),

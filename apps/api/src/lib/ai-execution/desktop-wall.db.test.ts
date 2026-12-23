@@ -62,6 +62,7 @@ import { RECAP_PROMPT_VERSION } from "@/api/handlers/chat/thread-recap";
 import type { ChatMessage } from "@/api/handlers/chat/types";
 import { createRewriteClause } from "@/api/handlers/clauses/rewrite";
 import { createClauseVersionSummarize } from "@/api/handlers/clauses/versions/summarize";
+import { createExtractLibraryTitlePage } from "@/api/handlers/library/title-pages/extract";
 import { createSuggestPrompt } from "@/api/handlers/properties/prompt/suggest";
 import { createRefineSearchEndpoint } from "@/api/handlers/search/refine";
 import { createSummarizeSearchEndpoint } from "@/api/handlers/search/summarize";
@@ -522,7 +523,11 @@ const chartDecisions = (kind: "bar" | "line") => {
 };
 
 /** What the cloud answers each structured kind with: the one its schema takes. */
+/** The one name the proof's book prints. */
+const TITLE_PAGE_NAME = "Institute of Fictional Law";
+
 const CLOUD_OBJECTS: readonly unknown[] = [
+  { people: [], placeOfPublication: null },
   CLOUD_DESCRIPTION,
   { markdown: skillMarkdown("Cloud draft."), resources: [] },
   { markdown: skillMarkdown("Cloud revision."), summary: "Cloud summary." },
@@ -1023,6 +1028,21 @@ const OWNED_KIND_DRIVERS: Record<
       read: (answered) => answered["content"],
     });
   },
+  "library.read-title-page": async (deps) =>
+    await driveHandler({
+      actionKind: "library.read-title-page",
+      handler: createExtractLibraryTitlePage(deps),
+      input: {
+        body: {
+          file: new File(
+            [`# Fictional contracts\n\n${TITLE_PAGE_NAME}\n`],
+            "book.md",
+            { type: "text/markdown" },
+          ),
+        },
+      },
+      read: (answered) => JSON.stringify(answered["contributors"]),
+    }),
   "skills.generate-draft": async (deps) =>
     await driveHandler({
       actionKind: "skills.generate-draft",
@@ -1317,6 +1337,18 @@ const OWNED_KIND_ANSWERS: Record<
     }),
   "properties.suggest-prompt": (nonce) => nonce,
   "skills.rewrite-resource": (nonce) => nonce,
+  "library.read-title-page": () =>
+    JSON.stringify({
+      people: [
+        {
+          kind: "organization",
+          role: "author",
+          surnameOrName: TITLE_PAGE_NAME,
+          givenName: null,
+        },
+      ],
+      placeOfPublication: null,
+    }),
   "skills.generate-draft": (nonce) =>
     JSON.stringify({ markdown: skillMarkdown(nonce), resources: [] }),
   "skills.draft-from-chat": (nonce) =>
@@ -1367,6 +1399,7 @@ const OWNED_KIND_ANSWER_TURNS: Record<
   "templates.suggest-fields": 2,
   "properties.suggest-prompt": 1,
   "skills.rewrite-resource": 1,
+  "library.read-title-page": 2,
   "skills.generate-draft": 2,
   "skills.draft-from-chat": 2,
   "skills.propose-from-comments": 2,
@@ -1388,12 +1421,14 @@ const OWNED_KIND_ANSWER_TURNS: Record<
 
 /**
  * What shows a kind's answer came from the computer, when its answer cannot
- * carry the nonce: a chart plan's choices name no free text.
+ * carry the nonce.
  */
 const ANSWER_MARKERS: Partial<
   Record<(typeof OWNED_COMPLETION_KINDS)[number], (nonce: string) => string>
 > = {
   "chat.table-chart": () => "bar",
+  // Only names the file prints pass, and the file knows no nonce.
+  "library.read-title-page": () => TITLE_PAGE_NAME,
   "case-law.search-refine": alnumToken,
   "case-law.search-expand": (nonce) =>
     `jistota${alnumToken(nonce).slice(0, 12)}`,

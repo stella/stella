@@ -33,7 +33,7 @@ import {
 } from "@/api/lib/rate-limit/action-desktop-paths";
 import type { ActionKind } from "@/api/lib/rate-limit/action-kinds";
 import {
-  type generateTanStackObjectForTask,
+  generateTanStackObjectForTask,
   type generateTanStackTextForTask,
   withGenerationDeadline,
 } from "@/api/lib/tanstack-ai-generate";
@@ -258,6 +258,12 @@ export const customerCompletionDeps = (
     pollMs: COMPLETION_POLL_MS,
   };
 };
+
+/** The same for a structured answer, with the cloud generation it falls back to. */
+export const customerObjectDeps = (safeDb: SafeDb): CustomerObjectDeps => ({
+  ...customerCompletionDeps(safeDb),
+  generateObject: generateTanStackObjectForTask,
+});
 
 type RunAnswerOptions = {
   deps: CustomerCompletionDeps;

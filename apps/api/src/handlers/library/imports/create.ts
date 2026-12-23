@@ -9,6 +9,7 @@ import {
   LIBRARY_ISBN_MAX_LENGTH,
   LIBRARY_JURISDICTION_MAX_LENGTH,
   LIBRARY_LANGUAGE_MAX_LENGTH,
+  LIBRARY_PUBLICATION_PLACE_MAX_LENGTH,
   LIBRARY_PUBLICATION_YEAR_MAX,
   LIBRARY_PUBLICATION_YEAR_MIN,
   LIBRARY_PUBLISHER_MAX_LENGTH,
@@ -19,6 +20,7 @@ import {
   LIBRARY_WORK_NOT_FOUND_CODE,
   LIBRARY_WORK_TITLE_MAX_LENGTH,
 } from "@stll/api-contract/library";
+import { libraryContributorsSchema } from "@stll/api-contract/library-contributors";
 import { LIBRARY_IMPORT_MAX_FILES } from "@stll/api-contract/library-markdown";
 import { Temporal } from "@stll/time";
 
@@ -55,6 +57,11 @@ import {
   type MultiPartRevisionInput,
 } from "@/api/lib/library/assemble-revision";
 import {
+  libraryPeopleColumns,
+  namesPeopleOnce,
+  PEOPLE_GIVEN_TWICE_MESSAGE,
+} from "@/api/lib/library/contributors";
+import {
   cutoffOfNewEdition,
   type DerivedLibraryFileMetadata,
   statedActOfFiles,
@@ -90,45 +97,56 @@ const importPartManifestSchema = v.strictObject({
   volumeLabel: v.optional(v.nullable(trimmedString(128))),
 });
 
-export const importCommitManifestSchema = v.strictObject({
-  mode: v.picklist(["new_work", "new_edition", "append_parts"]),
-  workId: v.optional(resourceIdSchema("libraryWork")),
-  editionId: v.optional(resourceIdSchema("libraryEdition")),
-  title: v.optional(trimmedString(LIBRARY_WORK_TITLE_MAX_LENGTH)),
-  authors: v.optional(
-    v.pipe(
-      v.array(trimmedString(LIBRARY_WORK_AUTHOR_MAX_LENGTH)),
-      v.maxLength(LIBRARY_WORK_AUTHORS_MAX_COUNT),
-    ),
-  ),
-  workKind: v.optional(v.picklist(LIBRARY_WORK_KINDS)),
-  editionLabel: v.optional(trimmedString(LIBRARY_EDITION_LABEL_MAX_LENGTH)),
-  publicationYear: v.optional(
-    v.nullable(
+export const importCommitManifestSchema = v.pipe(
+  v.strictObject({
+    mode: v.picklist(["new_work", "new_edition", "append_parts"]),
+    workId: v.optional(resourceIdSchema("libraryWork")),
+    editionId: v.optional(resourceIdSchema("libraryEdition")),
+    title: v.optional(trimmedString(LIBRARY_WORK_TITLE_MAX_LENGTH)),
+    authors: v.optional(
       v.pipe(
-        v.number(),
-        v.integer(),
-        v.minValue(LIBRARY_PUBLICATION_YEAR_MIN),
-        v.maxValue(LIBRARY_PUBLICATION_YEAR_MAX),
+        v.array(trimmedString(LIBRARY_WORK_AUTHOR_MAX_LENGTH)),
+        v.maxLength(LIBRARY_WORK_AUTHORS_MAX_COUNT),
       ),
     ),
-  ),
-  publisher: v.optional(
-    v.nullable(trimmedString(LIBRARY_PUBLISHER_MAX_LENGTH)),
-  ),
-  isbn: v.optional(v.nullable(trimmedString(LIBRARY_ISBN_MAX_LENGTH))),
-  language: v.optional(v.nullable(trimmedString(LIBRARY_LANGUAGE_MAX_LENGTH))),
-  jurisdiction: v.optional(
-    v.nullable(trimmedString(LIBRARY_JURISDICTION_MAX_LENGTH)),
-  ),
-  primaryActEli: v.optional(v.nullable(trimmedString(LIBRARY_ELI_MAX_LENGTH))),
-  editorialCutoffDate: v.optional(editorialCutoffDateSchema),
-  parts: v.pipe(
-    v.array(importPartManifestSchema),
-    v.minLength(1),
-    v.maxLength(LIBRARY_IMPORT_MAX_FILES),
-  ),
-});
+    contributors: v.optional(libraryContributorsSchema),
+    workKind: v.optional(v.picklist(LIBRARY_WORK_KINDS)),
+    editionLabel: v.optional(trimmedString(LIBRARY_EDITION_LABEL_MAX_LENGTH)),
+    publicationYear: v.optional(
+      v.nullable(
+        v.pipe(
+          v.number(),
+          v.integer(),
+          v.minValue(LIBRARY_PUBLICATION_YEAR_MIN),
+          v.maxValue(LIBRARY_PUBLICATION_YEAR_MAX),
+        ),
+      ),
+    ),
+    publisher: v.optional(
+      v.nullable(trimmedString(LIBRARY_PUBLISHER_MAX_LENGTH)),
+    ),
+    publicationPlace: v.optional(
+      v.nullable(trimmedString(LIBRARY_PUBLICATION_PLACE_MAX_LENGTH)),
+    ),
+    isbn: v.optional(v.nullable(trimmedString(LIBRARY_ISBN_MAX_LENGTH))),
+    language: v.optional(
+      v.nullable(trimmedString(LIBRARY_LANGUAGE_MAX_LENGTH)),
+    ),
+    jurisdiction: v.optional(
+      v.nullable(trimmedString(LIBRARY_JURISDICTION_MAX_LENGTH)),
+    ),
+    primaryActEli: v.optional(
+      v.nullable(trimmedString(LIBRARY_ELI_MAX_LENGTH)),
+    ),
+    editorialCutoffDate: v.optional(editorialCutoffDateSchema),
+    parts: v.pipe(
+      v.array(importPartManifestSchema),
+      v.minLength(1),
+      v.maxLength(LIBRARY_IMPORT_MAX_FILES),
+    ),
+  }),
+  v.check((book) => namesPeopleOnce(book), PEOPLE_GIVEN_TWICE_MESSAGE),
+);
 
 type ImportCommitManifest = v.InferOutput<typeof importCommitManifestSchema>;
 
@@ -823,7 +841,7 @@ const persistLibraryImportRows = async ({
         id: targetWorkId,
         organizationId,
         title: manifest.title ?? firstPart.safeFilename,
-        authors: manifest.authors ? [...manifest.authors] : [],
+        ...libraryPeopleColumns(manifest),
         workKind: manifest.workKind ?? "commentary",
         language: manifest.language ?? null,
         jurisdiction: manifest.jurisdiction ?? null,
@@ -841,6 +859,7 @@ const persistLibraryImportRows = async ({
         editionLabel: manifest.editionLabel ?? null,
         publicationYear: manifest.publicationYear ?? null,
         publisher: manifest.publisher ?? null,
+        publicationPlace: manifest.publicationPlace ?? null,
         isbn: manifest.isbn ?? null,
         primaryActEliOverride:
           manifest.mode === "new_edition"

@@ -775,6 +775,7 @@ const OUTSIDE_THE_CHAT_SURFACE: Readonly<Record<string, string>> = {
   "handlers/case-law/decisions/search-refine.ts": "case-law search",
   "handlers/clauses/rewrite.ts": "clause library",
   "handlers/contacts/extract-procuracao.ts": "contacts",
+  "handlers/library/title-pages/extract.ts": "library",
   "handlers/document-reviews/reference-positions.ts": "document review",
   "handlers/entities/placements/suggest.ts": "entity placement",
   "handlers/playbooks/derive-ask.ts": "playbooks",

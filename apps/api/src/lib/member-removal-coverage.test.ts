@@ -312,6 +312,7 @@ const JSON_COLUMNS_WITHOUT_MEMBER_REFERENCES = [
   "library_sections.page_provenance",
   "library_source_files.derived_metadata",
   "library_works.authors",
+  "library_works.contributors",
 ] as const;
 
 /** Member references both removal paths keep, and why. */

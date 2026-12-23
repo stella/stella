@@ -9,6 +9,10 @@ import {
   LIBRARY_ELI_MAX_LENGTH,
   LIBRARY_ISBN_MAX_LENGTH,
   LIBRARY_JURISDICTION_MAX_LENGTH,
+  LIBRARY_PUBLICATION_PLACE_MAX_LENGTH,
+  LIBRARY_PUBLICATION_YEAR_MAX,
+  LIBRARY_PUBLICATION_YEAR_MIN,
+  LIBRARY_PUBLISHER_MAX_LENGTH,
   LIBRARY_UNFILED,
   LIBRARY_WORK_AUTHOR_MAX_LENGTH,
   LIBRARY_WORK_AUTHORS_MAX_COUNT,
@@ -18,6 +22,7 @@ import {
   LIBRARY_WORK_SORTS,
   LIBRARY_WORK_TITLE_MAX_LENGTH,
 } from "@stll/api-contract/library";
+import { libraryContributorsSchema } from "@stll/api-contract/library-contributors";
 
 import {
   displayNameSchema,
@@ -27,6 +32,10 @@ import {
   searchQueryParamSchema,
   uuidSchema,
 } from "@/api/lib/custom-schema";
+import {
+  namesPeopleOnce,
+  PEOPLE_GIVEN_TWICE_MESSAGE,
+} from "@/api/lib/library/contributors";
 import { LIMITS } from "@/api/lib/limits";
 
 const trimmedString = (maxLength: number) =>
@@ -108,32 +117,70 @@ export const searchLibraryEditionQuerySchema = v.strictObject({
   query: trimmedString(200),
 });
 
-export const createLibraryWorkBodySchema = v.strictObject({
-  title: trimmedString(LIBRARY_WORK_TITLE_MAX_LENGTH),
-  authors: v.exactOptional(
-    v.pipe(
-      v.array(trimmedString(LIBRARY_WORK_AUTHOR_MAX_LENGTH)),
-      v.maxLength(LIBRARY_WORK_AUTHORS_MAX_COUNT),
+export const createLibraryWorkBodySchema = v.pipe(
+  v.strictObject({
+    title: trimmedString(LIBRARY_WORK_TITLE_MAX_LENGTH),
+    authors: v.exactOptional(
+      v.pipe(
+        v.array(trimmedString(LIBRARY_WORK_AUTHOR_MAX_LENGTH)),
+        v.maxLength(LIBRARY_WORK_AUTHORS_MAX_COUNT),
+      ),
     ),
-  ),
-  workKind: v.exactOptional(v.picklist(LIBRARY_WORK_KINDS)),
-  language: v.exactOptional(nullableTrimmedString(16)),
-  jurisdiction: v.exactOptional(nullableTrimmedString(16)),
-  primaryActEli: v.exactOptional(nullableTrimmedString(LIBRARY_ELI_MAX_LENGTH)),
-});
+    contributors: v.exactOptional(libraryContributorsSchema),
+    workKind: v.exactOptional(v.picklist(LIBRARY_WORK_KINDS)),
+    language: v.exactOptional(nullableTrimmedString(16)),
+    jurisdiction: v.exactOptional(nullableTrimmedString(16)),
+    primaryActEli: v.exactOptional(
+      nullableTrimmedString(LIBRARY_ELI_MAX_LENGTH),
+    ),
+  }),
+  v.check((book) => namesPeopleOnce(book), PEOPLE_GIVEN_TWICE_MESSAGE),
+);
 
-export const updateLibraryWorkBodySchema = v.strictObject({
+export const updateLibraryWorkBodySchema = v.pipe(
+  v.strictObject({
+    title: v.exactOptional(trimmedString(LIBRARY_WORK_TITLE_MAX_LENGTH)),
+    authors: v.exactOptional(
+      v.pipe(
+        v.array(trimmedString(LIBRARY_WORK_AUTHOR_MAX_LENGTH)),
+        v.maxLength(LIBRARY_WORK_AUTHORS_MAX_COUNT),
+      ),
+    ),
+    contributors: v.exactOptional(libraryContributorsSchema),
+    workKind: v.exactOptional(v.picklist(LIBRARY_WORK_KINDS)),
+    language: v.exactOptional(nullableTrimmedString(16)),
+    jurisdiction: v.exactOptional(nullableTrimmedString(16)),
+    primaryActEli: v.exactOptional(
+      nullableTrimmedString(LIBRARY_ELI_MAX_LENGTH),
+    ),
+  }),
+  v.check((book) => namesPeopleOnce(book), PEOPLE_GIVEN_TWICE_MESSAGE),
+);
+
+/** A book as its reader corrects it: the work and the edition together. */
+export const updateLibraryEditionBodySchema = v.strictObject({
   title: v.exactOptional(trimmedString(LIBRARY_WORK_TITLE_MAX_LENGTH)),
-  authors: v.exactOptional(
-    v.pipe(
-      v.array(trimmedString(LIBRARY_WORK_AUTHOR_MAX_LENGTH)),
-      v.maxLength(LIBRARY_WORK_AUTHORS_MAX_COUNT),
+  contributors: v.exactOptional(libraryContributorsSchema),
+  editionLabel: v.exactOptional(
+    nullableTrimmedString(LIBRARY_EDITION_LABEL_MAX_LENGTH),
+  ),
+  publicationYear: v.exactOptional(
+    v.nullable(
+      v.pipe(
+        v.number(),
+        v.integer(),
+        v.minValue(LIBRARY_PUBLICATION_YEAR_MIN),
+        v.maxValue(LIBRARY_PUBLICATION_YEAR_MAX),
+      ),
     ),
   ),
-  workKind: v.exactOptional(v.picklist(LIBRARY_WORK_KINDS)),
-  language: v.exactOptional(nullableTrimmedString(16)),
-  jurisdiction: v.exactOptional(nullableTrimmedString(16)),
-  primaryActEli: v.exactOptional(nullableTrimmedString(LIBRARY_ELI_MAX_LENGTH)),
+  publisher: v.exactOptional(
+    nullableTrimmedString(LIBRARY_PUBLISHER_MAX_LENGTH),
+  ),
+  publicationPlace: v.exactOptional(
+    nullableTrimmedString(LIBRARY_PUBLICATION_PLACE_MAX_LENGTH),
+  ),
+  isbn: v.exactOptional(nullableTrimmedString(LIBRARY_ISBN_MAX_LENGTH)),
 });
 
 const LIBRARY_WORKS_MAX_PAGE_SIZE = 100;

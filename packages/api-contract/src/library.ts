@@ -160,6 +160,10 @@ export const LIBRARY_SECTION_NOT_FOUND_CODE =
 /** Refusal code returned when an uploaded library source file is empty. */
 export const LIBRARY_SOURCE_EMPTY_CODE = "library_source_empty" as const;
 
+/** Refusal code returned when a book's first pages hold no text to read. */
+export const LIBRARY_TITLE_PAGE_UNREADABLE_CODE =
+  "library_title_page_unreadable" as const;
+
 /** Refusal code returned when a library collection does not exist in the org. */
 export const LIBRARY_COLLECTION_NOT_FOUND_CODE =
   "library_collection_not_found" as const;
@@ -195,6 +199,7 @@ export const LIBRARY_EDITION_LABEL_MAX_LENGTH = 128;
 export const LIBRARY_PUBLICATION_YEAR_MIN = 1400;
 export const LIBRARY_PUBLICATION_YEAR_MAX = 2100;
 export const LIBRARY_PUBLISHER_MAX_LENGTH = 160;
+export const LIBRARY_PUBLICATION_PLACE_MAX_LENGTH = 160;
 export const LIBRARY_ISBN_MAX_LENGTH = 32;
 export const LIBRARY_JURISDICTION_MIN_LENGTH = 2;
 export const LIBRARY_JURISDICTION_MAX_LENGTH = 16;
