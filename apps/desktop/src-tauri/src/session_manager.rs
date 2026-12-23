@@ -1,5 +1,5 @@
 use crate::logging::best_effort;
-use crate::unanswered_upload::{self, RetiredDocument, UnansweredUpload};
+use crate::unanswered_upload::{UnansweredUpload, UploadInFlight, UploadsInFlight};
 use futures_util::{StreamExt, future::join_all};
 use notify::{
   Event, EventKind, RecommendedWatcher, RecursiveMode, Watcher,
@@ -194,6 +194,7 @@ struct SyncCheckpointInput {
   fingerprint: FileFingerprint,
   last_local_sha: String,
   pending_finalize: bool,
+  upload: UploadInFlight,
 }
 
 impl DesktopSession {
@@ -288,6 +289,7 @@ pub struct SessionManager {
   store_access: SessionStoreAccess,
   account_owner: Option<AccountOwner>,
   retired_sessions: Vec<RetiredSession>,
+  uploads_in_flight: UploadsInFlight,
   file_system: Arc<dyn SessionFileSystem>,
   open_file_probe: Arc<dyn OpenFileProbe>,
   #[cfg(test)]
@@ -769,6 +771,7 @@ impl SessionManager {
       store_access: SessionStoreAccess::Pending,
       account_owner: None,
       retired_sessions: Vec::new(),
+      uploads_in_flight: UploadsInFlight::default(),
       file_system: Arc::new(LocalSessionFileSystem),
       open_file_probe: default_open_file_probe(),
       #[cfg(test)]
@@ -994,10 +997,12 @@ impl SessionManager {
         continue;
       }
       let root = self.edit_root.clone();
+      let uploads = self.uploads_in_flight.clone();
       let result = tokio::task::spawn_blocking(move || {
         let result = document_sessions::retire_session(
           &mut record,
           &root,
+          &uploads,
           &document_sessions::NativeRetirementIo,
         );
         (record, result)
@@ -1018,7 +1023,7 @@ impl SessionManager {
       changed = true;
     }
     self.retired_sessions.retain(|record| {
-      !(record.finished() && matches!(record.copy, CopyRetirement::Removed))
+      !(record.finished() && matches!(record.copy, CopyRetirement::Removed { .. }))
     });
     if changed {
       self.persist_sessions_result().await?;
@@ -1038,7 +1043,7 @@ impl SessionManager {
 
   fn recovery_snapshot(&self) -> DocumentRecoverySnapshot {
     let recoverable =
-      |record: &&RetiredSession| !matches!(record.copy, CopyRetirement::Removed);
+      |record: &&RetiredSession| !matches!(record.copy, CopyRetirement::Removed { .. });
     let edits = self
       .retired_sessions
       .iter()
@@ -1053,7 +1058,7 @@ impl SessionManager {
         status: match record.copy {
           CopyRetirement::Pending { .. } => RecoveryStatus::Pending,
           CopyRetirement::Quarantined { .. } => RecoveryStatus::Available,
-          CopyRetirement::Removed => {
+          CopyRetirement::Removed { .. } => {
             unreachable!("removed copies are not recovery entries")
           }
         },
@@ -2083,6 +2088,9 @@ impl SessionManager {
       fingerprint,
       last_local_sha: session.last_local_sha.clone(),
       pending_finalize: session.pending_finalize,
+      upload: self
+        .uploads_in_flight
+        .begin(Path::new(&session.file_path), &session.session_token),
     })
   }
 
@@ -2223,59 +2231,12 @@ impl SessionManager {
     }
   }
 
-  /// An upload prepared before its session was retired writes its copy after
-  /// the retirement looked for one.
-  async fn retire_late_upload(&self, session_id: &str, file_path: &str) {
-    if self.sessions.contains_key(session_id) {
-      return;
-    }
-    let source = PathBuf::from(file_path);
-    let copy = self
-      .retired_sessions
-      .iter()
-      .find(|record| record.session_id == session_id)
-      .map(|record| record.copy.clone());
-    let retired = match copy {
-      // Its own retirement is still to come and takes the copy along.
-      Some(CopyRetirement::Pending { .. }) => return,
-      Some(CopyRetirement::Quarantined {
-        path, landed_sha, ..
-      }) => tokio::task::spawn_blocking(move || {
-        let found = if path.exists() {
-          RetiredDocument::Present
-        } else {
-          RetiredDocument::Missing
-        };
-        unanswered_upload::retire_with_document(
-          &source,
-          &path,
-          found,
-          landed_sha.as_deref(),
-        )
-        .map(|_| ())
-      })
-      .await
-      .map_err(|error| error.to_string())
-      .flatten(),
-      // The document is in a version, or was gone before this upload began.
-      Some(CopyRetirement::Removed) | None => {
-        UnansweredUpload::beside(&source, "").discard().await;
-        Ok(())
-      }
-    };
-    if let Err(error) = retired {
-      tracing::warn!(%error, "failed to retire a late upload copy");
-    }
-  }
-
   async fn do_sync_checkpoint(
     client: &DesktopHttpClient,
     file_system: &dyn SessionFileSystem,
     input: &SyncCheckpointInput,
   ) -> CheckpointResult {
-    let unanswered =
-      UnansweredUpload::beside(Path::new(&input.file_path), &input.session_token);
-    let resent = match unanswered.read().await {
+    let resent = match input.upload.copy.read().await {
       Ok(bytes) => bytes,
       Err(e) => {
         return CheckpointResult::Error(format!("Failed to read the last upload: {e}"));
@@ -2302,7 +2263,7 @@ impl SessionManager {
       }
       // Without the copy the save still goes ahead; only a lost reply would
       // then need the document to stay as it was sent.
-      if let Err(error) = unanswered.keep(&file_bytes).await {
+      if let Err(error) = input.upload.keep(&file_bytes).await {
         tracing::warn!(%error, "failed to keep a copy of the upload");
       }
     }
@@ -3384,12 +3345,12 @@ pub async fn retry_session(manager: Arc<Mutex<SessionManager>>, session_id: &str
         let result =
           SessionManager::do_sync_checkpoint(&client, file_system.as_ref(), &input)
             .await;
+        // Its copy is written by now, so an answer may end the session at once.
+        drop(input.upload);
         let mut mgr = manager.lock().await;
-        let ready = mgr
+        mgr
           .apply_checkpoint(session_id, input.fingerprint, input.generation, result)
-          .await;
-        mgr.retire_late_upload(session_id, &input.file_path).await;
-        ready
+          .await
       }
       None => manager
         .lock()
@@ -3660,6 +3621,7 @@ fn chrono_now() -> String {
 )]
 mod tests {
   use super::*;
+  use crate::unanswered_upload::UploadRetired;
   use std::io::{Cursor, Write};
   use zip::write::SimpleFileOptions;
 
@@ -3908,6 +3870,7 @@ mod tests {
       source,
       path: destination,
       landed_sha,
+      upload: UploadRetired::recorded(),
     };
     manager
       .retry_retired_sessions(RetirementPass::ObserveEditors)
@@ -4183,7 +4146,7 @@ mod tests {
           .or_else(|_| std::fs::read(destination))
           .ok(),
         CopyRetirement::Quarantined { path, .. } => std::fs::read(path).ok(),
-        CopyRetirement::Removed => None,
+        CopyRetirement::Removed { .. } => None,
       }
     }
   }
@@ -4457,6 +4420,7 @@ mod tests {
     record.copy = CopyRetirement::Quarantined {
       source: PathBuf::from("/unused"),
       landed_sha: None,
+      upload: UploadRetired::recorded(),
       path: manager
         .quarantine_root()
         .join(owner.as_str())
@@ -5142,7 +5106,11 @@ mod tests {
           crate::local_store::write_test_fixture(&source, bytes).unwrap();
         }
         let upload = UnansweredUpload::beside(&source, "token");
-        upload.keep(b"sent").await.unwrap();
+        UploadsInFlight::default()
+          .begin(&source, "token")
+          .keep(b"sent")
+          .await
+          .unwrap();
 
         if matches!(ending, Ending::MissingToken) {
           manager
@@ -5169,6 +5137,7 @@ mod tests {
           document_sessions::retire_session(
             record,
             &manager.edit_root,
+            &manager.uploads_in_flight,
             &document_sessions::NativeRetirementIo,
           )
           .unwrap();
@@ -5192,46 +5161,75 @@ mod tests {
     }
   }
 
-  /// An upload that was prepared before a sign-out keeps its copy after it.
+  /// The copy of an upload that was prepared before a sign-out is written after
+  /// it. The app may stop at any point in between.
   #[tokio::test]
-  async fn a_late_upload_copy_is_retired_with_its_ended_session() {
-    let (manager, fs, _) = idle_test_manager();
-    let (base_url, _, server) = upload_server(vec![None]).await;
-    let mut mgr = manager.lock().await;
-    let session = mgr.sessions.get_mut("idle-0").unwrap();
-    session.api_base_url = base_url;
-    let path = session.file_path.clone();
-    crate::local_store::create_private_dir(Path::new(&path).parent().unwrap()).unwrap();
-    fs.put(&path, b"first edit", 2);
-    let input = mgr.prepare_checkpoint("idle-0").await.unwrap();
-    let client = mgr.http_client.clone();
-    mgr.sessions.remove("idle-0");
-    let recovered = mgr.quarantine_root().join("idle-0/document.docx");
-    crate::local_store::create_private_dir(recovered.parent().unwrap()).unwrap();
-    crate::local_store::write_test_fixture(&recovered, b"first edit").unwrap();
-    let mut record = RetiredSession::plan(
-      persisted_session_for_test("idle-0"),
-      CheckpointLanding::Unconfirmed,
-      &mgr.quarantine_root(),
-    )
-    .unwrap();
-    record.copy = CopyRetirement::Quarantined {
-      source: PathBuf::from(&path),
-      path: recovered.clone(),
-      landed_sha: None,
-    };
-    mgr.retired_sessions.push(record);
+  async fn a_session_ends_only_after_its_last_upload() {
+    for restarts in [false, true] {
+      let (manager, fs, _) = idle_test_manager();
+      let (base_url, _, server) = upload_server(vec![None]).await;
+      let mut mgr = manager.lock().await;
+      let owner = AccountOwner::fixture("account");
+      mgr.account_owner = Some(owner);
+      mgr.sessions.retain(|id, _| id == "idle-0");
+      let session = mgr.sessions.get_mut("idle-0").unwrap();
+      session.api_base_url = base_url;
+      session.editor_state = EditorState::Closed;
+      let source = PathBuf::from(&session.file_path);
+      crate::local_store::create_private_dir(source.parent().unwrap()).unwrap();
+      crate::local_store::write_test_fixture(&source, b"earlier").unwrap();
+      fs.put(&source.to_string_lossy(), b"sent", 2);
+      let input = mgr.prepare_checkpoint("idle-0").await.unwrap();
 
-    SessionManager::do_sync_checkpoint(&client, fs.as_ref(), &input).await;
-    let upload = UnansweredUpload::beside(Path::new(&path), &input.session_token);
-    assert!(upload.is_waiting().await);
-    mgr.retire_late_upload("idle-0", &path).await;
-    assert!(!upload.is_waiting().await);
-    assert_eq!(std::fs::read(&recovered).unwrap(), b"first edit");
-    let root = mgr.store_path.parent().unwrap().to_path_buf();
-    drop(mgr);
-    server.abort();
-    std::fs::remove_dir_all(root).unwrap();
+      mgr.set_account_owner(None).await.unwrap();
+      // The test keychain may refuse; only the copy is under test.
+      let finish = |mgr: &mut SessionManager| {
+        let record = &mut mgr.retired_sessions[0];
+        record.editor_state = EditorState::Closed;
+        record.token = document_sessions::TokenRetirement::Deleted;
+        document_sessions::retire_session(
+          record,
+          &mgr.edit_root,
+          &mgr.uploads_in_flight,
+          &document_sessions::NativeRetirementIo,
+        )
+        .unwrap();
+      };
+      finish(&mut mgr);
+      assert!(!mgr.retired_sessions[0].finished());
+      assert!(source.exists());
+      mgr.persist_sessions_result().await.unwrap();
+
+      let client = mgr.http_client.clone();
+      SessionManager::do_sync_checkpoint(&client, fs.as_ref(), &input).await;
+      assert!(input.upload.copy.is_waiting().await);
+      let copy = input.upload.copy.clone();
+      if restarts {
+        mgr.uploads_in_flight = UploadsInFlight::default();
+        mgr.retired_sessions = session_store::load_session_store(&mgr.store_path)
+          .await
+          .retired_sessions;
+      }
+      drop(input);
+      finish(&mut mgr);
+      assert!(mgr.retired_sessions[0].finished());
+      assert!(!copy.is_waiting().await);
+      assert!(!source.exists());
+      let CopyRetirement::Quarantined { path, .. } = &mgr.retired_sessions[0].copy
+      else {
+        panic!("the sent text stays recoverable");
+      };
+      let mut found: Vec<_> = std::fs::read_dir(path.parent().unwrap())
+        .unwrap()
+        .map(|entry| std::fs::read(entry.unwrap().path()).unwrap())
+        .collect();
+      found.sort();
+      assert_eq!(found, [&b"earlier"[..], &b"sent"[..]]);
+      let root = mgr.store_path.parent().unwrap().to_path_buf();
+      drop(mgr);
+      server.abort();
+      std::fs::remove_dir_all(root).unwrap();
+    }
   }
 
   /// The server's answer was applied, but the keychain kept the earlier token,

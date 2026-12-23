@@ -7,11 +7,12 @@
 //! answers. A session that ends before that hands the copy over with its
 //! document: see [`retire_with_document`].
 
-use std::io::{Cursor, ErrorKind, Read};
+use std::collections::HashMap;
+use std::io::{ErrorKind, Read};
 use std::path::{Path, PathBuf};
+use std::sync::{Arc, Weak};
 
 use sha2::{Digest, Sha256};
-use zip::ZipArchive;
 
 use crate::local_store;
 
@@ -75,16 +76,6 @@ impl UnansweredUpload {
     .map_err(std::io::Error::other)?
   }
 
-  pub async fn keep(&self, bytes: &[u8]) -> Result<(), String> {
-    let path = self.path.clone();
-    let content = [self.token_hash.as_slice(), bytes].concat();
-    tokio::task::spawn_blocking(move || {
-      local_store::write_private_atomic(&path, &content)
-    })
-    .await
-    .map_err(|error| error.to_string())?
-  }
-
   pub async fn discard(&self) {
     let path = self.path.clone();
     let removed = tokio::task::spawn_blocking(move || remove(&path))
@@ -104,6 +95,75 @@ fn remove(path: &Path) -> std::io::Result<()> {
   }
 }
 
+/// The uploads that may still write a copy, by the copy's path.
+#[derive(Debug, Default, Clone)]
+pub struct UploadsInFlight(HashMap<PathBuf, Weak<()>>);
+
+/// One upload on its way. Only it can write a copy, and it counts as in flight
+/// until its last clone is gone, a cancelled task's pending write included.
+#[derive(Debug, Clone)]
+pub struct UploadInFlight {
+  pub copy: UnansweredUpload,
+  held: Arc<()>,
+}
+
+/// Proof that no upload can write a copy beside this document any more. A new
+/// one needs an active session, which a retired document no longer has.
+#[derive(Debug)]
+pub struct SettledUploads {
+  path: PathBuf,
+}
+
+/// Proof that an ended session left no upload copy behind. A session's copy
+/// reaches its final state only with it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct UploadRetired(());
+
+impl UploadRetired {
+  /// A stored final state was written with the proof.
+  pub fn recorded() -> Self {
+    Self(())
+  }
+}
+
+impl UploadsInFlight {
+  pub fn begin(&mut self, document: &Path, session_token: &str) -> UploadInFlight {
+    self.0.retain(|_, held| held.strong_count() > 0);
+    let copy = UnansweredUpload::beside(document, session_token);
+    let held = self
+      .0
+      .get(&copy.path)
+      .and_then(Weak::upgrade)
+      .unwrap_or_default();
+    self.0.insert(copy.path.clone(), Arc::downgrade(&held));
+    UploadInFlight { copy, held }
+  }
+
+  /// None while an upload beside this document is on its way.
+  pub fn settled(&self, document: &Path) -> Option<SettledUploads> {
+    let path = document.with_file_name(FILE_NAME);
+    let in_flight = self
+      .0
+      .get(&path)
+      .is_some_and(|held| held.strong_count() > 0);
+    (!in_flight).then_some(SettledUploads { path })
+  }
+}
+
+impl UploadInFlight {
+  pub async fn keep(&self, bytes: &[u8]) -> Result<(), String> {
+    let upload = self.clone();
+    let content = [upload.copy.token_hash.as_slice(), bytes].concat();
+    tokio::task::spawn_blocking(move || {
+      let kept = local_store::write_private_atomic(&upload.copy.path, &content);
+      drop(upload.held);
+      kept
+    })
+    .await
+    .map_err(|error| error.to_string())?
+  }
+}
+
 /// Where the document of an ended session is now.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RetiredDocument {
@@ -111,54 +171,56 @@ pub enum RetiredDocument {
   Missing,
 }
 
-/// Whether the document at rest holds what was sent: the same bytes, or a
-/// complete later save by the person's editor. A file cut short is neither.
-fn holds_upload(document: &Path, sent: &[u8]) -> std::io::Result<bool> {
-  let mut file = local_store::open_private(local_store::OpenMode::Read, document)?;
+fn read_if_present(path: &Path) -> Result<Option<Vec<u8>>, String> {
   let mut bytes = Vec::new();
-  file.read_to_end(&mut bytes)?;
-  Ok(bytes == sent || ZipArchive::new(Cursor::new(bytes)).is_ok())
+  match local_store::open_private(local_store::OpenMode::Read, path) {
+    Ok(mut file) => file
+      .read_to_end(&mut bytes)
+      .map(|_| Some(bytes))
+      .map_err(|error| error.to_string()),
+    Err(error) if error.kind() == ErrorKind::NotFound => Ok(None),
+    Err(error) => Err(error.to_string()),
+  }
 }
 
-/// Removes the copy left beside `source` once its text is safe elsewhere: in a
-/// version (`landed_sha`) or in the document, which now rests at `document`.
-/// Otherwise the text moves there first, so the copy is never the last to hold
-/// it. Safe to repeat after an interruption at any step.
+/// Removes an ended session's copy once its text is safe elsewhere: in a
+/// version (`landed_sha`) or at `document`, where the session's document now
+/// rests. Text that is in neither moves there first: as the document when
+/// there is none, or when a version holds the one there, and otherwise next to
+/// it, since nothing tells which of the two the person wants. Safe to repeat
+/// after an interruption at any step.
 pub fn retire_with_document(
-  source: &Path,
+  settled: SettledUploads,
   document: &Path,
-  found: RetiredDocument,
   landed_sha: Option<&str>,
-) -> Result<RetiredDocument, String> {
-  let path = source.with_file_name(FILE_NAME);
-  let mut content = Vec::new();
-  match local_store::open_private(local_store::OpenMode::Read, &path) {
-    Ok(mut file) => file
-      .read_to_end(&mut content)
-      .map_err(|error| error.to_string())?,
-    Err(error) if error.kind() == ErrorKind::NotFound => return Ok(found),
-    Err(error) => return Err(error.to_string()),
+) -> Result<(RetiredDocument, UploadRetired), String> {
+  let resting = read_if_present(document)?;
+  let mut retired = match resting {
+    Some(_) => RetiredDocument::Present,
+    None => RetiredDocument::Missing,
+  };
+  let Some(content) = read_if_present(&settled.path)? else {
+    return Ok((retired, UploadRetired(())));
   };
   let sent = content.get(TOKEN_HASH_BYTES..).unwrap_or_default();
-  let landed = landed_sha == Some(hex::encode(Sha256::digest(sent)).as_str());
-  let mut retired = found;
-  if !sent.is_empty() && !landed {
-    match found {
-      RetiredDocument::Missing => {
+  let landed =
+    |bytes: &[u8]| landed_sha == Some(hex::encode(Sha256::digest(bytes)).as_str());
+  if !sent.is_empty() && !landed(sent) {
+    match resting {
+      Some(bytes) if bytes == sent => {}
+      Some(bytes) if !landed(&bytes) => {
+        let mut name = std::ffi::OsString::from(SET_ASIDE_PREFIX);
+        name.push(document.file_name().ok_or("invalid document copy name")?);
+        local_store::write_private_atomic(&document.with_file_name(name), sent)?;
+      }
+      Some(_) | None => {
         local_store::write_private_atomic(document, sent)?;
         retired = RetiredDocument::Present;
       }
-      RetiredDocument::Present => {
-        if !holds_upload(document, sent).map_err(|error| error.to_string())? {
-          let mut name = std::ffi::OsString::from(SET_ASIDE_PREFIX);
-          name.push(document.file_name().ok_or("invalid document copy name")?);
-          local_store::write_private_atomic(&document.with_file_name(name), sent)?;
-        }
-      }
     }
   }
-  remove(&path).map_err(|error| error.to_string())?;
-  Ok(retired)
+  remove(&settled.path).map_err(|error| error.to_string())?;
+  Ok((retired, UploadRetired(())))
 }
 
 #[cfg(test)]
@@ -175,7 +237,11 @@ mod tests {
     assert!(!upload.is_waiting().await);
     assert_eq!(upload.read().await.unwrap(), None);
 
-    upload.keep(b"sent").await.unwrap();
+    UploadsInFlight::default()
+      .begin(&document, "first")
+      .keep(b"sent")
+      .await
+      .unwrap();
     // A restart knows only the document's path and the stored token.
     let restarted = UnansweredUpload::beside(&document, "first");
     assert!(restarted.is_waiting().await);
@@ -205,57 +271,81 @@ mod tests {
     }
     let waiting = source.with_file_name(FILE_NAME);
     let content = [[0; TOKEN_HASH_BYTES].as_slice(), b"sent"].concat();
-    let retire =
-      |found, landed| retire_with_document(&source, &recovery, found, landed).unwrap();
+    let retire = |landed: Option<&str>| {
+      let settled = UploadsInFlight::default().settled(&source).unwrap();
+      let (document, _) = retire_with_document(settled, &recovery, landed).unwrap();
+      assert!(!waiting.exists());
+      document
+    };
+    let landed = |bytes: &[u8]| hex::encode(Sha256::digest(bytes));
+    let copies = || {
+      let mut found: Vec<_> = std::fs::read_dir(recovery.parent().unwrap())
+        .unwrap()
+        .map(|entry| std::fs::read(entry.unwrap().path()).unwrap())
+        .collect();
+      found.sort();
+      found
+    };
 
-    // Stopped once the document had moved.
+    // Stopped once the document had moved, or the text had been written out.
     local_store::write_private_atomic(&waiting, &content).unwrap();
     local_store::write_private_atomic(&recovery, b"sent").unwrap();
-    assert_eq!(
-      retire(RetiredDocument::Present, None),
-      RetiredDocument::Present
-    );
-    assert!(!waiting.exists());
+    assert_eq!(retire(None), RetiredDocument::Present);
+    assert_eq!(copies(), [b"sent"]);
 
-    // Stopped once the text had been written out, before the copy went.
-    std::fs::remove_file(&recovery).unwrap();
-    for found in [RetiredDocument::Missing, RetiredDocument::Present] {
+    // The document is gone, or a version holds the one that rests: the text
+    // takes its place, so removing landed bytes cannot leave it out of sight.
+    for resting in [None, Some(&b"download"[..])] {
+      std::fs::remove_file(&recovery).unwrap();
+      if let Some(bytes) = resting {
+        local_store::write_private_atomic(&recovery, bytes).unwrap();
+      }
       local_store::write_private_atomic(&waiting, &content).unwrap();
-      assert_eq!(retire(found, None), RetiredDocument::Present);
-      assert_eq!(std::fs::read(&recovery).unwrap(), b"sent");
-      assert!(!waiting.exists());
+      assert_eq!(
+        retire(Some(landed(b"download").as_str())),
+        RetiredDocument::Present
+      );
+      assert_eq!(copies(), [b"sent"]);
     }
 
-    // A version already holds it: nothing is set aside.
+    // A version already holds the text itself: nothing is set aside.
     std::fs::remove_file(&recovery).unwrap();
     local_store::write_private_atomic(&waiting, &content).unwrap();
-    let landed = hex::encode(Sha256::digest(b"sent"));
     assert_eq!(
-      retire(RetiredDocument::Missing, Some(&landed)),
+      retire(Some(landed(b"sent").as_str())),
       RetiredDocument::Missing
     );
-    assert!(!waiting.exists());
 
-    // A complete later save by the editor holds it too.
-    let mut archive = zip::ZipWriter::new(Cursor::new(Vec::new()));
-    archive
-      .start_file(
-        "part",
-        zip::write::SimpleFileOptions::default()
-          .compression_method(zip::CompressionMethod::Stored),
-      )
-      .unwrap();
-    let later = archive.finish().unwrap().into_inner();
-    local_store::write_private_atomic(&recovery, &later).unwrap();
-    local_store::write_private_atomic(&waiting, &content).unwrap();
-    retire(RetiredDocument::Present, None);
-    assert_eq!(
-      std::fs::read_dir(recovery.parent().unwrap())
-        .unwrap()
-        .count(),
-      1
+    // Other text rests there, older or newer: both stay.
+    local_store::write_private_atomic(&recovery, b"other").unwrap();
+    for _ in 0..2 {
+      local_store::write_private_atomic(&waiting, &content).unwrap();
+      assert_eq!(retire(None), RetiredDocument::Present);
+      assert_eq!(copies(), [&b"other"[..], &b"sent"[..]]);
+    }
+    std::fs::remove_dir_all(folder).unwrap();
+  }
+
+  #[tokio::test]
+  async fn a_document_is_settled_once_its_last_upload_is_gone() {
+    let folder =
+      std::env::temp_dir().join(format!("stella-unanswered-{}", uuid::Uuid::new_v4()));
+    local_store::create_private_dir(&folder).unwrap();
+    let document = folder.join("Retainer.docx");
+    let mut uploads = UploadsInFlight::default();
+    let first = uploads.begin(&document, "first");
+    let second = uploads.begin(&document, "second");
+    assert!(uploads.settled(&document).is_none());
+    assert!(
+      uploads
+        .settled(Path::new("/elsewhere/Retainer.docx"))
+        .is_some()
     );
-    assert!(!waiting.exists());
+    drop(first);
+    assert!(uploads.settled(&document).is_none());
+    second.keep(b"sent").await.unwrap();
+    drop(second);
+    assert!(uploads.settled(&document).is_some());
     std::fs::remove_dir_all(folder).unwrap();
   }
 }
