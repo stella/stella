@@ -325,7 +325,7 @@ test("a required field that is left empty is marked until it is filled", async (
       fireEvent.blur(field(name));
     }
     await waitFor(() => expect(names.map(marked)).toEqual([true, true, false]));
-    fireEvent.change(party, { target: { value: "Acme" } });
+    fireEvent.change(party, { target: { value: "The tenant" } });
     await waitFor(() =>
       expect(names.map(marked)).toEqual([false, true, false]),
     );
