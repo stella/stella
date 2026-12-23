@@ -949,7 +949,7 @@ mechanics, and similar), not gaps in coverage.
 | public_indexing | 15 |
 | realtime_stream | 11 |
 | search_ui | 27 |
-| session_token_exchange | 26 |
+| session_token_exchange | 27 |
 | ui_navigation_state | 15 |
 | upload_mechanics | 40 |
 | url_preview | 2 |

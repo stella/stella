@@ -1,10 +1,11 @@
-import { useRef, useState } from "react";
+import { Fragment, useRef, useState } from "react";
+import type { ReactElement, ReactNode } from "react";
 
 import { invoke } from "@tauri-apps/api/core";
 import { Result } from "better-result";
 import { useTranslations } from "use-intl";
 
-import { useExternalSyncEffect } from "@stll/ui/effects";
+import { useExternalSyncEffect, useLatestCallback } from "@stll/ui/effects";
 import { Separator } from "@stll/ui/separator";
 
 import {
@@ -21,6 +22,15 @@ import type { DesktopTelemetryWindow } from "../telemetry/desktop-telemetry";
 import { PermissionRow } from "./PermissionRow";
 import type { PermissionRowMedia } from "./PermissionRow";
 
+/** Draws a granted permission's row where it opens a choice, from the row
+ *  it replaces. */
+type GrantedPermissionRow = (
+  row: PermissionsSnapshot["rows"][number],
+  usual: ReactElement,
+) => ReactNode;
+
+type GrantedPermissionRows = Partial<Record<Permission, GrantedPermissionRow>>;
+
 /**
  * Live status of the system permissions the app needs on this computer. It
  * re-reads while visible because the changes happen in system settings,
@@ -28,18 +38,29 @@ import type { PermissionRowMedia } from "./PermissionRow";
  */
 export const PermissionsSection = ({
   descriptions,
-  media = "icon",
+  granted,
+  media = "system",
+  onRows,
   only,
   window: telemetryWindow,
 }: {
   /** What each permission is for, where one feature asks for it. */
   descriptions?: Partial<Record<Permission, string>>;
+  /** What a granted permission's row becomes, such as the choice of a
+   *  microphone. */
+  granted?: GrantedPermissionRows;
   media?: PermissionRowMedia;
+  /** Hears every reading, for a picture that follows it. */
+  onRows?: (rows: PermissionsSnapshot["rows"]) => void;
   /** The rows to show, in this order; all of them when absent. */
   only?: readonly Permission[];
   window: DesktopTelemetryWindow;
 }) => {
   const [snapshot, setSnapshot] = useState<PermissionsSnapshot | null>(null);
+  const accept = useLatestCallback((next: PermissionsSnapshot) => {
+    setSnapshot(next);
+    onRows?.(next.rows);
+  });
   const [failed, setFailed] = useState(false);
   // Polls, focus, visibility and user actions read concurrently; only the
   // most recently issued read may set the snapshot, so a slow older read
@@ -74,7 +95,7 @@ export const PermissionsSection = ({
         return;
       }
       setFailed(false);
-      setSnapshot(result.value);
+      accept(result.value);
     };
     const onVisible = () => {
       if (document.visibilityState === "visible") {
@@ -90,7 +111,7 @@ export const PermissionsSection = ({
       window.removeEventListener("focus", onVisible);
       document.removeEventListener("visibilitychange", onVisible);
     };
-  }, [telemetryWindow]);
+  }, [accept, telemetryWindow]);
 
   const apply = async (run: () => Promise<unknown>) => {
     const result = await Result.tryPromise(run);
@@ -112,7 +133,7 @@ export const PermissionsSection = ({
       return;
     }
     if (Result.isOk(next) && isPermissionsSnapshot(next.value)) {
-      setSnapshot(next.value);
+      accept(next.value);
     }
   };
 
@@ -121,6 +142,7 @@ export const PermissionsSection = ({
       apply={apply}
       descriptions={descriptions}
       failed={failed}
+      granted={granted}
       media={media}
       snapshot={
         snapshot && only
@@ -140,6 +162,7 @@ export const PermissionsSection = ({
 type PermissionsContentProps = {
   descriptions: Partial<Record<Permission, string>> | undefined;
   failed: boolean;
+  granted: GrantedPermissionRows | undefined;
   apply: (run: () => Promise<unknown>) => Promise<void>;
   media: PermissionRowMedia;
   snapshot: PermissionsSnapshot | null;
@@ -149,15 +172,15 @@ const PermissionsContent = ({
   apply,
   descriptions,
   failed,
+  granted,
   media,
   snapshot,
 }: PermissionsContentProps) => {
   const t = useTranslations("settings");
   return (
     <>
-      {snapshot?.rows.map((row, index) => (
-        <div key={row.permission}>
-          {index > 0 ? <Separator /> : null}
+      {snapshot?.rows.map((row, index) => {
+        const usual = (
           <PermissionRow
             description={descriptions?.[row.permission]}
             media={media}
@@ -182,8 +205,16 @@ const PermissionsContent = ({
             }}
             row={row}
           />
-        </div>
-      ))}
+        );
+        const whenGranted =
+          row.status === "granted" ? granted?.[row.permission] : undefined;
+        return (
+          <Fragment key={row.permission}>
+            {index > 0 ? <Separator /> : null}
+            {whenGranted ? whenGranted(row, usual) : usual}
+          </Fragment>
+        );
+      })}
       {failed ? (
         <p
           className="text-destructive-foreground border-t px-4 py-3 text-sm"

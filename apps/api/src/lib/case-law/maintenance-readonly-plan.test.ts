@@ -37,6 +37,9 @@ const READ_BUDGET = {
   idleInTransactionTimeoutMs: 1000,
   lockTimeoutMs: 1000,
 };
+/** These cases are about the budgets; the brake has its own tests. */
+const unbraked = async <T>(transaction: () => Promise<T>): Promise<T> =>
+  await transaction();
 afterEach(() => mock.restore());
 
 type RecordedBatch = {
@@ -234,7 +237,11 @@ test("the real plan initialises posture, reads evidence and emits only short rea
       codeProvenance: { type: "source-files", digests: {} },
       createReader: async () =>
         restorationPlanReader(
-          await openCaseLawReadOnlySession({ boundedRead: READ_BUDGET }),
+          await openCaseLawReadOnlySession({
+            reads: "interactive",
+            brake: unbraked,
+            boundedRead: READ_BUDGET,
+          }),
         ),
     });
     expect(summary.outcomes).toEqual({ "requires-companion-body-review": 1 });
@@ -307,7 +314,11 @@ test("a posture probe failure unwinds the real initialisation before evidence or
         codeProvenance: { type: "source-files", digests: {} },
         createReader: async () =>
           restorationPlanReader(
-            await openCaseLawReadOnlySession({ boundedRead: READ_BUDGET }),
+            await openCaseLawReadOnlySession({
+              reads: "interactive",
+              brake: unbraked,
+              boundedRead: READ_BUDGET,
+            }),
           ),
       }),
     );
@@ -341,7 +352,11 @@ test("a changed actual ledger refuses every collected proposal and records both 
       codeProvenance: { type: "source-files", digests: {} },
       createReader: async () =>
         restorationPlanReader(
-          await openCaseLawReadOnlySession({ boundedRead: READ_BUDGET }),
+          await openCaseLawReadOnlySession({
+            reads: "interactive",
+            brake: unbraked,
+            boundedRead: READ_BUDGET,
+          }),
         ),
     });
     expect(summary.outcomes).toEqual({ "schema-drift": 1 });
@@ -376,7 +391,11 @@ test("an empty migration ledger refuses the actual plan before creating receipts
         codeProvenance: { type: "source-files", digests: {} },
         createReader: async () =>
           restorationPlanReader(
-            await openCaseLawReadOnlySession({ boundedRead: READ_BUDGET }),
+            await openCaseLawReadOnlySession({
+              reads: "interactive",
+              brake: unbraked,
+              boundedRead: READ_BUDGET,
+            }),
           ),
       }),
     );
@@ -398,7 +417,7 @@ const previousDefaultSession = async () => {
   });
 };
 
-test("the default door preserves the old compiled statements and their order", async () => {
+test("the self-governed door preserves the old compiled statements and their order", async () => {
   const { batches } = transport();
   const exercise = async (
     session: Awaited<ReturnType<typeof openCaseLawReadOnlySession>>,
@@ -412,7 +431,7 @@ test("the default door preserves the old compiled statements and their order", a
     statements: [...batch.statements],
   }));
   batches.length = 0;
-  await exercise(await openCaseLawReadOnlySession());
+  await exercise(await openCaseLawReadOnlySession({ reads: "self-governed" }));
   expect(batches).toEqual(reference);
   expect(reference).toHaveLength(3);
   expect(reference[0]?.statements).toHaveLength(1);
@@ -443,7 +462,11 @@ test("the real plan refuses a held schema lane after its bounded retry budget", 
           codeProvenance: { type: "source-files", digests: {} },
           createReader: async () =>
             restorationPlanReader(
-              await openCaseLawReadOnlySession({ boundedRead: READ_BUDGET }),
+              await openCaseLawReadOnlySession({
+                reads: "interactive",
+                brake: unbraked,
+                boundedRead: READ_BUDGET,
+              }),
             ),
         }),
       ),
@@ -475,7 +498,11 @@ test("a delayed admission attempt can outlive the retry budget without holding a
           codeProvenance: { type: "source-files", digests: {} },
           createReader: async () =>
             restorationPlanReader(
-              await openCaseLawReadOnlySession({ boundedRead: READ_BUDGET }),
+              await openCaseLawReadOnlySession({
+                reads: "interactive",
+                brake: unbraked,
+                boundedRead: READ_BUDGET,
+              }),
             ),
         }),
       ),

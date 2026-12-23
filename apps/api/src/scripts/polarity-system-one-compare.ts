@@ -347,7 +347,9 @@ const readWithLlm = async (item: ComparisonItem): Promise<LlmOutcome> => {
 };
 
 await runScriptWithErrorOutput(async () => {
-  const { rootDb } = await openCaseLawReadOnlySession();
+  const { rootDb } = await openCaseLawReadOnlySession({
+    reads: "whole-table",
+  });
 
   const readSample = async () =>
     await withAggregateTransaction(rootDb, async (tx) => {

@@ -726,7 +726,7 @@ review(
 );
 review(
   "Development stack seeds fixture data",
-  account,
+  [...account, "env-db-load-gate"],
   "apps/api/scripts/seed-dev.ts",
 );
 review(
@@ -750,6 +750,15 @@ review(
   smoke,
   database,
   ...[
+    "decision-analysis-candidates",
+    "decision-analysis-input",
+    "decision-analysis-save",
+  ].map((name) => `${api}scripts/${name}.ts`),
+);
+review(
+  smoke,
+  gated,
+  ...[
     "backfill-case-law-slugs",
     "replay-case-law-source",
     "redact-case-law-decision",
@@ -757,20 +766,11 @@ review(
     "complete-sk-us-raw",
     "sk-court-index-load",
     "link-superseded-index-decisions",
-    "decision-analysis-candidates",
-    "decision-analysis-input",
-    "decision-analysis-save",
     "repair-publisher-absent-text",
     "repair-cz-ns-court",
     "repair-court-identity",
     "apply-reviewed-citation-labels",
     "advance-provision-extraction-revision",
-  ].map((name) => `${api}scripts/${name}.ts`),
-);
-review(
-  smoke,
-  gated,
-  ...[
     "import-cz-us-roster",
     "eu-completion-control",
     "link-source-twins",
@@ -785,10 +785,14 @@ review(
   "apps/api/scripts/replay-provider-events.ts",
   `${api}scripts/partner-oauth-client.ts`,
 );
-review(smoke, account, "apps/api/scripts/classify-citations.ts");
 review(
   smoke,
-  [...database, "env-public-corpus"],
+  [...account, "env-db-load-gate"],
+  "apps/api/scripts/classify-citations.ts",
+);
+review(
+  smoke,
+  [...gated, "env-public-corpus"],
   `${api}scripts/corpus-snippet-compare.ts`,
 );
 review(
@@ -854,12 +858,12 @@ review(
 );
 review(
   "Index report harness supplies its settings and a preload that sends no request",
-  database,
+  gated,
   `${api}scripts/sk-court-index-report.ts`,
 );
 review(
   "Restoration harness passes a scrubbed environment and an I/O guard preload",
-  database,
+  gated,
   `${api}scripts/plan-decision-body-restoration.ts`,
 );
 review(

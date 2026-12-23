@@ -354,7 +354,9 @@ const runCaseLawSourceReplay = async (): Promise<void> => {
           adapter,
           scopedDb: ingestionDb,
           sourceId: source.id,
-          readStoredRaw: createStoredRawCliReader(readAdmittedCaseLawPayload),
+          readStoredRaw: createStoredRawCliReader(readAdmittedCaseLawPayload, {
+            reads: apply ? "write-paced" : "paged",
+          }),
           sourceLease,
           // An operator's dry run says what each write would change, in
           // the results file; with none, there is nowhere to say it.

@@ -359,7 +359,7 @@ const publishExpansionDictionary = async ({
 };
 
 const runExpansionDictionaryBuild = async (): Promise<void> => {
-  const { ingestionDb } = await openCaseLawReadOnlySession();
+  const { ingestionDb } = await openCaseLawReadOnlySession({ reads: "paged" });
 
   console.log(
     `=== BUILD EXPANSION DICTIONARY: ${language} (chunk ${chunkSize}, min df ${minDocumentFrequency}) ===`,

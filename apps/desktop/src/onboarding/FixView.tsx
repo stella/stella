@@ -1,10 +1,15 @@
+import { useState } from "react";
+
 import { useTranslations } from "use-intl";
 
 import { Button } from "@stll/ui/button";
+import { ScrollArea } from "@stll/ui/scroll-area";
 
 import { PermissionsSection } from "../mainview/PermissionsSection";
 import type { Permission } from "../shared/permissions";
+import { allowsPermission } from "../shared/permissions";
 import { DESKTOP_TELEMETRY_WINDOWS } from "../telemetry/desktop-telemetry";
+import { PermissionsScene } from "./SetupScenes";
 
 type FixViewProps = {
   onDismiss: () => void;
@@ -14,18 +19,25 @@ type FixViewProps = {
 /** A permission granted before was turned off; only its rows show. */
 export const FixView = ({ onDismiss, permissions }: FixViewProps) => {
   const t = useTranslations("onboarding");
+  const [allowed, setAllowed] = useState(false);
   return (
     <>
-      <h1 className="text-xl font-semibold">{t("fixTitle")}</h1>
+      <PermissionsScene allowed={allowed} />
+      <h1 className="text-3xl font-light tracking-tight">{t("fixTitle")}</h1>
       <p className="text-muted-foreground mt-1 max-w-md text-sm leading-relaxed">
         {t("fixBody")}
       </p>
-      <div className="bg-card mt-5 overflow-hidden rounded-xl border">
-        <PermissionsSection
-          only={permissions}
-          window={DESKTOP_TELEMETRY_WINDOWS.onboarding}
-        />
-      </div>
+      <ScrollArea axis="vertical" className="mt-5">
+        <div className="bg-card overflow-hidden rounded-xl border">
+          <PermissionsSection
+            onRows={(rows) =>
+              setAllowed(allowsPermission(rows, "notifications"))
+            }
+            only={permissions}
+            window={DESKTOP_TELEMETRY_WINDOWS.onboarding}
+          />
+        </div>
+      </ScrollArea>
       <div className="mt-auto flex justify-end gap-2 pt-5">
         <Button onClick={onDismiss} variant="ghost">
           {t("notNow")}

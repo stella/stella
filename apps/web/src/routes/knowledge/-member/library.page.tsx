@@ -128,7 +128,7 @@ import {
 import {
   formatStatuteEliChip,
   formatWorkKindLabel,
-  presentLibraryRevisionStatus,
+  presentLibraryEditionStatus,
 } from "@/features/library/library-presentation";
 import {
   libraryCollectionsOptions,
@@ -540,7 +540,10 @@ const LibraryWorkRow = ({
     work.editions.at(0) ??
     null;
   const status = primaryEdition?.latestRevision
-    ? presentLibraryRevisionStatus(primaryEdition.latestRevision)
+    ? presentLibraryEditionStatus({
+        activeRevisionId: primaryEdition.activeRevisionId,
+        latestRevision: primaryEdition.latestRevision,
+      })
     : null;
   const statuteChip = formatStatuteEliChip(work.primaryActEli);
   const canOpenReader =
@@ -654,10 +657,10 @@ const LibraryWorkRow = ({
           </div>
 
           <div className="flex shrink-0 items-center gap-3 font-normal">
-            {status?.showInList ? (
+            {status?.label ? (
               <span className="text-muted-foreground flex items-center gap-1.5 text-xs">
                 <StatusMark status={status.markStatus} />
-                <span className="hidden sm:inline">{status.label}</span>
+                <span className="hidden sm:inline">{t(status.label)}</span>
               </span>
             ) : null}
 

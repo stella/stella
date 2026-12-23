@@ -21,7 +21,7 @@ await runScriptWithErrorOutput(async () => {
     );
     return;
   }
-  const session = await openCaseLawReadOnlySession();
+  const session = await openCaseLawReadOnlySession({ reads: "whole-table" });
   const { manifestKey } = await exportCorpusSliceFromDatabase({
     database: session.rootDb,
     prefix: options.value.prefix,

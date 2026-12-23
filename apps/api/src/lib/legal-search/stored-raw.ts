@@ -2,10 +2,7 @@ import { Result, TaggedError } from "better-result";
 
 import { StoredRawReadError } from "@stll/case-law-ingestion-core/ingestion-types";
 import type { StoredRawResultReader } from "@stll/case-law-ingestion-core/ingestion-types";
-import {
-  withTimeout,
-  type WithTimeoutScheduler,
-} from "@stll/concurrency/with-timeout";
+import type { WithTimeoutScheduler } from "@stll/concurrency/with-timeout";
 
 import { envBase } from "@/api/env-base";
 import {
@@ -19,6 +16,10 @@ import {
   corpusReadFailureIsPermanent,
   readCorpusBytesAt,
 } from "@/api/lib/legal-search/corpus-storage";
+import {
+  tombstonesBeforeDeadline,
+  withPayloadDeadline,
+} from "@/api/lib/legal-search/payload-deadline";
 import { LIMITS } from "@/api/lib/limits";
 import {
   isMissingS3ObjectError,
@@ -39,6 +40,13 @@ type StoredRawObjectReader = (
   options: Parameters<typeof readS3ObjectBounded>[0],
 ) => Promise<Uint8Array | null>;
 
+/** How a maintenance pass reads: its credentials, and a deadline of its own. */
+type StoredRawReadPolicy = Pick<S3CredentialRefreshOptions, "mode"> & {
+  signal?: AbortSignal | undefined;
+  /** Can only shorten the reader's own deadline. */
+  timeoutMs?: number;
+};
+
 /**
  * The production reader of stored raw payloads. `null` only where the store
  * confirmed it holds no such object; any other failure is raised, so a
@@ -55,14 +63,21 @@ export const createStoredRawS3Reader =
     key: string,
     maxBytes = LIMITS.corpusPayloadMaxDecompressedBytes,
     signal?: AbortSignal,
-    s3Policy?: S3CredentialRefreshOptions,
+    s3Policy?: StoredRawReadPolicy,
   ): ReturnType<StoredRawResultReader> => {
     const signals = [signal, s3Policy?.signal].filter(
       (candidate) => candidate !== undefined,
     );
+    const readSignal =
+      signals.length === 0 ? undefined : AbortSignal.any(signals);
     const read = await Result.tryPromise({
-      try: async () =>
-        await withTimeout(
+      try: async () => {
+        const answered = await tombstonesBeforeDeadline({
+          readTombstones,
+          storedKey: key,
+          signal: readSignal,
+        });
+        return await withPayloadDeadline(
           async (deadline) => {
             const location = parseCorpusLocation(key);
             const policy =
@@ -73,7 +88,7 @@ export const createStoredRawS3Reader =
               const frame = await readCorpusBytesAt({
                 location,
                 maxBytes: zstdCompressBound(maxBytes),
-                readTombstones,
+                readTombstones: answered,
                 signal: deadline,
                 ...policy,
               });
@@ -94,11 +109,15 @@ export const createStoredRawS3Reader =
           },
           {
             label: "Stored raw read",
-            timeoutMs: STORED_RAW_READ_TIMEOUT_MS,
-            signal: signals.length === 0 ? undefined : AbortSignal.any(signals),
+            timeoutMs: Math.min(
+              s3Policy?.timeoutMs ?? STORED_RAW_READ_TIMEOUT_MS,
+              STORED_RAW_READ_TIMEOUT_MS,
+            ),
+            signal: readSignal,
             scheduleTimeout,
           },
-        ),
+        );
+      },
       catch: (cause) => cause,
     });
     if (Result.isOk(read)) {

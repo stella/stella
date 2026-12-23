@@ -28,12 +28,20 @@ import {
 } from "@stll/ui/effects";
 import { formatFileSize } from "@stll/ui/file-size";
 import {
+  CircleHelpIcon,
   DictateIcon,
+  FileAudioIcon,
   InfoIcon,
   TriangleAlertIcon,
   Undo2Icon,
-  WavesIcon,
 } from "@stll/ui/icons";
+import {
+  Popover,
+  PopoverDescription,
+  PopoverPopup,
+  PopoverTitle,
+  PopoverTrigger,
+} from "@stll/ui/popover";
 import { ScrollArea } from "@stll/ui/scroll-area";
 import { Skeleton } from "@stll/ui/skeleton";
 import { ToggleGroup, ToggleGroupItem } from "@stll/ui/toggle-group";
@@ -951,7 +959,7 @@ const RecordingTile = ({ size }: { size: "large" | "small" }) => (
         : "bg-muted text-muted-foreground flex size-9 shrink-0 items-center justify-center rounded-lg"
     }
   >
-    <WavesIcon className={size === "large" ? "size-5" : "size-4"} />
+    <FileAudioIcon className={size === "large" ? "size-5" : "size-4"} />
   </div>
 );
 
@@ -1082,20 +1090,19 @@ const ChooseScreen = ({
           />
         ) : null}
         <RecordingTile size="large" />
-        <p className="text-base font-semibold text-balance">
+        <p className="text-3xl font-light tracking-tight text-balance">
           {dragging ? t("drop.release") : t("drop.title")}
         </p>
-        <p className="text-muted-foreground max-w-md text-xs text-pretty">
+        <p className="text-muted-foreground max-w-md text-sm text-pretty">
           {t("drop.description")}
         </p>
-        <div className="relative z-10 flex items-center gap-2">
+        <div className="relative z-10 mt-2 flex items-center gap-2">
           <Button
             disabled={!usable || choosing || startingLive}
             disabledReason={chooseDisabledReason}
             onClick={() => {
               void choose();
             }}
-            size="sm"
           >
             {t("drop.choose")}
           </Button>
@@ -1105,16 +1112,32 @@ const ChooseScreen = ({
               startingLive ? t("live.starting") : destinationDisabledReason
             }
             onClick={onStartLive}
-            size="sm"
             variant="outline"
           >
-            <DictateIcon aria-hidden="true" className="size-3.5" />
+            <DictateIcon aria-hidden="true" />
             {t("drop.record")}
           </Button>
+          <Popover>
+            <PopoverTrigger
+              render={
+                <Button
+                  aria-label={t("drop.formatsLabel")}
+                  size="icon"
+                  tooltip={t("drop.formatsLabel")}
+                  variant="muted"
+                />
+              }
+            >
+              <CircleHelpIcon aria-hidden="true" />
+            </PopoverTrigger>
+            <PopoverPopup align="center" className="w-72">
+              <PopoverTitle>{t("drop.formatsLabel")}</PopoverTitle>
+              <PopoverDescription>
+                {MAC ? t("drop.formatsMac") : t("drop.formats")}
+              </PopoverDescription>
+            </PopoverPopup>
+          </Popover>
         </div>
-        <p className="text-muted-foreground max-w-md text-xs text-pretty">
-          {MAC ? t("drop.formatsMac") : t("drop.formats")}
-        </p>
         {liveFailed ? (
           <p
             className="text-destructive max-w-md text-xs text-pretty"
@@ -1557,7 +1580,7 @@ const TranscriptLoading = () => (
         <Skeleton className="h-2.5 w-40 rounded-full" />
       </div>
     </div>
-    <div className="grid min-h-0 flex-1 grid-cols-2">
+    <div className="grid min-h-0 flex-1 grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
       {(["raw", "cleaned"] as const).map((pane) => (
         <div
           className="flex flex-col gap-3 border-e px-7 pt-16 last:border-e-0"
@@ -1911,7 +1934,7 @@ const TranscriptView = ({
                   <span className="text-muted-foreground w-12 shrink-0 pt-px text-xs tabular-nums">
                     {formatTimestamp(paragraph.startMs)}
                   </span>
-                  <p className="max-w-xl text-sm leading-relaxed text-pretty">
+                  <p className="text-foreground-strong-muted max-w-xl text-sm leading-relaxed text-pretty">
                     {paragraph.text}
                   </p>
                 </div>

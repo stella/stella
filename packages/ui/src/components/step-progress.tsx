@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 
-import { cn } from "@stll/ui/utils";
+import { cn } from "../lib/utils";
 
 type StepProgressStep = {
   key: string;

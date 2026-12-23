@@ -45,6 +45,10 @@ type ReviewDecisionActionsProps = {
   acceptLabel?: ReactNode;
   rejectLabel?: ReactNode;
   revertLabel?: ReactNode;
+  /** The buttons' accessible names where several rows offer the same
+   *  decision, each naming its own item; they start with the visible label. */
+  acceptName?: string | undefined;
+  rejectName?: string | undefined;
   /** Accessible name for the icon-only reopen control. */
   reopenLabel?: string | undefined;
   acceptTooltip?: ReactNode;
@@ -66,7 +70,9 @@ export const ReviewDecisionActions = ({
   size = "sm",
   emphasis = "primary",
   acceptLabel,
+  acceptName,
   rejectLabel,
+  rejectName,
   revertLabel,
   reopenLabel,
   acceptTooltip,
@@ -77,6 +83,7 @@ export const ReviewDecisionActions = ({
 }: ReviewDecisionActionsProps) => {
   const controls = renderControls({
     acceptLabel,
+    acceptName,
     acceptTooltip,
     disabledReason: state === "applying" ? applyingReason : disabledReason,
     emphasis,
@@ -85,6 +92,7 @@ export const ReviewDecisionActions = ({
     onReopen,
     onRevert,
     rejectLabel,
+    rejectName,
     rejectTooltip,
     reopenLabel,
     revertLabel,
@@ -115,6 +123,7 @@ type RenderControlsOptions = Required<
 
 const renderControls = ({
   acceptLabel,
+  acceptName,
   acceptTooltip,
   disabledReason,
   emphasis,
@@ -123,6 +132,7 @@ const renderControls = ({
   onReopen,
   onRevert,
   rejectLabel,
+  rejectName,
   rejectTooltip,
   reopenLabel,
   revertLabel,
@@ -136,6 +146,7 @@ const renderControls = ({
         <>
           {onAccept === undefined ? null : (
             <Button
+              aria-label={acceptName}
               disabled={disabledReason !== undefined}
               disabledReason={disabledReason}
               onClick={onAccept}
@@ -149,6 +160,7 @@ const renderControls = ({
           )}
           {onReject === undefined ? null : (
             <Button
+              aria-label={rejectName}
               disabled={disabledReason !== undefined}
               disabledReason={disabledReason}
               onClick={onReject}
