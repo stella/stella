@@ -15,9 +15,7 @@ inputs:
     required: false
     default: ""
   journey-services:
-    description: Space-separated parts of the stack that only some journeys need (pdf, ocr, mail, collab, features, legal, usage, speech)
-    description: Space-separated parts of the stack that only some journeys need (pdf, ocr, mail, collab, features, legal, registry)
-    description: Space-separated parts of the stack that only some journeys need (pdf, ocr, mail, collab, sharepoint, features, legal)
+    description: Space-separated parts of the stack that only some journeys need (pdf, ocr, mail, collab, sharepoint, features, legal, usage, speech, registry)
     required: false
     default: ""
 

@@ -10,6 +10,7 @@ const tags = {
   decisionAnalysis: "@core-decision-analysis",
   documentCode: "@core-document-code",
   guidanceReader: "@core-guidance-reader",
+  sharepoint: "@core-sharepoint",
 } as const;
 
 export const legalArea = {
@@ -45,6 +46,13 @@ export const legalArea = {
     },
     [tags.documentCode]: { screens: ["/verify/$code"] },
     [tags.guidanceReader]: { screens: ["/guidance/$guidanceId"] },
+    [tags.sharepoint]: {
+      screens: [
+        "/settings/account/connections",
+        "/settings/organization/connections",
+        "/sharepoint/oauth-callback",
+      ],
+    },
   },
   required: {
     [tags.statuteInTime]: ["search-statutes", "navigation", "statute"],
@@ -94,6 +102,20 @@ export const legalArea = {
       "navigation",
       "guidance",
     ],
+    [tags.sharepoint]: [
+      "enable-sharepoint",
+      "import-sharepoint",
+      "versions",
+      "download",
+      "sync-sharepoint",
+      "versions",
+      "download",
+      "push-sharepoint",
+      "navigation",
+      "sharepoint-conflicts",
+      "disconnect-sharepoint",
+      "sharepoint-connection",
+    ],
   },
   writes: {
     "analyse-decision": {
@@ -131,6 +153,28 @@ export const legalArea = {
     "run-research-answers": {
       pattern: /^POST \/v1\/case\/research\/answers\/run$/u,
       domain: "case-law",
+    },
+    "enable-sharepoint": {
+      pattern: /^PUT \/v1\/sharepoint\/enablement$/u,
+      domain: "sharepoint",
+    },
+    "import-sharepoint": {
+      pattern: /^POST \/v1\/sharepoint\/imports\/(?<workspaceId>[^/]+)$/u,
+      domain: "sharepoint",
+    },
+    "push-sharepoint": {
+      pattern:
+        /^POST \/v1\/sharepoint\/links\/(?<workspaceId>[^/]+)\/(?<entityId>[^/]+)\/push$/u,
+      domain: "sharepoint",
+    },
+    "sync-sharepoint": {
+      pattern:
+        /^POST \/v1\/sharepoint\/links\/(?<workspaceId>[^/]+)\/(?<entityId>[^/]+)\/sync$/u,
+      domain: "sharepoint",
+    },
+    "disconnect-sharepoint": {
+      pattern: /^DELETE \/v1\/sharepoint\/connection$/u,
+      domain: "sharepoint",
     },
   },
   asks: {
@@ -177,6 +221,13 @@ export const legalArea = {
     },
     "matter-links": {
       pattern: /^GET \/v1\/case\/matter-links\/(?<workspaceId>[^/]+)$/u,
+    },
+    "sharepoint-conflicts": {
+      pattern:
+        /^GET \/v1\/sharepoint\/conflicts\/(?<workspaceId>[^/]+)\/(?<entityId>[^/]+)$/u,
+    },
+    "sharepoint-connection": {
+      pattern: /^GET \/v1\/sharepoint\/connection$/u,
     },
   },
 } as const satisfies WorkflowArea<typeof tags>;

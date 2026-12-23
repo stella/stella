@@ -68,10 +68,10 @@ jobs:
             select: --project=chromium --project=core --shard=7/7
             services: mail features legal ocr speech registry
           # What the production build leaves out, in a build of its own, and what
-          # needs the PDF converter, so that only one part starts it.
+          # needs the PDF converter or SharePoint, so that only one part starts them.
           - part: 8
             select: --project=core-flagged
-            services: features collab usage pdf
+            services: features collab usage pdf sharepoint
     env:
       CI_IMAGE_MIRROR_ENABLED: ${{ github.event.pull_request.head.repo.fork != true && github.token != '' }}
     steps:
