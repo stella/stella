@@ -1,10 +1,11 @@
-import type { APIRequestContext } from "@playwright/test";
+import type { APIRequestContext, Locator } from "@playwright/test";
 import { randomUUID } from "node:crypto";
 
 import { Temporal } from "@stll/time";
 
 import { apiPost, apiPut } from "./api";
 import type { ApiOk } from "./route-mock";
+import { expect } from "./test";
 
 export const BILLING_CURRENCY = "CZK";
 /** 3,600.00 an hour, in minor units. */
@@ -15,6 +16,26 @@ export const HOURLY_RATE = 360_000;
  * organization, so the day a form proposes is the day the server accepts.
  */
 export const BILLING_TIME_ZONE = Temporal.Now.timeZoneId();
+
+/**
+ * What an amount field holds, in minor units. A field may drop the separators
+ * that were typed, so the amount is compared and not its spelling.
+ */
+export const expectAmount = async (
+  field: Locator,
+  minorUnits: number,
+  options?: { timeout: number },
+) => {
+  await expect
+    .poll(
+      async () =>
+        Math.round(
+          Number((await field.inputValue()).replaceAll(",", "")) * 100,
+        ),
+      options,
+    )
+    .toBe(minorUnits);
+};
 
 type BilledMatterOptions = {
   label: string;
@@ -78,13 +99,18 @@ export const createSeller = async (request: APIRequestContext) =>
     registerEntry: "C 371204 vedená u Městského soudu v Praze",
   });
 
-/** Turns billing on in an organization that has none of its settings yet. */
-export const setUpBilling = async (request: APIRequestContext) => {
+/** Turns billing on; until then its routes answer 404. Repeating it is safe. */
+export const enrolInBilling = async (request: APIRequestContext) => {
   await apiPut(
     request,
     "/organization-settings/feature-enrolments/time-billing",
     {},
   );
+};
+
+/** Turns billing on in an organization that has none of its settings yet. */
+export const setUpBilling = async (request: APIRequestContext) => {
+  await enrolInBilling(request);
   await apiPost(request, "/organization-settings", {
     timeZone: BILLING_TIME_ZONE,
   });
@@ -135,8 +161,8 @@ export const createApprovedTime = async (
   return { id, dateWorked };
 };
 
-/** An invoice for the entries, issued on the 15th of last month and sent. */
-export const createSentInvoice = async (
+/** An invoice for the entries, issued on the 15th of last month. */
+export const createIssuedInvoice = async (
   request: APIRequestContext,
   matterId: string,
   timeEntryIds: string[],
@@ -150,10 +176,21 @@ export const createSentInvoice = async (
     `/invoices/${matterId}`,
     { invoiceDate, currency: BILLING_CURRENCY, timeEntryIds },
   );
-  for (const action of ["finalize", "send"]) {
-    await apiPost(request, `/invoices/${matterId}/${id}/transition`, {
-      action,
-    });
-  }
+  await apiPost(request, `/invoices/${matterId}/${id}/transition`, {
+    action: "finalize",
+  });
   return { id, invoiceDate };
+};
+
+/** An issued invoice that is marked as sent. */
+export const createSentInvoice = async (
+  request: APIRequestContext,
+  matterId: string,
+  timeEntryIds: string[],
+) => {
+  const invoice = await createIssuedInvoice(request, matterId, timeEntryIds);
+  await apiPost(request, `/invoices/${matterId}/${invoice.id}/transition`, {
+    action: "send",
+  });
+  return invoice;
 };

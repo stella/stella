@@ -11,7 +11,7 @@ export const routeSmokeScaleEmail = (
 export const seededOrganizationSlug = (organizationId: string): string =>
   `seed-org-${organizationId.toLowerCase()}`;
 
-const scaleIdentitySchema = v.object({
+const ownerIdentitySchema = v.object({
   organizationId: v.string(),
   email: v.pipe(v.string(), v.email()),
 });
@@ -31,12 +31,17 @@ export const e2eFeatureAccessFixtureSchema = v.pipe(
       ),
     ),
     routeSmokeScale: v.object({
-      small: scaleIdentitySchema,
-      large: scaleIdentitySchema,
+      small: ownerIdentitySchema,
+      large: ownerIdentitySchema,
     }),
+    /** Only the invoice link journey uses it: a sent invoice stays on record. */
+    invoiceLinks: ownerIdentitySchema,
   }),
   v.check(
-    ({ organizationId, routeSmokeScale, grants }) =>
+    ({ organizationId, routeSmokeScale, invoiceLinks, grants }) =>
+      grants["invoice-links"]?.some(
+        (grant) => grant.organizationId === invoiceLinks.organizationId,
+      ) === true &&
       routeSmokeScale.small.organizationId !==
         routeSmokeScale.large.organizationId &&
       organizationId !== routeSmokeScale.small.organizationId &&
