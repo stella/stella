@@ -278,6 +278,13 @@ A compound action is a nested resource: `clauses.categories.create`, not
 | `flows.runs.start` | write | stella:matters_write | — | generic invoke → `stella capability flows runs-start` |
 | `flows.update` | write | stella:matters_write | — | generic invoke → `stella capability flows update` |
 
+## invoice-reports
+
+| Capability | Access | Scope | Feature | Reachable via |
+| --- | --- | --- | --- | --- |
+| `invoice-reports.monthly.export` | write | stella:billing_write | FEATURE_TIME_BILLING | generic invoke → `stella capability invoice-reports monthly-export` |
+| `invoice-reports.monthly.get` | read | stella:read | FEATURE_TIME_BILLING | generic invoke → `stella capability invoice-reports monthly-get` |
+
 ## invoices
 
 | Capability | Access | Scope | Feature | Reachable via |

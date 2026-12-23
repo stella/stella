@@ -283,6 +283,7 @@ export const loadLinkedInvoiceData = async (
   const balance = linkedBalance(invoice, settlement);
   return {
     ...balance,
+    refundedAmount: settlement.refundedAmount,
     send,
     document: {
       invoice: linkedInvoice,

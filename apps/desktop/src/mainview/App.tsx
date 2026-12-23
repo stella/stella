@@ -42,8 +42,10 @@ import {
 import type { SupportedLanguage } from "../i18n";
 import { NEVER_REQUESTED } from "../onboarding/onboarding-types";
 import { accountExpiryDelay } from "../shared/account-expiry";
-import { ConfirmDialog } from "../shared/ConfirmDialog";
 import { subscribeDesktopEvent } from "../shared/desktop-events";
+import { disconnectStepAfter } from "../shared/disconnect-step";
+import type { DisconnectStep } from "../shared/disconnect-step";
+import { DisconnectDialog } from "../shared/DisconnectDialog";
 import { PERMISSIONS } from "../shared/permissions";
 import { isAppSnapshot } from "../shared/rpc";
 import type {
@@ -1140,14 +1142,16 @@ const App = () => {
     }
   };
 
+  const [disconnecting, setDisconnecting] = useState<DisconnectStep>("idle");
   const handleOpenStellaWeb = async () => {
     try {
       if (accountState.status === "reconnectRequired") {
-        await invoke("account_disconnect");
+        const files = await invoke<unknown>("account_disconnect");
         setAccountState({
           status: "disconnected",
           server: accountState.server,
         });
+        setDisconnecting(disconnectStepAfter(files));
       }
       await invoke("open_stella_account");
       setError(null);
@@ -1158,16 +1162,16 @@ const App = () => {
 
   const language = isSupportedLanguage(locale) ? locale : "en";
 
-  const [disconnecting, setDisconnecting] = useState<"idle" | "asking">("idle");
   const disconnectAccount = () => {
     setDisconnecting("idle");
     if (accountState.status !== "connected") {
       return;
     }
     const { server } = accountState;
-    void invoke("account_disconnect")
-      .then(() => {
+    void invoke<unknown>("account_disconnect")
+      .then((files) => {
         setAccountState({ status: "disconnected", server });
+        setDisconnecting(disconnectStepAfter(files));
         setError(null);
         return;
       })
@@ -1322,15 +1326,11 @@ const App = () => {
             </div>
           </ScrollArea>
         </div>
-        {disconnecting === "asking" ? (
-          <ConfirmDialog
-            confirmLabel={t("disconnect")}
-            description={t("disconnectConfirmation")}
-            onClose={() => setDisconnecting("idle")}
-            onConfirm={disconnectAccount}
-            title={t("disconnectTitle")}
-          />
-        ) : null}
+        <DisconnectDialog
+          onChange={setDisconnecting}
+          onDisconnect={disconnectAccount}
+          step={disconnecting}
+        />
       </main>
     </NativeStatusMemoryProvider>
   );

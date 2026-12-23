@@ -4,7 +4,7 @@ import constraints from "./constraints-agent-skill-publication";
 
 export default {
   id: "repairs-agent-skill-publication",
-  introducedBy: "20261222160000_agent_skill_drafts",
+  introducedBy: "20261223010000_agent_skill_drafts",
   lifecycle: "pending",
   type: "repairs",
   values: constraintRepairs(constraints.introducedBy, constraints.values),

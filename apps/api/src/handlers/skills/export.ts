@@ -179,6 +179,7 @@ export const createSkillExport = (
             source: {
               type: "stored",
               workspaceId: null,
+              requiredWorkspaceIds: [],
               key,
               keyspace: "exports",
             },

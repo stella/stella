@@ -281,7 +281,7 @@ const installNativeBoundary = async (
           if (initialMode === "reject-disconnect") {
             throw new TypeError("Deliberate disconnect failure");
           }
-          return undefined;
+          return "erased";
         },
         account_record_use: (args) => {
           activityCount += 1;

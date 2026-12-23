@@ -2,7 +2,7 @@ import type { OnlineMigrationEntry } from "../online-migration-entry";
 
 export default {
   id: "constraints-agent-skill-publication",
-  introducedBy: "20261222160000_agent_skill_drafts",
+  introducedBy: "20261223010000_agent_skill_drafts",
   lifecycle: "pending",
   type: "constraints",
   values: [

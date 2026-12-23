@@ -1,4 +1,5 @@
 import { panic, Result } from "better-result";
+import { sql } from "drizzle-orm";
 
 import {
   INVOICE_LINE_SOURCE,
@@ -33,10 +34,12 @@ import {
 import {
   invoiceInMatter,
   invoiceTouchesMatter,
+  invoiceWithinMatterAllowlist,
 } from "@/api/lib/billing/invoice-scope";
 import { invoiceSettledOn } from "@/api/lib/billing/invoice-settlement-date";
 import { selectTimekeeperNames } from "@/api/lib/billing/timekeeper-names";
 import type { SafeId } from "@/api/lib/branded-types";
+import { outerColumnReference } from "@/api/lib/db/outer-column-reference";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { readOrganizationTimeZone } from "@/api/lib/organization-time-zone";
 
@@ -155,32 +158,67 @@ const partyOf = (name: string, stored: StoredParty): InvoiceParty => ({
   ),
 });
 
-type ExportScope = {
-  organizationId: SafeId<"organization">;
-  workspaceId: SafeId<"workspace">;
-  invoiceIds: readonly SafeId<"invoice">[] | undefined;
-};
+type ExportScope =
+  | {
+      organizationId: SafeId<"organization">;
+      period: { first: string; last: string; basis: "issue" | "supply" };
+      workspaceIds: readonly SafeId<"workspace">[];
+    }
+  | {
+      organizationId: SafeId<"organization">;
+      workspaceId: SafeId<"workspace">;
+      invoiceIds: readonly SafeId<"invoice">[] | undefined;
+    };
 
 /** Everything an invoice export reads, in the caller's transaction. */
 export const loadInvoiceExport = async (
   tx: Transaction,
-  { organizationId, workspaceId, invoiceIds }: ExportScope,
+  scope: ExportScope,
 ) => {
-  const matter = await tx.query.workspaces.findFirst({
-    where: { id: { eq: workspaceId }, organizationId: { eq: organizationId } },
-    columns: { id: true, name: true, reference: true },
-  });
+  const { organizationId } = scope;
+  const { workspaceId, invoiceIds } =
+    "workspaceId" in scope
+      ? scope
+      : { workspaceId: undefined, invoiceIds: undefined };
+  const matter =
+    workspaceId === undefined
+      ? undefined
+      : await tx.query.workspaces.findFirst({
+          where: {
+            id: { eq: workspaceId },
+            organizationId: { eq: organizationId },
+          },
+          columns: { id: true, name: true, reference: true },
+        });
   const invoices = await tx.query.invoices.findMany({
     where: {
-      RAW: (table) =>
-        invoiceIds === undefined
-          ? invoiceTouchesMatter(table, workspaceId)
-          : invoiceInMatter(table, workspaceId),
+      RAW: (table) => {
+        if ("workspaceId" in scope) {
+          return invoiceIds === undefined
+            ? invoiceTouchesMatter(table, scope.workspaceId)
+            : invoiceInMatter(table, scope.workspaceId);
+        }
+        const { first, last, basis } = scope.period;
+        const date =
+          basis === "issue"
+            ? sql`issued.invoice_date`
+            : sql`coalesce(issued.taxable_supply_date, issued.invoice_date)`;
+        // Include receipts for older invoices without moving the documents into this month.
+        return sql`${invoiceWithinMatterAllowlist(table, scope.workspaceIds)}
+          AND ${outerColumnReference(table.id)} IN (
+            SELECT issued.id FROM public.invoices issued
+            WHERE issued.organization_id = ${organizationId} AND ${date} BETWEEN ${first} AND ${last}
+            UNION ALL
+            SELECT movement.invoice_id FROM public.invoice_payments movement
+            WHERE movement.organization_id = ${organizationId}
+              AND movement.voided_at IS NULL AND movement.paid_on BETWEEN ${first} AND ${last}
+          )`;
+      },
       organizationId: { eq: organizationId },
       status: { in: [...EXPORTABLE_STATUSES] },
       ...(invoiceIds ? { id: { in: [...invoiceIds] } } : {}),
     },
-    orderBy: { invoiceDate: "asc", invoiceNumber: "asc" },
+    orderBy: { invoiceDate: "asc", invoiceNumber: "asc", id: "asc" },
     // One more than the cap, so an oversized matter is refused, not cut off.
     limit: MAX_EXPORT_INVOICES + 1,
     columns: INVOICE_DOCUMENT_COLUMNS,
@@ -234,7 +272,10 @@ export const loadInvoiceExport = async (
       : await tx.query.invoices.findMany({
           where: {
             id: { in: originalIds },
-            RAW: (table) => invoiceInMatter(table, workspaceId),
+            RAW: (table) =>
+              "workspaceId" in scope
+                ? invoiceInMatter(table, scope.workspaceId)
+                : invoiceWithinMatterAllowlist(table, scope.workspaceIds),
             organizationId: { eq: organizationId },
           },
           columns: { id: true, invoiceNumber: true, invoiceDate: true },
@@ -252,6 +293,12 @@ export const loadInvoiceExport = async (
   const timeZone = await readOrganizationTimeZone(tx, organizationId);
   return {
     matter,
+    ledger: new Map(
+      invoices.map(({ id, payments, creditedAmount }) => [
+        id,
+        { payments, creditedAmount },
+      ]),
+    ),
     matters: new Map(matterRows.map((row) => [row.id, row])),
     invoices: invoices.map(({ payments, creditedAmount, ...invoice }) => ({
       ...invoice,
@@ -293,7 +340,10 @@ type LoadedInvoice = Omit<AuthenticatedInvoice, "timeEntries" | "expenses"> & {
       "workspaceId" | "dateIncurred" | "category"
     >)[];
 };
-type LoadedExport = Omit<AuthenticatedExport, "invoices" | "timekeepers"> & {
+type LoadedExport = Omit<
+  AuthenticatedExport,
+  "invoices" | "timekeepers" | "ledger"
+> & {
   invoices: readonly LoadedInvoice[];
   timekeepers?: AuthenticatedExport["timekeepers"];
 };
@@ -482,6 +532,12 @@ export const toExportRecords = (
       }),
     );
   }
+  return invoiceAccountingRecords(loaded);
+};
+
+export const invoiceAccountingRecords = (
+  loaded: LoadedExport,
+): Result<InvoiceExportRecord[], HandlerError> => {
   const records: InvoiceExportRecord[] = [];
   for (const invoice of loaded.invoices) {
     const seller =

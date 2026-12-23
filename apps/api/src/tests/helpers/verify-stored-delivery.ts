@@ -9,7 +9,6 @@ import {
   type OwnedDeliveryFile,
   ownedDeliveryFileFromUrl,
 } from "@/api/lib/file-delivery/grant";
-import { fileDeliveryOutputAliases } from "@/api/lib/file-delivery/output-aliases";
 import { readS3ArrayBuffer } from "@/api/lib/s3";
 import type { FillDiagnostics } from "@/api/lib/templates/template-fill-completion";
 import { fileComparisonObjectKey } from "@/api/lib/uploads/file-comparison/uploads";
@@ -29,8 +28,6 @@ type DeliveryExpectation = DeliveryMetadata &
           Extract<OwnedDeliveryFile["source"], { type: "stored" }>,
           "key"
         > & { keyPrefix: string };
-        /** What the answer says beside a download it nests and repeats. */
-        beside?: Record<string, unknown>;
       }
   );
 
@@ -38,31 +35,45 @@ export type StoredDelivery = {
   metadata: DeliveryExpectation;
   readContents: (bytes: Uint8Array) => Promise<unknown>;
   expectedContents: unknown;
+  /**
+   * Set for a response that nests the delivery under `download`, repeats its
+   * link, expiry and file name beside it, and adds these fields of its own.
+   */
+  besideDownload?: Record<string, unknown>;
 };
 
 // The grant and object key are generated per request. Follow the returned
 // link to check its ownership and bytes instead of masking dynamic fields.
 export const verifyStoredDelivery = async (
   value: unknown,
-  { metadata: delivery, readContents, expectedContents }: StoredDelivery,
+  {
+    metadata: delivery,
+    readContents,
+    expectedContents,
+    besideDownload,
+  }: StoredDelivery,
 ) => {
   const wrapped = "diagnostics" in delivery;
-  const beside = "beside" in delivery ? delivery.beside : undefined;
-  const response =
-    wrapped || beside
-      ? v.parse(v.looseObject({ download: fileDeliverySchema }), value).download
-      : v.parse(fileDeliverySchema, value);
+  ok(
+    !wrapped || besideDownload === undefined,
+    "a delivery has diagnostics or declared fields, not both",
+  );
+  const nested = wrapped || besideDownload !== undefined;
+  const response = nested
+    ? v.parse(v.looseObject({ download: fileDeliverySchema }), value).download
+    : v.parse(fileDeliverySchema, value);
   if (wrapped) {
     deepStrictEqual(value, {
       download: response,
       diagnostics: delivery.diagnostics,
     });
-  }
-  if (beside) {
+  } else if (besideDownload !== undefined) {
     deepStrictEqual(value, {
+      ...besideDownload,
       download: response,
-      ...fileDeliveryOutputAliases.flatDownload.project(response),
-      ...beside,
+      downloadUrl: response.downloadUrl,
+      expiresAt: response.expiresAt,
+      fileName: response.fileName,
     });
   }
   const grant = (

@@ -754,11 +754,19 @@ const redeemThroughEndpoint = async (grant: string, now: number) => {
 };
 
 describe("file URL grants", () => {
-  test.each(["temporary", "stored"] as const)(
+  test.each(["temporary", "stored", "several matters"] as const)(
     "%s delivery checks the matter on every fetch and navigation",
     async (type) => {
       const { workspaceId, assignmentId } = await seedAssignedMatterFile();
-      const exportKey = `exports/${ids.orgA}/${workspaceId}/chat/answer.docx`;
+      const exportKey =
+        type === "several matters"
+          ? `exports/${ids.orgA}/invoice-reports/report.zip`
+          : `exports/${ids.orgA}/${workspaceId}/chat/answer.docx`;
+      // Losing one of the matters is enough, whatever the reader keeps.
+      const requiredWorkspaceIds =
+        type === "several matters"
+          ? [(await seedAssignedMatterFile()).workspaceId, workspaceId]
+          : [];
       const bytes = new TextEncoder().encode("reformatted document");
       const delivery = (
         await deliverFile({
@@ -777,7 +785,14 @@ describe("file URL grants", () => {
                     uploadId: createSafeId<"fileComparisonUpload">(),
                     workspaceId,
                   }
-                : { type, workspaceId, key: exportKey, keyspace: "exports" },
+                : {
+                    type: "stored",
+                    workspaceId:
+                      type === "several matters" ? null : workspaceId,
+                    requiredWorkspaceIds,
+                    key: exportKey,
+                    keyspace: "exports",
+                  },
           },
         })
       ).unwrap();
@@ -794,7 +809,7 @@ describe("file URL grants", () => {
             ),
           ),
         openObject: async (key) => {
-          if (type === "stored") {
+          if (type !== "temporary") {
             expect(key).toBe(exportKey);
           }
           opens += 1;

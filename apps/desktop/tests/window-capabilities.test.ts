@@ -58,6 +58,7 @@ const SHELL_WINDOW_MODULES: Record<string, readonly string[]> = {
     "src/mainview/SigningDriverSection.tsx",
     "src/mainview/UpdateCheck.tsx",
     "src/shared/DesktopSidebarFooter.tsx",
+    "src/shared/DisconnectDialog.tsx",
     "src/shared/ShortcutRecorder.tsx",
     "src/shared/use-clipboard-shortcut.ts",
     "src/shared/use-dictation-availability.ts",

@@ -140,6 +140,10 @@ const openLinkedInvoice = async (
   const eInvoice = await buildEInvoice(linked);
   const { invoice } = document;
   const { settlement } = linked;
+  const { money } = createInvoiceFormatters({
+    currency: invoice.currency,
+    locale: invoice.language,
+  });
   const { payment } = data.value;
   const payable =
     settlement.kind !== "open" ||
@@ -166,12 +170,10 @@ const openLinkedInvoice = async (
         settlement.kind === "overpaid"
           ? {
               kind: settlement.kind,
-              refund: createInvoiceFormatters({
-                currency: invoice.currency,
-                locale: invoice.language,
-              }).money(settlement.refundAmount),
+              refund: money(settlement.refundAmount),
             }
           : { kind: settlement.kind },
+      refunded: linked.refundedAmount > 0 ? money(linked.refundedAmount) : null,
       outstandingAmount: amountDueCents(linked.amountDue),
       seller: data.value.sellerName,
       buyer: data.value.buyer.name,

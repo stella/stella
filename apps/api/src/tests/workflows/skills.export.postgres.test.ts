@@ -86,11 +86,11 @@ testPostgresWriteWorkflow(
                   keyspace: "exports",
                   keyPrefix: `exports/${organizationId}/skills/${skillId}/`,
                 },
-                beside: {
-                  format: "skill",
-                  publication: "unpublished",
-                  state: "draft",
-                },
+              },
+              besideDownload: {
+                format: "skill",
+                publication: "unpublished",
+                state: "draft",
               },
             },
             after: {

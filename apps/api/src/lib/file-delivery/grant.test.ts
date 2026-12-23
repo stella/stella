@@ -208,6 +208,7 @@ const ownedFile: fc.Arbitrary<OwnedDeliveryFile> = fc
       fc.record({
         type: fc.constant("stored" as const),
         workspaceId: fc.option(uuid, { nil: null }),
+        requiredWorkspaceIds: fc.array(uuid),
         // Object keys run up to S3's 1024-byte key limit.
         key: anyText(1024),
         keyspace: fc.constantFrom("tenant" as const, "exports" as const),
