@@ -1978,6 +1978,13 @@
     "title": "library.editions.get"
   },
   {
+    "access": "write",
+    "command": ["capability", "library", "editions-readings-create"],
+    "description": "Read the stored files of a library edition again into a new revision. The text people read stays until the new one is ready, and stays for good when the reading fails. What was entered about the book is not changed.",
+    "name": "capability:library.editions.readings.create",
+    "title": "library.editions.readings.create"
+  },
+  {
     "access": "read",
     "command": ["capability", "library", "editions-search"],
     "description": "Server-side full-text search across all section shards of an edition's active revision.",
