@@ -1,3 +1,5 @@
+import { Result } from "better-result";
+
 const SCRIPT_STARTED_EVENT = "stella:content-script-started";
 
 type ScriptStartedDetail = {
@@ -45,8 +47,16 @@ const isScriptStartedDetail = (
   "messageId" in detail &&
   typeof detail.messageId === "string";
 
+const readChromeRuntime = (): typeof chrome.runtime | undefined =>
+  typeof chrome === "undefined" ? undefined : chrome.runtime;
+
+/**
+ * Reads `chrome.runtime?.id` defensively: when Chrome has unloaded or updated
+ * the extension, `chrome.runtime` may be missing or accessing it may throw
+ * "Extension context invalidated".
+ */
 const defaultRuntimeId = (): string | undefined =>
-  typeof chrome === "undefined" ? undefined : chrome.runtime.id;
+  Result.try(() => readChromeRuntime()?.id).unwrapOr(undefined);
 
 const defaultId = (): string => crypto.randomUUID();
 
@@ -74,7 +84,8 @@ export const createContentScriptContext = (
   };
 
   const checkValid = (): boolean => {
-    if (readRuntimeId() === undefined) {
+    const activeId = Result.try(() => readRuntimeId()).unwrapOr(undefined);
+    if (activeId === undefined) {
       invalidate();
     }
     return !controller.signal.aborted;
@@ -144,13 +155,18 @@ export const createContentScriptContext = (
     addEventListener,
     invalidate,
     onInvalidated(listener) {
+      const safeListener = () => {
+        // One failing teardown callback (for example a Chrome API call after
+        // the runtime is gone) must never block remaining teardown listeners.
+        Result.try(listener);
+      };
       if (controller.signal.aborted) {
-        listener();
+        safeListener();
         return () => undefined;
       }
-      controller.signal.addEventListener("abort", listener, { once: true });
+      controller.signal.addEventListener("abort", safeListener, { once: true });
       return () => {
-        controller.signal.removeEventListener("abort", listener);
+        controller.signal.removeEventListener("abort", safeListener);
       };
     },
   };

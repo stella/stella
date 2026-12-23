@@ -100,6 +100,22 @@ test("store manifests require the release version and exactly production origins
       expect(escaped.exitCode).not.toBe(0);
       expect(escaped.stderr.toString()).toContain("origin list");
     }
+    for (const { label, snippet } of [
+      { label: "process.env", snippet: "const x = process.env.FOO;" },
+      { label: "eval(", snippet: 'eval("1+1");' },
+      { label: "new Function", snippet: 'new Function("return 1");' },
+      {
+        label: "sourceMappingURL",
+        snippet: "//# sourceMappingURL=bundle.js.map",
+      },
+    ]) {
+      const bundlePath = path.join(directory, "bundle.js");
+      await Bun.write(bundlePath, snippet);
+      const forbidden = await check(productionManifest);
+      await rm(bundlePath, { force: true });
+      expect(forbidden.exitCode, label).not.toBe(0);
+      expect(forbidden.stderr.toString()).toContain(label);
+    }
   } finally {
     await rm(directory, { recursive: true, force: true });
   }

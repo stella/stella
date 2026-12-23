@@ -115,4 +115,72 @@ describe("createContentScriptContext", () => {
     target.dispatchEvent(new Event("message"));
     expect(calls).toBe(0);
   });
+
+  test("finishes invalidation without error when runtime is missing", () => {
+    const doc = new EventTarget();
+    const target = new EventTarget();
+    let received = 0;
+    const cleaned: string[] = [];
+
+    // Default runtime reader with no global `chrome.runtime` in Bun.
+    const ctx = createContentScriptContext("bridge", {
+      document: doc,
+      id: "copy-missing",
+    });
+    ctx.onInvalidated(() => {
+      cleaned.push("first");
+    });
+    ctx.addEventListener(target, "message", () => {
+      received += 1;
+    });
+
+    expect(ctx.isValid).toBe(false);
+    expect(cleaned).toEqual(["first"]);
+    target.dispatchEvent(new Event("message"));
+    expect(received).toBe(0);
+  });
+
+  test("finishes invalidation and runs remaining cleanup when runtime or teardown throws", () => {
+    const doc = new EventTarget();
+    const target = new EventTarget();
+    let throwOnRead = false;
+    let received = 0;
+    const cleaned: string[] = [];
+
+    const ctx = createContentScriptContext("bridge", {
+      document: doc,
+      id: "copy-throws",
+      runtimeId: () => {
+        if (throwOnRead) {
+          throw new TypeError("Extension context invalidated");
+        }
+        return "ext-1";
+      },
+    });
+    ctx.onInvalidated(() => {
+      cleaned.push("throwing-listener");
+      throw new TypeError("Extension context invalidated");
+    });
+    ctx.onInvalidated(() => {
+      cleaned.push("second-listener");
+    });
+    ctx.addEventListener(target, "message", () => {
+      if (!ctx.isValid) {
+        return;
+      }
+      received += 1;
+    });
+
+    target.dispatchEvent(new Event("message"));
+    expect(received).toBe(1);
+
+    throwOnRead = true;
+    expect(() => ctx.isValid).not.toThrow();
+    expect(ctx.isValid).toBe(false);
+    expect(cleaned).toEqual(["throwing-listener", "second-listener"]);
+
+    // Listeners were removed even though the first teardown callback threw.
+    target.dispatchEvent(new Event("message"));
+    expect(received).toBe(1);
+  });
 });

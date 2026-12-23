@@ -1,3 +1,5 @@
+import { Result } from "better-result";
+
 import {
   BROWSER_CONTROL_PROTOCOL_VERSION,
   BROWSER_EXTENSION_MESSAGE_SOURCE,
@@ -86,9 +88,17 @@ const startBridge = (): void => {
     window.postMessage(response, window.location.origin);
   };
 
+  const readChromeRuntime = (): typeof chrome.runtime | undefined =>
+    typeof chrome === "undefined" ? undefined : chrome.runtime;
+
   chrome.runtime.onMessage.addListener(onRuntimeMessage);
   ctx.onInvalidated(() => {
-    chrome.runtime.onMessage.removeListener(onRuntimeMessage);
+    Result.try(() => {
+      const runtime = readChromeRuntime();
+      if (runtime?.id !== undefined) {
+        runtime.onMessage.removeListener(onRuntimeMessage);
+      }
+    });
   });
 
   announce();

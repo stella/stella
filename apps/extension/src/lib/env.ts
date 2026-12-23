@@ -2,7 +2,10 @@ declare const __STELLA_BUILD_MODE__: string | undefined;
 declare const __STELLA_EXTENSION_ORIGINS__: string | undefined;
 
 const readRawStellaOrigins = (): string | undefined => {
-  if (typeof __STELLA_EXTENSION_ORIGINS__ === "string") {
+  // Inside a Bun.build bundle, __STELLA_BUILD_MODE__ is always defined as a
+  // string literal, so this branch is always taken and the process.env
+  // fallback is dead-code-eliminated even when STELLA_EXTENSION_ORIGINS is unset.
+  if (typeof __STELLA_BUILD_MODE__ === "string") {
     return __STELLA_EXTENSION_ORIGINS__;
   }
   if (typeof process !== "undefined") {
