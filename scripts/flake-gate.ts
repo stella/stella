@@ -2,18 +2,23 @@ import { panic, Result, TaggedError } from "better-result";
 import {
   appendFileSync,
   existsSync,
+  mkdtempSync,
   readFileSync,
+  rmSync,
   writeFileSync,
 } from "node:fs";
+import { tmpdir } from "node:os";
 import path from "node:path";
 import * as v from "valibot";
 
 import { pushEach } from "@stll/collections";
 import { repoRelativePath } from "@stll/portable-path";
+import { parseJunitTestCases } from "@stll/scripts/src/junit-test-cases";
 
 import apiManifest from "../apps/api/package.json" with { type: "json" };
 import { API_TEST_FILES_ENCODED_ENV } from "../apps/api/scripts/test-file-shards";
 import { selectTestPaths } from "../apps/api/scripts/test-path-filters";
+import { API_TEST_TIMEOUT_MS } from "../apps/api/src/tests/test-timeouts";
 import { analyzeModule, selectApiTestImpact } from "./api-test-impact";
 import { testFailures } from "./ci-failure-digest";
 import { parseBunTestScript } from "./flake-gate-command";
@@ -35,6 +40,14 @@ import {
   encodePostgresTestSelection,
 } from "./plan-output-codec";
 import { SCRIPT_TEST_TIMEOUT_MS } from "./script-test-timeout";
+import {
+  BUN_TEST_TIMEOUT_MS,
+  LIMIT_SHARE,
+  passedTestTimes,
+  slowChangedTests,
+  type SlowTest,
+  type TestTime,
+} from "./test-time-limits";
 
 export const REPEATS = 5;
 export const MAX_CHANGED_TEST_FILES = 10;
@@ -355,6 +368,8 @@ export type Measurement = {
   // The repeat the budget ended before it could be judged, and how long it
   // ran. It counts neither as a run nor as a failure.
   inconclusive?: { iteration: number; ranMs: number };
+  // Changed tests that took more than their share of the limit in every run.
+  slowTests?: SlowTest[];
 };
 export type Report = {
   cleanup: FlakeCleanup;
@@ -370,13 +385,9 @@ const markdown = (value: string) =>
     .replaceAll("|", "\\|")
     .replaceAll(/\r?\n/gu, " ")
     .replaceAll("`", "\\`");
-const coverage = ({
-  runs,
-  planned,
-  failedIterations,
-  durationMs,
-  inconclusive,
-}: Measurement) => {
+const coverage = (measurement: Measurement) => {
+  const { file, runs, planned, failedIterations, durationMs, inconclusive } =
+    measurement;
   const notes: string[] = [];
   if (failedIterations.length > 0) {
     notes.push(`failed iterations ${failedIterations.join(", ")}`);
@@ -393,8 +404,25 @@ const coverage = ({
   if (planned < REPEATS) {
     notes.push("reduced repeats (cost cap)");
   }
+  if (runs < 2 && !file.endsWith(".rs")) {
+    notes.push("time limits not checked (one run)");
+  }
+  const near = nearLimit(measurement).length;
+  if (near > 0) {
+    notes.push(`${near} test${near === 1 ? "" : "s"} near the time limit`);
+  }
   return notes.length === 0 ? "full" : notes.join("; ");
 };
+const slowTestMessage = (file: string, { name, ms, limitMs }: SlowTest) => {
+  const took = `${file} › ${name} took at least ${ms} ms in every run`;
+  return limitMs === undefined
+    ? `${took}; its limit was not checked, because the file does not state it as a number or a top-level constant`
+    : `${took}, over ${LIMIT_SHARE * 100}% of its ${limitMs} ms limit; make it faster, split it, or give it a limit that fits its work with a \`// timeout: <reason>\` comment`;
+};
+/** A slow test fails the gate only against a limit the gate could read. */
+const nearLimit = ({ slowTests = [] }: Measurement) =>
+  slowTests.filter(({ limitMs }) => limitMs !== undefined);
+
 export const renderReport = (report: Report) =>
   [
     "## Changed-test flake gate (report only by default)",
@@ -431,13 +459,18 @@ export const renderReport = (report: Report) =>
             ];
       },
     ),
+    ...report.results.flatMap(({ file, slowTests = [] }) =>
+      slowTests.map((test) => `- ${markdown(slowTestMessage(file, test))}`),
+    ),
     ...report.errors.map((error) => `\nRunner error: ${markdown(error)}`),
     "",
   ].join("\n");
 export const reportExitCode = (report: Report, blocking: boolean) =>
   blocking &&
   (report.errors.length > 0 ||
-    report.results.some(({ failures }) => failures > 0))
+    report.results.some(
+      (result) => result.failures > 0 || nearLimit(result).length > 0,
+    ))
     ? 1
     : 0;
 export const annotationData = (value: string) =>
@@ -473,6 +506,8 @@ export type RunOutcome =
       ranTests: boolean;
       failedTests: readonly string[];
       failureDetails?: readonly { name: string; detail: string }[];
+      /** The report's test times; absent when the trial left none. */
+      passedTests?: readonly TestTime[] | undefined;
     }
   | { type: "no-tests"; reason: string };
 
@@ -616,12 +651,31 @@ export const runOnce = async ({
     case "api":
     case "web": {
       // Fresh invocations reset setup and shuffle the entire file for each trial.
-      const outcome = await runFlakeProcess({
-        command: trialCommand(target, seed),
-        cwd: target.cwd,
-        env: target.env,
-        deadline,
-      });
+      // The report names each test's line and time; the output may hold
+      // anything a test prints.
+      const directory = mkdtempSync(path.join(tmpdir(), "flake-gate-"));
+      const reportPath = path.join(directory, "junit.xml");
+      let outcome: FlakeProcessOutcome;
+      let passedTests: readonly TestTime[] | undefined;
+      try {
+        outcome = await runFlakeProcess({
+          command: [
+            ...trialCommand(target, seed),
+            "--reporter=junit",
+            `--reporter-outfile=${reportPath}`,
+          ],
+          cwd: target.cwd,
+          env: target.env,
+          deadline,
+        });
+        passedTests = existsSync(reportPath)
+          ? passedTestTimes(
+              parseJunitTestCases(readFileSync(reportPath, "utf-8")),
+            )
+          : undefined;
+      } finally {
+        rmSync(directory, { force: true, recursive: true });
+      }
       // As with Rust's ignored tests, a file whose every test is skipped on
       // this runner (its prerequisites are absent) has nothing to repeat.
       if (skipsEveryBunTest(outcome)) {
@@ -630,12 +684,15 @@ export const runOnce = async ({
           reason: "not gated (every test is skipped on this runner)",
         };
       }
-      return executionOutcome({
-        runner: target.runner,
-        outcome,
-        onFailureOutput,
-        onDeadline,
-      });
+      return {
+        ...executionOutcome({
+          runner: target.runner,
+          outcome,
+          onFailureOutput,
+          onDeadline,
+        }),
+        passedTests,
+      };
     }
     case "rust": {
       const listing = createRustTestListing(target.module);
@@ -710,9 +767,34 @@ export const runOnce = async ({
   }
 };
 
+/** The limit a runner sets for a test that names none. */
+const runnerLimitMs = (target: BunTarget): number => {
+  if (target.runner === "api") {
+    return API_TEST_TIMEOUT_MS;
+  }
+  const flag = target.command.findIndex((part) =>
+    /^--timeout(?:=|$)/u.test(part),
+  );
+  if (flag === -1) {
+    return BUN_TEST_TIMEOUT_MS;
+  }
+  const value =
+    target.command[flag]?.split("=").at(1) ?? target.command.at(flag + 1);
+  return value !== undefined && /^\d+$/u.test(value)
+    ? Number(value)
+    : panic(`Unreadable test timeout: ${target.command.join(" ")}`);
+};
+
+/** Reads a test file as it is now, and as it was before the change. */
+export type ReadTestSource = (
+  file: string,
+) => Promise<{ source: string; base: string | undefined }>;
+
 type ExecuteOptions = {
   targets: readonly Target[];
   skipped: Skipped[];
+  /** Without it no test is held to its limit. */
+  readSource?: ReadTestSource;
   run?: typeof runOnce;
   now?: () => number;
   budgetMs?: number;
@@ -721,6 +803,7 @@ type ExecuteOptions = {
 export const executeGate = async ({
   targets,
   skipped,
+  readSource,
   run = runOnce,
   now = () => performance.now(),
   budgetMs = BUDGET_MS,
@@ -738,6 +821,13 @@ export const executeGate = async ({
     budgetMs,
   };
   const measured: Measured[] = [];
+  const times = new Map<string, (readonly TestTime[] | undefined)[]>();
+  const recordTimes = (file: string, outcome: RunOutcome) => {
+    if (outcome.type !== "executed" || !outcome.passed) {
+      return;
+    }
+    times.set(file, [...(times.get(file) ?? []), outcome.passedTests]);
+  };
   const reportedFailures = new Set<string>();
   const failureOutputLimit = 16_384;
   const remaining = () => Math.max(0, budgetMs - (now() - start));
@@ -815,6 +905,7 @@ export const executeGate = async ({
       planned: 1,
     };
     recordFailure(first, outcome);
+    recordTimes(target.file, outcome);
     report.results.push(first);
   }
   const plan = planRepeats(measured, remaining());
@@ -859,6 +950,7 @@ export const executeGate = async ({
       }
       if (outcome.type === "executed") {
         recordFailure(result, outcome);
+        recordTimes(result.file, outcome);
       }
       for (const name of outcome.type === "executed"
         ? outcome.failedTests
@@ -867,9 +959,73 @@ export const executeGate = async ({
       }
     }
   }
+  if (readSource !== undefined) {
+    for (const result of report.results) {
+      const target = targets.find(({ file }) => file === result.file);
+      const passed = times.get(result.file) ?? [];
+      if (!target || target.runner === "rust" || passed.length < 2) {
+        continue;
+      }
+      const runs = passed.filter((tests) => tests !== undefined);
+      if (runs.length < passed.length) {
+        report.errors.push(
+          `${result.file}: a passing run left no test times in its JUnit report`,
+        );
+        continue;
+      }
+      result.slowTests = slowChangedTests({
+        file: result.file,
+        ...(await readSource(result.file)),
+        runnerMs: runnerLimitMs(target),
+        runs,
+      });
+    }
+  }
   report.elapsedMs = now() - start;
   return report;
 };
+
+/**
+ * Reads the file before the change at the merge base. A file the base does not
+ * hold is new; any other failure to read it stops the gate.
+ */
+const readChangedSource =
+  (base: string): ReadTestSource =>
+  async (file) => {
+    const git = async (...args: string[]) => {
+      const child = Bun.spawn(["git", ...args], {
+        cwd: root,
+        stdout: "pipe",
+        stderr: "inherit",
+      });
+      const output = await new Response(child.stdout).text();
+      if ((await child.exited) !== 0) {
+        throw new FlakeGateError({ message: `git ${args.join(" ")} failed` });
+      }
+      return output;
+    };
+    const mergeBase = (await git("merge-base", base, "HEAD")).trim();
+    // `R<score>`, the old and the new name; or a letter and the one name.
+    const fields = (
+      await git("diff", "--name-status", "-z", "-M", mergeBase, "HEAD")
+    ).split("\0");
+    const named = fields.indexOf(file);
+    const status = fields[named - 1] ?? "";
+    const renamed = fields[named - 2] ?? "";
+    let previous: string | undefined = file;
+    if (named > 0 && status === "A") {
+      previous = undefined;
+    } else if (named > 1 && /^R\d+$/u.test(renamed)) {
+      previous = status;
+    }
+    return {
+      source: readFileSync(path.join(root, file), "utf-8"),
+      base:
+        previous === undefined
+          ? undefined
+          : await git("show", `${mergeBase}:${previous}`),
+    };
+  };
 
 if (import.meta.main) {
   const report: Report = {
@@ -922,6 +1078,7 @@ if (import.meta.main) {
     }
     return executeGate({
       ...selection,
+      readSource: readChangedSource(base),
       budgetMs: gateBudgetMs(process.env["CI_T0"], Date.now()),
     });
   });
@@ -939,6 +1096,13 @@ if (import.meta.main) {
     ({ failures }) => failures > 0,
   )) {
     console.log(failureAnnotation(result));
+  }
+  for (const { file, slowTests = [] } of finalReport.results) {
+    for (const test of slowTests) {
+      console.log(
+        `::${test.limitMs === undefined ? "notice" : "error"} file=${annotationProperty(file)}::${annotationData(slowTestMessage(file, test))}`,
+      );
+    }
   }
   for (const error of finalReport.errors) {
     console.log(`::error::${annotationData(error)}`);
