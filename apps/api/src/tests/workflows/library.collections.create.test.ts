@@ -1,5 +1,4 @@
 import { panic } from "better-result";
-import { afterAll, beforeAll } from "bun:test";
 import { and, eq, inArray } from "drizzle-orm";
 
 import { LIBRARY_COLLECTION_NOT_FOUND_CODE } from "@stll/api-contract/library";
@@ -18,24 +17,12 @@ import {
   createTestHandlerContext,
   NO_DB,
 } from "@/api/tests/helpers/handler-context";
-import { testWriteWorkflow } from "@/api/tests/helpers/write-workflow";
-import {
-  getRlsFixture,
-  releaseRlsFixture,
-} from "@/api/tests/security/rls-fixture";
+import { testRlsWriteWorkflow } from "@/api/tests/helpers/rls-write-workflow";
 
-let fixture: Awaited<ReturnType<typeof getRlsFixture>>;
-
-beforeAll(async () => {
-  fixture = await getRlsFixture();
-});
-afterAll(releaseRlsFixture);
-
-testWriteWorkflow(
+testRlsWriteWorkflow(
   createCollection,
   "a subcollection is stored under its parent, and an unknown parent stores nothing",
-  async (verify) => {
-    const { testDb, ids } = fixture;
+  async (verify, { testDb, ids }) => {
     const { orgA: organizationId, userA1: userId } = ids;
     const parent = {
       id: createSafeId<"libraryCollection">(),
