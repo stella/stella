@@ -284,7 +284,7 @@ export const createSseBroadcastPublisher = ({
     },
   );
 
-  const inFlight = new Set<Promise<void>>();
+  const inFlight = new Set<Set<() => void>>();
 
   const sendRedisPayload = async (payload: RedisPayload): Promise<void> => {
     try {
@@ -304,12 +304,15 @@ export const createSseBroadcastPublisher = ({
   };
 
   const publishRedisPayload = async (payload: RedisPayload): Promise<void> => {
-    const sending = sendRedisPayload(payload);
-    inFlight.add(sending);
+    const onDone = new Set<() => void>();
+    inFlight.add(onDone);
     try {
-      await sending;
+      await sendRedisPayload(payload);
     } finally {
-      inFlight.delete(sending);
+      inFlight.delete(onDone);
+      for (const notify of onDone) {
+        notify();
+      }
     }
   };
 
@@ -320,7 +323,22 @@ export const createSseBroadcastPublisher = ({
      * still receives its own failure.
      */
     settled: async (): Promise<void> => {
-      await Promise.allSettled(inFlight);
+      const waiting = [...inFlight];
+      if (waiting.length === 0) {
+        return;
+      }
+      await new Promise<void>((resolve) => {
+        let remaining = waiting.length;
+        const done = () => {
+          remaining -= 1;
+          if (remaining === 0) {
+            resolve();
+          }
+        };
+        for (const onDone of waiting) {
+          onDone.add(done);
+        }
+      });
     },
     publishSessionEvent: async (
       sessionId: SafeId<"desktopEditSession">,
