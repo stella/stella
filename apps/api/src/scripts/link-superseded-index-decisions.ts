@@ -92,7 +92,8 @@ await runScriptWithErrorOutput(async () => {
     for (const { retiredId, type } of outcomes) {
       console.info(`${type} ${retiredId}`);
     }
-    return;
+    // The lane's session would keep the process, and the lane, alive.
+    process.exit(0);
   }
 
   await refreshS3();
