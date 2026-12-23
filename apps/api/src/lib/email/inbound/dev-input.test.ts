@@ -51,8 +51,12 @@ describe("development inbound mail arguments", () => {
     ["malformed IP", "--remote-ip", "192.0.2.999"],
     ["non-domain inbound host", "--inbound-domain", "example..org"],
     ["unsupported virus verdict", "--virus-verdict", "maybe"],
+    ["DNS server beyond this machine", "--dns-server", "192.0.2.53:53"],
+    ["DNS server without a port", "--dns-server", "127.0.0.1"],
+    ["DNS server port out of range", "--dns-server", "127.0.0.1:70000"],
   ])("rejects %s", (_label, option, value) => {
-    const args = [...validArgs];
+    const args = [...validArgs, "--dns-server", "127.0.0.1:5353"];
+    expect(parseInboundDevInput(args).isOk()).toBe(true);
     const optionIndex = args.indexOf(option);
     args[optionIndex + 1] = value;
 

@@ -481,8 +481,6 @@ export const createLocalMailVerifier =
     } satisfies MailAuthentication);
   };
 
-export const verifyMailLocally = createLocalMailVerifier();
-
 // A valid signature proves only the signing domain's signature over these bytes;
 // it never authenticates the forwarder's assertions as the original author's identity.
 export const createOriginalSignatureVerifier =
