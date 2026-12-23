@@ -1,9 +1,9 @@
 {
   "name": "list_invoices",
   "nameChars": 13,
-  "descriptionChars": 356,
+  "descriptionChars": 401,
   "inputSchemaChars": 788,
-  "totalChars": 1157,
-  "estimatedTokens": 452,
-  "modelVisibleTokens": 475
+  "totalChars": 1202,
+  "estimatedTokens": 467,
+  "modelVisibleTokens": 490
 }

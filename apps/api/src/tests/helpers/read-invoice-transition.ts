@@ -4,12 +4,14 @@ import type { SafeDb } from "@/api/db/safe-db-types";
 import type transitionInvoice from "@/api/handlers/invoices/transition";
 import { readInvoiceContent } from "@/api/lib/billing/invoice-content-revision";
 import type { SafeId } from "@/api/lib/branded-types";
+import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 
 type TransitionContext = Parameters<typeof transitionInvoice.handler>[0];
 type TransitionBody = TransitionContext["body"];
 
 type ReadTransitionBodyOptions = {
-  safeDb: SafeDb;
+  /** A test database types its own transaction. */
+  safeDb: unknown;
   scope: {
     organizationId: SafeId<"organization">;
     workspaceId: SafeId<"workspace">;
@@ -28,7 +30,9 @@ export const readTransitionBody = async ({
     return { action };
   }
   const content = Result.unwrap(
-    await safeDb(async (tx) => await readInvoiceContent(tx, scope)),
+    await asTestRaw<SafeDb>(safeDb)(
+      async (tx) => await readInvoiceContent(tx, scope),
+    ),
   );
   return {
     action,

@@ -15474,7 +15474,7 @@
       "featureId": "time-billing"
     },
     "name": "list_invoices",
-    "description": "List invoices in a matter (pass matter_id). number is null before numbering; totals are integer minor units. detail \"full\" adds the invoice's lines with their recorded source values, totals with the VAT breakdown, taxable supply date, seller profile id, buyer, and attached time entries and expenses; a client invoice needs access to every matter it bills.",
+    "description": "List invoices in a matter (pass matter_id). number is null before numbering; totals are integer minor units. detail \"full\" adds the invoice's lines with their recorded source values, totals with the VAT breakdown, taxable supply date, seller profile id, buyer, and attached time entries and expenses, and the contentRevision that finalize takes; a client invoice needs access to every matter it bills.",
     "inputSchema": {
       "type": "object",
       "required": [],

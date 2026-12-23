@@ -125,7 +125,7 @@ const fixedLineChangeRefusal = ({
 };
 
 type PatchedLineVatOptions = {
-  line: typeof invoiceLines.$inferSelect;
+  line: Parameters<typeof lineVatBasis>[0] & Pick<LineVat, "exemptionReason">;
   changed: Pick<
     v.InferOutput<typeof updateLineBodySchema>,
     "vatRateBps" | "vatTreatment" | "exemptionReason"

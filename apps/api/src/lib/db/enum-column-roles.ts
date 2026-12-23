@@ -532,6 +532,7 @@ export const ENUM_COLUMN_ROLES = {
   invoice_lines: {
     billing_purpose: ATTRIBUTE,
     source: ATTRIBUTE,
+    vat_basis: ATTRIBUTE,
     vat_treatment: ATTRIBUTE,
   },
   invoice_advance_deductions: {

@@ -9,6 +9,7 @@ import {
   INVOICE_LINE_SOURCE,
   type InvoiceLineSource,
 } from "@stll/api-contract";
+import type { InvoiceLineVatBasis } from "@stll/api-contract/billing";
 import { compareCodeUnit } from "@stll/collation";
 import {
   calculateDocumentTotals,

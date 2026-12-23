@@ -80,6 +80,7 @@ export const dockedChatPagePayloads = ({
       grossAmountMinor: cents(0),
       vatBreakdown: [],
     },
+    contentRevision: "docked-chat-invoice-revision",
     lines: [],
     timeEntries: [],
     expenses: [],
