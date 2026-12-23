@@ -5319,7 +5319,7 @@ const readActiveFileFallbackForModel = async ({
 type HydrateAssistantMessageRefsProps = {
   messages: ChatMessage[];
   refRegistry: ReturnType<typeof createChatRefRegistry>;
-  workspaceId: SafeId<"workspace"> | undefined;
+  workspaceId: SafeId<"workspace"> | null;
 };
 
 const hydrateAssistantMessageRefs = ({

@@ -504,7 +504,7 @@ export type ChatRefRegistry = {
   hydrateAssistantTextRefs: (text: string) => string;
   hydrateUserTextRefs: (
     text: string,
-    defaultWorkspaceId: SafeId<"workspace"> | undefined,
+    defaultWorkspaceId: SafeId<"workspace"> | null,
   ) => string;
   hydrateAssistantValueRefs: (value: unknown) => unknown;
   /**
@@ -836,7 +836,7 @@ export const createChatRefRegistry = (
 
   const hydrateUserTextRefs = (
     text: string,
-    defaultWorkspaceId: SafeId<"workspace"> | undefined,
+    defaultWorkspaceId: SafeId<"workspace"> | null,
   ) => {
     // A user may paste a durable source href, but only normalized review
     // output may mint a model-facing source ref. Strip the locator's raw ids
@@ -861,7 +861,7 @@ export const createChatRefRegistry = (
               target.location.type === "workspace"
                 ? brandPersistedWorkspaceId(target.location.workspace.id)
                 : defaultWorkspaceId;
-            if (entityWorkspaceId === undefined) {
+            if (entityWorkspaceId === null) {
               return href;
             }
             return `${CHAT_ENTITY_REF_PREFIX}${toEntityRef({

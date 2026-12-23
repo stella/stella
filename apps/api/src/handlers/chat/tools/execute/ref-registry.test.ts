@@ -189,7 +189,7 @@ describe("chat ref registry", () => {
     expect(
       createChatRefRegistry().hydrateUserTextRefs(
         `[Untrusted source](${canonicalHref})`,
-        undefined,
+        null,
       ),
     ).toBe(`[Untrusted source](${CHAT_UNRESOLVED_REF_HREF})`);
     expect(

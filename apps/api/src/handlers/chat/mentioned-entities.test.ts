@@ -123,7 +123,7 @@ describe("entity mentions of the latest user message", () => {
           expect(
             entityMentionTargetsOfLatestUserMessage(
               [message("latest", "user", text(markdown))],
-              undefined,
+              null,
             ),
           ).toEqual(expected);
         },
@@ -158,9 +158,9 @@ describe("entity mentions of the latest user message", () => {
       ),
     ];
 
-    expect(
-      entityMentionTargetsOfLatestUserMessage(messages, undefined),
-    ).toEqual([{ entityId: LOAN_AGREEMENT, workspaceId: LOAN_MATTER }]);
+    expect(entityMentionTargetsOfLatestUserMessage(messages, null)).toEqual([
+      { entityId: LOAN_AGREEMENT, workspaceId: LOAN_MATTER },
+    ]);
   });
 
   test.each([
@@ -182,7 +182,7 @@ describe("entity mentions of the latest user message", () => {
     expect(
       entityMentionTargetsOfLatestUserMessage(
         [message("latest", "user", part)],
-        undefined,
+        null,
       ),
     ).toEqual([]);
   });
@@ -266,7 +266,7 @@ describe("resolveMentionedEntities", () => {
         ),
       ],
       safeDb,
-      workspaceId: undefined,
+      workspaceId: null,
     });
 
     expect(resolved.unwrap()).toEqual([
@@ -304,7 +304,7 @@ describe("resolveMentionedEntities", () => {
         ),
       ],
       safeDb,
-      workspaceId: undefined,
+      workspaceId: null,
     });
 
     expect(resolved.unwrap()).toEqual([]);
@@ -390,7 +390,7 @@ describe("resolveMentionedEntities", () => {
         ),
       ],
       safeDb,
-      workspaceId: undefined,
+      workspaceId: null,
     });
 
     expect(queried).toBe(false);

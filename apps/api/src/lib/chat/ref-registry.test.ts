@@ -467,7 +467,7 @@ test("a cell citation resolves to its canonical link and back", () => {
       "[Cap](#stella-unresolved-ref)",
     );
   }
-  expect(registry.hydrateUserTextRefs(`[Cap](${canonical})`, undefined)).toBe(
+  expect(registry.hydrateUserTextRefs(`[Cap](${canonical})`, null)).toBe(
     "[Cap](#stella-unresolved-ref)",
   );
 });
@@ -491,7 +491,7 @@ test("hydrates a matter-less entity mention only when the chat belongs to a matt
   );
 
   const globalRegistry = createChatRefRegistry();
-  expect(globalRegistry.hydrateUserTextRefs(bareMention, undefined)).toBe(
+  expect(globalRegistry.hydrateUserTextRefs(bareMention, null)).toBe(
     bareMention,
   );
   expect(globalRegistry.resolveEntityRefs(["ent_1"])).toMatchObject({

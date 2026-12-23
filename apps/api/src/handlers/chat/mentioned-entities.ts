@@ -51,7 +51,7 @@ const latestUserMessageOf = <TMessage extends LatestUserMessage>(
  */
 export const entityMentionTargetsOfLatestUserMessage = (
   messages: readonly LatestUserMessage[],
-  workspaceId: SafeId<"workspace"> | undefined,
+  workspaceId: SafeId<"workspace"> | null,
 ): EntityTarget[] => {
   const latest = latestUserMessageOf(messages);
   if (latest === undefined) {
@@ -71,7 +71,7 @@ export const entityMentionTargetsOfLatestUserMessage = (
         target.location.type === "workspace"
           ? brandPersistedWorkspaceId(target.location.workspace.id)
           : workspaceId;
-      if (targetWorkspaceId === undefined) {
+      if (targetWorkspaceId === null) {
         continue;
       }
       const entityId = brandPersistedEntityId(target.resource.id);
@@ -91,7 +91,7 @@ type ResolveMentionedEntitiesProps = {
   /** The caller's RLS-scoped handle: a link to an item they cannot reach resolves to nothing. */
   safeDb: SafeDb;
   /** The matter the chat belongs to, for same-matter mentions that omit `workspaceId`. */
-  workspaceId: SafeId<"workspace"> | undefined;
+  workspaceId: SafeId<"workspace"> | null;
 };
 
 /**
