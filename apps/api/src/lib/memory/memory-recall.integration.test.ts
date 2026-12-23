@@ -4,6 +4,7 @@
  * that matter recalls it, a chat about another matter never does, time passing
  * changes nothing, and deleting it ends the recall.
  */
+import { EventType } from "@tanstack/ai";
 import { panic, Result } from "better-result";
 import {
   afterAll,
@@ -15,11 +16,22 @@ import {
   test,
 } from "bun:test";
 import { eq, inArray, like } from "drizzle-orm";
+import * as v from "valibot";
 
+import {
+  CHAT_LOCAL_RUN_REQUESTS_METADATA_KEY,
+  chatLocalRunRequestSchema,
+} from "@stll/api-contract/chat-local-run-request";
 import { CHAT_THREAD_CONTEXT_MODE } from "@stll/api-contract/chat-thread-shares";
+import {
+  DESKTOP_RUNNER_LIMITS,
+  DESKTOP_RUNNER_TIMING,
+  desktopRunnerDesktopMessageSchema,
+} from "@stll/api-contract/desktop-runner";
 import type { DesktopRunnerApprovalMode } from "@stll/api-contract/desktop-runner";
 import { rejectionOf } from "@stll/property-testing/rejection";
 import { sha256Hex } from "@stll/sha256/node";
+import { createTestClock } from "@stll/test-kit";
 import { createTestState } from "@stll/test-state";
 
 import { user } from "@/api/db/auth-schema";
@@ -33,7 +45,6 @@ import {
   chatThreadShares,
   chatTurns,
   desktopRunnerCommands,
-  desktopRunnerEvents,
   desktopRunnerRuns,
   desktopRunners,
   legalHolds,
@@ -55,6 +66,7 @@ import { createChatRefRegistry } from "@/api/lib/chat/ref-registry";
 import { createChatToolDefectMemo } from "@/api/lib/chat/tool-defect-memo";
 import { createDesktopRunnerControl } from "@/api/lib/desktop-runner/control";
 import { createLocalDoorbell } from "@/api/lib/desktop-runner/doorbell";
+import { persistRunMessage } from "@/api/lib/desktop-runner/store";
 import type { DesktopRunnerDb } from "@/api/lib/desktop-runner/store";
 import {
   createFeatureAccessSnapshot,
@@ -82,9 +94,10 @@ import {
   seedComputer,
 } from "@/api/tests/helpers/chat-run-fixture";
 import {
-  askingComputer,
+  askingChunks,
+  createComputer,
+  isAsk,
   localSource,
-  readTurn,
 } from "@/api/tests/helpers/fake-local-computer";
 import {
   createTestHandlerContext,
@@ -110,6 +123,7 @@ let ids: RlsFixture["ids"];
 let scopedQuery: RlsFixture["scopedQuery"];
 let originalUser: { emailVerified: boolean };
 const memoryIds: SafeId<"aiMemory">[] = [];
+const clock = createTestClock();
 const state = createTestState({ file: import.meta.path, config: env });
 
 state.beforeAll(async () => {
@@ -1093,61 +1107,132 @@ describe("memory from a coding agent and from outside clients", () => {
   });
 
   /**
-   * The member's computer asks about `NOTE`, the turn shows the card, and the
-   * member answers it: each part as production runs it, but the agent.
+   * A chat turn whose agent asks about `NOTE`: its reports are stored as the
+   * gateway stores them, the turn reads them and shows the card, the member
+   * answers, and `onAnswered` runs before the run ends. The agent, the
+   * choice of a computer and the chat's own session are stand-ins; the answer
+   * goes to the runner's control, not over HTTP.
    */
-  const answerCard = async (
+  const askOnCard = async (
     { run_id: runId }: RunClaims,
     decision: "approve" | "deny",
+    onAnswered: () => Promise<void>,
   ) => {
+    // SAFETY: the test database exposes the same Drizzle query and transaction
+    // APIs as the owner connection the runner runs on.
+    const db = asTestRaw<DesktopRunnerDb>(testDb);
     const control = createDesktopRunnerControl({
-      // SAFETY: the test database exposes the same Drizzle query and
-      // transaction APIs as the owner connection the runner runs on.
-      db: asTestRaw<DesktopRunnerDb>(testDb),
+      db,
       doorbell: createLocalDoorbell(),
     });
+    const owner = { organizationId: ids.orgA, userId: ids.userA1 };
     const requestId = Bun.randomUUIDv7();
-    const { askedAt: seq, computer } = await askingComputer(
+    let seq = 0;
+    const report = async (message: Record<string, unknown>) => {
+      seq += 1;
+      const parsed = v.parse(desktopRunnerDesktopMessageSchema, {
+        ...message,
+        runId,
+        seq,
+      });
+      if (
+        parsed.type !== "run.event" &&
+        parsed.type !== "run.approval_request" &&
+        parsed.type !== "run.finished"
+      ) {
+        return panic("The run reports only its own messages");
+      }
+      const stored = await persistRunMessage(db, {
+        binding: { ...owner, desktopId, deviceJkt: "jkt", keyId: "key" },
+        message: parsed,
+        now: new Date(clock.now()),
+        leaseMs: DESKTOP_RUNNER_TIMING.leaseMs,
+        limits: DESKTOP_RUNNER_LIMITS,
+      });
+      expect(stored.type).toBe("persisted");
+    };
+    const chunks = await askingChunks(
       { name: `mcp__stella__${REMEMBER_TOOL_NAME}`, input: NOTE },
       { requestId },
     );
-    computer.context.control = {
-      ...computer.context.control,
-      recordAskedCall: async (asked) =>
-        await control.recordAskedCall({ ...asked, runId }),
-    };
-    await readTurn(localSource(computer)(new AbortController().signal));
-    await testDb.insert(desktopRunnerEvents).values({
-      runId,
-      seq,
+    const asked = chunks.findIndex(isAsk) + 1;
+    for (const chunk of chunks.slice(0, asked)) {
+      await report({ type: "run.event", chunk });
+    }
+    await report({
       type: "run.approval_request",
       requestId,
-      message: { type: "run.approval_request", runId, seq, requestId },
+      kind: "mcp_tool",
+      summary: "Save a memory",
     });
-    const owner = { organizationId: ids.orgA, userId: ids.userA1 };
-    const answered = await control.answerApproval({
-      owner,
-      runId,
-      requestId,
-      decision,
-    });
-    expect(answered.unwrap().type).toBe("queued");
+
+    const computer = createComputer();
+    const { pickDesktop, readChatRunSession, readChatTurnSteering } =
+      computer.context.control;
+    computer.context.owner = owner;
+    computer.context.control = {
+      ...control,
+      pickDesktop,
+      readChatRunSession,
+      readChatTurnSteering,
+      startRun: async () => Result.ok({ type: "assigned", runId }),
+    };
+    let cards = 0;
+    for await (const chunk of localSource(computer)(
+      new AbortController().signal,
+    )) {
+      const requests =
+        chunk.type === EventType.TEXT_MESSAGE_START
+          ? v.safeParse(
+              v.array(chatLocalRunRequestSchema),
+              chunk.metadata?.[CHAT_LOCAL_RUN_REQUESTS_METADATA_KEY],
+            )
+          : null;
+      const card = requests?.success
+        ? requests.output.find((request) => request.requestId === requestId)
+        : undefined;
+      if (card?.status !== "pending" || cards > 0) {
+        continue;
+      }
+      cards += 1;
+      expect(card.ask).toMatchObject({ kind: "approval", input: NOTE });
+      const answered = await control.answerApproval({
+        owner,
+        runId,
+        requestId,
+        decision,
+      });
+      expect(answered.unwrap().type).toBe("queued");
+      await onAnswered();
+      for (const rest of chunks.slice(asked)) {
+        await report({ type: "run.event", chunk: rest });
+      }
+      await report({
+        type: "run.finished",
+        outcome: "completed",
+        harnessSessionId: null,
+        harnessSessionLost: null,
+      });
+    }
+    expect(cards).toBe(1);
   };
 
-  test("the member's answer on the card decides whether the run saves", async () => {
-    const approved = await runClaims({ matterId: ids.wsA1 });
-    await answerCard(approved, "approve");
-    expect(await save(approved)).toBe("saved");
-    expect(await save(approved)).toContain("has not approved");
+  test("a run saves the memory its member approved on the card, once", async () => {
+    const run = await runClaims({ matterId: ids.wsA1 });
+    await askOnCard(run, "approve", async () => {
+      expect(await save(run)).toBe("saved");
+      expect(await save(run)).toContain("has not approved");
+    });
     expect((await saved()).map(({ content }) => content)).toEqual([
       NOTE.content,
     ]);
   });
 
   test("a denied card, or an app that shows none, saves nothing", async () => {
-    const denied = await runClaims({ matterId: ids.wsA1 });
-    await answerCard(denied, "deny");
-    expect(await save(denied)).toContain("has not approved");
+    const run = await runClaims({ matterId: ids.wsA1 });
+    await askOnCard(run, "deny", async () => {
+      expect(await save(run)).toContain("has not approved");
+    });
 
     const unasked = await save(await runClaims({ matterId: ids.wsA1 }));
     expect(unasked).toContain("has not approved");

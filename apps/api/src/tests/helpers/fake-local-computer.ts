@@ -303,11 +303,8 @@ type AskOptions = {
   requestId?: string;
 };
 
-/**
- * A computer whose harness asks about `toolCall`, offering every answer, and
- * the position its question has among the run's events.
- */
-export const askingComputer = async (
+/** What a computer reports whose harness asks about `toolCall`, offering every answer. */
+export const askingChunks = async (
   toolCall: { name: string; input: unknown },
   {
     kind = "mcp_tool",
@@ -348,10 +345,17 @@ export const askingComputer = async (
     },
     { type: "turn.completed", usage: null, boundary: null },
   ];
-  const computer = createComputer();
-  const chunks = (await harnessChunks(events)).filter(
+  return (await harnessChunks(events)).filter(
     ({ type }) => opened || type !== EventType.TOOL_CALL_START,
   );
+};
+
+/** A computer that asks so, and the position its question has among the events. */
+export const askingComputer = async (
+  ...asked: Parameters<typeof askingChunks>
+) => {
+  const computer = createComputer();
+  const chunks = await askingChunks(...asked);
   computer.events(chunks);
   computer.finish();
   return { computer, askedAt: chunks.findIndex(isAsk) + 1 };
