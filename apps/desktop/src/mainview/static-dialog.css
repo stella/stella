@@ -2,6 +2,7 @@
  * signing): plain documents that load no React, in the design system's own
  * tokens. Buttons take the shared button classes (`static-dialog-buttons.ts`). */
 @import "tailwindcss" source(none);
+@import "@stll/brand/fonts.css";
 @import "@stll/ui/theme.css";
 @source "../../../../packages/ui/src/components/button-classes.ts";
 @source "../../../../packages/ui/src/components/button.shared.ts";

@@ -23,6 +23,7 @@ import {
 } from "../desktop-window-sizes";
 import type { DesktopWindowSize } from "../desktop-window-sizes";
 import { linesForAnotherSystem } from "../system-wording";
+import { lettersWithoutAppFace } from "./app-typeface";
 import {
   ACCOUNT,
   ACTIVITY_SETTINGS,
@@ -759,7 +760,8 @@ export const openSettingsWindow = async (
 
 /** Waits for fonts, the language catalogue and every animation that ends.
  * A looping animation, such as a loading skeleton, never finishes; one
- * cancelled because its element left the page has settled. */
+ * cancelled because its element left the page has settled. What a test
+ * measures from here on is drawn in the faces the app ships. */
 const settle = async (page: Page) => {
   await page.evaluate(async () => {
     await document.fonts.ready;
@@ -781,6 +783,7 @@ const settle = async (page: Page) => {
         ),
     );
   });
+  await expect.poll(() => lettersWithoutAppFace(page)).toEqual([]);
 };
 
 /** The native calls a window made that its fixture did not expect. */

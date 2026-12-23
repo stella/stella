@@ -32,6 +32,10 @@
       "icons/icon.icns",
       "icons/icon.ico"
     ],
+    "resources": {
+      "../../../packages/brand/src/fonts/OFL-DMSans.txt": "licences/OFL-DMSans.txt",
+      "../../../packages/brand/src/fonts/OFL-NotoSansArabic.txt": "licences/OFL-NotoSansArabic.txt"
+    },
     "macOS": {
       "dmg": {
         "background": "../dmg/background.png",

@@ -3,6 +3,7 @@
  * The app owns its Tailwind build: the design system ships class names and
  * tokens, not compiled CSS. */
 @import "tailwindcss";
+@import "@stll/brand/fonts.css";
 @import "@stll/ui/theme.css";
 
 /* The design system's components live outside this app's source tree, so
