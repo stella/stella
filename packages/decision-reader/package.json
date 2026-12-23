@@ -35,6 +35,7 @@
     "./reader-ai-label": "./src/reader-ai-label.tsx",
     "./reader-disclosure": "./src/reader-disclosure.tsx",
     "./reader-inset-box": "./src/reader-inset-box.tsx",
+    "./reader-font-preloads": "./src/reader-font-preloads.ts",
     "./reader-landing": "./src/reader-landing.ts",
     "./reader-message-types": "./src/reader-message-types.ts",
     "./reader-outline": "./src/reader-outline.ts",

@@ -6,6 +6,17 @@ import { PROFESSIONAL_USE_STATUS } from "@stll/api-contract/professional-use";
 import { useHydrated } from "@/hooks/use-hydrated";
 import { professionalUseOptions, sessionOptions } from "@/lib/auth-queries";
 import type { AuthenticatedUser } from "@/lib/authenticated-user-context";
+import { resourceQueryOptions } from "@/lib/workspaces/resource-query-options";
+
+/**
+ * Who the reader is does not follow from any resource: sign-in, sign-out and
+ * account edits refresh these reads themselves.
+ */
+const memberProfessionalUseOptions = (userId: string, enabled: boolean) =>
+  resourceQueryOptions(
+    { ...professionalUseOptions(userId), enabled },
+    { type: "independent" },
+  );
 
 /**
  * `anonymous` is reserved for a session read that answered "no session", or a
@@ -39,21 +50,26 @@ export const useClientAuthStatus = ({
     data: sessionData,
     isError,
     isPending,
-  } = useQuery({ ...sessionOptions, enabled });
+  } = useQuery(
+    resourceQueryOptions(
+      { ...sessionOptions, enabled },
+      { type: "independent" },
+    ),
+  );
   const memberUserId = sessionData?.session.activeOrganizationId
     ? sessionData.session.userId
     : undefined;
   // Read only for a member: a visitor's cache holds nothing of it.
   // A disabled read still observes the query so it serves what the cache
   // holds; `enabled` only decides whether it may ask the server.
-  const professionalUseQueries: ReturnType<typeof professionalUseOptions>[] =
+  const professionalUseQueries =
     memberUserId === undefined
       ? []
       : [
-          {
-            ...professionalUseOptions(memberUserId),
-            enabled: enabled && !isPending && !isError,
-          },
+          memberProfessionalUseOptions(
+            memberUserId,
+            enabled && !isPending && !isError,
+          ),
         ];
   const professionalUse = useQueries({ queries: professionalUseQueries }).at(0);
 

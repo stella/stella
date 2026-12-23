@@ -56,7 +56,7 @@ test("highlights the complete range, reveals folded text, focuses and scrolls to
   expect(first.tabIndex).toBe(-1);
   expect(scroll).toHaveBeenCalledWith({
     behavior: "instant",
-    block: "center",
+    block: "start",
     inline: "nearest",
   });
   release?.();
@@ -92,7 +92,7 @@ test("an anchor landing highlights and scrolls to a table cell without an id", (
   expect(container.ownerDocument.activeElement).toBe(cell);
   expect(scroll).toHaveBeenCalledWith({
     behavior: "instant",
-    block: "center",
+    block: "start",
     inline: "nearest",
   });
 

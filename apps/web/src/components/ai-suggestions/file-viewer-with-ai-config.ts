@@ -6,6 +6,8 @@ import { createContext } from "react";
  * - `active`: the live overlay, with its runtime and its history.
  * - `gated`: the same bar, in the same place, for a reader without an account.
  *   It sends nothing; pressing it asks for the account.
+ * - `pending`: the live bar's placeholder, for a member whose chat has not
+ *   loaded. It holds the live bar's place and offers nothing.
  * - `deferred`: no bar at all, for a surface that is not offering the chat,
  *   or whose conversation a docked tab on screen already offers.
  */
@@ -13,6 +15,7 @@ export const FILE_CHAT_OVERLAY_ACTIVATION = {
   active: "active",
   deferred: "deferred",
   gated: "gated",
+  pending: "pending",
 } as const;
 
 export type FileChatOverlayActivation =

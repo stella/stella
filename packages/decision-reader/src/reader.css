@@ -1,10 +1,20 @@
 /* Source Serif 4 — shared by the public-law readers. */
 @import "@fontsource-variable/source-serif-4";
 
+/* What the text is set in until its font arrives: a system serif scaled to
+   the font's own width (measured on Czech, English and German running text),
+   so the lines break where they will stay. */
+@font-face {
+  font-family: "Source Serif 4 Fallback";
+  src: local("Georgia");
+  size-adjust: 107.8%;
+}
+
 /* Shared legal-reader tokens. */
 
 :root {
-  --reader-body-font: "Source Serif 4 Variable", serif;
+  --reader-body-font:
+    "Source Serif 4 Variable", "Source Serif 4 Fallback", serif;
   --reader-body-size-base: 16px;
   --reader-body-size: var(--reader-body-size-base);
   /* How much larger the reader is set than the document's own sizes. One
@@ -59,6 +69,12 @@
   100% {
     background-color: transparent;
   }
+}
+
+/* Every block a fragment or a landing can name clears the controls bar, the
+   ones without their own scroll margin (a table cell) included. */
+:where([data-anchor]) {
+  scroll-margin-top: var(--reader-anchor-offset);
 }
 
 [data-anchor]:target {

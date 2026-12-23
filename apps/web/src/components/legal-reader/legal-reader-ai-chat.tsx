@@ -29,7 +29,7 @@ import type { ChatThreadId } from "@/lib/chat-thread-ref";
 
 type LegalReaderAIChatProps = {
   /** The owning surface's readiness, independent of inherited authentication. */
-  aiMode: "gated" | "enabled";
+  aiMode: "enabled" | "gated" | "pending";
   /** The document on screen, in the terms the chat carries it by. */
   activeLegal: ActiveLegalDocument;
   /** The reader's own text, which the composer floats over. */
@@ -52,7 +52,10 @@ type LegalReaderAIChatProps = {
  * the account is asked for when they press it, not by taking the composer
  * away.
  *
- * Both modes render the one viewer, so the text keeps its place in the tree
+ * A member whose session or chat is still loading gets the bar's placeholder:
+ * they have the account, so nothing asks for one.
+ *
+ * Every mode renders the one viewer, so the text keeps its place in the tree
  * when a member's chat arrives after it: the mode changes the bar, never the
  * document under it.
  */
@@ -75,7 +78,9 @@ export const LegalReaderAIChat = ({
       activeLegal={activeLegal}
       className={className}
       presets={presets}
-      {...binding}
+      {...(aiMode === "pending"
+        ? { overlayActivation: FILE_CHAT_OVERLAY_ACTIVATION.pending }
+        : binding)}
     >
       {children}
     </FileViewerWithAI>
