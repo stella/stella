@@ -108,7 +108,8 @@ test("rows that stay due are met once per lap", async () => {
   const first = await walk({ rows });
   expect(await first.run).toBe("continued");
   expect(first.seen).toEqual([1, 2]);
-  expect(first.continuations).toHaveLength(1);
+  // Due at once, so the runner takes it in the same sweep.
+  expect(first.continuations).toEqual([DUE_AT]);
   expect((await storedJob()).payload).toEqual({
     setting: "kept",
     walkCursor: "2",
