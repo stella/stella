@@ -1688,10 +1688,8 @@ if (import.meta.main) {
       RUNNER_PATH,
       SCAN_PRELOAD_PATH,
     ]);
-    const apiEnvironment = apiEnvironmentTests(
-      selection.files.filter((file) => !traced.has(file)),
-      graph.closure,
-    );
+    const untraced = selection.files.filter((file) => !traced.has(file));
+    const apiEnvironment = apiEnvironmentTests(untraced, graph.closure);
     const tracked = traced.size === 0 ? new Set<string>() : trackedFiles();
     const weightOf = (entry: string) =>
       statSync(path.join(REPO_ROOT, entry)).size;
@@ -1699,7 +1697,7 @@ if (import.meta.main) {
     const timeoutOf = (file: string) =>
       options.mode === SCRIPT_TEST_MODES.verifyDeclarations &&
       depthTests.has(file)
-        ? options.depthTimeout
+        ? (options.depthTimeout ?? options.timeout)
         : options.timeout;
     const aloneCommand = (file: string) =>
       unlistedTestCommands({
@@ -1707,17 +1705,22 @@ if (import.meta.main) {
         timeout: timeoutOf(file),
         shared: false,
       })[0] ?? panic(`No command for ${file}`);
+    // A shared process has one time limit, so a test with its own runs alone.
+    const alone = new Set(
+      untraced.filter(
+        (file) =>
+          apiEnvironment.has(file) || timeoutOf(file) !== options.timeout,
+      ),
+    );
     const commands: RunOptions[] = [
       // Each traced test runs alone, so its trace names only its accesses.
       ...[...traced].map((file) => ({
         command: aloneCommand(file),
         verification: { testFile: file, graph, tracked },
       })),
-      ...[...apiEnvironment].map((file) => ({ command: aloneCommand(file) })),
+      ...[...alone].map((file) => ({ command: aloneCommand(file) })),
       ...unlistedTestCommands({
-        files: selection.files.filter(
-          (file) => !traced.has(file) && !apiEnvironment.has(file),
-        ),
+        files: untraced.filter((file) => !alone.has(file)),
         timeout: options.timeout,
         shared: true,
         groups: UNLISTED_TEST_GROUPS,
