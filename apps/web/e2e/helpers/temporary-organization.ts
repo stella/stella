@@ -32,7 +32,10 @@ export const stringField = (object: ObjectValue, key: string): string => {
 
 const deleteTemporaryUser = async (api: APIRequestContext, email: string) => {
   const sendOtp = await api.post(`${E2E_API_ORIGIN}/v1/me/delete/send-otp`);
-  expect(sendOtp.ok(), await sendOtp.text()).toBe(true);
+  expect(
+    sendOtp.ok(),
+    `Deleting ${email}: ${String(sendOtp.status())} ${await sendOtp.text()}`,
+  ).toBe(true);
 
   const otpResponse = await api.get(
     `${E2E_API_ORIGIN}/dev-public/last-otp?email=${encodeURIComponent(email)}`,
@@ -141,6 +144,13 @@ export const createTemporaryOrganization = async ({
           // First, since its only owner cannot be deleted while it exists.
           await deleteTestOrganization(api, created);
           await deleteUsers();
+        } catch (error) {
+          // Said apart from the test: a refused cleanup, such as a rate limit,
+          // is no finding about the product.
+          throw new Error(
+            `Cleanup of the temporary organization "${slug}" failed after the test; its own steps are reported separately`,
+            { cause: error },
+          );
         } finally {
           await dispose();
         }

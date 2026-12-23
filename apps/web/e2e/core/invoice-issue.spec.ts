@@ -20,6 +20,7 @@ import { PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS } from "../helpers/wait-budgets
 type Invoice = ApiOk<"v1/invoices/:workspaceId/:invoiceId", "get">;
 
 const NARRATIVE = "Negotiated the supply agreement";
+const PAYMENT_TERM_DAYS = 14;
 // 1.5 hours at 3,600.00, and 21 % VAT on it, in minor units.
 const NET = 540_000;
 const VAT = 113_400;
@@ -37,9 +38,10 @@ test(
       label: "supply-agreement",
       clientId: client.id,
     });
-    // The whole day has passed in every time zone the servers may use.
+    // Before the 15th of last month, which the invoice is dated below.
     const dateWorked = Temporal.Now.plainDateISO("UTC")
-      .subtract({ days: 1 })
+      .subtract({ months: 1 })
+      .with({ day: 10 })
       .toString();
     const entry = await apiPut<ApiOk<"v1/time-entries/:workspaceId", "put">>(
       request,
@@ -61,9 +63,27 @@ test(
       await page
         .getByRole("button", { name: "Continue to details" })
         .click(ready);
+      // The only button named after a date opens the invoice date's calendar.
+      await page
+        .getByRole("button", { name: /^\D*\d{1,2}\D+\d{4}$/u })
+        .click(ready);
+      const calendar = page.getByRole("dialog", { name: "Date picker" });
+      await calendar
+        .getByRole("button", { name: "Previous month", exact: true })
+        .click(ready);
+      // The six weeks shown never hold a second 15th.
+      const day = calendar.locator('[data-date$="-15"]');
+      await day.click(ready);
+      await expect(day).toHaveAttribute("aria-selected", "true");
+      const invoiceDate =
+        (await day.getAttribute("data-date")) ??
+        panic("The calendar's day has no date");
+      await page.keyboard.press("Escape");
+      await expect(calendar).toBeHidden(ready);
       await page
         .getByRole("button", { name: "Continue to issue" })
         .click(ready);
+      return invoiceDate;
     };
     const issue = page.getByRole("button", {
       name: "Issue invoice",
@@ -100,7 +120,12 @@ test(
       .click(ready);
     await expect(profile).toBeHidden(ready);
 
-    await compose();
+    const invoiceDate = await compose();
+    const dueDate = Temporal.PlainDate.from(invoiceDate)
+      .add({ days: PAYMENT_TERM_DAYS })
+      .toString();
+    // The first number of the organization's only series, in the invoice's year.
+    const number = `${invoiceDate.slice(0, 4)}-0001`;
     await expect(
       page.getByText(
         /^Excl\. VAT \D*5,400\.00\D* · VAT \D*1,134\.00\D* · Total \D*6,534\.00/u,
@@ -155,10 +180,10 @@ test(
       netAmount: NET,
       vatAmount: VAT,
       totalAmount: TOTAL,
+      invoiceNumber: number,
+      invoiceDate,
+      dueDate,
     });
-    // The first number of the organization's only series, and the one shown.
-    const number = `${issued.invoiceDate.slice(0, 4)}-0001`;
-    expect(issued.invoiceNumber).toBe(number);
     await expect(
       page.getByRole("heading", {
         name: `Invoice ${number} issued`,
