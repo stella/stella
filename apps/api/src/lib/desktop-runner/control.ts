@@ -97,6 +97,10 @@ import {
   type RunOwner,
   type StoredRunEvent,
 } from "@/api/lib/desktop-runner/store";
+import {
+  admitRunCall,
+  recordAskedCall,
+} from "@/api/lib/desktop-runner/tool-grants";
 import { DatabaseError } from "@/api/lib/errors/tagged-errors";
 import type { ChatMessageMarkdown } from "@/api/lib/markdown/chat-message";
 import { logger } from "@/api/lib/observability/logger";
@@ -744,6 +748,7 @@ const commandKeyOf = (
         commandKey: message.requestId,
         answers: {
           requestId: message.requestId,
+          approvesCall: message.decision === "approve",
           askedBy: DESKTOP_RUNNER_DESKTOP_MESSAGE.runApprovalRequest,
         },
       };
@@ -752,6 +757,7 @@ const commandKeyOf = (
         commandKey: message.requestId,
         answers: {
           requestId: message.requestId,
+          approvesCall: false,
           askedBy: DESKTOP_RUNNER_DESKTOP_MESSAGE.runEvent,
         },
       };
@@ -1223,6 +1229,21 @@ const readFolderRestoreWithDiff = async (
   }
 };
 
+const toolGrantMethods = (db: DesktopRunnerDb) => ({
+  /** Record the stella call an approval card is about to ask about. */
+  recordAskedCall: async (options: Parameters<typeof recordAskedCall>[1]) =>
+    await Result.tryPromise({
+      try: async () => await recordAskedCall(db, options),
+      catch: toDatabaseError,
+    }),
+  /** Whether the run may make this call now; a grant for it is used up. */
+  admitRunCall: async (options: Parameters<typeof admitRunCall>[1]) =>
+    await Result.tryPromise({
+      try: async () => await admitRunCall(db, options),
+      catch: toDatabaseError,
+    }),
+});
+
 export const createDesktopRunnerControl = ({
   db,
   doorbell,
@@ -1383,6 +1404,7 @@ export const createDesktopRunnerControl = ({
         try: async () => await pairAppCall(db, options),
         catch: toDatabaseError,
       }),
+    ...toolGrantMethods(db),
     /** How many completion runs of the member are still open. */
     countOpenCompletionRuns: async ({
       owner,

@@ -160,6 +160,9 @@ const TOOL_COVERAGE = {
   ),
   save_site_notes: RUN,
   read_site_notes: RUN,
+  remember: excluded(
+    "only a run the member approved the call for may make it; memory-recall.integration.test.ts runs it over the transport",
+  ),
   search_memory: excluded(
     "the default surface serves it to an agent run only; memory-recall.integration.test.ts runs it over the transport",
   ),

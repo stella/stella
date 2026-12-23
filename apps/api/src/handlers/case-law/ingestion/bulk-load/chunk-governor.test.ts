@@ -157,8 +157,21 @@ test("a stopped run is told so before the load is asked about, and after", async
   expect(asking.asked()).toBe(1);
 });
 
-test("only a stopped run asks to be run again", () => {
+test("only a stopped run asks to be run again, unless its refusal stands", () => {
   expect(governedRunExitCode({ type: "stopped" })).toBe(2);
+  expect(governedRunExitCode({ type: "stopped", stop: "lane-busy" })).toBe(2);
+  for (const [refusal, exitCode] of [
+    ["ledger-moved", 2],
+    ["ledger-mismatch", 1],
+  ] as const) {
+    expect(
+      governedRunExitCode({
+        type: "stopped",
+        stop: { type: "refused", refusal: { type: refusal } },
+      }),
+    ).toBe(exitCode);
+  }
+  expect(governedRunExitCode({ type: "refused" })).toBe(1);
   for (const type of ["surveyed", "loaded", "restored", "complete"]) {
     expect(governedRunExitCode({ type })).toBe(0);
   }

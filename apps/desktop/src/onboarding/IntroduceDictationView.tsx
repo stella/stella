@@ -1,7 +1,5 @@
 import { useTranslations } from "use-intl";
 
-import { Button } from "@stll/ui/button";
-
 import type { Permission } from "../shared/permissions";
 import { DictationSetupFlow } from "./DictationSetupFlow";
 import { IntroductionLabel } from "./SetupScreenParts";
@@ -43,11 +41,9 @@ export const IntroduceDictationView = ({
               // The last screen has nothing left to skip; Settings holds what
               // the screens leave out, such as the language.
               secondary ??
-              (controls.snapshot?.enabled === true ? (
-                <Button onClick={onOpenSettings} variant="ghost">
-                  {t("openSettings")}
-                </Button>
-              ) : null)
+              (controls.snapshot?.enabled === true
+                ? { label: t("openSettings"), onAct: onOpenSettings }
+                : null)
             }
           />
         )}

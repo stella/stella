@@ -189,11 +189,6 @@ export const NATIVE_CHAT_TOOL_DELEGATIONS = {
     type: "waiver",
     reason: "Reads a visible skill resource; read audit uses its own owner.",
   },
-  remember: {
-    type: "waiver",
-    reason:
-      "The memories create handler is internal to assistant chat, absent from the capability catalog; persistExplicitMemory owns persistence.",
-  },
   read_site_notes: {
     type: "waiver",
     reason:

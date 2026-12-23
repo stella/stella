@@ -1258,7 +1258,6 @@
       "failed": "O login não foi concluído. Tente novamente.",
       "unreachable": "Nenhum servidor stella respondeu neste endereço."
     },
-    "headline": "Clareza para cada caso.",
     "options": "Opções de login",
     "serverDescription": "O app entra no stella. Informe outro servidor apenas se sua organização mantiver um próprio.",
     "serverLabel": "Endereço do servidor",

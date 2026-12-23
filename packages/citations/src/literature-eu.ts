@@ -4,13 +4,9 @@ import { createGaps, literatureDetails } from "./citation-details";
 import type { Details, Gaps, LiteratureDetails } from "./citation-details";
 import {
   draftOf,
-  englishOrdinal,
   initialsOf,
-  isSpan,
-  listed,
   pagesOf,
   signedBy,
-  spanOf,
   surnameOf,
 } from "./citation-draft";
 import type { CitationDraft } from "./citation-draft";
@@ -24,25 +20,29 @@ import type {
 } from "./citation-source";
 import { italic, joinPresent } from "./citation-text";
 import type { CitationPart } from "./citation-text";
+import { guideWordsFor } from "./eu-guide-words";
+import type { GuideWords } from "./eu-guide-words";
 
-/* EU Interinstitutional Style Guide, section 5.9.4, in its English edition. */
+/*
+ * EU Interinstitutional Style Guide, section 5.9.4, in the edition of the
+ * language of the work.
+ */
 
 const UNSIGNED = "5.9.4: the guide's own sample opens on the title";
 const UNEDITED = "editors only where the book names some";
 const SHORT_TITLE = "the full title also names the work";
+const ENGLISH_EDITION = "the English edition of the guide serves any language";
 
-const placeOf = (pinpoint: LiteraturePinpoint): string => {
+const placeOf = (pinpoint: LiteraturePinpoint, words: GuideWords): string => {
   const { range } = pinpoint;
   switch (pinpoint.type) {
     case "page":
-      return `${isSpan(range) ? "pp." : "p."} ${spanOf(range, "-")}`;
+      return words.pages(range);
     case "pdf-page":
-      return `PDF ${isSpan(range) ? "pp." : "p."} ${spanOf(range, "-")}`;
+      return `PDF ${words.pages(range)}`;
     case "marginal-number":
     case "paragraph":
-      return isSpan(range)
-        ? `paragraphs ${spanOf(range, " to ")}`
-        : `paragraph ${range.first}`;
+      return words.paragraphs(range);
     default:
       pinpoint satisfies never;
       return panic("Unhandled literature pinpoint");
@@ -61,16 +61,26 @@ const invertedName = (name: ContributorName, gaps: Gaps): string => {
   return joinPresent([surname, initials.join(" ")], ", ");
 };
 
-const writers = (names: readonly ContributorName[], gaps: Gaps): string =>
-  listed(
-    names.map((name) => invertedName(name, gaps)),
-    "and",
-  );
+/** Where a citation's gaps go, and the words it is written in. */
+type Writing = { gaps: Gaps; words: GuideWords };
 
-const editorsOf = (names: readonly ContributorName[], gaps: Gaps): string =>
-  `${writers(names, gaps)} (${names.length === 1 ? "ed." : "eds"})`;
+const writers = (
+  names: readonly ContributorName[],
+  { gaps, words }: Writing,
+): string => words.names(names.map((name) => invertedName(name, gaps)));
 
-const editionOf = (book: Details<BookDetails>, gaps: Gaps): string | null => {
+const editorsOf = (
+  names: readonly ContributorName[],
+  writing: Writing,
+): string => {
+  const { one, several } = writing.words.editor;
+  return `${writers(names, writing)} ${names.length === 1 ? one : several}`;
+};
+
+const editionOf = (
+  book: Details<BookDetails>,
+  { gaps, words }: Writing,
+): string | null => {
   const edition = gaps.allow(
     book.edition,
     "5.9.4: the edition where appropriate",
@@ -81,19 +91,21 @@ const editionOf = (book: Details<BookDetails>, gaps: Gaps): string | null => {
   if (edition.type === "label") {
     return edition.label;
   }
-  return edition.number === 1
-    ? null
-    : `${englishOrdinal(edition.number)} edition`;
+  return edition.number === 1 ? null : words.edition(edition.number);
 };
 
 /** Title, edition, publisher, place and year, in the guide's order. */
-const bookParts = (book: Details<BookDetails>, gaps: Gaps): CitationPart[] => {
+const bookParts = (
+  book: Details<BookDetails>,
+  writing: Writing,
+): CitationPart[] => {
+  const { gaps, words } = writing;
   const year = gaps.require(book.year, "year");
   const volume = gaps.allow(book.volume, "only a work in volumes");
   const details = joinPresent(
     [
-      volume === null ? null : `Vol. ${volume}`,
-      editionOf(book, gaps),
+      volume === null ? null : words.bookVolume(volume),
+      editionOf(book, writing),
       gaps.require(book.publisher, "publisher"),
       gaps.require(book.place, "place"),
       year === null ? null : String(year),
@@ -113,14 +125,15 @@ const partOfBook = (
     book: Details<BookDetails>;
     title: string;
   },
-  gaps: Gaps,
+  writing: Writing,
 ): CitationPart[] => {
+  const { gaps, words } = writing;
   const editors = gaps.allow(book.editors, UNEDITED);
   return [
-    joinPresent([writers(authors, gaps), `‘${title}’`], ", "),
-    ", in ",
-    editors === null ? null : `${editorsOf(editors, gaps)}, `,
-    ...bookParts(book, gaps),
+    joinPresent([writers(authors, writing), words.quoted(title)], ", "),
+    `, ${words.within}`,
+    editors === null ? null : `${editorsOf(editors, writing)}, `,
+    ...bookParts(book, writing),
   ];
 };
 
@@ -128,20 +141,23 @@ const NUMBERING = "5.9.4: a number, a date or a frequency";
 
 const articleParts = (
   article: Details<ArticleSource>,
-  gaps: Gaps,
+  writing: Writing,
 ): CitationPart[] => {
+  const { gaps, words } = writing;
   const authors = gaps.allow(article.authors, UNSIGNED) ?? [];
   const volume = gaps.allow(article.volume, NUMBERING);
   const issue = gaps.allow(article.issue, NUMBERING);
   const year = gaps.require(article.year, "year");
   return [
-    joinPresent([writers(authors, gaps), `‘${article.title}’`], ", "),
+    joinPresent([writers(authors, writing), words.quoted(article.title)], ", "),
     ", ",
     italic(article.journal),
     joinPresent(
       [
-        volume === null ? null : `, Vol. ${volume}`,
-        issue === null ? null : `, No ${issue}`,
+        volume === null ? null : `, ${words.volume(volume)}`,
+        issue === null
+          ? null
+          : `, ${words.issue(issue, volume === null ? "alone" : "in-volume")}`,
         year === null ? null : `, ${String(year)}`,
       ],
       "",
@@ -149,10 +165,14 @@ const articleParts = (
   ];
 };
 
-const fullParts = (source: LiteratureDetails, gaps: Gaps): CitationPart[] => {
+const fullParts = (
+  source: LiteratureDetails,
+  writing: Writing,
+): CitationPart[] => {
+  const { gaps } = writing;
   switch (source.type) {
     case "article":
-      return articleParts(source, gaps);
+      return articleParts(source, writing);
     case "book": {
       const authors = gaps.allow(source.authors, UNSIGNED);
       // Where an author signs, the guide names no place for the editors.
@@ -160,9 +180,9 @@ const fullParts = (source: LiteratureDetails, gaps: Gaps): CitationPart[] => {
         authors === null ? gaps.allow(source.editors, UNEDITED) : null;
       const by =
         editors === null
-          ? writers(authors ?? [], gaps)
-          : editorsOf(editors, gaps);
-      return [by === "" ? null : `${by}, `, ...bookParts(source, gaps)];
+          ? writers(authors ?? [], writing)
+          : editorsOf(editors, writing);
+      return [by === "" ? null : `${by}, `, ...bookParts(source, writing)];
     }
     case "chapter":
       return partOfBook(
@@ -171,7 +191,7 @@ const fullParts = (source: LiteratureDetails, gaps: Gaps): CitationPart[] => {
           book: source.book,
           title: source.title,
         },
-        gaps,
+        writing,
       );
     case "commentary":
       return partOfBook(
@@ -180,7 +200,7 @@ const fullParts = (source: LiteratureDetails, gaps: Gaps): CitationPart[] => {
           book: source.book,
           title: source.provision,
         },
-        gaps,
+        writing,
       );
     default:
       source satisfies never;
@@ -188,16 +208,21 @@ const fullParts = (source: LiteratureDetails, gaps: Gaps): CitationPart[] => {
   }
 };
 
-const shortTitleOf = (source: LiteratureDetails, gaps: Gaps): CitationPart => {
+const shortTitleOf = (
+  source: LiteratureDetails,
+  { gaps, words }: Writing,
+): CitationPart => {
   switch (source.type) {
     case "article":
-      return `‘${gaps.allow(source.shortTitle, SHORT_TITLE) ?? source.title}’`;
+      return words.quoted(
+        gaps.allow(source.shortTitle, SHORT_TITLE) ?? source.title,
+      );
     case "book":
       return italic(gaps.allow(source.shortTitle, SHORT_TITLE) ?? source.title);
     case "chapter":
-      return `‘${source.title}’`;
+      return words.quoted(source.title);
     case "commentary":
-      return `‘${source.provision}’`;
+      return words.quoted(source.provision);
     default:
       source satisfies never;
       return panic("Unhandled literature source");
@@ -205,18 +230,20 @@ const shortTitleOf = (source: LiteratureDetails, gaps: Gaps): CitationPart => {
 };
 
 /** The guide sets no repeated form: surnames and the title stay clear. */
-const laterParts = (source: LiteratureDetails, gaps: Gaps): CitationPart[] => {
-  const people = signedBy(source, gaps);
-  const by = listed(
-    people.map((name) => surnameOf(name, gaps)),
-    "and",
+const laterParts = (
+  source: LiteratureDetails,
+  writing: Writing,
+): CitationPart[] => {
+  const { gaps, words } = writing;
+  const by = words.surnames(
+    signedBy(source, gaps).map((name) => surnameOf(name, gaps)),
   );
   return [
     by === "" ? null : `${by}, `,
-    shortTitleOf(source, gaps),
+    shortTitleOf(source, writing),
     ...(source.type === "commentary"
       ? [
-          ", in ",
+          `, ${words.within}`,
           italic(
             gaps.allow(source.book.shortTitle, SHORT_TITLE) ??
               source.book.title,
@@ -225,6 +252,11 @@ const laterParts = (source: LiteratureDetails, gaps: Gaps): CitationPart[] => {
       : []),
   ];
 };
+
+const languageOf = (source: LiteratureDetails) =>
+  source.type === "chapter" || source.type === "commentary"
+    ? source.book.language
+    : source.language;
 
 export const euLiterature = ({
   form,
@@ -237,12 +269,14 @@ export const euLiterature = ({
 }): CitationDraft => {
   const gaps = createGaps();
   const details = literatureDetails(source);
+  const words = guideWordsFor(gaps.allow(languageOf(details), ENGLISH_EDITION));
+  const writing = { gaps, words };
   if (form.type === "bibliography") {
     const pages = pagesOf(details, gaps);
     return draftOf(
       [
-        ...fullParts(details, gaps),
-        pages === null ? null : `, ${placeOf({ range: pages, type: "page" })}`,
+        ...fullParts(details, writing),
+        pages === null ? null : `, ${words.pages(pages)}`,
         ".",
       ],
       gaps,
@@ -250,10 +284,10 @@ export const euLiterature = ({
   }
   const parts =
     form.note.type === "first"
-      ? fullParts(details, gaps)
-      : laterParts(details, gaps);
+      ? fullParts(details, writing)
+      : laterParts(details, writing);
   return draftOf(
-    [...parts, pinpoint === null ? null : `, ${placeOf(pinpoint)}`],
+    [...parts, pinpoint === null ? null : `, ${placeOf(pinpoint, words)}`],
     gaps,
   );
 };

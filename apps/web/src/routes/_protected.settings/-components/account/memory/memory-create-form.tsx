@@ -17,7 +17,7 @@ import {
 import { Textarea } from "@stll/ui/textarea";
 import { stellaToast } from "@stll/ui/toast";
 
-import type { TranslationKey } from "@/i18n/types";
+import { MEMORY_KIND_KEYS } from "@/lib/account/memory-kind-keys";
 import { useAnalytics } from "@/lib/analytics/provider";
 import { notifyUserError } from "@/lib/errors/user-toast";
 import { useIdempotentSubmit } from "@/lib/idempotency/use-idempotent-submit";
@@ -36,14 +36,6 @@ type MemoryCreateFormProps =
   | { scope: "user"; workspaceId?: never }
   | { scope: "organization"; workspaceId?: never }
   | { scope: "workspace"; workspaceId: string };
-
-const MEMORY_KIND_KEYS = {
-  preference: "memory.kinds.preference",
-  instruction: "memory.kinds.instruction",
-  fact: "common.fact",
-  decision: "memory.kinds.decision",
-  relationship: "memory.kinds.relationship",
-} as const satisfies Record<MemoryKind, TranslationKey>;
 
 type MemoryToastKey = "createdToast" | "alreadyExistsToast" | "restoredToast";
 

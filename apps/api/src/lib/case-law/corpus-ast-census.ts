@@ -44,17 +44,20 @@ import { parseCorpusLocation } from "@/api/lib/legal-search/corpus-location";
 import { isRedistributable } from "@/api/lib/legal-search/corpus-source";
 import { CORPUS_TRANSFER_MAX_BYTES } from "@/api/lib/legal-search/corpus-storage";
 import {
-  corpusTombstoneReaderForTx,
   prefetchCorpusTombstones,
+  sessionTombstoneReader,
 } from "@/api/lib/legal-search/corpus-tombstones";
 import type { CorpusTombstoneReader } from "@/api/lib/legal-search/corpus-tombstones";
+import {
+  tombstonesBeforeDeadline,
+  withPayloadDeadline,
+} from "@/api/lib/legal-search/payload-deadline";
 import {
   COURT_PARAGRAPH_NUMBERING_CONVENTIONS,
   type CourtParagraphReader,
 } from "@/api/lib/legal-search/processed-field-inventory";
 import { LIMITS } from "@/api/lib/limits";
 import { brandPersistedCaseLawDecisionId } from "@/api/lib/safe-id-boundaries";
-import { withTimeout } from "@/api/lib/with-timeout";
 
 const CENSUS_BATCH_SIZE = 50;
 const CENSUS_PAUSE_MS = 250;
@@ -166,13 +169,16 @@ export const readCorpusAstCensusBatch = async (
       .limit(CENSUS_BATCH_SIZE);
   });
 
-export const censusTombstoneReader =
-  (ingestionDb: CaseLawIngestionHandle): CorpusTombstoneReader =>
-  async (locations) =>
-    await ingestionDb(async (tx) => {
-      await setSharedStatementTimeout(tx, CENSUS_STATEMENT_TIMEOUT_MS);
-      return await corpusTombstoneReaderForTx(tx)(locations);
-    });
+export const censusTombstoneReader = (
+  ingestionDb: CaseLawIngestionHandle,
+): CorpusTombstoneReader =>
+  sessionTombstoneReader(
+    async (work) =>
+      await ingestionDb(async (tx) => {
+        await setSharedStatementTimeout(tx, CENSUS_STATEMENT_TIMEOUT_MS);
+        return await work(tx);
+      }),
+  );
 
 type SourceRawCensusScope = {
   ingestionDb: CaseLawIngestionHandle;
@@ -280,16 +286,15 @@ const readCensusRaw = async (
       : { type: "raw", bytes: utf8Encoder.encode(inline) };
   }
 
-  const rowSignal = AbortSignal.any([
-    signal,
-    AbortSignal.timeout(RAW_CENSUS_READ_TIMEOUT_MS),
-  ]);
   const raw = await readAdmittedCaseLawStoredRaw(
     caseLawPayloadOwnerFromSelection({ decisionId: id, generation: key }),
     key,
     LIMITS.corpusPayloadMaxDecompressedBytes,
-    rowSignal,
-    { mode: "maintenance-strict", signal: rowSignal },
+    signal,
+    {
+      mode: "maintenance-strict",
+      timeoutMs: RAW_CENSUS_READ_TIMEOUT_MS,
+    },
   );
   signal.throwIfAborted();
   if (raw.isErr()) {
@@ -345,14 +350,19 @@ const readCorpusAstCensusPayload = async ({
   storedKey: string;
   readTombstones: CorpusTombstoneReader;
   readCorpusBytesAt: AdmittedPayloadReaders["readCorpusBytesAt"];
-}): Promise<unknown> =>
-  await withTimeout(
+}): Promise<unknown> => {
+  const answered = await tombstonesBeforeDeadline({
+    readTombstones,
+    storedKey,
+    signal: undefined,
+  });
+  return await withPayloadDeadline(
     async (signal) => {
       const bytes = await readCorpusBytesAt({
         location: parseCorpusLocation(storedKey),
         maxBytes: CORPUS_TRANSFER_MAX_BYTES,
         signal,
-        readTombstones,
+        readTombstones: answered,
       });
       const decoded = await zstdDecompressToStringBounded(
         bytes,
@@ -363,6 +373,7 @@ const readCorpusAstCensusPayload = async ({
     },
     { label: "corpus-ast-census", timeoutMs: CENSUS_PAYLOAD_TIMEOUT_MS },
   );
+};
 
 type CorpusAstCensusOptions = {
   readBatch: (after: string | undefined) => Promise<CorpusAstCensusRow[]>;
@@ -421,6 +432,12 @@ export const corpusAstCensus = async ({
       }
       count.published++;
       const { astS3Key } = row;
+      // Asked outside the payload's deadline: the answer may wait for the load
+      // verdict, and a wait must not make a readable payload unreadable.
+      const rowTombstones =
+        astS3Key === null
+          ? batchTombstones
+          : await prefetchCorpusTombstones([astS3Key], batchTombstones);
       const payload = await Result.tryPromise({
         try: async () =>
           astS3Key === null
@@ -434,10 +451,10 @@ export const corpusAstCensus = async ({
                   readPayload === undefined
                     ? await readCorpusAstCensusPayload({
                         storedKey: astS3Key,
-                        readTombstones: batchTombstones,
+                        readTombstones: rowTombstones,
                         readCorpusBytesAt,
                       })
-                    : await readPayload(astS3Key, batchTombstones),
+                    : await readPayload(astS3Key, rowTombstones),
               ),
         catch: (cause) =>
           new CorpusAstCensusPayloadError({
@@ -564,7 +581,7 @@ export const readCorpusNoteCallRefreshCandidates = async (
         : [];
     },
   );
-  const readTombstones = await prefetchCorpusTombstones(
+  const pageTombstones = await prefetchCorpusTombstones(
     page.map(({ astS3Key }) => astS3Key),
     censusTombstoneReader(ingestionDb),
   );
@@ -575,6 +592,12 @@ export const readCorpusNoteCallRefreshCandidates = async (
   }[] = [];
   for (const { candidate, astS3Key, jurisdiction } of page) {
     signal.throwIfAborted();
+    // Asked out here: a refused question ends the run, and must not count the
+    // payload as unreadable.
+    const readTombstones = await prefetchCorpusTombstones(
+      [astS3Key],
+      pageTombstones,
+    );
     const changed = await Result.tryPromise(async () => {
       const { ast } = await readAdmittedCaseLawSizedAst(
         caseLawPayloadOwnerFromSelection({

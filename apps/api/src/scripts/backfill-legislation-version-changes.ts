@@ -18,6 +18,7 @@ import {
  * `--after <source id>/<eli>`, the position a run prints; an apply also keeps
  * its position in the backfill state and resumes there. Idempotent: a Work
  * whose summaries are fresh plans nothing, so a repeated run writes nothing.
+ * Both pause while the database-load brake holds.
  *
  *   # how many summaries are missing or stale
  *   bun run src/scripts/backfill-legislation-version-changes.ts
@@ -25,11 +26,11 @@ import {
  *   # compute and write, bounded and resumable
  *   bun run src/scripts/backfill-legislation-version-changes.ts --apply [--limit 100000] [--page 20] [--after <source id>/<eli>]
  */
-import { decideStart } from "@stll/db-load-gate/health";
 import { createHeavyWorkSlot } from "@stll/db-load-gate/slot";
 import { Temporal } from "@stll/time";
 
 import {
+  admitScriptPage,
   createScriptBackfillHealthReader,
   createScriptBackfillRuntime,
   onSuppliedSlot,
@@ -53,6 +54,7 @@ import {
 import { withAggregateTransaction } from "@/api/lib/db/aggregate-lock";
 import { backfillEntrypoints } from "@/api/scripts/backfill-entrypoint";
 import { rejectUnknownFlags } from "@/api/scripts/repair-flags";
+import { openScriptStop } from "@/api/scripts/script-stop";
 
 /** Works one transaction examines. */
 const DEFAULT_PAGE_SIZE = 20;
@@ -77,7 +79,8 @@ const { apply, limit } = plan;
 // A report only reads, so it takes no lane and cannot block a writer.
 const { rootDb } = apply
   ? await enterCaseLawMaintenanceLane()
-  : await openCaseLawReadOnlySession();
+  : await openCaseLawReadOnlySession({ reads: "self-governed" });
+const stop = openScriptStop();
 const db: ScopedDb = async (fn) => await withAggregateTransaction(rootDb, fn);
 
 let cursor: VersionChangesCursor | null =
@@ -105,7 +108,14 @@ type VersionChangesCheckpointBatch = {
 const runVersionChangesPass = async (
   slot: ReturnType<typeof createHeavyWorkSlot> | null,
 ) => {
-  const healthConfig = loadGateHealthConfig();
+  const clock = () => Temporal.Now.instant().epochMilliseconds;
+  const config = loadGateHealthConfig();
+  const health = createScriptBackfillHealthReader({
+    db: rootDb,
+    tableName: plan.tableName,
+    clock,
+    config,
+  });
   const runtime =
     slot !== null
       ? plan.open((options) => {
@@ -126,11 +136,6 @@ const runVersionChangesPass = async (
             }),
             acquire,
             release: slot.release,
-            health: createScriptBackfillHealthReader({
-              db: rootDb,
-              tableName: options.tableName,
-              clock: () => Temporal.Now.instant().epochMilliseconds,
-            }),
           };
         })
       : null;
@@ -139,6 +144,12 @@ const runVersionChangesPass = async (
     const pass = await runBackfillPass({
       step: async () => {
         const remaining = limit - works;
+        const { sleepMs } = await admitScriptPage({
+          health,
+          config,
+          clock,
+          signal: stop.signal,
+        });
         if (runtime === null) {
           const pagePlan = await backfillVersionChangesPage({
             db,
@@ -152,7 +163,7 @@ const runVersionChangesPass = async (
           const page = pagePlan.value;
           return {
             done: page.cursor === null || works + page.works >= limit,
-            sleepMs: 0,
+            sleepMs,
             value: {
               type: "page",
               page,
@@ -165,28 +176,11 @@ const runVersionChangesPass = async (
           };
         }
 
-        const verdict = await (async () => {
-          try {
-            return await runtime.health.readVerdict();
-          } finally {
-            await runtime.health.settle();
-          }
-        })();
-        if (
-          decideStart(verdict, "backfill_batch", healthConfig).decision ===
-          "wait"
-        ) {
-          throw new BackfillHeldError({
-            message: "Version comparison is busy",
-            holdUntil: null,
-            heldSince: Temporal.Now.instant().epochMilliseconds,
-          });
-        }
         if (!(await runtime.acquire())) {
           throw new BackfillHeldError({
             message: "Version comparison is busy",
             holdUntil: null,
-            heldSince: Temporal.Now.instant().epochMilliseconds,
+            heldSince: clock(),
           });
         }
         try {
@@ -281,7 +275,7 @@ const runVersionChangesPass = async (
             panic("Unhandled version change batch result");
         }
       },
-      sleep: Bun.sleep,
+      sleep: stop.sleep,
     });
     if (pass.isErr()) {
       throw pass.error;
@@ -296,6 +290,8 @@ if (apply) {
     {
       statementTimeout: 5000,
       lockTimeout: 1000,
+      // The slot is held until the page that uses it is over: a stop ends the
+      // pass, not this connection.
       signal: new AbortController().signal,
     },
     async ({ connection }) => {

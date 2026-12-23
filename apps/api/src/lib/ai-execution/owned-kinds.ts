@@ -26,6 +26,7 @@ export const OWNED_COMPLETION_KINDS = [
   "chat.table-chart",
   "chat.span-edit",
   "clauses.rewrite",
+  "library.read-title-page",
   "versions.summarize",
   "templates.suggest-fields",
   "properties.suggest-prompt",

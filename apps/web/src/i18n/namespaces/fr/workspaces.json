@@ -3,6 +3,7 @@
     "addressNotConfigured": "Configurez la correspondance entrante avant de créer une adresse.",
     "addressTitle": "Adresse e-mail du dossier",
     "assertedOriginal": "En-têtes d’origine (selon l’expéditeur du transfert)",
+    "attachmentCountMismatch": "Pièces jointes au message original : {expected, number}. Pièces classées ici : {linked, number}. Vérifiez le message original.",
     "authResults": {
       "fail": "Échec",
       "pass": "Réussie",

@@ -1,3 +1,5 @@
+import { panic } from "better-result";
+
 import { Temporal } from "@stll/time";
 
 import { getAuth } from "@/api/lib/auth";
@@ -29,11 +31,18 @@ import {
  */
 
 /**
- * Least-privilege default scope for an agent run: read/search + the write
- * surfaces a legal agent legitimately needs, but NOT admin, billing, or
- * onboarding. The minting boundary always applies this fixed set; the pure
- * claim builder accepts a narrower set so attenuation remains testable and can
- * be introduced deliberately with a typed run profile later.
+ * `desktop_chat` is a run a chat turn started on the member's computer: the
+ * server holds its record and its chat. A sandbox run and a second opinion
+ * are `standalone`.
+ */
+export type AgentRunKind = "desktop_chat" | "standalone";
+
+/**
+ * Least-privilege scopes for an agent run: read/search + the write surfaces a
+ * legal agent legitimately needs, but NOT admin, billing, or onboarding.
+ * `desktop_chat` scopes go to that kind of run alone. The minting boundary
+ * always applies the kind's fixed set; the pure claim builder accepts a
+ * narrower set so attenuation remains testable.
  */
 const AGENT_RUN_SCOPE_DISPOSITION = {
   openid: "excluded",
@@ -48,7 +57,7 @@ const AGENT_RUN_SCOPE_DISPOSITION = {
   "stella:matters_write": "default",
   "stella:contacts_write": "excluded",
   "stella:chat": "default",
-  "stella:memory_write": "excluded",
+  "stella:memory_write": "desktop_chat",
   "stella:knowledge_write": "default",
   "stella:billing_write": "excluded",
   "stella:admin_read": "excluded",
@@ -63,7 +72,10 @@ const AGENT_RUN_SCOPE_DISPOSITION = {
   "stella:search_anonymized": "excluded",
   "stella:read_anonymized": "excluded",
   "stella:templates_anonymized": "excluded",
-} as const satisfies Record<McpOAuthScope, "default" | "excluded">;
+} as const satisfies Record<
+  McpOAuthScope,
+  "default" | "desktop_chat" | "excluded"
+>;
 
 type AgentRunDefaultScope = {
   [
@@ -81,6 +93,23 @@ const isAgentRunDefaultScope = (
 export const AGENT_RUN_DEFAULT_SCOPES = MCP_OAUTH_SCOPES.filter(
   isAgentRunDefaultScope,
 );
+
+/** The scopes a run of this kind is minted with. */
+export const agentRunScopes = (
+  kind: AgentRunKind,
+): readonly McpOAuthScope[] => {
+  switch (kind) {
+    case "desktop_chat":
+      return MCP_OAUTH_SCOPES.filter(
+        (scope) => AGENT_RUN_SCOPE_DISPOSITION[scope] !== "excluded",
+      );
+    case "standalone":
+      return AGENT_RUN_DEFAULT_SCOPES;
+    default:
+      kind satisfies never;
+      return panic("Unhandled agent run kind");
+  }
+};
 
 /** Agent-run tokens are short-lived: a run should outlive its token rarely. */
 const AGENT_RUN_TOKEN_TTL_SECONDS = 15 * 60;
@@ -138,6 +167,7 @@ export const buildAgentRunTokenClaims = ({
 });
 
 export type MintAgentRunTokenInput = {
+  kind: AgentRunKind;
   userId: SafeId<"user">;
   organizationId: SafeId<"organization">;
   runId: string;
@@ -162,7 +192,7 @@ export const mintAgentRunToken = async (
     organizationId: input.organizationId,
     runId: input.runId,
     workspaceIds: input.workspaceIds,
-    scopes: AGENT_RUN_DEFAULT_SCOPES,
+    scopes: agentRunScopes(input.kind),
     audience: getMcpResourceUrl(),
     issuer: getAuthIssuerUrl(),
     nowSeconds,

@@ -24,7 +24,10 @@ type AnnotatedStatuteTextProps = Omit<
   "annotationAnchors" | "statuteAnchors"
 > & {
   country: string;
+  documentType: string | null;
   eli: string;
+  /** The title as the publisher prints it; `statuteTitle` is the reader's. */
+  officialTitle: string;
   scrollContainerRef: RefObject<HTMLElement | null>;
 };
 
@@ -38,7 +41,9 @@ type AnnotatedStatuteTextProps = Omit<
  */
 export const AnnotatedStatuteText = ({
   country,
+  documentType,
   eli,
+  officialTitle,
   scrollContainerRef,
   ...statuteText
 }: AnnotatedStatuteTextProps) => {
@@ -46,8 +51,10 @@ export const AnnotatedStatuteText = ({
   const target = {
     type: "statute",
     country,
+    documentType,
     eli,
     id: statuteText.documentId,
+    officialTitle,
     provisionByAnchorId: provisionByBlockAnchor(
       statuteText.blocks,
       provisionNumberingOf(scheme),

@@ -52,6 +52,7 @@ export const ACTION_DESKTOP_PATHS = {
   "flow.background": COMPLETION,
   "editor.autocomplete": COMPLETION,
   "contacts.extract-power-of-attorney": COMPLETION,
+  "library.read-title-page": COMPLETION,
   "clauses.rewrite": COMPLETION,
   "templates.prefill": COMPLETION,
   "templates.suggest-fields": COMPLETION,

@@ -620,6 +620,7 @@
       "legalSourceEntityLimitReached": "Questa pratica ha raggiunto il limite di elementi, quindi non è stato possibile creare il documento.",
       "legalSourceFilePropertyMissing": "In questa pratica manca una proprietà file, quindi non è stato possibile creare il documento.",
       "letterheadNotApplied": "Impossibile aggiungere la carta intestata. Controlla le intestazioni e i piè di pagina o disattiva la carta intestata e riprova.",
+      "libraryTitlePageUnreadable": "Le prime pagine di questo file non contengono testo leggibile. Inserisci le persone a mano.",
       "localRunAnonymizedRefusal": "L’agente di programmazione sul tuo computer legge i documenti così come sono, quindi un messaggio destinato all’agente non può essere anonimizzato. Invialo senza anonimizzazione.",
       "matterContactCapacityExceeded": "Questa pratica ha più contatti di quanti se ne possano mostrare. Rimuovi i collegamenti ai contatti visibili per vedere quelli rimanenti.",
       "matterContactCapacityReached": "Questa pratica ha raggiunto il limite di contatti. Rimuovi il collegamento a un contatto prima di aggiungerne un altro.",

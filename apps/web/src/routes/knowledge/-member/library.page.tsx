@@ -24,6 +24,7 @@ import type {
   LibraryWorkShelf,
   LibraryWorkSort,
 } from "@stll/api-contract/library";
+import type { LibraryContributor } from "@stll/api-contract/library-contributors";
 import { compareCodeUnit } from "@stll/collation";
 import { Button } from "@stll/ui/button";
 import { TabsFace } from "@stll/ui/control-face";
@@ -93,13 +94,14 @@ import {
   LIBRARY_TOOLBAR_SLOT,
   LibraryTabLabel,
 } from "@/features/knowledge/views/intelligence-library.pending";
-import { authorsOfLines } from "@/features/library/book-authors";
 import {
   ACCEPTED_BOOK_TYPES,
   splitBookFiles,
 } from "@/features/library/book-files";
-import { BookAuthorsField } from "@/features/library/components/book-authors-field";
+import { ContributorsField } from "@/features/library/components/contributors-field";
 import { ConvertSourceRow } from "@/features/library/components/convert-source-row";
+import { EditBookDialog } from "@/features/library/components/edit-book-dialog";
+import type { EditedBook } from "@/features/library/components/edit-book-dialog";
 import {
   LIBRARY_WORK_DRAG_MIME_TYPE,
   type LibraryCollectionItem,
@@ -114,6 +116,10 @@ import {
   type LibraryInspectorWork,
   LibraryWorkInspector,
 } from "@/features/library/components/library-work-inspector";
+import {
+  contributorsOfRows,
+  rowsOf,
+} from "@/features/library/contributors.logic";
 import { importFailureMessage } from "@/features/library/import-failure";
 import {
   collectionColorTokens,
@@ -122,7 +128,7 @@ import {
 import {
   formatStatuteEliChip,
   formatWorkKindLabel,
-  presentLibraryRevisionStatus,
+  presentLibraryEditionStatus,
 } from "@/features/library/library-presentation";
 import {
   libraryCollectionsOptions,
@@ -186,7 +192,7 @@ const CreateWorkDialog = ({
 }) => {
   const t = useTranslations();
   const [title, setTitle] = useState("");
-  const [authorLines, setAuthorLines] = useState<readonly string[]>([]);
+  const [people, setPeople] = useState(() => rowsOf([]));
   const [jurisdiction, setJurisdiction] = useState("CZE");
   const [primaryActEli, setPrimaryActEli] = useState("");
 
@@ -198,12 +204,12 @@ const CreateWorkDialog = ({
     },
     mutationFn: async ({
       trimmedTitle,
-      authors,
+      contributors,
       trimmedJurisdiction,
       trimmedEli,
     }: {
       trimmedTitle: string;
-      authors: string[];
+      contributors: LibraryContributor[];
       trimmedJurisdiction: string;
       trimmedEli: string;
     }) => {
@@ -214,7 +220,7 @@ const CreateWorkDialog = ({
             await api.library.works.put(
               {
                 title: trimmedTitle,
-                authors,
+                contributors,
                 workKind: "commentary",
                 ...(trimmedJurisdiction.length > 0
                   ? { jurisdiction: trimmedJurisdiction }
@@ -248,7 +254,7 @@ const CreateWorkDialog = ({
     onSuccess: async (createdTitle) => {
       onOpenChange(false);
       setTitle("");
-      setAuthorLines([]);
+      setPeople(rowsOf([]));
       setPrimaryActEli("");
       await onCreated();
       stellaToast.success(createdTitle);
@@ -262,10 +268,10 @@ const CreateWorkDialog = ({
   const jurisdictionInputId = useId();
   const eliInputId = useId();
 
-  const authors = authorsOfLines(authorLines);
+  const contributors = contributorsOfRows(people);
   const dirty =
     title.trim().length > 0 ||
-    authors.length > 0 ||
+    contributors.length > 0 ||
     primaryActEli.trim().length > 0;
 
   const submit = async () => {
@@ -275,7 +281,7 @@ const CreateWorkDialog = ({
     }
     await createWorkMutation.mutateAsync({
       trimmedTitle,
-      authors,
+      contributors,
       trimmedJurisdiction: jurisdiction.trim(),
       trimmedEli: primaryActEli.trim(),
     });
@@ -311,12 +317,10 @@ const CreateWorkDialog = ({
                   value={title}
                 />
               </div>
-              <div className="flex flex-col gap-1.5">
-                <BookAuthorsField
-                  lines={authorLines}
-                  onLinesChange={setAuthorLines}
-                />
-              </div>
+              <ContributorsField
+                onPeopleChange={(next) => setPeople([...next])}
+                people={people}
+              />
               <div className="grid grid-cols-2 gap-3">
                 <div className="flex flex-col gap-1.5">
                   <Label htmlFor={jurisdictionInputId}>
@@ -536,7 +540,10 @@ const LibraryWorkRow = ({
     work.editions.at(0) ??
     null;
   const status = primaryEdition?.latestRevision
-    ? presentLibraryRevisionStatus(primaryEdition.latestRevision)
+    ? presentLibraryEditionStatus({
+        activeRevisionId: primaryEdition.activeRevisionId,
+        latestRevision: primaryEdition.latestRevision,
+      })
     : null;
   const statuteChip = formatStatuteEliChip(work.primaryActEli);
   const canOpenReader =
@@ -650,10 +657,10 @@ const LibraryWorkRow = ({
           </div>
 
           <div className="flex shrink-0 items-center gap-3 font-normal">
-            {status?.showInList ? (
+            {status?.label ? (
               <span className="text-muted-foreground flex items-center gap-1.5 text-xs">
                 <StatusMark status={status.markStatus} />
-                <span className="hidden sm:inline">{status.label}</span>
+                <span className="hidden sm:inline">{t(status.label)}</span>
               </span>
             ) : null}
 
@@ -1682,6 +1689,7 @@ const MemberLibraryPage = () => {
   const collectionsQuery = useQuery(libraryCollectionsOptions(organizationId));
   const collectionsView = queryView(collectionsQuery);
   const canCreate = usePermissions({ libraryWork: ["create"] });
+  const canUpdate = usePermissions({ libraryWork: ["update"] });
   const canDelete = usePermissions({ libraryWork: ["delete"] });
   const styleSetsGranted = usePermissions({ styleSet: ["use"] });
   const knowledgeCounts = useKnowledgeTabCounts({
@@ -1710,6 +1718,7 @@ const MemberLibraryPage = () => {
   const [selectedWorkId, setSelectedWorkId] = useState<string | null>(null);
 
   const [createOpen, setCreateOpen] = useState(false);
+  const [editedBook, setEditedBook] = useState<EditedBook | null>(null);
   const editionUpload = useEditionUpload();
   const [deleteTarget, setDeleteTarget] = useState<LibraryInspectorWork | null>(
     null,
@@ -1911,10 +1920,12 @@ const MemberLibraryPage = () => {
         {selectedWork ? (
           <LibraryWorkInspector
             canCreate={canCreate}
+            canUpdate={canUpdate}
             collections={allCollections}
             isUpdatingCollections={isUpdatingCollections}
             onClose={() => setSelectedWorkId(null)}
             onToggleCollection={handleToggleWorkCollection}
+            onEditBook={setEditedBook}
             onUploadEdition={editionUpload.open}
             showJurisdiction={jurisdictions.length > 1}
             work={selectedWork}
@@ -1949,6 +1960,15 @@ const MemberLibraryPage = () => {
       />
 
       <UploadEditionDialog onUploaded={invalidate} upload={editionUpload} />
+
+      {editedBook === null ? null : (
+        <EditBookDialog
+          book={editedBook}
+          key={editedBook.edition.id}
+          onClose={() => setEditedBook(null)}
+          onSaved={invalidate}
+        />
+      )}
 
       <DestructiveConfirmDialog
         cancelLabel={t("common.cancel")}

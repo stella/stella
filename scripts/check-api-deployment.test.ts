@@ -723,7 +723,7 @@ describe("API deployment health receipt", () => {
       PROOF_ENVIRONMENT: "ready",
     };
     const cases = [
-      { outcomes: success, state: "success" },
+      { label: "all green", outcomes: success, state: "success" },
       ...[
         "WEB_SMOKE",
         "RESPONSE_POLICY",
@@ -733,28 +733,40 @@ describe("API deployment health receipt", () => {
         "MOCK_JOURNEYS",
       ].flatMap((smoke) =>
         ["failure", "skipped", ""].map((outcome) => ({
+          label: `${smoke}="${outcome}"`,
           outcomes: { ...success, [smoke]: outcome },
           state: "failure",
         })),
       ),
-      { outcomes: { ...success, JOB_STATUS: "cancelled" }, state: "failure" },
+      {
+        label: 'JOB_STATUS="cancelled"',
+        outcomes: { ...success, JOB_STATUS: "cancelled" },
+        state: "failure",
+      },
       ...["PROOF_READINESS", "PROOF_ENVIRONMENT"].flatMap((gate) =>
         ["", "environment-unavailable", "environment-interrupted"].map(
           (outcome) => ({
+            label: `${gate}="${outcome}"`,
             outcomes: { ...success, [gate]: outcome },
             state: "error",
           }),
         ),
       ),
     ];
-    for (const { outcomes, state } of cases) {
-      const result = Bun.spawnSync(
+    const verdictOf = async ({
+      label,
+      outcomes,
+      state,
+    }: (typeof cases)[number]) => {
+      const shell = Bun.spawn(
         [
           "bash",
           "-c",
           `gh() { cat >/dev/null; }; export -f gh\n${script}\nprintf '%s' "$state"`,
         ],
         {
+          // Inherited, its `::error` lines would annotate the job.
+          stderr: "pipe",
           env: {
             ...process.env,
             ...outcomes,
@@ -770,8 +782,31 @@ describe("API deployment health receipt", () => {
           },
         },
       );
-      expect(result.exitCode, JSON.stringify(outcomes)).toBe(0);
-      expect(result.stdout.toString(), JSON.stringify(outcomes)).toBe(state);
+      const [exitCode, stdout, stderr] = await Promise.all([
+        shell.exited,
+        shell.stdout.text(),
+        shell.stderr.text(),
+      ]);
+      return {
+        actual: { label, exitCode, state: stdout },
+        expected: { label, exitCode: 0, state },
+        stderr: JSON.stringify(stderr),
+      };
+    };
+    // Each case starts a shell and Bun: one after another they near the time
+    // limit, and all at once they would crowd a small runner.
+    const atOnce = 4;
+    const verdicts: Awaited<ReturnType<typeof verdictOf>>[] = [];
+    for (let start = 0; start < cases.length; start += atOnce) {
+      verdicts.push(
+        ...(await Promise.all(
+          cases.slice(start, start + atOnce).map(verdictOf),
+        )),
+      );
+    }
+    expect(verdicts).toHaveLength(cases.length);
+    for (const { actual, expected, stderr } of verdicts) {
+      expect(actual, stderr).toEqual(expected);
     }
   });
 

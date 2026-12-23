@@ -1634,18 +1634,17 @@ test("Escape closes a footer overlay whose trigger still holds focus", async ({
     const trigger = triggers.nth(index);
     await trigger.click();
     await expect(popup).toBeVisible();
-    // Popups take focus a beat after they open, so Escape often arrives while
-    // the trigger still holds it. The overlay owns Escape either way. Wait for
-    // the popup to take focus before handing it back, or the late move races
-    // the trigger focus below.
-    await expect
-      .poll(
-        async () =>
-          await popup.evaluate((element) =>
-            element.contains(document.activeElement),
-          ),
-      )
-      .toBe(true);
+    // Escape often arrives while the trigger still holds focus, and the overlay
+    // owns it either way. The menu moves focus once, a frame after it opens;
+    // let that pass, so it cannot take focus back from the trigger.
+    await page.evaluate(
+      async () =>
+        await new Promise<void>((resolve) => {
+          requestAnimationFrame(() => {
+            requestAnimationFrame(() => resolve());
+          });
+        }),
+    );
     await trigger.focus();
     await expect(trigger).toBeFocused();
     await expect(popup).toBeVisible();

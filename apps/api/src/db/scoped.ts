@@ -18,7 +18,7 @@ import {
   WORKSPACE_ACCESS_MODE,
 } from "@/api/db/rls";
 import { toSafeDbError } from "@/api/db/safe-db";
-import type { SafeDbError } from "@/api/db/safe-db-types";
+import type { SafeDb, SafeDbError } from "@/api/db/safe-db-types";
 import { workspaces } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
 import type { SafeId } from "@/api/lib/branded-types";
@@ -148,6 +148,8 @@ type RunScopedTransactionOptions<
   /** Omitted for background work, which runs under the pool's statement bound only. */
   deadline?: TransactionDeadline | undefined;
   organizationRow?: OrganizationRowLock | undefined;
+  /** Set by `readInSnapshot`: every statement reads one snapshot and none writes. */
+  isolation?: "read-snapshot" | undefined;
 };
 
 type SetScopedTransactionSettingsOptions = {
@@ -316,6 +318,7 @@ const runScopedTransaction = async <
   featureAccessSnapshot,
   deadline,
   organizationRow,
+  isolation,
 }: RunScopedTransactionOptions<TTransaction, T>): Promise<T> => {
   // The pool hands over a connection only when one is free, and the callback
   // runs only then: the deadline is measured from that entry, so time spent
@@ -333,6 +336,7 @@ const runScopedTransaction = async <
       featureAccessSnapshot,
       deadline,
       organizationRow,
+      isolation,
       onEnter: () => {
         enteredAt = monotonic();
       },
@@ -386,6 +390,7 @@ const openScopedTransaction = async <
   featureAccessSnapshot,
   deadline,
   organizationRow,
+  isolation,
   onEnter,
 }: RunScopedTransactionOptions<TTransaction, T> & {
   /** Called first inside the transaction, once it holds its connection. */
@@ -393,6 +398,12 @@ const openScopedTransaction = async <
 }): Promise<T> =>
   await database.transaction(async (tx: TTransaction) => {
     onEnter?.();
+    if (isolation === "read-snapshot") {
+      // The server takes this before the transaction's first query only.
+      await tx.execute(
+        sql`SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY`,
+      );
+    }
     if (
       featureAccessSnapshot !== undefined &&
       (featureAccessSnapshot.organizationId !== organizationId ||
@@ -536,6 +547,71 @@ type SafeDbRunner<TTransaction extends ScopedTransactionBase> = <T>(
   fn: (tx: TTransaction) => Promise<T>,
   retry?: SafeDbRetryConfig<SafeDbError>,
 ) => Promise<Result<T, SafeDbError>>;
+
+const READ_SNAPSHOT_RUNNER: unique symbol = Symbol("stella.readSnapshotRunner");
+
+/** A handle that can also open a snapshot: what every member handler gets. */
+export type SnapshotSafeDb<TTransaction = Transaction> =
+  SafeDb<TTransaction> & {
+    readonly [READ_SNAPSHOT_RUNNER]: SafeDb<TTransaction>;
+  };
+
+type SnapshotSafeDbParts<TTransaction> = {
+  run: SafeDb<TTransaction>;
+  runInSnapshot: SafeDb<TTransaction>;
+  /** The same handle over an explicit subset of its workspaces. */
+  narrow: (
+    workspaceIds: readonly SafeId<"workspace">[],
+  ) => SnapshotSafeDb<TTransaction>;
+};
+
+/** The one place that puts a handle's abilities together. */
+export const composeSafeDb = <TTransaction>({
+  narrow,
+  run,
+  runInSnapshot,
+}: SnapshotSafeDbParts<TTransaction>): SnapshotSafeDb<TTransaction> => {
+  const safeDb = async <T>(
+    fn: (tx: TTransaction) => Promise<T>,
+    retry?: SafeDbRetryConfig<SafeDbError>,
+  ) => await run(fn, retry);
+  safeDb[WORKSPACE_SCOPE_ATTENUATOR] = narrow;
+  safeDb[READ_SNAPSHOT_RUNNER] = runInSnapshot;
+  return safeDb;
+};
+
+export const opensSnapshots = <TTransaction>(
+  safeDb: SafeDb<TTransaction>,
+): safeDb is SnapshotSafeDb<TTransaction> => READ_SNAPSHOT_RUNNER in safeDb;
+
+/**
+ * Name what opens a snapshot for a handle built outside the factories here.
+ * The result is a new handle without the other's abilities, so one that
+ * already opens snapshots is refused.
+ */
+export const withSnapshotRunner = <TTransaction>(
+  safeDb: SafeDb<TTransaction>,
+  runInSnapshot: SafeDb<TTransaction>,
+): SnapshotSafeDb<TTransaction> => {
+  if (opensSnapshots(safeDb)) {
+    return panic("This handle already opens snapshots");
+  }
+  const withRunner = async <T>(
+    fn: (tx: TTransaction) => Promise<T>,
+    retry?: SafeDbRetryConfig<SafeDbError>,
+  ) => await safeDb(fn, retry);
+  withRunner[READ_SNAPSHOT_RUNNER] = runInSnapshot;
+  return withRunner;
+};
+
+/**
+ * Run a read of several statements on one snapshot, in the handle's own
+ * scope. The transaction refuses writes.
+ */
+export const readInSnapshot = async <TTransaction, T>(
+  safeDb: SnapshotSafeDb<TTransaction>,
+  read: (tx: TTransaction) => Promise<T>,
+): Promise<Result<T, SafeDbError>> => await safeDb[READ_SNAPSHOT_RUNNER](read);
 
 /** An explicit workspace scope that a request context opens under its deadline. */
 export const createExplicitScopedDb = <
@@ -759,6 +835,38 @@ export const createReceiptedIngestionDb = <
     },
   });
 
+type SafeDbRunnerOptions<TTransaction extends ScopedTransactionBase> = Omit<
+  RunScopedTransactionOptions<TTransaction, never>,
+  "fn" | "isolation" | "organizationRow"
+> & {
+  /** The same scope over an explicit subset of its workspaces. */
+  narrow: (
+    workspaceIds: readonly SafeId<"workspace">[],
+  ) => SnapshotSafeDb<TTransaction>;
+};
+
+const safeDbRunner = <TTransaction extends ScopedTransactionBase>({
+  narrow,
+  ...scope
+}: SafeDbRunnerOptions<TTransaction>): SnapshotSafeDb<TTransaction> => {
+  const runWith =
+    (isolation?: "read-snapshot"): SafeDbRunner<TTransaction> =>
+    async (fn, retry) =>
+      await Result.tryPromise(
+        {
+          try: async () =>
+            await runScopedTransaction({ ...scope, isolation, fn }),
+          catch: toSafeDbError,
+        },
+        retry,
+      );
+  return composeSafeDb({
+    run: runWith(),
+    runInSnapshot: runWith("read-snapshot"),
+    narrow,
+  });
+};
+
 /** Result-wrapped form of createExplicitScopedDb. */
 export const createExplicitSafeDb = <
   TTransaction extends ScopedTransactionBase,
@@ -771,45 +879,30 @@ export const createExplicitSafeDb = <
     featureAccessSnapshot,
     deadline,
   }: ExplicitScopedDbOptions,
-): SafeDbRunner<TTransaction> => {
+): SnapshotSafeDb<TTransaction> => {
   const frozenWorkspaceIds = snapshotExplicitWorkspaceIds(workspaceIds);
-  const safeDb = async <T>(
-    fn: (tx: TTransaction) => Promise<T>,
-    retry?: SafeDbRetryConfig<SafeDbError>,
-  ): Promise<Result<T, SafeDbError>> =>
-    await Result.tryPromise(
-      {
-        try: async () =>
-          await runScopedTransaction({
-            database,
-            workspaceScope: {
-              type: WORKSPACE_ACCESS_MODE.explicit,
-              workspaceIds: frozenWorkspaceIds,
-            },
-            organizationId,
-            userId,
-            featureAccessSnapshot,
-            deadline,
-            fn,
-          }),
-        catch: toSafeDbError,
-      },
-      retry,
-    );
-  safeDb[WORKSPACE_SCOPE_ATTENUATOR] = (
-    narrowedWorkspaceIds: readonly SafeId<"workspace">[],
-  ) =>
-    createExplicitSafeDb(database, {
-      workspaceIds: intersectExplicitWorkspaceIds(
-        frozenWorkspaceIds,
-        narrowedWorkspaceIds,
-      ),
-      organizationId,
-      userId,
-      featureAccessSnapshot,
-      deadline,
-    });
-  return safeDb;
+  return safeDbRunner({
+    database,
+    workspaceScope: {
+      type: WORKSPACE_ACCESS_MODE.explicit,
+      workspaceIds: frozenWorkspaceIds,
+    },
+    organizationId,
+    userId,
+    featureAccessSnapshot,
+    deadline,
+    narrow: (narrowedWorkspaceIds) =>
+      createExplicitSafeDb(database, {
+        workspaceIds: intersectExplicitWorkspaceIds(
+          frozenWorkspaceIds,
+          narrowedWorkspaceIds,
+        ),
+        organizationId,
+        userId,
+        featureAccessSnapshot,
+        deadline,
+      }),
+  });
 };
 
 /** Result-wrapped form of createScopedDb for an explicit workspace scope. */
@@ -832,39 +925,23 @@ export const createMembershipSafeDb = <
     featureAccessSnapshot,
     deadline,
   }: MembershipScopedDbOptions,
-): SafeDbRunner<TTransaction> => {
-  const safeDb = async <T>(
-    fn: (tx: TTransaction) => Promise<T>,
-    retry?: SafeDbRetryConfig<SafeDbError>,
-  ): Promise<Result<T, SafeDbError>> =>
-    await Result.tryPromise(
-      {
-        try: async () =>
-          await runScopedTransaction({
-            database,
-            workspaceScope: {
-              type: WORKSPACE_ACCESS_MODE.membership,
-              serverValidatedWorkspaceIds,
-            },
-            organizationId,
-            userId,
-            featureAccessSnapshot,
-            deadline,
-            fn,
-          }),
-        catch: toSafeDbError,
-      },
-      retry,
-    );
-  safeDb[WORKSPACE_SCOPE_ATTENUATOR] = (
-    narrowedWorkspaceIds: readonly SafeId<"workspace">[],
-  ) =>
-    createExplicitSafeDb(database, {
-      workspaceIds: [...narrowedWorkspaceIds],
-      organizationId,
-      userId,
-      featureAccessSnapshot,
-      deadline,
-    });
-  return safeDb;
-};
+): SnapshotSafeDb<TTransaction> =>
+  safeDbRunner({
+    database,
+    workspaceScope: {
+      type: WORKSPACE_ACCESS_MODE.membership,
+      serverValidatedWorkspaceIds,
+    },
+    organizationId,
+    userId,
+    featureAccessSnapshot,
+    deadline,
+    narrow: (narrowedWorkspaceIds) =>
+      createExplicitSafeDb(database, {
+        workspaceIds: [...narrowedWorkspaceIds],
+        organizationId,
+        userId,
+        featureAccessSnapshot,
+        deadline,
+      }),
+  });

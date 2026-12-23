@@ -861,6 +861,17 @@
         "ledes": "Elektronikus számlázás (LEDES)",
         "title": "AI számlázási vázlatok"
       },
+      "citationStyle": {
+        "description": "A hivatkozások másolásakor használt stílus.",
+        "example": "Példa:",
+        "styles": {
+          "cz": "Cseh stílus (ISO 690)",
+          "eu": "Az uniós intézmények stílusa",
+          "national": "Nemzeti stílus",
+          "oscola": "Brit stílus (OSCOLA)"
+        },
+        "title": "Hivatkozási stílus"
+      },
       "connections": {
         "noneOffered": "A SharePoint és a OneDrive nincs beállítva ehhez a telepítéshez. Kérje meg a telepítés üzemeltetőjét, hogy állítsa be őket."
       },

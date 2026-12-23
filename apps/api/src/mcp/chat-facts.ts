@@ -3,7 +3,12 @@ import { panic, Result, TaggedError } from "better-result";
 import type { ChatThreadContextMode } from "@stll/api-contract/chat-thread-shares";
 
 import type { SafeDb, SafeDbError } from "@/api/db/safe-db-types";
+import type { AccessibleWorkspace } from "@/api/lib/auth/accessible-workspace";
 import type { SafeId } from "@/api/lib/branded-types";
+import {
+  type ChatDurableRefText,
+  createChatRefRegistry,
+} from "@/api/lib/chat/ref-registry";
 import {
   type ChatThreadReader,
   readChatThreadScopeOnTx,
@@ -13,10 +18,30 @@ import type { DatabaseError } from "@/api/lib/errors/tagged-errors";
 import { resolveEffectiveMatterIds } from "@/api/lib/memory/memory-read-scope";
 import type { McpRequestResources } from "@/api/mcp/context";
 
+/** What a memory saved in a chat may belong to and records of its origin. */
+type McpChatMemoryOrigin = {
+  /** The chat's own matter, the only one a matter memory can be for. */
+  matter: AccessibleWorkspace | null;
+  /** The member's own database: the chat may have read more matters than the call reaches. */
+  safeDb: SafeDb;
+  /** Read as the memory is saved, so the turn's reads until then count. */
+  sourceMatterIds: () => readonly SafeId<"workspace">[];
+  /**
+   * `unknown` where the chat's assistant reaches matters beyond the chat's
+   * and stella keeps no record of which it read.
+   */
+  reads: "known" | "unknown";
+  sourceMessageId: SafeId<"chatMessage"> | null;
+  /** The chat's refs as links that hold outside it. */
+  toDurableText: (text: string) => ChatDurableRefText;
+};
+
 /** The chat a tool call belongs to, as the server knows it. */
 export type McpChatTurn = {
   type: "chat";
   contextMode: ChatThreadContextMode;
+  /** `null` where nothing the call does can save a memory. */
+  memoryOrigin: McpChatMemoryOrigin | null;
   /** The matters the chat is about, never every matter its caller can open. */
   matterIds: readonly SafeId<"workspace">[];
 };
@@ -29,7 +54,10 @@ export type McpChatFacts = McpChatTurn | { type: "outside-client" };
 
 type RunChatScope = NonNullable<
   Awaited<ReturnType<typeof readChatThreadScopeOnTx>>
->;
+> & {
+  /** The member's own database, not one narrowed to the token's matters. */
+  safeDb: SafeDb;
+};
 
 /** The scope of the run's chat; `null` where the run or the chat is gone. */
 export type ReadRunChatScope = () => Promise<
@@ -65,9 +93,10 @@ export const createRunChatScopeReader =
     if (threadId === null) {
       return Result.ok(null);
     }
-    return await safeDb(
+    const scope = await safeDb(
       async (tx) => await readChatThreadScopeOnTx({ reader, threadId, tx }),
     );
+    return scope.map((read) => (read === null ? null : { ...read, safeDb }));
   };
 
 /** The run ended, or its chat is not one the member can read. */
@@ -77,8 +106,57 @@ export class McpRunChatUnavailable extends TaggedError(
 
 type McpChatFactsContext = Pick<
   McpRequestResources,
-  "accessibleWorkspaceIdSet" | "chatTurn" | "credential" | "readRunChatScope"
+  | "accessibleWorkspaceIdSet"
+  | "accessibleWorkspaceStatusById"
+  | "chatTurn"
+  | "credential"
+  | "readRunChatScope"
+  | "runCall"
 >;
+
+/** Where a memory saved by a call of a local run comes from. */
+const runMemoryOrigin = (
+  { accessibleWorkspaceStatusById, runCall }: McpChatFactsContext,
+  { contextMatterIds, dataWorkspaceIds, safeDb, workspaceId }: RunChatScope,
+): McpChatMemoryOrigin | null => {
+  if (runCall === undefined) {
+    return null;
+  }
+  const status =
+    workspaceId === null
+      ? undefined
+      : accessibleWorkspaceStatusById.get(workspaceId);
+  const chatMatterIds = resolveEffectiveMatterIds({
+    contextMatterIds,
+    workspaceId,
+  });
+  const reads =
+    chatMatterIds.length > 0 &&
+    runCall.workspaceIds.every((id) => chatMatterIds.includes(id))
+      ? "known"
+      : "unknown";
+  // Not narrowed to what the member can open now: a source they lost keeps
+  // the memory from being saved rather than from naming it.
+  const sourceMatterIds = [
+    ...new Set([
+      ...(workspaceId === null ? [] : [workspaceId]),
+      ...dataWorkspaceIds,
+      ...(reads === "known" ? runCall.workspaceIds : []),
+    ]),
+  ];
+  return {
+    matter:
+      workspaceId === null || status === undefined
+        ? null
+        : { id: workspaceId, status },
+    safeDb,
+    sourceMatterIds: () => sourceMatterIds,
+    reads,
+    sourceMessageId: runCall.sourceMessageId,
+    // The refs of the turn that started the run are not bound here.
+    toDurableText: createChatRefRegistry().toDurableRefText,
+  };
+};
 
 /**
  * The call's chat facts, from server state alone: a cloud turn passes its own,
@@ -124,6 +202,7 @@ export const resolveMcpChatFacts = async (
   return Result.ok({
     type: "chat",
     contextMode,
+    memoryOrigin: runMemoryOrigin(context, scope.value),
     matterIds: reachable(
       resolveEffectiveMatterIds({ contextMatterIds, workspaceId }),
     ),

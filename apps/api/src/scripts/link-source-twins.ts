@@ -13,9 +13,12 @@
  * keeps resolving, the copy leaves search and every public list, and nothing
  * is deleted. A pair whose rows hold other content by now is left alone,
  * logged (`case_law.source_twins.pair_left`) and counted by its reason.
+ * To link, a file whose part is not loaded to its end by the run that made
+ * it, both named by the key (`<run>/twins/<part>/twin-pairs.ndjson`), is
+ * refused.
  * `--action unlink` puts the same pairs back as they were: the publisher
  * identity names the twin's own row again and the row is live. A file with
- * one line undoes one group.
+ * one line, under any key, undoes one group.
  *
  * A dry run (the default) counts where each pair stands and writes nothing.
  * `--apply` writes page by page under the shared load governor, holding the
@@ -24,7 +27,6 @@
  */
 import { panic } from "better-result";
 
-import { sleep } from "@stll/concurrency/sleep";
 import { runScriptWithErrorOutput } from "@stll/errors/script-error";
 import { sha256Hex } from "@stll/sha256/bun";
 import { Temporal } from "@stll/time";
@@ -32,6 +34,7 @@ import { Temporal } from "@stll/time";
 import { createDatabaseLoadVerdictReader } from "@/api/db/backfill-runtime";
 import type { Transaction } from "@/api/db/types";
 import { governedRunExitCode } from "@/api/handlers/case-law/ingestion/bulk-load/chunk-governor";
+import { isBulkPartLoadedTx } from "@/api/handlers/case-law/ingestion/bulk-load/ledger";
 import { runExclusiveCitationGraphTransaction } from "@/api/lib/case-law/citation-graph-transaction";
 import {
   failOverranMaintenancePass,
@@ -47,6 +50,7 @@ import {
   parseSourceTwinPairs,
   runSourceTwins,
   SOURCE_TWIN_ACTIONS,
+  sourceTwinPartOf,
 } from "@/api/scripts/link-source-twins-plan";
 import {
   flagInteger,
@@ -56,6 +60,7 @@ import {
   rejectUnknownFlags,
   requiredFlagValue,
 } from "@/api/scripts/repair-flags";
+import { openScriptStop } from "@/api/scripts/script-stop";
 
 const USAGE =
   "link-source-twins.js --bucket <bucket> --pairs-key <key> --pairs-sha256 <sha256> --source-id <uuid> [--dry-run|--apply] [--action link|unlink] [--page 200]";
@@ -80,6 +85,10 @@ const statedAction = optionalFlagValue({
 const action =
   SOURCE_TWIN_ACTIONS.find((known) => known === statedAction) ??
   panic(`--action is link or unlink, not ${statedAction}. ${USAGE}`);
+const namedPart = sourceTwinPartOf({ action, pairsKey });
+const twinPart = namedPart.isErr()
+  ? panic(`${namedPart.error.message}. ${USAGE}`)
+  : namedPart.value;
 const pageSize = flagInteger({ name: "page", fallback: 200, usage: USAGE });
 
 /** A few hundred thousand pairs at a few hundred bytes a line. */
@@ -92,10 +101,7 @@ const PAGE_WORK_TIMEOUT_MS = 5 * 60_000;
 const LANE_WAIT_MS = 10 * 60_000;
 
 await runScriptWithErrorOutput(async () => {
-  const stop = new AbortController();
-  process.once("SIGTERM", () => {
-    stop.abort(new DOMException("The task was stopped", "AbortError"));
-  });
+  const stop = openScriptStop();
   const readSignal = AbortSignal.any([
     stop.signal,
     AbortSignal.timeout(PAIRS_READ_DEADLINE_MS),
@@ -118,7 +124,7 @@ await runScriptWithErrorOutput(async () => {
 
   const clock = () => Temporal.Now.instant().epochMilliseconds;
   const config = schedulerBackfillConfig();
-  const reads = await openCaseLawReadOnlySession();
+  const reads = await openCaseLawReadOnlySession({ reads: "self-governed" });
   const readVerdict = createDatabaseLoadVerdictReader({
     db: { transaction: async (work) => await reads.ingestionDb(work) },
     tableName: "case_law_decisions",
@@ -137,6 +143,11 @@ await runScriptWithErrorOutput(async () => {
     sourceId,
     action,
     dryRun: !apply,
+    isPartLoaded: async (tx) =>
+      await isBulkPartLoadedTx(tx, {
+        sourceId,
+        ...(twinPart ?? panic("Unlinking waits for no part")),
+      }),
     pageSize,
     read: reads.ingestionDb,
     write: async (work) => {
@@ -162,8 +173,7 @@ await runScriptWithErrorOutput(async () => {
       readVerdict: async () => await readVerdict(),
       config,
       clock,
-      sleep: async (milliseconds) =>
-        await sleep(milliseconds, { signal: stop.signal }),
+      sleep: stop.sleep,
     },
     log: (event, fields) => {
       logger.info(event, fields);

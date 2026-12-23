@@ -24,6 +24,7 @@ import type { Transaction } from "@/api/db/types";
 import { arrayOrEmpty } from "@/api/lib/array";
 import type { SafeId } from "@/api/lib/branded-types";
 import { readCapped } from "@/api/lib/db/read-bounded";
+import { withContributors } from "@/api/lib/library/contributors";
 import {
   LIBRARY_EDITION_COLUMNS,
   LIBRARY_WORK_COLUMNS,
@@ -267,7 +268,7 @@ export const listLibraryWorks = async ({
       /** Whether a listed work has editions or revisions beyond the read. */
       editionsTruncated,
       items: works.map((work) => ({
-        ...work,
+        ...withContributors(work),
         editions: arrayOrEmpty(editionsByWork.get(work.id)),
         collectionIds: arrayOrEmpty(collectionIdsByWork.get(work.id)),
       })),

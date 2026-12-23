@@ -1,9 +1,6 @@
 import type { ReactNode } from "react";
 
-const ONBOARDING_GRADIENT_DARK_URL = "/branding/onboarding-gradient-dark.svg";
-const ONBOARDING_GRADIENT_LIGHT_URL = "/branding/onboarding-gradient-light.svg";
-const GRADIENT_MASK =
-  "linear-gradient(to right, var(--foreground) 0%, var(--foreground) 14%, transparent 43%, transparent 62%, var(--foreground) 88%, var(--foreground) 100%)";
+import { BrandGlass } from "./brand-glass.pending";
 
 export const OnboardingLayoutShell = ({
   children,
@@ -31,22 +28,7 @@ export const OnboardingLayoutShell = ({
     <div className="bg-muted relative hidden items-center justify-center overflow-hidden px-6 pt-[10svh] pb-10 md:flex md:w-1/2">
       {/* The landing hero SVGs are the source of truth for these rays;
           onboarding only lowers their opacity. */}
-      <div
-        aria-hidden
-        className="pointer-events-none absolute inset-0"
-        style={{ maskImage: GRADIENT_MASK, WebkitMaskImage: GRADIENT_MASK }}
-      >
-        <img
-          alt=""
-          className="absolute inset-0 size-full opacity-25 dark:hidden"
-          src={ONBOARDING_GRADIENT_LIGHT_URL}
-        />
-        <img
-          alt=""
-          className="absolute inset-0 hidden size-full opacity-[0.18] dark:block"
-          src={ONBOARDING_GRADIENT_DARK_URL}
-        />
-      </div>
+      <BrandGlass />
       <div className="relative z-10 flex h-full w-full items-center justify-center">
         {preview}
       </div>

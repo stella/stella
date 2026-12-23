@@ -48,6 +48,8 @@ const settings = (status: "enabled" | "hidden" | "undeclared") =>
     matterNumberPadding: 3,
     matterNumberingEnabled: false,
     notificationDetailsHidden: false,
+    citationStyle: null,
+    myCitationStyle: null,
     practiceJurisdictions: [],
     promptCachingEnabled: true,
     aiInstructions: "",

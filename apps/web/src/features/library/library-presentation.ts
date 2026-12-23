@@ -1,67 +1,93 @@
-export type LibraryStatusPresentation = {
+import { panic } from "better-result";
+
+import type {
+  LibraryCitationStatus,
+  LibraryParseStatus,
+} from "@stll/api-contract/library";
+
+type LibraryStatusPresentation = {
   markStatus: "pending" | "running" | "done" | "failed";
-  label: string;
-  showInList: boolean;
+  /** The message that names the state; null for a book that needs no word. */
+  label: LibraryStatusLabel | null;
+};
+
+type LibraryStatusLabel =
+  | "internalLibrary.statusLinkingFailed"
+  | "internalLibrary.statusLinkingLaw"
+  | "internalLibrary.statusNotRead"
+  | "internalLibrary.statusPartlyRead"
+  | "internalLibrary.statusReadAgainFailed"
+  | "internalLibrary.statusReading"
+  | "internalLibrary.statusWaiting";
+
+type PresentedEdition = {
+  /** The revision people read, which a later one may have failed to replace. */
+  activeRevisionId: string | null;
+  latestRevision: {
+    id: string;
+    parseStatus: LibraryParseStatus;
+    citationStatus: LibraryCitationStatus;
+  };
+};
+
+const presentLinking = (
+  citationStatus: LibraryCitationStatus,
+): LibraryStatusPresentation => {
+  switch (citationStatus) {
+    case "pending":
+    case "processing":
+      return {
+        markStatus: "running",
+        label: "internalLibrary.statusLinkingLaw",
+      };
+    case "failed":
+      return {
+        markStatus: "failed",
+        label: "internalLibrary.statusLinkingFailed",
+      };
+    case "ready":
+      return { markStatus: "done", label: null };
+    default:
+      citationStatus satisfies never;
+      return panic("Unhandled library citation status");
+  }
 };
 
 /**
- * Collapse internal parse + citation statuses into one human-readable state.
- * Ready books show nothing in the catalogue list to keep the workspace calm.
+ * Collapses reading and linking into the one state a person is told. A book
+ * that is ready says nothing, to keep the list calm.
  */
-export const presentLibraryRevisionStatus = ({
-  parseStatus,
-  citationStatus,
-}: {
-  parseStatus: string;
-  citationStatus: string;
-}): LibraryStatusPresentation => {
-  if (parseStatus === "failed") {
-    return {
-      markStatus: "failed",
-      label: "Import failed",
-      showInList: true,
-    };
+export const presentLibraryEditionStatus = ({
+  activeRevisionId,
+  latestRevision: { id, parseStatus, citationStatus },
+}: PresentedEdition): LibraryStatusPresentation => {
+  const isEarlierTextRead =
+    activeRevisionId !== null && activeRevisionId !== id;
+  switch (parseStatus) {
+    case "queued":
+      return { markStatus: "pending", label: "internalLibrary.statusWaiting" };
+    case "processing":
+      return { markStatus: "running", label: "internalLibrary.statusReading" };
+    case "failed":
+      return {
+        markStatus: "failed",
+        label: isEarlierTextRead
+          ? "internalLibrary.statusReadAgainFailed"
+          : "internalLibrary.statusNotRead",
+      };
+    case "incomplete":
+      return {
+        markStatus: "failed",
+        label: isEarlierTextRead
+          ? "internalLibrary.statusReadAgainFailed"
+          : "internalLibrary.statusPartlyRead",
+      };
+    case "ready":
+      return presentLinking(citationStatus);
+    default:
+      parseStatus satisfies never;
+      return panic("Unhandled library parse status");
   }
-  if (parseStatus === "incomplete") {
-    return {
-      markStatus: "failed",
-      label: "Partially extracted",
-      showInList: true,
-    };
-  }
-  if (parseStatus === "queued") {
-    return {
-      markStatus: "pending",
-      label: "Queued for reading",
-      showInList: true,
-    };
-  }
-  if (parseStatus === "processing") {
-    return {
-      markStatus: "running",
-      label: "Reading & indexing…",
-      showInList: true,
-    };
-  }
-  if (citationStatus === "pending" || citationStatus === "processing") {
-    return {
-      markStatus: "running",
-      label: "Linking citations…",
-      showInList: true,
-    };
-  }
-  if (citationStatus === "failed") {
-    return {
-      markStatus: "failed",
-      label: "Citation linking failed",
-      showInList: true,
-    };
-  }
-  return {
-    markStatus: "done",
-    label: "Ready",
-    showInList: false,
-  };
 };
 
 const CZ_SK_ELI_PATTERN = /eli\/(cz|sk)\/sb\/(\d{4})\/(\d+[a-z]?)/iu;

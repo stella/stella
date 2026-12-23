@@ -35,7 +35,7 @@ const parseRows = (page: readonly { row: string }[]): TransferRow[] =>
   });
 
 const readRows = async (
-  database: CaseLawRootHandle,
+  database: SnapshotReader,
   table: TransferTable,
   predicate: string,
   orderBy: string,
@@ -71,6 +71,9 @@ export const CORPUS_SLICE_SNAPSHOT_ISOLATION =
 
 type CorpusSliceExportResult = { manifestKey: string };
 
+/** Reads inside the snapshot; it cannot open a transaction beside it. */
+type SnapshotReader = Pick<CaseLawRootHandle, "execute">;
+
 type ExportExecutionOptions = {
   database: CaseLawRootHandle;
   storage: CorpusSliceTransferStorage;
@@ -85,7 +88,9 @@ const executeCorpusSliceExport = async ({
   prefix,
   asOf,
   batchSize,
-}: ExportExecutionOptions): Promise<CorpusSliceExportResult> => {
+}: Omit<ExportExecutionOptions, "database"> & {
+  database: SnapshotReader;
+}): Promise<CorpusSliceExportResult> => {
   // Every export owns a fresh, time-ordered directory: a rerun or a failed
   // run can never rewrite shards that an earlier manifest already describes.
   const generation = `${prefix.replace(/\/$/u, "")}/generations/${Bun.randomUUIDv7()}`;
@@ -281,7 +286,6 @@ export const exportCorpusSliceFromDatabase = async (
         execute: async <TRow extends Record<string, unknown>>(
           query: SQLWrapper | string,
         ) => await tx.execute<TRow>(query, "objects"),
-        transaction: options.database.transaction,
       },
     });
   });

@@ -146,9 +146,9 @@ const renderApp = async ({
         case "permissions_get_snapshot":
           return {
             rows: [
-              { permission: "notifications", status: "granted" },
-              { permission: "openAtLogin", status: "granted" },
-              { permission: "accessibility", status: "denied" },
+              { icon: null, permission: "notifications", status: "granted" },
+              { icon: null, permission: "openAtLogin", status: "granted" },
+              { icon: null, permission: "accessibility", status: "denied" },
             ],
           };
         case "chatgpt_auth_get_status":

@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 
 import { publicSiteUrl } from "@stll/api-contract/public-site";
+import { BRAND_CLAIM } from "@stll/brand/claim";
 import { Button } from "@stll/ui/components/button";
 import { StellaWordmarkLatin } from "@stll/ui/stella-wordmark";
 import { Text } from "@stll/ui/text";
@@ -78,7 +79,7 @@ export const SignInPanel = ({
       <div className="flex flex-1 flex-col justify-center gap-4 py-10">
         <h1>
           <Text className="text-balance" variant="display">
-            {t("signInHeadline")}
+            {BRAND_CLAIM.en}
           </Text>
         </h1>
         <Text className="text-pretty" variant="caption">

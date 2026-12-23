@@ -12,7 +12,7 @@ const actionPath = path.join(
 );
 const leaseScriptPath = path.join(import.meta.dirname, "staging-wake.sh");
 const AFTER_LEASE_HOURS = 4;
-const BEFORE_LEASE_HOURS = 1;
+const BEFORE_LEASE_HOURS = 2;
 const DEFAULT_LEASE_HOURS = 2;
 const field = (value: unknown, key: string): unknown =>
   typeof value === "object" && value !== null
@@ -101,6 +101,30 @@ describe("release-candidate staging power lease", () => {
         (hours) => hours < AFTER_LEASE_HOURS && hours * 60 >= budget,
       ),
     ).toEqual([]);
+  });
+
+  test("the first lease outlasts the longest wait for its renewal", async () => {
+    const script = await readFile(leaseScriptPath, "utf-8");
+    const minutes =
+      /^start_minutes="\$\{STAGING_WAKE_START_MINUTES:-(\d+)\}"$/mu.exec(
+        script,
+      )?.[1];
+    // The promotion between the two takes the rest.
+    expect(BEFORE_LEASE_HOURS * 60).toBeGreaterThanOrEqual(2 * Number(minutes));
+  });
+
+  test("every lease request starts with a fresh token", async () => {
+    const action = await readFile(actionPath, "utf-8");
+    const request = /request_staging_lease\(\) \{([\s\S]*?)\n {8}\}/u.exec(
+      action,
+    )?.[1];
+    expect(request).toBeDefined();
+    expect(request?.indexOf("\n          refresh_app_token\n")).toBeGreaterThan(
+      -1,
+    );
+    expect(request?.indexOf("\n          refresh_app_token\n")).toBeLessThan(
+      request?.indexOf("STAGING_POWER_TOKEN=") ?? -1,
+    );
   });
 
   test("the shared lease owner only dispatches action on with the requested hours", async () => {

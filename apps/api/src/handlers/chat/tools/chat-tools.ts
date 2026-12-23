@@ -94,10 +94,6 @@ import {
   buildChatWriteTools,
   type ChatRegistryWriteToolMap,
 } from "@/api/handlers/chat/tools/registry-write-tools";
-import {
-  createRememberTool,
-  REMEMBER_TOOL_NAME,
-} from "@/api/handlers/chat/tools/remember-tool";
 import { createSecretTools } from "@/api/handlers/chat/tools/secret-tools";
 import {
   createShowAppTool,
@@ -183,6 +179,7 @@ import {
   CHAT_ONLY_FEATURE_TOOL_DEFINITIONS,
   FEATURE_REGISTRY,
   type FeatureRegistry,
+  REMEMBER_TOOL_NAME,
   SEARCH_MEMORY_TOOL_NAME,
 } from "@/api/lib/feature-access/registry";
 import { FIELD_VALUE_WRITE_PERMISSIONS } from "@/api/lib/fields/write-field";
@@ -459,7 +456,6 @@ type FolderConsistencyReviewTools = ReturnType<
 >;
 type RegistryDirectTools = ChatDirectReadToolMap & ChatRegistryWriteToolMap;
 type SubagentTools = ReturnType<typeof createSpawnSubagentsTool>;
-type RememberTools = ReturnType<typeof createRememberTools>;
 type LibraryTools = ReturnType<typeof createLibraryTools>;
 type ShowVisualTools = ReturnType<typeof createShowVisualTools>;
 type ShowAppTools = ReturnType<typeof createShowAppTool>;
@@ -496,7 +492,6 @@ type BuiltInChatTools = ReturnType<typeof createCalendarTools> &
   FolderConsistencyReviewTools &
   RegistryDirectTools &
   SubagentTools &
-  RememberTools &
   LibraryTools &
   ShowVisualTools &
   ShowAppTools;
@@ -950,12 +945,6 @@ const createAuthorizedWorkspaceTools = ({
   });
 };
 
-const createRememberTools = (
-  props: Parameters<typeof createRememberTool>[0],
-) => ({
-  [REMEMBER_TOOL_NAME]: createRememberTool(props),
-});
-
 /**
  * The organization's library, once it holds a readable book. A shared thread
  * keeps it: a thread is shared only inside its organization, and every member
@@ -977,17 +966,46 @@ const libraryToolsForTurn = (
     ? createLibraryTools({ organizationId, safeDb })
     : {};
 
+const matterWithStatus = (
+  id: SafeId<"workspace"> | null,
+  statusById: GetChatToolsProps["workspaceStatusById"],
+) => {
+  const status = id === null ? undefined : statusById.get(id);
+  return id === null || status === undefined ? null : { id, status };
+};
+
 /** The turn's own chat, as a registry tool that reads it is told. */
 const chatTurnOf = ({
   contextMode = CHAT_THREAD_CONTEXT_MODE.private,
   pastChatScope,
+  refRegistry,
+  resolveMemorySourceWorkspaceIds,
+  safeDb,
   workspaceId,
+  workspaceStatusById,
 }: Pick<
   GetChatToolsProps,
-  "contextMode" | "pastChatScope" | "workspaceId"
+  | "contextMode"
+  | "pastChatScope"
+  | "refRegistry"
+  | "resolveMemorySourceWorkspaceIds"
+  | "safeDb"
+  | "workspaceId"
+  | "workspaceStatusById"
 >): McpChatTurn => ({
   type: "chat",
   contextMode,
+  memoryOrigin:
+    resolveMemorySourceWorkspaceIds === undefined
+      ? null
+      : {
+          matter: matterWithStatus(workspaceId, workspaceStatusById),
+          reads: "known",
+          safeDb,
+          sourceMatterIds: resolveMemorySourceWorkspaceIds,
+          sourceMessageId: null,
+          toDurableText: refRegistry.toDurableRefText,
+        },
   matterIds: resolveEffectiveMatterIds({
     contextMatterIds:
       pastChatScope.type === PAST_CHAT_SCOPE_TYPE.matters
@@ -1399,7 +1417,6 @@ const buildChatTools = (props: GetChatToolsProps): ChatToolMap => {
     managedAIResidency,
     requestWorkspaceId,
     threadId,
-    workspaceId,
     excludedChatHistoryMessageIds,
     pastChatScope,
     userId,
@@ -1430,7 +1447,6 @@ const buildChatTools = (props: GetChatToolsProps): ChatToolMap => {
     recordReadAuditEvent,
     skillUseOperationKey,
     onSkillLoaded,
-    resolveMemorySourceWorkspaceIds,
     workspaceStatusById,
     editApplyMode = DEFAULT_CHAT_EDIT_APPLY_MODE,
     docxEditRepresentation = DEFAULT_DOCX_EDIT_REPRESENTATION,
@@ -1754,26 +1770,6 @@ const buildChatTools = (props: GetChatToolsProps): ChatToolMap => {
           : {}),
       }
     : {};
-  // Memory writes audit like the REST memories handlers, so the tool
-  // needs a recorder and explicit provenance; callers without either
-  // (schema-only construction) get no remember tool rather than an
-  // unaudited or cross-matter write path.
-  const rememberTools =
-    !(memoryEnabled || forValidation) ||
-    recordAuditEvent === undefined ||
-    resolveMemorySourceWorkspaceIds === undefined
-      ? {}
-      : createRememberTools({
-          authority: memberRole,
-          organizationId,
-          recordAuditEvent,
-          safeDb,
-          resolveSourceDataWorkspaceIds: resolveMemorySourceWorkspaceIds,
-          toDurableRefText: refRegistry.toDurableRefText,
-          userId,
-          workspaceId,
-          workspaceStatusById,
-        });
   const libraryTools = libraryToolsForTurn(props, forValidation);
 
   const workspaceTools = createAuthorizedWorkspaceTools({
@@ -1884,10 +1880,22 @@ const buildChatTools = (props: GetChatToolsProps): ChatToolMap => {
     userEmail,
     workspaceStatusById,
   };
-  const registryWriteTools = buildChatWriteTools(registryToolProps);
+  const chatTurn = chatTurnOf(props);
+  // A memory write audits like the REST memories handlers and records where it
+  // came from: a caller without either is not offered it.
+  const remembers =
+    (memoryEnabled || forValidation) &&
+    recordAuditEvent !== undefined &&
+    chatTurn.memoryOrigin !== null;
+  const registryWriteTools = buildChatWriteTools({
+    ...registryToolProps,
+    chatTurn,
+    featureGate: forValidation ? "call-time" : "applied",
+    withheldToolNames: remembers ? [] : [REMEMBER_TOOL_NAME],
+  });
   const registryReadTools = registryReadToolsForTurn({
     ...registryToolProps,
-    chatTurn: chatTurnOf(props),
+    chatTurn,
     forValidation,
     memoryEnabled,
   });
@@ -1969,7 +1977,6 @@ const buildChatTools = (props: GetChatToolsProps): ChatToolMap => {
       templateAuthoringTools,
       historyTools,
       pastChatTools,
-      rememberTools,
       libraryTools,
       createDocumentTools,
       createWorkspaceDocumentTools,

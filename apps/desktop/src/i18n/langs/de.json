@@ -122,10 +122,11 @@
       "billed": "{duration} abrechenbar",
       "entered": "{duration} erfasst",
       "label": "Der Tag im Abgleich mit der Zeiterfassung",
+      "left": "noch zu erfassen",
       "missing": "{duration} Lücken",
+      "nothingLeft": "Alles erfasst",
       "recorded": "{duration} aufgezeichnet",
-      "unassigned": "{duration} noch nicht erfasst",
-      "unassignedWithSkipped": "{duration} noch nicht erfasst ({skipped} übersprungen)",
+      "skipped": "Übersprungen: {duration}",
       "unknown": "unbekannt"
     },
     "dayNavigation": "Tag",
@@ -157,7 +158,6 @@
       },
       "aiDraftProvider": "den KI-Anbieter Ihrer Kanzlei oder den von stella KI",
       "control": "Nichts wird aufgezeichnet, bevor Sie auf Aufzeichnung starten klicken. Pausieren, Apps ausschließen oder Tage löschen können Sie jederzeit.",
-      "detailsStay": "Fenstertitel, Dokumentnamen und Website-Domains bleiben auf diesem Computer, es sei denn, sie stehen in einem von Ihnen angelegten Zeiteintrag oder Sie fordern einen Entwurf von stella KI an",
       "never": {
         "audio": "Ton vom Mikrofon",
         "keystrokes": "Tastenanschläge oder getippter Text",
@@ -330,7 +330,6 @@
       "emptyPastDay": "An diesem Tag wurde nichts aufgezeichnet.",
       "entryBilled": "{worked} · {billed} abrechenbar",
       "entryNotBilled": "{worked} · nicht abrechenbar",
-      "job": "Wandeln Sie Ihre aufgezeichnete Arbeit in Zeiteinträge um.",
       "makeEntry": "Zeiteintrag anlegen",
       "mattersUnavailable": "Akten nicht verfügbar",
       "noMatches": "Keine Arbeit entspricht Ihrer Suche.",
@@ -763,7 +762,7 @@
     "organizationName": "Organisation",
     "pdfSignAppearance": "Signatur",
     "pdfSignCertificate": "Signaturzertifikat",
-    "pdfSignDocument": "Dokument",
+    "pdfSignDetails": "Details",
     "pdfSignDownloadDriver": "Treiber herunterladen",
     "pdfSignDriverMissing": "Eine Karte im Kartenleser braucht den {vendor}-Treiber, der nicht installiert ist. Installieren Sie ihn, um mit dieser Karte zu signieren.",
     "pdfSignDriverNeedsUpdate": "Der installierte {vendor}-Treiber läuft nicht auf dem Prozessor dieses Macs. Installieren Sie die aktuelle Version, um mit dieser Karte zu signieren.",
@@ -813,7 +812,6 @@
     "pdfSignExpires": "Gültig bis",
     "pdfSignInvisible": "Unsichtbar",
     "pdfSignIssuer": "Ausgestellt von",
-    "pdfSignMatter": "Akte",
     "pdfSignNoIdentities": "In Ihrem Schlüsselbund ist kein Signaturzertifikat verfügbar. Verbinden Sie Ihre Chipkarte oder Ihren Token, oder fügen Sie Ihr Zertifikat zum Schlüsselbund hinzu.",
     "pdfSignNoIdentitiesCertificateStore": "In Ihrem Zertifikatspeicher ist kein Signaturzertifikat verfügbar. Verbinden Sie Ihre Chipkarte oder Ihren Token, oder fügen Sie Ihr Zertifikat zum Speicher hinzu.",
     "pdfSignOnToken": "Gespeichert auf: {tokenLabel}",
@@ -861,7 +859,8 @@
     "cleanup": {
       "description": "Korrigiert Erkennungsfehler und gesprochene Formatierungen wie „neue Zeile“ oder „fett“ und passt den Text an die App an, etwa an E-Mail.",
       "descriptionCloud": "stella KI korrigiert außerdem Erkennungsfehler und gesprochene Formatierungen wie „neue Zeile“ oder „fett“ und passt den Text an die App an, etwa an E-Mail.",
-      "title": "Mit KI überarbeiten"
+      "title": "Mit KI überarbeiten",
+      "toldAppKind": "Sie erfährt die Art der App, etwa E-Mail, Chat oder Dokument, nicht den Namen der App."
     },
     "cleanupInstructions": {
       "description": "Wie Ihr Text geschrieben sein soll, etwa eine Rechtschreibvariante oder Wörter, die zu vermeiden sind. Die Überarbeitung folgt ihnen, soweit ihre Regeln es erlauben, und ändert nie, was Sie gesagt haben.",
@@ -1011,7 +1010,7 @@
     },
     "failureKeptInHistory": "Der Text ist im Zwischenablageverlauf.",
     "fix": {
-      "description": "Markieren Sie in einer beliebigen App die Wörter, die ein Diktat falsch geschrieben hat, und drücken Sie {shortcut}, um die richtige Schreibweise einzugeben. stella liest die Markierung nur, wenn Sie das Kürzel drücken.",
+      "description": "Markieren Sie in einer beliebigen App die falschen Wörter und drücken Sie {shortcut}, um sie zu korrigieren.",
       "taken": "Eine andere App verwendet {shortcut}. Das Menü Diktieren am stella-Symbol bietet dasselbe.",
       "title": "Tastenkürzel zum Korrigieren eines Diktats"
     },
@@ -1041,10 +1040,10 @@
       "transcription": "Transkription"
     },
     "holdKey": {
-      "description": "Halten Sie sie allein gedrückt, um zu diktieren. Kurzes Antippen oder ein Kurzbefehl mit dieser Taste bewirkt nichts.",
+      "description": "Andere Kurzbefehle mit dieser Taste funktionieren weiterhin.",
       "openKeyboardSettings": "Tastatur-Einstellungen öffnen",
       "right": "{key} rechts",
-      "systemResponds": "macOS reagiert ebenfalls auf {shortcut} und öffnet zum Beispiel die Emoji-Auswahl. Wählen Sie in den Tastatur-Einstellungen für diese Taste „Keine Aktion“.",
+      "systemResponds": "macOS nutzt {shortcut} ebenfalls, etwa für Emojis. Stellen Sie die Taste in den Tastatur-Einstellungen auf „Keine Aktion“.",
       "title": "Taste zum Halten",
       "unavailable": "stella kann {shortcut} auf diesem Computer nicht erkennen. Wählen Sie eine andere Taste.",
       "waiting": "stella erkennt {shortcut}, sobald es Zugriff auf die Bedienungshilfen hat."
@@ -1060,8 +1059,8 @@
         "hold": "Aus",
         "holdOrLock": "Zweimal drücken"
       },
-      "description": "Drücken Sie {shortcut} zweimal kurz hintereinander, um zu diktieren, ohne die Taste zu halten. Drücken Sie {shortcut} erneut, um abzuschließen, oder Esc, um abzubrechen.",
-      "descriptionSpace": "Drücken Sie {shortcut} zweimal kurz hintereinander, oder halten Sie die Taste und drücken Sie die Leertaste, um zu diktieren, ohne sie zu halten. Drücken Sie {shortcut} erneut, um abzuschließen, oder Esc, um abzubrechen.",
+      "description": "Drücken Sie {shortcut} zweimal und sprechen Sie dann. Zum Abschließen erneut drücken, zum Abbrechen Esc.",
+      "descriptionSpace": "Drücken Sie {shortcut} zweimal, oder halten Sie die Taste und drücken Sie die Leertaste, und sprechen Sie dann. Zum Abschließen erneut drücken, zum Abbrechen Esc.",
       "title": "Freihändig"
     },
     "language": {
@@ -1101,6 +1100,7 @@
       "systemDefault": "Systemstandard",
       "systemDefaultNamed": "Systemstandard ({name})",
       "test": "Mikrofon testen",
+      "testShort": "Testen",
       "title": "Mikrofon"
     },
     "modelAttribution": "Speech model: Parakeet Ultra by Moondream, based on NVIDIA Parakeet TDT 0.6B v3, converted to GGUF by handy-computer. CC BY 4.0.",
@@ -1172,14 +1172,14 @@
     "removeFailed": "Das Sprachmodell konnte nicht entfernt werden. Versuchen Sie es erneut.",
     "removeModel": "Entfernen",
     "retype": {
-      "description": "Drücken Sie {shortcut}, um Ihr letztes Diktat erneut an der Cursorposition einzugeben. Es bleibt nur im Arbeitsspeicher, solange es im Zwischenablageverlauf ist.",
+      "description": "{shortcut} tippt es erneut an der Cursorposition.",
       "taken": "Eine andere App verwendet {shortcut}. Das Menü Diktieren am stella-Symbol bietet dasselbe.",
       "title": "Tastenkürzel für das letzte Diktat"
     },
     "settingsUnread": "Ihre Einstellungen konnten nicht geladen werden.",
     "shortcutTaken": "Eine andere App verwendet {shortcut}.",
     "sounds": {
-      "description": "Einen kurzen, leisen Ton abspielen, wenn die Aufnahme beginnt und wenn sie endet.",
+      "description": "Ein kurzer, leiser Ton bei Beginn und Ende der Aufnahme.",
       "title": "Töne"
     },
     "speechBackend": {
@@ -1191,13 +1191,13 @@
     },
     "speechModel": "Sprachmodell",
     "stopPhrases": {
-      "description": "Sagen Sie beim freihändigen Diktieren einen dieser Sprachbefehle und machen Sie eine kurze Pause, um abzuschließen. Der Befehl wird nicht eingegeben.",
+      "description": "Sagen Sie einen davon, um abzuschließen. Der Befehl wird nicht eingegeben.",
       "phrases": "Sprachbefehle zum Abschließen",
       "title": "Per Sprache abschließen"
     },
     "title": "Diktieren",
     "transcribeRecording": {
-      "description": "Wandelt eine Diktiergerätdatei, ein Sprachmemo oder eine Besprechungsaufnahme von bis zu 4 Stunden in Text um.",
+      "description": "Wandelt ein Sprachmemo oder eine Besprechung von bis zu 4 Stunden in Text um.",
       "failed": "Das Fenster konnte nicht geöffnet werden. Versuchen Sie es erneut.",
       "open": "Öffnen",
       "title": "Aufnahme transkribieren"
@@ -1336,136 +1336,94 @@
     "takenOverTitle": "Bearbeitung auf anderes Gerät verschoben"
   },
   "onboarding": {
-    "activityBody": "Sehen Sie, wohin Ihr Arbeitstag gegangen ist, und machen Sie daraus Entwürfe für Zeiteinträge. Sie entscheiden, was aufgezeichnet und was gesendet wird.",
+    "activityBody": "Machen Sie aus Ihrem Arbeitstag Entwürfe für Zeiteinträge.",
+    "activityDisclosureTitle": "Was aufgezeichnet und gesendet wird",
+    "activityEssentials": "Zeichnet verschlüsselt auf diesem Computer auf, welche App Sie nutzen. Nie Bildschirmfotos oder Tastatureingaben.",
     "activitySetup": {
-      "aiDrafts": {
-        "allow": "Beschreibungen mit stella KI entwerfen",
-        "body": "stella KI kann die Beschreibung jedes Zeiteintrags entwerfen. Erlauben Sie es jetzt oder wenn Sie zum ersten Mal einen Tag durchgehen.",
-        "withdraw": "Sie können Ihre Einwilligung jederzeit in den Einstellungen widerrufen."
-      },
-      "calls": {
-        "body": "Erfassen Sie die Zeit, die Sie in Anrufen verbringen.",
-        "title": "Anrufe"
-      },
       "details": {
-        "body": "Wählen Sie, was Aktivität aufzeichnet. Mit Fenstertiteln und Dokumentnamen unterscheiden Sie Ihre Akten leichter, wenn Sie den Tag durchgehen.",
-        "browsers": "Browser zeichnen Tab-Titel erst auf, wenn Sie es erlauben. Aktivität fragt nach jedem Browser, sobald sie ihn zum ersten Mal sieht.",
+        "accessibility": "Zum Lesen der Fenstertitel",
+        "body": "Sie helfen, Akten zu unterscheiden. Sie bleiben auf diesem Computer, bis Sie sie in einem Zeiteintrag oder KI-Entwurf verwenden.",
+        "browsers": "Aktivität fragt für jeden Browser einzeln.",
+        "choiceNotes": {
+          "appNamesOnly": "Etwa Microsoft Word",
+          "withDetails": "Etwa Verlängerung Mietvertrag.docx; auf dem Mac auch der Ordner des Dokuments"
+        },
         "choices": {
-          "appNamesOnly": "Nur App-Namen aufzeichnen",
-          "withDetails": "Auch Fenstertitel und Dokumentnamen aufzeichnen"
+          "appNamesOnly": "Nur App-Namen",
+          "withDetails": "App-Namen und Fenstertitel"
         },
         "choose": "Wählen Sie eine Option, um fortzufahren.",
-        "title": "Fenstertitel und Dokumente"
+        "title": "Auch Fenstertitel aufzeichnen?"
       },
       "screens": {
-        "aiDrafts": "KI-Entwürfe",
-        "calls": "Anrufe",
         "details": "Einzelheiten",
         "recording": "Überblick"
       },
       "starting": "Aufzeichnung wird gestartet…"
     },
     "activityStoryDraft": "Entwurf",
-    "activityStoryRecordTitle": "Aufgezeichnet",
-    "activityStoryReviewCaption": "Sie gehen den Tag durch und wählen die Akte",
-    "activityStoryReviewTitle": "Sie prüfen",
-    "activityStorySendCaption": "Sie entscheiden, was diesen Computer verlässt",
-    "activityStorySendTitle": "Sie senden",
-    "activityTitle": "Aktivität erklärt",
     "back": "Zurück",
-    "connectBody": "Die Anmeldung öffnet sich in Ihrem Browser. stella desktop speichert auf diesem Computer nur einen Geräteschlüssel.",
+    "connectBody": "Die Anmeldung öffnet sich in Ihrem Browser.",
     "connectConnected": "Verbunden",
     "connectFailed": "stella desktop konnte Ihren Browser nicht öffnen. Versuchen Sie es erneut.",
     "connectNotConnected": "Nicht verbunden",
     "connectSignIn": "Anmelden",
     "connectTitle": "Verbinden Sie Ihr stella-Konto",
     "connectWaiting": "Schließen Sie die Anmeldung im Browser ab. Dieses Fenster aktualisiert sich von selbst.",
+    "connectWhy": "Sehen Sie hier Ihre Akten und speichern Sie Dokumente direkt dorthin zurück.",
     "continue": "Weiter",
-    "dictationAccessibility": "Damit schreibt stella das Gesagte in die App, die Sie gerade verwenden.",
+    "dictationAccessibility": "Um Ihre Worte zu tippen",
     "dictationDownloadContinues": "Sie können weitermachen. Der Download läuft im Hintergrund weiter.",
     "dictationFailed": "stella desktop konnte das Diktieren nicht einschalten. Versuchen Sie es erneut.",
-    "dictationMicrophone": "Damit hört stella Sie, solange Sie das Tastenkürzel halten.",
+    "dictationMicrophone": "Um Sie zu hören",
     "dictationSetup": {
-      "app": {
-        "body": "Die KI-Überarbeitung kann für die App schreiben, in die Sie diktieren: Eine E-Mail liest sich dann wie eine E-Mail und eine Chatnachricht wie eine Chatnachricht.",
-        "instruction": "Um zu ändern, wie ein Diktat geschrieben wird, sagen Sie am Ende „{phrase}“ und dann, wie, etwa „förmlicher“.",
-        "notStored": "stella speichert nichts davon.",
-        "off": "Ohne Überarbeitung wird der Text so eingetippt, wie er transkribiert wurde, und nichts geht an die KI-Überarbeitung.",
-        "sentAppKind": "Sie erfährt die Art der App, etwa E-Mail, Chat oder Dokument, nicht den Namen der App.",
-        "title": "Text passend zur App"
-      },
-      "context": {
-        "body": "Optional und aus, bis Sie es einschalten. Es wird nur beim Start eines Diktats gelesen und geht nur an die KI-Überarbeitung. stella speichert nichts davon.",
-        "title": "Mehr Kontext für die Überarbeitung"
-      },
-      "learning": {
-        "body": "Wenn Sie ein diktiertes Wort zweimal gleich korrigieren, kann stella es ab dann so schreiben, wie Sie es möchten. Die Funktion bleibt aus, bis Sie sie hier einschalten, und Sie können sie jederzeit in den Einstellungen ausschalten.",
-        "title": "Lernen, wie Sie korrigieren"
+      "cleanup": {
+        "cloud": "Korrigiert Fehler und Formatierung. Ihr Text geht an den KI-Anbieter Ihrer Organisation.",
+        "computer": "Korrigiert Fehler und Formatierung mit Ihrem eigenen Claude-Konto, oder mit dem KI-Anbieter Ihrer Organisation, wenn Claude nicht verfügbar ist."
       },
       "microphone": {
-        "body": "Halten Sie {shortcut} gedrückt und sprechen Sie, dann erscheint der Text dort, wo Sie schreiben. Erlauben Sie zuerst das Mikrofon, damit stella Sie hört.",
-        "bodyMac": "Halten Sie {shortcut} gedrückt und sprechen Sie, dann erscheint der Text dort, wo Sie schreiben. Erlauben Sie zuerst das Mikrofon, damit stella Sie hört, und die Bedienungshilfen, damit stella den Text eintippen kann.",
-        "choose": "Mikrofon zum Diktieren",
-        "handsFree": "Für ein langes Diktat drücken Sie {shortcut} zweimal kurz hintereinander und sprechen, ohne die Taste zu halten. Drücken Sie sie erneut, um abzuschließen.",
-        "stopPhrase": "Oder sagen Sie „{phrase}“ und machen Sie eine kurze Pause.",
-        "title": "Damit stella Sie hört"
+        "body": "Halten Sie {shortcut}, sprechen Sie und lassen Sie los. Der Text erscheint dort, wo Sie schreiben.",
+        "title": "Sprechen statt tippen"
       },
       "screens": {
-        "app": "Überarbeitung",
-        "context": "Kontext",
-        "learning": "Korrekturen",
         "microphone": "Mikrofon",
-        "transcription": "Transkription",
-        "words": "Wörter"
+        "transcription": "Transkription"
       },
       "transcription": {
         "body": "Sie können das später in den Einstellungen ändern.",
         "bodyLocal": "Das Sprachmodell läuft hier, daher funktioniert das Diktieren auch offline.",
-        "cloudBody": "Kein Download. Ihr Audio wird an stella und über den KI-Anbieter von stella an den Anbieter des gewählten Modells gesendet. stella speichert es nicht.",
+        "cloudBody": "Höhere Qualität. Audio geht an einen KI-Anbieter; stella speichert es nicht.",
         "cloudTitle": "stella AI",
-        "localBody": "Funktioniert offline. Ihr Audio verlässt diesen Computer nie.",
+        "localBody": "Funktioniert offline. Audio verlässt diesen Computer nie.",
         "localModel": "Benötigt das Sprachmodell ({size} MB), das einmal heruntergeladen wird.",
         "localTitle": "Auf diesem Computer",
-        "title": "Wo soll Ihre Sprache transkribiert werden?",
+        "title": "Wo wird Ihre Sprache zu Text?",
         "titleLocal": "Ihre Sprache wird auf diesem Computer transkribiert"
-      },
-      "words": {
-        "body": "Fügen Sie Namen und Begriffe hinzu, die stella so schreiben soll wie Sie, etwa Ihre Kanzlei, Ihre Mandanten oder Begriffe aus einer anderen Sprache. Ihre Liste ist zu Beginn leer.",
-        "examples": {
-          "client": "Name eines Mandanten",
-          "firm": "Name Ihrer Kanzlei",
-          "term": "Ein Begriff, den Sie verwenden"
-        },
-        "examplesLabel": "Ideen:",
-        "title": "Bringen Sie stella Ihre Wörter bei"
       }
     },
     "done": "Fertig",
     "doneBodyMac": "stella desktop finden Sie in der Menüleiste.",
     "doneBodyOther": "stella desktop finden Sie im Infobereich.",
-    "doneBodyWindows": "stella desktop finden Sie im Infobereich. Windows blendet neue Symbole eventuell unter ^ aus; ziehen Sie stella desktop auf die Taskleiste, damit es sichtbar bleibt.",
+    "doneBodyWindows": "stella desktop finden Sie im Infobereich. Liegt das Symbol unter ^, ziehen Sie es auf die Taskleiste.",
     "doneTitle": "Alles bereit",
     "enablingDictation": "Diktierfunktion wird aktiviert…",
     "errorLoad": "stella desktop konnte die Einrichtung nicht laden.",
     "fixBody": "stella desktop braucht sie für etwas, das Sie eingerichtet haben. Schalten Sie sie wieder ein oder wählen Sie „Nicht jetzt“, damit nicht mehr gefragt wird.",
     "fixTitle": "Eine Berechtigung wurde ausgeschaltet",
-    "getStarted": "Los geht's",
     "guideAllowed": "stella desktop ist erlaubt",
     "guideWaiting": "Schalten Sie stella desktop in der Liste oben ein, um Bedienungshilfen zu erlauben.",
     "howActivity": "Aktivität",
-    "howActivityBody": "Sehen Sie, wo Ihr Tag geblieben ist, und machen Sie daraus Entwürfe für Zeiteinträge. Aus, bis Sie sie starten.",
+    "howActivityBody": "Machen Sie aus Ihrem Tag Entwürfe für Zeiteinträge.",
     "howBody": "Nichts wird erfasst oder hochgeladen, bevor Sie eine Funktion nutzen.",
     "howClipboard": "Zwischenablage",
-    "howClipboardBody": "Kopieren Sie wie gewohnt und drücken Sie {shortcut}, um aus dem Kopierten zu wählen.",
+    "howClipboardBody": "Drücken Sie {shortcut}, um früher Kopiertes einzufügen.",
     "howDictation": "Diktieren",
-    "howDictationBody": "Halten Sie ein Tastenkürzel gedrückt und sprechen Sie; der Text erscheint in der App, die Sie verwenden. Sie können es in einem späteren Schritt einschalten.",
+    "howDictationBody": "Tastenkürzel halten und sprechen statt tippen.",
     "howDocuments": "In Ihrer Dokument-App öffnen",
-    "howDocumentsBody": "Wählen Sie bei einem Dokument in stella „Öffnen“. Beim Speichern kehrt die Bearbeitung als neue Version zu stella zurück.",
+    "howDocumentsBody": "Jedes Speichern wird in stella zu einer neuen Version.",
     "howDocumentsNamed": "In {app} öffnen",
     "howSigning": "PDFs signieren",
-    "howSigningBodyMac": "Wählen Sie bei einem PDF in stella „Mit stella desktop signieren“. Ihr Zertifikat bleibt in Ihrem Schlüsselbund oder auf Ihrer Smartcard, und das signierte PDF kehrt als neue Version zu stella zurück.",
-    "howSigningBodyPc": "Wählen Sie bei einem PDF in stella „Mit stella desktop signieren“. Ihr Zertifikat bleibt in Ihrem Zertifikatspeicher oder auf Ihrer Smartcard, und das signierte PDF kehrt als neue Version zu stella zurück.",
-    "howTitle": "So funktioniert stella desktop",
+    "howSigningBody": "Signieren Sie mit Ihrem eigenen Zertifikat.",
     "introduceActivityBody": "Aktivität ist jetzt für Ihr Konto verfügbar: Sehen Sie, wohin Ihr Arbeitstag gegangen ist, und machen Sie daraus Entwürfe für Zeiteinträge.",
     "introduceActivityTitle": "Neu: Aktivitätsübersicht",
     "introduceDictationTitle": "Neu: Diktieren",
@@ -1482,26 +1440,48 @@
     "notNow": "Nicht jetzt",
     "openActivity": "Aktivität öffnen",
     "openSettings": "Einstellungen öffnen",
-    "permissionsBody": "Jede Berechtigung ist Ihre Entscheidung. Sie können sie später in den Einstellungen ändern.",
-    "permissionsTitleMac": "Diesen Mac einrichten",
-    "permissionsTitlePc": "Diesen PC einrichten",
     "progress": "Schritt {current} von {total}",
+    "ready": {
+      "activity": "Ihr Tag samt Eintragsentwürfen.",
+      "clipboard": "Kopiertes wiederverwenden.",
+      "dictation": "Halten, sprechen, loslassen.",
+      "notifications": "Wenn ein Dokument bereit ist",
+      "openAtLogin": "Damit Ihre Kürzel immer funktionieren"
+    },
+    "scenes": {
+      "clauseRepairs": "Der Mieter hat dem Vermieter jeden Schaden unverzüglich anzuzeigen.",
+      "clauseTerm": "Das Mietverhältnis läuft fünf Jahre ab dem Tag der Übergabe.",
+      "clip": "Der Vermieter hat die Kaution innerhalb von 30 Tagen zurückzuzahlen.",
+      "draftReady": "Zeiteintrag bereit zur Prüfung",
+      "entry": "Mietvertragsentwurf geprüft und Änderungen an der Kautionsklausel vorgeschlagen.",
+      "heard": "ähm also bitte schicken sie mir den den unterschriebenen mietvertrag bis bis freitag",
+      "matterEmployment": "Arbeitsrechtsstreit",
+      "matterShares": "Anteilskauf",
+      "matterTrademark": "Markenanmeldung",
+      "sidebar": {
+        "chat": "Chat",
+        "library": "Bibliothek",
+        "matters": "Akten",
+        "organization": "Ihre Organisation",
+        "search": "Suchen"
+      },
+      "typed": "Bitte schicken Sie mir den unterschriebenen Mietvertrag bis Freitag.",
+      "versionSaved": "Version 4 gespeichert"
+    },
+    "setByOrganization": "Von Ihrer Organisation festgelegt",
     "skip": "Überspringen",
     "skipRest": "Rest überspringen",
-    "staysLocalMac": "Bleibt auf diesem Mac",
-    "staysLocalPc": "Bleibt auf diesem PC",
     "tryAgain": "Erneut versuchen",
-    "tryBody": "Kopieren Sie einen beliebigen Text und drücken Sie dann {shortcut}, um den Verlauf der Zwischenablage zu öffnen.",
+    "tryBody": "Kopieren Sie Text und drücken Sie dann {shortcut}. Auch früher Kopiertes können Sie dort wieder einfügen.",
     "tryChange": "Tastenkürzel ändern",
     "tryExtraModifier": "Das ist {pressed}. Verwenden Sie {shortcut}.",
     "tryKeepGoing": "Weiter so…",
     "tryMissingModifiers": "Halten Sie zuerst {modifiers} gedrückt und drücken Sie dann {key}.",
-    "tryTitle": "Verlauf der Zwischenablage ausprobieren",
+    "tryTitle": "Alles Kopierte griffbereit",
     "tryUnfocused": "Klicken Sie zuerst hierher. stella desktop sieht Tasten nur, solange dieses Fenster vorne ist.",
     "tryWaiting": "Warte auf das Tastenkürzel",
     "tryWrongKey": "Das ist {pressed}. Halten Sie {modifiers} gedrückt und drücken Sie {key}.",
-    "welcomeBodyMac": "Bearbeiten Sie Dokumente in Ihren eigenen Apps und behalten Sie Kopiertes griffbereit. Alles beginnt in der Menüleiste.",
-    "welcomeBodyOther": "Bearbeiten Sie Dokumente in Ihren eigenen Apps und behalten Sie Kopiertes griffbereit. Alles beginnt im Infobereich.",
+    "welcomeBody": "Ihre Arbeit in stella, aus jeder App auf Ihrem Computer.",
     "welcomeTitle": "Willkommen bei stella desktop"
   },
   "settings": {
@@ -1525,6 +1505,8 @@
     "copyDiagnostics": "Diagnose kopieren",
     "desktopBenefit": "Office-Dateien und lokaler Zwischenablageverlauf",
     "developmentBuild": "Entwicklungsversion",
+    "diagnostics": "Funktioniert etwas nicht?",
+    "diagnosticsDescription": "Fügen Sie die Diagnosedaten in Ihre Nachricht an den Support ein.",
     "disconnect": "Trennen",
     "disconnectConfirmation": "Die auf diesem Computer für dieses Konto gespeicherten Transkripte und gelernten Diktatkorrekturen werden gelöscht. In stella im Web wird nichts gelöscht.",
     "disconnectTitle": "Diesen Computer trennen?",
@@ -1670,9 +1652,19 @@
     "waiting": "Warte auf Tasten…",
     "windowsKeyReserved": "Windows behält Tastenkürzel mit der Windows-Taste für sich. Verwenden Sie Strg oder Alt."
   },
+  "signingCertificates": {
+    "expired": "Abgelaufen",
+    "issuedBy": "Ausgestellt von {issuer}, gültig bis {date}",
+    "lookAgain": "Erneut suchen",
+    "looking": "Zertifikate werden gesucht…",
+    "title": "Ihre Zertifikate",
+    "unreadable": "Ihre Zertifikate konnten nicht gelesen werden. Suchen Sie erneut.",
+    "validUntil": "Gültig bis {date}"
+  },
   "signingDriver": {
     "choose": "Treiberdatei auswählen",
-    "description": "Findet stella desktop den Treiber Ihrer Chipkarte oder Ihres Tokens nicht selbst, wählen Sie die Treiberdatei (PKCS #11) Ihres Kartenanbieters aus. Sie wird nur zum Signieren von PDFs verwendet.",
+    "chosenTitle": "Kartentreiber",
+    "description": "Wählen Sie die Treiberdatei Ihres Kartenanbieters.",
     "notice": {
       "action_failed": "Das hat nicht funktioniert. Versuchen Sie es erneut.",
       "missing": "Diese Datei ist nicht mehr vorhanden. Wählen Sie die Treiberdatei erneut aus.",
@@ -1680,7 +1672,7 @@
       "not_a_library": "Diese Datei ist kein Kartentreiber. Wählen Sie die PKCS #11-Datei Ihres Kartenanbieters."
     },
     "remove": "Entfernen",
-    "title": "Chipkartentreiber"
+    "title": "Fehlt Ihre Karte oder Ihr Token?"
   },
   "transcribe": {
     "cleaned": {
@@ -1726,8 +1718,9 @@
     },
     "drop": {
       "choose": "Datei auswählen",
-      "description": "Diktiergerätdateien, Sprachmemos, Sprachnachrichten, Besprechungsaufnahmen oder der Ton eines Videos.",
+      "description": "Diktat, Sprachmemo, Besprechung oder Video. Sie erhalten sauberen Text zum Kopieren oder Speichern.",
       "formats": "WAV, MP3, M4A, AAC, FLAC, Ogg, Opus, AIFF, WMA, AMR sowie MP4- oder MOV-Video. Bis zu 4 Stunden.",
+      "formatsLabel": "Welche Dateien funktionieren?",
       "formatsMac": "WAV, MP3, M4A, AAC, FLAC, Ogg, Opus, AIFF, AMR sowie MP4- oder MOV-Video. Bis zu 4 Stunden.",
       "record": "Aufnehmen",
       "release": "Zum Transkribieren loslassen",

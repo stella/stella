@@ -1391,6 +1391,22 @@ export const mockStructuredData = (
     };
   }
 
+  // library.readTitlePage: names are kept only where the pages state them, so
+  // a recording needs a book whose title page names these.
+  if ("placeOfPublication" in properties) {
+    return {
+      people: [
+        {
+          kind: "person",
+          role: "author",
+          surnameOrName: "Vzorová",
+          givenName: "Jana",
+        },
+      ],
+      placeOfPublication: "Praha",
+    };
+  }
+
   return synthesizeJsonSchemaObject(outputSchema);
 };
 

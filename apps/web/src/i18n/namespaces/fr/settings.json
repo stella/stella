@@ -861,6 +861,17 @@
         "ledes": "Facturation électronique (LEDES)",
         "title": "Brouillons de facturation par IA"
       },
+      "citationStyle": {
+        "description": "Le style dans lequel les citations sont copiées.",
+        "example": "Exemple :",
+        "styles": {
+          "cz": "Style tchèque (ISO 690)",
+          "eu": "Style des institutions de l’UE",
+          "national": "Style national",
+          "oscola": "Style britannique (OSCOLA)"
+        },
+        "title": "Style de citation"
+      },
       "connections": {
         "noneOffered": "SharePoint et OneDrive ne sont pas configurés pour cette installation. Demandez à la personne qui la gère de les configurer."
       },

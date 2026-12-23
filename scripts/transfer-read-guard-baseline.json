@@ -420,27 +420,6 @@
     "reason": "Existing fixed read budget; migrate unbounded decisions and exports to readBounded or document the pagination/table-cap contract."
   },
   {
-    "file": "apps/api/src/handlers/time-entries/csv/export.ts",
-    "function": "module/exportCsvHandler",
-    "kind": "constant-limit",
-    "count": 1,
-    "reason": "Use readBounded with LIMITS.exportRowLimit and refuse overflow before constructing the CSV; the matter time-entry cap exceeds this export budget."
-  },
-  {
-    "file": "apps/api/src/handlers/time-entries/ledes/export.ts",
-    "function": "module/exportLedesHandler",
-    "kind": "constant-limit",
-    "count": 1,
-    "reason": "Use readBounded with LIMITS.exportRowLimit and refuse overflow before computing invoice totals and constructing LEDES lines."
-  },
-  {
-    "file": "apps/api/src/handlers/time-entries/pdf/export.ts",
-    "function": "module/exportPdfHandler",
-    "kind": "constant-limit",
-    "count": 1,
-    "reason": "Existing fixed read budget; migrate unbounded decisions and exports to readBounded or document the pagination/table-cap contract."
-  },
-  {
     "file": "apps/api/src/handlers/time-entries/summary/get.ts",
     "function": "module/readTimeEntrySummary/createSafeHandler[1]",
     "kind": "constant-limit",
@@ -466,13 +445,6 @@
     "function": "module/readViews/createSafeHandler[1]",
     "kind": "constant-limit",
     "count": 1,
-    "reason": "Existing fixed read budget; migrate unbounded decisions and exports to readBounded or document the pagination/table-cap contract."
-  },
-  {
-    "file": "apps/api/src/handlers/workspaces/correspondence/get.ts",
-    "function": "module/getCorrespondence/createSafeHandler[1]",
-    "kind": "constant-limit",
-    "count": 2,
     "reason": "Existing fixed read budget; migrate unbounded decisions and exports to readBounded or document the pagination/table-cap contract."
   },
   {

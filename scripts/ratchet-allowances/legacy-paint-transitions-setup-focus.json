@@ -1,0 +1,5 @@
+{
+  "metric": "legacy-paint-transitions",
+  "delta": 1,
+  "reason": "The setup pictures blur the names a choice hides, in place and at once. Only filter can do that; the texts are a few short lines in a window shown once."
+}

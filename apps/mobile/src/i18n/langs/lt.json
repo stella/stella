@@ -1258,7 +1258,6 @@
       "failed": "Prisijungimas nebuvo baigtas. Bandykite dar kartą.",
       "unreachable": "Šiuo adresu neatsakė joks stella serveris."
     },
-    "headline": "Aiškumas kiekvienai bylai.",
     "options": "Prisijungimo parinktys",
     "serverDescription": "Programa jungiasi prie stella. Kitą serverį nurodykite tik tada, jei jūsų organizacija turi savo.",
     "serverLabel": "Serverio adresas",

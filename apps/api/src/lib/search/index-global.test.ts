@@ -656,7 +656,8 @@ describe("global search SQL scope", () => {
     const aggregationStatements = rootDbExecuteMock.mock.calls.map(
       ([query]) => dialect.sqlToQuery(query).sql,
     );
-    expect(aggregationStatements).toHaveLength(8);
+    // The entity total and every facet share one statement.
+    expect(aggregationStatements).toHaveLength(4);
     expect(
       aggregationStatements.every((sqlText) => /\bcount\s*\(/iu.test(sqlText)),
     ).toBeTrue();
