@@ -98,7 +98,7 @@ import {
 import { isMcpDescriptorFeatureEnabled } from "@/api/mcp/feature-access";
 import type { McpFeatureAccessContext } from "@/api/mcp/feature-access";
 import { isMcpToolFeatureEnabled } from "@/api/mcp/gateway/list-tools";
-import type { SkillToolSession } from "@/api/mcp/gateway/mode-policy";
+import type { McpToolSession } from "@/api/mcp/gateway/mode-policy";
 import {
   getSkillPrompt,
   listSkillPrompts,
@@ -131,7 +131,8 @@ import {
   setMcpMetricToolName,
 } from "@/api/mcp/request-metrics";
 import {
-  listStaticMcpToolDefinitions,
+  getServedMcpToolDefinition,
+  listServedMcpToolDefinitions,
   type RegisteredMcpToolName,
   resolveMcpToolName,
   type UncheckedMcpToolName,
@@ -261,7 +262,7 @@ type McpServerDependencies = {
   getMcpToolRequiredScopesHint: (
     toolName: string,
     mode?: McpMode,
-    session?: SkillToolSession,
+    session?: McpToolSession,
   ) => readonly ToolScope[] | undefined;
   handleMcpToolCall: ({
     args,
@@ -343,15 +344,18 @@ export const mcpOmittedToolNamesByReason = ({
   isFeatureEnabled = isMcpToolFeatureEnabled,
   mode,
   context,
+  session = context ?? {},
 }: {
   context?: McpFeatureAccessContext;
+  /** The caller's credential, where no member context was resolved. */
+  session?: McpToolSession;
   grantedScopes: readonly string[];
   isFeatureEnabled?: (feature: DeploymentFeatureFlag | undefined) => boolean;
   mode: McpMode;
 }): Record<McpToolOmissionReason, readonly string[]> => {
   const feature: string[] = [];
   const scope: string[] = [];
-  for (const definition of listStaticMcpToolDefinitions(mode)) {
+  for (const definition of listServedMcpToolDefinitions({ mode, session })) {
     if (
       !isMcpDescriptorFeatureEnabled({
         context,
@@ -406,6 +410,7 @@ const withMcpCors = async (
     const omitted = mcpOmittedToolNamesByReason({
       grantedScopes: session.scopes,
       mode,
+      session: { sessionCredentialType: session.credential?.type },
     });
     for (const reason of MCP_TOOL_OMISSION_REASONS) {
       headers.set(
@@ -1178,9 +1183,10 @@ export const createMcpHttpRequestHandler = ({
       disposition.type = "tool";
     }
     const toolName = toolRequest.params.name;
-    const staticTool = listStaticMcpToolDefinitions(mode).find(
-      ({ name }) => name === toolName,
-    );
+    const staticTool = getServedMcpToolDefinition(toolName, {
+      mode,
+      session: context,
+    });
     const requiredScopesHint = isMcpDescriptorFeatureEnabled({
       context,
       kind: "tools",
@@ -1249,7 +1255,7 @@ export const createMcpHttpRequestHandler = ({
       });
     }
 
-    setMcpMetricToolName(definition.name, mode);
+    setMcpMetricToolName(definition.name, { mode, session: context });
 
     const requiredScopes = requiredScopesForTool(definition);
     const missingScope = requiredScopes.find(
@@ -1282,7 +1288,10 @@ export const createMcpHttpRequestHandler = ({
           toolRequest.params.arguments ?? {},
         )
       : undefined;
-    const metricToolName = classifyMcpMetricToolName(definition.name, mode);
+    const metricToolName = classifyMcpMetricToolName(definition.name, {
+      mode,
+      session: context,
+    });
     const run = async (signal?: AbortSignal) => {
       signal?.throwIfAborted();
       // Everything the tool waits on gives up inside the tool's budget, counted
@@ -1437,7 +1446,7 @@ export const createMcpHttpRequestHandler = ({
             capabilities: await accessibleFeatureCapabilityIds(context),
             disabled: {
               capabilities: await disabledFeatureCapabilityIds(context),
-              tools: listStaticMcpToolDefinitions(mode)
+              tools: listServedMcpToolDefinitions({ mode, session: context })
                 .filter(
                   (definition) =>
                     !isMcpDescriptorFeatureEnabled({

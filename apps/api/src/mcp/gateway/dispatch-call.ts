@@ -38,6 +38,7 @@ import {
   gatewayLoadErrorResult,
 } from "@/api/mcp/gateway/external-tools";
 import {
+  type McpToolAudience,
   modeAllowsGatewayTools,
   modeAllowsSkillTools,
 } from "@/api/mcp/gateway/mode-policy";
@@ -50,7 +51,7 @@ import type {
   ResolvedSkillTool,
   SkillToolRead,
 } from "@/api/mcp/gateway/skills";
-import { getStaticMcpToolDefinition } from "@/api/mcp/static-tool-definitions";
+import { getServedMcpToolDefinition } from "@/api/mcp/static-tool-definitions";
 import type {
   InternalToolErrorResult,
   InternalToolResult,
@@ -92,10 +93,12 @@ const unknownToolResult = (toolName: string) =>
  * is the OAuth recovery; otherwise the skill needs the stella app.
  */
 const unavailableSkillResult = ({
+  audience,
   grantedScopes,
   missingTools,
   skillName,
 }: {
+  audience: McpToolAudience;
   grantedScopes: readonly string[];
   missingTools: readonly string[];
   skillName: string;
@@ -104,7 +107,7 @@ const unavailableSkillResult = ({
   const missingScopes = [
     ...new Set(
       missingTools.flatMap((name) => {
-        const definition = getStaticMcpToolDefinition(name);
+        const definition = getServedMcpToolDefinition(name, audience);
         if (definition === undefined) {
           return [];
         }
@@ -198,6 +201,7 @@ export const dispatchGatewayToolCall = async ({
     return {
       type: "internal",
       result: unavailableSkillResult({
+        audience: { mode, session: context },
         grantedScopes: context.grantedScopes,
         missingTools: resolved.availability.missingTools,
         skillName: resolved.name,

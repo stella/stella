@@ -46,6 +46,7 @@ import {
 } from "@stll/api-contract/search";
 import { MCP_CONNECT_WEIGHT_DIRECTORY } from "@stll/scripts/src/generated-files";
 
+import { projectedDirectReadToolNames } from "@/api/handlers/chat/tools/execute/chat-read-script-policy";
 import { WRITE_TOOL_REF_FIELD_MAP } from "@/api/handlers/chat/tools/registry-adapter/ref-field-map";
 import { ACCOUNT_ACCESS } from "@/api/lib/api-handlers";
 import { pickDefined } from "@/api/lib/pick-defined";
@@ -216,6 +217,10 @@ for (const tool of MODEL_VISIBLE_MCP_TOOL_DEFINITIONS) {
       ? "approve-once"
       : "grantable",
   );
+}
+// A projected read runs without asking and holds no third-party permit.
+for (const name of projectedDirectReadToolNames()) {
+  projectedChatPolicyKindEntries.set(name, "internal");
 }
 const projectedChatPolicyKinds: Record<string, "internal" | "mutation"> =
   Object.fromEntries(projectedChatPolicyKindEntries);

@@ -74,6 +74,17 @@ export const publicUrl = () =>
   );
 
 /**
+ * Text stella stored with its own links to matters and documents in it (a
+ * saved memory). Those links become the chat's refs, so the model can follow
+ * and cite them; any other UUID inside it is masked as in `contentText`.
+ */
+export const textWithRefs = () =>
+  v.pipe(
+    v.string(),
+    v.metadata({ [CHAT_PROJECTION_METADATA_KEY]: { role: "textWithRefs" } }),
+  );
+
+/**
  * Free-form text read from a document or record (extracted document text,
  * notes). Its content is not a handle, so a UUID-shaped substring inside it
  * is masked in place rather than dropping the whole field: the model keeps

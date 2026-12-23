@@ -13,6 +13,7 @@ import {
 } from "@/api/lib/permission-authorization";
 import type { AuthorizedMemberRole } from "@/api/lib/permission-authorization";
 import { brandPersistedWorkspaceId } from "@/api/lib/safe-id-boundaries";
+import type { McpChatTurn } from "@/api/mcp/chat-facts";
 import type { McpRequestResources } from "@/api/mcp/context";
 import { createWorkspaceAccessBoundary } from "@/api/mcp/workspace-access-boundary";
 
@@ -25,6 +26,8 @@ import { createWorkspaceAccessBoundary } from "@/api/mcp/workspace-access-bounda
  */
 export type ChatRegistryContextDeps = {
   testDependencies?: McpRequestResources["testDependencies"];
+  /** The turn's own chat; a tool that reads it panics where it is missing. */
+  chatTurn?: McpChatTurn | undefined;
   organizationId: SafeId<"organization">;
   userId: SafeId<"user">;
   userEmail: string;
@@ -129,6 +132,7 @@ export const buildMcpContextFromChat = (
     : undefined;
   return {
     softLawReadSurface: SOFT_LAW_READ_SURFACE.chat,
+    chatTurn: deps.chatTurn ?? null,
     featureAccessSnapshot: deps.featureAccessSnapshot,
     ...(deps.testDependencies === undefined
       ? {}

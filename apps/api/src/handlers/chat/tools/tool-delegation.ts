@@ -222,11 +222,6 @@ export const NATIVE_CHAT_TOOL_DELEGATIONS = {
     type: "capability",
     delegatesTo: "library.editions.sections.get",
   },
-  "search-memory": {
-    type: "waiver",
-    reason:
-      "Searches authorized memories within the chat's scope without modifying them.",
-  },
   "search-past-chats": {
     type: "waiver",
     reason:

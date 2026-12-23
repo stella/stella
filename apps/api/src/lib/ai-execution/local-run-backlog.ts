@@ -122,7 +122,6 @@ export const HAND_WRITTEN_CHAT_TOOLS = {
   save_skill_package: CLOUD_ONLY_CHAT_TOOL,
   "search-all-past-chats": CLOUD_ONLY_CHAT_TOOL,
   "search-chat-history": CLOUD_ONLY_CHAT_TOOL,
-  "search-memory": CLOUD_ONLY_CHAT_TOOL,
   "search-past-chats": CLOUD_ONLY_CHAT_TOOL,
   search_library: CLOUD_ONLY_CHAT_TOOL,
   show_app: CLOUD_ONLY_CHAT_TOOL,

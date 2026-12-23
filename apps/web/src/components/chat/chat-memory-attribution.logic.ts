@@ -15,6 +15,10 @@ type MemoryAttributionPart = {
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null;
 
+/** Stored chats still hold calls under the tool's earlier name. */
+const isSearchMemoryToolName = (name: string | undefined): boolean =>
+  name === "search_memory" || name === "search-memory";
+
 const extractSearchMemoryIds = (output: unknown): string[] => {
   if (!isRecord(output)) {
     return [];
@@ -59,7 +63,7 @@ export const extractMessageMemoryReferences = (
     if (part.type !== "tool-call" || part.state !== "complete") {
       continue;
     }
-    if (part.name === "search-memory") {
+    if (isSearchMemoryToolName(part.name)) {
       for (const memoryId of extractSearchMemoryIds(part.output)) {
         if (!roleById.has(memoryId)) {
           roleById.set(memoryId, "referenced");
