@@ -9,17 +9,13 @@ import {
 import { type InvoiceTotals, quantityText } from "@stll/invoicing";
 import { withBillingRead } from "@stll/permissions";
 
-import type { Transaction } from "@/api/db/root";
 import { resultTx } from "@/api/db/safe-db";
 import { type BILLING_ARRANGEMENT_MODES, invoiceLines } from "@/api/db/schema";
 import { invoiceRealtimeUpdates } from "@/api/handlers/realtime-resource-sets";
 import { ACCOUNT_ACCESS, createSafeHandler } from "@/api/lib/api-handlers";
 import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
 import { flatFeeInvoiceRefusal } from "@/api/lib/billing/invoice-arrangements";
-import {
-  lineVatBasis,
-  statedLineVatBasis,
-} from "@/api/lib/billing/invoice-line-vat";
+import { lineVatBasis } from "@/api/lib/billing/invoice-line-vat";
 import {
   type InvoiceLineDraft,
   type LineVat,
@@ -129,8 +125,6 @@ const fixedLineChangeRefusal = ({
 };
 
 type PatchedLineVatOptions = {
-  organizationId: SafeId<"organization">;
-  invoice: Parameters<typeof statedLineVatBasis>[1]["draft"];
   line: typeof invoiceLines.$inferSelect;
   changed: Pick<
     v.InferOutput<typeof updateLineBodySchema>,
@@ -139,30 +133,18 @@ type PatchedLineVatOptions = {
 };
 
 /** The line's VAT after the patch; a patch that names no VAT keeps its basis. */
-const patchedLineVat = async (
-  tx: Transaction,
-  { organizationId, invoice, line, changed }: PatchedLineVatOptions,
-): Promise<LineVat> => {
-  const rate = {
-    vatRateBps: changed.vatRateBps ?? line.vatRateBps,
-    vatTreatment: changed.vatTreatment ?? line.vatTreatment,
-  };
-  return {
-    ...rate,
-    vatBasis:
-      changed.vatRateBps === undefined && changed.vatTreatment === undefined
-        ? lineVatBasis(line)
-        : await statedLineVatBasis(tx, {
-            organizationId,
-            draft: invoice,
-            rate,
-          }),
-    exemptionReason:
-      changed.exemptionReason === undefined
-        ? line.exemptionReason
-        : changed.exemptionReason,
-  };
-};
+const patchedLineVat = ({ line, changed }: PatchedLineVatOptions): LineVat => ({
+  vatRateBps: changed.vatRateBps ?? line.vatRateBps,
+  vatTreatment: changed.vatTreatment ?? line.vatTreatment,
+  vatBasis:
+    changed.vatRateBps === undefined && changed.vatTreatment === undefined
+      ? lineVatBasis(line)
+      : "stated",
+  exemptionReason:
+    changed.exemptionReason === undefined
+      ? line.exemptionReason
+      : changed.exemptionReason,
+});
 
 const updateInvoiceLine = createSafeHandler(
   {
@@ -280,12 +262,7 @@ const updateInvoiceLine = createSafeHandler(
               }
             : changed;
 
-          const vat = await patchedLineVat(tx, {
-            organizationId: session.activeOrganizationId,
-            invoice,
-            line,
-            changed,
-          });
+          const vat = patchedLineVat({ line, changed });
           let draft: InvoiceLineDraft = {
             description: values.description ?? line.description,
             quantity: line.quantity,

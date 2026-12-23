@@ -608,7 +608,7 @@
       "invoiceBuyerNameMissing": "Falta el nombre del cliente.",
       "invoiceBuyerVatIdMissing": "Una factura con inversión del sujeto pasivo necesita el número de IVA del cliente.",
       "invoiceExemptionReasonMissing": "Cada línea exenta necesita la base legal de la exención.",
-      "invoiceLineVatOutdated": "El IVA de algunas líneas no corresponde al emisor, al cliente y a la fecha de la factura. Compruebe el tipo de IVA de cada línea y emita la factura.",
+      "invoiceLineVatOutdated": "El IVA de algunas líneas ya no corresponde al emisor, al cliente y a la fecha de la factura. Recalcúlelo, compruebe el nuevo total y emita la factura.",
       "invoiceNumberSeriesMissing": "Configure una serie de numeración predeterminada para facturas en Series de numeración, en la configuración de la organización, y después emita la factura.",
       "invoiceOriginalMissing": "Una nota de crédito debe hacer referencia a la factura emitida que corrige.",
       "invoiceSellerAddressMissing": "El perfil del vendedor necesita una dirección completa: calle, ciudad y país.",

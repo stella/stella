@@ -48,6 +48,7 @@ import {
 } from "@/components/billing/format-plain-date";
 import { InvoicePdfDownloadButton } from "@/components/billing/invoice-pdf-download-button";
 import { DatePickerPopover } from "@/components/date-picker-popover";
+import { InvoiceIssueRefusal } from "@/features/billing/invoice-issue-refusal";
 import {
   CorrectedInvoiceLink,
   InvoiceRemovalAction,
@@ -244,6 +245,7 @@ const InvoiceDetail = ({
     workspaceId,
     invoiceId,
     read: detail,
+    issueRefusals: "in_place",
   });
 
   const endpoint = api.invoices({
@@ -339,6 +341,13 @@ const InvoiceDetail = ({
       </div>
 
       <InvoiceTransitionNotice transition={transition} />
+      {transition.issueRefusal !== null && (
+        <InvoiceIssueRefusal
+          invoiceId={invoiceId}
+          refusal={transition.issueRefusal}
+          workspaceId={workspaceId}
+        />
+      )}
 
       {/* Info grid */}
       <InvoiceDetailInfo>

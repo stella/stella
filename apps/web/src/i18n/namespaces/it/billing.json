@@ -313,6 +313,7 @@
         "voidTitle": "Annullare il pagamento di {amount}?",
         "voided": "Annullato"
       },
+      "recalculateVat": "Ricalcola l’IVA",
       "removal": {
         "acknowledgeRequired": "Conferma che il cliente l’ha già ricevuta",
         "correctConfirm": "Crea nota di credito e nuova bozza",

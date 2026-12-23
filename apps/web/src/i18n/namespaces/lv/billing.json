@@ -313,6 +313,7 @@
         "voidTitle": "Vai anulēt maksājumu {amount} apmērā?",
         "voided": "Anulēts"
       },
+      "recalculateVat": "Pārrēķināt PVN",
       "removal": {
         "acknowledgeRequired": "Apstipriniet, ka klients to jau ir saņēmis",
         "correctConfirm": "Izveidot kredītrēķinu un jaunu melnrakstu",

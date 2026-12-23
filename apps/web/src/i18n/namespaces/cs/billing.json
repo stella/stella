@@ -313,6 +313,7 @@
         "voidTitle": "Stornovat platbu {amount}?",
         "voided": "Stornováno"
       },
+      "recalculateVat": "Přepočítat DPH",
       "removal": {
         "acknowledgeRequired": "Potvrďte, že klient fakturu už obdržel",
         "correctConfirm": "Vytvořit dobropis a nový koncept",
