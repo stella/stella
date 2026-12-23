@@ -376,7 +376,10 @@ import { testScannedFile } from "@/api/tests/helpers/scanned-file";
 import { skillBlindTestStateFields } from "@/api/tests/helpers/skill-blind-test-state-fields";
 import { serveForTest } from "@/api/tests/helpers/test-server";
 import type { TestServer } from "@/api/tests/helpers/test-server";
-import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import {
+  asTestConnectorTools,
+  asTestRaw,
+} from "@/api/tests/helpers/test-tool-set";
 import {
   driverScopedDb,
   testTransaction,
@@ -910,7 +913,7 @@ const sendChatMessage = createSendMessage({
         closeClients: close,
         sourceTools: {},
       }),
-      tools: {},
+      tools: asTestConnectorTools({}),
     };
   },
   loadWebSearchProviders: async () => ({

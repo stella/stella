@@ -40,6 +40,7 @@ import {
   isPublicReadPathModule,
   retainsPromise,
 } from "../.oxlint-plugins/retained-promise-sites.ts";
+import { MODEL_OPERATION_NAMES } from "../apps/api/src/lib/ai-generation/model-operation-registry";
 import { GRADED_HANDLER_CODE_REASON } from "../apps/api/src/lib/errors/graded-handler-codes";
 import { VALIDATION_ERROR_STATUSES } from "../apps/api/src/mcp/validation-statuses";
 import * as mimeTypeOwner from "../packages/api-contract/src/mime-types";
@@ -54,6 +55,7 @@ import {
   type EcmaScriptModule,
   type Expression,
   isObjectLiteralProperty,
+  isTypeSyntax,
   type JSXAttributeName,
   type Node,
   type ObjectExpression,
@@ -86,6 +88,7 @@ import {
   ROOT_CONNECTION_DOORS,
   STATUS_TRANSITION_OWNERSHIP,
 } from "./ownership";
+import modelRequestSendMode from "./ownership/model-request-send-mode";
 import {
   memoizeRecent,
   parseSyntax,
@@ -2951,6 +2954,245 @@ const countIssuelessValidationRefusals: FileCounter = (content, { file }) => {
   return count;
 };
 
+const MODEL_DISPATCH_NAMES: ReadonlySet<string> = new Set(
+  MODEL_OPERATION_NAMES,
+);
+
+// `ns.name` or `ns["name"]`, or the name itself.
+const namesModelDispatch = (node: Node): boolean => {
+  if (node.type === "Identifier") {
+    return MODEL_DISPATCH_NAMES.has(node.name);
+  }
+  if (node.type !== "MemberExpression") {
+    return false;
+  }
+  const name = node.computed
+    ? stringLiteralValue(node.property)
+    : keyText(node.property);
+  return name !== null && MODEL_DISPATCH_NAMES.has(name);
+};
+
+// An import or export of a type only, which reaches nothing at runtime.
+const isTypeOnlyModuleEntry = (node: Node): boolean =>
+  ((node.type === "ImportDeclaration" || node.type === "ImportSpecifier") &&
+    node.importKind === "type") ||
+  ((node.type === "ExportNamedDeclaration" ||
+    node.type === "ExportSpecifier") &&
+    node.exportKind === "type");
+
+// Syntax that reaches nothing at runtime. A name in it, a parameter's
+// included, neither calls a dispatch function nor binds one.
+const isErasedSyntax = (node: Node, parent: Node | undefined): boolean =>
+  isTypeSyntax(node, parent) ||
+  isTypeOnlyModuleEntry(node) ||
+  node.type === "TSInterfaceDeclaration" ||
+  node.type === "TSDeclareFunction" ||
+  node.type === "TSEmptyBodyFunctionExpression";
+
+// Local names a dispatch function is bound to: a renamed import, a renamed
+// destructured entry, or a copy of the function or of another such name.
+const modelDispatchAliases = (program: Program): ReadonlySet<string> => {
+  const aliases = new Set<string>();
+  const copies: { name: string; source: string }[] = [];
+  walk(program, (node, ancestors) => {
+    if (isErasedSyntax(node, ancestors.at(-1))) {
+      return "skip-children";
+    }
+    if (node.type === "ImportSpecifier" && namesModelDispatch(node.imported)) {
+      aliases.add(node.local.name);
+    }
+    if (node.type === "ObjectPattern") {
+      for (const property of node.properties) {
+        const name =
+          property.type === "Property" && namesModelDispatch(property.key)
+            ? boundName(property.value)
+            : null;
+        if (name !== null) {
+          aliases.add(name);
+        }
+      }
+    }
+    if (
+      node.type === "VariableDeclarator" &&
+      node.id.type === "Identifier" &&
+      node.init !== null
+    ) {
+      if (namesModelDispatch(node.init)) {
+        aliases.add(node.id.name);
+      } else if (node.init.type === "Identifier") {
+        copies.push({ name: node.id.name, source: node.init.name });
+      }
+    }
+    return undefined;
+  });
+  for (let known = -1; known !== aliases.size;) {
+    known = aliases.size;
+    for (const { name, source } of copies) {
+      if (aliases.has(source)) {
+        aliases.add(name);
+      }
+    }
+  }
+  return aliases;
+};
+
+// Where an identifier only spells a name: a declared member or literal key, or
+// the binding of an alias, whose source is what counts.
+const isNameOnly = (node: Node, ancestors: readonly Node[]): boolean => {
+  const parent = ancestors.at(-1);
+  if (parent?.type === "Property") {
+    return ancestors.at(-2)?.type === "ObjectPattern"
+      ? parent.value === node && !parent.shorthand
+      : parent.key === node && !parent.computed && !parent.shorthand;
+  }
+  if (
+    parent?.type === "MethodDefinition" ||
+    parent?.type === "PropertyDefinition" ||
+    parent?.type === "TSMethodSignature" ||
+    parent?.type === "TSPropertySignature"
+  ) {
+    return parent.key === node && !parent.computed;
+  }
+  return (
+    (parent?.type === "ImportSpecifier" && parent.imported !== node) ||
+    (parent?.type === "VariableDeclarator" && parent.id === node)
+  );
+};
+
+// Value references to a dispatch function: imports, re-exports, calls and
+// hand-ons, under its own name or an alias. Strings, comments and types name
+// it without reaching it.
+const countModelDispatchReferences: FileCounter = (content, { file }) => {
+  if (!MODEL_OPERATION_NAMES.some((name) => mayNameIdentifier(content, name))) {
+    return 0;
+  }
+  const { program } = parseSyntax({ fileName: file, text: content });
+  const aliases = modelDispatchAliases(program);
+  // A shorthand holds two nodes at one position.
+  const references = new Set<number>();
+  walk(program, (node, ancestors) => {
+    const parent = ancestors.at(-1);
+    if (isErasedSyntax(node, parent)) {
+      return "skip-children";
+    }
+    if (node.type === "MemberExpression" && namesModelDispatch(node)) {
+      references.add(node.property.start);
+    } else if (
+      node.type === "Identifier" &&
+      !isNameOnly(node, ancestors) &&
+      (MODEL_DISPATCH_NAMES.has(node.name) ||
+        (aliases.has(node.name) &&
+          !(
+            parent?.type === "MemberExpression" &&
+            parent.property === node &&
+            !parent.computed
+          )))
+    ) {
+      references.add(node.start);
+    }
+    return undefined;
+  });
+  return references.size;
+};
+
+const reachesModelDispatch: FileCounter = (content, measurement) =>
+  Math.min(1, countModelDispatchReferences(content, measurement));
+
+const MODEL_DISPATCH_OWNERS: ReadonlySet<string> = new Set(
+  modelRequestSendMode.owner,
+);
+const isExcludedModelDispatchSource = (file: string): boolean =>
+  isExcludedSource(file) || MODEL_DISPATCH_OWNERS.has(file);
+
+const LOCAL_RUN_BACKLOG_REL =
+  "apps/api/src/lib/ai-execution/local-run-backlog.ts";
+// The constant's name and value: an entry may state either.
+const CLOUD_ONLY_MARKER = "CLOUD_ONLY_CHAT_TOOL";
+const CLOUD_ONLY_CHAT_TOOL = "cloud_only";
+
+const withoutTypeAssertion = (node: Node | null | undefined) =>
+  node?.type === "TSAsExpression" || node?.type === "TSSatisfiesExpression"
+    ? node.expression
+    : node;
+
+// The backlog names a source text declares. Anything but literal entries
+// fails: a list this cannot read must not pass for an empty one.
+const localRunBacklogNames = (content: string): readonly string[] => {
+  const { program } = parseSyntax({
+    fileName: LOCAL_RUN_BACKLOG_REL,
+    text: content,
+  });
+  const declarators = program.body.flatMap((statement) => {
+    const declaration =
+      statement.type === "ExportNamedDeclaration"
+        ? statement.declaration
+        : statement;
+    return declaration?.type === "VariableDeclaration"
+      ? declaration.declarations
+      : [];
+  });
+  const unreadable = (name: string): never =>
+    panic(`${LOCAL_RUN_BACKLOG_REL}: ${name} is not a list of literal entries`);
+  const listed = (name: string) =>
+    withoutTypeAssertion(
+      declarators.find(({ id }) => isIdentifierNamed(id, name))?.init,
+    );
+  const strings = (name: string): readonly string[] => {
+    const list = listed(name);
+    return list?.type === "ArrayExpression"
+      ? list.elements.map(
+          (element) =>
+            (element === null ? null : stringLiteralValue(element)) ??
+            unreadable(name),
+        )
+      : unreadable(name);
+  };
+  const tools = listed("HAND_WRITTEN_CHAT_TOOLS");
+  if (tools?.type !== "ObjectExpression") {
+    return unreadable("HAND_WRITTEN_CHAT_TOOLS");
+  }
+  return [
+    ...strings("NOT_YET_OWNED_KINDS").map((kind) => `kind:${kind}`),
+    ...strings("CLOUD_ONLY_DECISIONS").map((id) => `decision:${id}`),
+    ...tools.properties.flatMap((property) => {
+      const tool =
+        property.type === "Property" ? propertyNameText(property) : null;
+      if (property.type !== "Property" || tool === null) {
+        return unreadable("HAND_WRITTEN_CHAT_TOOLS");
+      }
+      // A tool may gain a harness feature, never lose it or join the map.
+      const answer = isIdentifierNamed(property.value, CLOUD_ONLY_MARKER)
+        ? CLOUD_ONLY_CHAT_TOOL
+        : stringLiteralValue(property.value);
+      if (answer === null) {
+        return unreadable("HAND_WRITTEN_CHAT_TOOLS");
+      }
+      return answer === CLOUD_ONLY_CHAT_TOOL
+        ? [`tool:${tool}`, `cloud-only-tool:${tool}`]
+        : [`tool:${tool}`];
+    }),
+  ];
+};
+
+const countLocalRunBacklog: RepoCounter = (tree) => {
+  const present =
+    existsSync(path.join(tree.root, LOCAL_RUN_BACKLOG_REL)) &&
+    tree.trackedFiles?.has(LOCAL_RUN_BACKLOG_REL) !== false;
+  if (!present && tree.role === "head") {
+    return panic(`${LOCAL_RUN_BACKLOG_REL} is missing`);
+  }
+  // A base older than the file has every gap this checkout lists.
+  const names = localRunBacklogNames(
+    present
+      ? readSource(tree, LOCAL_RUN_BACKLOG_REL)
+      : readFileSync(path.join(REPO_ROOT, LOCAL_RUN_BACKLOG_REL), "utf-8"),
+  );
+  const files = Object.fromEntries(
+    names.map((name) => [`${LOCAL_RUN_BACKLOG_REL}#${name}`, 1]),
+  );
+  return { count: Object.keys(files).length, files };
+};
+
 const FAILURE_SINK_SOURCE_GLOBS = [
   "apps/api/src/**/*.{ts,tsx}",
   "apps/legal-atlas-runner/src/**/*.ts",
@@ -3882,6 +4124,36 @@ export const RATCHET_METRICS: readonly RatchetMetric[] = [
         files: Object.fromEntries(paths.map((file) => [file, 1])),
       };
     },
+  },
+  {
+    scope: "file",
+    id: "model-dispatch-callers",
+    description:
+      "API files outside the owners in scripts/ownership/model-request-send-mode.ts that reference a model dispatch function; new AI work goes through lib/ai-execution/customer-completion.ts, which runs it on the member's computer or in the cloud, so files only leave",
+    include: ["apps/api/src/**/*.{ts,tsx}"],
+    exclude: isExcludedModelDispatchSource,
+    perFile: true,
+    growth: "shrink-only",
+    count: reachesModelDispatch,
+  },
+  {
+    scope: "file",
+    id: "model-dispatch-references",
+    description:
+      "value references to a model dispatch function in a file that already has some; a new model call goes through lib/ai-execution/customer-completion.ts, and a refactor that needs another reference funds it",
+    include: ["apps/api/src/**/*.{ts,tsx}"],
+    exclude: isExcludedModelDispatchSource,
+    perFile: true,
+    count: countModelDispatchReferences,
+  },
+  {
+    scope: "repo",
+    id: "local-run-backlog",
+    description:
+      "action kinds, typed decisions and hand-written chat tools a member's own coding agent does not serve (apps/api/src/lib/ai-execution/local-run-backlog.ts), each name shrink-only; put a new chat tool in the MCP registry and new model work through lib/ai-execution",
+    perFile: true,
+    growth: "shrink-only",
+    count: countLocalRunBacklog,
   },
   {
     scope: "file",
@@ -6673,10 +6945,10 @@ const EXPECTED_CROSS_APP_LIB_PATH_COPIES = 2;
 // them adds anything.
 const EXPECTED_CROSS_WORKSPACE_DUPLICATE_EXPORT_NAMES = 3;
 // apps/api/src/lib children: api-handlers.ts, result-catches.ts,
-// result-throws.ts, shared/ (from the earlier fixtures), plus alpha/, copied/,
+// result-throws.ts, ai-execution/, shared/ (from the earlier fixtures), plus alpha/, copied/,
 // api-only-helper.ts, shared-names.ts and db/ (the corpus membership fixture). The two `.test.ts` files, the
 // `.type-test.ts` file, __fixtures__/, tests/ and __tests__/ are excluded.
-const EXPECTED_API_LIB_TOP_LEVEL_ENTRIES = 10;
+const EXPECTED_API_LIB_TOP_LEVEL_ENTRIES = 11;
 // apps/web/src/lib children: index.tsx (from the earlier fixtures), plus
 // beta/, copied/, mirrored-names.ts and second-definition.ts. The `.test.ts`
 // companion is excluded.
@@ -7712,6 +7984,11 @@ const runSelfTest = (): number => {
   }
 
   try {
+    writeFixture(
+      root,
+      LOCAL_RUN_BACKLOG_REL,
+      "export const NOT_YET_OWNED_KINDS = [] as const; export const CLOUD_ONLY_DECISIONS = [] as const; export const HAND_WRITTEN_CHAT_TOOLS = {} as const;",
+    );
     writeFixture(
       root,
       "scripts/ownership.ts",

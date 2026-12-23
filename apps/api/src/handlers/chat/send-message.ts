@@ -4101,7 +4101,7 @@ export const createSendMessage = (
             latestUserMessageUrls,
             externalConnectors,
             modelAdmission,
-            externalTools: externalMcpTools?.tools ?? {},
+            externalTools: externalMcpTools?.tools,
             organizationAIInstructions: chatContext.organizationAIInstructions,
             skillMetadata: chatContext.skillMetadata,
             skillBindingScope: chatContext.skillBindingScope,

@@ -1328,10 +1328,8 @@ test("generated artefact provenance conservatively counts matching members witho
 test("generated artefact provenance rejects new consumers and transition growth in a real diff", async () => {
   const { checkArtefactProvenance } =
     await import("./generated-artefact-provenance");
-  const { MODEL_OPERATION_BOUNDARIES } =
+  const { MODEL_OPERATION_BOUNDARIES, MODEL_OPERATION_MODULES } =
     await import("../apps/api/src/lib/ai-generation/model-operation-registry");
-  const { default: operations } =
-    await import("./ownership/model-operation-callers");
   withDirectory((root) => {
     const write = (file: string, source: string) => {
       mkdirSync(path.dirname(path.join(root, file)), { recursive: true });
@@ -1377,7 +1375,7 @@ test("generated artefact provenance rejects new consumers and transition growth 
       ).toBe(true);
     }
     rmSync(path.join(root, unknown));
-    const known = operations.owner[0];
+    const known = MODEL_OPERATION_MODULES[0];
     write(
       known,
       'import { collectTanStackTextRun } from "@/api/lib/tanstack-ai-generate"; collectTanStackTextRun({});',

@@ -48,7 +48,10 @@ import { createLocalRunBell } from "@/api/lib/desktop-runner/doorbell";
 import { sessionMemberRole } from "@/api/lib/permission-authorization";
 import { createChatStreamMock } from "@/api/tests/helpers/chat-stream-mock";
 import { createTestOrgAISettingsGetter } from "@/api/tests/helpers/handler-context";
-import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import {
+  asTestConnectorTools,
+  asTestRaw,
+} from "@/api/tests/helpers/test-tool-set";
 import { driverScopedDb } from "@/api/tests/helpers/test-transaction";
 import { toSafeDbMock } from "@/api/tests/scoped-db-mock";
 import {
@@ -127,7 +130,7 @@ const sendMessage = createSendMessage({
         closeClients: close,
         sourceTools: {},
       }),
-      tools: {},
+      tools: asTestConnectorTools({}),
     };
   },
   loadWebSearchProviders: async () => ({

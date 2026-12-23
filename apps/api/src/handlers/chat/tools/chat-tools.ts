@@ -3,6 +3,7 @@ import { panic, Result } from "better-result";
 import {
   BUILT_IN_CHAT_TOOL_POLICY_KINDS,
   type ChatSourceScope,
+  type MCP_CHAT_TOOL_POLICY_KINDS,
 } from "@stll/api-contract";
 import { DOCX_SUGGESTION_SURFACE } from "@stll/api-contract/chat-docx-suggestions";
 import type { DocxSuggestionSurface } from "@stll/api-contract/chat-docx-suggestions";
@@ -41,6 +42,11 @@ import {
 } from "@/api/handlers/chat/tools/business-registry-tools";
 import { createChatHistoryTools } from "@/api/handlers/chat/tools/chat-history-tools";
 import { auditChatToolExecutions } from "@/api/handlers/chat/tools/chat-tool-execution-audit";
+import {
+  connectorToolMap,
+  joinChatTools,
+  mergeChatTools,
+} from "@/api/handlers/chat/tools/chat-tool-merge";
 import { createConnectorTools } from "@/api/handlers/chat/tools/connector-tools";
 import { createCounterpartyCheckTools } from "@/api/handlers/chat/tools/counterparty-check-tools";
 import { createCourtProceedingTools } from "@/api/handlers/chat/tools/court-proceeding-tools";
@@ -55,6 +61,7 @@ import {
   type ChatCodeModeToolMap,
   type ChatScriptCallTools,
 } from "@/api/handlers/chat/tools/execute/chat-code-mode";
+import type { LoadedExternalMcpTools } from "@/api/handlers/chat/tools/external-mcp-tools";
 import { createFolderConsistencyReviewTools } from "@/api/handlers/chat/tools/folder-consistency-review-tool";
 import {
   createFolioAgentDocTools,
@@ -123,10 +130,7 @@ import {
   createTemplateTools,
   FILL_TEMPLATE_TOOL_NAME,
 } from "@/api/handlers/chat/tools/template-tools";
-import {
-  applyChatToolPolicies,
-  CHAT_TOOL_POLICY_KIND,
-} from "@/api/handlers/chat/tools/tool-policy";
+import { CHAT_TOOL_POLICY_KIND } from "@/api/handlers/chat/tools/tool-policy";
 import {
   createWebSearchTools,
   FETCH_URL_TOOL_NAME,
@@ -142,6 +146,8 @@ import {
 } from "@/api/lib/agent-skills/skill-tools";
 import { CHAT_SKILL_SOURCE } from "@/api/lib/agent-skills/skills";
 import type { OrgAIConfig } from "@/api/lib/ai-config";
+import { HAND_WRITTEN_CHAT_TOOLS } from "@/api/lib/ai-execution/local-run-backlog";
+import type { CLOUD_ONLY_CHAT_TOOL } from "@/api/lib/ai-execution/local-run-backlog";
 import type { AuditRecorder } from "@/api/lib/audit-log";
 import type { AccessibleWorkspace } from "@/api/lib/auth/accessible-workspace";
 import type { SafeId } from "@/api/lib/branded-types";
@@ -688,7 +694,7 @@ export type GetChatToolsProps = {
    * the feature is unavailable for the org and the tools are skipped.
    */
   webSearchProviders: ResolvedWebSearchProviders;
-  externalTools?: ChatToolMap | undefined;
+  externalTools?: LoadedExternalMcpTools["tools"] | undefined;
   /**
    * Native tool slugs (e.g. "ares") the org has disabled in chat.
    * Validation tool sets ignore this — past tool messages must still
@@ -863,7 +869,7 @@ const createAuthorizedWorkspaceDocumentTools = ({
   toolWorkspaceIds,
   userId,
   workspaceStatusById,
-}: CreateWorkspaceDocumentChatToolsProps): ChatToolMap => {
+}: CreateWorkspaceDocumentChatToolsProps): Partial<CreateWorkspaceDocumentTools> => {
   if (requestWorkspaceId === null || recordAuditEvent === undefined) {
     return {};
   }
@@ -1011,6 +1017,27 @@ true satisfies Exclude<
   ? true
   : never;
 
+/** Built-in tools no registry projection serves, whichever side runs them. */
+type HandWrittenChatToolName = Exclude<
+  BuiltInChatToolPolicyName,
+  keyof typeof MCP_CHAT_TOOL_POLICY_KINDS
+>;
+
+/** What a local run has in place of a chat tool (`packages/agent-engine`). */
+type HarnessChatFeature =
+  "browser" | "member_question" | "output_files" | "subagents" | "web_access";
+
+HAND_WRITTEN_CHAT_TOOLS satisfies Record<
+  HandWrittenChatToolName,
+  HarnessChatFeature | typeof CLOUD_ONLY_CHAT_TOOL
+>;
+true satisfies Exclude<
+  keyof typeof HAND_WRITTEN_CHAT_TOOLS,
+  HandWrittenChatToolName
+> extends never
+  ? true
+  : never;
+
 export const SKILL_GATED_TOOLS = {
   every: "every",
   turn: "turn",
@@ -1087,7 +1114,7 @@ const createSecretToolsForTurn = ({
   threadId,
   thirdPartyBoundary,
   userId,
-}: CreateSecretToolsForTurnProps): ChatToolMap => {
+}: CreateSecretToolsForTurnProps): Partial<SecretTools> => {
   if ((delegationDepth ?? 0) > 0) {
     return {};
   }
@@ -1256,7 +1283,7 @@ const createConnectorToolsForTurn = ({
   safeDb,
   organizationId,
   userId,
-}: CreateConnectorToolsForTurnProps): ChatToolMap => {
+}: CreateConnectorToolsForTurnProps): Partial<ConnectorTools> => {
   if ((delegationDepth ?? 0) > 0) {
     return {};
   }
@@ -1371,7 +1398,7 @@ const buildChatTools = (props: GetChatToolsProps): ChatToolMap => {
     docxSuggestionSurface,
     webSearchEnabled,
     webSearchProviders,
-    externalTools = {},
+    externalTools,
     disabledNativeToolSlugs,
     sourceScopes = [],
     mentionedEntities = [],
@@ -1734,10 +1761,6 @@ const buildChatTools = (props: GetChatToolsProps): ChatToolMap => {
     enabled: memoryEnabled || forValidation,
   });
   const libraryTools = libraryToolsForTurn(props, forValidation);
-  const externalChatTools = applyChatToolPolicies({
-    defaultPolicyKind: CHAT_TOOL_POLICY_KIND.external,
-    tools: externalTools,
-  });
 
   const workspaceTools = createAuthorizedWorkspaceTools({
     forValidation,
@@ -1895,47 +1918,49 @@ const buildChatTools = (props: GetChatToolsProps): ChatToolMap => {
       })
     : {};
 
-  const registered = applyChatToolPolicies({
+  const visualTools =
+    props.visualTools === undefined
+      ? {}
+      : createShowVisualTools(props.visualTools);
+  const registered = joinChatTools({
     policyKinds,
-    tools: {
-      ...(props.visualTools === undefined
-        ? {}
-        : createShowVisualTools(props.visualTools)),
-      ...turnApps.tools,
-      ...orgTools,
-      ...personal.calendarTools,
-      ...secretTools,
-      ...connectorTools,
-      ...executionTools,
-      ...skillTools,
-      ...skillPackageTools,
-      ...skillBuild.tools,
-      ...businessRegistryTools,
-      ...businessRegistryFilingTools,
-      ...counterpartyCheckTools,
-      ...boeTools,
-      ...browserControlTools,
-      ...browserSiteNotesTools,
-      ...courtProceedingTools,
-      ...normattivaTools,
-      ...workspaceTools,
-      ...templateTools,
-      ...templateAuthoringTools,
-      ...historyTools,
-      ...pastChatTools,
-      ...rememberTools,
-      ...searchMemoryTools,
-      ...libraryTools,
-      ...createDocumentTools,
-      ...createWorkspaceDocumentTools,
-      ...suggestChangesTools,
-      ...folioAgentDocTools,
-      ...folderConsistencyReviewTools,
-      ...webSearchTools,
-      ...registryWriteTools,
-      ...externalChatTools,
-      ...subagentTools,
-    },
+    builtIn: mergeChatTools(
+      visualTools,
+      turnApps.tools,
+      orgTools,
+      personal.calendarTools ?? {},
+      secretTools,
+      connectorTools,
+      executionTools,
+      skillTools,
+      skillPackageTools,
+      skillBuild.tools,
+      businessRegistryTools,
+      businessRegistryFilingTools,
+      counterpartyCheckTools,
+      boeTools,
+      browserControlTools,
+      browserSiteNotesTools,
+      courtProceedingTools,
+      normattivaTools,
+      workspaceTools,
+      templateTools,
+      templateAuthoringTools,
+      historyTools,
+      pastChatTools,
+      rememberTools,
+      searchMemoryTools,
+      libraryTools,
+      createDocumentTools,
+      createWorkspaceDocumentTools,
+      suggestChangesTools,
+      folioAgentDocTools,
+      folderConsistencyReviewTools,
+      webSearchTools,
+      registryWriteTools,
+    ),
+    external: externalTools,
+    subagent: mergeChatTools(subagentTools),
   });
   const projected = props.projectToolSet?.(registered) ?? registered;
   const featureRegistry: FeatureRegistry = FEATURE_REGISTRY;
@@ -1945,7 +1970,7 @@ const buildChatTools = (props: GetChatToolsProps): ChatToolMap => {
     )?.featureId ?? getChatRegistryToolDefinition(name)?.featureId;
   const sourceScope = {
     scopes: sourceScopes,
-    externalToolNames: Object.keys(externalTools),
+    externalToolNames: Object.keys(connectorToolMap(externalTools)),
     connectors: externalConnectors,
     registries: registryScope,
   };

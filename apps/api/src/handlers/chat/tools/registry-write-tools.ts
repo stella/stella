@@ -70,9 +70,7 @@ type ProjectedWriteToolName = {
 /**
  * The keyed write-tool surface chat registers, one entry per projected write
  * tool. Consumed as a type by `BuiltInChatTools` so every projected write name
- * flows into `ChatUITools` (and thus forces a frontend title key). The runtime
- * builder returns a loose `ChatToolMap`, exactly like the other chat tool
- * factories; this type describes what it produces.
+ * flows into `ChatUITools` (and thus forces a frontend title key).
  */
 export type ChatRegistryWriteToolMap = {
   [K in ProjectedWriteToolName]: WithToolSchemaInputs<
@@ -114,7 +112,7 @@ type BuildChatWriteToolsProps = ChatRegistryContextDeps & {
 
 export const buildChatWriteTools = (
   props: BuildChatWriteToolsProps,
-): ChatToolMap => {
+): Partial<ChatRegistryWriteToolMap> => {
   const {
     refRegistry,
     resolveCurrentExecutionContext = resolveCredentialMemberExecutionContext,
