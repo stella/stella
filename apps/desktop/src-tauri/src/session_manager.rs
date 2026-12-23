@@ -1865,7 +1865,8 @@ impl SessionManager {
       && (session.session_token != probed_token
         || session.checkpoint_in_flight
         || UnansweredUpload::beside(Path::new(&session.file_path), probed_token)
-          .is_waiting())
+          .is_waiting()
+          .await)
     {
       return false;
     }
@@ -2059,6 +2060,12 @@ impl SessionManager {
       && (session.last_checkpoint_sha.as_deref()
         == Some(session.last_local_sha.as_str())
         || (session.last_checkpoint_sha.is_none() && !session.pending_finalize))
+      && !UnansweredUpload::beside(
+        Path::new(&session.file_path),
+        &session.session_token,
+      )
+      .is_waiting()
+      .await
     {
       return None;
     }
@@ -2345,7 +2352,7 @@ impl SessionManager {
   // --- Finalize ---
 
   async fn prepare_finalize(&mut self, session_id: &str) -> Option<FinalizeInput> {
-    let (file_path, checkpoint_sha) = {
+    let (file_path, checkpoint_sha, unanswered) = {
       let session = match self.sessions.get(session_id) {
         Some(s)
           if !s.checkpoint_in_flight
@@ -2363,7 +2370,9 @@ impl SessionManager {
         return None;
       }
 
-      (session.file_path.clone(), checkpoint_sha)
+      let unanswered =
+        UnansweredUpload::beside(Path::new(&session.file_path), &session.session_token);
+      (session.file_path.clone(), checkpoint_sha, unanswered)
     };
 
     let current_sha = match self.file_system.read(Path::new(&file_path)).await {
@@ -2378,7 +2387,8 @@ impl SessionManager {
       }
     };
 
-    if current_sha != checkpoint_sha {
+    // Only the waiting save's answer carries the token a finish must send.
+    if current_sha != checkpoint_sha || unanswered.is_waiting().await {
       let session = self.sessions.get_mut(session_id).unwrap();
       session.last_local_sha = current_sha;
       session.pending_finalize = true;
@@ -5017,6 +5027,54 @@ mod tests {
     std::fs::remove_dir_all(manager.lock().await.store_path.parent().unwrap()).unwrap();
   }
 
+  /// The server's answer was applied, but the keychain kept the earlier token,
+  /// and the app was started again.
+  #[tokio::test]
+  async fn a_restart_with_the_earlier_token_settles_the_save_before_finishing() {
+    let (manager, fs, _) = idle_test_manager();
+    let (base_url, sent, server) =
+      upload_server(vec![None, stored_answer("recovered")]).await;
+    let input = start_lost_upload(&manager, &fs, base_url).await;
+    let mut mgr = manager.lock().await;
+    let sha = hash_bytes(b"first edit");
+    let session = mgr.sessions.get_mut("idle-0").unwrap();
+    session.last_checkpoint_sha = Some(sha.clone());
+    session.last_local_sha = sha;
+    session.last_observed_file = Some(input.fingerprint.clone());
+    session.last_error = None;
+    session.status = SessionStatus::Ready;
+
+    assert!(mgr.prepare_finalize("idle-0").await.is_none());
+    assert!(mgr.sessions["idle-0"].pending_finalize);
+    // An idle session settles it as well, without a finish being asked for.
+    let session = mgr.sessions.get_mut("idle-0").unwrap();
+    session.pending_finalize = false;
+    session.status = SessionStatus::Ready;
+    let next = mgr.prepare_checkpoint("idle-0").await.unwrap();
+    let result =
+      SessionManager::do_sync_checkpoint(&mgr.http_client.clone(), fs.as_ref(), &next)
+        .await;
+    let CheckpointResult::Uploaded { rotated_token, .. } = result else {
+      panic!("the repeated upload was not answered");
+    };
+    assert_eq!(rotated_token.as_deref(), Some("recovered"));
+    assert_eq!(
+      sent.lock().unwrap().last().unwrap(),
+      &(input.session_token.clone(), b"first edit".to_vec())
+    );
+
+    let session = mgr.sessions.get_mut("idle-0").unwrap();
+    session.checkpoint_in_flight = false;
+    session.session_token = "recovered".to_string();
+    let finish = mgr.prepare_finalize("idle-0").await.unwrap();
+    assert_eq!(finish.session_token, "recovered");
+    let root = mgr.store_path.parent().unwrap().to_path_buf();
+    mgr.sessions.clear();
+    drop(mgr);
+    server.abort();
+    std::fs::remove_dir_all(root).unwrap();
+  }
+
   #[tokio::test]
   async fn a_status_answer_waits_for_the_devices_own_save() {
     let (manager, fs, _) = idle_test_manager();
@@ -5039,7 +5097,7 @@ mod tests {
     // The live event says who holds the session, so it is always believed.
     mgr.mark_session_taken_over_public("idle-0", "moved").await;
     assert!(mgr.sessions["idle-0"].takeover_detected);
-    assert!(!upload.is_waiting());
+    assert!(!upload.is_waiting().await);
     assert!(mgr.accept_probed_takeover("idle-3", token, "moved").await);
     assert!(mgr.sessions["idle-3"].takeover_detected);
     let root = mgr.store_path.parent().unwrap().to_path_buf();

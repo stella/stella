@@ -49,8 +49,12 @@ impl UnansweredUpload {
 
   /// Whether a save under this token still waits for its answer. A copy that
   /// cannot be read counts: nobody knows what became of that save.
-  pub fn is_waiting(&self) -> bool {
-    !matches!(self.open(), Ok(None))
+  pub async fn is_waiting(&self) -> bool {
+    let upload = self.clone();
+    !matches!(
+      tokio::task::spawn_blocking(move || upload.open()).await,
+      Ok(Ok(None))
+    )
   }
 
   pub async fn read(&self) -> std::io::Result<Option<Vec<u8>>> {
@@ -97,23 +101,23 @@ mod tests {
     local_store::create_private_dir(&folder).unwrap();
     let document = folder.join("Retainer.docx");
     let upload = UnansweredUpload::beside(&document, "first");
-    assert!(!upload.is_waiting());
+    assert!(!upload.is_waiting().await);
     assert_eq!(upload.read().await.unwrap(), None);
 
     upload.keep(b"sent").await.unwrap();
     // A restart knows only the document's path and the stored token.
     let restarted = UnansweredUpload::beside(&document, "first");
-    assert!(restarted.is_waiting());
+    assert!(restarted.is_waiting().await);
     assert_eq!(
       restarted.read().await.unwrap().as_deref(),
       Some(&b"sent"[..])
     );
 
     let moved_on = UnansweredUpload::beside(&document, "second");
-    assert!(!moved_on.is_waiting());
+    assert!(!moved_on.is_waiting().await);
     assert_eq!(moved_on.read().await.unwrap(), None);
     moved_on.discard();
-    assert!(!restarted.is_waiting());
+    assert!(!restarted.is_waiting().await);
     assert_eq!(std::fs::read_dir(&folder).unwrap().count(), 0);
     std::fs::remove_dir_all(folder).unwrap();
   }
