@@ -88,7 +88,9 @@ const createServer = () => {
       return await reply.promise;
     },
     requests,
-    store: (id: FileId, file: StoredFile) => files.set(id, file),
+    store: (id: FileId, file: StoredFile) => {
+      files.set(id, file);
+    },
     version: () => versionOf(copies),
   };
 };
@@ -174,7 +176,9 @@ const createPerson = (server: Server, name: PersonId) => {
       if (server.answersAtOnce()) {
         queueMicrotask(pause);
       }
-      return () => pauses.delete(task);
+      return () => {
+        pauses.delete(task);
+      };
     },
     send: async ({ content, path }, expected) => {
       const file =
@@ -674,7 +678,9 @@ test("files are deleted once what was typed into them is saved", async () => {
       { base: server.version(), paths },
       async (expected) =>
         await server.request({
-          apply: () => deleted.push(...paths),
+          apply: () => {
+            deleted.push(...paths);
+          },
           by: "eva",
           expected,
           path: null,

@@ -161,22 +161,24 @@ export const useSkillPublishing = ({
       const code = APIError.is(error) ? error.code : undefined;
       // The review on screen is out of date: show what is there now.
       await reload();
-      switch (code) {
-        case SKILL_DRAFT_CONFLICT_CODE:
-        case SKILL_NOTHING_TO_PUBLISH_CODE:
-          return;
-        case API_VERSION_CONFLICT_ERROR_CODE:
-          notifyUserProblem("expected", t("errors.apiCodes.versionConflict"));
-          return;
-        case SKILL_NAME_TAKEN_CODE:
-          notifyUserProblem(
-            "expected",
-            t("knowledge.agentSkills.importFailureNameConflict"),
-          );
-          return;
-        default:
-          notifyUserError(error, t("common.unexpectedError"));
+      if (
+        code === SKILL_DRAFT_CONFLICT_CODE ||
+        code === SKILL_NOTHING_TO_PUBLISH_CODE
+      ) {
+        return;
       }
+      if (code === API_VERSION_CONFLICT_ERROR_CODE) {
+        notifyUserProblem("expected", t("errors.apiCodes.versionConflict"));
+        return;
+      }
+      if (code === SKILL_NAME_TAKEN_CODE) {
+        notifyUserProblem(
+          "expected",
+          t("knowledge.agentSkills.importFailureNameConflict"),
+        );
+        return;
+      }
+      notifyUserError(error, t("common.unexpectedError"));
     },
   });
   // Nothing is decided over text that is still on its way. A failed save

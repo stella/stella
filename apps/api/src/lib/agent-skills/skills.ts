@@ -526,6 +526,7 @@ export const loadAvailableChatSkills = async ({
       const loaded: [string, LoadedChatSkill][] = [];
       for (const { id, slug } of rows) {
         const state = activeSkill?.id === id ? activeSkill.state : "published";
+        // db-await-in-loop: one skill, or the at most REQUESTED_SKILLS_PRELOAD_MAX (3) a message names; each is read twice to prove one copy
         const copy = await readSkillCopy(
           tx,
           { organizationId, skillId: id, state },

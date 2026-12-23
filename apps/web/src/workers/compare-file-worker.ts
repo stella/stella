@@ -29,7 +29,7 @@ globalThis.addEventListener(
       (compared.isOk()
         ? { requestId, runs: compared.value, status: "success" }
         : {
-            message: String(compared.error),
+            message: compared.error.message,
             requestId,
             status: "error",
           }) satisfies CompareFileResponse,

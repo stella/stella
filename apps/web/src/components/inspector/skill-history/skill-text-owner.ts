@@ -290,7 +290,9 @@ const createUnsavedTexts = (onUnsaved: (anyUnsaved: boolean) => void) => {
       const found = textOf(file);
       if (found !== undefined) {
         const [path, text] = found;
-        change((next) => next.set(path, { ...text, ...fields(text) }));
+        change((next) => {
+          next.set(path, { ...text, ...fields(text) });
+        });
       }
     },
   };
@@ -500,7 +502,9 @@ export const createSkillTextOwner = ({
     }
     onFound({ content: stored.content, path }, stored.copyVersion);
     if (newest.content === stored.content) {
-      texts.change((next) => next.delete(path));
+      texts.change((next) => {
+        next.delete(path);
+      });
       return true;
     }
     texts.update(file, () => ({
@@ -558,7 +562,9 @@ export const createSkillTextOwner = ({
     written(saved);
     onSaved({ content, path }, saved);
     if (isNewest()) {
-      texts.change((next) => next.delete(path));
+      texts.change((next) => {
+        next.delete(path);
+      });
       return;
     }
     // Text typed meanwhile was typed over the text just saved.
@@ -578,11 +584,13 @@ export const createSkillTextOwner = ({
       current !== undefined &&
       current.edit === texts.textOf(file)?.[1].edit
     ) {
-      return await current.done;
+      await current.done;
+      return;
     }
     const waiting = queued.get(file);
     if (waiting !== undefined) {
-      return await waiting;
+      await waiting;
+      return;
     }
     const turn = inTurn(async () => {
       queued.delete(file);
@@ -596,14 +604,16 @@ export const createSkillTextOwner = ({
       sending.delete(file);
     });
     queued.set(file, turn);
-    return await turn;
+    await turn;
   };
 
   const settle = createSettle(texts, save);
 
   const drop = (path: string, { file }: UnsavedSkillText) => {
     callOff(file);
-    texts.change((next) => next.delete(path));
+    texts.change((next) => {
+      next.delete(path);
+    });
   };
   const { move, remove } = createFileChanges({ drop, line, settle, texts });
 
@@ -633,7 +643,9 @@ export const createSkillTextOwner = ({
         unanswered: before === undefined ? [] : before.unanswered,
         writer,
       };
-      texts.change((next) => next.set(at, text));
+      texts.change((next) => {
+        next.set(at, text);
+      });
       runLater(text.file, () => detached(save(text.file), "skill-text.save"));
     },
     settle,

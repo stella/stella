@@ -390,7 +390,7 @@ const useSkillMetadataDraft = (snapshot: SkillMetadataCopy | undefined) => {
   };
 };
 
-const isVersionConflict = (error: unknown) =>
+const isVersionConflict = (error: unknown): error is APIError =>
   APIError.is(error) && error.code === API_VERSION_CONFLICT_ERROR_CODE;
 
 const isCommandConflict = (request: MetadataWrite, error: unknown) =>
@@ -983,20 +983,20 @@ export function SkillEditor({
     );
   const patchMetadata = useMutation({
     mutationFn: async (request: MetadataWrite) => {
-      const saved = await Result.tryPromise(
-        async () => await sendMetadata(request, baseOf(request)?.copyVersion),
-      );
+      const saved = await queryResultWithExpectedRefusal({
+        run: async () =>
+          await sendMetadata(request, baseOf(request)?.copyVersion),
+        isExpectedRefusal: isVersionConflict,
+      });
       if (saved.isOk()) {
         return saved.value;
       }
-      const { cause } = saved.error;
       const stored = queryClient.getQueryData(detailOptions.queryKey);
       const base = baseOf(request);
       // Somebody changed another part of the skill: nothing typed here goes
       // over words this person has not seen.
       if (
         "field" in request &&
-        isVersionConflict(cause) &&
         base !== undefined &&
         stored !== undefined &&
         stored.copyVersion !== base.copyVersion &&
@@ -1004,7 +1004,7 @@ export function SkillEditor({
       ) {
         return await sendMetadata(request, stored.copyVersion);
       }
-      throw cause;
+      return readQueryResult(saved);
     },
     onSuccess: (saved, request) => {
       if ("field" in request) {

@@ -213,8 +213,8 @@ export async function readSkillCopy(
   options: ReadSkillFolderOptions,
   read: (folder: SkillFolder) => Promise<Result<unknown, unknown>>,
 ): Promise<Result<SkillFolder & { contents: unknown }, unknown>> {
+  let folder = await readSkillFolder(tx, options);
   for (let attempt = 0; attempt < COPY_READ_ATTEMPTS; attempt += 1) {
-    const folder = await readSkillFolder(tx, options);
     if (Result.isError(folder)) {
       return folder;
     }
@@ -222,6 +222,7 @@ export async function readSkillCopy(
     if (Result.isError(contents)) {
       return contents;
     }
+    // db-await-in-loop: at most COPY_READ_ATTEMPTS closing reads of one skill, each after a save in between
     const after = await readSkillFolder(tx, options);
     if (Result.isError(after)) {
       return after;
@@ -229,6 +230,7 @@ export async function readSkillCopy(
     if (after.value.copyVersion === folder.value.copyVersion) {
       return Result.ok({ ...folder.value, contents: contents.value });
     }
+    folder = after;
   }
   return Result.err(
     new HandlerError({
