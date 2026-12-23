@@ -1,6 +1,7 @@
 import * as v from "valibot";
 
-import { identifier, type WorkflowArea } from "./area";
+import type { ApiOk } from "../../helpers/route-mock";
+import { identifier, responseId, type WorkflowArea } from "./area";
 
 const tags = {
   organizationLogin: "@core-organization-login",
@@ -9,6 +10,7 @@ const tags = {
   legalHold: "@core-legal-hold",
   inviteAccept: "@core-invite-accept",
   memberRemoved: "@core-member-removed",
+  signUp: "@core-sign-up",
 } as const;
 
 const listedMatters = v.object({
@@ -42,6 +44,13 @@ export const accessArea = {
       "task",
       "navigation",
     ],
+    [tags.signUp]: [
+      "create-organization",
+      "create-matter",
+      "session",
+      "matter",
+      "navigation",
+    ],
     // A refused deletion is no evidence; only the two that went through count.
     [tags.legalHold]: [
       "delete-file",
@@ -64,6 +73,18 @@ export const accessArea = {
     join: {
       pattern: /^POST \/api\/auth\/organization\/accept-invitation$/u,
       domain: null,
+    },
+    "create-organization": {
+      pattern: /^POST \/v1\/organizations$/u,
+      domain: "organizations",
+    },
+    "create-matter": {
+      pattern: /^PUT \/v1\/workspaces$/u,
+      domain: "matters",
+      creates: {
+        target: "workspaceId",
+        id: responseId("id" satisfies keyof ApiOk<"v1/workspaces", "put">),
+      },
     },
     "end-membership": {
       pattern: /^POST \/api\/auth\/organization\/remove-member$/u,
