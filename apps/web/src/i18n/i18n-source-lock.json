@@ -5606,6 +5606,7 @@
   "legalReader.annotations.visibilitySharedWithMatter": "Shared with the matter",
   "legalReader.contents.aiSection": "{section} (AI-generated section)",
   "legalReader.contents.headingWithAiSection": "{heading} (AI-generated section: {section})",
+  "legalReader.copyFormats": "Copy formats",
   "legalReader.copyMenu.blockQuoteWithCitation": "Block quote with citation",
   "legalReader.copyMenu.citationOnly": "Citation only",
   "legalReader.copyMenu.citationWithQuote": "Citation with quote",

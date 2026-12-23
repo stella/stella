@@ -1714,6 +1714,7 @@
       "aiSection": "{section} (AI ģenerēta sadaļa)",
       "headingWithAiSection": "{heading} (AI ģenerēta sadaļa: {section})"
     },
+    "copyFormats": "Kopēšanas formāti",
     "copyMenu": {
       "blockQuoteWithCitation": "Bloka citāts ar atsauci",
       "citationOnly": "Tikai atsauce",

@@ -1714,6 +1714,7 @@
       "aiSection": "{section} (sección generada por IA)",
       "headingWithAiSection": "{heading} (sección generada por IA: {section})"
     },
+    "copyFormats": "Formatos de copia",
     "copyMenu": {
       "blockQuoteWithCitation": "Cita en bloque con referencia",
       "citationOnly": "Solo referencia",

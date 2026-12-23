@@ -1,20 +1,24 @@
 import { useRef, useState } from "react";
 import type { ReactNode } from "react";
 
+import { ClientOnly } from "@tanstack/react-router";
+import { Result } from "better-result";
+import { useTranslations } from "use-intl";
+
 import type { ReleasedCitationStyleId } from "@stll/api-contract/citation-styles";
+import { DOCUMENT_OCR_AVAILABILITY } from "@stll/api-contract/document-ocr-availability";
 import type {
   LibraryContributor,
   LibraryContributorRole,
 } from "@stll/api-contract/library-contributors";
 import { citationStyleInUse } from "@stll/citations/citation-style";
 import { DECISION_IDENTIFIER_TYPES } from "@stll/legal-ast/decision-identifier";
+import { MenuPopup } from "@stll/ui/menu";
 import { TextMark } from "@stll/ui/text-mark";
 
-import { useSelectionCopyControl } from "@/components/copy-control";
+import { useCopyControl } from "@/components/copy-control";
+import { AnnotationToolbar } from "@/components/legal-reader/annotations/annotation-toolbar";
 import type { ReaderAnnotationTarget } from "@/components/legal-reader/annotations/reader-annotation-target";
-import { copyTextFor } from "@/components/legal-reader/annotations/reader-copy-text.logic";
-import { SelectionCopyMenu } from "@/components/selection-toolbar-actions";
-import { BookCopyMenu } from "@/features/library/components/book-copy-menu";
 import type { CopiedPassage } from "@/features/library/components/book-copy-menu";
 import { ContributorsField } from "@/features/library/components/contributors-field";
 import {
@@ -23,10 +27,13 @@ import {
 } from "@/features/library/components/edit-book-dialog";
 import type { EditedBook } from "@/features/library/components/edit-book-dialog";
 import { BookCitation } from "@/features/library/components/library-reader-inspector";
+import { LibrarySelectionBar } from "@/features/library/components/library-selection-bar";
 import { TitlePageDetailsCard } from "@/features/library/components/title-page-proposal";
 import { rowsOf } from "@/features/library/contributors.logic";
 import { OrganizationCitationStyleCardFrame } from "@/features/organization/components/citation-style-card.pending";
 import { CitationStyleSelect } from "@/features/organization/components/citation-style-select";
+import { resolveActionCapabilities } from "@/lib/organization/feature-access/action-capabilities.logic";
+import { ActionCapabilitiesProvider } from "@/lib/organization/feature-access/capability-actions";
 
 // Every person, institution, court and book here is invented.
 
@@ -149,17 +156,7 @@ const BookDetailsScene = () => {
   );
 };
 
-const useBar = () => {
-  const barRef = useRef<HTMLDivElement>(null);
-  const copy = useSelectionCopyControl({
-    ownsSelection: () => false,
-    rootRef: barRef,
-  });
-  return { barRef, copy };
-};
-
-const BAR_CLASS_NAME =
-  "bg-popover text-popover-foreground flex w-fit items-center gap-1 rounded-md border px-2 py-1.5 shadow-lg";
+const QUOTED_ANCHOR = "quoted";
 
 const QuotedWords = () => (
   <p className="text-pretty" dir="ltr" lang="cs">
@@ -169,46 +166,83 @@ const QuotedWords = () => (
   </p>
 );
 
+/** The book reader's own bar, held under the words it is for. */
 const BookBar = () => {
-  const { barRef, copy } = useBar();
+  const articleRef = useRef<HTMLDivElement>(null);
+  const copyControl = useCopyControl({ confirmation: "toast" });
   return (
-    <div className="flex flex-col gap-3">
+    <div className="min-h-40" ref={articleRef}>
       <QuotedWords />
-      <div className={BAR_CLASS_NAME} ref={barRef}>
-        <BookCopyMenu barRef={barRef} copy={copy} passage={PASSAGE} />
-      </div>
+      <LibrarySelectionBar
+        annotations={{
+          createComment: async () =>
+            await Promise.resolve(Result.ok(undefined)),
+          createHighlight: () => undefined,
+          isCreating: false,
+        }}
+        articleRef={articleRef}
+        copyControl={copyControl}
+        href="/dev?visual=library-contributors"
+        onAskAi={() => undefined}
+        onCompose={() => undefined}
+        onDismiss={() => undefined}
+        passage={PASSAGE}
+        selection={{
+          anchors: [],
+          mode: "selection",
+          rect: new DOMRect(240, 200, 0, 0),
+        }}
+      />
     </div>
   );
 };
 
+/** The decision reader's own bar: it opens over words selected here. */
 const DecisionBar = () => {
-  const { barRef, copy } = useBar();
-  const menuRef = useRef<HTMLDivElement>(null);
-  const [open, setOpen] = useState(false);
+  const root = useRef<HTMLDivElement>(null);
+  const t = useTranslations();
   return (
-    <div className="flex flex-col gap-3">
-      <QuotedWords />
-      <div className={BAR_CLASS_NAME} ref={barRef}>
-        <SelectionCopyMenu
-          barRef={barRef}
-          copy={copy}
-          doc={document}
-          menuRef={menuRef}
-          onOpenChange={setOpen}
-          open={open}
-          quote={QUOTE}
-          textFor={(mode, quote) =>
-            copyTextFor({
-              mode,
-              selected: { cleanText: quote, locator: "12", spans: [] },
-              target: DECISION,
-            })
-          }
-        />
+    <div className="min-h-40 pt-16">
+      <div className="reader-body" ref={root}>
+        <p data-anchor={QUOTED_ANCHOR} dir="ltr" lang="cs">
+          {QUOTE}
+        </p>
       </div>
+      <AnnotationToolbar
+        activeAnnotation={null}
+        activeSpans={[]}
+        controller={{
+          create: async () => await Promise.resolve(Result.ok(undefined)),
+          redo: async () => await Promise.resolve(),
+          remove: async () => await Promise.resolve(Result.ok(undefined)),
+          undo: async () => await Promise.resolve(),
+          update: async () => await Promise.resolve(Result.ok(undefined)),
+        }}
+        explainMenu={{
+          disabledReason: undefined,
+          label: t("readerAnswers.answerLanguage"),
+          popup: <MenuPopup />,
+        }}
+        mode="authenticated"
+        onActivateAnnotation={() => undefined}
+        onClearActive={() => undefined}
+        onExplain={() => undefined}
+        scrollContainerRef={root}
+        target={DECISION}
+      />
     </div>
   );
 };
+
+/** A member whose organization has AI on, so the bars show every action. */
+const CAPABILITIES = resolveActionCapabilities({
+  role: "member",
+  ai: true,
+  deepl: false,
+  ocr: DOCUMENT_OCR_AVAILABILITY.unconfigured,
+  desktop: "none",
+  settings: undefined,
+});
 
 const StyleSetting = () => {
   const t = useTranslations();
@@ -268,12 +302,16 @@ export const LibraryContributorsPlayground = () => (
         onUse={() => undefined}
       />
     </Scene>
-    <Scene id="copy-book">
-      <BookBar />
-    </Scene>
-    <Scene id="copy-decision">
-      <DecisionBar />
-    </Scene>
+    <ActionCapabilitiesProvider value={CAPABILITIES}>
+      <Scene id="copy-book">
+        <ClientOnly>
+          <BookBar />
+        </ClientOnly>
+      </Scene>
+      <Scene id="copy-decision">
+        <DecisionBar />
+      </Scene>
+    </ActionCapabilitiesProvider>
     <Scene id="copy-book-alone">
       <BookCitation book={BOOK} citationStyle="cz" />
     </Scene>

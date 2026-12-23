@@ -1,4 +1,9 @@
-import { type ReactElement, type RefObject, useRef, useState } from "react";
+import {
+  type ComponentProps,
+  type ReactElement,
+  useRef,
+  useState,
+} from "react";
 
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { getRouteApi, useLinkProps, useNavigate } from "@tanstack/react-router";
@@ -6,7 +11,6 @@ import { panic } from "better-result";
 import { useTranslations } from "use-intl";
 import * as v from "valibot";
 
-import type { ReaderAnnotationVisibility } from "@stll/api-contract/legal-reader-annotations";
 import { isUuid } from "@stll/api-contract/safe-id";
 import type {
   AnnotationAnchorSource,
@@ -29,36 +33,24 @@ import {
   useLatestCallback,
 } from "@stll/ui/effects";
 import { useLayoutMeasurement } from "@stll/ui/effects-dom";
-import { Form } from "@stll/ui/form";
 import {
   ChevronDownIcon,
   ChevronLeftIcon,
   ChevronRightIcon,
-  GlobeIcon,
   InfoIcon,
-  LinkIcon,
   ListTreeIcon,
-  LockIcon,
   Maximize2Icon,
-  MessageSquareTextIcon,
   Minimize2Icon,
   SearchIcon,
-  SparklesIcon,
 } from "@stll/ui/icons";
 import { Input } from "@stll/ui/input";
 import { ScrollArea } from "@stll/ui/scroll-area";
 import { Sheet, SheetHeader, SheetPopup, SheetTitle } from "@stll/ui/sheet";
-import { Textarea } from "@stll/ui/textarea";
 import { TruncatedText } from "@stll/ui/truncated-text";
 import { typedCharacter } from "@stll/ui/typed-character";
-import { containedEventHandler } from "@stll/ui/use-contained-handler";
 import { cn } from "@stll/ui/utils";
 
-import { BlockingFields } from "@/components/blocking-form";
-import {
-  useCopyControl,
-  useSelectionCopyControl,
-} from "@/components/copy-control";
+import { useCopyControl } from "@/components/copy-control";
 import { LegalReaderAIChat } from "@/components/legal-reader/legal-reader-ai-chat";
 import { LEGAL_READER_LAYOUT_CLASS_NAME } from "@/components/legal-reader/legal-reader-controls.pending";
 import { OutlineJumpField } from "@/components/legal-reader/outline-jump-field";
@@ -66,12 +58,7 @@ import { ReaderParagraphsPending } from "@/components/legal-reader/reader-text.p
 import { useWebReaderTextScale } from "@/components/legal-reader/use-web-reader-text-scale";
 import { openPublicLawChat } from "@/components/public-law-ask";
 import { QueryViewFeedback } from "@/components/query-view-feedback";
-import { useCommentSubmission } from "@/components/selection-comment";
-import { MarkColorSwatches } from "@/components/selection-toolbar-marks";
-import {
-  BookCopyMenu,
-  bookCopyText,
-} from "@/features/library/components/book-copy-menu";
+import { bookCopyText } from "@/features/library/components/book-copy-menu";
 import type { CopiedPassage } from "@/features/library/components/book-copy-menu";
 import {
   LibraryReaderInspector,
@@ -79,6 +66,7 @@ import {
 } from "@/features/library/components/library-reader-inspector";
 import { LibraryReadingCanvas } from "@/features/library/components/library-reading-canvas";
 import { LibrarySectionText } from "@/features/library/components/library-section-text";
+import { LibrarySelectionBar } from "@/features/library/components/library-selection-bar";
 import {
   buildLibraryReaderTextAnchors,
   useOpenLibraryCitation,
@@ -110,7 +98,6 @@ import { optionalArray } from "@/lib/arrays";
 import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
 import { detached } from "@/lib/detached";
 import { useFindSurface } from "@/lib/find-owner";
-import { CapabilityAction } from "@/lib/organization/feature-access/capability-actions";
 import { queryView } from "@/lib/query-view.logic";
 import { prefetchRouteQuery } from "@/lib/react-query";
 import { readStoredJson, writeStoredJson } from "@/lib/stored-json";
@@ -148,34 +135,12 @@ const buildShardMatchRanges = (
   return { rangesByPieceId, totalMatches: matchCount };
 };
 
-const FloatingSelectionToolbar = ({
-  selection,
-  annotations: { isCreating, createComment, createHighlight },
-  onCompose,
-  articleRef,
-  copyControl,
-  passage,
+const ReaderSelectionBar = ({
   sectionId,
-  onAskAi,
-  onDismiss,
-}: {
-  selection: FloatingSelectionState;
-  annotations: Pick<
-    ReturnType<typeof useLibrarySectionAnnotations>,
-    "isCreating" | "createComment" | "createHighlight"
-  >;
-  onCompose: () => void;
-  /** The section's text, whose own copy the bar's Copy confirms. */
-  articleRef: RefObject<HTMLElement | null>;
-  passage: CopiedPassage;
-  copyControl: ReturnType<typeof useCopyControl>;
+  ...bar
+}: Omit<ComponentProps<typeof LibrarySelectionBar>, "href"> & {
   sectionId: string;
-  onAskAi: () => void;
-  onDismiss: () => void;
 }) => {
-  const t = useTranslations();
-  const [visibility, setVisibility] =
-    useState<ReaderAnnotationVisibility>("private");
   const params = routeApi.useParams({
     select: ({ workId, editionId }) => ({ workId, editionId }),
   });
@@ -184,174 +149,10 @@ const FloatingSelectionToolbar = ({
     params,
     search: {
       section: sectionId,
-      passage: selection.anchors.at(0)?.blockAnchorId,
+      passage: bar.selection.anchors.at(0)?.blockAnchorId,
     },
   });
-  const barRef = useRef<HTMLDivElement>(null);
-  const selectionCopy = useSelectionCopyControl({
-    ownsSelection: (selected, root) =>
-      root.contains(selected.anchorNode) && root.contains(selected.focusNode),
-    rootRef: articleRef,
-  });
-  const commentOpen = selection.mode === "comment";
-  const [commentBody, setCommentBody] = useState("");
-
-  const submission = useCommentSubmission({
-    body: commentBody,
-    busy: isCreating,
-    save: async (body) =>
-      createComment({ body, visibility, spans: selection.anchors }),
-    onClose: onDismiss,
-  });
-  const top = Math.max(56, selection.rect.top - 48);
-  const left =
-    window.innerWidth < 480
-      ? window.innerWidth / 2
-      : Math.max(230, Math.min(window.innerWidth - 230, selection.rect.left));
-
-  return (
-    <div
-      className="bg-popover text-popover-foreground fixed z-50 max-w-[calc(100vw-1rem)] -translate-x-1/2 rounded-md border shadow-lg"
-      onMouseDown={containedEventHandler((event) => {
-        if (!(
-          event.target instanceof HTMLTextAreaElement ||
-          event.target instanceof HTMLInputElement
-        )) {
-          event.preventDefault();
-        }
-      })}
-      role="toolbar"
-      style={{ top, left }}
-      tabIndex={-1}
-    >
-      <BlockingFields pending={submission.pending}>
-        <div
-          className="flex flex-wrap items-center gap-1 px-2 py-1.5"
-          ref={barRef}
-        >
-          {!commentOpen && (
-            <>
-              <MarkColorSwatches
-                onPick={(color) => {
-                  if (!isCreating) {
-                    createHighlight({
-                      color,
-                      visibility,
-                      spans: selection.anchors,
-                    });
-                    onDismiss();
-                  }
-                }}
-              />
-
-              <div className="bg-border mx-1 h-4 w-px" />
-
-              <Button onClick={onCompose} size="xs" variant="ghost">
-                <MessageSquareTextIcon className="size-3.5" />
-                {t("internalLibrary.noteAction")}
-              </Button>
-
-              <BookCopyMenu
-                barRef={barRef}
-                copy={selectionCopy}
-                passage={passage}
-              />
-
-              {href ? (
-                <Button
-                  aria-label={t("common.copyLink")}
-                  onClick={() => {
-                    detached(
-                      copyControl.copy(
-                        new URL(href, window.location.origin).href,
-                      ),
-                      "library.copy-passage-link",
-                    );
-                    onDismiss();
-                  }}
-                  size="icon-xs"
-                  variant="ghost"
-                >
-                  <LinkIcon className="size-3.5" />
-                </Button>
-              ) : null}
-              <CapabilityAction action={{ capability: "ai" }}>
-                {(capabilityProps) => (
-                  <Button
-                    onClick={onAskAi}
-                    size="xs"
-                    variant="ghost"
-                    {...capabilityProps}
-                  >
-                    <SparklesIcon className="size-3.5" />
-                    {t("internalLibrary.askAiAction")}
-                  </Button>
-                )}
-              </CapabilityAction>
-            </>
-          )}
-
-          <Button
-            aria-label={t("internalLibrary.toggleAnnotationVisibility")}
-            onClick={() =>
-              setVisibility((prev) =>
-                prev === "shared" ? "private" : "shared",
-              )
-            }
-            size="xs"
-            variant="ghost"
-          >
-            {visibility === "shared" ? (
-              <GlobeIcon className="size-3.5" />
-            ) : (
-              <LockIcon className="size-3.5" />
-            )}
-          </Button>
-        </div>
-
-        {commentOpen ? (
-          <div className="w-72 border-t p-2.5">
-            <Form density="compact" layout="stack" onSubmit={submission.submit}>
-              <Textarea
-                autoFocus
-                onChange={(event) => setCommentBody(event.target.value)}
-                placeholder={t("internalLibrary.commentPlaceholder")}
-                rows={2}
-                value={commentBody}
-              />
-              <div className="flex items-center justify-between pt-1">
-                <span className="text-muted-foreground text-2xs">
-                  {visibility === "shared"
-                    ? t("internalLibrary.visibleToOrgHint")
-                    : t("internalLibrary.privateNoteHint")}
-                </span>
-                <div className="flex items-center gap-1.5">
-                  <Button
-                    onClick={onDismiss}
-                    type="button"
-                    size="xs"
-                    variant="ghost"
-                  >
-                    {t("common.cancel")}
-                  </Button>
-                  <Button
-                    disabled={
-                      submission.pending || commentBody.trim().length === 0
-                    }
-                    disabledReason={t("internalLibrary.commentPlaceholder")}
-                    size="xs"
-                    type="submit"
-                  >
-                    {t("common.save")}
-                  </Button>
-                </div>
-              </div>
-            </Form>
-          </div>
-        ) : null}
-      </BlockingFields>
-    </div>
-  );
+  return <LibrarySelectionBar {...bar} href={href} />;
 };
 
 type TocNode = {
@@ -1641,7 +1442,7 @@ const MemberLibraryReaderPage = () => {
           className={cn("min-w-0 flex-1", LEGAL_READER_LAYOUT_CLASS_NAME)}
         >
           {selectionState && activeSectionId ? (
-            <FloatingSelectionToolbar
+            <ReaderSelectionBar
               articleRef={readerArticleRef}
               copyControl={copyControl}
               passage={citedPassage}

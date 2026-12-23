@@ -215,7 +215,7 @@ test("each copy format writes the passage with the document's citation", async (
 
   for (const [option, text] of Object.entries(expected)) {
     await select(textNode(view, LINE_ONE), textNode(view, LINE_TWO));
-    fireEvent.click(await view.findByRole("button", { name: "Copy" }));
+    fireEvent.click(await view.findByRole("button", { name: "Copy formats" }));
     await act(async () => {
       fireEvent.click(view.getByRole("button", { name: option }));
     });
@@ -228,7 +228,7 @@ test("a passage across pages cites the page range", async () => {
   const view = mountViewer(PDF_SELECTION_CHAT.fileChat);
 
   await select(textNode(view, LINE_TWO), textNode(view, PAGE_TWO_TEXT));
-  fireEvent.click(await view.findByRole("button", { name: "Copy" }));
+  fireEvent.click(await view.findByRole("button", { name: "Copy formats" }));
   await act(async () => {
     fireEvent.click(view.getByRole("button", { name: "Citation only" }));
   });

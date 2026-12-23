@@ -1714,6 +1714,7 @@
       "aiSection": "{section} (KI-generierter Abschnitt)",
       "headingWithAiSection": "{heading} (KI-generierter Abschnitt: {section})"
     },
+    "copyFormats": "Kopierformate",
     "copyMenu": {
       "blockQuoteWithCitation": "Blockzitat mit Fundstelle",
       "citationOnly": "Nur Fundstelle",

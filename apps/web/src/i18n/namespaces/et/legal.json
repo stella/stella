@@ -1714,6 +1714,7 @@
       "aiSection": "{section} (tehisintellektiga loodud osa)",
       "headingWithAiSection": "{heading} (tehisintellektiga loodud osa: {section})"
     },
+    "copyFormats": "Kopeerimise vormingud",
     "copyMenu": {
       "blockQuoteWithCitation": "Plokktsitaat viitega",
       "citationOnly": "Ainult viide",

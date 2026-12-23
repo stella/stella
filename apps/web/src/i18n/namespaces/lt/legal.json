@@ -1714,6 +1714,7 @@
       "aiSection": "{section} (DI sugeneruota dalis)",
       "headingWithAiSection": "{heading} (DI sugeneruota dalis: {section})"
     },
+    "copyFormats": "Kopijavimo formatai",
     "copyMenu": {
       "blockQuoteWithCitation": "Blokinė citata su nuoroda",
       "citationOnly": "Tik nuoroda",

@@ -5,6 +5,7 @@ import { useQuery } from "@tanstack/react-query";
 import { panic } from "better-result";
 import { useTranslations } from "use-intl";
 
+import { READER_COPY_MODES } from "@stll/api-contract/legal-reader-annotations";
 import { formatNationalDecision } from "@stll/citations/national-decision";
 import { quotationMarksFor } from "@stll/citations/quotation";
 import { isPlainPrimaryClick } from "@stll/decision-reader/citation-click";
@@ -17,11 +18,9 @@ import { Button } from "@stll/ui/button";
 import {
   AlertTriangleIcon,
   BookTextIcon,
-  ChevronDownIcon,
   CircleCheckIcon,
-  CopyFromMenuIcon,
 } from "@stll/ui/icons";
-import { Popover, PopoverPanel, PopoverTrigger } from "@stll/ui/popover";
+import { PopoverPanel } from "@stll/ui/popover";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "@stll/ui/tooltip";
 
 import {
@@ -34,8 +33,12 @@ import {
   useAnswerCitedDecisions,
   useAnswerQuoteChecks,
 } from "@/components/chat/chat-decision-citation";
-import { CopyControlFeedback, useCopyControl } from "@/components/copy-control";
-import { CitationCopyOptions } from "@/components/legal-reader/citation-copy-options";
+import { useCopyControl } from "@/components/copy-control";
+import { CopySplitButton } from "@/components/copy-split-button";
+import {
+  CitationCopyOptions,
+  citedQuoteText,
+} from "@/components/legal-reader/citation-copy-options";
 import { decisionCitationMetadata } from "@/components/references/decision-citation-chip.logic";
 import { useOpenDecisionTab } from "@/features/case-law/open-decision-tab";
 import { decisionOptions } from "@/features/case-law/queries/decisions";
@@ -111,6 +114,17 @@ const QuoteAttribution = ({
         : { first: located.paragraph, last: located.paragraph },
     pincite: null,
   });
+  const citedQuote =
+    citation === null
+      ? null
+      : {
+          citation,
+          marks: quotationMarksFor({
+            country: decision.country,
+            language: decision.language,
+          }),
+          quote,
+        };
   const source =
     located.paragraph === null
       ? decision.caseNumber
@@ -167,30 +181,34 @@ const QuoteAttribution = ({
         <BookTextIcon aria-hidden="true" className="size-3.5" />
         {t("chat.answerQuote.showInDecision")}
       </Button>
-      {citation !== null && (
-        <Popover onOpenChange={setCopyOpen} open={copyOpen}>
-          <PopoverTrigger
-            render={<Button className="-my-1" size="xs" variant="ghost" />}
-          >
-            {/* The chosen format confirms here, where the reader pressed. */}
-            <CopyControlFeedback control={quoteCopy} icon={CopyFromMenuIcon} />
-            <ChevronDownIcon aria-hidden="true" className="size-3" />
-          </PopoverTrigger>
-          <PopoverPanel align="start" className="w-auto">
-            <CitationCopyOptions
-              control={quoteCopy}
-              citation={citation}
-              marks={quotationMarksFor({
-                country: decision.country,
-                language: decision.language,
-              })}
-              onCopied={() => {
-                setCopyOpen(false);
-              }}
-              quote={quote}
-            />
-          </PopoverPanel>
-        </Popover>
+      {citedQuote !== null && (
+        <div className="-my-1 inline-flex">
+          {/* The chosen format confirms on Copy, where the reader pressed. */}
+          <CopySplitButton
+            control={quoteCopy}
+            menu={
+              <PopoverPanel align="start" className="w-auto">
+                <CitationCopyOptions
+                  {...citedQuote}
+                  control={quoteCopy}
+                  onCopied={() => {
+                    setCopyOpen(false);
+                  }}
+                />
+              </PopoverPanel>
+            }
+            modes={READER_COPY_MODES}
+            onCopy={(mode) => {
+              detached(
+                quoteCopy.copy(citedQuoteText(citedQuote, mode)),
+                "answer-quote.copy",
+              );
+            }}
+            onOpenChange={setCopyOpen}
+            open={copyOpen}
+            surface="popover"
+          />
+        </div>
       )}
     </figcaption>
   );

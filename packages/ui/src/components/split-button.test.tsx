@@ -1,3 +1,4 @@
+import type { ComponentProps } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 
 import { expect, test } from "bun:test";
@@ -67,3 +68,30 @@ test("a menu disabled with a reason keeps its chevron focusable and says why", (
   expect(chevron).not.toMatch(/\sdisabled(?:=""|\s|>)/u);
   expect(markup).toContain("Saving the answer language");
 });
+
+test.each([
+  { chrome: "framed" },
+  { chrome: "ghost" },
+] as const satisfies readonly Pick<
+  ComponentProps<typeof SplitButton>,
+  "chrome"
+>[])(
+  "the $chrome chrome draws an outline of its own only when framed",
+  (look) => {
+    const markup = renderToStaticMarkup(
+      <SplitButton
+        {...look}
+        menu={null}
+        menuLabel="More create options"
+        onPrimaryClick={() => undefined}
+      >
+        Create document
+      </SplitButton>,
+    );
+    const root = /<div[^>]*data-slot="split-button"[^>]*>/u.exec(markup)?.at(0);
+    expect(root).toBeDefined();
+    expect(root?.includes("hover:border-border")).toBe(
+      look.chrome === "framed",
+    );
+  },
+);

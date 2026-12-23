@@ -1714,6 +1714,7 @@
       "aiSection": "{section} (část vygenerovaná AI)",
       "headingWithAiSection": "{heading} (část vygenerovaná AI: {section})"
     },
+    "copyFormats": "Možnosti kopírování",
     "copyMenu": {
       "blockQuoteWithCitation": "Blokový citát s citací",
       "citationOnly": "Pouze citace",
