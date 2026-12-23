@@ -285,40 +285,32 @@ const sameTarget = (
   );
 
 /**
- * The tier the target holds now, once the caller may change it. A change of
- * one skill's grants holds the skill's row, so two administrators cannot each
- * take the other's away.
+ * Whether the caller may change this skill's grants, read without a lock: a
+ * row lock reaches only skills the caller may edit, and somebody who only
+ * reads this one is told so.
  */
-const authorizeChange = async (
+const requireSkillAdmin = async (
   tx: Transaction,
-  caller: Caller,
-  target: Target,
-): Promise<Result<Grant["tier"] | null, HandlerError>> => {
-  const { organizationId, memberRole } = caller;
-  if (target.skillId === null) {
-    const manager = requireAllSkillsManager(memberRole);
-    if (Result.isError(manager)) {
-      return Result.err(manager.error);
-    }
-  } else {
-    // Unlocked first: a row lock reaches only skills the caller may edit, and
-    // somebody who only reads this one is told so.
-    const [seen] = await tx
-      .select({ scope: agentSkills.scope, tier: callerSkillTier })
-      .from(agentSkills)
-      .where(
-        and(
-          eq(agentSkills.organizationId, organizationId),
-          eq(agentSkills.id, target.skillId),
-        ),
-      )
-      .limit(1);
-    const skill = requireTeamSkill(seen);
-    if (Result.isError(skill)) {
-      return Result.err(skill.error);
-    }
-    if (!mayWriteSkill({ memberRole, skill: skill.value, write: "share" })) {
-      return Result.err(
+  { organizationId, memberRole }: Caller,
+  skillId: SafeId<"agentSkill">,
+): Promise<Result<void, HandlerError>> => {
+  const [seen] = await tx
+    .select({ scope: agentSkills.scope, tier: callerSkillTier })
+    .from(agentSkills)
+    .where(
+      and(
+        eq(agentSkills.organizationId, organizationId),
+        eq(agentSkills.id, skillId),
+      ),
+    )
+    .limit(1);
+  const skill = requireTeamSkill(seen);
+  if (Result.isError(skill)) {
+    return Result.err(skill.error);
+  }
+  return mayWriteSkill({ memberRole, skill: skill.value, write: "share" })
+    ? Result.ok(undefined)
+    : Result.err(
         new HandlerError({
           status: 403,
           code: SKILL_ACCESS_ERROR.forbidden,
@@ -326,30 +318,14 @@ const authorizeChange = async (
             "Only somebody who administers this skill changes who has access. Ask one of them, or an owner or admin of the organization.",
         }),
       );
-    }
-    const locked = await withAggregateRowQuery({
-      aggregate: "agentSkill",
-      id: { id: target.skillId, organizationId },
-      tx,
-      mode: "update",
-      select: (lockTx) =>
-        lockTx
-          .select({
-            id: agentSkills.id,
-            organizationId: agentSkills.organizationId,
-            scope: agentSkills.scope,
-            tier: callerSkillTier,
-          })
-          .from(agentSkills),
-    });
-    const current = locked.rows.at(0);
-    if (
-      !current ||
-      !mayWriteSkill({ memberRole, skill: current, write: "share" })
-    ) {
-      return Result.err(missing());
-    }
-  }
+};
+
+/** The tier the target holds now, if the organization has such a target. */
+const loadHeldTier = async (
+  tx: Transaction,
+  organizationId: SafeId<"organization">,
+  target: Target,
+): Promise<Result<Grant["tier"] | null, HandlerError>> => {
   if (
     target.granteeGroupId !== null &&
     !(await loadGroup(tx, { organizationId, groupId: target.granteeGroupId }))
@@ -598,18 +574,64 @@ const changeAudit = (
   };
 };
 
-/** Gives the target this tier. Repeating it changes and records nothing. */
-export const setSkillAccess = async (
+type SkillAccessChange = Target & {
+  /** What the target holds from now on, or `null` for nothing. */
+  tier: Grant["tier"] | null;
+};
+
+/**
+ * Gives the target this tier or takes its grant away. Repeating it changes and
+ * records nothing. A change of one skill's grants holds the skill's row, so two
+ * administrators cannot each take the other's away.
+ */
+export const changeSkillAccess = async (
   tx: Transaction,
   caller: GrantWriter,
-  { tier, ...target }: Grant,
+  { tier, ...target }: SkillAccessChange,
 ): Promise<Result<void, HandlerError>> => {
-  const { organizationId, recordAuditEvent, userId } = caller;
-  const authorized = await authorizeChange(tx, caller, target);
-  if (Result.isError(authorized)) {
-    return Result.err(authorized.error);
+  const { memberRole, organizationId, recordAuditEvent, userId } = caller;
+  const { skillId } = target;
+  if (tier === null && target.granteeType === "organization") {
+    // Choosing a guideline holds the same lock and checks who has its skill.
+    await withAggregateLock({
+      aggregate: "billingDraftSettings",
+      id: { organizationId },
+      tx,
+    });
   }
-  const held = authorized.value;
+  const allowed =
+    skillId === null
+      ? requireAllSkillsManager(memberRole)
+      : await requireSkillAdmin(tx, caller, skillId);
+  if (Result.isError(allowed)) {
+    return Result.err(allowed.error);
+  }
+  if (skillId !== null) {
+    const locked = await withAggregateRowQuery({
+      aggregate: "agentSkill",
+      id: { id: skillId, organizationId },
+      tx,
+      mode: "update",
+      select: (lockTx) =>
+        lockTx
+          .select({
+            id: agentSkills.id,
+            organizationId: agentSkills.organizationId,
+            scope: agentSkills.scope,
+            tier: callerSkillTier,
+          })
+          .from(agentSkills),
+    });
+    const skill = locked.rows.at(0);
+    if (!skill || !mayWriteSkill({ memberRole, skill, write: "share" })) {
+      return Result.err(missing());
+    }
+  }
+  const loaded = await loadHeldTier(tx, organizationId, target);
+  if (Result.isError(loaded)) {
+    return Result.err(loaded.error);
+  }
+  const held = loaded.value;
   if (held === tier) {
     return Result.ok(undefined);
   }
@@ -622,66 +644,30 @@ export const setSkillAccess = async (
   if (Result.isError(kept)) {
     return kept;
   }
-  await tx
-    .insert(grants)
-    .values({ ...target, tier, organizationId, createdBy: userId })
-    .onConflictDoUpdate({
-      target: [
-        grants.organizationId,
-        grants.skillId,
-        grants.granteeType,
-        grants.granteeGroupId,
-        grants.granteeUserId,
-      ],
-      set: { tier },
-    });
+  if (tier === null) {
+    const open = await refuseRestrictingGuideline(tx, organizationId, target);
+    if (Result.isError(open)) {
+      return open;
+    }
+    await tx.delete(grants).where(sameTarget(organizationId, target));
+  } else {
+    await tx
+      .insert(grants)
+      .values({ ...target, tier, organizationId, createdBy: userId })
+      .onConflictDoUpdate({
+        target: [
+          grants.organizationId,
+          grants.skillId,
+          grants.granteeType,
+          grants.granteeGroupId,
+          grants.granteeUserId,
+        ],
+        set: { tier },
+      });
+  }
   await recordAuditEvent(
     tx,
     changeAudit(organizationId, { target, held, next: tier }),
-  );
-  return Result.ok(undefined);
-};
-
-/** Takes the target's grant away. Repeating it changes and records nothing. */
-export const removeSkillAccess = async (
-  tx: Transaction,
-  caller: GrantWriter,
-  target: Target,
-): Promise<Result<void, HandlerError>> => {
-  const { organizationId, recordAuditEvent } = caller;
-  if (target.granteeType === "organization") {
-    // Choosing a guideline holds the same lock and checks who has its skill.
-    await withAggregateLock({
-      aggregate: "billingDraftSettings",
-      id: { organizationId },
-      tx,
-    });
-  }
-  const authorized = await authorizeChange(tx, caller, target);
-  if (Result.isError(authorized)) {
-    return Result.err(authorized.error);
-  }
-  const held = authorized.value;
-  if (held === null) {
-    return Result.ok(undefined);
-  }
-  const kept = await refuseLosingLastAdmin(tx, {
-    caller,
-    target,
-    held,
-    next: null,
-  });
-  if (Result.isError(kept)) {
-    return kept;
-  }
-  const open = await refuseRestrictingGuideline(tx, organizationId, target);
-  if (Result.isError(open)) {
-    return open;
-  }
-  await tx.delete(grants).where(sameTarget(organizationId, target));
-  await recordAuditEvent(
-    tx,
-    changeAudit(organizationId, { target, held, next: null }),
   );
   return Result.ok(undefined);
 };

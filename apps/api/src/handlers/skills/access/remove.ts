@@ -2,7 +2,7 @@ import { Result } from "better-result";
 
 import { resultTx } from "@/api/db/safe-db";
 import { skillRealtimeUpdates } from "@/api/handlers/realtime-resource-sets";
-import { removeSkillAccess } from "@/api/lib/agent-skills/grant-store";
+import { changeSkillAccess } from "@/api/lib/agent-skills/grant-store";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 
 import { removeAccessBody } from "./common";
@@ -40,7 +40,7 @@ const removeAccess = createSafeRootHandler(
       resultTx(
         safeDb,
         async (tx) =>
-          await removeSkillAccess(
+          await changeSkillAccess(
             tx,
             {
               organizationId: session.activeOrganizationId,
@@ -48,7 +48,7 @@ const removeAccess = createSafeRootHandler(
               memberRole,
               recordAuditEvent,
             },
-            body,
+            { ...body, tier: null },
           ),
       ),
     );
