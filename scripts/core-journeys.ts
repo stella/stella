@@ -9,7 +9,7 @@ import nodePath from "node:path";
 import { parseArgs } from "node:util";
 import * as v from "valibot";
 
-import { isBrowserWrite, WRITE_DOMAIN } from "../apps/web/e2e/core/evidence";
+import { isBrowserWrite, writeDomain } from "../apps/web/e2e/core/evidence";
 import {
   CORE_WORKFLOW,
   REQUIRED_EVIDENCE,
@@ -132,7 +132,7 @@ export const uncoveredDomains = (
   const covered = new Set<string | null>(
     passed.flatMap((tag) =>
       REQUIRED_EVIDENCE[tag].flatMap((kind) =>
-        isBrowserWrite(kind) ? [WRITE_DOMAIN[kind]] : [],
+        isBrowserWrite(kind) ? [writeDomain(kind)] : [],
       ),
     ),
   );

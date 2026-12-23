@@ -11,6 +11,7 @@ import {
   apiStatus,
 } from "../helpers/api";
 import { findFileFieldForProperty, readEntity } from "../helpers/docx";
+import { dropNativeFiles } from "../helpers/native-file-drop";
 import type { ApiOk } from "../helpers/route-mock";
 import { openSavedView } from "../helpers/saved-views";
 import { expect, test } from "../helpers/test";
@@ -26,50 +27,6 @@ import {
 } from "../helpers/workspace";
 
 const DOCX_PATH = path.resolve(import.meta.dirname, "../fixtures/simple.docx");
-
-type DragData = {
-  dragOperationsMask: number;
-  files: string[];
-  items: never[];
-};
-
-const dropNativeFiles = async (
-  page: Page,
-  point: { x: number; y: number },
-  data: DragData,
-) => {
-  const cdp = await page.context().newCDPSession(page);
-  await cdp.send("Input.dispatchDragEvent", {
-    type: "dragEnter",
-    ...point,
-    data,
-  });
-  await cdp.send("Input.dispatchDragEvent", {
-    type: "dragOver",
-    ...point,
-    data,
-  });
-  // Drop targets are resolved on dragenter and dragover. A drop zone that
-  // re-registers mid-drag (the Files view re-renders when its listing
-  // arrives) is found only by a later dragover; a real drag sends dragover
-  // continuously, so let two frames pass and hover again before dropping.
-  await page.evaluate(
-    async () =>
-      await new Promise<void>((resolve) => {
-        requestAnimationFrame(() => {
-          requestAnimationFrame(() => {
-            resolve();
-          });
-        });
-      }),
-  );
-  await cdp.send("Input.dispatchDragEvent", {
-    type: "dragOver",
-    ...point,
-    data,
-  });
-  await cdp.send("Input.dispatchDragEvent", { type: "drop", ...point, data });
-};
 
 const openFilesView = async (
   page: Page,

@@ -292,8 +292,8 @@ const SavedVersion = ({ className }: { className: string }) => {
   );
 };
 
-export const WelcomeScene = () => (
-  <Scene name="welcome">
+const SavedWorkScene = () => (
+  <Scene name="saved-work">
     <DocumentSheet className="absolute start-14 -end-24 top-18 -bottom-10" />
     <SavedVersion className="absolute start-8 bottom-32" />
     <SampleDictation className="absolute end-8 bottom-12" />
@@ -700,7 +700,7 @@ export const DoneScene = ({
   trayLocation: OnboardingSnapshot["trayLocation"];
 }) =>
   trayLocation === null ? (
-    <WelcomeScene />
+    <SavedWorkScene />
   ) : (
     <Scene name="done">
       <TrayLocationPreview

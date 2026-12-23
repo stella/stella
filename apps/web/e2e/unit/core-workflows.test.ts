@@ -5,12 +5,23 @@ import {
 } from "@playwright/test";
 import { panic } from "better-result";
 import { expect, onTestFinished, test } from "bun:test";
+import { readdirSync } from "node:fs";
+import nodePath from "node:path";
 
 import {
   AUDIT_ACTION,
   AUDIT_RESOURCE_TYPE,
 } from "@stll/api-contract/audit-log";
 
+import { accessArea } from "../core/areas/access";
+import type { WorkflowArea } from "../core/areas/area";
+import { chatArea } from "../core/areas/chat";
+import { contactsArea } from "../core/areas/contacts";
+import { documentsArea } from "../core/areas/documents";
+import { emailArea } from "../core/areas/email";
+import { legalArea } from "../core/areas/legal";
+import { mattersArea } from "../core/areas/matters";
+import { moneyArea } from "../core/areas/money";
 import {
   EVIDENCE_ANNOTATION,
   MOCK_ANNOTATION,
@@ -22,6 +33,7 @@ import {
 } from "../core/evidence";
 import {
   CORE_WORKFLOW,
+  missingEvidence,
   REQUIRED_EVIDENCE,
   workflowFailures,
 } from "../core/workflows";
@@ -40,6 +52,66 @@ const passing = Object.values(CORE_WORKFLOW).map((tag) => ({
     },
   ],
 }));
+
+test("no area replaces a name, a tag or a request that another area registers", () => {
+  const areas: Record<string, WorkflowArea> = {
+    access: accessArea,
+    chat: chatArea,
+    contacts: contactsArea,
+    documents: documentsArea,
+    email: emailArea,
+    legal: legalArea,
+    matters: mattersArea,
+    money: moneyArea,
+  };
+  expect(
+    readdirSync(nodePath.join(import.meta.dir, "../core/areas")).toSorted(),
+  ).toEqual(
+    ["area", ...Object.keys(areas)].map((area) => `${area}.ts`).toSorted(),
+  );
+
+  const registered = Object.values(areas);
+  // The type cannot refuse a stray key in an area without journeys.
+  for (const { tags: own, required } of registered) {
+    expect(Object.keys(required).toSorted()).toEqual(
+      Object.values(own).toSorted(),
+    );
+  }
+  // The browser may ask for what the test also reads for itself.
+  const requests = registered.flatMap(({ writes, reads }) =>
+    [...Object.values(writes), ...Object.values(reads)].map(({ pattern }) =>
+      pattern.source.replaceAll(/\?<\w+>/gu, ""),
+    ),
+  );
+  const tags = registered.flatMap((area) => Object.values(area.tags));
+  expect(tags.toSorted()).toEqual(Object.values(CORE_WORKFLOW).toSorted());
+  for (const names of [
+    registered.flatMap((area) => Object.keys(area.tags)),
+    registered.flatMap(({ writes, asks, reads }) => [
+      ...Object.keys(writes),
+      ...Object.keys(asks),
+      ...Object.keys(reads),
+    ]),
+    tags,
+    requests,
+  ]) {
+    expect(names.length).toBeGreaterThan(0);
+    expect(
+      names.filter((name, index) => names.indexOf(name) !== index),
+    ).toEqual([]);
+  }
+});
+
+test("a journey names the evidence its own run did not show", () => {
+  for (const { tags, results } of passing) {
+    const annotations = results[0]?.annotations ?? panic("Missing annotations");
+    expect(missingEvidence({ tags, annotations })).toEqual([]);
+    expect(missingEvidence({ tags, annotations: [] })).toEqual([
+      expect.stringContaining(tags[0] ?? panic("Missing tag")),
+    ]);
+  }
+  expect(missingEvidence({ tags: ["@visual"], annotations: [] })).toEqual([]);
+});
 
 test("each workflow needs its own first-attempt success", () => {
   expect(workflowFailures(passing)).toEqual([]);
@@ -278,21 +350,19 @@ test("skill evidence requires one access for the edited skill after the turn and
   };
   const path = `audit-logs?${new URLSearchParams(access)}`;
   const page = { items: [access], nextCursor: null };
-  for (const body of [
-    { name: "Review" },
-    { description: "Check terms" },
-    { enabled: true },
-  ]) {
+  const write = (method: "PATCH" | "POST", route: string) =>
     workflow.response({
       ok,
       request: () => ({
-        method: () => "PATCH",
-        url: () => "http://localhost/v1/skills/one",
-        postDataJSON: () => body,
+        method: () => method,
+        url: () => `http://localhost/v1/skills/${route}`,
       }),
       serverAddr: async () => ({ ipAddress: "127.0.0.1", port: 3001 }),
     });
-  }
+  write("PATCH", "one");
+  write("PATCH", "one");
+  write("POST", "other/publish");
+  write("POST", "one/publish");
   await read("skills/one", saved);
   reload();
   await read(path, page);

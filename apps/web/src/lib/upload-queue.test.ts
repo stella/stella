@@ -2,7 +2,7 @@ import { describe, expect, jest, test } from "bun:test";
 
 import { restoreRealTimers } from "@stll/property-testing/fake-timers";
 
-import { APIError } from "@/lib/errors/api";
+import { APIError, toAPIError } from "@/lib/errors/api";
 import { UploadFileSizeError } from "@/lib/files/upload-file-validation";
 import { uploadFailureDisposition, UploadQueue } from "@/lib/upload-queue";
 
@@ -570,6 +570,11 @@ describe("retryFailed", () => {
     expect(uploadFailureDisposition(httpError(400))).toBe("permanent");
     expect(uploadFailureDisposition(httpError(429))).toBe("retryable");
     expect(uploadFailureDisposition(httpError(503))).toBe("retryable");
+    const noAnswer = (kind: "network" | "timeout" | "aborted") =>
+      toAPIError({ kind, status: 0, value: null });
+    expect(uploadFailureDisposition(noAnswer("network"))).toBe("retryable");
+    expect(uploadFailureDisposition(noAnswer("timeout"))).toBe("retryable");
+    expect(uploadFailureDisposition(noAnswer("aborted"))).toBe("permanent");
     expect(uploadFailureDisposition(new TypeError("network unavailable"))).toBe(
       "retryable",
     );

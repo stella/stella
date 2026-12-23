@@ -591,6 +591,7 @@ const RateEditorDialog = ({
   owner,
   writes,
 }: EditorDialogProps & { owner: RateOwner; writes: RateWrites }) => {
+  const t = useTranslations();
   const [selectedTableId, setSelectedTableId] = useState<string | null>(null);
 
   return (
@@ -603,7 +604,10 @@ const RateEditorDialog = ({
       }}
       open={open}
     >
-      <DialogPopup className="max-w-lg">
+      <DialogPopup
+        aria-label={t(RATE_TABLE_LABELS[owner.scope].heading)}
+        className="max-w-lg"
+      >
         <BlockingSubmissionGroup>
           <div className="p-4">
             <RateTablesEditor

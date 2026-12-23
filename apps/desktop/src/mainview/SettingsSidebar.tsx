@@ -15,7 +15,7 @@ import { cn } from "@stll/ui/utils";
 
 import { DesktopSidebarFooter } from "../shared/DesktopSidebarFooter";
 import type { SidebarAccount } from "../shared/DesktopSidebarFooter";
-import { FEATURE_ICONS } from "../shared/FeatureIcon";
+import { FEATURE_ICONS } from "../shared/feature-icons";
 import { accountDisplay, accountStatusTone } from "./account-presentation";
 import type { DesktopAccountState } from "./account-presentation";
 import { isClosingPage } from "./settings-pages";

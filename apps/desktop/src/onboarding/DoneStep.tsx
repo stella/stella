@@ -7,7 +7,7 @@ import { ListItemDescription, ListItemMedia } from "@stll/ui/list";
 import { Separator } from "@stll/ui/separator";
 
 import { PermissionsSection } from "../mainview/PermissionsSection";
-import { FEATURE_ICONS } from "../shared/FeatureIcon";
+import { FEATURE_ICONS } from "../shared/feature-icons";
 import { holdKeyCaps } from "../shared/hold-key";
 import { IconRow } from "../shared/IconRow";
 import { Keycaps } from "../shared/Keycaps";

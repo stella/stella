@@ -591,6 +591,7 @@
       "OpenAILogoIcon",
       "XLogoIcon"
     ],
+    "./brand-opening": ["BrandOpening"],
     "./breadcrumb": [
       "Breadcrumb",
       "BreadcrumbEllipsis",
