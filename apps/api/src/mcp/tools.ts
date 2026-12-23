@@ -34,6 +34,7 @@ import { failureSink } from "@/api/lib/observability/failure";
 import { observeFailure } from "@/api/lib/observability/observe-failure";
 import { withMcpPublicReadAdmission } from "@/api/lib/rate-limit/mcp-public-read-admission";
 import { recordLibraryUsesAfterCommit } from "@/api/lib/templates/library-usage/record";
+import { admitAgentRunCall } from "@/api/mcp/agent-run-calls";
 import type { McpMode } from "@/api/mcp/constants";
 import {
   bindApprovedMcpAuditContext,
@@ -817,10 +818,18 @@ const dispatchCurrentMcpToolCall = async ({
           if (gate.type === "refused") {
             return serializeForSurface(gate.refusal);
           }
+          const admission = await admitAgentRunCall({
+            args,
+            context: authorizedContext,
+            definition: staticTool,
+          });
+          if (admission.type === "refused") {
+            return serializeForSurface(admission.refusal);
+          }
           const executionContext =
             gate.approval === "confirmed"
-              ? bindApprovedMcpAuditContext(authorizedContext)
-              : authorizedContext;
+              ? bindApprovedMcpAuditContext(admission.context)
+              : admission.context;
           const response = await runToolWithRealtime({
             args: normalizedArgs,
             context: executionContext,

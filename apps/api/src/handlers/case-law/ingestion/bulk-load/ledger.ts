@@ -1,6 +1,15 @@
 import { panic, Result } from "better-result";
-import { and, asc, eq, isNotNull, isNull, type SQL, sql } from "drizzle-orm";
-import type { PgUpdateSetSource } from "drizzle-orm/pg-core";
+import {
+  and,
+  asc,
+  eq,
+  exists,
+  isNotNull,
+  isNull,
+  type SQL,
+  sql,
+} from "drizzle-orm";
+import { alias, type PgUpdateSetSource } from "drizzle-orm/pg-core";
 import { isDeepStrictEqual } from "node:util";
 
 import { chunk as chunkItems } from "@stll/concurrency/chunk";
@@ -25,6 +34,7 @@ import {
 import type { SafeId } from "@/api/lib/branded-types";
 import type { ExclusiveCitationGraphTransaction } from "@/api/lib/case-law/citation-graph-transaction";
 import { fitsColumn } from "@/api/lib/db/column-width";
+import { asIngestionRole } from "@/api/lib/db/ingestion-role";
 import { readBounded } from "@/api/lib/db/read-bounded";
 import { abortTransaction } from "@/api/lib/db/transaction-abort";
 
@@ -93,6 +103,8 @@ const shardWhere = ({ sourceId, runId, shardId }: BulkLoadShardKey) =>
     eq(caseLawBulkLoadShards.runId, runId),
     eq(caseLawBulkLoadShards.shardId, shardId),
   );
+
+const isNotRestored = sql`${caseLawBulkLoadShards.finalization} ->> 'outcome' IS DISTINCT FROM 'restored'`;
 
 const updateBulkLoadShardTx = async (
   tx: Transaction,
@@ -242,6 +254,14 @@ export const openBulkLoadShardTx = async (
       }),
     );
   }
+  if (row.finalization?.outcome === "restored") {
+    return Result.err(
+      new BulkLoadRefusedError({
+        message: `Shard ${key.shardId} of run ${key.runId} was restored; transform the part again to ${writes} its decisions`,
+        refusal: { type: "ledger-mismatch" },
+      }),
+    );
+  }
   const pinned = completeVersions(row.finalization?.versions);
   if (
     (pinned && !isDeepStrictEqual(versions, pinned)) ||
@@ -302,8 +322,9 @@ const ledgerMoved = (key: BulkLoadShardKey, fromRecord: number) =>
   });
 
 /**
- * Check, first in a chunk's transaction, that the shard still stands at the
- * chunk's `fromRecord`, and abort the transaction whole (`ledger-moved`)
+ * Check, first in a chunk's transaction, that no restore wrote over the
+ * shard's part (`ledger-mismatch`) and that the shard still stands at the
+ * chunk's `fromRecord` (`ledger-moved`), and abort the transaction whole
  * otherwise: a second load of the shard stops before any row work instead
  * of after it. A plain read: chunk transactions run one at a time inside the
  * exclusive graph gate, which the transaction's type proves it holds, so the
@@ -314,12 +335,39 @@ export const claimBulkLoadChunkTx = async (
   tx: ExclusiveCitationGraphTransaction<Transaction>,
   { key, fromRecord }: { key: BulkLoadShardKey; fromRecord: number },
 ): Promise<void> => {
+  const ofPart = alias(caseLawBulkLoadShards, "of_part");
   const [row] = await tx
-    .select({ nextRecord: caseLawBulkLoadShards.nextRecord })
+    .select({
+      nextRecord: caseLawBulkLoadShards.nextRecord,
+      // The whole part: a restore marks the shards opened before it, and a
+      // load still running may open the next one after it.
+      isPartRestored: exists(
+        tx
+          .select({ shardId: ofPart.shardId })
+          .from(ofPart)
+          .where(
+            and(
+              eq(ofPart.sourceId, caseLawBulkLoadShards.sourceId),
+              eq(ofPart.runId, caseLawBulkLoadShards.runId),
+              eq(ofPart.extract, caseLawBulkLoadShards.extract),
+              eq(ofPart.part, caseLawBulkLoadShards.part),
+              sql`${ofPart.finalization} ->> 'outcome' = 'restored'`,
+            ),
+          ),
+      ).mapWith(Boolean),
+    })
     .from(caseLawBulkLoadShards)
     .where(shardWhere(key));
   if (row === undefined) {
     panic(`Shard ${key.shardId} of run ${key.runId} was never opened`);
+  }
+  if (row.isPartRestored) {
+    abortTransaction(
+      new BulkLoadRefusedError({
+        message: `The part of shard ${key.shardId} of run ${key.runId} was restored; the run loads nothing more`,
+        refusal: { type: "ledger-mismatch" },
+      }),
+    );
   }
   if (row.nextRecord !== fromRecord) {
     abortTransaction(ledgerMoved(key, fromRecord));
@@ -409,7 +457,8 @@ export const recordBulkLoadChunkTx = async (
  * Record that a loaded shard's objects carry the loaded tag, so their expiry
  * may take them. Only a shard whose every decision committed may be marked
  * (`case_law_bulk_load_shards_marked`); marking again keeps the first time.
- * False when the shard is not loaded, or no load opened it.
+ * False when the shard is not loaded, no load opened it, or a restore wrote
+ * over it since: that mark stays.
  */
 export const markBulkLoadShardObjectsTx = async (
   tx: Transaction,
@@ -427,9 +476,101 @@ export const markBulkLoadShardObjectsTx = async (
       : {
           objectsMarkedAt: sql`COALESCE(${shards.objectsMarkedAt}, now())`,
         },
-    where: isNotNull(shards.loadedAt),
+    where: and(isNotNull(shards.loadedAt), isNotRestored),
   });
   return marked.length === 1;
+};
+
+/**
+ * Record that a restore wrote saved states back over a part's load, in the
+ * transaction that writes them: the part is not loaded any more, however far
+ * the restore got, and no rerun of the load makes it so.
+ */
+export const markBulkPartRestoredTx = async (
+  tx: ExclusiveCitationGraphTransaction<Transaction>,
+  {
+    sourceId,
+    runId,
+    extract,
+    part,
+  }: {
+    sourceId: SafeId<"caseLawSource">;
+    runId: string;
+    extract: string;
+    part: string;
+  },
+): Promise<void> => {
+  const { finalization } = caseLawBulkLoadShards;
+  // audit: skip — bulk load progress bookkeeping for public case-law data
+  await tx
+    .update(caseLawBulkLoadShards)
+    .set({
+      finalization: sql`COALESCE(${finalization}, '{}'::jsonb) || '{"outcome":"restored"}'::jsonb`,
+      updatedAt: sql`now()`,
+    })
+    .where(
+      and(
+        eq(caseLawBulkLoadShards.sourceId, sourceId),
+        eq(caseLawBulkLoadShards.runId, runId),
+        eq(caseLawBulkLoadShards.extract, extract),
+        eq(caseLawBulkLoadShards.part, part),
+        isNotRestored,
+      ),
+    );
+};
+
+/**
+ * Whether a run's load of a part ended and stands. The ledger holds only the shards a
+ * load opened, so rows that are all loaded may be the first few of a part. A
+ * load marks its shards' objects, or records why it keeps them, only once
+ * every shard of the part is loaded: that is what tells an ended load. A
+ * restore that wrote anything back takes it away again.
+ *
+ * Read as the ingestion role: the ledger admits no other, and to its owner it
+ * would look empty.
+ */
+export const isBulkPartLoadedTx = async (
+  tx: Transaction,
+  {
+    sourceId,
+    runId,
+    part,
+  }: { sourceId: SafeId<"caseLawSource">; runId: string; part: string },
+): Promise<boolean> => {
+  const read = await asIngestionRole(
+    tx,
+    async () =>
+      await readBounded(
+        tx
+          .select({
+            objectsMarkedAt: caseLawBulkLoadShards.objectsMarkedAt,
+            finalization: caseLawBulkLoadShards.finalization,
+          })
+          .from(caseLawBulkLoadShards)
+          .where(
+            and(
+              eq(caseLawBulkLoadShards.sourceId, sourceId),
+              eq(caseLawBulkLoadShards.runId, runId),
+              eq(caseLawBulkLoadShards.part, part),
+            ),
+          ),
+        BULK_PART_SHARDS_MAX,
+      ),
+  );
+  if (read.type === "overflow") {
+    return panic(
+      `Part ${part} of run ${runId} holds more than ${BULK_PART_SHARDS_MAX} ledger shards`,
+    );
+  }
+  return (
+    read.rows.length > 0 &&
+    read.rows.every(
+      ({ finalization, objectsMarkedAt }) =>
+        finalization?.outcome !== "restored" &&
+        (objectsMarkedAt !== null ||
+          finalization?.outcome === "retained-unversioned"),
+    )
+  );
 };
 
 /**

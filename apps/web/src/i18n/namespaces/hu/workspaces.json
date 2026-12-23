@@ -3,6 +3,7 @@
     "addressNotConfigured": "Cím létrehozása előtt állítsa be a bejövő levelezést.",
     "addressTitle": "Ügy e-mail-címe",
     "assertedOriginal": "Eredeti fejlécek (a továbbító közlése szerint)",
+    "attachmentCountMismatch": "Mellékletek az eredeti üzenetben: {expected, number}. Itt mentve: {linked, number}. Ellenőrizze az eredeti üzenetet.",
     "authResults": {
       "fail": "Sikertelen",
       "pass": "Sikeres",

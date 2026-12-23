@@ -76,6 +76,7 @@ export const STELLA_MCP_TOOL_NAMES = [
   "read_site_notes",
   "save_site_notes",
   "search_memory",
+  "remember",
   "list_time_entries",
   "save_time_entry",
   "delete_time_entry",

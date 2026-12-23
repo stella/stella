@@ -3,6 +3,7 @@
     "addressNotConfigured": "Seadistage enne aadressi loomist sissetulev kirjavahetus.",
     "addressTitle": "Toimiku e-posti aadress",
     "assertedOriginal": "Algsed päised (edasi saatja esitatud)",
+    "attachmentCountMismatch": "Algse sõnumi manuseid: {expected, number}. Siin salvestatud: {linked, number}. Kontrollige algset sõnumit.",
     "authResults": {
       "fail": "Ebaõnnestunud",
       "pass": "Läbitud",

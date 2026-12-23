@@ -1,7 +1,9 @@
 import { panic, Result } from "better-result";
 import * as v from "valibot";
 
+import { compareCodeUnit } from "@stll/collation";
 import type { VerdictKind } from "@stll/db-load-gate/health";
+import { sha256Hex } from "@stll/sha256/bun";
 
 import type { ScopedDb } from "@/api/db/safe-db-types";
 import type {
@@ -63,6 +65,8 @@ export type BulkPartSurvey = {
       writes: "replace";
       /** Stored decisions whose text the record changes. */
       textChanged: number;
+      /** Some of them, drawn over the whole part, for a reader to compare. */
+      textChangedSample: SafeId<"caseLawDecision">[];
       /**
        * Stored decisions with the same text whose document structure,
        * columns, identifiers, judges or warnings the record changes.
@@ -159,9 +163,33 @@ const textChangeStated = (
 type ReplaceOutcome =
   "textChanged" | "structureOnly" | "parserVersionOnly" | "unchanged";
 
+const TEXT_CHANGED_SAMPLE_MAX = 30;
+
 type ReplaceTally = {
   outcomes: Map<ReplaceOutcome, number>;
+  /** The lowest draws so far, lowest first. */
+  textChangedSample: { draw: string; decisionId: SafeId<"caseLawDecision"> }[];
   exceptions: Map<CaseLawBulkLoadExceptionKind, number>;
+};
+
+/**
+ * Count one compared document. The sample is drawn by the hash of the
+ * decision's id, so it spreads over the part and a rerun names the same ones.
+ */
+const countDocument = (
+  { outcomes, textChangedSample }: ReplaceTally,
+  decisionId: SafeId<"caseLawDecision">,
+  changed: boolean,
+): void => {
+  count(outcomes, changed ? "textChanged" : "structureOnly");
+  if (!changed) {
+    return;
+  }
+  textChangedSample.push({ draw: sha256Hex(decisionId), decisionId });
+  textChangedSample.sort((left, right) =>
+    compareCodeUnit(left.draw, right.draw),
+  );
+  textChangedSample.splice(TEXT_CHANGED_SAMPLE_MAX);
 };
 
 /**
@@ -174,8 +202,9 @@ type ReplaceTally = {
 const surveyReplaceChunk = async (
   { read, signal, ...source }: SurveyContext,
   { grant, members, records }: SurveyedChunk,
-  { outcomes, exceptions }: ReplaceTally,
+  tally: ReplaceTally,
 ): Promise<Result<void, BulkLoadRefusedError>> => {
+  const { outcomes, exceptions } = tally;
   const comparable = replaceRecordsOf(records);
   if (comparable.isErr()) {
     return Result.err(comparable.error);
@@ -209,7 +238,7 @@ const surveyReplaceChunk = async (
     if (changed === null) {
       untold.push({ plan, record });
     } else {
-      count(outcomes, changed ? "textChanged" : "structureOnly");
+      countDocument(tally, plan.decisionId, changed);
     }
   }
   const texts = await readStoredTextDigests({
@@ -231,7 +260,7 @@ const surveyReplaceChunk = async (
     // One text is decoded at a time, bounding memory.
     const changed =
       stored.value !== textDigest(await recordText(members, record));
-    count(outcomes, changed ? "textChanged" : "structureOnly");
+    countDocument(tally, plan.decisionId, changed);
   }
   return Result.ok(undefined);
 };
@@ -302,7 +331,11 @@ export const surveyBulkLoadPart = async ({
   let decisions = 0;
   let loadable = 0;
   const insertExceptions = new Map<BulkPrecheckExceptionKind, number>();
-  const replace: ReplaceTally = { outcomes: new Map(), exceptions: new Map() };
+  const replace: ReplaceTally = {
+    outcomes: new Map(),
+    textChangedSample: [],
+    exceptions: new Map(),
+  };
   const quarantined = new Map<string, number>();
   const surveyInsertChunk = async ({
     grant,
@@ -415,6 +448,9 @@ export const surveyBulkLoadPart = async ({
           ...surveyedPart,
           writes,
           textChanged: counted("textChanged"),
+          textChangedSample: replace.textChangedSample.map(
+            ({ decisionId }) => decisionId,
+          ),
           structureOnly: counted("structureOnly"),
           parserVersionOnly: counted("parserVersionOnly"),
           unchanged: counted("unchanged"),

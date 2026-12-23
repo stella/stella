@@ -3,12 +3,15 @@ import fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 
-import { readerCopyMenuBox } from "@/components/legal-reader/annotations/reader-copy-menu.logic";
+import {
+  READER_COPY_MENU_MARGIN_PX,
+  readerCopyMenuBox,
+} from "@/components/legal-reader/annotations/reader-copy-menu.logic";
 
 test.each([
   {
-    bar: { bottom: 80, left: 20, top: 40, width: 300 },
-    expected: { left: 20, opensUp: false, top: 84, width: 300 },
+    bar: { bottom: 80, left: 10, top: 40, width: 300 },
+    expected: { left: 10, opensUp: false, top: 84, width: 300 },
     name: "matches a toolbar wider than the minimum",
   },
   {
@@ -18,12 +21,12 @@ test.each([
   },
   {
     bar: { bottom: 80, left: 200, top: 40, width: 100 },
-    expected: { left: 80, opensUp: false, top: 84, width: 240 },
+    expected: { left: 72, opensUp: false, top: 84, width: 240 },
     name: "shifts a widened menu left to stay in the viewport",
   },
   {
     bar: { bottom: 80, left: -20, top: 40, width: 500 },
-    expected: { left: 0, opensUp: false, top: 84, width: 320 },
+    expected: { left: 8, opensUp: false, top: 84, width: 304 },
     name: "clips a toolbar wider than the viewport",
   },
   {
@@ -42,15 +45,15 @@ test.each([
   ).toEqual(expected);
 });
 
-test("reader copy menu stays in the viewport at its minimum width", () => {
+test("reader copy menu keeps its margin on both sides of the viewport", () => {
   const TEST_MAX_PX = 2000;
   assertProperty(
-    "reader copy menu stays in the viewport at its minimum width",
+    "reader copy menu keeps its margin on both sides of the viewport",
     fc.property(
       fc.integer({ min: -TEST_MAX_PX, max: TEST_MAX_PX }),
       fc.integer({ min: 0, max: TEST_MAX_PX }),
       fc.integer({ min: 0, max: TEST_MAX_PX }),
-      fc.integer({ min: 1, max: TEST_MAX_PX }),
+      fc.integer({ min: 2 * READER_COPY_MENU_MARGIN_PX, max: TEST_MAX_PX }),
       (barLeft, barWidth, menuWidth, viewportWidth) => {
         const box = readerCopyMenuBox({
           bar: { bottom: 80, left: barLeft, top: 40, width: barWidth },
@@ -58,13 +61,17 @@ test("reader copy menu stays in the viewport at its minimum width", () => {
           menuWidth,
           viewport: { height: 600, width: viewportWidth },
         });
-        expect(box.left).toBeGreaterThanOrEqual(0);
-        expect(box.left + box.width).toBeLessThanOrEqual(viewportWidth);
+        const end = viewportWidth - READER_COPY_MENU_MARGIN_PX;
+        expect(box.left).toBeGreaterThanOrEqual(READER_COPY_MENU_MARGIN_PX);
+        expect(box.left + box.width).toBeLessThanOrEqual(end);
         expect(box.width).toBeGreaterThanOrEqual(
-          Math.min(menuWidth, viewportWidth),
+          Math.min(menuWidth, end - READER_COPY_MENU_MARGIN_PX),
         );
         // A menu that fits keeps the toolbar's left edge.
-        if (barLeft >= 0 && barLeft + box.width <= viewportWidth) {
+        if (
+          barLeft >= READER_COPY_MENU_MARGIN_PX &&
+          barLeft + box.width <= end
+        ) {
           expect(box.left).toBe(barLeft);
         }
       },

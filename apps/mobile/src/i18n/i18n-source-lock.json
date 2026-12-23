@@ -1085,7 +1085,6 @@
   "signIn.errors.denied": "The sign-in was not approved.",
   "signIn.errors.failed": "The sign-in did not finish. Try again.",
   "signIn.errors.unreachable": "No stella server answered at this address.",
-  "signIn.headline": "Clarity for every case.",
   "signIn.options": "Sign-in options",
   "signIn.serverDescription": "The app signs in to stella. Name another server only if your organisation runs its own.",
   "signIn.serverLabel": "Server address",

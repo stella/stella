@@ -315,6 +315,7 @@ const buildContext = (tx: ScriptedReads): AuthorizedMcpRequestContext => {
         type: "chat",
         contextMode: "private",
         matterIds: [toSafeId<"workspace">(WS)],
+        memoryOrigin: null,
       },
       memberRole: sessionMemberRole("owner"),
       organizationId: ORGANIZATION_ID,

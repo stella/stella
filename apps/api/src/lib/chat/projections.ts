@@ -3374,6 +3374,7 @@ export const UPDATE_ORGANIZATION_SETTINGS_PROJECTION = v.strictObject({
   matterNumberingEnabled: v.optional(v.boolean()),
   notificationDetailsHidden: v.optional(v.boolean()),
   documentNamePattern: v.optional(v.nullable(v.string())),
+  citationStyle: v.optional(v.nullable(v.string())),
   promptCachingEnabled: v.optional(v.boolean()),
   documentProcessingMode: v.optional(v.string()),
   memoryExtractionEnabled: v.optional(v.boolean()),

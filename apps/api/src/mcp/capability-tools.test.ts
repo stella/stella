@@ -24,6 +24,7 @@ import {
   searchHistoryOwners,
   searchHistoryTombstones,
 } from "@/api/db/schema";
+import type { SnapshotSafeDb } from "@/api/db/scoped";
 import { env } from "@/api/env";
 import {
   READ_TOOL_REF_FIELD_MAP,
@@ -253,7 +254,7 @@ const createContext = ({
   memberRole?: AuthorizedMcpRequestContext["memberRole"];
   pinServerValidatedWorkspaceId?: AuthorizedMcpRequestContext["pinServerValidatedWorkspaceId"];
   scopedDb?: AuthorizedMcpRequestContext["scopedDb"];
-  safeDb?: AuthorizedMcpRequestContext["safeDb"];
+  safeDb?: SnapshotSafeDb;
   archivedWorkspaceIds?: string[];
   workspaceIds?: string[];
   toolConfirmation?: AuthorizedMcpRequestContext["toolConfirmation"];
@@ -4763,11 +4764,7 @@ test.each(["default-deny", "granted", "colleague"] as const)(
     const userId = toSafeId<"user">(kind === "colleague" ? "user_2" : "user_1");
     const workspaceId = "11111111-1111-4111-8111-111111111111";
     const checkedQueries: unknown[] = [];
-    const select = mock(() => ({
-      from: () => ({
-        where: () => ({ orderBy: () => ({ limit: async () => [] }) }),
-      }),
-    }));
+    const select = mock(() => createSelectQueryMock([]));
     const insert = mock(() => undefined);
     const database = createScopedDbMock({ select, insert });
     const context = createContext({
@@ -4897,7 +4894,9 @@ test.each(["default-deny", "granted", "colleague"] as const)(
         },
       });
       expect(ordinary.isError).not.toBe(true);
-      expect(select).toHaveBeenCalledTimes(kind === "granted" ? 2 : 1);
+      // One export reads its entries and the organization's time zone.
+      const exportsRun = kind === "granted" ? 2 : 1;
+      expect(select).toHaveBeenCalledTimes(2 * exportsRun);
       expect(insert).not.toHaveBeenCalled();
     } finally {
       if (previous === undefined) {

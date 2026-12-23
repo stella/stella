@@ -5813,7 +5813,8 @@ type LibraryWorkLock = {
   workId: SafeId<"libraryWork">;
 };
 
-const lockLibraryWork = async (
+/** Serializes changes of one book, its editions included, on its row. */
+export const lockLibraryWork = async (
   tx: Transaction,
   { organizationId, workId }: LibraryWorkLock,
 ) => {

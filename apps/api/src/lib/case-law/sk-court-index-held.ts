@@ -30,6 +30,7 @@ const selectDecisions = (tx: Transaction) =>
         string | null
       >`${caseLawDecisions.metadata}->>'identifikacneCislo'`,
       decisionDate: caseLawDecisions.decisionDate,
+      corpusMirrorStatus: caseLawDecisions.corpusMirrorStatus,
     })
     .from(caseLawDecisions)
     .innerJoin(
@@ -109,3 +110,20 @@ export const readSkCourtIndexHeldDecisions = async (
     after = last.id;
   }
 };
+
+/** Whether the portal holds a live decision of the complete ECLI now. */
+export const portalHoldsEcli = async (
+  tx: Transaction,
+  ecli: string,
+): Promise<boolean> =>
+  (
+    await selectDecisions(tx)
+      .where(
+        and(
+          isHeld(),
+          eq(caseLawSources.adapterKey, ADAPTER_KEYS.SK_COURTS),
+          eq(caseLawDecisions.ecli, ecli),
+        ),
+      )
+      .limit(1)
+  ).length > 0;

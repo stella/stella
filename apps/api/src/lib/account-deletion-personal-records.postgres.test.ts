@@ -13,6 +13,7 @@ import {
 import { rootDb } from "@/api/db/root";
 import {
   billingDraftUserSettings,
+  citationStyleUserChoices,
   feedbackReports,
   legalReaderAnnotations,
   savedSearches,
@@ -139,6 +140,11 @@ describe.skipIf(!enabled)("account deletion personal records", () => {
           userId: targetUserId,
           preference: "Personal billing preference",
         });
+        await tx.insert(citationStyleUserChoices).values({
+          organizationId,
+          userId: targetUserId,
+          style: "oscola",
+        });
       });
       await rootDb.insert(savedSearches).values({
         id: createSafeId<"savedSearch">(),
@@ -243,12 +249,17 @@ describe.skipIf(!enabled)("account deletion personal records", () => {
             .select({ userId: billingDraftUserSettings.userId })
             .from(billingDraftUserSettings)
             .where(eq(billingDraftUserSettings.userId, targetUserId)),
+          citationStyles: await tx
+            .select({ style: citationStyleUserChoices.style })
+            .from(citationStyleUserChoices)
+            .where(eq(citationStyleUserChoices.userId, targetUserId)),
         };
       });
       expect(remaining).toEqual({
         notes: [{ id: sharedNoteId, visibility: "shared" }],
         narratives: [],
         billingSettings: [],
+        citationStyles: [],
       });
       expect(
         await rootDb

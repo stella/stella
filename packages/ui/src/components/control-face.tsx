@@ -517,6 +517,13 @@ export const TabsFace = ({
 /** A split button's sizes (./split-button.tsx), one class set per part. */
 export type SplitButtonSize = "sm" | "md";
 
+/**
+ * How a split button sits on its surface: `outline` draws one line around
+ * both halves on hover, `ghost` is a plain action among the ghost buttons of a
+ * bar that already has an outline of its own.
+ */
+export type SplitButtonVariant = "ghost" | "outline";
+
 /** The quiet chrome around both halves. */
 export const SPLIT_BUTTON_ROOT_CLASS =
   "group/split hover:border-border focus-within:border-border has-[[data-popup-open]]:border-border inline-flex shrink-0 items-center rounded-lg border border-transparent p-0.5";
@@ -541,6 +548,32 @@ export const SPLIT_BUTTON_TRIGGER_CLASS = {
   md: "group-hover/split:bg-muted group-focus-within/split:bg-muted hover:bg-accent active:bg-accent/80 data-popup-open:bg-accent rounded-md [&_svg]:mx-0 h-8 w-4 px-0 sm:h-8 pointer-coarse:min-h-11 pointer-coarse:w-6",
   sm: "group-hover/split:bg-muted group-focus-within/split:bg-muted hover:bg-accent active:bg-accent/80 data-popup-open:bg-accent rounded-md [&_svg]:mx-0 h-7 w-3.5 px-0 sm:h-7 pointer-coarse:min-h-11 pointer-coarse:w-6",
 } as const satisfies Record<SplitButtonSize, string>;
+
+/**
+ * The ghost variant: each half fills alone, in the box and touch reach of the
+ * `sm` ghost buttons beside it, and a thin line parts the two while the control
+ * is hovered or focused.
+ */
+const SPLIT_BUTTON_GHOST_PRIMARY_CLASS = "gap-1.5 pe-1.5";
+const SPLIT_BUTTON_GHOST_TRIGGER_CLASS =
+  "data-popup-open:bg-accent before:bg-border w-4 px-0 before:inset-y-1.5 before:start-0 before:end-auto before:w-px before:rounded-none before:opacity-0 group-hover/split:before:opacity-100 group-has-focus-visible/split:before:opacity-100 pointer-coarse:w-6 [&_svg]:mx-0";
+
+/** The classes of the root and both halves, for one variant and size. */
+export const splitButtonClasses = (
+  variant: SplitButtonVariant,
+  size: SplitButtonSize,
+) =>
+  variant === "ghost"
+    ? {
+        primary: SPLIT_BUTTON_GHOST_PRIMARY_CLASS,
+        root: "group/split inline-flex shrink-0 items-center",
+        trigger: SPLIT_BUTTON_GHOST_TRIGGER_CLASS,
+      }
+    : {
+        primary: SPLIT_BUTTON_PRIMARY_CLASS[size],
+        root: SPLIT_BUTTON_ROOT_CLASS,
+        trigger: SPLIT_BUTTON_TRIGGER_CLASS[size],
+      };
 
 /** The chevron that opens the secondary surface. */
 export const SplitButtonChevron = () => (

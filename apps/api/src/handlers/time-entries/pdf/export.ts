@@ -1,5 +1,3 @@
-import { Result } from "better-result";
-
 import { moneyExportSchema } from "@stll/api-contract/billing-money";
 import { PDF_MIME_TYPE } from "@stll/api-contract/mime-types";
 import { chunk as chunkItems } from "@stll/concurrency/chunk";
@@ -7,62 +5,34 @@ import { MoneyTotals, timeEntryAmount } from "@stll/money";
 import { withBillingRead } from "@stll/permissions";
 import { Temporal, todayFor } from "@stll/time";
 
-import { allOf } from "@/api/db/predicates";
-import { timeEntries } from "@/api/db/schema";
 import {
-  loadTimekeeperNames,
-  timeEntryExportConditions,
+  deliverTimeEntryExport,
+  readTimeEntryExport,
   timeEntryExportQuerySchema,
 } from "@/api/handlers/time-entries/export-query";
-import type { TimeEntryExportHandlerProps } from "@/api/handlers/time-entries/export-query";
+import type {
+  TimeEntryExportData,
+  TimeEntryExportFile,
+  TimeEntryExportHandlerProps,
+} from "@/api/handlers/time-entries/export-query";
 import { ACCOUNT_ACCESS, createSafeHandler } from "@/api/lib/api-handlers";
 import type { WorkspaceHandlerConfig } from "@/api/lib/api-handlers";
 import { exportAmountText } from "@/api/lib/billing/export-amount";
-import { LIMITS } from "@/api/lib/limits";
-import { readOrganizationTimeZone } from "@/api/lib/organization-time-zone";
+
+type RenderTimesheetPdfOptions = TimeEntryExportData &
+  Pick<TimeEntryExportHandlerProps, "query"> & { at: Temporal.Instant };
 
 /**
  * Generates a minimal PDF timesheet report using raw PDF syntax.
  * This avoids adding a PDF generation dependency.
  */
-export const exportPdfHandler = async ({
-  scopedDb,
-  workspaceId,
-  organizationId,
+export const renderTimesheetPdf = ({
+  rows,
+  userMap,
+  timeZone,
   query,
-  at = Temporal.Now.instant(),
-}: TimeEntryExportHandlerProps) => {
-  const conditions = timeEntryExportConditions({ workspaceId, query });
-
-  const { rows, timeZone } = await scopedDb(async (tx) => ({
-    timeZone: await readOrganizationTimeZone(tx, organizationId),
-    rows: await tx
-      .select({
-        id: timeEntries.id,
-        activityGroup: timeEntries.activityGroup,
-        userId: timeEntries.userId,
-        dateWorked: timeEntries.dateWorked,
-        durationMinutes: timeEntries.durationMinutes,
-        billedMinutes: timeEntries.billedMinutes,
-        rateAtEntry: timeEntries.rateAtEntry,
-        noCharge: timeEntries.noCharge,
-        currency: timeEntries.currency,
-        narrative: timeEntries.narrative,
-        billable: timeEntries.billable,
-        status: timeEntries.status,
-      })
-      .from(timeEntries)
-      .where(allOf(conditions))
-      .orderBy(timeEntries.dateWorked)
-      .limit(LIMITS.exportPdfRowLimit),
-  }));
-
-  const userMap = await loadTimekeeperNames({
-    scopedDb,
-    organizationId,
-    rows,
-  });
-
+  at,
+}: RenderTimesheetPdfOptions): Uint8Array => {
   // Build text content for the PDF
   const dateRange =
     query.dateFrom && query.dateTo
@@ -125,6 +95,17 @@ export const exportPdfHandler = async ({
 
   return buildMinimalPdf(textLines);
 };
+
+export const exportPdfHandler = async ({
+  at = Temporal.Now.instant(),
+  ...props
+}: TimeEntryExportHandlerProps) =>
+  (await readTimeEntryExport(props)).map(
+    (data): TimeEntryExportFile<Uint8Array> => ({
+      body: renderTimesheetPdf({ ...data, query: props.query, at }),
+      entryCount: data.rows.length,
+    }),
+  );
 
 /**
  * Builds a minimal valid PDF from an array of text lines.
@@ -233,14 +214,15 @@ const buildMinimalPdf = (lines: readonly string[]): Uint8Array => {
 };
 
 const config = {
-  effect: "unverified",
+  effect: "write",
   moneyResponse: moneyExportSchema,
   responseMediaType: PDF_MIME_TYPE,
   contract: "patch",
   accountAccess: ACCOUNT_ACCESS.standard,
+  contentDelivery: { type: "audited" },
   featureAccess: { featureId: "time-billing", type: "required" },
   description:
-    "Render a matter's client time entries as a PDF timesheet report: one block per " +
+    "Render all of a matter's client time entries as one PDF timesheet report: one block per " +
     "entry plus total hours and totals per currency. Filter by date-worked " +
     "range, status, and work item. Returns PDF bytes; use " +
     "time-entries.csv.export to get the same entries as text.",
@@ -271,20 +253,20 @@ const config = {
 
 const exportPdf = createSafeHandler(
   config,
-  async function* ({ query, scopedDb, session, workspaceId }) {
-    const response = yield* Result.await(
-      Result.tryPromise(
-        async () =>
-          await exportPdfHandler({
-            workspaceId,
-            organizationId: session.activeOrganizationId,
-            query,
-            scopedDb,
-          }),
-      ),
-    );
-
-    return Result.ok(response);
+  async function* ({ query, recordAuditEvent, safeDb, session, workspaceId }) {
+    return yield* deliverTimeEntryExport({
+      safeDb,
+      recordAuditEvent,
+      workspaceId,
+      format: "pdf",
+      buildFile: async () =>
+        await exportPdfHandler({
+          workspaceId,
+          organizationId: session.activeOrganizationId,
+          query,
+          safeDb,
+        }),
+    });
   },
 );
 

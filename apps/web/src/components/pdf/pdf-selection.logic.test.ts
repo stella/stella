@@ -138,9 +138,7 @@ describe("a passage copied from a matter PDF", () => {
       document: { name: "Brief.pdf", reference: null },
       locator: "3. o.",
     });
-    expect(citation).toEqual({
-      inline: "Brief.pdf, 3. o.",
-      sentence: "Brief.pdf, 3. o.",
-    });
+    const written = [{ text: "Brief.pdf, 3. o.", emphasis: false }];
+    expect(citation).toEqual({ inline: written, sentence: written });
   });
 });

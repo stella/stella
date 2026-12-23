@@ -125,6 +125,8 @@ const organizationSettings = {
   matterNumberPadding: 3,
   matterNumberingEnabled: true,
   notificationDetailsHidden: false,
+  citationStyle: null,
+  myCitationStyle: null,
   practiceJurisdictions: [],
   promptCachingEnabled: true,
   managedAIResidency: "eu",

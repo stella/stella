@@ -3,7 +3,11 @@ import fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 
-import { spelledOutName, spelledOutText, spelledOutValue } from "./shown-text";
+import {
+  spelledOutName,
+  spelledOutText,
+  spelledOutValue,
+} from "./chat-local-run-shown-text";
 
 /** Characters that draw nothing, reorder text or pass for a plain space. */
 const UNDRAWN = [

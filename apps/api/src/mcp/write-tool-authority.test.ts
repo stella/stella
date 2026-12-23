@@ -169,6 +169,13 @@ const chatWriteTools = (
     userId: "user_1",
   });
   return buildChatWriteTools({
+    chatTurn: {
+      type: "chat",
+      contextMode: "private",
+      matterIds: [],
+      memoryOrigin: null,
+    },
+    withheldToolNames: [],
     featureAccessSnapshot,
     memberRole: sessionMemberRole(role),
     organizationId: toSafeId<"organization">("org_1"),

@@ -43,7 +43,12 @@ const PRAGUE_TIME_ZONE =
 // Identity resolves through the member join; the enrolment read finds no rows.
 const unenrolledSettingsDatabase = (email: string) =>
   createScopedDbMock(
-    { query: { organizationSettings: { findFirst: async () => undefined } } },
+    {
+      query: {
+        citationStyleUserChoices: { findFirst: async () => undefined },
+        organizationSettings: { findFirst: async () => undefined },
+      },
+    },
     { featureAccess: { identity: { email, emailVerified: true } } },
   );
 
@@ -80,6 +85,7 @@ describe("projectOrganizationSettingsRow", () => {
         matterNumberPadding: 3,
         matterNumberPattern: "{SEQ}",
         documentNamePattern: null,
+        citationStyle: null,
         matterNumberingEnabled: false,
         notificationDetailsHidden: false,
         practiceJurisdictions: [
@@ -280,7 +286,12 @@ test("organization settings project the production verification declaration for 
   const organizationId = toSafeId<"organization">("org_test");
   for (const granted of [false, true]) {
     const database = createScopedDbMock(
-      { query: { organizationSettings: { findFirst: async () => undefined } } },
+      {
+        query: {
+          citationStyleUserChoices: { findFirst: async () => undefined },
+          organizationSettings: { findFirst: async () => undefined },
+        },
+      },
       {
         featureAccess: {
           identity: { email: "member@example.test", emailVerified: true },

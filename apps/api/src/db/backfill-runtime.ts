@@ -10,6 +10,7 @@ import {
 import {
   backfillHeartbeat,
   combine,
+  decideStart,
   initialBatchState,
 } from "@stll/db-load-gate/health";
 import type {
@@ -830,6 +831,49 @@ export const createScriptBackfillHealthReader = ({
       }),
     settle: bounded.settle,
   };
+};
+
+type ScriptPageAdmissionOptions = {
+  health: Pick<
+    ReturnType<typeof createScriptBackfillHealthReader>,
+    "readVerdict" | "settle"
+  >;
+  config: HealthConfig;
+  clock: () => number;
+  /** The script's stop: a stopped script is admitted no page. */
+  signal: AbortSignal;
+};
+
+/**
+ * Admit one page a script reads outside a runtime's step, whether the run
+ * writes or only reports: a verdict that holds batches holds the page too, as
+ * the `BackfillHeldError` a pass waits out. Returns the pause owed after it.
+ */
+export const admitScriptPage = async ({
+  health,
+  config,
+  clock,
+  signal,
+}: ScriptPageAdmissionOptions): Promise<{ sleepMs: number }> => {
+  signal.throwIfAborted();
+  const verdict = await (async () => {
+    try {
+      return await health.readVerdict();
+    } finally {
+      await health.settle();
+    }
+  })();
+  signal.throwIfAborted();
+  if (decideStart(verdict, "backfill_batch", config).decision === "wait") {
+    const now = clock();
+    throw new BackfillHeldError({
+      message: "The database-load brake holds the next page",
+      holdUntil: now + config.holdBackoffMs,
+      heldSince: now,
+      heldBy: verdict.signals,
+    });
+  }
+  return { sleepMs: config.minSleepMs };
 };
 
 const indicatorFailureCause = (error: unknown): IndicatorFailureCause => {

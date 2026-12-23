@@ -1258,7 +1258,6 @@
       "failed": "Sisselogimine jäi pooleli. Proovige uuesti.",
       "unreachable": "Sellel aadressil ei vastanud ükski stella server."
     },
-    "headline": "Selgus igas asjas.",
     "options": "Sisselogimise valikud",
     "serverDescription": "Rakendus logib sisse stella teenusesse. Sisestage muu server ainult siis, kui teie organisatsioonil on oma.",
     "serverLabel": "Serveri aadress",

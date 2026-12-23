@@ -126,7 +126,9 @@ const openCopyMenu = async (top: number) => {
     throw new TypeError("Missing selection toolbar");
   }
   bar.getBoundingClientRect = () => new DOMRect(200, top, 300, 36);
-  fireEvent.click(trigger);
+  fireEvent.click(
+    view.getByRole("button", { name: messages.legalReader.copyFormats }),
+  );
   return { bar, onClearActiveCalls, view };
 };
 
