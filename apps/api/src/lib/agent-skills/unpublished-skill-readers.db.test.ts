@@ -348,6 +348,7 @@ const READERS: Readonly<Record<string, string>> = {
   "lib/agent-skills/citation-backfill.ts": "Indexes the law it cites.",
   "lib/agent-skills/content-hash.ts": "Hashes the stored text.",
   "lib/agent-skills/edit-skill.ts": "Edits it.",
+  "lib/agent-skills/grant-store.ts": "Reads who has access, not the text.",
   "lib/agent-skills/law-proposals.ts": "Proposes an edit of it.",
   "lib/agent-skills/member-edit-access.ts": "Checks who may edit it.",
   "lib/agent-skills/skill-folder-write.ts": "Edits its draft.",
