@@ -31,7 +31,10 @@ import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
 import { mcpToolHandler } from "@/api/tests/helpers/mcp-tool-args";
 import { sbirkaGlobalFetch } from "@/api/tests/helpers/sbirka-global-fetch";
 import { scopedDbDouble } from "@/api/tests/helpers/test-transaction";
-import { createScopedDbMock } from "@/api/tests/scoped-db-mock";
+import {
+  createScopedDbMock,
+  selectDeliveryReader,
+} from "@/api/tests/scoped-db-mock";
 
 const fixtureRoot = `${import.meta.dir}/../../../../../packages/business-registries/src/sbirka/__fixtures__/`;
 
@@ -468,6 +471,7 @@ describe("Czech Collection of Deeds reads", () => {
               uploadId === undefined ? undefined : { id: uploadId },
           },
         },
+        select: selectDeliveryReader,
       });
       const delivery = (
         await replayRead(

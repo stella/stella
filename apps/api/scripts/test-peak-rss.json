@@ -34976,14 +34976,6 @@
         "job": "measure-1"
       }
     },
-    "src/tests/read-scaling/file-delivery.test.ts": {
-      "peakMb": 337,
-      "baselineMb": 212,
-      "source": {
-        "runId": "50570429548",
-        "job": "measure-2"
-      }
-    },
     "src/tests/read-scaling/graph-tools.postgres.test.ts": {
       "peakMb": 901,
       "baselineMb": 225,
