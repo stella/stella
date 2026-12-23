@@ -23,10 +23,10 @@ export const createResolveStatutes = (
       response: safePublicHandlerResponseSchemasWithStatusText(
         resolveStatutesSuccessResponseSchema,
       ),
-      // The batch form of `by-eli`: one read per Work is what `read_statute`
-      // already answers, so an agent gains nothing from a second tool.
       accountAccess: ACCOUNT_ACCESS.sandbox,
-      mcp: { type: "covered", by: "read_statute" },
+      // The batch form of `by-eli`: `read_statute` already answers one read
+      // per Work, so this stays out of the capability catalog.
+      mcp: { type: "internal", reason: "public_indexing" },
       cache: { kind: "none" },
       body: resolveStatutesBodySchema,
     },
