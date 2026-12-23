@@ -41,6 +41,11 @@ response gives the bound entry the expected status. `accepts` refuses a read
 that does not show the changed resource. A journey may use kinds that another
 area registers; two areas may not register the same request.
 
+`covers` names the screens a journey opens, as `core/screens.ts` derives them
+from the route files, such as `/time/approvals`. The observer follows the
+address bar of every tab, records the screen's name without its identifiers, and
+fails a journey that never opened a screen it covers.
+
 `watchColleague` adds a second person's browser to the evidence.
 
 ## Execution

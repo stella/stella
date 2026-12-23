@@ -22,6 +22,21 @@ export const moneyArea = {
     // The journey reads the issued status and amounts back instead.
     [tags.invoiceIssue]: ["create-invoice", "invoice", "navigation", "invoice"],
   },
+  covers: {
+    [tags.timeApproval]: {
+      screens: [
+        "/time",
+        "/time/approvals",
+        "/workspaces/$workspaceId/timesheets",
+      ],
+    },
+    [tags.invoiceIssue]: {
+      screens: [
+        "/workspaces/$workspaceId/invoices/$invoiceId",
+        "/workspaces/$workspaceId/invoices/new",
+      ],
+    },
+  },
   writes: {
     "log-time": {
       pattern: /^PUT \/v1\/time-entries\/(?<workspaceId>[^/]+)$/u,

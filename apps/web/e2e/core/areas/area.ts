@@ -35,12 +35,24 @@ type ReadKind = {
 export type WriteKinds = Readonly<Record<string, WriteKind>>;
 export type ReadKinds = Readonly<Record<string, ReadKind>>;
 
+export type JourneyCover = {
+  /** Screens the journey opens, as `core/screens.ts` names them. */
+  screens?: readonly string[];
+  /**
+   * Queues whose finished work the journey reads back. The browser cannot see
+   * a queue, so only the read-back assertion in the spec proves this.
+   */
+  queues?: readonly string[];
+};
+
 /**
  * The journeys of one area and the evidence only they need. The order of
  * `required` is checked where the areas meet, in `workflows.ts`, so a journey
  * may use a kind that another area registers.
  */
 export type WorkflowArea = {
+  /** What a journey covers beyond the writes in its evidence, by tag. */
+  covers?: Readonly<Record<string, JourneyCover>>;
   tags: Readonly<Record<string, `@core-${string}`>>;
   required: Readonly<Record<string, readonly string[]>>;
   writes: WriteKinds;
