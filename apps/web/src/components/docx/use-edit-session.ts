@@ -36,6 +36,8 @@ import { invalidateChangedEntities } from "@/lib/workspaces/queries/entity-refre
 import {
   closeDocxDraft,
   type DraftSuggestion,
+  noteDraftSaved,
+  noteDraftSent,
   openDocxDraft,
   removeDraftSuggestions,
 } from "./docx-draft-suggestions";
@@ -333,6 +335,8 @@ export const useEditSession = ({
     upload: Upload,
     session: SessionCredentials & { fileName: string },
   ) => {
+    const listed = upload.suggestions.map(({ id }) => id);
+    noteDraftSent(session.sessionId, listed);
     // A request that never gets an answer still has a cause to report.
     const sent = await Result.tryPromise(async () => {
       const answered = await api["desktop-edit-sessions"]({
@@ -374,11 +378,16 @@ export const useEditSession = ({
       sessionId: session.sessionId,
       sessionToken,
     };
-    refuseSuggestions(
+    const refused =
       response.data.suggestions.type === "recorded"
         ? response.data.suggestions.refusedIds
-        : upload.suggestions.map(({ id }) => id),
+        : listed;
+    const refusedSet = new Set<string>(refused);
+    noteDraftSaved(
+      session.sessionId,
+      listed.filter((id) => !refusedSet.has(id)),
     );
+    refuseSuggestions(refused);
     return { type: "stored" } as const;
   };
 

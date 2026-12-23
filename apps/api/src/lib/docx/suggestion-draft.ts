@@ -4,12 +4,12 @@
  * that applied it, and since when that session's stored draft holds the text.
  *
  * Nothing has to withdraw this when a session ends without a version: every
- * reader derives it from the session, so a closed or lapsed one counts for
- * nothing and the suggestion is offered again.
+ * reader derives it from the session, so one that can no longer store a
+ * version counts for nothing and the suggestion is offered again.
  */
 
 import { Result } from "better-result";
-import { and, asc, eq, inArray, isNotNull, not, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, isNotNull, or, sql } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
 import * as v from "valibot";
 
@@ -32,31 +32,30 @@ import {
 } from "@/api/lib/db/aggregate-lock";
 import { TRANSITIONS } from "@/api/lib/db/transition-specs";
 import { transitionBatch } from "@/api/lib/db/transitions";
-import {
-  liveDesktopEditSessionPredicates,
-  resumableEditSession,
-} from "@/api/lib/desktop-edit-session-predicates";
+import { resumableEditSession } from "@/api/lib/desktop-edit-session-predicates";
 import { syncReviewFindingsForSuggestions } from "@/api/lib/document-review/suggestion-finding-sync";
+import { moveSuggestion } from "@/api/lib/docx/suggestion-state";
+import type {
+  DraftMention,
+  SuggestionState,
+} from "@/api/lib/docx/suggestion-state";
+import { brandPersistedUserId } from "@/api/lib/safe-id-boundaries";
 import { sqlCaseFragment } from "@/api/lib/sql-case-expression";
 
-/** The live session a suggestion was applied in, as a correlated condition. */
-const inLiveSession = (now: Date, session?: SQL) =>
+/** The session a suggestion names, while it may still store a version. */
+const inEditSession = (now: Date, session?: SQL) =>
   sql<boolean>`EXISTS (SELECT 1 FROM ${desktopEditSessions} WHERE ${allOf([
     eq(desktopEditSessions.id, docxSuggestions.editSessionId),
-    ...liveDesktopEditSessionPredicates(now),
+    ...resumableEditSession(now),
     ...(session ? [session] : []),
   ])})`;
-
-/** No other person is applying the suggestion in an open edit session. */
-export const notAppliedByOthers = (userId: SafeId<"user">, now: Date) =>
-  not(inLiveSession(now, sql`${desktopEditSessions.createdBy} <> ${userId}`));
 
 /** The stored draft of an open edit session holds the suggestion's text. */
 const heldByDraft = (now: Date) =>
   allOf([
     eq(docxSuggestions.status, "pending"),
     isNotNull(docxSuggestions.draftHeldAt),
-    inLiveSession(now),
+    inEditSession(now),
   ]);
 
 export type DocxSuggestionDraftHolder = "self" | "other";
@@ -65,7 +64,7 @@ export type DocxSuggestionDraftHolder = "self" | "other";
 export const draftHolder = (userId: SafeId<"user">, now: Date) =>
   sql<DocxSuggestionDraftHolder | null>`CASE
     WHEN NOT COALESCE(${heldByDraft(now)}, false) THEN NULL
-    WHEN ${inLiveSession(now, eq(desktopEditSessions.createdBy, userId))} THEN 'self'
+    WHEN ${inEditSession(now, eq(desktopEditSessions.createdBy, userId))} THEN 'self'
     ELSE 'other' END`;
 
 /** The review finding's staged fix is held by an open draft. */
@@ -74,6 +73,69 @@ export const findingFixHeldByDraft = (findingId: SQL, now: Date) =>
     eq(docxSuggestions.originReviewFindingId, findingId),
     heldByDraft(now),
   ])})`;
+
+type LockSuggestionStatesOptions = {
+  tx: Transaction;
+  where: SQL | undefined;
+  limit: number;
+  now: Date;
+};
+
+/** Lock suggestions and read where each one stands once the locks are held. */
+export const lockSuggestionStates = async ({
+  tx,
+  where,
+  limit,
+  now,
+}: LockSuggestionStatesOptions) => {
+  const rows = await lockDocxSuggestions(tx, where, limit);
+  if (rows.length === 0) {
+    return [];
+  }
+  // Read after the locks: a session opened while they were awaited counts.
+  const sessions = await tx
+    .select({
+      suggestionId: docxSuggestions.id,
+      sessionId: desktopEditSessions.id,
+      ownerId: desktopEditSessions.createdBy,
+    })
+    .from(docxSuggestions)
+    .innerJoin(
+      desktopEditSessions,
+      allOf([
+        eq(desktopEditSessions.id, docxSuggestions.editSessionId),
+        ...resumableEditSession(now),
+      ]),
+    )
+    .where(
+      inArray(
+        docxSuggestions.id,
+        rows.map(({ id }) => id),
+      ),
+    )
+    .limit(rows.length);
+  const sessionBySuggestion = new Map(
+    sessions.map(({ suggestionId, sessionId, ownerId }) => [
+      suggestionId,
+      { sessionId, ownerId: brandPersistedUserId(ownerId) },
+    ]),
+  );
+  return rows.map((row) => {
+    const session = sessionBySuggestion.get(row.id);
+    const readState = (): SuggestionState => {
+      if (row.status !== "pending") {
+        return { type: "decided" };
+      }
+      if (session === undefined) {
+        return { type: "free" };
+      }
+      return row.draftHeldAt === null
+        ? { type: "claimed", ...session }
+        : { type: "held", ...session };
+    };
+    return { ...row, state: readState() };
+  });
+};
 
 type OwnEditSessionOptions = {
   tx: Transaction;
@@ -106,12 +168,10 @@ export const findOwnBrowserEditSession = async ({
         eq(desktopEditSessions.createdBy, userId),
         eq(desktopEditSessions.fileType, "docx"),
         eq(desktopEditSessions.onExpiry, "finalize"),
+        ...resumableEditSession(now),
         ...(editSessionId === undefined
-          ? liveDesktopEditSessionPredicates(now)
-          : [
-              eq(desktopEditSessions.id, editSessionId),
-              ...resumableEditSession(now),
-            ]),
+          ? []
+          : [eq(desktopEditSessions.id, editSessionId)]),
       ]),
     )
   )?.id;
@@ -197,8 +257,9 @@ type RecordDraftSuggestionsOptions = {
 
 /**
  * Make the held set exactly what the stored bytes contain, in the transaction
- * that stores them. Only suggestions this session claimed can be held; a draft
- * that does not say what it contains holds none.
+ * that stores them. A listed suggestion of this document that nobody else is
+ * applying is held, one left out is open again, and a draft that does not say
+ * what it contains holds none.
  */
 export const recordDraftSuggestions = async ({
   tx,
@@ -207,27 +268,63 @@ export const recordDraftSuggestions = async ({
   now,
   recordAuditEvent,
 }: RecordDraftSuggestionsOptions): Promise<DraftSuggestionsResult> => {
-  const claimed = await lockDocxSuggestions(
-    tx,
-    claimedBySession(session),
-    DOCX_SUGGESTIONS_PENDING_MAX,
-  );
   const listed = new Map(
     draft.type === "listed"
       ? draft.items.map(({ id, appliedMode }) => [id, appliedMode])
       : [],
   );
-  const held = claimed.filter(({ id }) => listed.has(id)).map(({ id }) => id);
-  const heldBefore = claimed
-    .filter(({ draftHeldAt }) => draftHeldAt !== null)
+  const rows = await lockSuggestionStates({
+    tx,
+    where: and(
+      eq(docxSuggestions.workspaceId, session.workspaceId),
+      eq(docxSuggestions.entityId, session.entityId),
+      eq(docxSuggestions.status, "pending"),
+      or(
+        eq(docxSuggestions.editSessionId, session.id),
+        inArray(docxSuggestions.id, [...listed.keys()]),
+      ),
+    ),
+    limit: DOCX_SUGGESTIONS_PENDING_MAX,
+    now,
+  });
+  const mentionOf = (id: SafeId<"docxSuggestion">): DraftMention => {
+    if (draft.type !== "listed") {
+      return "unknown";
+    }
+    return listed.has(id) ? "contained" : "omitted";
+  };
+  const moves = rows.map((row) => ({
+    ...row,
+    move: moveSuggestion(row.state, {
+      type: "save",
+      sessionId: session.id,
+      mention: mentionOf(row.id),
+    }),
+  }));
+  const heldBefore = moves
+    .filter(
+      ({ state }) => state.type === "held" && state.sessionId === session.id,
+    )
+    .map(({ id }) => id);
+  const stillHeld = moves
+    .filter(({ state, move }) => state.type === "held" && move.type === "kept")
+    .map(({ id }) => id);
+  const newlyHeld = moves
+    .filter(({ move }) => move.type === "held")
+    .map(({ id }) => id);
+  const claimed = moves
+    .filter(({ move }) => move.type === "claimed")
+    .map(({ id }) => id);
+  const keptHold = new Set(stillHeld);
+  const held = moves
+    .filter(({ id, move }) => move.type === "held" || keptHold.has(id))
     .map(({ id }) => id);
   const answer = answerDraftSuggestions(draft, new Set(held));
-  const changed = claimed.filter(({ id, appliedMode, draftHeldAt }) => {
-    const mode = listed.get(id);
-    return mode === undefined
-      ? draftHeldAt !== null
-      : draftHeldAt === null || appliedMode !== mode;
-  });
+  const changed = moves.filter(({ id, move, appliedMode }) =>
+    move.type === "kept"
+      ? keptHold.has(id) && appliedMode !== listed.get(id)
+      : move.type !== "refused",
+  );
   if (changed.length === 0) {
     return answer;
   }
@@ -235,28 +332,35 @@ export const recordDraftSuggestions = async ({
     .update(docxSuggestions)
     .set({
       appliedMode: sqlCaseFragment({
-        branches: DOCX_SUGGESTION_APPLY_MODES.map(
-          (mode) =>
-            sql`WHEN ${inArray(
-              docxSuggestions.id,
-              held.filter((id) => listed.get(id) === mode),
-            )} THEN ${mode}::text`,
-        ),
-        fallback: sql`${docxSuggestions.appliedMode}`,
+        branches: [
+          ...DOCX_SUGGESTION_APPLY_MODES.map(
+            (mode) =>
+              sql`WHEN ${inArray(
+                docxSuggestions.id,
+                held.filter((id) => listed.get(id) === mode),
+              )} THEN ${mode}::text`,
+          ),
+          sql`WHEN ${inArray(docxSuggestions.id, claimed)} THEN ${docxSuggestions.appliedMode}`,
+        ],
+        fallback: sql`NULL`,
       }),
-      draftHeldAt: sql`CASE WHEN ${inArray(docxSuggestions.id, held)}
-        THEN COALESCE(${docxSuggestions.draftHeldAt}, ${sql.param(now, docxSuggestions.draftHeldAt)}::timestamptz)
+      editSessionId: sql`CASE WHEN ${inArray(docxSuggestions.id, [...held, ...claimed])}
+        THEN ${sql.param(session.id, docxSuggestions.editSessionId)}::uuid
+        END`,
+      draftHeldAt: sql`CASE
+        WHEN ${inArray(docxSuggestions.id, stillHeld)} THEN ${docxSuggestions.draftHeldAt}
+        WHEN ${inArray(docxSuggestions.id, newlyHeld)} THEN ${sql.param(now, docxSuggestions.draftHeldAt)}::timestamptz
         END`,
     })
     .where(
-      and(
-        inArray(
-          docxSuggestions.id,
-          changed.map(({ id }) => id),
-        ),
-        claimedBySession(session),
+      inArray(
+        docxSuggestions.id,
+        changed.map(({ id }) => id),
       ),
     );
+  if (heldBefore.length === held.length && newlyHeld.length === 0) {
+    return answer;
+  }
   await recordAuditEvent(tx, {
     action: AUDIT_ACTION.UPDATE,
     resourceType: AUDIT_RESOURCE_TYPE.DESKTOP_EDIT_SESSION,

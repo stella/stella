@@ -1,17 +1,17 @@
 import { Result } from "better-result";
-import { and, eq, isNotNull, ne, or } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 
 import { docxSuggestions } from "@/api/db/schema";
 import { ACCOUNT_ACCESS, createSafeHandler } from "@/api/lib/api-handlers";
 import { resourceIdSchema, workspaceParams } from "@/api/lib/custom-schema";
-import { lockDocxSuggestions } from "@/api/lib/db/aggregate-lock";
 import { syncReviewFindingsForSuggestions } from "@/api/lib/document-review/suggestion-finding-sync";
-import { notAppliedByOthers } from "@/api/lib/docx/suggestion-draft";
+import { lockSuggestionStates } from "@/api/lib/docx/suggestion-draft";
 import {
   DOCX_PENDING_CAPACITY,
   docxSuggestionsPendingLimitError,
   lockDocxSuggestionPendingCapacity,
 } from "@/api/lib/docx/suggestion-pending-capacity";
+import { moveSuggestion } from "@/api/lib/docx/suggestion-state";
 import { unreachable } from "@/api/lib/errors/tagged-errors";
 import { noResourceSetUpdates } from "@/api/lib/resource-set-realtime";
 
@@ -23,11 +23,11 @@ const REVERT_OUTCOME = {
 
 /**
  * Revert a resolved suggestion back to pending, clearing the resolution
- * fields, or take one back out of the caller's own unfinished draft.
- * `entity update` permission. The row is locked by the very condition that
- * makes it revertible, so any other pending row is a no-op
- * `{ updated: false }` and a revert can't silently override a resolve that
- * lands concurrently.
+ * fields, or withdraw an acceptance no saved draft of the caller holds yet;
+ * a saved one is withdrawn by the next save without it. `entity update`
+ * permission. The row is locked before its state is read, so any other
+ * pending row is a no-op `{ updated: false }` and a revert can't silently
+ * override a resolve that lands concurrently.
  *
  * A revert adds a pending row, so it holds the document's pending cap like a
  * create: at the cap, reverting a resolved row is refused with the same 409.
@@ -64,21 +64,6 @@ const revertDocxSuggestion = createSafeHandler(
     }),
   },
   async function* ({ workspaceId, params, recordAuditEvent, safeDb, user }) {
-    // A decided row, or one the caller took back out of their own unfinished
-    // draft.
-    const revertible = and(
-      eq(docxSuggestions.id, params.suggestionId),
-      eq(docxSuggestions.entityId, params.entityId),
-      eq(docxSuggestions.workspaceId, workspaceId),
-      or(
-        ne(docxSuggestions.status, "pending"),
-        and(
-          isNotNull(docxSuggestions.editSessionId),
-          notAppliedByOthers(user.id, new Date()),
-        ),
-      ),
-    );
-
     const outcome = yield* Result.await(
       safeDb(async (tx) => {
         const capacity = await lockDocxSuggestionPendingCapacity({
@@ -89,11 +74,26 @@ const revertDocxSuggestion = createSafeHandler(
         if (capacity.type === DOCX_PENDING_CAPACITY.entityNotFound) {
           return REVERT_OUTCOME.unchanged;
         }
-        const row = (await lockDocxSuggestions(tx, revertible, 1)).at(0);
-        if (row === undefined) {
+        const row = (
+          await lockSuggestionStates({
+            tx,
+            where: and(
+              eq(docxSuggestions.id, params.suggestionId),
+              eq(docxSuggestions.entityId, params.entityId),
+              eq(docxSuggestions.workspaceId, workspaceId),
+            ),
+            limit: 1,
+            now: new Date(),
+          })
+        ).at(0);
+        if (
+          row === undefined ||
+          moveSuggestion(row.state, { type: "revert", userId: user.id })
+            .type !== "free"
+        ) {
           return REVERT_OUTCOME.unchanged;
         }
-        const decided = row.status !== "pending";
+        const decided = row.state.type === "decided";
         // A row that was pending all along takes no capacity.
         if (decided && capacity.remaining === 0) {
           return REVERT_OUTCOME.pendingLimit;

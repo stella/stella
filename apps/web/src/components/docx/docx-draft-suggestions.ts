@@ -39,6 +39,8 @@ type Draft = {
   entries: ReadonlyMap<string, DraftEntry>;
   /** Moves with every change the reviewer makes to the set. */
   revision: number;
+  /** What the server's copy of the draft may hold. */
+  saved: ReadonlySet<string>;
 };
 
 type State = { drafts: Readonly<Record<string, Draft>> };
@@ -89,6 +91,53 @@ export const removeDraftSuggestions = (ids: readonly string[]) => {
       });
     }
   }
+};
+
+const setSaved = (
+  sessionId: string,
+  next: (saved: ReadonlySet<string>) => ReadonlySet<string>,
+) => {
+  useDocxDraftStore.setState((state) => {
+    const draft = state.drafts[sessionId];
+    return draft === undefined
+      ? state
+      : {
+          drafts: {
+            ...state.drafts,
+            [sessionId]: { ...draft, saved: next(draft.saved) },
+          },
+        };
+  });
+};
+
+/** A save is on its way; until it is answered both sets may be stored. */
+export const noteDraftSent = (sessionId: string, ids: readonly string[]) =>
+  setSaved(sessionId, (saved) => new Set([...saved, ...ids]));
+
+export const noteDraftSaved = (sessionId: string, ids: readonly string[]) =>
+  setSaved(sessionId, () => new Set(ids));
+
+/**
+ * Settles once no saved draft holds these suggestions, or the draft has ended.
+ * Until then the server refuses any other decision on them: publishing the
+ * draft as it is stored would publish their text.
+ */
+export const leftSavedDrafts = async (
+  ids: readonly string[],
+): Promise<void> => {
+  const areHeld = ({ drafts }: State) =>
+    Object.values(drafts).some(({ saved }) => ids.some((id) => saved.has(id)));
+  if (!areHeld(useDocxDraftStore.getState())) {
+    return;
+  }
+  const { promise, resolve } = Promise.withResolvers<undefined>();
+  const unsubscribe = useDocxDraftStore.subscribe((state) => {
+    if (!areHeld(state)) {
+      resolve(undefined);
+    }
+  });
+  await promise;
+  unsubscribe();
 };
 
 export const readDraftSuggestions = (
@@ -228,7 +277,12 @@ export const openDocxDraft = ({
   useDocxDraftStore.setState((state) => ({
     drafts: {
       ...state.drafts,
-      [sessionId]: { entityId, entries, revision: 0 },
+      [sessionId]: {
+        entityId,
+        entries,
+        revision: 0,
+        saved: new Set(entries.keys()),
+      },
     },
   }));
   return released;
