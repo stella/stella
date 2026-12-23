@@ -2,6 +2,8 @@ import { Result } from "better-result";
 import { afterAll, beforeAll, beforeEach, expect, test } from "bun:test";
 import { eq } from "drizzle-orm";
 
+import { LEGAL_HOLD_ACTIVE } from "@stll/api-contract/legal-holds";
+
 import { contactExtractionUploads, systemAuditRuns } from "@/api/db/schema";
 import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
@@ -15,10 +17,7 @@ import {
 import type { SchedulerTaskContext } from "@/api/lib/scheduler/types";
 import { contactExtractionUploadKey } from "@/api/lib/uploads/contact-extraction-upload";
 import type { DeleteStagedObject } from "@/api/lib/uploads/staged-object-deletion";
-import {
-  LEGAL_HOLD_ACTIVE,
-  LegalHoldActiveError,
-} from "@/api/lib/workspaces/legal-holds/errors";
+import { LegalHoldActiveError } from "@/api/lib/workspaces/legal-holds/errors";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import {
   getRlsFixture,
