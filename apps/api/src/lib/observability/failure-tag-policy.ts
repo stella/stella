@@ -784,6 +784,7 @@ export const TAGGED_FAILURE_REASON = {
   ActProvisionsReadError: "tagged_failure",
   // A second primary practice jurisdiction is the caller's input to correct.
   MultiplePrimaryJurisdictionsError: "request_invalid",
+  XlsxRefusedError: "tagged_failure",
   EnvValidationError: "tagged_failure",
 } as const satisfies Record<FailureTag, FailureReason>;
 
