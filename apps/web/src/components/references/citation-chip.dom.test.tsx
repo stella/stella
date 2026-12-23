@@ -238,7 +238,7 @@ test("reader answer citations pick the paragraph chip for the open decision and 
       onOpen={() => undefined}
       onFollowUp={() => undefined}
       onRegenerate={() => undefined}
-      onDelete={() => undefined}
+      onDelete={async () => undefined}
       onVisibility={() => undefined}
     />,
   );
