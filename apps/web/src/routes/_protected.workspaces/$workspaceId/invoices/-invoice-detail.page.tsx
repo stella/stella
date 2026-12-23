@@ -17,7 +17,7 @@ import { applyMarkupCents, timeEntryAmount } from "@stll/money";
 import { Temporal } from "@stll/time";
 import { Button } from "@stll/ui/button";
 import { DestructiveConfirm } from "@stll/ui/destructive-confirm-dialog";
-import { Dialog, DialogPopup } from "@stll/ui/dialog";
+import { Dialog, DialogPopup, DialogTitle } from "@stll/ui/dialog";
 import { Field, FieldError, FieldLabel } from "@stll/ui/field";
 import { Form } from "@stll/ui/form";
 import {
@@ -1224,9 +1224,9 @@ const EditInvoiceForm = ({
         detached(form.handleSubmit(), "invoices.submit");
       }}
     >
-      <h2 className="text-sm font-semibold">
+      <DialogTitle size="compact">
         {t("billing.invoices.editInvoice")}
-      </h2>
+      </DialogTitle>
       <form.Field name="invoiceNumber">
         {(field) => (
           <Field name={field.name}>
