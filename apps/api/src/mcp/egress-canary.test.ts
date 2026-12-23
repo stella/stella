@@ -2734,7 +2734,9 @@ describe("MCP anonymization canary corpus", () => {
               await Promise.resolve(
                 Result.ok([
                   {
-                    id: "note_1",
+                    id: toSafeId<"chatBrowserSiteNote">(
+                      "01990000-0000-7000-8000-0000000000a1",
+                    ),
                     kind: "works" as const,
                     step: seeds[0],
                     text: seeds[1],

@@ -30,6 +30,7 @@ import { resetWorkAdmissionForTesting } from "@/api/lib/load/work-admission";
 import { sanitizeFilenamePreservingExtension } from "@/api/lib/sanitize-filename";
 import type { templateDecideConditionsLogic } from "@/api/lib/templates/template-decide-conditions";
 import type { DescribeTemplateResult } from "@/api/lib/templates/template-fill-service";
+import type { AnonymizeTextFieldsInput } from "@/api/mcp/anonymization-core";
 import { MCP_MAX_REQUEST_BODY_BYTES } from "@/api/mcp/constants";
 import { handleReadFileDeliveryText } from "@/api/mcp/file-delivery-text-tool";
 import type { RegisteredMcpToolInput } from "@/api/mcp/static-tool-definitions";
@@ -1032,11 +1033,14 @@ describe("MCP template tools", () => {
         },
       ],
     } satisfies DescribeTemplateResult);
-    anonymizeTextFieldsMock.mockImplementation(async ({ fields }) =>
-      Result.ok({
-        entityCount: fields.length,
-        fields: fields.map((field) => field.replaceAll("Smith", "[PERSON_1]")),
-      }),
+    anonymizeTextFieldsMock.mockImplementation(
+      async ({ fields }: AnonymizeTextFieldsInput) =>
+        Result.ok({
+          entityCount: fields.length,
+          fields: fields.map((field) =>
+            field.replaceAll("Smith", "[PERSON_1]"),
+          ),
+        }),
     );
 
     const result = await handleMcpToolCall({
