@@ -348,6 +348,10 @@ import {
   reconcileUsagePolicySeedsTask,
 } from "@/api/lib/scheduler/tasks/usage-policy-seed-reconcile";
 import {
+  BACKFILL_VERSION_WORD_COUNTS_TASK,
+  createVersionWordCountBackfill,
+} from "@/api/lib/scheduler/tasks/version-word-count-backfill";
+import {
   runWorkAttentionScoutTask,
   WORK_ATTENTION_SCOUT_TASK,
 } from "@/api/lib/scheduler/tasks/work-attention-scout";
@@ -443,6 +447,9 @@ const SCHEDULER_TASKS = {
     createCaseLawParsedInputStateBackfill({
       clock: () => Temporal.Now.instant().epochMilliseconds,
     }),
+  [BACKFILL_VERSION_WORD_COUNTS_TASK]: createVersionWordCountBackfill({
+    clock: () => Temporal.Now.instant().epochMilliseconds,
+  }),
   [BACKFILL_LEGISLATION_EXPRESSION_IDS_TASK]: backfillLegislationExpressionIds,
   [SKILL_LAW_WATCH_TASK]: runSkillLawWatch,
   [WORK_ATTENTION_SCOUT_TASK]: runWorkAttentionScoutTask,

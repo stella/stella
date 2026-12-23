@@ -19,6 +19,7 @@ import { BACKFILL_CASE_LAW_PARSED_INPUT_STATE_TASK } from "@/api/lib/scheduler/t
 import { REFRESH_CASE_LAW_SOURCE_ARRIVALS_TASK } from "@/api/lib/scheduler/tasks/case-law-source-arrivals-refresh";
 import { REFRESH_LEGISLATION_FACETS_TASK } from "@/api/lib/scheduler/tasks/legislation-facet-refresh";
 import { PURGE_SYSTEM_AUDIT_RUNS_TASK } from "@/api/lib/scheduler/tasks/system-audit-retention";
+import { BACKFILL_VERSION_WORD_COUNTS_TASK } from "@/api/lib/scheduler/tasks/version-word-count-backfill";
 
 /**
  * A scheduled job that never runs emits nothing: no error, no log, no metric.
@@ -131,15 +132,19 @@ describe("declared scheduler jobs", () => {
 });
 
 test.each([
-  BACKFILL_CASE_LAW_PARSED_INPUT_STATE_TASK,
-  BACKFILL_CASE_LAW_LISTING_ONLY_TASK,
-])("%s retires once and preserves completion on registration", (backfill) => {
-  expect(
-    DECLARED_SCHEDULER_JOBS.find(({ task }) => task === backfill),
-  ).toMatchObject({
-    mode: "oneShot",
-    payloadUpdate: "preserve",
-    schedule: { type: "interval", everyMs: 5 * 60 * 1000 },
-    reads: "load-governed",
-  });
-});
+  { backfill: BACKFILL_CASE_LAW_PARSED_INPUT_STATE_TASK, minutes: 5 },
+  { backfill: BACKFILL_CASE_LAW_LISTING_ONLY_TASK, minutes: 5 },
+  { backfill: BACKFILL_VERSION_WORD_COUNTS_TASK, minutes: 2 },
+])(
+  "$backfill retires once and preserves completion on registration",
+  ({ backfill, minutes }) => {
+    expect(
+      DECLARED_SCHEDULER_JOBS.find(({ task }) => task === backfill),
+    ).toMatchObject({
+      mode: "oneShot",
+      payloadUpdate: "preserve",
+      schedule: { type: "interval", everyMs: minutes * 60 * 1000 },
+      reads: "load-governed",
+    });
+  },
+);

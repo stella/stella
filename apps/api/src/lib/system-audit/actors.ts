@@ -91,6 +91,7 @@ export const SYSTEM_RUN_ACTOR_COUNTS = {
   "system:case-law-listing-only-backfill": ["updatedDecisions"],
   "system:case-law-refused-copy-reopen": ["reopenedDecisions"],
   "system:legislation-expression-id-backfill": ["claimedDocuments"],
+  "system:version-word-count-backfill": ["requestedCounts"],
   "system:search-history-country-repair": ["classified", "unclassifiable"],
   "system:audit-retention": ["deletedRuns"],
   "system:case-law-review-reconcile": [

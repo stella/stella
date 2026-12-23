@@ -132,6 +132,7 @@ import {
   RECONCILE_USAGE_POLICY_SEEDS_TASK,
   usagePolicySeedsConfigured,
 } from "@/api/lib/scheduler/tasks/usage-policy-seed-reconcile";
+import { BACKFILL_VERSION_WORD_COUNTS_TASK } from "@/api/lib/scheduler/tasks/version-word-count-backfill";
 import { WORK_ATTENTION_SCOUT_TASK } from "@/api/lib/scheduler/tasks/work-attention-scout";
 import { BACKFILL_WORK_OBLIGATIONS_TASK } from "@/api/lib/scheduler/tasks/work-obligation-backfill";
 import type { SchedulerDb } from "@/api/lib/scheduler/types";
@@ -411,7 +412,7 @@ export const DECLARED_SCHEDULER_JOBS = [
   },
   {
     description:
-      "Release queued native extraction runs and extract small uploads here",
+      "Release queued native extraction runs, extract small uploads and count version words here",
     id: "documentProcessing.dispatchNativeExtraction.twoMinute",
     mode: "recurring",
     schedule: { type: "interval", everyMs: 2 * 60 * 1000 },
@@ -801,6 +802,15 @@ export const DECLARED_SCHEDULER_JOBS = [
     payloadUpdate: "preserve",
     schedule: { type: "interval", everyMs: 5 * 60 * 1000 },
     task: BACKFILL_CASE_LAW_LISTING_ONLY_TASK,
+    reads: "load-governed",
+  },
+  {
+    description: "Ask for the word counts of earlier document versions",
+    id: SCHEDULER_BACKFILL_IDS.versionWordCounts,
+    mode: "oneShot",
+    payloadUpdate: "preserve",
+    schedule: { type: "interval", everyMs: 2 * 60 * 1000 },
+    task: BACKFILL_VERSION_WORD_COUNTS_TASK,
     reads: "load-governed",
   },
   {

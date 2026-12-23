@@ -251,7 +251,11 @@ export const SCHEDULER_TASK_AUTHORITY = {
   ),
   "documentProcessing.dispatchNativeExtraction": platform(
     "document-processing-native-extraction.ts",
-    "Hands queued native extraction runs to their queue and extracts small ones through the run's own lease, as the worker does.",
+    "Hands queued native extraction runs to their queue and extracts small ones through the run's own lease, as the worker does; counts the words of new versions through the same lease.",
+  ),
+  "documentProcessing.backfillVersionWordCounts": platform(
+    "version-word-count-backfill.ts",
+    "Asks for the word counts of earlier versions; the counts run through the run's own lease.",
   ),
   "documentProcessing.recoverDeadlineScouts": platform(
     "document-deadline-scout-recovery.ts",
