@@ -40,7 +40,7 @@ import { Tooltip, TooltipPopup, TooltipTrigger } from "@stll/ui/tooltip";
 import { cn } from "@stll/ui/utils";
 import "@stll/folio-react/editor.css";
 
-import { useExternalSyncEffect } from "@stll/ui/effects";
+import { useExternalSyncEffect, useLayoutSyncEffect } from "@stll/ui/effects";
 import { useComposedRefs } from "@stll/ui/effects-refs";
 
 import { useDocxWheelZoom } from "@/components/docx-preview-zoom";
@@ -104,6 +104,7 @@ import {
 } from "./use-docx-session-finish";
 import { useDocxUnlockTransition } from "./use-docx-unlock-transition";
 import type { EditSessionState } from "./use-edit-session.logic";
+import type { ShownDocument } from "./use-editable-document";
 import { useEvidenceReferenceInsertion } from "./use-evidence-reference-insertion";
 import type {
   EvidenceReferenceInsertion,
@@ -216,6 +217,10 @@ const DocxBrowserEditorContent = (props: DocxBrowserEditorContentProps) => {
   } = props;
   const editorRef = useRef<DocxEditorRef>(null);
   const attachEditor = useDocxOpenTiming({ editorRef, fieldId, surface });
+  const shownRef = useRef<ShownDocument>({
+    buffer: undefined,
+    isUnlocked: false,
+  });
   const containerRef = useRef<HTMLDivElement>(null);
   const view = useDocxEditorView({ editorRef, entityId, fieldId, workspaceId });
   const pendingEditRequestRef = useRef(false);
@@ -290,6 +295,7 @@ const DocxBrowserEditorContent = (props: DocxBrowserEditorContentProps) => {
     canUnlock,
     collaboration: collaborationRuntime,
     compatibility,
+    editorRef,
     editSession,
     fieldId,
     isEditing,
@@ -297,6 +303,7 @@ const DocxBrowserEditorContent = (props: DocxBrowserEditorContentProps) => {
     onClose,
     pendingEditRequestRef,
     previewFile,
+    shownRef,
   });
   const { isUnlocked, requestEditMode } = opening;
   const { editorMode, handleEditorModeChange, handleReadonlyEditAttempt } =
@@ -388,6 +395,9 @@ const DocxBrowserEditorContent = (props: DocxBrowserEditorContentProps) => {
     state,
   });
   /* oxlint-enable react/refs */
+  useLayoutSyncEffect(() => {
+    shownRef.current = { buffer: editorBuffer, isUnlocked };
+  }, [editorBuffer, isUnlocked]);
 
   const toolbarExtra = (
     <DocxEditorToolbarExtra

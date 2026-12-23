@@ -1,4 +1,4 @@
-import { TaggedError } from "better-result";
+import { panic, TaggedError } from "better-result";
 
 import { createEditorRefBridge } from "@stll/folio-agents";
 import type { FolioAgentBridge } from "@stll/folio-agents";
@@ -71,46 +71,42 @@ export const createDocxAgentBridge = ({
   });
 };
 
-/** Why a comment change could not start, for the assistant to report. */
-const EDIT_MODE_REFUSALS = {
-  collaboration:
-    "The document is being opened for editing together. Try again once it is open.",
-  collaborationReadOnly: "The document is read-only for this person.",
-  opening:
-    "The document could not be opened for editing. Try again once it is open.",
-  pendingCompatibility: "The document is still being checked. Try again soon.",
-  unsafe: "The document cannot be edited here. It can only be read.",
-} as const satisfies Record<DocxEditModeBlockReason, string>;
-
-type OpenDocxForCommentsOptions = {
-  /** Whether this person may edit the document at all. */
-  canUnlock: boolean;
-  isEditable: boolean;
-  requestEditMode: (() => Promise<DocxEditModeResult>) | undefined;
-};
+type OpenDocxForCommentsResult =
+  | { type: "editing" }
+  /** Not now: the person hears why, and their approval stays open. */
+  | { type: "later"; reason: DocxEditModeBlockReason }
+  /** Not at all: the assistant is told. */
+  | { type: "refused"; error: string };
 
 /**
- * Opens a locked document for the comment change a person approved, as
- * accepting a suggestion does. Answers why when it stays locked.
+ * Opens the document for the comment change a person approves, as accepting a
+ * suggestion does. A host with no way to open it leaves the refusal to the
+ * editor.
  */
-export const openDocxForComments = async ({
-  canUnlock,
-  isEditable,
-  requestEditMode,
-}: OpenDocxForCommentsOptions): Promise<
-  { type: "editing" } | { type: "refused"; error: string }
-> => {
-  if (isEditable) {
+export const openDocxForComments = async (
+  requestEditMode: (() => Promise<DocxEditModeResult>) | undefined,
+): Promise<OpenDocxForCommentsResult> => {
+  const result = await requestEditMode?.();
+  if (result === undefined || result.type === "editing") {
     return { type: "editing" };
   }
-  if (!canUnlock || requestEditMode === undefined) {
-    return {
-      type: "refused",
-      error: EDIT_MODE_REFUSALS.collaborationReadOnly,
-    };
+  switch (result.reason) {
+    case "readOnly":
+      return {
+        type: "refused",
+        error: "The document is read-only for this person.",
+      };
+    case "unsafe":
+      return {
+        type: "refused",
+        error: "The document cannot be edited here. It can only be read.",
+      };
+    case "collaboration":
+    case "opening":
+    case "pendingCompatibility":
+      return { type: "later", reason: result.reason };
+    default:
+      result.reason satisfies never;
+      return panic("Unhandled reason why a document stays locked");
   }
-  const result = await requestEditMode();
-  return result.type === "editing"
-    ? result
-    : { type: "refused", error: EDIT_MODE_REFUSALS[result.reason] };
 };

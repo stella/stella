@@ -159,6 +159,7 @@ import {
   openDocxForComments,
 } from "@/components/docx/docx-agent-bridge";
 import type { DocxEditModeResult } from "@/components/docx/docx-browser-editor.logic";
+import { notifyEditModeBlocked } from "@/components/docx/docx-edit-mode-notice";
 import { useInspectorCommandStore } from "@/components/inspector/inspector-command-store";
 import { FILE_CHAT_DRAFT_DELIVERY } from "@/components/inspector/inspector-store-types";
 import { getLiveEditor } from "@/components/live-editor";
@@ -168,7 +169,10 @@ import {
   type ChatSendDestination,
   THREAD_MESSAGE,
 } from "@/features/chat/chat-question-reply";
-import { useChatThreadAnonymization } from "@/features/chat/chat-runtime-registry";
+import {
+  currentChatRuntime,
+  useChatThreadAnonymization,
+} from "@/features/chat/chat-runtime-registry";
 import { useChatSession } from "@/features/chat/hooks/use-chat-session";
 import { useChatThreadRuntime } from "@/features/chat/hooks/use-chat-thread-runtime";
 import { useChatUserContext } from "@/features/chat/hooks/use-chat-user-context";
@@ -1812,16 +1816,12 @@ const FileChatOverlayInner = ({
   const runFolioAgentCommentMutationTool = async (
     part: ApprovalToolPart &
       RegisteredFolioAgentToolCallPart<FolioAgentCommentMutationToolName>,
+    refusal: string | null,
   ) => {
     try {
-      const opened = await openDocxForComments({
-        canUnlock: activeFile?.editable !== false,
-        isEditable: docxEditable === true,
-        requestEditMode: requestDocxEditMode,
-      });
       const output = (() => {
-        if (opened.type === "refused") {
-          return { ok: false, error: opened.error };
+        if (refusal !== null) {
+          return { ok: false, error: refusal };
         }
         const bridge = createFolioAgentBridge();
         return bridge
@@ -1879,12 +1879,27 @@ const FileChatOverlayInner = ({
     }
 
     const part = findFolioAgentApprovalPart(approvalId, toolName);
-
-    await approve();
     if (!part) {
+      await approve();
       return;
     }
-    await runFolioAgentCommentMutationTool(part);
+
+    // The document opens before the approval is spent: when it cannot yet, the
+    // card asks again. Meanwhile the card takes no second answer.
+    const opening = openDocxForComments(requestDocxEditMode);
+    await currentChatRuntime(chat).holdToolApproval(approvalId, async () => {
+      await opening;
+    });
+    const opened = await opening;
+    if (opened.type === "later") {
+      notifyEditModeBlocked(opened.reason);
+      return;
+    }
+    await approve();
+    await runFolioAgentCommentMutationTool(
+      part,
+      opened.type === "refused" ? opened.error : null,
+    );
   };
 
   const handleApproveWithDocxUnlock = useLatestCallback(

@@ -71,7 +71,7 @@ export const COUNTERPARTY_NOTE_BLOCKED_MESSAGES = {
     title: "inspector.review.noteNotAdded",
     description: "inspector.review.noteBlockedCollaboration",
   },
-  collaborationReadOnly: {
+  readOnly: {
     tone: "warning",
     title: "inspector.review.noteNotAdded",
     description: "inspector.review.noteBlockedReadOnly",

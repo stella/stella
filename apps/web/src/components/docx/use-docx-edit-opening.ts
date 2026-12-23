@@ -3,8 +3,8 @@ import type { RefObject } from "react";
 
 import { useTranslations } from "use-intl";
 
-import type { DocxCompatibility } from "@stll/folio-react";
-import { useExternalSyncEffect } from "@stll/ui/effects";
+import type { DocxCompatibility, DocxEditorRef } from "@stll/folio-react";
+import { useExternalSyncEffect, useLatestCallback } from "@stll/ui/effects";
 
 import { useInspectorCommandStore } from "@/components/inspector/inspector-command-store";
 import { detached } from "@/lib/detached";
@@ -22,6 +22,8 @@ import type {
 import type { DocxBrowserCollaboration } from "./use-docx-browser-collaboration";
 import type { EditSession } from "./use-edit-session";
 import type { EditSessionState } from "./use-edit-session.logic";
+import { useEditableDocument } from "./use-editable-document";
+import type { ShownDocument } from "./use-editable-document";
 
 type UseDocxEditOpeningOptions = {
   canUnlock: boolean;
@@ -33,6 +35,9 @@ type UseDocxEditOpeningOptions = {
     | "requestCollaboration"
   >;
   compatibility: Pick<DocxCompatibility, "canSafelyEdit"> | null;
+  /** The editor shown, and whether its last render may edit. */
+  editorRef: RefObject<DocxEditorRef | null>;
+  shownRef: RefObject<ShownDocument>;
   editSession: EditSession;
   fieldId: string;
   isEditing: boolean;
@@ -52,6 +57,7 @@ export const useDocxEditOpening = ({
   canUnlock,
   collaboration,
   compatibility,
+  editorRef,
   editSession,
   fieldId,
   isEditing,
@@ -59,6 +65,7 @@ export const useDocxEditOpening = ({
   onClose,
   pendingEditRequestRef,
   previewFile,
+  shownRef,
 }: UseDocxEditOpeningOptions) => {
   const {
     canEditCollaboratively,
@@ -69,6 +76,16 @@ export const useDocxEditOpening = ({
   const { open, resetError, state } = editSession;
   const didOpenRef = useRef(false);
   const errorToastShownRef = useRef(false);
+  const { noteOpening, waitUntilEditable } = useEditableDocument({
+    editorRef,
+    shownRef,
+  });
+  const openSession = useLatestCallback(async () => {
+    didOpenRef.current = true;
+    errorToastShownRef.current = false;
+    noteOpening();
+    return await open();
+  });
 
   // oxlint-disable-next-line no-manual-memo/no-manual-memo -- react/exhaustive-deps cannot see compiler memoization, and this value is an effect dependency
   const abandonUnsafeEditAttempt = useCallback(() => {
@@ -87,11 +104,15 @@ export const useDocxEditOpening = ({
       // editor silently refuses.
       return canEditCollaboratively
         ? { type: "editing" }
-        : { type: "blocked", reason: "collaborationReadOnly" };
+        : { type: "blocked", reason: "readOnly" };
     }
 
     if (state.status === "editing") {
-      return { type: "editing" };
+      return await waitUntilEditable();
+    }
+
+    if (!canUnlock) {
+      return { type: "blocked", reason: "readOnly" };
     }
 
     const blockReason = getDocxEditBlockReason({
@@ -122,35 +143,33 @@ export const useDocxEditOpening = ({
       return { type: "blocked", reason: "collaboration" };
     }
 
-    didOpenRef.current = true;
-    errorToastShownRef.current = false;
-    const opened = await open();
+    const opened = await openSession();
     if (!opened) {
       didOpenRef.current = false;
       return { type: "blocked", reason: "opening" };
     }
 
-    return { type: "editing" };
+    return await waitUntilEditable();
   }, [
     compatibility?.canSafelyEdit,
     canEditCollaboratively,
+    canUnlock,
     collaborationEnabled,
     fieldId,
     isCollaborativeEditing,
-    open,
+    openSession,
     pendingEditRequestRef,
     previewFile,
     requestCollaboration,
     abandonUnsafeEditAttempt,
     state.status,
+    waitUntilEditable,
   ]);
 
   // Taking the session back from the tab that took it: the same open call,
   // which rotates the session token away from that tab in turn.
   const reopenReleasedSession = () => {
-    didOpenRef.current = true;
-    errorToastShownRef.current = false;
-    detached(open(), "docx-browser-editor.reopen-released-session");
+    detached(openSession(), "docx-browser-editor.reopen-released-session");
   };
 
   useExternalSyncEffect(() => {
@@ -194,14 +213,12 @@ export const useDocxEditOpening = ({
     if (collaborationEnabled) {
       return;
     }
-    didOpenRef.current = true;
-    errorToastShownRef.current = false;
-    detached(open(), "docx-browser-editor.open");
+    detached(openSession(), "docx-browser-editor.open");
   }, [
     compatibility,
     collaborationEnabled,
     isEditing,
-    open,
+    openSession,
     previewFile,
     abandonUnsafeEditAttempt,
     state.status,
@@ -248,9 +265,7 @@ export const useDocxEditOpening = ({
       state.status === "idle" &&
       !didOpenRef.current
     ) {
-      didOpenRef.current = true;
-      errorToastShownRef.current = false;
-      detached(open(), "docx-browser-editor.open");
+      detached(openSession(), "docx-browser-editor.open");
     }
   };
 
