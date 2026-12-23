@@ -595,7 +595,7 @@ const GenericExternalReferencePanel = ({
         open={confirmHref !== undefined}
       >
         <DialogPopup className="sm:max-w-md">
-          <DialogHeader className="pe-12">
+          <DialogHeader>
             <DialogTitle className="flex items-center gap-2">
               <ExternalLinkIcon className="size-5" />
               {t("inspector.external.confirmTitle")}

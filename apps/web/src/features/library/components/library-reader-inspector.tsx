@@ -5,6 +5,7 @@ import { useTranslations } from "use-intl";
 
 import type { ReleasedCitationStyleId } from "@stll/api-contract/citation-styles";
 import type { ReaderAnnotationVisibility } from "@stll/api-contract/legal-reader-annotations";
+import type { LibraryWorkKind } from "@stll/api-contract/library";
 import type { LibraryContributor } from "@stll/api-contract/library-contributors";
 import type { CitationGap } from "@stll/citations/format-citation";
 import { ExternalCitationLink } from "@stll/decision-reader/citation-link";
@@ -36,7 +37,7 @@ import { useOpenLibraryCitation } from "@/features/library/library-citation-anch
 import {
   formatByteSize,
   formatStatuteEliChip,
-  formatWorkKindLabel,
+  WORK_KIND_LABELS,
 } from "@/features/library/library-presentation";
 import {
   type LibrarySectionCitations,
@@ -45,7 +46,9 @@ import {
 import { useFormatter } from "@/i18n/formatting-context";
 import type { TranslationKey } from "@/i18n/types";
 import { optionalArray } from "@/lib/arrays";
+import { caseLawCountryName } from "@/lib/case-law-route";
 import { queryView } from "@/lib/query-view.logic";
+import { formatValidityDate } from "@/lib/statutes/statute-format";
 
 export type ReaderInspectorTab = "notes" | "citations" | "book";
 
@@ -92,7 +95,7 @@ type LibraryReaderInspectorProps = {
     authors: string[];
     contributors: LibraryContributor[];
     language: string | null;
-    workKind: string;
+    workKind: LibraryWorkKind;
     jurisdiction: string | null;
     primaryActEli: string | null;
   };
@@ -227,7 +230,9 @@ const BookDetailsTab = ({
       ? [
           {
             label: t("internalLibrary.legalStateLabel"),
-            value: edition.editorialCutoffDate,
+            value:
+              formatValidityDate(edition.editorialCutoffDate, format) ??
+              edition.editorialCutoffDate,
           },
         ]
       : []),
@@ -240,8 +245,10 @@ const BookDetailsTab = ({
     <div className="flex flex-col gap-4 p-4 text-xs">
       <div className="flex flex-col gap-1.5">
         <div className="flex items-center gap-1.5">
-          <Badge>{formatWorkKindLabel(work.workKind)}</Badge>
-          {work.jurisdiction ? <Badge>{work.jurisdiction}</Badge> : null}
+          <Badge>{t(WORK_KIND_LABELS[work.workKind])}</Badge>
+          {work.jurisdiction ? (
+            <Badge>{caseLawCountryName(format, work.jurisdiction)}</Badge>
+          ) : null}
         </div>
         <h3 className="text-sm leading-snug font-semibold">{work.title}</h3>
         {work.authors.length > 0 ? (
