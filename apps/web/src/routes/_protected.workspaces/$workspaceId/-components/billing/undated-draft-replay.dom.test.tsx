@@ -79,6 +79,13 @@ const CreditNote = () => {
               releasedAt: null,
               creditedById: null,
             },
+            {
+              id: "019086ce-4321-7000-8000-000000000005",
+              description: "Hearing",
+              netAmount: 20_000,
+              releasedAt: null,
+              creditedById: null,
+            },
           ],
         }}
         onOpenChange={setOpen}
@@ -117,8 +124,18 @@ const FORMS = {
 
 type FormName = keyof typeof FORMS;
 
-/** Opens a form whose first reply is lost; every later one is a draft. */
-const openForm = async (name: FormName) => {
+const FIRST_ANSWERS = {
+  lost: () => {
+    throw new TypeError("Draft created but response lost");
+  },
+  refused: () => Response.json({ message: "Draft refused" }, { status: 409 }),
+} as const satisfies Record<string, () => Response>;
+
+/** Opens a form whose first request is not confirmed; every later one is. */
+const openForm = async (
+  name: FormName,
+  firstAnswer: keyof typeof FIRST_ANSWERS = "lost",
+) => {
   const { component, dateField, openLabel, sendLabel } = FORMS[name];
   const sent: { key: string | null; date: string }[] = [];
   globalThis.fetch = Object.assign(
@@ -130,7 +147,7 @@ const openForm = async (name: FormName) => {
         date: v.parse(v.string(), body[dateField]),
       });
       if (sent.length === 1) {
-        throw new TypeError("Draft created but response lost");
+        return FIRST_ANSWERS[firstAnswer]();
       }
       return Response.json({ id: DRAFT, replacementInvoiceId: DRAFT });
     },
@@ -205,6 +222,20 @@ const openForm = async (name: FormName) => {
       );
       await press(openLabel);
     },
+    leaveOut: async (line: string) => {
+      fireEvent.mouseDown(
+        screen.getByRole("combobox", { name: new RegExp(line, "u") }),
+        { button: 0 },
+      );
+      const option = await screen.findByRole("option", {
+        name: messages.billing.invoices.credit.none,
+      });
+      fireEvent.pointerDown(option, { pointerType: "mouse", button: 0 });
+      fireEvent.click(option);
+      await waitFor(() =>
+        expect(screen.queryAllByRole("option").length).toBe(0),
+      );
+    },
     path: () => appRouter.state.location.pathname,
   };
 };
@@ -243,5 +274,37 @@ test.each([{ name: "credit" }, { name: "correction" }] as const)(
     await send();
     await waitFor(() => expect(toast).toHaveBeenCalled());
     expect(sent.map(({ date }) => date)).toEqual(["2026-01-06"]);
+  },
+);
+
+test("a different credit note after an unconfirmed one has the current day", async () => {
+  const { leaveOut, path, reopen, send, sent } = await openForm("credit");
+  await send();
+  await waitFor(() => expect(toast).toHaveBeenCalled());
+  setSystemTime(AFTER_MIDNIGHT);
+  await reopen();
+  await leaveOut("Hearing");
+  await send();
+  await waitFor(() =>
+    expect(path()).toBe(`/workspaces/${WORKSPACE}/invoices/${DRAFT}`),
+  );
+  expect(sent.map(({ date }) => date)).toEqual(["2026-01-05", "2026-01-06"]);
+  expect(sent.at(1)?.key).not.toBe(sent.at(0)?.key);
+});
+
+test.each([{ name: "credit" }, { name: "correction" }] as const)(
+  "a refused $name keeps its day and key when repeated after midnight",
+  async ({ name }) => {
+    const { path, reopen, send, sent } = await openForm(name, "refused");
+    await send();
+    await waitFor(() => expect(toast).toHaveBeenCalled());
+    setSystemTime(AFTER_MIDNIGHT);
+    await reopen();
+    await send();
+    await waitFor(() =>
+      expect(path()).toBe(`/workspaces/${WORKSPACE}/invoices/${DRAFT}`),
+    );
+    expect(sent.at(0)?.date).toBe("2026-01-05");
+    expect(sent.at(1)).toEqual(sent.at(0));
   },
 );

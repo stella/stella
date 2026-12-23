@@ -422,14 +422,59 @@ const CorrectInvoiceButton = ({ onCorrect }: { onCorrect: () => void }) => {
   ) : null;
 };
 
+/**
+ * Creates the credit note and the new draft. The dialog holds it rather than
+ * the form, so a retry after reopening repeats the same request.
+ */
+const useCorrectInvoice = (invoice: RemovableInvoice) => {
+  const user = useAuthenticatedUser();
+  const queryClient = useQueryClient();
+  const submit = useIdempotentSubmit();
+  return resourceMutation({
+    mutation: "correctInvoice",
+    queryClient,
+    mutationFn: async (variables: { workspaceId: string }) => {
+      const today = await readOrganizationToday(queryClient, {
+        organizationId: user.activeOrganizationId,
+        userId: user.id,
+      });
+      return unwrapApiResponse(
+        await submit.runDated({
+          operation: `invoices.${variables.workspaceId}.correct.${invoice.id}`,
+          day: { type: "automatic", today },
+          body: {},
+          send: async (_payload, replay) =>
+            await invokeCapability(
+              "invoices.corrections.create",
+              async (request) =>
+                api
+                  .invoices({
+                    workspaceId: toSafeId<"workspace">(variables.workspaceId),
+                  })({ invoiceId: toSafeId<"invoice">(invoice.id) })
+                  .corrections.post(
+                    { creditNoteDate: replay.day },
+                    {
+                      ...request,
+                      headers: {
+                        "Idempotency-Key": replay.headers["Idempotency-Key"],
+                        ...request.headers,
+                      },
+                    },
+                  ),
+            ),
+        }),
+      );
+    },
+  });
+};
+
 const CorrectInvoiceDialog = ({
   invoice,
   open,
   onClose,
   workspaceId,
 }: InvoiceRemovalProps & { open: boolean; onClose: () => void }) => {
-  // Outlives the form, so a retry after reopening repeats the same request.
-  const submit = useIdempotentSubmit();
+  const correctInvoice = useCorrectInvoice(invoice);
   return (
     <Dialog
       onOpenChange={(next) => {
@@ -442,9 +487,9 @@ const CorrectInvoiceDialog = ({
       <DialogPopup className="max-w-md">
         {open && (
           <CorrectInvoiceForm
+            correctInvoice={correctInvoice}
             invoice={invoice}
             onClose={onClose}
-            submit={submit}
             workspaceId={workspaceId}
           />
         )}
@@ -456,57 +501,18 @@ const CorrectInvoiceDialog = ({
 const CorrectInvoiceForm = ({
   invoice,
   workspaceId,
-  submit,
+  correctInvoice,
   onClose,
-}: {
-  invoice: RemovableInvoice;
-  workspaceId: string;
-  submit: ReturnType<typeof useIdempotentSubmit>;
+}: InvoiceRemovalProps & {
+  correctInvoice: ReturnType<typeof useCorrectInvoice>;
   onClose: () => void;
 }) => {
   const t = useTranslations();
   const navigate = useNavigate();
-  const user = useAuthenticatedUser();
   const queryClient = useQueryClient();
   const isMounted = useIsMounted();
   const number = invoice.invoiceNumber ?? "";
 
-  const correctInvoice = resourceMutation({
-    mutation: "correctInvoice",
-    queryClient,
-    mutationFn: async (variables: { workspaceId: string }) => {
-      const operation = `invoices.${variables.workspaceId}.correct.${invoice.id}`;
-      const creditNoteDate =
-        submit.sentDay(operation) ??
-        (await readOrganizationToday(queryClient, {
-          organizationId: user.activeOrganizationId,
-          userId: user.id,
-        }));
-      return unwrapApiResponse(
-        await submit.run({
-          operation,
-          day: creditNoteDate,
-          body: { creditNoteDate },
-          send: async (payload, replay) =>
-            await invokeCapability(
-              "invoices.corrections.create",
-              async (request) =>
-                api
-                  .invoices({
-                    workspaceId: toSafeId<"workspace">(variables.workspaceId),
-                  })({ invoiceId: toSafeId<"invoice">(invoice.id) })
-                  .corrections.post(payload, {
-                    ...request,
-                    headers: {
-                      "Idempotency-Key": replay.headers["Idempotency-Key"],
-                      ...request.headers,
-                    },
-                  }),
-            ),
-        }),
-      );
-    },
-  });
   const correct = useMutation({
     mutationFn: correctInvoice,
     onSuccess: async (corrected) => {

@@ -162,28 +162,24 @@ const CreditNoteForm = ({
       workspaceId: string;
       creditLines: readonly CreditLineInput[];
     }): Promise<CreatedInvoice> => {
-      const operation = `invoices.${workspaceId}.credit.${invoice.id}`;
-      const invoiceDate =
-        submit.sentDay(operation) ??
-        (await readOrganizationToday(queryClient, {
-          organizationId: user.activeOrganizationId,
-          userId: user.id,
-        }));
+      const today = await readOrganizationToday(queryClient, {
+        organizationId: user.activeOrganizationId,
+        userId: user.id,
+      });
       const body = {
         documentType: "credit_note",
         originalInvoiceId: toSafeId<"invoice">(invoice.id),
-        invoiceDate,
         currency: invoice.currency,
         timeEntryIds: [],
         creditLines: variables.creditLines.map((line) => ({
           ...line,
           lineId: toSafeId<"invoiceLine">(line.lineId),
         })),
-      } satisfies CreateInvoiceBody;
+      } satisfies Omit<CreateInvoiceBody, "invoiceDate">;
       return unwrapApiResponse(
-        await submit.run({
-          operation,
-          day: invoiceDate,
+        await submit.runDated({
+          operation: `invoices.${workspaceId}.credit.${invoice.id}`,
+          day: { type: "automatic", today },
           body,
           send: async (payload, replay) =>
             await invokeCapability("invoices.create", async (request) =>
@@ -191,13 +187,16 @@ const CreditNoteForm = ({
                 .invoices({
                   workspaceId: toSafeId<"workspace">(variables.workspaceId),
                 })
-                .put(payload, {
-                  ...request,
-                  headers: {
-                    "Idempotency-Key": replay.headers["Idempotency-Key"],
-                    ...request.headers,
+                .put(
+                  { ...payload, invoiceDate: replay.day },
+                  {
+                    ...request,
+                    headers: {
+                      "Idempotency-Key": replay.headers["Idempotency-Key"],
+                      ...request.headers,
+                    },
                   },
-                }),
+                ),
             ),
         }),
       );

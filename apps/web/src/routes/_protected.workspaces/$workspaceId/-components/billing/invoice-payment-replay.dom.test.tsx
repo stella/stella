@@ -3,7 +3,9 @@ import { panic } from "better-result";
 import {
   afterAll,
   afterEach,
+  describe,
   expect,
+  mock,
   setSystemTime,
   spyOn,
   test,
@@ -333,30 +335,81 @@ const BEFORE_MIDNIGHT = new Date("2026-01-05T22:59:30.000Z");
 const AFTER_MIDNIGHT = new Date("2026-01-05T23:00:10.000Z");
 const NEXT_MORNING = new Date("2026-01-06T08:00:00.000Z");
 
+type PaymentKind = Parameters<typeof openDialog>[0];
+type Entries = { amount: string; reference: string };
+
+const PAYMENT_LABELS = {
+  payment: {
+    record: messages.billing.invoices.payments.record,
+    date: messages.billing.invoices.payments.paidOn,
+  },
+  refund: {
+    record: messages.billing.refunds.record,
+    date: messages.billing.refunds.date,
+  },
+} as const satisfies Record<PaymentKind, { record: string; date: string }>;
+
+const sentPaymentSchema = v.object({
+  amount: v.number(),
+  paidOn: v.string(),
+  reference: v.nullable(v.string()),
+});
+
 const paymentAcrossMidnight = (
   reply: () => Response = () => Response.json({ id: "payment-1" }),
+  kind: PaymentKind = "payment",
 ) => {
-  const sent: { key: string | null; paidOn: string }[] = [];
+  const sent: ({ key: string | null } & v.InferOutput<
+    typeof sentPaymentSchema
+  >)[] = [];
   globalThis.fetch = Object.assign(
     async (input: RequestInfo | URL, init?: RequestInit) => {
       const request =
         input instanceof Request ? input : new Request(input, init);
-      const { paidOn } = v.parse(
-        v.object({ paidOn: v.string() }),
-        await request.json(),
-      );
-      sent.push({ key: request.headers.get("Idempotency-Key"), paidOn });
+      sent.push({
+        key: request.headers.get("Idempotency-Key"),
+        ...v.parse(sentPaymentSchema, await request.json()),
+      });
       return reply();
     },
     { preconnect: originalFetch.preconnect },
   );
   setSystemTime(BEFORE_MIDNIGHT);
-  const { record } = messages.billing.invoices.payments;
+  const labels = PAYMENT_LABELS[kind];
+  const dateField = () =>
+    screen.getByRole("button", { name: new RegExp(`^${labels.date}`, "u") });
   return {
-    ...openDialog("payment", "Europe/Prague"),
+    ...openDialog(kind, "Europe/Prague"),
     sent,
     save: async () =>
-      fireEvent.click(await screen.findByRole("button", { name: record })),
+      fireEvent.click(
+        await screen.findByRole("button", { name: labels.record }),
+      ),
+    enter: ({ amount, reference }: Entries) => {
+      for (const [name, value] of [
+        [`${messages.billing.amount} (${CURRENCY})`, amount],
+        [messages.common.reference, reference],
+      ] as const) {
+        fireEvent.change(screen.getByRole("textbox", { name }), {
+          target: { value },
+        });
+      }
+    },
+    shownDate: () => dateField().textContent,
+    pick: async (date: string) => {
+      const trigger = dateField();
+      fireEvent.click(trigger);
+      await waitFor(() =>
+        expect(trigger.getAttribute("aria-expanded")).toBe("true"),
+      );
+      // The floating calendar is not laid out here, so it has no visible roles.
+      const day = await waitFor(
+        () =>
+          document.querySelector(`button[data-date="${date}"]`) ??
+          panic(`The calendar shows no ${date}`),
+      );
+      fireEvent.click(day);
+    },
   };
 };
 const wake = (at: Date) => {
@@ -390,21 +443,8 @@ test("an open payment follows the day until a date is picked", async () => {
 });
 
 test("a picked payment date stays when the day changes", async () => {
-  const { changes, save, sent } = paymentAcrossMidnight();
-  const dateField = screen.getByRole("button", {
-    name: new RegExp(`^${messages.billing.invoices.payments.paidOn}`, "u"),
-  });
-  fireEvent.click(dateField);
-  await waitFor(() =>
-    expect(dateField.getAttribute("aria-expanded")).toBe("true"),
-  );
-  // The floating calendar is not laid out here, so it has no visible roles.
-  const day = await waitFor(
-    () =>
-      document.querySelector('button[data-date="2026-01-05"]') ??
-      panic("The calendar shows no 5 January 2026"),
-  );
-  fireEvent.click(day);
+  const { changes, pick, save, sent } = paymentAcrossMidnight();
+  await pick("2026-01-05");
   wake(NEXT_MORNING);
   expect(screen.getByTestId("day").textContent).toBe("2026-01-06");
   await save();
@@ -442,6 +482,133 @@ test.each([
     } finally {
       toast.mockRestore();
     }
+  },
+);
+
+const FIRST: Entries = { amount: "1200", reference: "Receipt 1" };
+const SECOND: Entries = { amount: "800", reference: "Receipt 2" };
+const SHOWN = {
+  "2026-01-05": "5 Jan 2026",
+  "2026-01-06": "6 Jan 2026",
+} as const;
+
+const ANSWERS = {
+  lost: () => {
+    throw new TypeError("The answer was lost");
+  },
+  refused: () => Response.json({ message: "Payment refused" }, { status: 409 }),
+  recorded: () => Response.json({ id: "payment-1" }),
+} as const satisfies Record<string, () => Response>;
+
+/** Sends FIRST before midnight without a confirmed answer; later sends succeed. */
+const unconfirmedBeforeMidnight = async ({
+  kind,
+  answer = "lost",
+  picked,
+}: {
+  kind: PaymentKind;
+  answer?: Exclude<keyof typeof ANSWERS, "recorded">;
+  picked?: string;
+}) => {
+  const toast = spyOn(stellaToast, "add").mockReturnValue("failure");
+  let next: keyof typeof ANSWERS = answer;
+  const form = paymentAcrossMidnight(() => {
+    const reply = ANSWERS[next];
+    next = "recorded";
+    return reply();
+  }, kind);
+  form.enter(FIRST);
+  if (picked !== undefined) {
+    await form.pick(picked);
+  }
+  await form.save();
+  await waitFor(() => expect(toast).toHaveBeenCalled());
+  wake(AFTER_MIDNIGHT);
+  form.reopen();
+  return form;
+};
+
+describe.each([{ kind: "payment" }, { kind: "refund" }] as const)(
+  "a $kind after an unconfirmed one",
+  ({ kind }) => {
+    afterEach(() => {
+      mock.restore();
+    });
+
+    test("has the current day when its entries differ", async () => {
+      const { changes, enter, save, sent, shownDate } =
+        await unconfirmedBeforeMidnight({ kind });
+      enter(SECOND);
+      expect(shownDate()).toContain(SHOWN["2026-01-06"]);
+      await save();
+      await waitFor(() => expect(changes).toEqual([false]));
+      expect(sent.map(({ paidOn }) => paidOn)).toEqual([
+        "2026-01-05",
+        "2026-01-06",
+      ]);
+      expect(sent.at(1)?.key).not.toBe(sent.at(0)?.key);
+    });
+
+    test("shows the day it is sent with as the entries change", async () => {
+      const { enter, shownDate } = await unconfirmedBeforeMidnight({ kind });
+      expect(shownDate()).toContain(SHOWN["2026-01-06"]);
+      enter(FIRST);
+      expect(shownDate()).toContain(SHOWN["2026-01-05"]);
+      enter(SECOND);
+      expect(shownDate()).toContain(SHOWN["2026-01-06"]);
+    });
+
+    test("leaves the unconfirmed one its day and key once confirmed", async () => {
+      const { changes, enter, reopen, save, sent, shownDate } =
+        await unconfirmedBeforeMidnight({ kind });
+      enter(SECOND);
+      await save();
+      await waitFor(() => expect(changes).toEqual([false]));
+      reopen();
+      enter(FIRST);
+      expect(shownDate()).toContain(SHOWN["2026-01-05"]);
+      await save();
+      await waitFor(() => expect(changes).toEqual([false, false]));
+      expect(sent).toHaveLength(3);
+      expect(sent.at(2)).toEqual(sent.at(0));
+    });
+
+    test("does not take a date picked for the unconfirmed one", async () => {
+      const { changes, enter, pick, reopen, save, sent, shownDate } =
+        await unconfirmedBeforeMidnight({ kind, picked: "2026-01-03" });
+      enter(FIRST);
+      expect(shownDate()).toContain(SHOWN["2026-01-06"]);
+      await save();
+      await waitFor(() => expect(changes).toEqual([false]));
+      expect(sent.at(1)?.paidOn).toBe("2026-01-06");
+      expect(sent.at(1)?.key).not.toBe(sent.at(0)?.key);
+      reopen();
+      enter(FIRST);
+      await pick("2026-01-03");
+      await save();
+      await waitFor(() => expect(changes).toEqual([false, false]));
+      expect(sent.at(2)).toEqual(sent.at(0));
+    });
+
+    test("repeats it when the day shown is picked", async () => {
+      const { changes, enter, pick, save, sent } =
+        await unconfirmedBeforeMidnight({ kind });
+      enter(FIRST);
+      await pick("2026-01-05");
+      await save();
+      await waitFor(() => expect(changes).toEqual([false]));
+      expect(sent.at(1)).toEqual(sent.at(0));
+    });
+
+    test("repeats a refused one with its day and key", async () => {
+      const { changes, enter, save, sent, shownDate } =
+        await unconfirmedBeforeMidnight({ kind, answer: "refused" });
+      enter(FIRST);
+      expect(shownDate()).toContain(SHOWN["2026-01-05"]);
+      await save();
+      await waitFor(() => expect(changes).toEqual([false]));
+      expect(sent.at(1)).toEqual(sent.at(0));
+    });
   },
 );
 

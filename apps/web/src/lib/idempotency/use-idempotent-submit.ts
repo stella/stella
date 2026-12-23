@@ -1,110 +1,71 @@
 import { useState } from "react";
 
+import { useStore } from "zustand";
+
 import { useMaybeAuthenticatedUser } from "@/lib/authenticated-user-context";
-import { createSubmitFingerprint } from "@/lib/idempotency/idempotent-submit-fingerprint";
-import { createSubmitIntent } from "@/lib/idempotency/idempotent-submit.logic";
+import {
+  createSubmitState,
+  runDatedSubmit,
+  runSubmit,
+} from "@/lib/idempotency/idempotent-submit.logic";
+import type {
+  DatedSubmitRunOptions,
+  SubmitOptions,
+  SubmitRunOptions,
+} from "@/lib/idempotency/idempotent-submit.logic";
 import { createUuid } from "@/lib/uuid";
 
 export type IdempotentRequest = { headers: { "Idempotency-Key": string } };
-
-type SubmitIntentOptions<TBody> = { body: TBody; operation: string };
-type IdempotentSubmitOptions<TBody, TResult> = SubmitIntentOptions<TBody> & {
-  request?: IdempotentRequest;
-  /** The current day the body is dated by: `sentDay` keeps it for a retry. */
-  day?: string;
-  send: (body: TBody, request: IdempotentRequest) => Promise<TResult>;
-};
 
 /** Failed attempts retain their keys; overlapping attempts replay in submission order. */
 export const useIdempotentSubmit = () => {
   const user = useMaybeAuthenticatedUser();
   const scopeOperation = (operation: string) =>
     JSON.stringify([user?.id, user?.activeOrganizationId, operation]);
-  const [fingerprint] = useState(() => createSubmitFingerprint(createUuid));
-  const [intents] = useState(
-    () => new Map<string, ReturnType<typeof createSubmitIntent>>(),
-  );
-  const [pending] = useState(() => new Map<string, Promise<void>>());
-  const [sentDays, setSentDays] = useState<ReadonlyMap<string, string>>(
-    () => new Map(),
-  );
-  const keepDay = (scope: string, day: string) =>
-    setSentDays((days) =>
-      days.has(scope) ? days : new Map(days).set(scope, day),
-    );
-  const releaseDay = (scope: string) =>
-    setSentDays((days) =>
-      days.has(scope)
-        ? new Map([...days].filter(([kept]) => kept !== scope))
-        : days,
-    );
-  const prepare = <TBody>({ body, operation }: SubmitIntentOptions<TBody>) => {
-    const scope = scopeOperation(operation);
-    let intent = intents.get(scope);
-    if (intent === undefined) {
-      intent = createSubmitIntent(createUuid);
-      intents.set(scope, intent);
-    }
-    return {
-      intent,
-      request: intent.request(fingerprint(body)),
-    };
-  };
+  const [state] = useState(() => createSubmitState(createUuid));
+  const sentDays = useStore(state.sentDays);
   return {
-    prepare: <TBody>(options: SubmitIntentOptions<TBody>) =>
-      prepare(options).request,
-    /**
-     * The day an unconfirmed operation was first sent with, or null. A retry
-     * after midnight is dated by it, so it repeats the body and the key.
-     */
-    sentDay: (operation: string) =>
-      sentDays.get(scopeOperation(operation)) ?? null,
+    prepare: <TBody>({ body, operation }: SubmitOptions<TBody>) =>
+      state.prepare({ body, operation: scopeOperation(operation) }).request,
     run: async <TBody, TResult>({
       body,
-      day,
       operation,
       request,
       send,
-    }: IdempotentSubmitOptions<TBody, TResult>) => {
-      const prepared =
-        request === undefined
-          ? prepare({ body, operation })
-          : { intent: intents.get(scopeOperation(operation)), request };
-      const capturedRequest = request ?? prepared.request;
-      const key = capturedRequest.headers["Idempotency-Key"];
-      const scope = scopeOperation(operation);
-      if (day !== undefined) {
-        keepDay(scope, day);
-      }
-      const previous = pending.get(key);
-      const execute = async () => {
-        const result = await send(body, capturedRequest);
-        if (!(
-          typeof result === "object" &&
-          result !== null &&
-          "error" in result &&
-          result.error !== null
-        )) {
-          prepared.intent?.complete(key);
-          releaseDay(scope);
-        }
-        return result;
-      };
-      const execution =
-        previous === undefined ? execute() : previous.then(execute);
-      const clear = (): void => {
-        if (pending.get(key) === settled) {
-          pending.delete(key);
-        }
-      };
-      // Each execution reaches its caller; waiters only need its settlement to replay or retry.
-      const settled = Promise.allSettled([execution]).then(clear);
-      pending.set(key, settled);
-      return await execution;
-    },
-    reset: () => {
-      intents.clear();
-      setSentDays(new Map());
-    },
+    }: SubmitRunOptions<TBody, TResult>) =>
+      await runSubmit({
+        state,
+        body,
+        operation: scopeOperation(operation),
+        request,
+        send,
+      }),
+    /**
+     * Sends a request that has a day. `send` gets the day to write into it:
+     * the picked one, or for an automatic day the one the same request was
+     * first sent with while it is unconfirmed, and today otherwise.
+     */
+    runDated: async <TBody, TResult>({
+      body,
+      day,
+      operation,
+      send,
+    }: DatedSubmitRunOptions<TBody, TResult>) =>
+      await runDatedSubmit({
+        state,
+        body,
+        day,
+        operation: scopeOperation(operation),
+        send,
+      }),
+    /**
+     * The day `runDated` keeps for this request while it is unconfirmed, or
+     * null when it would be sent with today. A form shows it as its date.
+     */
+    sentDay: <TBody>({ body, operation }: SubmitOptions<TBody>) =>
+      sentDays.get(
+        state.undatedRequest({ body, operation: scopeOperation(operation) }),
+      )?.day ?? null,
+    reset: state.reset,
   };
 };
