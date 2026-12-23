@@ -132,7 +132,17 @@ test(
       exact: true,
     });
     await expect(saveVersion).toBeEnabled(ready);
-    await saveVersion.click(ready);
+    const [savedClause] = await Promise.all([
+      page.waitForResponse(
+        (res) =>
+          res.request().method() === "POST" &&
+          new URL(res.url()).pathname.replace(/\/$/u, "") ===
+            `/v1/clauses/${clause.id}`,
+        ready,
+      ),
+      saveVersion.click(ready),
+    ]);
+    expect(savedClause.ok()).toBe(true);
 
     await expect
       .poll(async () => {

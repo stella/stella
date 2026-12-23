@@ -24,7 +24,16 @@ test(
     });
     await expect(input).toBeVisible(ready);
     await input.fill(MEMORY_NOTE);
-    await page.getByRole("button", { name: "Add", exact: true }).click(ready);
+    const [createdMemory] = await Promise.all([
+      page.waitForResponse(
+        (res) =>
+          res.request().method() === "POST" &&
+          new URL(res.url()).pathname.replace(/\/$/u, "") === "/v1/memories",
+        ready,
+      ),
+      page.getByRole("button", { name: "Add", exact: true }).click(ready),
+    ]);
+    expect(createdMemory.ok()).toBe(true);
     await expect(page.getByText(MEMORY_NOTE, { exact: true })).toBeVisible(
       ready,
     );
@@ -73,9 +82,18 @@ test(
     await confirmDialog
       .getByRole("textbox", { name: "Type Delete to confirm" })
       .fill("Delete");
-    await confirmDialog
-      .getByRole("button", { name: "Delete", exact: true })
-      .click(ready);
+    const [deletedMemory] = await Promise.all([
+      page.waitForResponse(
+        (res) =>
+          res.request().method() === "DELETE" &&
+          new URL(res.url()).pathname.startsWith("/v1/memories/"),
+        ready,
+      ),
+      confirmDialog
+        .getByRole("button", { name: "Delete", exact: true })
+        .click(ready),
+    ]);
+    expect(deletedMemory.ok()).toBe(true);
     await expect(page.getByText(MEMORY_NOTE, { exact: true })).toHaveCount(
       0,
       ready,

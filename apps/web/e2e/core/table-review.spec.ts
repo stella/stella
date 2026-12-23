@@ -149,6 +149,19 @@ test(
     await expect
       .poll(async () => await readCellValue(first.entityId), ready)
       .toBe(CORRECTED_ANSWER);
+    // Wait for the manual edit's cell lock and any automatic post-edit workflow
+    // to settle so the column popover shows the enabled rerun action.
+    await expect(
+      firstRow.getByRole("button", { name: "Unlock cell", exact: true }),
+    ).toBeVisible(ready);
+    await expect
+      .poll(async () => {
+        const status = await apiGet<
+          ApiOk<"v1/workspaces/:workspaceId/workflow", "get">
+        >(request, `/workspaces/${matter.id}/workflow`);
+        return status.running;
+      }, ready)
+      .toBe(false);
 
     // Rerun the AI column; wait for POST /workflow/start to commit, then wait
     // for the job to finish before reading back.
