@@ -6,6 +6,7 @@ import postcss from "postcss";
 
 import MCP_APP_MESSAGES from "@stll/api-contract/mcp-app-messages";
 import { repoRelativePath } from "@stll/portable-path";
+import { reportGenerationReads } from "@stll/scripts/src/generation-reads";
 import { reactCompilerBunPlugin } from "@stll/scripts/src/react-compiler-bun-plugin";
 import { parseSource } from "@stll/scripts/src/syntax-tree";
 
@@ -35,7 +36,11 @@ import {
   SHARED_GENERATED_MODULE,
 } from "./lib/plugin-filters";
 import { precompiledMessagesPlugin } from "./lib/precompiled-messages";
-import { STYLE_SOURCES_COMMAND, unscannedStyleSources } from "./style-sources";
+import {
+  declaredStyleSources,
+  STYLE_SOURCES_COMMAND,
+  unscannedStyleSources,
+} from "./style-sources";
 
 const checking = Bun.argv.includes("--check");
 const generatedAssets = new Map<string, string>();
@@ -84,6 +89,10 @@ const styles = await postcss([tailwindcss()]).process(styleSource, {
 });
 const webRoot = path.resolve(import.meta.dirname, "../../../apps/web");
 const repoRoot = path.resolve(import.meta.dirname, "../../..");
+reportGenerationReads(
+  repoRoot,
+  declaredStyleSources(styleSource).map((file) => path.join(repoRoot, file)),
+);
 const canonicalRepoRoot = realpathSync(repoRoot);
 const readerMessages = new Map<string, Map<string, string>>();
 const { buildCatalogs } = await import("../../scripts/src/i18n-namespaces");
@@ -224,11 +233,18 @@ const build = async (label: string, config: Bun.BuildConfig) => {
     const messages = result.logs.map(({ message }) => message).join("\n");
     panic(messages || `${label} failed without a diagnostic`);
   }
-  return {
-    outputs: result.outputs,
-    metafile:
-      result.metafile ?? panic(`${label} did not report reachable inputs`),
-  };
+  const metafile =
+    result.metafile ?? panic(`${label} did not report reachable inputs`);
+  reportGenerationReads(
+    repoRoot,
+    Object.keys(metafile.inputs)
+      // Entry modules this script writes have no file behind them.
+      .filter((file) => !file.startsWith("mcp-entry:"))
+      .map((file) =>
+        resolveMetafilePath(file.replace(/^mcp-stylesheet:/u, "")),
+      ),
+  );
+  return { outputs: result.outputs, metafile };
 };
 
 const onlyOutput = async (
