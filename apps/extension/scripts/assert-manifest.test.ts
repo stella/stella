@@ -1,7 +1,9 @@
 import { expect, test } from "bun:test";
-import { mkdtemp, rm } from "node:fs/promises";
+import { chmod, mkdir, mkdtemp, readdir, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
+
+import { createDeterministicZip } from "./zip";
 
 const productionManifest = {
   manifest_version: 3,
@@ -25,9 +27,10 @@ const productionManifest = {
   ],
 };
 
-test("store manifests require the release version and exactly production origins", async () => {
+test("store manifests require the release version, production origins, and clean bundles", async () => {
   const directory = await mkdtemp(path.join(tmpdir(), "extension-manifest-"));
   const manifestPath = path.join(directory, "manifest.json");
+  const benignBundlePath = path.join(directory, "background.js");
   type CheckManifestOptions = {
     origins?: string;
     releaseVersion?: string;
@@ -52,7 +55,19 @@ test("store manifests require the release version and exactly production origins
     );
   };
   try {
+    // An empty directory with no built .js bundles must fail.
+    const emptyDir = await check(productionManifest);
+    expect(emptyDir.exitCode).not.toBe(0);
+    expect(emptyDir.stderr.toString()).toContain("No built .js bundles found");
+
+    // Benign bundle including property .eval() and plain "sourceMappingURL"
+    // text (not a real source-map comment) passes.
+    await Bun.write(
+      benignBundlePath,
+      'const obj = { eval: (x) => x }; obj.eval("ok"); const label = "sourceMappingURL";\n',
+    );
     expect((await check(productionManifest)).exitCode).toBe(0);
+
     const mismatch = await check({ ...productionManifest, version: "0.0.0" });
     expect(mismatch.exitCode).not.toBe(0);
     expect(mismatch.stderr.toString()).toContain(
@@ -108,6 +123,10 @@ test("store manifests require the release version and exactly production origins
         label: "sourceMappingURL",
         snippet: "//# sourceMappingURL=bundle.js.map",
       },
+      {
+        label: "sourceMappingURL",
+        snippet: "/*# sourceMappingURL=bundle.js.map */",
+      },
     ]) {
       const bundlePath = path.join(directory, "bundle.js");
       await Bun.write(bundlePath, snippet);
@@ -118,5 +137,94 @@ test("store manifests require the release version and exactly production origins
     }
   } finally {
     await rm(directory, { recursive: true, force: true });
+  }
+});
+
+test("release-zip.sh unpacks the ZIP into an isolated temp dir and rejects a forbidden bundle", async () => {
+  const workDir = await mkdtemp(path.join(tmpdir(), "extension-release-zip-"));
+  const runnerTemp = path.join(workDir, "runner-temp");
+  const fakeBin = path.join(workDir, "bin");
+  const zipSource = path.join(workDir, "zip-src");
+  const fakeRepo = path.join(workDir, "repo");
+  const releaseZipScript = path.join(import.meta.dirname, "release-zip.sh");
+  const assertManifestScript = path.join(
+    import.meta.dirname,
+    "assert-manifest.ts",
+  );
+  const version = productionManifest.version;
+  const outputZip = path.join(
+    fakeRepo,
+    `apps/extension/.output/stella-extension-chrome-${version}.zip`,
+  );
+
+  try {
+    await mkdir(runnerTemp, { recursive: true });
+    await mkdir(fakeBin, { recursive: true });
+    await mkdir(path.join(fakeRepo, "scripts"), { recursive: true });
+    await mkdir(path.join(fakeRepo, "apps/extension/.output"), {
+      recursive: true,
+    });
+    await mkdir(path.join(fakeRepo, "apps/extension/scripts"), {
+      recursive: true,
+    });
+
+    // Unrelated JS file in RUNNER_TEMP must never cause a false positive.
+    await Bun.write(path.join(runnerTemp, "unrelated.js"), 'eval("1+1");\n');
+    await Bun.write(
+      path.join(fakeRepo, "scripts/retry.sh"),
+      "#!/usr/bin/env bash\nexit 0\n",
+    );
+    await chmod(path.join(fakeRepo, "scripts/retry.sh"), 0o755);
+
+    // Stub `bun` skips `zip` (the test writes the ZIP directly) and forwards
+    // `assert-manifest.ts` to the real Bun binary and real script.
+    const fakeBunPath = path.join(fakeBin, "bun");
+    await Bun.write(
+      fakeBunPath,
+      [
+        "#!/usr/bin/env bash",
+        "set -euo pipefail",
+        'if [[ "$1" == "--filter" ]]; then exit 0; fi',
+        'if [[ "$1" == "apps/extension/scripts/assert-manifest.ts" ]]; then',
+        `  shift; exec "${process.execPath}" "${assertManifestScript}" "$@"`,
+        "fi",
+        'echo "unexpected bun invocation: $*" >&2; exit 2',
+        "",
+      ].join("\n"),
+    );
+    await chmod(fakeBunPath, 0o755);
+
+    const runReleaseZip = async (bundleJs: string) => {
+      await rm(zipSource, { force: true, recursive: true });
+      await mkdir(zipSource, { recursive: true });
+      await Bun.write(
+        path.join(zipSource, "manifest.json"),
+        JSON.stringify(productionManifest),
+      );
+      await Bun.write(path.join(zipSource, "background.js"), bundleJs);
+      await Bun.write(outputZip, await createDeterministicZip(zipSource));
+      return Bun.spawnSync(["bash", releaseZipScript], {
+        cwd: fakeRepo,
+        env: {
+          ...process.env,
+          PATH: `${fakeBin}:${process.env["PATH"] ?? ""}`,
+          RUNNER_TEMP: runnerTemp,
+          STELLA_EXTENSION_ORIGINS: "",
+          VERSION: version,
+        },
+      });
+    };
+
+    const clean = await runReleaseZip("export const ok = 1;\n");
+    expect(clean.exitCode, clean.stderr.toString()).toBe(0);
+    // Unpacked temp dir must be cleaned up by trap.
+    expect(await readdir(runnerTemp)).toEqual(["unrelated.js"]);
+
+    const forbidden = await runReleaseZip("const leak = process.env.SECRET;\n");
+    expect(forbidden.exitCode).not.toBe(0);
+    expect(forbidden.stderr.toString()).toContain("process.env");
+    expect(await readdir(runnerTemp)).toEqual(["unrelated.js"]);
+  } finally {
+    await rm(workDir, { force: true, recursive: true });
   }
 });

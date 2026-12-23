@@ -12,6 +12,8 @@ type ContentScriptContextOptions = {
   readonly document?: EventTarget;
   /** Unique id for this script instance. */
   readonly id?: string;
+  /** Reports unexpected errors thrown by `onInvalidated` callbacks. */
+  readonly onError?: (error: unknown) => void;
   /** Returns the active extension id, or undefined once updated/disabled. */
   readonly runtimeId?: () => string | undefined;
 };
@@ -60,6 +62,16 @@ const defaultRuntimeId = (): string | undefined =>
 
 const defaultId = (): string => crypto.randomUUID();
 
+const isContextInvalidatedError = (error: unknown): boolean =>
+  error instanceof Error &&
+  error.message.includes("Extension context invalidated");
+
+const defaultReportError = (error: unknown): void => {
+  if (typeof reportError === "function") {
+    reportError(error);
+  }
+};
+
 /**
  * Tracks the lifetime of a content script instance.
  *
@@ -74,6 +86,7 @@ export const createContentScriptContext = (
 ): ContentScriptContext => {
   const doc = options.document ?? document;
   const id = options.id ?? defaultId();
+  const onError = options.onError ?? defaultReportError;
   const readRuntimeId = options.runtimeId ?? defaultRuntimeId;
   const controller = new AbortController();
 
@@ -156,9 +169,18 @@ export const createContentScriptContext = (
     invalidate,
     onInvalidated(listener) {
       const safeListener = () => {
-        // One failing teardown callback (for example a Chrome API call after
-        // the runtime is gone) must never block remaining teardown listeners.
-        Result.try(listener);
+        // One failing teardown callback must never block remaining teardown
+        // listeners, but unexpected errors are still reported.
+        const outcome = Result.try({
+          try: listener,
+          catch: (cause) => cause,
+        });
+        if (
+          Result.isError(outcome) &&
+          !isContextInvalidatedError(outcome.error)
+        ) {
+          onError(outcome.error);
+        }
       };
       if (controller.signal.aborted) {
         safeListener();

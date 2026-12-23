@@ -166,9 +166,12 @@ if (buildTarget === "production") {
 
 const FORBIDDEN_BUNDLE_PATTERNS = [
   { label: "process.env", pattern: /\bprocess\.env\b/u },
-  { label: "eval(", pattern: /\beval\s*\(/u },
+  { label: "eval(", pattern: /(?<![.$\w])eval\s*\(/u },
   { label: "new Function", pattern: /\bnew\s+Function\b/u },
-  { label: "sourceMappingURL", pattern: /sourceMappingURL/u },
+  {
+    label: "sourceMappingURL",
+    pattern: /(?:\/\/|\/\*)[#@]\s*sourceMappingURL=/u,
+  },
 ] as const;
 
 const collectJsFiles = async (dir: string): Promise<string[]> => {
@@ -192,7 +195,7 @@ const manifestDir =
     ? path.dirname(manifestPath)
     : path.dirname(fileURLToPath(manifestPath));
 const jsFiles = await collectJsFiles(manifestDir);
-if (process.argv.at(4) === undefined && jsFiles.length === 0) {
+if (jsFiles.length === 0) {
   panic(`No built .js bundles found in ${manifestDir}`);
 }
 for (const filePath of jsFiles) {

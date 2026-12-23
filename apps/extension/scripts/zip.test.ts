@@ -77,6 +77,11 @@ describe("createDeterministicZip", () => {
           mtimeSeconds: 1_700_000_300,
           relPath: "bin/raw.bin",
         },
+        {
+          content: "stella-extension-compressible-line\n".repeat(500),
+          mtimeSeconds: 1_700_000_400,
+          relPath: "compressible.txt",
+        },
       ];
 
       const excluded: readonly FixtureFile[] = [
@@ -116,6 +121,9 @@ describe("createDeterministicZip", () => {
       const zipA = await createDeterministicZip(dirA);
       const zipB = await createDeterministicZip(dirB);
       expect(Buffer.compare(zipA, zipB)).toBe(0);
+      // The archive must be much smaller than the 17.5 KB compressible file,
+      // proving METHOD_DEFLATE was exercised rather than store-only.
+      expect(zipA.byteLength).toBeLessThan(4000);
 
       await Bun.write(zipPath, zipA);
       await mkdir(extractDir, { recursive: true });

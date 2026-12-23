@@ -1945,8 +1945,10 @@ jobs:
         run: |
           set -euo pipefail
           bash scripts/retry.sh bun ci --filter @stll/extension --ignore-scripts
-          unzip -p "$ZIP" manifest.json > "$RUNNER_TEMP/extension-manifest.json"
-          bun apps/extension/scripts/assert-manifest.ts production "$VERSION" "$RUNNER_TEMP/extension-manifest.json"
+          unpack_dir="$(mktemp -d "${RUNNER_TEMP%/}/extension-package.XXXXXX")"
+          trap 'rm -rf "$unpack_dir"' EXIT
+          unzip -q "$ZIP" -d "$unpack_dir"
+          bun apps/extension/scripts/assert-manifest.ts production "$VERSION" "$unpack_dir/manifest.json"
 
       - name: Sign in to Google as the store publisher
         if: steps.package.outputs.zip != ''
