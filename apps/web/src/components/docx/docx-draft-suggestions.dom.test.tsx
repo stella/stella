@@ -1,0 +1,192 @@
+import { panic } from "better-result";
+import { afterAll, afterEach, expect, test } from "bun:test";
+
+import type { DocxEditorRef } from "@stll/folio-react";
+import {
+  registerDomEnvironment,
+  unregisterDomEnvironment,
+} from "@stll/property-testing/dom-environment";
+
+import type { ReviewSuggestion } from "@/components/ai-suggestions/review-store";
+
+registerDomEnvironment({ url: "http://localhost:3000/document" });
+
+const { act, cleanup, render, waitFor } =
+  await import("@testing-library/react");
+const React = await import("react");
+const { IntlProvider } = await import("use-intl");
+const { createEmptyDocument } = await import("@stll/folio-react");
+const { FOLIO_DOCUMENT_OPERATION_CONTRACT_VERSION } =
+  await import("@stll/folio-core");
+const { createDocx, parseDocx } = await import("@stll/folio-core/server");
+const { useReviewStore } =
+  await import("@/components/ai-suggestions/review-store");
+const { loadLocaleMessages } = await import("@/i18n/i18n-store");
+const { releaseUserStorage } =
+  await import("@/lib/account/user-scoped-storage");
+const { DocxEditor } = await import("./app-docx-editor");
+const {
+  addDraftSuggestion,
+  captureDraftSuggestions,
+  createDraftHistory,
+  noteDraftApply,
+  openDocxDraft,
+  readDraftSuggestions,
+} = await import("./docx-draft-suggestions");
+const { useDraftHistory } = await import("./use-draft-history");
+const englishMessages = await loadLocaleMessages("en");
+
+afterEach(() => {
+  cleanup();
+  releaseUserStorage();
+  useReviewStore.setState({ sessions: {} });
+});
+afterAll(async () => {
+  await unregisterDomEnvironment();
+});
+
+const SESSION_ID = "session";
+const ENTITY_ID = "document";
+const NO_PLUGINS: never[] = [];
+
+const mountEditor = async () => {
+  const document = await parseDocx(
+    await createDocx(createEmptyDocument({ initialText: "Pay in 30 days." })),
+  );
+  const editorRef = React.createRef<DocxEditorRef>();
+  const Harness = () => (
+    <IntlProvider locale="en" messages={englishMessages} timeZone="UTC">
+      <DocxEditor
+        accessibleName="Draft"
+        document={document}
+        {...useDraftHistory(NO_PLUGINS, SESSION_ID)}
+        ref={editorRef}
+        showOutline={false}
+        showToolbar={false}
+      />
+    </IntlProvider>
+  );
+  render(<Harness />);
+  await waitFor(() => expect(editorRef.current).not.toBeNull());
+  const editor = () => editorRef.current ?? panic("Missing editor");
+  await act(async () => {
+    editor().ensureEditorView({ focus: false });
+  });
+  await waitFor(() => expect(editor().createAIEditSnapshot()).not.toBeNull());
+  const text = () =>
+    editor().getEditorRef()?.getView()?.state.doc.textContent ??
+    panic("Missing editor view");
+  /** One edit through the editor's own path, as one undo step. */
+  const replace = (find: string, replacement: string) => {
+    const snapshot =
+      editor().createAIEditSnapshot() ?? panic("Missing snapshot");
+    const block = snapshot.blocks.at(0) ?? panic("Missing paragraph");
+    act(() => {
+      const applied = editor().applyDocumentOperations({
+        undefinedReferences: "refuse",
+        snapshot,
+        batch: {
+          version: FOLIO_DOCUMENT_OPERATION_CONTRACT_VERSION,
+          mode: "direct",
+          operations: [
+            {
+              id: replacement,
+              type: "replaceInBlock",
+              blockId: block.id,
+              find,
+              replace: replacement,
+            },
+          ],
+        },
+      });
+      expect(applied.status).toBe("committed");
+    });
+  };
+  return { editor, replace, text };
+};
+
+const acceptedRow = (id: string): ReviewSuggestion => ({
+  id,
+  origin: "chat",
+  blockId: "block",
+  type: "replaceInBlock",
+  summary: "Extend the term",
+  preview: {
+    type: "replaceInBlock",
+    before: "30",
+    after: "45",
+    contextBefore: "",
+    contextAfter: "",
+  },
+  severity: "medium",
+  area: "Payment",
+  status: "accepted",
+  applyMode: "direct",
+  revisionIds: null,
+  proposalBatchId: "batch",
+  undoHandle: null,
+  pendingOperation: null,
+  snapshot: null,
+  persisted: true,
+});
+
+test("undoing an accepted change opens it again and leaves the saved set", async () => {
+  const { editor, replace, text } = await mountEditor();
+  openDocxDraft({ sessionId: SESSION_ID, entityId: ENTITY_ID, held: [] });
+  const status = () =>
+    useReviewStore.getState().sessions[ENTITY_ID]?.at(0)?.status;
+
+  replace("30", "45");
+  const apply = noteDraftApply(editor()) ?? panic("The accept was not noted");
+  useReviewStore.setState({
+    sessions: { [ENTITY_ID]: [{ ...acceptedRow("term"), draftApply: apply }] },
+  });
+  addDraftSuggestion({ id: "term", appliedMode: "direct" }, apply);
+  expect(text()).toContain("45");
+
+  // Undoing a later edit leaves the acceptance alone.
+  replace("Pay", "Settle");
+  expect(text()).toContain("Settle");
+  act(() => {
+    expect(editor().undo()).toBe(true);
+  });
+  expect(text()).toContain("Pay in 45");
+  expect(status()).toBe("accepted");
+  expect(readDraftSuggestions(SESSION_ID)).toHaveLength(1);
+
+  const readCaptured = captureDraftSuggestions(SESSION_ID);
+  act(() => {
+    expect(editor().undo()).toBe(true);
+  });
+  expect(text()).toContain("30");
+  expect(status()).toBe("pending");
+  expect(readDraftSuggestions(SESSION_ID)).toEqual([]);
+  // A save that was serializing across the undo does not name it either.
+  expect(readCaptured()).toEqual([]);
+
+  // Redone text is an ordinary edit: the suggestion stays open.
+  act(() => {
+    expect(editor().redo()).toBe(true);
+  });
+  expect(text()).toContain("45");
+  expect(status()).toBe("pending");
+  expect(readDraftSuggestions(SESSION_ID)).toEqual([]);
+});
+
+test("an undone step takes back only its own changes, once", () => {
+  const history = createDraftHistory();
+  const first = { sessionId: SESSION_ID, undone: false };
+  const second = { sessionId: SESSION_ID, undone: false };
+  history.follow("opened");
+  history.note(first);
+  history.follow("opened");
+  history.note(second);
+  // Typing that joins the step goes back with it.
+  history.follow("joined");
+  expect(history.follow("undo")).toEqual([second]);
+  expect(first.undone).toBe(false);
+  expect(second.undone).toBe(true);
+  history.follow("redo");
+  expect(history.follow("undo")).toEqual([]);
+  expect(history.follow("undo")).toEqual([first]);
+});

@@ -40,6 +40,10 @@ import {
   writeDocxSuggestionsCache,
 } from "@/components/ai-suggestions/docx-suggestion-cache";
 import type { ReviewSuggestion } from "@/components/ai-suggestions/review-store";
+import {
+  addDraftSuggestion,
+  type DraftApply,
+} from "@/components/docx/docx-draft-suggestions";
 import type { ChatThreadId } from "@/features/chat/chat-thread-ref-types";
 import { api } from "@/lib/api";
 import { APIError, apiRetryDelayMs, unwrapApiResponse } from "@/lib/errors/api";
@@ -219,6 +223,11 @@ type ResolveDocxSuggestionRequestArgs = DocxSuggestionTarget & {
    * accept; ignored for a reject, where the server stores no mode.
    */
   appliedMode: FolioAIEditApplyMode | null;
+  /**
+   * The accept in an open edit session. The server then links the row to that
+   * session and accepts it with the version that holds the text.
+   */
+  draftApply: DraftApply | undefined;
 };
 
 /**
@@ -233,10 +242,17 @@ export const resolveDocxSuggestionRequest = async ({
   suggestionId,
   status,
   appliedMode,
+  draftApply,
 }: ResolveDocxSuggestionRequestArgs): Promise<DocxResolveResult> => {
   const body =
     status === "accepted"
-      ? { status, appliedMode: appliedMode ?? "tracked-changes" }
+      ? {
+          status,
+          appliedMode: appliedMode ?? "tracked-changes",
+          ...(draftApply && {
+            editSessionId: toSafeId<"desktopEditSession">(draftApply.sessionId),
+          }),
+        }
       : { status };
   // The same suggestion can be accepted again after a revert. Each decision
   // owns a fresh receipt, shared only by its transport retry.
@@ -266,7 +282,16 @@ export const resolveDocxSuggestionRequest = async ({
   if (Result.isError(result)) {
     return "failed";
   }
-  return result.value.updated ? "synced" : "stale";
+  if (!result.value.updated) {
+    return "stale";
+  }
+  if (body.status === "accepted" && draftApply !== undefined) {
+    addDraftSuggestion(
+      { id: suggestionId, appliedMode: body.appliedMode },
+      draftApply,
+    );
+  }
+  return "synced";
 };
 
 type RevertDocxSuggestionRequestArgs = DocxSuggestionTarget & {

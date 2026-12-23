@@ -641,6 +641,7 @@ const persistQueuedSuggestions = async ({
         suggestionId: row.id,
         status: row.status,
         appliedMode: row.applyMode ?? "tracked-changes",
+        draftApply: row.draftApply,
       }),
     revert: async (row) =>
       await revertDocxSuggestionRequest({

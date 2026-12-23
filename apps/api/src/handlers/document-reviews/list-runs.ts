@@ -44,7 +44,7 @@ import {
 } from "@/api/lib/custom-schema";
 import { createTimestampIdCursorCodec } from "@/api/lib/db-pagination";
 import {
-  DECISION_COUNT_COLUMNS,
+  decisionCountColumns,
   toDecisionCounts,
 } from "@/api/lib/document-review/decision-counts";
 import { readDocumentReviewRunDetail } from "@/api/lib/document-review/read-run-detail";
@@ -212,14 +212,12 @@ const listDocumentReviewRuns = createSafeHandler(
         // Aggregate findings only for the bounded page of runs. An aggregate
         // without GROUP BY returns one row even when the run has no findings
         // (with zero counts).
+        const decisions = decisionCountColumns(new Date());
         const counts = tx
           .select({
-            decisionsOpen: DECISION_COUNT_COLUMNS.open.as("decisions_open"),
-            decisionsAccepted:
-              DECISION_COUNT_COLUMNS.accepted.as("decisions_accepted"),
-            decisionsDismissed: DECISION_COUNT_COLUMNS.dismissed.as(
-              "decisions_dismissed",
-            ),
+            decisionsOpen: decisions.open.as("decisions_open"),
+            decisionsAccepted: decisions.accepted.as("decisions_accepted"),
+            decisionsDismissed: decisions.dismissed.as("decisions_dismissed"),
           })
           .from(documentReviewFindings)
           .where(

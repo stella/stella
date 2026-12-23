@@ -3,8 +3,10 @@ import type { RefObject } from "react";
 import { panic, Result, TaggedError } from "better-result";
 import { useTranslations } from "use-intl";
 
+import { sleep } from "@stll/concurrency/sleep";
 import { stellaToast } from "@stll/ui/toast";
 
+import { settleReviewSessionWrites } from "@/components/ai-suggestions/review-session-writes";
 import { useReviewStore } from "@/components/ai-suggestions/review-store";
 import { holdingSharepointSave } from "@/features/sharepoint/sync/sharepoint-save-underway";
 import type { SharepointPublishSync } from "@/features/sharepoint/sync/use-sharepoint-push-after-publish";
@@ -29,6 +31,9 @@ import type { DocxBrowserCollaboration } from "./use-docx-browser-collaboration"
 import { useEditSession } from "./use-edit-session";
 import type { EditSession } from "./use-edit-session";
 import { checkpointLeaveAction } from "./use-edit-session.logic";
+
+/** Closing never waits longer than this for a decision being saved. */
+const PENDING_DECISIONS_WAIT_MS = 5000;
 
 /** Why the editor could not hand over a document to save. */
 class DocxSaveUnavailableError extends TaggedError("DocxSaveUnavailableError")<{
@@ -297,6 +302,14 @@ export const useDocxSessionFinish = ({
   };
 
   return {
-    handleFinalize: async () => await finishAfterCheckpoints(finalize),
+    handleFinalize: async () => {
+      // An acceptance still on its way to the server would miss the last
+      // save, and be offered again although the version holds its text.
+      await Promise.race([
+        settleReviewSessionWrites(entityId),
+        sleep(PENDING_DECISIONS_WAIT_MS),
+      ]);
+      return await finishAfterCheckpoints(finalize);
+    },
   };
 };

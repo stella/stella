@@ -23,14 +23,23 @@ import { rootDb } from "@/api/db/root";
 import {
   auditLogs,
   desktopEditSessions,
+  documentReviewFindings,
+  documentReviewRuns,
+  docxSuggestions,
   entityVersions,
   fields,
   workspaceMembers,
   workspaces,
 } from "@/api/db/schema";
 import { envBase } from "@/api/env-base";
+import listDocumentReviewRuns from "@/api/handlers/document-reviews/list-runs";
+import listDocxSuggestions from "@/api/handlers/docx-suggestions/list";
+import rejectPendingDocxSuggestions from "@/api/handlers/docx-suggestions/reject-pending";
+import resolveDocxSuggestion from "@/api/handlers/docx-suggestions/resolve";
+import revertDocxSuggestion from "@/api/handlers/docx-suggestions/revert";
 import { isHttpStatusResponse } from "@/api/http/status";
 import { createSafeId } from "@/api/lib/branded-types";
+import type { SafeId } from "@/api/lib/branded-types";
 import {
   hashDesktopEditSessionToken,
   SESSION_TOKEN_TTL_MS,
@@ -66,6 +75,21 @@ const draft = async (text: string) =>
   new Uint8Array(
     Result.unwrap(await markdownToStellaDocx(`# Retainer\n\n${text}`)),
   );
+
+const SUGGESTION_VALUES = {
+  opPayload: {
+    id: "term",
+    type: "replaceInBlock",
+    blockId: "block-1",
+    find: "30 days",
+    replace: "45 days",
+  },
+  severity: "medium",
+  area: "payment",
+} as const;
+
+const applied = (...ids: string[]) =>
+  JSON.stringify(ids.map((id) => ({ id, appliedMode: "tracked-changes" })));
 
 const prepareEditSession = async ({ base }: { base: Uint8Array }) => {
   const f = storedDocumentConsumerFixture();
@@ -174,6 +198,7 @@ const prepareEditSession = async ({ base }: { base: Uint8Array }) => {
       { sessionId, sessionToken }: Awaited<ReturnType<typeof open>>,
       bytes: Uint8Array,
       token = sessionToken,
+      suggestions?: string,
     ) =>
       await checkpointDesktopEditSessionHandler({
         sessionId,
@@ -182,6 +207,7 @@ const prepareEditSession = async ({ base }: { base: Uint8Array }) => {
             type: DOCX_MIME_TYPE,
           }),
           sessionToken: token,
+          ...(suggestions !== undefined && { suggestions }),
         },
         request: new Request("http://localhost/desktop-edit/checkpoint", {
           method: "POST",
@@ -639,5 +665,581 @@ describe.skipIf(!enabled)("a repeated edit-session request", () => {
     expect(reported).not.toContain(
       hashDesktopEditSessionToken(next.rotatedSessionToken),
     );
+  });
+});
+
+describe.skipIf(!enabled)("suggestions accepted in an edit session", () => {
+  let base: Uint8Array;
+  let first: Uint8Array;
+  let second: Uint8Array;
+  let fixture: Awaited<ReturnType<typeof prepareEditSession>>;
+
+  beforeAll(async () => {
+    base = await draft("Original terms.");
+    first = await draft("First revision.");
+    second = await draft("Second revision.");
+  });
+  beforeEach(async () => {
+    setSystemTime(new Date(clock.now()));
+    fixture = await prepareEditSession({ base });
+  });
+  afterEach(async () => {
+    try {
+      await fixture.dispose();
+    } finally {
+      setSystemTime();
+    }
+  });
+
+  const openBrowser = async () =>
+    await fixture.open({ as: fixture.f.userId, onExpiry: "finalize" });
+
+  const propose = async (
+    values: Partial<typeof docxSuggestions.$inferInsert> = {},
+  ) => {
+    const id = createSafeId<"docxSuggestion">();
+    await rootDb.insert(docxSuggestions).values({
+      ...SUGGESTION_VALUES,
+      id,
+      workspaceId: fixture.f.workspaceId,
+      entityId: fixture.document.entityId,
+      ...values,
+    });
+    return id;
+  };
+  const stored = async (id: SafeId<"docxSuggestion">) =>
+    (
+      await rootDb
+        .select()
+        .from(docxSuggestions)
+        .where(eq(docxSuggestions.id, id))
+    ).at(0) ?? panic("The suggestion is missing");
+  const context = (as: SafeId<"user"> = fixture.f.userId) => ({
+    safeDb: fixture.f.safeDb,
+    scopedDb: fixture.f.scopedDb,
+    audit: fixture.f.recordAuditEvent,
+    workspaceId: fixture.f.workspaceId,
+    session: { activeOrganizationId: fixture.f.organizationId },
+    user: { id: as },
+  });
+  type Decision = Parameters<typeof resolveDocxSuggestion.handler>[0]["body"];
+  const decide = async (
+    suggestionId: SafeId<"docxSuggestion">,
+    body: Decision,
+    as?: SafeId<"user">,
+  ) =>
+    await resolveDocxSuggestion.handler(
+      createTestHandlerContext<
+        Parameters<typeof resolveDocxSuggestion.handler>[0]
+      >({
+        ...context(as),
+        params: { entityId: fixture.document.entityId, suggestionId },
+        body,
+      }),
+    );
+  const accept = async (
+    id: SafeId<"docxSuggestion">,
+    editSessionId?: SafeId<"desktopEditSession">,
+    as?: SafeId<"user">,
+  ) =>
+    await decide(
+      id,
+      {
+        status: "accepted",
+        appliedMode: "tracked-changes",
+        ...(editSessionId !== undefined && { editSessionId }),
+      },
+      as,
+    );
+  const revert = async (suggestionId: SafeId<"docxSuggestion">) =>
+    await revertDocxSuggestion.handler(
+      createTestHandlerContext<
+        Parameters<typeof revertDocxSuggestion.handler>[0]
+      >({
+        ...context(),
+        params: { entityId: fixture.document.entityId, suggestionId },
+      }),
+    );
+  const rejectPending = async (
+    ids: SafeId<"docxSuggestion">[],
+    as: SafeId<"user">,
+  ) =>
+    await rejectPendingDocxSuggestions.handler(
+      createTestHandlerContext<
+        Parameters<typeof rejectPendingDocxSuggestions.handler>[0]
+      >({
+        ...context(as),
+        params: { entityId: fixture.document.entityId },
+        body: { suggestionIds: ids },
+      }),
+    );
+  const holderSeenBy = async (
+    as: SafeId<"user">,
+    id: SafeId<"docxSuggestion">,
+  ) => {
+    const listed = await listDocxSuggestions.handler(
+      createTestHandlerContext<
+        Parameters<typeof listDocxSuggestions.handler>[0]
+      >({
+        ...context(as),
+        params: { entityId: fixture.document.entityId },
+        query: {},
+      }),
+    );
+    if (isHttpStatusResponse(listed)) {
+      return panic("The suggestions were not listed");
+    }
+    const item = listed.items.find((row) => row.id === id);
+    return { status: item?.status, draftHolder: item?.draftHolder };
+  };
+  const saveWith = async (
+    opened: Awaited<ReturnType<typeof openBrowser>>,
+    bytes: Uint8Array,
+    suggestions?: string,
+    token = opened.sessionToken,
+  ) => await fixture.save(opened, bytes, token, suggestions);
+
+  test("an acceptance is recorded with the version that holds its text", async () => {
+    const opened = await openBrowser();
+    const [kept, undone, late] = [
+      await propose(),
+      await propose(),
+      await propose(),
+    ];
+    for (const id of [kept, undone, late]) {
+      expect(await accept(id, opened.sessionId)).toEqual({ updated: true });
+    }
+    expect(await stored(kept)).toMatchObject({
+      status: "pending",
+      resolvedAt: null,
+    });
+    expect(await holderSeenBy(fixture.f.userId, kept)).toEqual({
+      status: "pending",
+      draftHolder: null,
+    });
+
+    const one = await saveWith(opened, first, applied(kept, undone));
+    expect(one.suggestions).toEqual({ type: "recorded", refusedIds: [] });
+    expect((await stored(undone)).draftHeldAt).not.toBeNull();
+    expect(await holderSeenBy(fixture.f.userId, kept)).toEqual({
+      status: "pending",
+      draftHolder: "self",
+    });
+    expect(await holderSeenBy(fixture.colleagueId, kept)).toEqual({
+      status: "pending",
+      draftHolder: "other",
+    });
+
+    // The next save no longer names one: its text was undone.
+    const two = await saveWith(
+      opened,
+      second,
+      applied(kept),
+      one.rotatedSessionToken,
+    );
+    expect((await stored(undone)).draftHeldAt).toBeNull();
+    const finished = await fixture.finish(opened, two.rotatedSessionToken);
+    expect(finished).toMatchObject({ outcome: "finalized" });
+
+    const decided = await stored(kept);
+    expect(decided).toMatchObject({
+      status: "accepted",
+      appliedMode: "tracked-changes",
+      resolvedByUserId: fixture.f.userId,
+    });
+    for (const id of [undone, late]) {
+      expect((await stored(id)).status).toBe("pending");
+      expect(await holderSeenBy(fixture.f.userId, id)).toEqual({
+        status: "pending",
+        draftHolder: null,
+      });
+    }
+    setSystemTime(new Date(clock.now() + 1000));
+    expect(await fixture.finish(opened, two.rotatedSessionToken)).toEqual(
+      finished,
+    );
+    expect(await stored(kept)).toEqual(decided);
+  });
+
+  test("a save keeps its text whatever its list says", async () => {
+    const opened = await openBrowser();
+    const elsewhere = await fixture.f.addDocument({
+      fileName: "Annex.docx",
+      mimeType: DOCX_MIME_TYPE,
+    });
+    const other = storedDocumentConsumerFixture();
+    try {
+      await other.seed();
+      const otherDocument = await other.addDocument({
+        fileName: "Retainer.docx",
+        mimeType: DOCX_MIME_TYPE,
+      });
+      const mine = await propose();
+      const unclaimed = await propose();
+      const decided = await propose({ status: "rejected" });
+      const inAnnex = await propose({
+        entityId: elsewhere.entityId,
+        editSessionId: opened.sessionId,
+      });
+      const otherTenant = await propose({
+        workspaceId: other.workspaceId,
+        entityId: otherDocument.entityId,
+        editSessionId: opened.sessionId,
+      });
+      const unknown = createSafeId<"docxSuggestion">();
+      expect(await accept(mine, opened.sessionId)).toEqual({ updated: true });
+      const foreign = [unclaimed, decided, inAnnex, otherTenant, unknown];
+      const before = await Promise.all(foreign.slice(0, -1).map(stored));
+
+      const saved = await saveWith(opened, first, applied(mine, ...foreign));
+      expect(saved.suggestions).toEqual({
+        type: "recorded",
+        refusedIds: foreign,
+      });
+      expect((await fixture.read()).storedDraft).toEqual(first);
+      expect((await stored(mine)).draftHeldAt).not.toBeNull();
+      expect(await Promise.all(foreign.slice(0, -1).map(stored))).toEqual(
+        before,
+      );
+
+      const next = await saveWith(
+        opened,
+        second,
+        "[not a list",
+        saved.rotatedSessionToken,
+      );
+      expect(next.suggestions).toEqual({ type: "unreadable" });
+      expect((await fixture.read()).storedDraft).toEqual(second);
+      expect(
+        await fixture.finish(opened, next.rotatedSessionToken),
+      ).toMatchObject({ outcome: "finalized" });
+      expect((await stored(mine)).status).toBe("pending");
+      expect(await Promise.all(foreign.slice(0, -1).map(stored))).toEqual(
+        before,
+      );
+    } finally {
+      await other.dispose();
+    }
+  });
+
+  test("a save sent again answers its list once and refuses another one", async () => {
+    const opened = await openBrowser();
+    const [mine, other] = [await propose(), await propose()];
+    await accept(mine, opened.sessionId);
+    await accept(other, opened.sessionId);
+    const unknown = createSafeId<"docxSuggestion">();
+    const saved = await saveWith(opened, first, applied(mine, unknown));
+    const row = await stored(mine);
+    setSystemTime(new Date(clock.now() + 30_000));
+
+    expect(await saveWith(opened, first, applied(mine, unknown))).toMatchObject(
+      {
+        noop: true,
+        rotatedSessionToken: saved.rotatedSessionToken,
+        suggestions: { type: "recorded", refusedIds: [unknown] },
+      },
+    );
+    expect(await stored(mine)).toEqual(row);
+    for (const list of [applied(mine, other), applied(), undefined]) {
+      expect(
+        await fixture.send(opened, first, opened.sessionToken, list),
+      ).toMatchObject(TAKEN_OVER);
+    }
+    expect((await stored(other)).draftHeldAt).toBeNull();
+
+    // The same bytes under the current token carry the newer list.
+    const next = await saveWith(
+      opened,
+      first,
+      applied(mine, other),
+      saved.rotatedSessionToken,
+    );
+    expect(next.noop).toBe(true);
+    expect((await stored(other)).draftHeldAt).not.toBeNull();
+    const heldIds = [mine, other].toSorted();
+    expect(
+      (await fixture.read()).audits.flatMap(({ changes }) =>
+        changes !== null && "heldSuggestionIds" in changes
+          ? [changes["heldSuggestionIds"]]
+          : [],
+      ),
+    ).toEqual([
+      { old: [], new: [mine] },
+      { old: [mine], new: heldIds },
+    ]);
+  });
+
+  test("a client that names no suggestions never has one marked", async () => {
+    const opened = await openBrowser();
+    const mine = await propose();
+    // It names no session either: the open one is found for it.
+    expect(await accept(mine)).toEqual({ updated: true });
+    expect(await stored(mine)).toMatchObject({
+      status: "pending",
+      editSessionId: opened.sessionId,
+    });
+    const saved = await saveWith(opened, first);
+    expect(saved.suggestions).toEqual({ type: "absent" });
+    await fixture.finish(opened, saved.rotatedSessionToken);
+    expect(await stored(mine)).toMatchObject({ status: "pending" });
+    expect(await holderSeenBy(fixture.colleagueId, mine)).toEqual({
+      status: "pending",
+      draftHolder: null,
+    });
+    // Without an open session an acceptance is recorded at once.
+    expect(await accept(mine)).toEqual({ updated: true });
+    expect(await stored(mine)).toMatchObject({
+      status: "accepted",
+      editSessionId: null,
+    });
+  });
+
+  test.each(["cancelled", "revoked", "lapsed", "deleted"] as const)(
+    "a %s session offers the suggestion again",
+    async (ending) => {
+      const opened = await openBrowser();
+      const mine = await propose();
+      await accept(mine, opened.sessionId);
+      await saveWith(opened, first, applied(mine));
+      const colleague = fixture.colleagueId;
+      expect(await decide(mine, { status: "rejected" }, colleague)).toEqual({
+        updated: false,
+      });
+      expect(await accept(mine, undefined, colleague)).toEqual({
+        updated: false,
+      });
+      expect(await rejectPending([mine], colleague)).toMatchObject({
+        rejectedIds: [],
+      });
+
+      const session = eq(desktopEditSessions.id, opened.sessionId);
+      if (ending === "deleted") {
+        await rootDb.delete(desktopEditSessions).where(session);
+      } else if (ending === "lapsed") {
+        // Nothing has closed the row yet.
+        setSystemTime(new Date(clock.now() + SESSION_TOKEN_TTL_MS + 1000));
+      } else {
+        await rootDb
+          .update(desktopEditSessions)
+          .set({ status: ending, closedAt: new Date(clock.now()) })
+          .where(session);
+      }
+      for (const reader of [fixture.f.userId, colleague]) {
+        expect(await holderSeenBy(reader, mine)).toEqual({
+          status: "pending",
+          draftHolder: null,
+        });
+      }
+      // A lapsed session can still be resumed by the person who holds it.
+      expect(await accept(mine, opened.sessionId)).toEqual({
+        updated: ending === "lapsed",
+      });
+      expect(await decide(mine, { status: "rejected" }, colleague)).toEqual({
+        updated: true,
+      });
+    },
+  );
+
+  test("undo and reject inside the draft stand when it is published", async () => {
+    const opened = await openBrowser();
+    const [undone, rejected] = [await propose(), await propose()];
+    await accept(undone, opened.sessionId);
+    await accept(rejected, opened.sessionId);
+    const saved = await saveWith(opened, first, applied(undone, rejected));
+    expect(await revert(undone)).toEqual({ updated: true });
+    expect(await decide(rejected, { status: "rejected" })).toEqual({
+      updated: true,
+    });
+    await fixture.finish(opened, saved.rotatedSessionToken);
+    expect(await stored(undone)).toMatchObject({
+      status: "pending",
+      appliedMode: null,
+      editSessionId: null,
+    });
+    expect(await stored(rejected)).toMatchObject({
+      status: "rejected",
+      appliedMode: null,
+    });
+  });
+
+  test("a resumed draft names what it holds", async () => {
+    const opened = await openBrowser();
+    const [mine, unsaved] = [await propose(), await propose()];
+    await accept(mine, opened.sessionId);
+    await accept(unsaved, opened.sessionId);
+    await saveWith(opened, first, applied(mine));
+    const resumed = await openBrowser();
+    expect(resumed).toMatchObject({
+      resumedFromCheckpoint: true,
+      sessionId: opened.sessionId,
+      heldSuggestions: [{ id: mine, appliedMode: "tracked-changes" }],
+    });
+  });
+
+  test("the review finding follows the draft and is decided once", async () => {
+    const { f, document } = fixture;
+    const version =
+      (await rootDb.query.entityVersions.findFirst({
+        where: { entityId: { eq: document.entityId } },
+      })) ?? panic("The document has no version");
+    const runId = createSafeId<"documentReviewRun">();
+    const findingId = createSafeId<"documentReviewFinding">();
+    const positionId = Bun.randomUUIDv7();
+    const target = {
+      organizationId: f.organizationId,
+      workspaceId: f.workspaceId,
+      entityId: document.entityId,
+      fileFieldId: document.fieldId,
+      entityVersionId: version.id,
+    };
+    await rootDb.insert(documentReviewRuns).values({
+      ...target,
+      id: runId,
+      contentSha256: sha256Hex(base),
+      basis: {
+        playbook: {
+          definitionId: null,
+          versionId: null,
+          provenance: "ephemeral",
+          definitionSnapshot: {
+            name: "Payment terms",
+            positions: { version: 3, items: [] },
+          },
+        },
+        perspective: { type: "party", role: "Purchaser", name: null },
+        references: [],
+      },
+      status: "completed",
+      startedAt: new Date(clock.now()),
+      finishedAt: new Date(clock.now()),
+      total: 1,
+      completed: 1,
+      requestedBy: f.userId,
+    });
+    await rootDb.insert(documentReviewFindings).values({
+      ...target,
+      id: findingId,
+      runId,
+      positionId,
+      positionTitle: "Payment term",
+      outcome: "deviation",
+      payload: {
+        finding: {
+          positionId,
+          issue: "Payment term",
+          severity: "blocker",
+          standardSource: "reference",
+          verdict: "deviation",
+          delta: { kind: "language" },
+          extracted: null,
+          rationale: null,
+          citations: [],
+          fix: {
+            kind: "replaceInBlock",
+            blockId: "block-1",
+            find: "30 days",
+            replace: "45 days",
+          },
+        },
+      },
+    });
+    const readReview = async () => {
+      const listed = await listDocumentReviewRuns.handler(
+        createTestHandlerContext<
+          Parameters<typeof listDocumentReviewRuns.handler>[0]
+        >({
+          ...context(),
+          query: {
+            entityId: document.entityId,
+            fileFieldId: document.fieldId,
+            includeLatest: true,
+          },
+        }),
+      );
+      if (isHttpStatusResponse(listed)) {
+        return panic("The review runs were not listed");
+      }
+      return {
+        counts: listed.items.at(0)?.decisionCounts,
+        decision: listed.latest?.findings.at(0)?.decision,
+      };
+    };
+    const open = {
+      counts: { open: 1, accepted: 0, dismissed: 0 },
+      decision: "open",
+    } as const;
+    const accepted = {
+      counts: { open: 0, accepted: 1, dismissed: 0 },
+      decision: "accepted",
+    } as const;
+    const findingAudits = async () =>
+      (await fixture.read()).audits.filter(
+        ({ resourceId }) => resourceId === runId,
+      );
+
+    const opened = await openBrowser();
+    const mine = await propose({ originReviewFindingId: findingId });
+    await accept(mine, opened.sessionId);
+    expect(await readReview()).toEqual(open);
+    const saved = await saveWith(opened, first, applied(mine));
+    expect(await readReview()).toEqual(accepted);
+    expect(await findingAudits()).toHaveLength(0);
+    const finding = async () =>
+      (
+        await rootDb
+          .select()
+          .from(documentReviewFindings)
+          .where(eq(documentReviewFindings.id, findingId))
+      ).at(0);
+    expect(await finding()).toMatchObject({ decision: "open" });
+
+    for (const _attempt of [1, 2]) {
+      expect(
+        await fixture.finish(opened, saved.rotatedSessionToken),
+      ).toMatchObject({ outcome: "finalized" });
+    }
+    expect(await readReview()).toEqual(accepted);
+    expect(await finding()).toMatchObject({
+      decision: "accepted",
+      applicationStatus: "applied",
+      decidedBy: f.userId,
+    });
+    expect(await findingAudits()).toHaveLength(1);
+  });
+
+  test("an acceptance during a finish waits for it and is not recorded", async () => {
+    const opened = await openBrowser();
+    const [held, late] = [await propose(), await propose()];
+    await accept(held, opened.sessionId);
+    const saved = await saveWith(opened, first, applied(held));
+    const outcome = await rootDb.transaction(async (tx) => {
+      await tx
+        .select({ id: desktopEditSessions.id })
+        .from(desktopEditSessions)
+        .where(eq(desktopEditSessions.id, opened.sessionId))
+        .for("update");
+      const deciding = accept(late, opened.sessionId);
+      await waitForExternalState({
+        description: "the acceptance waits for the session's row",
+        read: async () =>
+          (await countHeldLockWaiters(
+            async (text) => await tx.execute(sql.raw(text)),
+          )) > 0,
+      });
+      await tx
+        .update(desktopEditSessions)
+        .set({ status: "cancelled", closedAt: new Date(clock.now()) })
+        .where(eq(desktopEditSessions.id, opened.sessionId));
+      return { deciding };
+    });
+    expect(await outcome.deciding).toEqual({ updated: false });
+    expect(await stored(late)).toMatchObject({
+      status: "pending",
+      editSessionId: null,
+    });
+    expect(
+      await fixture.finish(opened, saved.rotatedSessionToken),
+    ).toMatchObject({ code: 404 });
+    expect((await stored(held)).status).toBe("pending");
   });
 });

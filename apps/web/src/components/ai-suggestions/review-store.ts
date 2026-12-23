@@ -20,6 +20,8 @@ import type {
   FolioAISignatureParty,
 } from "@stll/folio-react";
 
+import type { DraftApply } from "@/components/docx/docx-draft-suggestions";
+
 import type { ReviewChangeUndoEditor } from "./review-change-apply.logic";
 
 type DocumentOperationUndoHandle = NonNullable<
@@ -208,6 +210,10 @@ export type ReviewSuggestion = {
    * list with it, so one proposal batch stays one batch.
    */
   createdAt?: Date | undefined;
+  /** The accept in the open edit session's undo history, until that session ends. */
+  draftApply?: DraftApply | undefined;
+  /** Accepted because this person's unfinished draft already holds the text. */
+  resumedFromDraft?: true | undefined;
 };
 
 type ReviewState = {
@@ -265,6 +271,11 @@ type ReviewActions = {
     id: string,
     patch: Partial<ReviewSuggestion>,
   ) => void;
+  /** Rewrite rows in one step; a row mapped to null leaves the list. */
+  replaceSuggestions: (
+    entityId: string,
+    replace: (row: ReviewSuggestion) => ReviewSuggestion | null,
+  ) => void;
   discardOutdated: (entityId: string, ids: readonly string[]) => void;
   setStatusBatch: (
     entityId: string,
@@ -302,6 +313,25 @@ const withoutOutdatedClaims = (
         focusedId: { ...state.focusedId, [entityId]: null },
       }),
   };
+};
+
+const withReplacedRows = (
+  state: ReviewState,
+  entityId: string,
+  replace: (row: ReviewSuggestion) => ReviewSuggestion | null,
+) => {
+  const existing = state.sessions[entityId];
+  if (!existing) {
+    return state;
+  }
+  const next = existing.flatMap((row) => {
+    const replaced = replace(row);
+    return replaced === null ? [] : [replaced];
+  });
+  return next.length === existing.length &&
+    next.every((row, index) => row === existing[index])
+    ? state
+    : { sessions: { ...state.sessions, [entityId]: next } };
 };
 
 export const useReviewStore = create<ReviewState & ReviewActions>()((set) => ({
@@ -457,6 +487,10 @@ export const useReviewStore = create<ReviewState & ReviewActions>()((set) => ({
         sessions: { ...state.sessions, [entityId]: next },
       };
     });
+  },
+
+  replaceSuggestions: (entityId, replace) => {
+    set((state) => withReplacedRows(state, entityId, replace));
   },
 
   discardOutdated: (entityId, ids) => {

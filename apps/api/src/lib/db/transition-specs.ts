@@ -18,6 +18,7 @@ import {
   chatThreadCompactions,
   desktopEditSessions,
   desktopTimeEntryBatches,
+  docxSuggestions,
   EU_COMPLETION_STATUSES,
   euCompletionApprovals,
   euCompletionControls,
@@ -420,6 +421,18 @@ const DESKTOP_EDIT_SESSION_TRANSITIONS = defineTransitions(
   { terminal: ["finalized", "cancelled", "revoked", "expired"] },
 );
 
+// A decision can be taken back. Publishing a draft goes through this spec; the
+// single decisions are still direct writes in the shrinking ledger.
+const DOCX_SUGGESTION_TRANSITIONS = defineTransitions(
+  docxSuggestions,
+  {
+    pending: ["accepted", "rejected"],
+    accepted: ["pending"],
+    rejected: ["pending"],
+  },
+  { terminal: [] },
+);
+
 const PDF_SIGNING_SESSION_TRANSITIONS = defineTransitions(
   pdfSigningSessions,
   { open: ["finalized", "cancelled"], finalized: [], cancelled: [] },
@@ -762,7 +775,7 @@ export const TRANSITIONS = {
   documentReviewRuns: { unmanaged: UNMANAGED_REASONS.workerRun },
   documentTranslationRuns: { unmanaged: UNMANAGED_REASONS.workerRun },
   documentTranslationUnits: { unmanaged: UNMANAGED_REASONS.workerRun },
-  docxSuggestions: { unmanaged: UNMANAGED_REASONS.userDecision },
+  docxSuggestions: DOCX_SUGGESTION_TRANSITIONS,
   entities: { unmanaged: UNMANAGED_REASONS.userWorkflow },
   entityDeletionCleanupRequests: { unmanaged: UNMANAGED_REASONS.cleanup },
   entityDeletionEffectChunks: { unmanaged: UNMANAGED_REASONS.cleanup },

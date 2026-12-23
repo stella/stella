@@ -26,7 +26,10 @@ import {
   playbookDefinitionVersions,
 } from "@/api/db/schema";
 import type { SafeId } from "@/api/lib/branded-types";
-import { tallyDecisions } from "@/api/lib/document-review/decision-counts";
+import {
+  readDecision,
+  tallyDecisions,
+} from "@/api/lib/document-review/decision-counts";
 import { resolvePlaybookStaleness } from "@/api/lib/document-review/playbook-staleness";
 import { basisReferenceWorkspaceIds } from "@/api/lib/document-review/reference-passages";
 import {
@@ -122,7 +125,7 @@ export const readDocumentReviewRunDetail = async function* ({
           positionTitle: documentReviewFindings.positionTitle,
           outcome: documentReviewFindings.outcome,
           payload: documentReviewFindings.payload,
-          decision: documentReviewFindings.decision,
+          decision: readDecision(new Date()).as("read_decision"),
           flags: documentReviewFindings.flags,
           decidedBy: documentReviewFindings.decidedBy,
           decidedAt: documentReviewFindings.decidedAt,

@@ -104,6 +104,7 @@ test("pending hydration retains its cap and reports the unread cursor", async ()
               area: "Body",
               status: "pending",
               appliedMode: null,
+              draftHolder: null,
               createdAt: "2026-09-15T11:30:00.123Z",
               origin: "chat",
             }),

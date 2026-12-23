@@ -187,6 +187,7 @@ const open = () => {
       changeRevision,
       record: { ...record, markUnsaved },
       setAutosaveStatus: () => undefined,
+      captureSuggestions: () => () => [],
       saveCheckpoint: async (buffer) => {
         uploadsOfRun++;
         copied = buffer.byteLength;

@@ -17,7 +17,9 @@ import {
 } from "@stll/api-contract/request-delivery";
 import { fetchWithTimeout } from "@stll/fetch";
 import { useMountEffect } from "@stll/ui/effects";
+import { stellaToast } from "@stll/ui/toast";
 
+import { refetchDocxSuggestionsList } from "@/components/ai-suggestions/docx-suggestion-cache";
 import { useUnsavedWork } from "@/hooks/use-unsaved-work";
 import { getTranslator } from "@/i18n/translator";
 import { getAnalytics } from "@/lib/analytics/provider";
@@ -32,6 +34,12 @@ import { toSafeId } from "@/lib/safe-id";
 import { invalidateChangedEntities } from "@/lib/workspaces/queries/entity-refresh.logic";
 
 import { createDocumentRecord } from "./editor-snapshot";
+import {
+  closeDocxDraft,
+  type DraftSuggestion,
+  openDocxDraft,
+  removeDraftSuggestions,
+} from "./docx-draft-suggestions";
 import {
   resolveCheckpointFailure,
   resolveEditSessionFailure,
@@ -64,6 +72,8 @@ type UseEditSessionOptions = {
 };
 
 const DIVERGED_DRAFT = "desktop_edit_session_draft_diverged";
+/** One save: the document, and the AI suggestions its bytes contain. */
+type Upload = { file: File; suggestions: readonly DraftSuggestion[] };
 type SessionCredentials = { sessionId: string; sessionToken: string };
 
 // Always settle the exact session that was opened. A release by entity and
@@ -125,7 +135,7 @@ export const useEditSession = ({
   const localOnly = useRef<File | null>(null);
   // An upload the server may have stored without its reply reaching us. Its
   // token then only answers the same bytes, so they are sent again first.
-  const unanswered = useRef<File | null>(null);
+  const unanswered = useRef<Upload | null>(null);
   const [conflict, setConflict] = useState<{
     file: File;
     resolve: (discard: boolean) => void;
@@ -146,6 +156,12 @@ export const useEditSession = ({
     isDirty,
     ...(state.status === "editing" && { isDirtyNow: record.holdsUnsavedWork }),
   });
+
+  const readSuggestionsAgain = () =>
+    detached(
+      refetchDocxSuggestionsList({ queryClient, workspaceId, entityId }),
+      "use-edit-session.refetch-suggestions",
+    );
 
   const open = async (force?: boolean) => {
     if (localOnly.current) {
@@ -184,6 +200,7 @@ export const useEditSession = ({
       downloadUrl,
       fileName,
       resumedFromCheckpoint,
+      heldSuggestions,
     } = response.data;
     hasDraft.current = resumedFromCheckpoint;
     unanswered.current = null;
@@ -231,6 +248,9 @@ export const useEditSession = ({
     // preview bytes while the authoritative draft is still downloading.
     sessionRef.current = { fileName, sessionId, sessionToken };
     latestDraft.current = resumedFromCheckpoint ? downloadedBuffer : null;
+    if (openDocxDraft({ sessionId, entityId, held: heldSuggestions })) {
+      readSuggestionsAgain();
+    }
     record.begin();
     setState({
       status: "editing",
@@ -263,6 +283,15 @@ export const useEditSession = ({
     return discard;
   };
 
+  const endDraft = (
+    session: SessionCredentials | null,
+    outcome: FinalizeEditSessionResult["outcome"],
+  ) => {
+    if (session && closeDocxDraft(session.sessionId, outcome)) {
+      readSuggestionsAgain();
+    }
+  };
+
   const keepLocalDraft = (file: File): CheckpointOutcome => {
     // Continue serializing the live editor. An edit made during the refused
     // request may be newer than these bytes, so prompt only on locked leave.
@@ -280,6 +309,7 @@ export const useEditSession = ({
         }
         localOnly.current = null;
         unanswered.current = null;
+        endDraft(sessionRef.current, "no_changes");
         sessionRef.current = null;
         record.end();
         setState({ status: "idle" });
@@ -289,8 +319,22 @@ export const useEditSession = ({
     };
   };
 
+  const refuseSuggestions = (refusedIds: readonly string[]) => {
+    if (refusedIds.length === 0) {
+      return;
+    }
+    // Someone else decided these meanwhile. The text is saved; only the
+    // record of the acceptance is not.
+    removeDraftSuggestions(refusedIds);
+    stellaToast.add({
+      title: getTranslator()("docxReview.staleResolution"),
+      type: "warning",
+    });
+    readSuggestionsAgain();
+  };
+
   const sendCheckpoint = async (
-    file: File,
+    upload: Upload,
     session: SessionCredentials & { fileName: string },
   ) => {
     // A request that never gets an answer still has a cause to report.
@@ -298,25 +342,26 @@ export const useEditSession = ({
       const answered = await api["desktop-edit-sessions"]({
         sessionId: session.sessionId,
       }).checkpoint.post({
-        file,
+        file: upload.file,
         sessionToken: session.sessionToken,
+        suggestions: JSON.stringify(upload.suggestions),
       });
       return answered.error
         ? ({ error: answered.error, data: null } as const)
         : ({ error: null, data: answered.data } as const);
     });
     if (Result.isError(sent)) {
-      unanswered.current = file;
+      unanswered.current = upload;
       return { type: "unreachable", error: sent.error } as const;
     }
     const response = sent.value;
     if (response.error) {
       const { status } = response.error;
-      const resent = unanswered.current === file;
+      const resent = unanswered.current === upload;
       unanswered.current = (
         resent ? !checkpointNeverStored(status) : mayHaveReachedServer(status)
       )
-        ? file
+        ? upload
         : null;
       return resolveCheckpointFailure(toAPIError(response.error));
     }
@@ -333,11 +378,17 @@ export const useEditSession = ({
       sessionId: session.sessionId,
       sessionToken,
     };
+    refuseSuggestions(
+      response.data.suggestions.type === "recorded"
+        ? response.data.suggestions.refusedIds
+        : upload.suggestions.map(({ id }) => id),
+    );
     return { type: "stored" } as const;
   };
 
   const saveCheckpointNow = async (
     docxBuffer: ArrayBuffer,
+    suggestions: Upload["suggestions"],
   ): Promise<CheckpointOutcome> => {
     const session = sessionRef.current;
     if (!session) {
@@ -362,12 +413,13 @@ export const useEditSession = ({
       }
     }
     const current = sessionRef.current ?? session;
-    const first = await sendCheckpoint(file, current);
+    const upload = { file, suggestions };
+    const first = await sendCheckpoint(upload, current);
     // Asked again at once: the lease ends while an answer is outstanding,
     // because only the token it carries can renew it.
     const outcome =
       first.type === "unreachable"
-        ? await sendCheckpoint(file, current)
+        ? await sendCheckpoint(upload, current)
         : first;
     if (outcome.type === "recover") {
       return keepLocalDraft(file);
@@ -380,11 +432,14 @@ export const useEditSession = ({
     return { type: "saved" };
   };
 
-  const saveCheckpoint = async (docxBuffer: ArrayBuffer) => {
+  const saveCheckpoint = async (
+    docxBuffer: ArrayBuffer,
+    suggestions: Upload["suggestions"],
+  ) => {
     const queue = checkpointQueueRef.current ?? Promise.resolve();
     pendingWrites.current++;
     const checkpoint = queue.then(
-      async () => await saveCheckpointNow(docxBuffer),
+      async () => await saveCheckpointNow(docxBuffer, suggestions),
     );
     checkpointQueueRef.current = Promise.allSettled([checkpoint]).then(() => {
       pendingWrites.current--;
@@ -417,6 +472,14 @@ export const useEditSession = ({
       isMountedRef.current = false;
       pendingDecision.current?.(false);
       const session = sessionRef.current;
+      // Read the suggestions again once the last upload settled: only the
+      // server knows which of them the left draft holds.
+      detached(
+        Promise.allSettled([checkpointQueueRef.current]).then(() =>
+          endDraft(session, "no_changes"),
+        ),
+        "use-edit-session.leave-draft",
+      );
       // The server owns interrupted checkpoints, including an upload in flight.
       if (
         !session ||
@@ -499,6 +562,7 @@ export const useEditSession = ({
         status: response.error.status,
       });
       if (released && error.code === "desktop_edit_session_taken_over") {
+        endDraft(session, "no_changes");
         sessionRef.current = null;
         setState(released);
       } else {
@@ -508,6 +572,7 @@ export const useEditSession = ({
       return false;
     }
     sessionRef.current = null;
+    endDraft(session, response.data.outcome);
     record.end();
 
     const finalizedFieldId =
