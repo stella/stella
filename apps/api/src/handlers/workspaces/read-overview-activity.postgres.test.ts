@@ -11,6 +11,7 @@ import { createSafeId } from "@/api/lib/branded-types";
 import { executedRows } from "@/api/lib/db/executed-rows";
 import type { GatedTestDb } from "@/api/tests/gated-test-database";
 import { withGatedTestClients } from "@/api/tests/gated-test-database";
+import { insertOwnerContacts } from "@/api/tests/helpers/owner-contacts";
 import { seedTimeEntryReportScaling } from "@/api/tests/read-scaling/time-entry-report";
 
 import { toMatterActivityFilters } from "./matter-activity-query";
@@ -171,11 +172,14 @@ describe.skipIf(process.env["STELLA_RUN_POSTGRES_TESTS"] !== "true")(
                     WHERE ${entityVersions.entityId} = ${entities.id}
                   )
               `);
-              await db.execute(sql`
-                INSERT INTO ${contacts} (id, organization_id, type, display_name)
-                SELECT gen_random_uuid(), ${organizationId}, 'person', 'Other'
-                FROM generate_series(${seeded + 1}::int, ${size}::int)
-              `);
+              await insertOwnerContacts(
+                db,
+                Array.from({ length: size - seeded }, () => ({
+                  organizationId,
+                  type: "person" as const,
+                  displayName: "Other",
+                })),
+              );
               seeded = size;
               await db.execute(
                 sql`ANALYZE ${auditLogs}, ${entities}, ${entityVersions}, ${contacts}`,
