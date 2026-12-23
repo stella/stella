@@ -226,9 +226,10 @@ RUN bun build --compile --aot --no-compile-runtime \
 #      "--pairs-key", "<key>", "--pairs-sha256", "<sha256>",
 #      "--source-id", "<uuid>"]
 #
-# The Slovak court index runs as three one-off tasks on the API task
-# definition. The walk is kept under one prefix of the legal-corpus bucket, so
-# it outlives its task; the load and the linking write only with `--apply`:
+# The Slovak court index runs as three one-off tasks on a task definition of
+# its own. The walk is kept under one prefix of the legal-corpus bucket, so it
+# outlives its task; the load and the linking write only with `--apply`, record
+# by record as the database's load allows, and go on when run again:
 #     ["bun", "/app/sk-court-index-report.js", "--prefix", "<prefix/>", "--walk"]
 #     ["bun", "/app/sk-court-index-load.js", "--prefix", "<prefix/>"]
 #     ["bun", "/app/link-superseded-index-decisions.js"]

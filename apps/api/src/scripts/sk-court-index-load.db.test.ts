@@ -1,0 +1,233 @@
+import { Result } from "better-result";
+import { afterAll, beforeAll, expect, test } from "bun:test";
+import { eq, sql } from "drizzle-orm";
+import { drizzle } from "drizzle-orm/pglite";
+
+import { IMPORT_SOURCE_KEYS } from "@stll/case-law-ingestion-core/ingestion-constants";
+import { defaultConfig, type VerdictKind } from "@stll/db-load-gate/health";
+
+import { authRelationsPart } from "@/api/db/auth-schema";
+import type { ScopedDb } from "@/api/db/safe-db-types";
+import {
+  caseLawDecisions,
+  caseLawDecisionSourceIdentities,
+  caseLawRawSweeps,
+  caseLawSources,
+  relations,
+} from "@/api/db/schema";
+import { createSafeId } from "@/api/lib/branded-types";
+import { SOURCE_LEASE_LOSS_MESSAGE } from "@/api/lib/legal-search/case-law-source-ingestion-lease";
+import {
+  loadSkCourtIndex,
+  type SkCourtIndexLoadPorts,
+  underRenewingSourceLease,
+} from "@/api/scripts/sk-court-index-load-plan";
+import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
+import {
+  skNssIndexEntry,
+  skNssIndexPdf,
+} from "@/api/tests/helpers/sk-nss-index-fixture";
+import { transactionScopedDb } from "@/api/tests/helpers/test-transaction";
+import { createTestPglite } from "@/api/tests/pglite-test-db";
+
+const HEARTBEAT_MS = 10 * 60_000;
+
+let client: Awaited<ReturnType<typeof createTestPglite>>;
+beforeAll(async () => {
+  client = await createTestPglite();
+});
+afterAll(async () => {
+  await client.close();
+});
+
+test("the source stays leased while the load governor holds the run", async () => {
+  const db = drizzle({
+    client,
+    relations: { ...relations, ...authRelationsPart },
+  });
+  const sourceId = createSafeId<"caseLawSource">();
+  await db.insert(caseLawSources).values({
+    id: sourceId,
+    adapterKey: IMPORT_SOURCE_KEYS.SK_NSS_INDEX,
+    name: "Index",
+  });
+  const leaseMinutesLeft = async () =>
+    (
+      await db
+        .select({
+          minutes: sql<number>`extract(epoch FROM ${caseLawSources.ingestionLeaseExpiresAt} - now())::float8 / 60`,
+        })
+        .from(caseLawSources)
+        .where(eq(caseLawSources.id, sourceId))
+    ).at(0)?.minutes ?? null;
+
+  /** The lease's next heartbeat, fired by the test; its deadlines never end. */
+  let heartbeat = Promise.withResolvers<() => void>();
+  const waitForTimer = async (delayMs: number, signal: AbortSignal) => {
+    const timer = Promise.withResolvers<undefined>();
+    const fire = () => {
+      timer.resolve(undefined);
+    };
+    signal.addEventListener("abort", fire, { once: true });
+    if (delayMs === HEARTBEAT_MS) {
+      heartbeat.resolve(fire);
+    }
+    await timer.promise;
+  };
+
+  const verdicts: VerdictKind[] = ["stop"];
+  let now = 1_000_000;
+  let requests = 0;
+  /** What the hold saw at its end. */
+  const holds: { requests: number; leased: boolean }[] = [];
+  const underLease = underRenewingSourceLease({
+    scopedDb: transactionScopedDb(db),
+    sourceId,
+    signal: new AbortController().signal,
+    waitForTimer,
+  });
+  const ports: SkCourtIndexLoadPorts = {
+    readDecisionPdf: async () => {
+      requests += 1;
+      return await Promise.resolve(Result.ok({ status: "no-document" }));
+    },
+    portalHoldsEcli: async () => await Promise.resolve(false),
+    underTextLease: underLease,
+    underSentenceLease: underLease,
+    governor: {
+      readVerdict: async () =>
+        await Promise.resolve({
+          kind: verdicts.shift() ?? "normal",
+          signals: [],
+        }),
+      config: { ...defaultConfig, busyWindows: [] },
+      clock: () => now,
+      sleep: async (milliseconds) => {
+        now += milliseconds;
+        if (holds.length > 0) {
+          return;
+        }
+        // Most of the lease has run out by the time the heartbeat fires.
+        await db
+          .update(caseLawSources)
+          .set({ ingestionLeaseExpiresAt: sql`now() + interval '2 minutes'` })
+          .where(eq(caseLawSources.id, sourceId));
+        const fire = await heartbeat.promise;
+        heartbeat = Promise.withResolvers();
+        fire();
+        // The next one is set only once this one's renewal ended.
+        await heartbeat.promise;
+        const minutes = await leaseMinutesLeft();
+        holds.push({ requests, leased: minutes !== null && minutes > 50 });
+      },
+    },
+    onHold: () => undefined,
+  };
+  const entry = skNssIndexEntry();
+  const loaded = await loadSkCourtIndex(
+    { texts: [entry], sentences: [] },
+    1,
+    ports,
+  );
+  expect(loaded).toEqual({
+    end: { status: "finished" },
+    texts: [{ ecli: entry.record.ecli, status: "no-document" }],
+    sentences: [],
+  });
+  expect(holds).toEqual([{ requests: 0, leased: true }]);
+  expect(requests).toBe(1);
+  // Released with the run.
+  expect(await leaseMinutesLeft()).toBeNull();
+});
+
+test("a record whose source lease moves on between two of its transactions commits nothing more", async () => {
+  const db = drizzle({
+    client,
+    relations: { ...relations, ...authRelationsPart },
+  });
+  const entry = skNssIndexEntry(2);
+  const committed = async () => ({
+    decisions: await db.select().from(caseLawDecisions),
+    identities: await db.select().from(caseLawDecisionSourceIdentities),
+    sweeps: await db.select().from(caseLawRawSweeps),
+    sources: await db.select().from(caseLawSources),
+  });
+  /** `moves` hands the source to another run once the raw file is stored. */
+  const load = async (moves: boolean) => {
+    await db.execute(
+      sql`TRUNCATE TABLE case_law_sources, case_law_decisions CASCADE`,
+    );
+    const sourceId = createSafeId<"caseLawSource">();
+    await db.insert(caseLawSources).values({
+      id: sourceId,
+      adapterKey: IMPORT_SOURCE_KEYS.SK_NSS_INDEX,
+      name: "Index",
+    });
+    const fake = startFakeS3();
+    const atMove: Awaited<ReturnType<typeof committed>>[] = [];
+    const scopedDb: ScopedDb = async (work) => {
+      const stored = fake.requests.some(({ method }) => method === "PUT");
+      if (moves && atMove.length === 0 && stored) {
+        await db
+          .update(caseLawSources)
+          .set({
+            ingestionLeaseToken: createSafeId<"caseLawSourceIngestionLease">(),
+          })
+          .where(eq(caseLawSources.id, sourceId));
+        atMove.push(await committed());
+      }
+      return await transactionScopedDb(db)(work);
+    };
+    const underLease = underRenewingSourceLease({
+      scopedDb,
+      sourceId,
+      signal: new AbortController().signal,
+    });
+    try {
+      const loaded = await loadSkCourtIndex(
+        { texts: [entry], sentences: [] },
+        1,
+        {
+          readDecisionPdf: async () =>
+            await Promise.resolve(
+              Result.ok({ status: "read", bytes: skNssIndexPdf() }),
+            ),
+          portalHoldsEcli: async () => await Promise.resolve(false),
+          underTextLease: underLease,
+          underSentenceLease: underLease,
+          governor: {
+            readVerdict: async () =>
+              await Promise.resolve({ kind: "normal", signals: [] }),
+            config: { ...defaultConfig, busyWindows: [] },
+            clock: () => 1_000_000,
+            sleep: async () => await Promise.resolve(),
+          },
+          onHold: () => undefined,
+        },
+      );
+      return { loaded, atMove, atEnd: await committed() };
+    } finally {
+      fake.stop();
+    }
+  };
+  const lost = await load(true);
+  expect(lost.loaded).toEqual({
+    end: {
+      status: "interrupted",
+      cause: expect.objectContaining({
+        message: SOURCE_LEASE_LOSS_MESSAGE.rejected,
+      }),
+    },
+    texts: [],
+    sentences: [],
+  });
+  expect(lost.atMove).toEqual([lost.atEnd]);
+  expect(lost.atEnd.decisions).toEqual([]);
+  // The same record is written whole while the run keeps the source.
+  const kept = await load(false);
+  expect(kept.loaded).toMatchObject({
+    end: { status: "finished" },
+    texts: [{ ecli: entry.record.ecli, status: "written" }],
+  });
+  expect(kept.atEnd.decisions).toHaveLength(1);
+});
