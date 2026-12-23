@@ -1,5 +1,5 @@
 {
   "metric": "mcp-connect-characters",
   "delta": 166,
-  "reason": "The read_document result schema advertises located citation occurrences and the truncation flag to clients."
+  "reason": "The read_document tool description adds one sentence documenting the citations field, offsets, resolution, reader paths, and cursor pagination."
 }
