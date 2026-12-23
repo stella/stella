@@ -6,5 +6,5 @@
     "module": "ESNext",
     "types": ["bun-types"]
   },
-  "include": ["*.ts", "generated", "editor/generated"]
+  "include": ["*.ts", "tests", "generated", "editor/generated"]
 }

@@ -30,7 +30,7 @@
     "lint": "cd ../.. && bun scripts/lint.ts packages/pdf-engine",
     "typecheck": "bun check -i --no-pretty --all --project=tsconfig.json",
     "test": "bun test",
-    "test:property": "bun test --preload @stll/property-testing/preload $(grep -lE 'fc\\.assert|assertProperty' *.test.ts)"
+    "test:property": "bun test --preload @stll/property-testing/preload $(grep -rlE 'fc\\.assert|assertProperty' tests --include='*.test.ts')"
   },
   "dependencies": {
     "@stll/concurrency": "workspace:*",
