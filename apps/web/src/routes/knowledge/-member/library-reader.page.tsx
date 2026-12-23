@@ -961,7 +961,7 @@ const useLibraryReaderTextAnchors = ({
     placedAnnotations: marks.placed,
     unplacedNotice: (
       <OrphanedAnnotationsNotice
-        className="rounded-md border"
+        className="mb-6 rounded-md border font-sans"
         onRemove={(id) => annotations.deleteAnnotation(id)}
         orphaned={marks.orphaned}
       />
