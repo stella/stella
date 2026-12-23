@@ -1323,6 +1323,8 @@
     "commentFromEarlierRevision": "Escrito sobre uma revisão anterior",
     "comments": "Comentários",
     "commentsEmpty": "Selecione um trecho para comentá-lo.",
+    "deleteProposal": "Excluir proposta",
+    "deleteProposalTitle": "Excluir esta proposta?",
     "exitFullScreen": "Sair da tela cheia",
     "namesFound": "Nomes encontrados: {names}",
     "noNames": "Verificação concluída. Nenhum nome encontrado.",

@@ -1323,6 +1323,8 @@
     "commentFromEarlierRevision": "Kirjutatud varasema versiooni kohta",
     "comments": "Kommentaarid",
     "commentsEmpty": "Kommenteerimiseks vali tekst.",
+    "deleteProposal": "Kustuta ettepanek",
+    "deleteProposalTitle": "Kas kustutada see ettepanek?",
     "exitFullScreen": "Välju täisekraanist",
     "namesFound": "Leitud nimed: {names}",
     "noNames": "Kontroll lõpetatud. Nimesid ei leitud.",

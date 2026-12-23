@@ -315,6 +315,13 @@ test("a reviewer adds, edits and deletes a comment on the selected claim", async
   answers.push(Response.json({ ok: true }));
   answers.push(page([]));
   fireEvent.click(screen.getByRole("button", { name: messages.common.delete }));
+  await screen.findByRole("alertdialog", {
+    name: messages.common.deleteCommentTitle,
+  });
+  expect(requests).toEqual([]);
+  fireEvent.click(
+    screen.getByRole("button", { name: messages.common.deleteComment }),
+  );
   await waitFor(() => expect(requests).toHaveLength(2));
   expect(requests.at(0)).toMatchObject({
     method: "DELETE",

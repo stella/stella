@@ -1,3 +1,4 @@
+import { useState } from "react";
 import type { CSSProperties } from "react";
 
 import { panic, Result } from "better-result";
@@ -13,6 +14,7 @@ import { ScrollArea } from "@stll/ui/scroll-area";
 import { TruncatedText } from "@stll/ui/truncated-text";
 
 import { BlockingSubmissionGroup } from "@/components/blocking-form";
+import { DeleteCommentConfirm } from "@/components/delete-comment-confirm";
 import { saveCommentEdit } from "@/components/legal-reader/annotations/comment-edit";
 import { isPendingAnnotationId } from "@/components/legal-reader/annotations/use-optimistic-annotation-mutations";
 import {
@@ -92,8 +94,9 @@ const commentItem = (
   id: mark.id,
   kind: "comment",
   mine: mark.mine,
-  onDelete: () => {
-    detached(marks.remove(mark.id), "document-annotations.remove");
+  deletion: {
+    type: "permanent",
+    run: async () => await marks.remove(mark.id),
   },
   onEdit: async (edit) =>
     saveCommentEdit({
@@ -296,6 +299,7 @@ const DetachedMark = ({
   const createdAt = new Date(mark.createdAt);
   const reason =
     detachedReason(mark) ?? panic("A listed detached mark has no reason");
+  const [deleting, setDeleting] = useState(false);
   const removable = mark.mine && !isPendingAnnotationId(mark.id);
   return (
     <li>
@@ -312,6 +316,10 @@ const DetachedMark = ({
         formattedTime={format.dateTime(createdAt, MARK_TIME_FORMAT)}
         isStale
         onDelete={() => {
+          if (mark.kind === "comment") {
+            setDeleting(true);
+            return;
+          }
           detached(marks.remove(mark.id), "document-annotations.remove");
         }}
         staleLabel={t(detachedLabelKey(reason), {
@@ -319,6 +327,11 @@ const DetachedMark = ({
           version: String(mark.versionNumber),
         })}
         timestamp={createdAt}
+      />
+      <DeleteCommentConfirm
+        onConfirm={async () => await marks.remove(mark.id)}
+        onOpenChange={setDeleting}
+        open={deleting}
       />
     </li>
   );

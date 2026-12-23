@@ -6,6 +6,7 @@ import { useTranslations } from "use-intl";
 
 import type { DataBoxDirectionBasis } from "@stll/api-contract/data-box";
 import { Button } from "@stll/ui/button";
+import { DestructiveConfirm } from "@stll/ui/destructive-confirm-dialog";
 import { RefreshCwIcon, Trash2Icon } from "@stll/ui/icons";
 import { Skeleton } from "@stll/ui/skeleton";
 import { TruncatedText } from "@stll/ui/truncated-text";
@@ -171,17 +172,26 @@ const AddressCard = ({ workspaceId }: { workspaceId: string }) => {
           </Button>
         )}
         {canUpdate && address && (
-          <Button
-            className="min-h-11"
-            disabled={revoke.isPending || rotate.isPending}
-            disabledReason={t("common.saving")}
-            onClick={() => revoke.mutate({ workspaceId })}
-            size="sm"
-            variant="ghost"
-          >
-            <Trash2Icon className="size-4" />
-            {t("correspondence.revokeAddress")}
-          </Button>
+          <DestructiveConfirm
+            cancelLabel={t("common.cancel")}
+            confirmLabel={t("correspondence.revokeAddress")}
+            description={t("correspondence.revokeConsequence")}
+            failureMessage={t("errors.actionFailed")}
+            onConfirm={async () => await revoke.mutateAsync({ workspaceId })}
+            title={t("correspondence.revokeTitle", { address })}
+            trigger={
+              <Button
+                className="min-h-11"
+                disabled={revoke.isPending || rotate.isPending}
+                disabledReason={t("common.saving")}
+                size="sm"
+                variant="ghost"
+              >
+                <Trash2Icon className="size-4" />
+                {t("correspondence.revokeAddress")}
+              </Button>
+            }
+          />
         )}
       </div>
     </section>

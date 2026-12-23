@@ -70,6 +70,8 @@
     "originalSignatureVerified": "Firma original verificada (<identifier>d={domain}</identifier>)",
     "receivedAt": "Recibido",
     "revokeAddress": "Revocar dirección",
+    "revokeConsequence": "Los correos enviados a esta dirección dejarán de llegar al asunto. Esta acción no se puede deshacer.",
+    "revokeTitle": "¿Revocar {address}?",
     "rotateAddress": "Cambiar dirección",
     "sentAt": "Enviado el",
     "sharedMailboxFiler": "Buzón compartido {address}, aprobado por {approver}",
@@ -1217,6 +1219,8 @@
       "recentClients": "Clientes recientes",
       "removeClient": "Eliminar cliente",
       "removeParty": "Eliminar parte",
+      "removePartyConsequence": "El contacto permanece en sus contactos.",
+      "removePartyTitle": "¿Quitar a {name} de las partes del asunto?",
       "searchContacts": "Buscar contactos…"
     },
     "pdf": {

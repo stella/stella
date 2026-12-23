@@ -160,6 +160,8 @@
     "defaultZoomReached": "Már az alapértelmezett nagyítás van beállítva.",
     "delete": "Törlés",
     "deleteCategory": "Kategória törlése",
+    "deleteComment": "Megjegyzés törlése",
+    "deleteCommentTitle": "Törli ezt a megjegyzést?",
     "deleteConfirmDescription": "Biztosan törölni szeretné a következőt: „{name}“? Ez a művelet nem vonható vissza.",
     "deleteFile": "Fájl törlése",
     "deleteNamedTitle": "Törli a következőt: „{name}“?",

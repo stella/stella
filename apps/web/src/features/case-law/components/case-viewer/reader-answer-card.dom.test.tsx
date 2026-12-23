@@ -987,7 +987,7 @@ test("answer and comment share the canonical gutter placement without overlappin
       mine: false,
       targetType: "decision",
       visibility: "private",
-      onDelete: () => undefined,
+      deletion: { type: "undoable", run: () => undefined },
       onToggleVisibility: () => undefined,
     } as const;
     const notes: AnchoredNote<MarginItem>[] = [

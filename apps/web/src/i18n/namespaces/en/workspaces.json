@@ -70,6 +70,8 @@
     "originalSignatureVerified": "Original signature verified (<identifier>d={domain}</identifier>)",
     "receivedAt": "Received",
     "revokeAddress": "Revoke address",
+    "revokeConsequence": "Email sent to this address will no longer reach the matter. This cannot be undone.",
+    "revokeTitle": "Revoke {address}?",
     "rotateAddress": "Rotate address",
     "sentAt": "Sent on",
     "sharedMailboxFiler": "Shared mailbox {address}, approved by {approver}",
@@ -1217,6 +1219,8 @@
       "recentClients": "Recent clients",
       "removeClient": "Remove client",
       "removeParty": "Remove party",
+      "removePartyConsequence": "The contact stays in your contacts.",
+      "removePartyTitle": "Remove {name} from the matter's parties?",
       "searchContacts": "Search contacts…"
     },
     "pdf": {

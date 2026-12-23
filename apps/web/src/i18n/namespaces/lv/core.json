@@ -160,6 +160,8 @@
     "defaultZoomReached": "Jau iestatīts noklusējuma tālummaiņas līmenis.",
     "delete": "Dzēst",
     "deleteCategory": "Dzēst kategoriju",
+    "deleteComment": "Dzēst komentāru",
+    "deleteCommentTitle": "Vai dzēst šo komentāru?",
     "deleteConfirmDescription": "Vai tiešām vēlaties dzēst \"{name}\"? Šo darbību nevar atsaukt.",
     "deleteFile": "Dzēst failu",
     "deleteNamedTitle": "Vai dzēst \"{name}\"?",

@@ -9,6 +9,7 @@ import type { ContactType } from "@stll/api-contract";
 import { BidiText } from "@stll/ui/bidi-text";
 import { Button } from "@stll/ui/button";
 import { ContactMark } from "@stll/ui/contact-mark";
+import { DestructiveConfirm } from "@stll/ui/destructive-confirm-dialog";
 import {
   Dialog,
   DialogClose,
@@ -583,8 +584,8 @@ const PartyRow = ({ party, workspaceId }: PartyRowProps) => {
 
   const { contact } = party;
 
-  const handleRemove = () => {
-    removeParty.mutate(
+  const handleRemove = async () =>
+    await removeParty.mutateAsync(
       {
         workspaceId,
         workspaceContactId: party.id,
@@ -607,7 +608,6 @@ const PartyRow = ({ party, workspaceId }: PartyRowProps) => {
         },
       },
     );
-  };
 
   const parsedRole = toPartyRole(party.role);
   const roleKey = parsedRole
@@ -629,17 +629,28 @@ const PartyRow = ({ party, workspaceId }: PartyRowProps) => {
       <span className="bg-muted text-muted-foreground rounded-md px-2 py-0.5 text-xs">
         {t(roleKey)}
       </span>
-      <Button
-        aria-label={t("workspaces.parties.removeParty")}
-        className="ms-auto"
-        disabled={removeParty.isPending}
-        disabledReason={t("common.removing")}
-        onClick={handleRemove}
-        size="icon-xs"
-        variant="ghost"
-      >
-        <TrashIcon className="size-3.5" />
-      </Button>
+      <DestructiveConfirm
+        cancelLabel={t("common.cancel")}
+        confirmLabel={t("workspaces.parties.removeParty")}
+        description={t("workspaces.parties.removePartyConsequence")}
+        failureMessage={t("errors.actionFailed")}
+        onConfirm={handleRemove}
+        title={t("workspaces.parties.removePartyTitle", {
+          name: contact.displayName,
+        })}
+        trigger={
+          <Button
+            aria-label={t("workspaces.parties.removeParty")}
+            className="ms-auto"
+            disabled={removeParty.isPending}
+            disabledReason={t("common.removing")}
+            size="icon-xs"
+            variant="ghost"
+          >
+            <TrashIcon className="size-3.5" />
+          </Button>
+        }
+      />
     </li>
   );
 };

@@ -526,6 +526,7 @@
       "blackoutHint": "Šiuose puslapiuose yra vaizdų ar piešinių, kurių negalima patikrinti dėl neskelbtino teksto. Galite atsisiųsti kopiją, kurioje visi išvardyti puslapiai bus visiškai užjuodinti.",
       "contextMenuAddAction": "Anonimizuoti pasirinkimą",
       "deleteAction": "Ištrinti terminą",
+      "deleteConsequence": "Šioje byloje jis nebebus anonimizuojamas, nebent pridėsite jį iš naujo.",
       "detectedHeading": "Aptikta šiame dokumente ({count})",
       "detectingMatches": "Šiame dokumente ieškoma atitikmenų…",
       "downloadAction": "Atsisiųsti anoniminį PDF",

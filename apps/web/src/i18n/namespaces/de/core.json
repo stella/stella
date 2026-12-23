@@ -160,6 +160,8 @@
     "defaultZoomReached": "Die Standardvergrößerung ist bereits eingestellt.",
     "delete": "Löschen",
     "deleteCategory": "Kategorie löschen",
+    "deleteComment": "Kommentar löschen",
+    "deleteCommentTitle": "Diesen Kommentar löschen?",
     "deleteConfirmDescription": "Möchten Sie \"{name}\" wirklich löschen? Diese Aktion kann nicht rückgängig gemacht werden.",
     "deleteFile": "Datei löschen",
     "deleteNamedTitle": "\"{name}\" löschen?",

@@ -526,6 +526,7 @@
       "blackoutHint": "Tyto stránky obsahují obrázky nebo kresby, u kterých nelze ověřit, zda neobsahují citlivý text. Můžete si stáhnout kopii, ve které budou všechny uvedené stránky celé začerněné.",
       "contextMenuAddAction": "Anonymizovat výběr",
       "deleteAction": "Smazat výraz",
+      "deleteConsequence": "V tomto spisu se už nebude anonymizovat, dokud ho znovu nepřidáte.",
       "detectedHeading": "Nalezeno v dokumentu ({count})",
       "detectingMatches": "Vyhledávání údajů v tomto dokumentu…",
       "downloadAction": "Stáhnout anonymizované PDF",

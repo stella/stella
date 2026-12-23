@@ -1323,6 +1323,8 @@
     "commentFromEarlierRevision": "Rédigé sur une révision antérieure",
     "comments": "Commentaires",
     "commentsEmpty": "Sélectionnez du texte pour le commenter.",
+    "deleteProposal": "Supprimer la proposition",
+    "deleteProposalTitle": "Supprimer cette proposition ?",
     "exitFullScreen": "Quitter le plein écran",
     "namesFound": "Noms trouvés : {names}",
     "noNames": "Vérification terminée, aucun nom trouvé",

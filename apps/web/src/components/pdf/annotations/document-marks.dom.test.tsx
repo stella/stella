@@ -19,7 +19,7 @@ import { createWebTestEnvironment } from "../../../../tests/environment.test-fix
 GlobalRegistrator.register({ url: "https://app.example.test/workspaces" });
 const testEnvironment = createWebTestEnvironment({ file: import.meta.path });
 testEnvironment.setEnvIfAbsent("VITE_API_URL", "https://api.example.test");
-const { act, cleanup, fireEvent, render } =
+const { act, cleanup, fireEvent, render, within } =
   await import("@testing-library/react");
 const { QueryClient, QueryClientProvider } =
   await import("@tanstack/react-query");
@@ -471,6 +471,17 @@ test("a placed mark is drawn on its page, a detached one is listed with its quot
   if (remove !== undefined) {
     fireEvent.click(remove);
   }
+  const dialog = view.getByRole("alertdialog", {
+    name: messages.common.deleteCommentTitle,
+  });
+  expect(removed).toEqual([]);
+  await act(async () => {
+    fireEvent.click(
+      within(dialog).getByRole("button", {
+        name: messages.common.deleteComment,
+      }),
+    );
+  });
   expect(removed).toEqual(["mark-1"]);
 });
 

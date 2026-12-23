@@ -124,12 +124,12 @@ export const ProposalReview = ({
           onBack={() => {
             onClose(null);
           }}
-          onDelete={() => {
-            detached(
-              actions.deleteProposal(proposalId),
-              "skill-history.delete-proposal",
-            );
-            onClose(null);
+          onDelete={async () => {
+            const outcome = await actions.deleteProposal(proposalId);
+            if (outcome === undefined && isMounted()) {
+              onClose(null);
+            }
+            return outcome;
           }}
           onSubmitForReview={() => {
             detached(

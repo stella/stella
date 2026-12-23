@@ -112,10 +112,6 @@ export const SkillBodyWorkspace = ({
     );
   };
 
-  const deleteComment = (commentId: string) => {
-    detached(actions.deleteComment(commentId), "skill-history.delete-comment");
-  };
-
   // An accepted proposal is published at once; instructions changed in the
   // draft stay beside it until someone decides between the two. Either way
   // the skill is another copy now, and its text comes back with its version.
@@ -188,7 +184,7 @@ export const SkillBodyWorkspace = ({
           canManage={canManage}
           comments={review.comments}
           currentRevisionId={latestRevisionId}
-          onDelete={deleteComment}
+          onDelete={actions.deleteComment}
           onToggleResolved={toggleResolved}
           userId={user.id}
         />

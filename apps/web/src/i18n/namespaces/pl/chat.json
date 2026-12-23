@@ -1323,6 +1323,8 @@
     "commentFromEarlierRevision": "Napisany do wcześniejszej wersji",
     "comments": "Komentarze",
     "commentsEmpty": "Zaznacz tekst, aby go skomentować.",
+    "deleteProposal": "Usuń propozycję",
+    "deleteProposalTitle": "Usunąć tę propozycję?",
     "exitFullScreen": "Zamknij pełny ekran",
     "namesFound": "Znalezione nazwy i nazwiska: {names}",
     "noNames": "Sprawdzono tekst. Nie znaleziono nazw ani nazwisk.",

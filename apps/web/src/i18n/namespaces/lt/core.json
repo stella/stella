@@ -160,6 +160,8 @@
     "defaultZoomReached": "Jau taikomas numatytasis mastelis.",
     "delete": "Ištrinti",
     "deleteCategory": "Ištrinti kategoriją",
+    "deleteComment": "Ištrinti komentarą",
+    "deleteCommentTitle": "Ištrinti šį komentarą?",
     "deleteConfirmDescription": "Ar tikrai norite ištrinti \"{name}\"? Šio veiksmo negalima atšaukti.",
     "deleteFile": "Ištrinti failą",
     "deleteNamedTitle": "Ištrinti \"{name}\"?",

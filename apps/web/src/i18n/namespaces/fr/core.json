@@ -160,6 +160,8 @@
     "defaultZoomReached": "Le zoom par défaut est déjà appliqué.",
     "delete": "Supprimer",
     "deleteCategory": "Supprimer la catégorie",
+    "deleteComment": "Supprimer le commentaire",
+    "deleteCommentTitle": "Supprimer ce commentaire ?",
     "deleteConfirmDescription": "Voulez-vous vraiment supprimer « {name} » ? Cette action est irréversible.",
     "deleteFile": "Supprimer le fichier",
     "deleteNamedTitle": "Supprimer « {name} » ?",

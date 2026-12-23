@@ -70,6 +70,8 @@
     "originalSignatureVerified": "Sākotnējais paraksts pārbaudīts (<identifier>d={domain}</identifier>)",
     "receivedAt": "Saņemts",
     "revokeAddress": "Atsaukt adresi",
+    "revokeConsequence": "Uz šo adresi nosūtītie e-pasti vairs nenonāks lietā. Šo darbību nevar atsaukt.",
+    "revokeTitle": "Vai atsaukt {address}?",
     "rotateAddress": "Mainīt adresi",
     "sentAt": "Nosūtīts",
     "sharedMailboxFiler": "Koplietota pastkaste {address}, apstiprināja {approver}",
@@ -1217,6 +1219,8 @@
       "recentClients": "Nesenie klienti",
       "removeClient": "Noņemt klientu",
       "removeParty": "Noņemt pusi",
+      "removePartyConsequence": "Kontakts paliek jūsu kontaktos.",
+      "removePartyTitle": "Noņemt {name} no lietas pusēm?",
       "searchContacts": "Meklēt kontaktus…"
     },
     "pdf": {

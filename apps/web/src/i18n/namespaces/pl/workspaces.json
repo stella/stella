@@ -70,6 +70,8 @@
     "originalSignatureVerified": "Pierwotny podpis zweryfikowany (<identifier>d={domain}</identifier>)",
     "receivedAt": "Odebrano",
     "revokeAddress": "Unieważnij adres",
+    "revokeConsequence": "Wiadomości wysłane na ten adres nie będą już trafiać do sprawy. Tej operacji nie można cofnąć.",
+    "revokeTitle": "Unieważnić adres {address}?",
     "rotateAddress": "Zmień adres",
     "sentAt": "Wysłano",
     "sharedMailboxFiler": "Wspólna skrzynka {address}, zatwierdzona przez {approver}",
@@ -1217,6 +1219,8 @@
       "recentClients": "Ostatni klienci",
       "removeClient": "Usuń klienta",
       "removeParty": "Usuń stronę",
+      "removePartyConsequence": "Kontakt pozostanie w Twoich kontaktach.",
+      "removePartyTitle": "Usunąć {name} ze stron sprawy?",
       "searchContacts": "Szukaj kontaktów…"
     },
     "pdf": {

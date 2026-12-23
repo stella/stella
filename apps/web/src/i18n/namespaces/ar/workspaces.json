@@ -70,6 +70,8 @@
     "originalSignatureVerified": "تم التحقق من التوقيع الأصلي (<identifier>d={domain}</identifier>)",
     "receivedAt": "تاريخ الاستلام",
     "revokeAddress": "إلغاء العنوان",
+    "revokeConsequence": "لن تصل الرسائل المرسلة إلى هذا العنوان إلى الملف القانوني بعد الآن. لا يمكن التراجع عن هذا الإجراء.",
+    "revokeTitle": "إلغاء {address}؟",
     "rotateAddress": "تغيير العنوان",
     "sentAt": "أُرسل في",
     "sharedMailboxFiler": "صندوق بريد مشترك {address}، وافق عليه {approver}",
@@ -1217,6 +1219,8 @@
       "recentClients": "العملاء الأخيرون",
       "removeClient": "إزالة العميل",
       "removeParty": "إزالة الطرف",
+      "removePartyConsequence": "تبقى جهة الاتصال في جهات اتصالك.",
+      "removePartyTitle": "هل تريد إزالة {name} من أطراف الملف القانوني؟",
       "searchContacts": "البحث عن جهات الاتصال…"
     },
     "pdf": {

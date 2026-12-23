@@ -160,6 +160,8 @@
     "defaultZoomReached": "مستوى التكبير الافتراضي مُطبّق بالفعل.",
     "delete": "حذف",
     "deleteCategory": "حذف الفئة",
+    "deleteComment": "حذف التعليق",
+    "deleteCommentTitle": "حذف هذا التعليق؟",
     "deleteConfirmDescription": "هل أنت متأكد من رغبتك في حذف «{name}»؟ لا يمكن التراجع عن هذا الإجراء.",
     "deleteFile": "حذف الملف",
     "deleteNamedTitle": "حذف «{name}»؟",

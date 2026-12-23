@@ -3,6 +3,7 @@ import { useState } from "react";
 import { useTranslations } from "use-intl";
 
 import { Button } from "@stll/ui/button";
+import { DestructiveConfirm } from "@stll/ui/destructive-confirm-dialog";
 import { GitPullRequestIcon } from "@stll/ui/icons";
 import { Input } from "@stll/ui/input";
 import { Popover, PopoverContent, PopoverTrigger } from "@stll/ui/popover";
@@ -166,7 +167,7 @@ type ProposalActionBarProps = {
   updatingBase?: boolean;
   onSummaryChange: (summary: string) => void;
   onSubmitForReview: () => void;
-  onDelete: () => void;
+  onDelete: () => Promise<unknown>;
   onUpdateToCurrent: () => void;
   onDecide: (decision: SkillProposalDecision) => void;
   onBack: () => void;
@@ -293,9 +294,23 @@ export const ProposalActionBar = ({
         </>
       ) : null}
       {isAuthor && isOpen ? (
-        <Button onClick={onDelete} size="xs" variant="destructive-outline">
-          {t("common.delete")}
-        </Button>
+        <DestructiveConfirm
+          cancelLabel={t("common.cancel")}
+          confirmLabel={t("skillHistory.deleteProposal")}
+          description={t("common.cannotBeUndone")}
+          failureMessage={t("errors.actionFailed")}
+          onConfirm={onDelete}
+          title={
+            summary === ""
+              ? t("skillHistory.deleteProposalTitle")
+              : t("common.deleteNamedTitle", { name: summary })
+          }
+          trigger={
+            <Button size="xs" variant="destructive-outline">
+              {t("common.delete")}
+            </Button>
+          }
+        />
       ) : null}
       <Button onClick={onBack} size="xs" variant="ghost">
         {t("skillHistory.backToCurrent")}

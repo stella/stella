@@ -70,6 +70,8 @@
     "originalSignatureVerified": "Původní podpis ověřen (<identifier>d={domain}</identifier>)",
     "receivedAt": "Přijato",
     "revokeAddress": "Zrušit adresu",
+    "revokeConsequence": "E-maily zaslané na tuto adresu už se do spisu nedostanou. Tuto akci nelze vrátit zpět.",
+    "revokeTitle": "Zrušit adresu {address}?",
     "rotateAddress": "Změnit adresu",
     "sentAt": "Odesláno dne",
     "sharedMailboxFiler": "Sdílená schránka {address}, schválil(a) {approver}",
@@ -1217,6 +1219,8 @@
       "recentClients": "Nedávní klienti",
       "removeClient": "Odebrat klienta",
       "removeParty": "Odebrat stranu",
+      "removePartyConsequence": "Kontakt zůstane ve vašich kontaktech.",
+      "removePartyTitle": "Odebrat {name} z účastníků spisu?",
       "searchContacts": "Hledat kontakty…"
     },
     "pdf": {

@@ -160,6 +160,8 @@
     "defaultZoomReached": "Vaikesuurendus on juba kasutusel.",
     "delete": "Kustuta",
     "deleteCategory": "Kustuta kategooria",
+    "deleteComment": "Kustuta kommentaar",
+    "deleteCommentTitle": "Kas kustutada see kommentaar?",
     "deleteConfirmDescription": "Kas olete kindel, et soovite kustutada \"{name}\"? Seda toimingut ei saa tagasi võtta.",
     "deleteFile": "Kustuta fail",
     "deleteNamedTitle": "Kas kustutada \"{name}\"?",

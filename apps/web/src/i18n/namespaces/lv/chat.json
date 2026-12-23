@@ -1323,6 +1323,8 @@
     "commentFromEarlierRevision": "Rakstīts par agrāku versiju",
     "comments": "Komentāri",
     "commentsEmpty": "Atlasiet tekstu, lai to komentētu.",
+    "deleteProposal": "Dzēst priekšlikumu",
+    "deleteProposalTitle": "Vai dzēst šo priekšlikumu?",
     "exitFullScreen": "Iziet no pilnekrāna režīma",
     "namesFound": "Atrastie vārdi un nosaukumi: {names}",
     "noNames": "Pārbaude pabeigta. Vārdi un nosaukumi nav atrasti.",

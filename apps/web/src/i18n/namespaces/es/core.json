@@ -160,6 +160,8 @@
     "defaultZoomReached": "Ya se usa el zoom predeterminado.",
     "delete": "Eliminar",
     "deleteCategory": "Eliminar categoría",
+    "deleteComment": "Eliminar comentario",
+    "deleteCommentTitle": "¿Eliminar este comentario?",
     "deleteConfirmDescription": "¿Está seguro de que desea eliminar \"{name}\"? Esta acción no se puede deshacer.",
     "deleteFile": "Eliminar archivo",
     "deleteNamedTitle": "¿Eliminar \"{name}\"?",

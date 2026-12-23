@@ -160,6 +160,8 @@
     "defaultZoomReached": "O zoom padrão já está aplicado.",
     "delete": "Excluir",
     "deleteCategory": "Excluir categoria",
+    "deleteComment": "Excluir comentário",
+    "deleteCommentTitle": "Excluir este comentário?",
     "deleteConfirmDescription": "Tem certeza de que deseja excluir \"{name}\"? Esta ação não pode ser desfeita.",
     "deleteFile": "Excluir arquivo",
     "deleteNamedTitle": "Excluir \"{name}\"?",

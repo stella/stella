@@ -160,6 +160,8 @@
     "defaultZoomReached": "Already at the default zoom.",
     "delete": "Delete",
     "deleteCategory": "Delete category",
+    "deleteComment": "Delete comment",
+    "deleteCommentTitle": "Delete this comment?",
     "deleteConfirmDescription": "Are you sure you want to delete \"{name}\"? This action cannot be undone.",
     "deleteFile": "Delete file",
     "deleteNamedTitle": "Delete \"{name}\"?",

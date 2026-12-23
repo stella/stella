@@ -160,6 +160,8 @@
     "defaultZoomReached": "Domyślne powiększenie jest już ustawione.",
     "delete": "Usuń",
     "deleteCategory": "Usuń kategorię",
+    "deleteComment": "Usuń komentarz",
+    "deleteCommentTitle": "Usunąć ten komentarz?",
     "deleteConfirmDescription": "Czy na pewno chcesz usunąć „{name}“? Tej operacji nie można cofnąć.",
     "deleteFile": "Usuń plik",
     "deleteNamedTitle": "Usunąć „{name}“?",

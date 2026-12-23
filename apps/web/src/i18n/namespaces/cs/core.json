@@ -160,6 +160,8 @@
     "defaultZoomReached": "Výchozí přiblížení je již nastaveno.",
     "delete": "Smazat",
     "deleteCategory": "Smazat kategorii",
+    "deleteComment": "Smazat komentář",
+    "deleteCommentTitle": "Smazat tento komentář?",
     "deleteConfirmDescription": "Opravdu chcete smazat „{name}“? Tuto akci nelze vrátit zpět.",
     "deleteFile": "Smazat soubor",
     "deleteNamedTitle": "Smazat „{name}“?",

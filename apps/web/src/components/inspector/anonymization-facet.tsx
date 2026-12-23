@@ -18,6 +18,7 @@ import {
   ComboboxList,
   ComboboxPopup,
 } from "@stll/ui/combobox";
+import { DestructiveConfirm } from "@stll/ui/destructive-confirm-dialog";
 import {
   useExternalSyncEffect,
   useKeyedState,
@@ -545,7 +546,7 @@ export const AnonymizationFacet = ({
 
       // No `onError` capture here: the only caller awaits `mutateAsync` inside
       // a try/catch that captures and toasts, so a handler here would report
-      // the same failure twice. `deleteMutation` below is fire-and-forget and
+      // the same failure twice. `deleteMutation` below has no such caller and
       // keeps its handler for that reason.
       return unwrapApiResponse(response);
     },
@@ -1169,21 +1170,34 @@ export const AnonymizationFacet = ({
                     {format.number(hitCount)}
                   </Tooltip>
                 )}
-                <Button
-                  disabled={deleteMutation.isPending}
-                  disabledReason={t("common.deleting")}
-                  onClick={(event) => {
-                    event.stopPropagation();
-                    deleteMutation.mutate({ workspaceId, entryId: entry.id });
-                  }}
-                  size="icon"
-                  variant="ghost"
-                >
-                  <Trash2 className="size-4" />
-                  <span className="sr-only">
-                    {t("inspector.anonymization.deleteAction")}
-                  </span>
-                </Button>
+                <DestructiveConfirm
+                  cancelLabel={t("common.cancel")}
+                  confirmLabel={t("inspector.anonymization.deleteAction")}
+                  description={t("inspector.anonymization.deleteConsequence")}
+                  failureMessage={t("errors.actionFailed")}
+                  onConfirm={async () =>
+                    await deleteMutation.mutateAsync({
+                      workspaceId,
+                      entryId: entry.id,
+                    })
+                  }
+                  title={t("common.deleteNamedTitle", {
+                    name: entry.canonical,
+                  })}
+                  trigger={
+                    <Button
+                      disabled={deleteMutation.isPending}
+                      disabledReason={t("common.deleting")}
+                      size="icon"
+                      variant="ghost"
+                    >
+                      <Trash2 className="size-4" />
+                      <span className="sr-only">
+                        {t("inspector.anonymization.deleteAction")}
+                      </span>
+                    </Button>
+                  }
+                />
               </div>
             </div>
           );

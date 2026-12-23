@@ -29,6 +29,7 @@ import {
 import { containedHandler } from "@stll/ui/use-contained-handler";
 import { cn } from "@stll/ui/utils";
 
+import { DeleteCommentConfirm } from "@/components/delete-comment-confirm";
 import { commentWasEdited } from "@/components/legal-reader/annotations/comment-edit";
 import type { CommentEdit } from "@/components/legal-reader/annotations/comment-edit";
 import { isPendingAnnotationId } from "@/components/legal-reader/annotations/use-optimistic-annotation-mutations";
@@ -46,6 +47,7 @@ import {
 import { ReaderAnswerCard } from "@/features/case-law/components/case-viewer/reader-answer-card";
 import type { ReaderAnswerCardProps } from "@/features/case-law/components/case-viewer/reader-answer-card";
 import { useRelativeTime } from "@/i18n/formatting-context";
+import { detached } from "@/lib/detached";
 
 import type { NotePlacement } from "./margin-notes.logic";
 import {
@@ -81,6 +83,14 @@ export type AnalysisMarginItem = AnalysisMarginItemBase &
       }
   );
 
+/**
+ * Whether the surface can bring a deleted comment back. Where it cannot, the
+ * comment's Delete button asks first.
+ */
+export type CommentDeletion =
+  | { type: "undoable"; run: () => void }
+  | { type: "permanent"; run: () => Promise<unknown> };
+
 export type CommentMarginItem = {
   kind: "comment";
   id: string;
@@ -95,7 +105,7 @@ export type CommentMarginItem = {
   /** What it sits on, which decides who a shared comment reaches. */
   targetType: ReaderAnnotationTargetType;
   visibility: "private" | "shared";
-  onDelete: () => void;
+  deletion: CommentDeletion;
   /**
    * Saves an edit of the words and visibility in one call, so the owner can
    * order the writes; absent where a comment is not editable.
@@ -747,6 +757,42 @@ const EditedMark = ({ updatedAt }: { updatedAt: string }) => {
   );
 };
 
+const CommentDeleteButton = ({ deletion }: { deletion: CommentDeletion }) => {
+  const t = useTranslations();
+  const icon = <Trash2Icon className="size-3" />;
+  switch (deletion.type) {
+    case "undoable":
+      return (
+        <Button
+          aria-label={t("common.delete")}
+          onClick={deletion.run}
+          size="icon-2xs"
+          variant="muted-destructive"
+        >
+          {icon}
+        </Button>
+      );
+    case "permanent":
+      return (
+        <DeleteCommentConfirm
+          onConfirm={deletion.run}
+          trigger={
+            <Button
+              aria-label={t("common.delete")}
+              size="icon-2xs"
+              variant="muted-destructive"
+            >
+              {icon}
+            </Button>
+          }
+        />
+      );
+    default:
+      deletion satisfies never;
+      return panic("Unhandled comment deletion");
+  }
+};
+
 /**
  * A reader's comment: the avatar says whose it is, next to the AI's notes
  * that carry none. The author alone gets the controls.
@@ -781,7 +827,14 @@ const CommentNote = ({
           type: "edit",
           body: item.text,
           visibility: item.visibility,
-          onDelete: item.onDelete,
+          // Emptying the words first is the author's own confirmation.
+          onDelete: () => {
+            if (item.deletion.type === "undoable") {
+              item.deletion.run();
+              return;
+            }
+            detached(item.deletion.run(), "legal-reader.comment-delete");
+          },
         }}
         item={{
           id: item.id,
@@ -864,14 +917,7 @@ const CommentNote = ({
               <PenIcon className="size-3" />
             </Button>
           )}
-          <Button
-            aria-label={t("common.delete")}
-            onClick={item.onDelete}
-            size="icon-2xs"
-            variant="muted-destructive"
-          >
-            <Trash2Icon className="size-3" />
-          </Button>
+          <CommentDeleteButton deletion={item.deletion} />
         </div>
       )}
     </SelectionCommentNote>

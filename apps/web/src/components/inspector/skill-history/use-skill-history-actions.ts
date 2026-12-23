@@ -5,6 +5,7 @@ import { Result } from "better-result";
 import { useTranslations } from "use-intl";
 
 import { API_VERSION_CONFLICT_ERROR_CODE } from "@stll/api-contract";
+import type { DestructiveConfirmOutcome } from "@stll/ui/destructive-confirm-dialog";
 import { useLatestCallback } from "@stll/ui/effects";
 import { stellaToast } from "@stll/ui/toast";
 
@@ -161,15 +162,18 @@ export const useSkillHistoryActions = (options: SkillHistoryActionsOptions) => {
     invalidateComments();
   };
 
-  const deleteComment = async (commentId: string) => {
+  const deleteComment = async (
+    commentId: string,
+  ): Promise<DestructiveConfirmOutcome | undefined> => {
     const response = await skill
       .comments({ commentId: toSafeId<"agentSkillComment">(commentId) })
       .delete();
     if (response.error) {
       report(response.error);
-      return;
+      return "keep-open";
     }
     invalidateComments();
+    return undefined;
   };
 
   const { suggestImprovements, suggestingImprovements } =
@@ -220,15 +224,18 @@ export const useSkillHistoryActions = (options: SkillHistoryActionsOptions) => {
     );
   };
 
-  const deleteProposal = async (proposalId: string) => {
+  const deleteProposal = async (
+    proposalId: string,
+  ): Promise<DestructiveConfirmOutcome | undefined> => {
     const response = await skill
       .proposals({ proposalId: toSafeId<"agentSkillProposal">(proposalId) })
       .delete();
     if (response.error) {
       report(response.error);
-      return;
+      return "keep-open";
     }
     invalidateProposals();
+    return undefined;
   };
 
   const [baseConflictProposalId, setBaseConflictProposalId] = useState<

@@ -1323,6 +1323,8 @@
     "commentFromEarlierRevision": "كُتب على مراجعة أقدم",
     "comments": "التعليقات",
     "commentsEmpty": "حدّد نصًا للتعليق عليه.",
+    "deleteProposal": "حذف المقترح",
+    "deleteProposalTitle": "حذف هذا المقترح؟",
     "exitFullScreen": "إنهاء وضع ملء الشاشة",
     "namesFound": "الأسماء التي عُثر عليها: {names}",
     "noNames": "اكتمل التحقق ولم يُعثر على أسماء",

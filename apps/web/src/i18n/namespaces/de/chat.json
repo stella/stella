@@ -1323,6 +1323,8 @@
     "commentFromEarlierRevision": "Zu einer früheren Fassung verfasst",
     "comments": "Kommentare",
     "commentsEmpty": "Text markieren, um ihn zu kommentieren.",
+    "deleteProposal": "Vorschlag löschen",
+    "deleteProposalTitle": "Diesen Vorschlag löschen?",
     "exitFullScreen": "Vollbild beenden",
     "namesFound": "Gefundene Namen: {names}",
     "noNames": "Namensprüfung abgeschlossen. Keine Namen gefunden.",

@@ -1323,6 +1323,8 @@
     "commentFromEarlierRevision": "Napísané k staršej revízii",
     "comments": "Komentáre",
     "commentsEmpty": "Komentár pridáte označením textu.",
+    "deleteProposal": "Odstrániť návrh",
+    "deleteProposalTitle": "Odstrániť tento návrh?",
     "exitFullScreen": "Ukončiť zobrazenie na celú obrazovku",
     "namesFound": "Nájdené mená a názvy: {names}",
     "noNames": "Kontrola mien a názvov nič nenašla",

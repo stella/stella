@@ -160,6 +160,8 @@
     "defaultZoomReached": "Predvolené priblíženie je už nastavené.",
     "delete": "Vymazať",
     "deleteCategory": "Odstrániť kategóriu",
+    "deleteComment": "Vymazať komentár",
+    "deleteCommentTitle": "Vymazať tento komentár?",
     "deleteConfirmDescription": "Naozaj chcete vymazať „{name}“? Túto akciu nie je možné vrátiť.",
     "deleteFile": "Vymazať súbor",
     "deleteNamedTitle": "Vymazať „{name}“?",

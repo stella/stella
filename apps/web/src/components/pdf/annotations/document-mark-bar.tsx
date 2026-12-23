@@ -1,4 +1,4 @@
-import { useSyncExternalStore } from "react";
+import { useState, useSyncExternalStore } from "react";
 import type { RefObject } from "react";
 
 import { useTranslations } from "use-intl";
@@ -9,6 +9,7 @@ import { useExternalSyncEffect, useKeyedState } from "@stll/ui/effects";
 import { AddCommentIcon, Trash2Icon } from "@stll/ui/icons";
 import { TruncatedText } from "@stll/ui/truncated-text";
 
+import { DeleteCommentConfirm } from "@/components/delete-comment-confirm";
 import { isPendingAnnotationId } from "@/components/legal-reader/annotations/use-optimistic-annotation-mutations";
 import { DOCUMENT_MARK_BOX_ATTRIBUTE } from "@/components/pdf/annotations/document-mark-boxes";
 import type {
@@ -149,6 +150,7 @@ export const DocumentMarkBar = ({
   rootRef: RefObject<HTMLElement | null>;
 }) => {
   const t = useTranslations();
+  const [deleting, setDeleting] = useState(false);
   const { doc, geometry } = useMarkAnchor(rootRef, mark);
   if (geometry === null) {
     return null;
@@ -234,6 +236,10 @@ export const DocumentMarkBar = ({
                 <Button
                   aria-label={removeLabel}
                   onClick={() => {
+                    if (mark.kind === "comment") {
+                      setDeleting(true);
+                      return;
+                    }
                     detached(
                       marks.remove(mark.id),
                       "document-annotations.remove",
@@ -247,6 +253,14 @@ export const DocumentMarkBar = ({
             >
               <Trash2Icon className="size-3.5" />
             </Tooltip>
+            <DeleteCommentConfirm
+              onConfirm={async () => {
+                await marks.remove(mark.id);
+                onClose();
+              }}
+              onOpenChange={setDeleting}
+              open={deleting}
+            />
           </>
         ) : null}
       </div>
