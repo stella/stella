@@ -53,6 +53,8 @@
     "appNameOnlyApps": "Aplikacje rejestrujące tylko nazwę",
     "batchCreated": "{count, plural, one {Utworzono # wersję roboczą} few {Utworzono # wersje robocze} many {Utworzono # wersji roboczych} other {Utworzono # wersji roboczej}}",
     "batchFailed": "Nie udało się utworzyć wersji roboczych. Spróbuj ponownie.",
+    "batchMissingRate": "Nie ustawiono obowiązującej stawki dla tej sprawy, osoby i daty. Dodaj stawkę lub zapisz czas jako niepodlegający rozliczeniu.",
+    "batchMissingRateAskAdministrator": "Nie ustawiono stawki dla tej sprawy, osoby i daty. Poproś administratora o jej ustawienie lub zapisz czas jako niepodlegający rozliczeniu.",
     "billingDraftsForgetPreference": "Zapomnij preferencję",
     "billingDraftsGranted": "Proponuje opisy Twoich wpisów czasu.",
     "billingDraftsManaged": "Twoja organizacja wyłączyła na tym komputerze propozycje stella AI.",

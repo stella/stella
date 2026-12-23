@@ -53,6 +53,8 @@
     "appNameOnlyApps": "Applications dont seul le nom est enregistré",
     "batchCreated": "{count, plural, one {# brouillon créé} other {# brouillons créés}}",
     "batchFailed": "Impossible de créer les brouillons. Réessayez.",
+    "batchMissingRate": "Aucun taux applicable n’est défini pour ce dossier, cette personne et cette date. Ajoutez un taux ou enregistrez ce temps comme non facturable.",
+    "batchMissingRateAskAdministrator": "Aucun taux n’est défini pour ce dossier, cette personne et cette date. Demandez à un administrateur d’en définir un ou enregistrez ce temps comme non facturable.",
     "billingDraftsForgetPreference": "Oublier la préférence",
     "billingDraftsGranted": "Rédige les descriptions de vos entrées de temps.",
     "billingDraftsManaged": "Votre organisation a désactivé les brouillons de stella AI sur cet ordinateur.",

@@ -53,6 +53,8 @@
     "appNameOnlyApps": "App di cui si registra solo il nome",
     "batchCreated": "{count, plural, one {# bozza creata} other {# bozze create}}",
     "batchFailed": "Non è stato possibile creare le bozze. Riprova.",
+    "batchMissingRate": "Nessuna tariffa in vigore è impostata per questa pratica, persona e data. Aggiungi una tariffa o registra questo tempo come non fatturabile.",
+    "batchMissingRateAskAdministrator": "Nessuna tariffa è impostata per questa pratica, persona e data. Chiedi a un amministratore di impostarne una o registra questo tempo come non fatturabile.",
     "billingDraftsForgetPreference": "Dimentica preferenza",
     "billingDraftsGranted": "Redige le descrizioni delle tue registrazioni del tempo.",
     "billingDraftsManaged": "Il tuo studio ha disattivato le bozze di stella AI su questo computer.",

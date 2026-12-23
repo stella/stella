@@ -53,6 +53,8 @@
     "appNameOnlyApps": "Rakendused, millel salvestatakse ainult nimi",
     "batchCreated": "{count, plural, one {# mustand loodud} other {# mustandit loodud}}",
     "batchFailed": "Mustandeid ei õnnestunud luua. Proovi uuesti.",
+    "batchMissingRate": "Selle toimiku, isiku ja kuupäeva jaoks pole kehtivat tunnihinda määratud. Lisage tunnihind või registreerige aeg mittearveldatavana.",
+    "batchMissingRateAskAdministrator": "Selle toimiku, isiku ja kuupäeva jaoks pole tunnihinda määratud. Paluge administraatoril see määrata või registreerige aeg mittearveldatavana.",
     "billingDraftsForgetPreference": "Unusta eelistus",
     "billingDraftsGranted": "Koostab teie ajakannete selgitused.",
     "billingDraftsManaged": "Teie organisatsioon on selles arvutis stella AI mustandid välja lülitanud.",

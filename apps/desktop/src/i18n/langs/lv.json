@@ -53,6 +53,8 @@
     "appNameOnlyApps": "Lietotnes, kurām ieraksta tikai nosaukumu",
     "batchCreated": "{count, plural, zero {Izveidots # melnrakstu} one {Izveidots # melnraksts} other {Izveidoti # melnraksti}}",
     "batchFailed": "Neizdevās izveidot melnrakstus. Mēģiniet vēlreiz.",
+    "batchMissingRate": "Šai lietai, personai un datumam nav noteikta spēkā esoša likme. Pievienojiet likmi vai reģistrējiet laiku kā neapmaksājamu.",
+    "batchMissingRateAskAdministrator": "Šai lietai, personai un datumam nav noteikta likme. Lūdziet administratoram to noteikt vai reģistrējiet laiku kā neapmaksājamu.",
     "billingDraftsForgetPreference": "Aizmirst preferenci",
     "billingDraftsGranted": "Sagatavo jūsu laika ierakstu aprakstus.",
     "billingDraftsManaged": "Jūsu organizācija šajā datorā ir izslēgusi stella AI melnrakstus.",

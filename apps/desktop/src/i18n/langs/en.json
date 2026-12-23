@@ -53,6 +53,8 @@
     "appNameOnlyApps": "Apps recording names only",
     "batchCreated": "{count, plural, one {# draft created} other {# drafts created}}",
     "batchFailed": "Drafts could not be created. Try again.",
+    "batchMissingRate": "No effective rate is set for this matter, person and date. Add a rate or log this time as non-billable.",
+    "batchMissingRateAskAdministrator": "No rate is set for this matter, person and date. Ask an administrator to set one, or log this time as non-billable.",
     "billingDraftsForgetPreference": "Forget preference",
     "billingDraftsGranted": "Drafts the descriptions of your time entries.",
     "billingDraftsManaged": "Your organization has turned off stella AI drafts on this computer.",
