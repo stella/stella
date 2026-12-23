@@ -15,7 +15,8 @@ import * as v from "valibot";
 
 import {
   EVIDENCE_ANNOTATION,
-  WRITE_DOMAIN,
+  isBrowserWrite,
+  writeDomain,
 } from "../apps/web/e2e/core/evidence";
 import {
   CORE_WORKFLOW,
@@ -362,7 +363,9 @@ test("only a complete, clean first run passes", () => {
 
 test("NOT COVERED follows the capability catalogue and the journeys that passed", () => {
   const domains = new Set(writes.map((id) => id.split(".").at(0)));
-  for (const domain of Object.values(WRITE_DOMAIN)) {
+  const kinds = Object.values(REQUIRED_EVIDENCE).flat().filter(isBrowserWrite);
+  expect(kinds.length).toBeGreaterThan(0);
+  for (const domain of kinds.map(writeDomain)) {
     if (domain !== null) {
       expect(domains).toContain(domain);
     }

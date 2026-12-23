@@ -224,7 +224,7 @@ export const workflowInventory = (details: boolean) => {
       REQUIRED_EVIDENCE[tag].join(" → "),
     ].join(" | ");
   });
-  section("Browser outcomes · apps/web/e2e/core/workflows.ts", core);
+  section("Browser outcomes · apps/web/e2e/core/areas", core);
   lines.push(
     `${String(
       specs.length,
