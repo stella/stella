@@ -511,39 +511,38 @@ export const upsertSearchDocument = async (
   const citations = preparedCitations === null ? [] : preparedCitations.rows;
   const citationsOutcome = preparedCitations?.citationsState ?? null;
 
-  const committed =
-    (await withAggregateTransaction(database, async (tx) => {
-      // audit: skip - derived search projection synchronized from authoritative entity state
-      const parents = await lockForWrite(tx, {
-        organizationIds: [doc.organizationId],
-        workspaceIds: [doc.workspaceId],
-      });
-      if (
-        !parents.organizationIds.has(doc.organizationId) ||
-        !parents.workspaceIds.has(doc.workspaceId)
-      ) {
-        return false;
-      }
-      // Version writers serialize on this entity. Take the lock in a separate
-      // statement so the following CAS sees commits made while we waited.
-      const locked = await withAggregateLock({
-        aggregate: "entity",
-        id: { id: doc.entityId, workspaceId: doc.workspaceId },
-        mode: "update",
-        tx,
-      });
-      if (locked.status !== "locked") {
-        return false;
-      }
-      if (
-        publication.type === "repair" &&
-        !(await lockCurrentSearchProjectionRepair(tx, publication.fence))
-      ) {
-        return false;
-      }
+  const committed = await withAggregateTransaction(database, async (tx) => {
+    // audit: skip - derived search projection synchronized from authoritative entity state
+    const parents = await lockForWrite(tx, {
+      organizationIds: [doc.organizationId],
+      workspaceIds: [doc.workspaceId],
+    });
+    if (
+      !parents.organizationIds.has(doc.organizationId) ||
+      !parents.workspaceIds.has(doc.workspaceId)
+    ) {
+      return false;
+    }
+    // Version writers serialize on this entity. Take the lock in a separate
+    // statement so the following CAS sees commits made while we waited.
+    const locked = await withAggregateLock({
+      aggregate: "entity",
+      id: { id: doc.entityId, workspaceId: doc.workspaceId },
+      mode: "update",
+      tx,
+    });
+    if (locked.status !== "locked") {
+      return false;
+    }
+    if (
+      publication.type === "repair" &&
+      !(await lockCurrentSearchProjectionRepair(tx, publication.fence))
+    ) {
+      return false;
+    }
 
-      // sql-perf-allow: bounded by one entities primary-key row and one extracted_content primary-key probe
-      const indexed = await tx.execute<IndexedSearchDocument>(sql`
+    // sql-perf-allow: bounded by one entities primary-key row and one extracted_content primary-key probe
+    const indexed = await tx.execute<IndexedSearchDocument>(sql`
       WITH payload(title, searchable_text) AS (
         VALUES (${doc.title}::text, ${doc.searchableText}::text)
       )
@@ -623,10 +622,10 @@ export const upsertSearchDocument = async (
       RETURNING entity_id AS "entityId"
     `);
 
-      if (!indexed.at(0)) {
-        return false;
-      }
-      await tx.execute(sql`
+    if (!indexed.at(0)) {
+      return false;
+    }
+    await tx.execute(sql`
       WITH clear_citations AS (
         DELETE FROM document_citations
         WHERE workspace_id = ${doc.workspaceId} AND entity_id = ${doc.entityId}
@@ -634,7 +633,7 @@ export const upsertSearchDocument = async (
       DELETE FROM search_document_preview_passages
       WHERE entity_id = ${doc.entityId}
     `);
-      await tx.execute(sql`
+    await tx.execute(sql`
       INSERT INTO search_document_preview_passages (
         entity_id, organization_id, workspace_id,
         generation, ordinal, content, tsv
@@ -650,28 +649,28 @@ export const upsertSearchDocument = async (
         useUnaccent: true,
       })}
     `);
-      await tx.execute(sql`
+    await tx.execute(sql`
       UPDATE search_documents
       SET preview_generation = ${previewGeneration}::uuid
       WHERE entity_id = ${doc.entityId}
     `);
-      for (let i = 0; i < citations.length; i += CITATION_BATCH_SIZE) {
-        await tx
-          .insert(documentCitations)
-          .values(citations.slice(i, i + CITATION_BATCH_SIZE));
-      }
-      if (citationsOutcome !== null) {
-        await tx.execute(sql`
+    for (let i = 0; i < citations.length; i += CITATION_BATCH_SIZE) {
+      await tx
+        .insert(documentCitations)
+        .values(citations.slice(i, i + CITATION_BATCH_SIZE));
+    }
+    if (citationsOutcome !== null) {
+      await tx.execute(sql`
         UPDATE extracted_content
         SET citations_outcome = ${citationsOutcome}
         WHERE entity_id = ${doc.entityId}
           AND organization_id = ${doc.organizationId}
           AND workspace_id = ${doc.workspaceId}
       `);
-      }
-      await syncActivity(doc.workspaceId, tx);
-      return true;
-    })) === true;
+    }
+    await syncActivity(doc.workspaceId, tx);
+    return true;
+  });
 
   if (committed && doc.kind === "document" && citationsOutcome !== null) {
     notifyEntityIndexed(doc.workspaceId, doc.entityId);
