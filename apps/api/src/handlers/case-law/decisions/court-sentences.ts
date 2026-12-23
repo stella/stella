@@ -21,7 +21,7 @@ import { truncateTextBytes } from "@/api/lib/search/response-text-bounds";
 
 class CourtSentencesOverCapError extends TaggedError(
   "CourtSentencesOverCapError",
-)<{ message: string }>() {}
+)<{ message: string }> {}
 
 /**
  * The legal sentences a court publishes about the decision, each record with
