@@ -98,6 +98,9 @@ test(
       ),
     ]);
     expect(stored.ok()).toBe(true);
+    await expect(
+      page.getByText("Files uploaded successfully", { exact: true }).first(),
+    ).toBeVisible(ready);
 
     // The person leaves the page while the email is still being read. The
     // list then fills in by itself, without another reload.
