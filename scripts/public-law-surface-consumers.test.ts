@@ -56,6 +56,7 @@ const CONSUMERS = {
   "apps/api/src/handlers/case-law/public-routes.ts": "pages",
   "apps/api/src/lib/case-law/decision-badges.ts": "pages",
   "apps/api/src/lib/document-citations/read-links.ts": "pages",
+  "apps/api/src/lib/case-law/public-reference-resolution.ts": "pages",
   "apps/api/src/lib/case-law/decision-reviews.ts": "pages",
   "apps/api/src/lib/case-law/language-alternates.ts": "pages",
   "apps/api/src/handlers/legislation/by-slug.ts": "pages",
