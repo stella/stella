@@ -308,6 +308,7 @@
         "void": "Anulēt maksājumu",
         "voided": "Anulēts"
       },
+      "recalculateVat": "Pārrēķināt PVN",
       "removal": {
         "acknowledgeRequired": "Apstipriniet, ka klients to jau ir saņēmis",
         "correctConfirm": "Izveidot kredītrēķinu un jaunu melnrakstu",

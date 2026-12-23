@@ -1,4 +1,4 @@
-import { panic, Result } from "better-result";
+import { Result } from "better-result";
 import { and, eq, isNull, ne } from "drizzle-orm";
 import * as v from "valibot";
 
@@ -10,6 +10,7 @@ import type { Transaction } from "@/api/db/root";
 import type { SafeDbError } from "@/api/db/safe-db";
 import { resultTx } from "@/api/db/safe-db";
 import { BILLING_STATUS, expenses, timeEntries } from "@/api/db/schema";
+import type { invoices } from "@/api/db/schema";
 import { invoiceRealtimeUpdates } from "@/api/handlers/realtime-resource-sets";
 import { ACCOUNT_ACCESS, createSafeHandler } from "@/api/lib/api-handlers";
 import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
@@ -17,10 +18,15 @@ import type { AuditEvent } from "@/api/lib/audit-log";
 import { UNPRICED_TIME_ENTRY_CURRENCY } from "@/api/lib/billing-constants";
 import { flatFeeInvoiceRefusal } from "@/api/lib/billing/invoice-arrangements";
 import {
+  decideDraftVat,
+  invoiceLineVat,
+} from "@/api/lib/billing/invoice-line-vat";
+import {
   checkInvoiceLineCapacity,
   expenseLineDraft,
   insertInvoiceLines,
   type InvoiceLineDraft,
+  type LineVat,
   lockDraftInvoiceForLines,
   manualLineDraft,
   recalculateInvoiceTotals,
@@ -66,32 +72,68 @@ const createLineBodySchema = v.object({
       description: v.optional(tLineDescription),
     }),
   ]),
-  vatRateBps: tVatRateBps,
-  vatTreatment: tVatTreatment,
+  vatRateBps: v.optional(tVatRateBps),
+  vatTreatment: v.optional(tVatTreatment),
   exemptionReason: v.optional(tExemptionReason),
 });
 
-const prepareLineInput = ({
-  source,
+/** The VAT the request states for the line; null leaves it to the invoice. */
+const statedLineVat = ({
   vatRateBps,
   vatTreatment,
   exemptionReason,
-}: v.InferOutput<typeof createLineBodySchema>) => {
-  const vat = {
-    vatRateBps,
-    vatTreatment,
-    exemptionReason: exemptionReason ?? null,
-  };
-  if (source.type !== "manual") {
-    return Result.ok({ manualDraft: null, vat });
+}: v.InferOutput<typeof createLineBodySchema>): Result<
+  LineVat | null,
+  HandlerError
+> => {
+  if (vatRateBps !== undefined && vatTreatment !== undefined) {
+    return Result.ok({
+      vatRateBps,
+      vatTreatment,
+      vatBasis: "stated",
+      exemptionReason: exemptionReason ?? null,
+    });
   }
-  return manualLineDraft({
-    description: source.description,
-    quantity: source.quantity,
-    unit: source.unit ?? null,
-    unitPrice: cents(source.unitPriceMinor),
-    ...vat,
-  }).map((manualDraft) => ({ manualDraft, vat }));
+  return vatRateBps === undefined &&
+    vatTreatment === undefined &&
+    exemptionReason === undefined
+    ? Result.ok(null)
+    : Result.err(
+        new HandlerError({
+          status: 400,
+          code: "invoice_line_vat_incomplete",
+          message: "A line states both its VAT rate and its VAT treatment",
+          hint: "Send vatRateBps and vatTreatment together, or leave out all VAT fields to take the VAT of the invoice.",
+        }),
+      );
+};
+
+type LineVatOptions = {
+  organizationId: SafeId<"organization">;
+  invoice: Parameters<typeof decideDraftVat>[1]["draft"] &
+    Pick<typeof invoices.$inferSelect, "documentType">;
+  stated: LineVat | null;
+};
+
+const newLineVat = async (
+  tx: Transaction,
+  { organizationId, invoice, stated }: LineVatOptions,
+): Promise<Result<LineVat, HandlerError>> => {
+  if (stated !== null) {
+    return Result.ok(stated);
+  }
+  return invoice.documentType === "credit_note"
+    ? Result.err(
+        new HandlerError({
+          status: 400,
+          code: "invoice_line_vat_incomplete",
+          message: "A credit note line states its VAT",
+          hint: "Send the vatRateBps and vatTreatment of the original line it corrects.",
+        }),
+      )
+    : invoiceLineVat(
+        await decideDraftVat(tx, { organizationId, draft: invoice }),
+      );
 };
 
 const lineParamsSchema = workspaceParams({
@@ -110,24 +152,14 @@ const lineCreationError = (error: HandlerError | SafeDbError) =>
 
 type ReadInvoiceLineDraftOptions = {
   source: v.InferOutput<typeof createLineBodySchema>["source"];
-  vat: Pick<
-    InvoiceLineDraft,
-    "vatRateBps" | "vatTreatment" | "exemptionReason"
-  >;
-  manualDraft: InvoiceLineDraft | null;
+  vat: LineVat;
   workspaceId: SafeId<"workspace">;
   currency: string;
 };
 const readInvoiceLineDraft = async (
   tx: Transaction,
-  {
-    source,
-    vat,
-    manualDraft,
-    workspaceId,
-    currency,
-  }: ReadInvoiceLineDraftOptions,
-) => {
+  { source, vat, workspaceId, currency }: ReadInvoiceLineDraftOptions,
+): Promise<Result<InvoiceLineDraft, HandlerError>> => {
   if (source.type === "time_entry") {
     const [entry] = await tx
       .select({
@@ -188,7 +220,13 @@ const readInvoiceLineDraft = async (
     }
     return Result.ok(expenseLineDraft(expense, vat, source.description));
   }
-  return Result.ok(manualDraft ?? panic("A manual line has no draft"));
+  return manualLineDraft({
+    description: source.description,
+    quantity: source.quantity,
+    unit: source.unit ?? null,
+    unitPrice: cents(source.unitPriceMinor),
+    ...vat,
+  });
 };
 
 const createInvoiceLine = createSafeHandler(
@@ -202,8 +240,11 @@ const createInvoiceLine = createSafeHandler(
       "is a manual line (description, decimal quantity, optional unit, unit " +
       "price in minor units), an approved unbilled time entry, or an " +
       "approved unbilled expense; an entry line takes its amount from the " +
-      "entry and marks the entry billed. Every line carries a VAT rate in " +
-      "basis points and a VAT treatment. Only never-issued drafts accept lines; " +
+      "entry and marks the entry billed. Leave out vatRateBps and " +
+      "vatTreatment to take the VAT the invoice's seller, buyer and date " +
+      "decide, which then follows their changes; send both (the rate in basis " +
+      "points) to state another VAT, which stays. A credit note line states " +
+      "its VAT. Only never-issued drafts accept lines; " +
       "issued invoices require a credit note even after reverting to draft.",
     permissions: withBillingRead({ invoice: ["update"] }),
     accountAccess: ACCOUNT_ACCESS.sandbox,
@@ -226,7 +267,7 @@ const createInvoiceLine = createSafeHandler(
     body,
     recordAuditEvent,
   }) {
-    const { manualDraft, vat } = yield* prepareLineInput(body);
+    const stated = yield* statedLineVat(body);
     const now = new Date();
 
     const txResult = await resultTx(
@@ -298,10 +339,17 @@ const createInvoiceLine = createSafeHandler(
 
         // Read and lock the entry the line bills before writing anything, so
         // a refusal commits nothing.
+        const vat = await newLineVat(tx, {
+          organizationId: session.activeOrganizationId,
+          invoice,
+          stated,
+        });
+        if (vat.isErr()) {
+          return Result.err(vat.error);
+        }
         const prepared = await readInvoiceLineDraft(tx, {
           source: body.source,
-          vat,
-          manualDraft,
+          vat: vat.value,
           workspaceId,
           currency: invoice.currency,
         });

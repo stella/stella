@@ -1,9 +1,4 @@
-import { panic } from "better-result";
-
-import type {
-  InvoiceIssueBlocker,
-  InvoiceIssueBlockerCode,
-} from "@stll/api-contract/billing";
+import type { InvoiceIssueBlockerCode } from "@stll/api-contract/billing";
 
 import type { TranslationKey } from "@/i18n/types";
 
@@ -29,13 +24,20 @@ export const INVOICE_ISSUE_ERROR_KEYS = {
   invoice_taxable_supply_date_missing:
     "errors.apiCodes.invoiceTaxableSupplyDateMissing",
   invoice_original_missing: "errors.apiCodes.invoiceOriginalMissing",
+  invoice_line_vat_outdated: "errors.apiCodes.invoiceLineVatOutdated",
   invoice_exemption_reason_missing:
     "errors.apiCodes.invoiceExemptionReasonMissing",
 } as const satisfies Record<InvoiceIssueBlockerCode, TranslationKey>;
 
+export const isInvoiceIssueBlockerCode = (
+  code: string | undefined,
+): code is InvoiceIssueBlockerCode =>
+  code !== undefined && Object.hasOwn(INVOICE_ISSUE_ERROR_KEYS, code);
+
 /**
  * Where a blocker is fixed: an organization settings page, the client contact
- * the buyer is copied from, or a field of the invoice being composed.
+ * the buyer is copied from, a field of the invoice being composed, or the
+ * stored draft itself, whose VAT is calculated again.
  */
 export type InvoiceIssueFix =
   | {
@@ -46,36 +48,54 @@ export type InvoiceIssueFix =
       labelKey: TranslationKey;
     }
   | { type: "client_contact"; labelKey: TranslationKey }
-  | { type: "invoice_field"; labelKey: TranslationKey };
+  | { type: "invoice_field"; labelKey: TranslationKey }
+  | { type: "recalculate_vat"; labelKey: TranslationKey };
 
-export const invoiceIssueFixOf = (
-  blocker: InvoiceIssueBlocker,
-): InvoiceIssueFix => {
-  switch (blocker.party) {
-    case "settings":
-      return blocker.field === "numberSeries"
-        ? {
-            type: "settings",
-            to: "/settings/organization/number-series",
-            labelKey: "billing.numberSeries.title",
-          }
-        : {
-            type: "settings",
-            to: "/settings/organization/billing",
-            labelKey: "admin.billingProfiles",
-          };
-    case "seller":
-      return {
-        type: "settings",
-        to: "/settings/organization/billing",
-        labelKey: "billing.sellerProfiles.edit",
-      };
-    case "buyer":
-      return { type: "client_contact", labelKey: "contacts.editContact" };
-    case "invoice":
-      return { type: "invoice_field", labelKey: "common.details" };
-    default:
-      blocker satisfies never;
-      return panic("Unknown invoice issue blocker party");
-  }
+const SELLER_FIX = {
+  type: "settings",
+  to: "/settings/organization/billing",
+  labelKey: "billing.sellerProfiles.edit",
+} as const satisfies InvoiceIssueFix;
+
+const BUYER_FIX = {
+  type: "client_contact",
+  labelKey: "contacts.editContact",
+} as const satisfies InvoiceIssueFix;
+
+const INVOICE_FIX = {
+  type: "invoice_field",
+  labelKey: "common.details",
+} as const satisfies InvoiceIssueFix;
+
+/** Total over the blocker codes, so a new one cannot ship without its fix. */
+export const INVOICE_ISSUE_FIXES: Record<
+  InvoiceIssueBlockerCode,
+  InvoiceIssueFix
+> = {
+  invoice_seller_profile_missing: {
+    type: "settings",
+    to: "/settings/organization/billing",
+    labelKey: "admin.billingProfiles",
+  },
+  invoice_number_series_missing: {
+    type: "settings",
+    to: "/settings/organization/number-series",
+    labelKey: "billing.numberSeries.title",
+  },
+  invoice_seller_name_missing: SELLER_FIX,
+  invoice_seller_address_missing: SELLER_FIX,
+  invoice_seller_registration_id_missing: SELLER_FIX,
+  invoice_seller_tax_id_missing: SELLER_FIX,
+  invoice_seller_vat_id_missing: SELLER_FIX,
+  invoice_seller_register_entry_missing: SELLER_FIX,
+  invoice_buyer_name_missing: BUYER_FIX,
+  invoice_buyer_address_missing: BUYER_FIX,
+  invoice_buyer_vat_id_missing: BUYER_FIX,
+  invoice_taxable_supply_date_missing: INVOICE_FIX,
+  invoice_original_missing: INVOICE_FIX,
+  invoice_exemption_reason_missing: INVOICE_FIX,
+  invoice_line_vat_outdated: {
+    type: "recalculate_vat",
+    labelKey: "billing.invoices.recalculateVat",
+  },
 };

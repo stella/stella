@@ -10,11 +10,14 @@ import {
 } from "bun:test";
 import { eq, inArray } from "drizzle-orm";
 
+import { createTestClock } from "@stll/test-kit";
+
 import { user as authUser } from "@/api/db/auth-schema";
 import {
   contacts,
   expenses,
   featureEnrolments,
+  invoiceLines,
   invoices,
   numberSeries,
   organizationSettings,
@@ -41,10 +44,14 @@ import type { TestDatabase } from "@/api/tests/security/test-utils";
 
 import createInvoice from "./create";
 import addEntries from "./entries/add";
+import createLine from "./lines/create";
+import updateLine from "./lines/update";
 import prefillInvoice from "./prefill";
 import transitionInvoice from "./transition";
+import updateInvoice from "./update";
 
 setDefaultTimeout(120_000);
+const clock = createTestClock();
 let db: TestDatabase;
 let ids: TestIds;
 const entryIds: SafeId<"timeEntry">[] = [];
@@ -961,5 +968,287 @@ describe("invoice create with expenses and billed-time changes", () => {
     expect(
       await db.query.timeEntries.findFirst({ where: { id: { eq: entry } } }),
     ).toMatchObject({ status: "approved", invoiceId: null });
+  });
+});
+
+describe("the VAT of a draft's lines", () => {
+  const update = async (id: SafeId<"invoice">, body: Record<string, unknown>) =>
+    await updateInvoice.handler(
+      context(updateInvoice.handler, body, { params: { invoiceId: id } }),
+    );
+  const finalize = async (id: SafeId<"invoice">) =>
+    await transitionInvoice.handler(
+      context(
+        transitionInvoice.handler,
+        { action: "finalize" },
+        { params: { invoiceId: id } },
+      ),
+    );
+  /** A line that states its VAT, or leaves it to the invoice. */
+  const addLine = async (id: SafeId<"invoice">, vatRateBps?: number) =>
+    await createLine.handler(
+      context(
+        createLine.handler,
+        {
+          source: {
+            type: "manual",
+            description: "Consultation",
+            quantity: "1",
+            unitPriceMinor: 100_000,
+          },
+          ...(vatRateBps === undefined
+            ? {}
+            : { vatRateBps, vatTreatment: "domestic_vat" }),
+        },
+        { params: { invoiceId: id } },
+      ),
+    );
+  const rates = async (id: SafeId<"invoice">) =>
+    (await readInvoice(id)).lines.map((line) => [
+      line.vatTreatment,
+      line.vatRateBps,
+    ]);
+  const seedSeries = async () => {
+    const id = createSafeId<"numberSeries">();
+    seriesIds.push(id);
+    await db.insert(numberSeries).values({
+      id,
+      organizationId: ids.orgA,
+      name: "Invoices",
+      documentType: "invoice",
+      pattern: "DV-{SEQ}",
+      padding: 3,
+      isDefault: true,
+    });
+  };
+
+  test("a draft started without a seller takes the VAT of the seller it is given", async () => {
+    await seedVatRates();
+    await setClient({ taxId: "87654321", vatId: "CZ87654321" });
+    const id = createdId(
+      await create({ timeEntryIds: [await seedEntry("2026-09-02")] }),
+    );
+    expect(await addLine(id)).toHaveProperty("id");
+    expect(await addLine(id, 1200)).toHaveProperty("id");
+    expect(await addLine(id, 0)).toHaveProperty("id");
+    expect(await rates(id)).toEqual([
+      ["domestic_vat", 0],
+      ["domestic_vat", 0],
+      ["domestic_vat", 1200],
+      ["domestic_vat", 0],
+    ]);
+
+    const seller = await seedSeller("CZ12345678");
+    expect(await update(id, { sellerProfileId: seller })).toEqual({ id });
+
+    // A stated rate stays, also 0 %; the others follow the seller.
+    const followed = [
+      ["domestic_vat", 2100],
+      ["domestic_vat", 2100],
+      ["domestic_vat", 1200],
+      ["domestic_vat", 0],
+    ];
+    expect(await rates(id)).toEqual(followed);
+    // Net 3,750.00 + 3 x 1,000.00; VAT 787.50 + 210.00 + 120.00 + 0.
+    expect(await readInvoice(id)).toMatchObject({
+      netAmount: 675_000,
+      vatAmount: 111_750,
+      totalAmount: 786_750,
+    });
+    await seedSeries();
+    expect(await finalize(id)).toEqual({ id });
+    expect(await rates(id)).toEqual(followed);
+  });
+
+  test("the lines follow every later change of seller, buyer and date", async () => {
+    const payer = await seedSeller("CZ12345678");
+    // An organization has one default seller.
+    await db
+      .update(sellerProfiles)
+      .set({ isDefault: false })
+      .where(eq(sellerProfiles.id, payer));
+    const nonPayer = await seedSeller(null);
+    await seedVatRateChange();
+    await setClient({ taxId: "87654321", vatId: "CZ87654321" });
+    const id = createdId(
+      await create({
+        sellerProfileId: payer,
+        taxableSupplyDate: "2026-09-02",
+        timeEntryIds: [await seedEntry("2026-09-02")],
+      }),
+    );
+    for (const [body, expected] of [
+      [{ taxableSupplyDate: "2026-09-25" }, ["domestic_vat", 2300]],
+      [
+        { buyerVatId: "DE123456789", buyerCountry: "DE" },
+        ["reverse_charge", 0],
+      ],
+      [{ buyerVatId: null, buyerCountry: "CZ" }, ["domestic_vat", 2300]],
+      [{ sellerProfileId: nonPayer }, ["not_vat_payer", 0]],
+      [{ sellerProfileId: null }, ["domestic_vat", 0]],
+      [{ sellerProfileId: payer }, ["domestic_vat", 2300]],
+      [{ notes: "Thank you" }, ["domestic_vat", 2300]],
+    ] as const) {
+      // db-await-in-loop: each step changes the draft the previous one left
+      expect(await update(id, body)).toEqual({ id });
+      expect(await rates(id)).toEqual([[...expected]]);
+    }
+  });
+
+  const refusedAsOutdated = {
+    code: 409,
+    response: {
+      code: "invoice_line_vat_outdated",
+      issues: [expect.objectContaining({ path: "lines.vat" })],
+    },
+  };
+
+  test("a refused draft is issued once its VAT is recalculated, also for an archived seller", async () => {
+    await seedVatRates();
+    await seedSeries();
+    await setClient({ taxId: "87654321", vatId: "CZ87654321" });
+    const seller = await seedSeller("CZ12345678", false);
+    const id = createdId(
+      await create({ timeEntryIds: [await seedEntry("2026-09-02")] }),
+    );
+    expect(await rates(id)).toEqual([["not_vat_payer", 0]]);
+    await db
+      .update(sellerProfiles)
+      .set({
+        vatPayer: true,
+        archivedAt: new Date(clock.now()),
+        isDefault: false,
+      })
+      .where(eq(sellerProfiles.id, seller));
+
+    expect(await finalize(id)).toMatchObject(refusedAsOutdated);
+    expect(await update(id, { recalculateVat: true })).toEqual({ id });
+    expect(await readInvoice(id)).toMatchObject({
+      status: "draft",
+      sellerProfileId: seller,
+      netAmount: 375_000,
+      vatAmount: 78_750,
+      totalAmount: 453_750,
+    });
+    expect(await finalize(id)).toEqual({ id });
+    expect(await rates(id)).toEqual([["domestic_vat", 2100]]);
+  });
+
+  test("a line changed to a rate keeps it through a recalculation", async () => {
+    await seedVatRates();
+    await seedSeller("CZ12345678");
+    await setClient({ taxId: "87654321", vatId: "CZ87654321" });
+    const id = createdId(
+      await create({ timeEntryIds: [await seedEntry("2026-09-02")] }),
+    );
+    const line =
+      (await readInvoice(id)).lines.at(0) ?? panic("The draft has one line");
+    for (const vatRateBps of [0, 2100]) {
+      expect(
+        // db-await-in-loop: each step changes the line the previous one left
+        await updateLine.handler(
+          context(
+            updateLine.handler,
+            { vatRateBps },
+            { params: { invoiceId: id, lineId: line.id } },
+          ),
+        ),
+      ).toHaveProperty("id");
+      expect(await update(id, { recalculateVat: true })).toEqual({ id });
+      expect(await rates(id)).toEqual([["domestic_vat", vatRateBps]]);
+    }
+    // Stated for the line, so a change of seller leaves it too.
+    expect(await update(id, { sellerProfileId: null })).toEqual({ id });
+    expect(await rates(id)).toEqual([["domestic_vat", 2100]]);
+  });
+
+  test("entries that never had a line are billed at the VAT a recalculation decides, not issued at 0 %", async () => {
+    await seedVatRates();
+    await seedSeries();
+    await seedSeller("CZ12345678");
+    await setClient({ taxId: "87654321", vatId: "CZ87654321" });
+    const id = createdId(await create({ taxableSupplyDate: "2026-09-02" }));
+    // As stored before invoices had lines.
+    const entry = await seedEntry("2026-09-02");
+    await db
+      .update(timeEntries)
+      .set({ invoiceId: id, status: "billed" })
+      .where(eq(timeEntries.id, entry));
+    await db
+      .update(invoices)
+      .set({
+        netAmount: null,
+        vatAmount: null,
+        totalAmount: cents(375_000),
+      })
+      .where(eq(invoices.id, id));
+
+    expect(await finalize(id)).toMatchObject(refusedAsOutdated);
+    expect(await readInvoice(id)).toMatchObject({ status: "draft", lines: [] });
+
+    expect(await update(id, { recalculateVat: true })).toEqual({ id });
+    expect(await rates(id)).toEqual([["domestic_vat", 2100]]);
+    expect(await readInvoice(id)).toMatchObject({ totalAmount: 453_750 });
+    expect(await finalize(id)).toEqual({ id });
+  });
+
+  test.each([
+    { stored: 0, recalculated: 2100 },
+    { stored: 1200, recalculated: 1200 },
+  ])(
+    "a line stored at $stored bps before its basis was recorded becomes $recalculated bps",
+    async ({ stored, recalculated }) => {
+      await seedVatRates();
+      await seedSeller("CZ12345678");
+      await setClient({ taxId: "87654321", vatId: "CZ87654321" });
+      const id = createdId(await create({}));
+      expect(await addLine(id, stored)).toHaveProperty("id");
+      await db
+        .update(invoiceLines)
+        .set({ vatBasis: null })
+        .where(eq(invoiceLines.invoiceId, id));
+      expect(await update(id, { recalculateVat: true })).toEqual({ id });
+      expect(await rates(id)).toEqual([["domestic_vat", recalculated]]);
+    },
+  );
+
+  test("the invoice date decides the VAT of a draft without a supply date", async () => {
+    await seedVatRateChange();
+    await seedSeller("CZ12345678");
+    await setClient({ taxId: "87654321", vatId: "CZ87654321" });
+    const id = createdId(
+      await create({ timeEntryIds: [await seedEntry("2026-09-02")] }),
+    );
+    expect(await update(id, { taxableSupplyDate: null })).toEqual({ id });
+    expect(await rates(id)).toEqual([["domestic_vat", 2300]]);
+    expect(await update(id, { invoiceDate: "2026-09-10" })).toEqual({ id });
+    expect(await rates(id)).toEqual([["domestic_vat", 2100]]);
+  });
+
+  test("without a rate in force only a line that states its VAT can be issued", async () => {
+    await seedSeries();
+    await setClient({ taxId: "87654321", vatId: "CZ87654321" });
+    const id = createdId(await create({ taxableSupplyDate: "2026-09-02" }));
+    const sellerProfileId = await seedSeller("CZ12345678");
+    expect(await update(id, { sellerProfileId })).toEqual({ id });
+    expect(await addLine(id)).toMatchObject({
+      code: 409,
+      response: { code: "vat_rate_missing" },
+    });
+    expect(await addLine(id, 0)).toHaveProperty("id");
+    expect(await finalize(id)).toEqual({ id });
+    expect(await rates(id)).toEqual([["domestic_vat", 0]]);
+  });
+
+  test("a seller without a rate in force is refused while lines follow it", async () => {
+    const id = createdId(
+      await create({ timeEntryIds: [await seedEntry("2026-09-02")] }),
+    );
+    const seller = await seedSeller("CZ12345678");
+    expect(await update(id, { sellerProfileId: seller })).toMatchObject({
+      code: 409,
+      response: { code: "vat_rate_missing" },
+    });
+    expect(await readInvoice(id)).toMatchObject({ sellerProfileId: null });
   });
 });

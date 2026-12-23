@@ -308,6 +308,7 @@
         "void": "Anular pago",
         "voided": "Anulado"
       },
+      "recalculateVat": "Recalcular el IVA",
       "removal": {
         "acknowledgeRequired": "Confirme que el cliente ya la recibió",
         "correctConfirm": "Crear nota de crédito y nuevo borrador",

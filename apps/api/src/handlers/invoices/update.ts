@@ -21,7 +21,7 @@ import {
 import { invoiceRealtimeUpdates } from "@/api/handlers/realtime-resource-sets";
 import { ACCOUNT_ACCESS, createSafeHandler } from "@/api/lib/api-handlers";
 import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
-import type { FieldDiffs } from "@/api/lib/audit-log";
+import type { AuditRecorder, FieldDiffs } from "@/api/lib/audit-log";
 import {
   advanceDeductionsInputSchema,
   applyAdvanceDeductionChange,
@@ -29,11 +29,16 @@ import {
 } from "@/api/lib/billing/invoice-advance-deductions";
 import { flatFeeInvoiceRefusal } from "@/api/lib/billing/invoice-arrangements";
 import {
+  invoiceContentMutationRefusal,
   invoiceHasCreditedLines,
   tInvoiceDocumentType,
   validateInvoiceDocument,
 } from "@/api/lib/billing/invoice-document-type";
-import { recalculateInvoiceTotals } from "@/api/lib/billing/invoice-lines";
+import { redecideDraftLineVat } from "@/api/lib/billing/invoice-line-vat";
+import {
+  lockDraftInvoiceForLines,
+  recalculateInvoiceTotals,
+} from "@/api/lib/billing/invoice-lines";
 import { invoiceInMatter } from "@/api/lib/billing/invoice-scope";
 import type { SafeId } from "@/api/lib/branded-types";
 import {
@@ -82,6 +87,7 @@ const updateInvoiceBodySchema = v.object({
     v.nullable(v.pipe(v.string(), v.maxLength(128))),
   ),
   advanceDeductions: v.exactOptional(advanceDeductionsInputSchema),
+  recalculateVat: v.exactOptional(v.literal(true)),
 });
 
 const BUYER_FIELDS = [
@@ -94,6 +100,16 @@ const BUYER_FIELDS = [
   "buyerCity",
   "buyerPostalCode",
   "buyerCountry",
+] as const;
+
+/** The fields that decide the VAT of a draft's lines. */
+const VAT_FIELDS = [
+  "sellerProfileId",
+  "buyerVatId",
+  "buyerCountry",
+  "invoiceDate",
+  "taxableSupplyDate",
+  "documentType",
 ] as const;
 
 const invoiceParamsSchema = workspaceParams({
@@ -357,6 +373,99 @@ const sellerProfileIsAvailable = async (
   return profile !== undefined;
 };
 
+type SettleLineVatOptions = {
+  scope: Omit<Parameters<typeof lockDraftInvoiceForLines>[1], "matterLocks">;
+  draft: Parameters<typeof redecideDraftLineVat>[1]["draft"];
+  now: Date;
+  recordAuditEvent: AuditRecorder;
+};
+
+/** Attached entries still without a line get theirs first, so none is missed. */
+const settleLineVat = async (
+  tx: Transaction,
+  { scope, draft, now, recordAuditEvent }: SettleLineVatOptions,
+) => {
+  const lines = await lockDraftInvoiceForLines(
+    tx,
+    { ...scope, matterLocks: { type: "acquire" } },
+    recordAuditEvent,
+  );
+  return lines.isErr()
+    ? Result.err(lines.error)
+    : await redecideDraftLineVat(tx, {
+        invoiceId: scope.invoiceId,
+        organizationId: scope.organizationId,
+        draft,
+        now,
+      });
+};
+
+type SettleDraftAmountsOptions = {
+  scope: { invoiceId: SafeId<"invoice">; workspaceId: SafeId<"workspace"> };
+  /** The draft before the update, with the document type after it. */
+  existing: NonNullable<Awaited<ReturnType<typeof lockInvoiceInStatus>>>;
+  vatChanges: Partial<
+    Pick<typeof invoices.$inferSelect, (typeof VAT_FIELDS)[number]>
+  >;
+  recalculateVat: boolean;
+  deductionChange: Parameters<typeof applyAdvanceDeductionChange>[1];
+  signChanged: boolean;
+  organizationId: SafeId<"organization">;
+  now: Date;
+  recordAuditEvent: AuditRecorder;
+};
+
+/**
+ * Brings the deductions, the lines' VAT and the totals in line with the
+ * updated draft. An invoice issued before keeps the VAT it was issued with.
+ */
+const settleDraftAmounts = async (
+  tx: Transaction,
+  {
+    scope,
+    existing,
+    vatChanges,
+    recalculateVat,
+    deductionChange,
+    signChanged,
+    organizationId,
+    now,
+    recordAuditEvent,
+  }: SettleDraftAmountsOptions,
+): Promise<Result<void, HandlerError>> => {
+  const written = await applyAdvanceDeductionChange(tx, deductionChange, {
+    ...scope,
+    now,
+    recordAuditEvent,
+  });
+  if (written.isErr()) {
+    return Result.err(written.error);
+  }
+  const lineVat =
+    existing.finalizedAt !== null ||
+    (!recalculateVat && Object.keys(vatChanges).length === 0)
+      ? Result.ok("unchanged" as const)
+      : await settleLineVat(tx, {
+          scope: { ...scope, organizationId },
+          draft: { ...existing, ...vatChanges },
+          now,
+          recordAuditEvent,
+        });
+  if (lineVat.isErr()) {
+    return Result.err(lineVat.error);
+  }
+  if (
+    !signChanged &&
+    lineVat.value === "unchanged" &&
+    deductionChange.type === "unchanged"
+  ) {
+    return Result.ok(undefined);
+  }
+  return (await recalculateInvoiceTotals(tx, scope, now, recordAuditEvent)).map(
+    () => undefined,
+  );
+};
+
 const updateInvoice = createSafeHandler(
   {
     effect: "write",
@@ -379,6 +488,10 @@ const updateInvoice = createSafeHandler(
       "advance of the same seller, client, matter and currency; [] removes them. " +
       "Only a draft that was never finalized can set or clear them: a reverted " +
       "invoice keeps the deductions it was issued with. " +
+      "Sending the seller, buyer VAT ID, buyer country, invoice date or taxable " +
+      "supply date decides the VAT of the lines again, and so does recalculateVat: " +
+      "true alone, for when the seller's VAT status or a VAT rate changed; a line " +
+      "whose VAT was stated for it keeps it. " +
       "invoices.get lists the eligible ones as deductibleAdvances. The deduction is " +
       "split across the advance's VAT rates and takes the VAT it stated, and the " +
       "invoice's totals and amount due are its lines minus the deductions; refusals " +
@@ -458,8 +571,12 @@ const updateInvoice = createSafeHandler(
                 : changedFields.sellerProfileId,
             invoiceNumber: changedFields.invoiceNumber,
           });
-          if (issued !== null) {
-            return Result.err(issued);
+          const locked =
+            issued ??
+            (body.recalculateVat === true &&
+              invoiceContentMutationRefusal(existing));
+          if (locked) {
+            return Result.err(locked);
           }
           const pinned = await creditedLinesPinDocument(tx, existing, {
             documentType,
@@ -538,24 +655,19 @@ const updateInvoice = createSafeHandler(
 
           const scope = { invoiceId: params.invoiceId, workspaceId };
           const updated = await updateDraftRow(tx, { ...scope, set });
-          const written = await applyAdvanceDeductionChange(
-            tx,
-            deductionChange.value,
-            { ...scope, now: set.updatedAt, recordAuditEvent },
-          );
-          if (written.isErr()) {
-            return Result.err(written.error);
-          }
-          if (signChanged || deductionChange.value.type === "replace") {
-            const totals = await recalculateInvoiceTotals(
-              tx,
-              scope,
-              set.updatedAt,
-              recordAuditEvent,
-            );
-            if (totals.isErr()) {
-              return Result.err(totals.error);
-            }
+          const settled = await settleDraftAmounts(tx, {
+            scope,
+            existing: { ...existing, documentType },
+            vatChanges: pickDefined(body, VAT_FIELDS),
+            recalculateVat: body.recalculateVat === true,
+            deductionChange: deductionChange.value,
+            signChanged,
+            organizationId: session.activeOrganizationId,
+            now: set.updatedAt,
+            recordAuditEvent,
+          });
+          if (settled.isErr()) {
+            return Result.err(settled.error);
           }
           const row = updated.at(0);
           if (!row) {
@@ -567,7 +679,10 @@ const updateInvoice = createSafeHandler(
             resourceId: row.id,
             changes: buildInvoiceUpdateAuditChanges(existing, changedFields),
             // Buyer details are personal data: record which changed, not values.
-            metadata: { changedBuyerFields: Object.keys(changedBuyerFields) },
+            metadata: {
+              changedBuyerFields: Object.keys(changedBuyerFields),
+              recalculatedVat: body.recalculateVat === true,
+            },
           });
           return Result.ok({ status: "updated", id: row.id });
         },

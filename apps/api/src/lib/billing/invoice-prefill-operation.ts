@@ -301,7 +301,11 @@ export const readMatterInvoicePrefills = async (
       original: null,
       // A created line carries no exemption basis.
       lines: [
-        { vatTreatment: prefill.vat.vatTreatment, exemptionReason: null },
+        {
+          vatTreatment: prefill.vat.vatTreatment,
+          exemptionReason: null,
+          vatDecision: "current",
+        },
       ],
     });
     const currency =

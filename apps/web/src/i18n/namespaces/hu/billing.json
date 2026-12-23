@@ -308,6 +308,7 @@
         "void": "Kifizetés sztornózása",
         "voided": "Sztornózva"
       },
+      "recalculateVat": "Áfa újraszámítása",
       "removal": {
         "acknowledgeRequired": "Erősítse meg, hogy az ügyfél már megkapta",
         "correctConfirm": "Jóváírás és új piszkozat létrehozása",

@@ -308,6 +308,7 @@
         "void": "Anuluj płatność",
         "voided": "Anulowana"
       },
+      "recalculateVat": "Przelicz VAT",
       "removal": {
         "acknowledgeRequired": "Potwierdź, że klient już ją otrzymał",
         "correctConfirm": "Utwórz notę kredytową i nowy szkic",

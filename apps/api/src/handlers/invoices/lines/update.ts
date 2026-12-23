@@ -15,8 +15,10 @@ import { invoiceRealtimeUpdates } from "@/api/handlers/realtime-resource-sets";
 import { ACCOUNT_ACCESS, createSafeHandler } from "@/api/lib/api-handlers";
 import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
 import { flatFeeInvoiceRefusal } from "@/api/lib/billing/invoice-arrangements";
+import { lineVatBasis } from "@/api/lib/billing/invoice-line-vat";
 import {
   type InvoiceLineDraft,
+  type LineVat,
   lockDraftInvoiceForLines,
   manualLineDraft,
   priceLines,
@@ -121,6 +123,28 @@ const fixedLineChangeRefusal = ({
       })
     : null;
 };
+
+type PatchedLineVatOptions = {
+  line: typeof invoiceLines.$inferSelect;
+  changed: Pick<
+    v.InferOutput<typeof updateLineBodySchema>,
+    "vatRateBps" | "vatTreatment" | "exemptionReason"
+  >;
+};
+
+/** The line's VAT after the patch; a patch that names no VAT keeps its basis. */
+const patchedLineVat = ({ line, changed }: PatchedLineVatOptions): LineVat => ({
+  vatRateBps: changed.vatRateBps ?? line.vatRateBps,
+  vatTreatment: changed.vatTreatment ?? line.vatTreatment,
+  vatBasis:
+    changed.vatRateBps === undefined && changed.vatTreatment === undefined
+      ? lineVatBasis(line)
+      : "stated",
+  exemptionReason:
+    changed.exemptionReason === undefined
+      ? line.exemptionReason
+      : changed.exemptionReason,
+});
 
 const updateInvoiceLine = createSafeHandler(
   {
@@ -238,14 +262,7 @@ const updateInvoiceLine = createSafeHandler(
               }
             : changed;
 
-          const vat = {
-            vatRateBps: changed.vatRateBps ?? line.vatRateBps,
-            vatTreatment: changed.vatTreatment ?? line.vatTreatment,
-            exemptionReason:
-              changed.exemptionReason === undefined
-                ? line.exemptionReason
-                : changed.exemptionReason,
-          };
+          const vat = patchedLineVat({ line, changed });
           let draft: InvoiceLineDraft = {
             description: values.description ?? line.description,
             quantity: line.quantity,
@@ -303,6 +320,7 @@ const updateInvoiceLine = createSafeHandler(
             netAmount: pricedLine.netAmount,
             vatRateBps: pricedLine.vatRateBps,
             vatTreatment: pricedLine.vatTreatment,
+            vatBasis: pricedLine.vatBasis,
             exemptionReason: pricedLine.exemptionReason,
             vatAmount: pricedLine.vatAmount,
             grossAmount: pricedLine.grossAmount,

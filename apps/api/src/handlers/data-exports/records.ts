@@ -368,6 +368,7 @@ export const INVOICE_LINE_COLUMNS = {
   unitPrice: "export",
   vatRateBps: "export",
   vatTreatment: "export",
+  vatBasis: "export",
   exemptionReason: "export",
   netAmount: "export",
   vatAmount: "export",

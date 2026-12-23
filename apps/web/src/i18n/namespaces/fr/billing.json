@@ -308,6 +308,7 @@
         "void": "Annuler le paiement",
         "voided": "Annulé"
       },
+      "recalculateVat": "Recalculer la TVA",
       "removal": {
         "acknowledgeRequired": "Confirmez que le client l'a déjà reçue",
         "correctConfirm": "Créer l'avoir et le nouveau brouillon",
