@@ -258,7 +258,7 @@ const mirrorUntilIdle = async () => {
 test("the sources of court sentences are the companion sources", () => {
   expect(
     Object.entries(HELD_DECISION_ATTACHMENTS).flatMap(([key, declaration]) =>
-      declaration?.recordKind === "companion" ? [key] : [],
+      declaration.recordKind === "companion" ? [key] : [],
     ),
   ).toEqual([...COURT_SENTENCE_SOURCE_KEYS]);
 });
@@ -272,7 +272,7 @@ test("the reader names the court's sentences apart from the decision's own field
   expect(courtLegalSentences).toEqual([
     {
       source: {
-        name: SENTENCE_TERMS.attribution ?? "",
+        name: SENTENCE_TERMS.attribution,
         url: (await attachment()).sourceUrl,
       },
       retrievedAt: (await attachment()).observedAt.toISOString(),
