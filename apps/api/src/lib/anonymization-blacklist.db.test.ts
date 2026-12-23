@@ -1,5 +1,12 @@
 import { panic, Result } from "better-result";
-import { afterAll, beforeAll, expect, setDefaultTimeout, test } from "bun:test";
+import {
+  afterAll,
+  beforeAll,
+  beforeEach,
+  expect,
+  setDefaultTimeout,
+  test,
+} from "bun:test";
 import { and, asc, eq, isNull, sql } from "drizzle-orm";
 
 import { normalizeUnicode } from "@stll/text-normalize";
@@ -165,27 +172,6 @@ beforeAll(async () => {
     });
     await tx.insert(anonymizationBlacklistEntries).values([
       {
-        // Never only removed, so its row has to survive every change.
-        id: keptId,
-        organizationId,
-        label: "organization",
-        canonical: "Project Juniper",
-        variants: ["Juniper"],
-        createdBy: originalAuthorId,
-        updatedBy: originalAuthorId,
-        createdAt: CREATED_AT,
-      },
-      {
-        // Named for removal, so the change drops it.
-        id: droppedId,
-        organizationId,
-        label: "organization",
-        canonical: "Stale Term",
-        variants: [],
-        createdBy: originalAuthorId,
-        updatedBy: originalAuthorId,
-      },
-      {
         // Another firm's firm-wide term.
         id: otherOrgId,
         organizationId: otherOrganizationId,
@@ -211,6 +197,44 @@ beforeAll(async () => {
   });
 });
 
+/** Every test starts from the same list, whichever ran before it. */
+beforeEach(async () => {
+  await testDb.transaction(async (tx) => {
+    await tx.execute(sql.raw("RESET ROLE"));
+    await tx
+      .delete(anonymizationBlacklistEntries)
+      .where(
+        and(
+          eq(anonymizationBlacklistEntries.organizationId, organizationId),
+          isNull(anonymizationBlacklistEntries.workspaceId),
+        ),
+      );
+    await tx.insert(anonymizationBlacklistEntries).values([
+      {
+        // Never only removed, so its row has to survive every change.
+        id: keptId,
+        organizationId,
+        label: "organization",
+        canonical: "Project Juniper",
+        variants: ["Juniper"],
+        createdBy: originalAuthorId,
+        updatedBy: originalAuthorId,
+        createdAt: CREATED_AT,
+      },
+      {
+        // Named for removal, so the change drops it.
+        id: droppedId,
+        organizationId,
+        label: "organization",
+        canonical: "Stale Term",
+        variants: [],
+        createdBy: originalAuthorId,
+        updatedBy: originalAuthorId,
+      },
+    ]);
+  });
+});
+
 afterAll(async () => {
   await testDb.transaction(async (tx) => {
     await tx.execute(sql.raw("RESET ROLE"));
@@ -224,6 +248,7 @@ afterAll(async () => {
 });
 
 test("a listed term is skipped, a new one is added and an unnamed one stays", async () => {
+  const before = await auditedEvents();
   expect(
     await runChange({
       // The first differs from the listed term only in case.
@@ -247,7 +272,7 @@ test("a listed term is skipped, a new one is added and an unnamed one stays", as
   );
 
   // The log counts the terms that moved and never names one.
-  const events = await auditedEvents();
+  const events = (await auditedEvents()).slice(before.length);
   expect(events).toEqual([
     {
       changes: null,
@@ -270,6 +295,7 @@ test("repeating a change stores nothing twice and removes nothing more", async (
     add: [{ canonical: "Fresh Term", label: "organization" }],
     remove: ["Stale Term"],
   } satisfies RunChangeOptions;
+  await runChange(change);
   const before = await orgWideRows(organizationId);
   const audited = await auditedEvents();
   expect(await runChange(change)).toEqual({
@@ -316,9 +342,9 @@ test("two administrators who started from one list both keep their term", async 
     (await orgWideRows(organizationId)).map((row) => row.canonical).toSorted(),
   ).toEqual([
     "First Admin Term",
-    "Fresh Term",
-    "PROJECT JUNIPER",
+    "Project Juniper",
     "Second Admin Term",
+    "Stale Term",
   ]);
 });
 
@@ -385,7 +411,7 @@ test("a change past the limit is refused whole, and a full list still takes remo
     canonical: `Filler ${index}`,
     label: "organization",
   }));
-  expect(await runChange({ add: filler, remove: ["Fresh Term"] })).toEqual({
+  expect(await runChange({ add: filler, remove: ["Stale Term"] })).toEqual({
     type: "full",
     adding: limit,
     total: before.length - 1,
