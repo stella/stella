@@ -23,9 +23,10 @@ export const Route = createFileRoute(
         permissions: INVOICE_PREFILL_PERMISSION,
       }))
     ) {
-      throw redirect({
+      redirect({
         to: "/workspaces/$workspaceId/invoices",
         params: { workspaceId: params.workspaceId },
+        throw: true,
       });
     }
   },

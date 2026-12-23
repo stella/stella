@@ -33,7 +33,7 @@ export const PermissionGate = <const P extends PermissionInput>({
     case "denied":
       return denied;
     case "granted":
-      return children(access.grant);
+      return <>{children(access.grant)}</>;
     default:
       access satisfies never;
       return panic("Unhandled permission state");

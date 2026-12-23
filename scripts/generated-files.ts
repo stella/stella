@@ -1381,7 +1381,7 @@ const GENERATOR_DECLARATIONS = [
       "packages/api-contract/assets/*",
       "packages/pdf-engine/generated/**",
       "packages/pdf-engine/editor/generated/**",
-      "packages/pdf-engine/lines.ts",
+      "packages/pdf-engine/*.ts",
       "packages/catalogue/entries/**",
       "packages/skills/blueprints/**",
       "packages/skills/skills/**",

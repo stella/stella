@@ -34,27 +34,29 @@ const configSchema = v.looseObject({
   permissions: v.optional(v.record(v.string(), v.array(v.string()))),
 });
 
-/** Refuses any permission the role grants do not know. */
+/** Whether the role grants know every resource and right asked for. */
 const areKnownPermissions = (
-  route: string,
   permissions: Record<string, string[]> | PermissionInput,
 ): permissions is PermissionInput =>
   Object.entries(permissions).every(([resource, actions]) => {
-    const known: readonly string[] =
-      Object.entries(statements).find(([name]) => name === resource)?.[1] ??
-      panic(`${route} asks for the unknown resource ${resource}`);
-    const unknown = actions.find((action) => !known.includes(action));
-    return unknown === undefined
-      ? true
-      : panic(`${route} asks for the unknown right ${resource}:${unknown}`);
+    const known: readonly string[] | undefined = Object.entries(
+      statements,
+    ).find(([name]) => name === resource)?.[1];
+    return (
+      known !== undefined && actions.every((action) => known.includes(action))
+    );
   });
 
 const declaredPermissions = (route: ReadRoute): PermissionInput | null => {
   const { permissions } = v.parse(configSchema, route.definition.config);
-  return permissions !== undefined &&
-    areKnownPermissions(route.path, permissions)
+  if (permissions === undefined) {
+    return null;
+  }
+  return areKnownPermissions(permissions)
     ? permissions
-    : null;
+    : panic(
+        `${route.path} asks for rights the role grants do not know: ${JSON.stringify(permissions)}`,
+      );
 };
 
 /**
@@ -131,7 +133,7 @@ if (import.meta.main) {
   if (reads.length === 0) {
     panic("No route reads money: the permission census found nothing");
   }
-  process.exitCode = await writeOrCheckArtifacts(
+  const exitCode = await writeOrCheckArtifacts(
     [
       {
         path: OUTPUT,
@@ -147,5 +149,5 @@ if (import.meta.main) {
     },
   );
   // Route modules open clients that keep the event loop alive.
-  process.exit(process.exitCode ?? 0);
+  process.exit(exitCode);
 }
