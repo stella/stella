@@ -1060,17 +1060,17 @@ mod tests {
     let stays = directory.join(format!("{FILE_PREFIX}a"));
     let goes = directory.join(format!("{FILE_PREFIX}b"));
     let other = directory.join("other");
-    std::fs::create_dir_all(&stays).unwrap();
-    std::fs::write(&goes, "{}").unwrap();
-    std::fs::write(&other, "{}").unwrap();
+    crate::local_store::create_private_dir(&stays).unwrap();
+    crate::local_store::write_test_fixture(&goes, "{}").unwrap();
+    crate::local_store::write_test_fixture(&other, "{}").unwrap();
 
     assert_eq!(erase_files(&directory, None), Err(NotErased));
     assert!(!goes.exists());
     std::fs::remove_dir(&stays).unwrap();
 
     // The account connected since keeps its own file.
-    std::fs::write(&stays, "{}").unwrap();
-    std::fs::write(&goes, "{}").unwrap();
+    crate::local_store::write_test_fixture(&stays, "{}").unwrap();
+    crate::local_store::write_test_fixture(&goes, "{}").unwrap();
     assert_eq!(erase_files(&directory, Some("a")), Ok(()));
     assert!(stays.exists());
     assert!(!goes.exists());

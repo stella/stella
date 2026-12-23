@@ -2475,18 +2475,18 @@ mod tests {
     let namespace = "a".repeat(64);
     let directory = root.join(&namespace);
     // A file in the directory's place refuses the erasure's marker.
-    fs::create_dir_all(&root).unwrap();
+    local_store::create_private_dir(&root).unwrap();
     local_store::write_test_fixture(&directory, b"").unwrap();
     assert!(state.erase_disconnected(storage, &namespace, 1).is_err());
     assert!(state.erase_left(storage).is_err());
 
     fs::remove_file(&directory).unwrap();
-    fs::create_dir_all(&directory).unwrap();
+    local_store::create_private_dir(&directory).unwrap();
     assert_eq!(state.erase_left(storage), Ok(()));
     assert!(!directory.exists());
 
     // Nothing is left to erase: a history made since stays.
-    fs::create_dir_all(&directory).unwrap();
+    local_store::create_private_dir(&directory).unwrap();
     assert_eq!(state.erase_left(storage), Ok(()));
     assert!(directory.exists());
     fs::remove_dir_all(root).unwrap();
