@@ -1,0 +1,9 @@
+[
+  {
+    "tag": "@core-invoice-client-link",
+    "file": "apps/api/src/lib/billing/invoice-send-revocation.ts",
+    "search": "      AND ${invoiceSends.revokedAt} IS NULL\n",
+    "replace": "      AND ${invoiceSends.revokedAt} IS NULL\n      AND ${invoiceSends.firstViewedAt} IS NULL\n",
+    "expect": "an opened link can still be revoked"
+  }
+]
