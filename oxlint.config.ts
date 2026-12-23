@@ -842,6 +842,9 @@ const fixtureRuleOverrides = [
   fixtureRuleOverride("no-hand-drawn-voice.fixture.tsx", [
     "no-hand-drawn-voice/no-hand-drawn-voice",
   ]),
+  fixtureRuleOverride("form-control-name.fixture.tsx", [
+    "form-control-name/form-control-name",
+  ]),
   fixtureRuleOverride("no-coloured-gradient.fixture.tsx", [
     "no-coloured-gradient/no-coloured-gradient",
   ]),
@@ -2632,6 +2635,7 @@ const config = {
     "./.oxlint-plugins/no-sm-breakpoint-in-desktop.ts",
     "./.oxlint-plugins/no-hand-rolled-setup-choice.ts",
     "./.oxlint-plugins/no-hand-drawn-voice.ts",
+    "./.oxlint-plugins/form-control-name.ts",
     "./.oxlint-plugins/no-coloured-gradient.ts",
     "./.oxlint-plugins/dialog-footer-owns-actions.ts",
     "./.oxlint-plugins/field-parts-inside-field.ts",
@@ -5673,6 +5677,12 @@ const config = {
       ],
       rules: {
         "require-dir-on-rendered-name/require-dir-on-rendered-name": "error",
+      },
+    },
+    {
+      files: productUiComponentFiles,
+      rules: {
+        "form-control-name/form-control-name": "error",
       },
     },
     {

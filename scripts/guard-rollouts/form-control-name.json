@@ -1,0 +1,23 @@
+{
+  "id": "form-control-name",
+  "rules": ["form-control-name/form-control-name"],
+  "type": "changed-lines",
+  "expiresAt": "2026-12-30T00:00:00.000Z",
+  "check": [
+    "bun",
+    "lint",
+    "--no-script",
+    "--flavor=oxlint",
+    "-c",
+    "oxlint.config.ts",
+    "--allow",
+    "all",
+    "--deny",
+    "form-control-name/form-control-name",
+    "apps/desktop/src",
+    "apps/outlook/src",
+    "apps/web/src",
+    "packages/mcp-apps/src",
+    "packages/workspace-ui/src"
+  ]
+}
