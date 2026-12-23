@@ -483,6 +483,12 @@ export const INVOICE_DUE_DAY_PRESETS = [7, 14, 30] as const;
 /** Payment term used when neither the client nor the caller sets one. */
 export const DEFAULT_INVOICE_DUE_DAYS = 14;
 
+/** Input bounds of the buyer an invoice names. */
+export const INVOICE_BUYER_LIMITS = {
+  nameMaxChars: 512,
+  vatIdMaxChars: 64,
+} as const;
+
 /** Persisted invoice-line input bounds shared by HTTP schemas and bill editors. */
 export const INVOICE_LINE_INPUT_LIMITS = {
   descriptionMinChars: 1,

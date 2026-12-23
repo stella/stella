@@ -1280,6 +1280,24 @@ class DraftServer extends InvoiceStatusServer {
     this.draft = draft;
   }
 
+  private isRefused(): boolean {
+    switch (this.refusalCode) {
+      case "invoice_exemption_reason_missing":
+        return this.draft.lines.some((line) => line.exemptionReason === null);
+      case "invoice_buyer_name_missing":
+        return this.draft.buyerName === null;
+      case "invoice_buyer_vat_id_missing":
+        return this.draft.buyerVatId === null;
+      case "invoice_taxable_supply_date_missing":
+        return this.draft.taxableSupplyDate === null;
+      // Only an address of its own gives a draft other VAT.
+      case "invoice_client_address_changes_vat":
+        return this.draft.buyerCity === null;
+      default:
+        return this.draft.buyerCity === null && this.clientAddress === null;
+    }
+  }
+
   override async answer(request: Request): Promise<Response> {
     const { pathname } = new URL(request.url);
     if (pathname.includes("/contacts/")) {
@@ -1357,22 +1375,20 @@ class DraftServer extends InvoiceStatusServer {
     }
     if (request.method === "PATCH") {
       const body = v.parse(
-        v.object({ buyerCity: v.string(), buyerCountry: v.string() }),
+        v.object({
+          buyerName: v.exactOptional(v.string()),
+          buyerVatId: v.exactOptional(v.string()),
+          buyerCity: v.exactOptional(v.string()),
+          buyerCountry: v.exactOptional(v.string()),
+          taxableSupplyDate: v.exactOptional(v.string()),
+        }),
         await request.clone().json(),
       );
       this.writes.push({ path: "invoice", body: await request.json() });
       this.draft = { ...this.draft, ...body };
       return Response.json({ id: INVOICE_ID });
     }
-    // Only an address of its own gives a draft other VAT.
-    const readsClient =
-      this.refusalCode !== "invoice_client_address_changes_vat";
-    const refused =
-      this.refusalCode === "invoice_exemption_reason_missing"
-        ? this.draft.lines.some((line) => line.exemptionReason === null)
-        : this.draft.buyerCity === null &&
-          !(readsClient && this.clientAddress !== null);
-    if (refused) {
+    if (this.isRefused()) {
       this.actions.push("finalize");
       return Response.json(
         { code: this.refusalCode, message: "Refused" },
@@ -1382,6 +1398,25 @@ class DraftServer extends InvoiceStatusServer {
     return await super.answer(request);
   }
 }
+
+const DRAFT_DETAILS = [
+  {
+    code: "invoice_buyer_name_missing",
+    message: messages.errors.apiCodes.invoiceBuyerNameMissing,
+    fields: { buyerName: null, buyerCountry: "CZ" },
+    label: messages.common.name,
+    typed: "Modrá řeka s.r.o.",
+    column: "buyerName",
+  },
+  {
+    code: "invoice_buyer_vat_id_missing",
+    message: messages.errors.apiCodes.invoiceBuyerVatIdMissing,
+    fields: { buyerName: "Modrá řeka s.r.o.", buyerVatId: null },
+    label: messages.common.vatId,
+    typed: "CZ87654321",
+    column: "buyerVatId",
+  },
+] as const;
 
 const mountDraft = async (fields: Partial<Invoice>) => {
   const toast = spyOn(stellaToast, "add").mockImplementation(() => "toast");
@@ -1458,9 +1493,22 @@ test("a draft refused for its client's address asks for it there and can then be
   }
 });
 
-for (const { name, fields } of [
-  { name: "a part of an address", fields: { buyerCountry: "CZ" } },
-  { name: "another buyer", fields: { buyerName: "Modrá řeka s.r.o." } },
+for (const { name, fields, stored } of [
+  // A part the draft already has is not written again.
+  {
+    name: "a part of an address",
+    fields: { buyerCountry: "CZ" },
+    stored: { buyerAddressLine1: "Dlouhá 14", buyerCity: "Brno" },
+  },
+  {
+    name: "another buyer",
+    fields: { buyerName: "Modrá řeka s.r.o." },
+    stored: {
+      buyerAddressLine1: "Dlouhá 14",
+      buyerCity: "Brno",
+      buyerCountry: "CZ",
+    },
+  },
 ]) {
   test(`a draft with ${name} is completed on the draft itself`, async () => {
     const page = await mountDraft({
@@ -1485,23 +1533,95 @@ for (const { name, fields } of [
       await waitFor(() =>
         expect(page.view.queryByText(ADDRESS_MISSING) === null).toBe(true),
       );
-      expect(page.server.writes).toEqual([
-        {
-          path: "invoice",
-          body: {
-            buyerAddressLine1: "Dlouhá 14",
-            buyerAddressLine2: null,
-            buyerCity: "Brno",
-            buyerPostalCode: null,
-            buyerCountry: "CZ",
-          },
-        },
-      ]);
+      expect(page.server.writes).toEqual([{ path: "invoice", body: stored }]);
     } finally {
       page.close();
     }
   });
 }
+
+for (const { code, message, fields, label, typed, column } of DRAFT_DETAILS) {
+  test(`a draft refused with ${code} takes the detail on itself alone`, async () => {
+    const page = await mountDraft({
+      clientId: toSafeId<"contact">(CLIENT_ID),
+      ...fields,
+    });
+    page.server.refusalCode = code;
+    try {
+      await page.press(messages.billing.invoices.finalize);
+      expect(await page.view.findByText(message)).toBeDefined();
+      await page.press(messages.common.edit);
+      const input = await page.view.findByRole("textbox", { name: label });
+      expect(input.hasAttribute("required")).toBe(true);
+
+      // Spaces are no answer, and nothing is stored for them.
+      page.type(label, "  ");
+      await page.press(messages.common.save);
+      expect(page.server.writes).toEqual([]);
+
+      page.type(label, typed);
+      await page.press(messages.common.save);
+      await waitFor(() =>
+        expect(page.view.queryByText(message) === null).toBe(true),
+      );
+      expect(page.server.writes).toEqual([
+        { path: "invoice", body: { [column]: typed } },
+      ]);
+
+      await page.press(messages.billing.invoices.finalize);
+      expect(
+        await page.view.findByRole("button", {
+          name: messages.billing.invoices.markSent,
+        }),
+      ).toBeDefined();
+    } finally {
+      page.close();
+    }
+  });
+}
+
+test("a draft refused for its supply date takes it in the invoice's form", async () => {
+  const page = await mountDraft({ taxableSupplyDate: null });
+  page.server.refusalCode = "invoice_taxable_supply_date_missing";
+  const message = messages.errors.apiCodes.invoiceTaxableSupplyDateMissing;
+  try {
+    await page.press(messages.billing.invoices.finalize);
+    const refusal = await page.view.findByRole("alert");
+    await act(async () => {
+      fireEvent.click(
+        within(refusal).getByRole("button", {
+          name: messages.billing.invoices.editInvoice,
+        }),
+      );
+    });
+    const label = await page.view.findByText(
+      messages.billing.invoiceComposer.taxableSupplyDate,
+    );
+    const field =
+      label.parentElement ?? panic("A label stands in the field it names");
+    await act(async () => {
+      fireEvent.click(within(field).getByRole("button"));
+    });
+    const today = await page.view.findByRole("gridcell", { current: "date" });
+    await act(async () => {
+      fireEvent.click(today);
+    });
+    await page.press(messages.common.save);
+    await waitFor(() =>
+      expect(page.view.queryByText(message) === null).toBe(true),
+    );
+    expect(page.server.writes).toEqual([
+      {
+        path: "invoice",
+        body: {
+          taxableSupplyDate: expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/u),
+        },
+      },
+    ]);
+  } finally {
+    page.close();
+  }
+});
 
 test("a draft whose client's address calls for other VAT takes it on itself", async () => {
   const page = await mountDraft({
@@ -1537,9 +1657,7 @@ test("a draft whose client's address calls for other VAT takes it on itself", as
         path: "invoice",
         body: {
           buyerAddressLine1: "Beispielweg 1",
-          buyerAddressLine2: null,
           buyerCity: "Berlin",
-          buyerPostalCode: null,
           buyerCountry: "DE",
         },
       },

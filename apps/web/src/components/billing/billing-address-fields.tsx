@@ -118,22 +118,16 @@ export const OtherInvoiceAddress = ({ contact }: OtherInvoiceAddressProps) => {
   );
 };
 
-type AddressPurpose = "contact" | "issuing" | "invoice";
-
-/** Whether the member may change the record an address is stored on. */
-export const useCanEditAddress = (purpose: AddressPurpose) => {
-  const canEditContact = useCanEditContact();
-  const canEditInvoice = usePermissions({ invoice: ["update"] });
-  return purpose === "invoice" ? canEditInvoice : canEditContact;
-};
+/** The record an address is stored on. An invoice keeps no state or region. */
+type AddressOwner = "contact" | "invoice";
 
 type BillingAddressFieldsProps = {
   draft: BillingAddressDraft;
   onChange: (draft: BillingAddressDraft) => void;
-  /** `issuing` and `invoice` mark what an invoice cannot do without; on a
-   *  contact a part may stay empty and a line says what an invoice still
-   *  needs. An `invoice` stores no state or region. */
-  purpose: AddressPurpose;
+  storedOn: AddressOwner;
+  /** Asks for what an invoice cannot do without. Otherwise a part may stay
+   *  empty, and a line says what an invoice still needs. */
+  required: boolean;
 };
 
 const INVOICE_STORED_FIELDS = BILLING_ADDRESS_FIELDS.filter(
@@ -143,16 +137,19 @@ const INVOICE_STORED_FIELDS = BILLING_ADDRESS_FIELDS.filter(
 export const BillingAddressFields = ({
   draft,
   onChange,
-  purpose,
+  storedOn,
+  required,
 }: BillingAddressFieldsProps) => {
   const t = useTranslations();
   const id = useId();
   // Decided here, so every place that shows these fields respects it.
-  const canEdit = useCanEditAddress(purpose);
+  const canEditContact = useCanEditContact();
+  const canEditInvoice = usePermissions({ invoice: ["update"] });
+  const canEdit = storedOn === "invoice" ? canEditInvoice : canEditContact;
   const fields =
-    purpose === "invoice" ? INVOICE_STORED_FIELDS : BILLING_ADDRESS_FIELDS;
+    storedOn === "invoice" ? INVOICE_STORED_FIELDS : BILLING_ADDRESS_FIELDS;
   const isRequired = (field: BillingAddressField) =>
-    purpose !== "contact" && REQUIRED_FIELDS.has(field);
+    required && REQUIRED_FIELDS.has(field);
   const incomplete =
     !isEmptyBillingAddress(draft) &&
     missingInvoiceAddressFields(draft).length > 0;
@@ -187,7 +184,7 @@ export const BillingAddressFields = ({
           </Field>
         ))}
       </div>
-      {purpose === "contact" && incomplete && (
+      {!required && incomplete && (
         <p className="text-muted-foreground text-xs">
           {t(INVOICE_ISSUE_ERROR_KEYS.invoice_buyer_address_missing)}
         </p>

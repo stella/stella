@@ -13,10 +13,12 @@ import {
 
 import {
   BillingAddressDialog,
-  InvoiceAddressDialog,
+  InvoiceBuyerDialog,
 } from "@/components/billing/billing-address-dialog";
+import type { InvoiceBuyerNeed } from "@/components/billing/billing-address-dialog";
 import { InvoiceActionButton } from "@/features/billing/invoice-transition";
 import { useCanEditContact } from "@/hooks/use-can-edit-contact";
+import type { TranslationKey } from "@/i18n/types";
 import { api } from "@/lib/api";
 import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
 import { invokeCapability } from "@/lib/capabilities/capability-request";
@@ -40,6 +42,7 @@ import { invoicesKeys } from "@/lib/workspaces/queries/invoices";
 
 type InvoiceIssueRefusalProps = {
   invoice: InvoiceDetail;
+  onEditInvoice: () => void;
   refusal: NonNullable<InvoiceTransition["issueRefusal"]>;
   workspaceId: string;
 };
@@ -47,6 +50,7 @@ type InvoiceIssueRefusalProps = {
 /** Why a draft was not issued, with the step that resolves it. */
 export const InvoiceIssueRefusal = ({
   invoice,
+  onEditInvoice,
   refusal: { code, clear },
   workspaceId,
 }: InvoiceIssueRefusalProps) => {
@@ -59,6 +63,7 @@ export const InvoiceIssueRefusal = ({
       <IssueRefusalFix
         code={code}
         invoice={invoice}
+        onEditInvoice={onEditInvoice}
         onResolved={clear}
         workspaceId={workspaceId}
       />
@@ -69,6 +74,7 @@ export const InvoiceIssueRefusal = ({
 type IssueRefusalFixProps = {
   code: InvoiceIssueRefusalCode;
   invoice: InvoiceDetail;
+  onEditInvoice: () => void;
   /** Takes the refusal away once what it asked for is stored. */
   onResolved: () => void;
   workspaceId: string;
@@ -83,6 +89,7 @@ type RecalculateVatButtonProps = {
 const IssueRefusalFix = ({
   code,
   invoice,
+  onEditInvoice,
   onResolved,
   workspaceId,
 }: IssueRefusalFixProps) => {
@@ -105,34 +112,61 @@ const IssueRefusalFix = ({
       );
     case "client_address":
       return (
-        <DraftAddressButton
+        <DraftBuyerButton
           code={code}
           invoice={invoice}
+          labelKey={fix.labelKey}
+          need="address"
           onResolved={onResolved}
           workspaceId={workspaceId}
         />
       );
     // A stored draft keeps its own copy of the client's details, so the
-    // contact does not change it; the message says what is missing.
+    // contact does not change it.
     case "client_contact":
+      return (
+        <DraftBuyerButton
+          code={code}
+          invoice={invoice}
+          labelKey="common.edit"
+          need={fix.need}
+          onResolved={onResolved}
+          workspaceId={workspaceId}
+        />
+      );
     case "invoice_field":
-      return null;
+      return fix.field === "taxable_supply_date" ? (
+        <InvoiceActionButton
+          onClick={onEditInvoice}
+          size="sm"
+          variant="outline"
+        >
+          {t("billing.invoices.editInvoice")}
+        </InvoiceActionButton>
+      ) : null;
     default:
       fix satisfies never;
       return panic("Unknown invoice issue fix");
   }
 };
 
+type DraftBuyerButtonProps = Omit<IssueRefusalFixProps, "onEditInvoice"> & {
+  labelKey: TranslationKey;
+  need: InvoiceBuyerNeed;
+};
+
 /**
- * Asks for the buyer's address where issuing reads it: on the client's contact
- * while the draft takes its address from there, else on the draft itself.
+ * Asks for a detail of the buyer where issuing reads it: on the draft itself,
+ * or on the client's contact while the draft takes its address from there.
  */
-const DraftAddressButton = ({
+const DraftBuyerButton = ({
   code,
   invoice,
+  labelKey,
+  need,
   onResolved,
   workspaceId,
-}: IssueRefusalFixProps) => {
+}: DraftBuyerButtonProps) => {
   const t = useTranslations();
   const queryClient = useQueryClient();
   const { activeOrganizationId } = useAuthenticatedUser();
@@ -169,9 +203,10 @@ const DraftAddressButton = ({
         size="sm"
         variant="outline"
       >
-        {t(INVOICE_ISSUE_FIXES[code].labelKey)}
+        {t(labelKey)}
       </InvoiceActionButton>
-      {clientId !== null &&
+      {need === "address" &&
+      clientId !== null &&
       canEditContact &&
       !changesVat &&
       invoiceTakesClientAddress({ invoice, client }) ? (
@@ -182,8 +217,9 @@ const DraftAddressButton = ({
           open={open}
         />
       ) : (
-        <InvoiceAddressDialog
+        <InvoiceBuyerDialog
           invoice={invoice}
+          need={need}
           onOpenChange={setOpen}
           onSaved={onSaved}
           open={open}

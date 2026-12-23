@@ -56,9 +56,17 @@ export type InvoiceIssueFix =
         | "/settings/organization/number-series";
       labelKey: TranslationKey;
     }
-  | { type: "client_contact"; labelKey: TranslationKey }
+  | {
+      type: "client_contact";
+      need: "name" | "vat_id";
+      labelKey: TranslationKey;
+    }
   | { type: "client_address"; labelKey: TranslationKey }
-  | { type: "invoice_field"; labelKey: TranslationKey }
+  | {
+      type: "invoice_field";
+      field: "taxable_supply_date" | "original" | "exemption_reason";
+      labelKey: TranslationKey;
+    }
   | { type: "recalculate_vat"; labelKey: TranslationKey };
 
 const SELLER_FIX = {
@@ -70,7 +78,7 @@ const SELLER_FIX = {
 const BUYER_FIX = {
   type: "client_contact",
   labelKey: "contacts.editContact",
-} as const satisfies InvoiceIssueFix;
+} as const;
 
 const ADDRESS_FIX = {
   type: "client_address",
@@ -80,7 +88,7 @@ const ADDRESS_FIX = {
 const INVOICE_FIX = {
   type: "invoice_field",
   labelKey: "common.details",
-} as const satisfies InvoiceIssueFix;
+} as const;
 
 /** Total over the codes, so a new one cannot ship without its fix. */
 export const INVOICE_ISSUE_FIXES: Record<
@@ -103,13 +111,19 @@ export const INVOICE_ISSUE_FIXES: Record<
   invoice_seller_tax_id_missing: SELLER_FIX,
   invoice_seller_vat_id_missing: SELLER_FIX,
   invoice_seller_register_entry_missing: SELLER_FIX,
-  invoice_buyer_name_missing: BUYER_FIX,
+  invoice_buyer_name_missing: { ...BUYER_FIX, need: "name" },
   invoice_buyer_address_missing: ADDRESS_FIX,
   [INVOICE_CLIENT_ADDRESS_CHANGES_VAT_CODE]: ADDRESS_FIX,
-  invoice_buyer_vat_id_missing: BUYER_FIX,
-  invoice_taxable_supply_date_missing: INVOICE_FIX,
-  invoice_original_missing: INVOICE_FIX,
-  invoice_exemption_reason_missing: INVOICE_FIX,
+  invoice_buyer_vat_id_missing: { ...BUYER_FIX, need: "vat_id" },
+  invoice_taxable_supply_date_missing: {
+    ...INVOICE_FIX,
+    field: "taxable_supply_date",
+  },
+  invoice_original_missing: { ...INVOICE_FIX, field: "original" },
+  invoice_exemption_reason_missing: {
+    ...INVOICE_FIX,
+    field: "exemption_reason",
+  },
   invoice_line_vat_outdated: {
     type: "recalculate_vat",
     labelKey: "billing.invoices.recalculateVat",

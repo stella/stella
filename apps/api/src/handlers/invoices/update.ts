@@ -5,6 +5,7 @@ import * as v from "valibot";
 import { INVOICE_LINE_SOURCE } from "@stll/api-contract";
 import type { InvoiceLanguage } from "@stll/api-contract";
 import { apiDateSchema } from "@stll/api-contract/api-date";
+import { INVOICE_BUYER_LIMITS } from "@stll/api-contract/billing";
 import { currencyCodeSchema } from "@stll/api-contract/currency-code";
 import type { InvoiceDocumentType } from "@stll/invoicing";
 
@@ -67,12 +68,20 @@ const updateInvoiceBodySchema = v.object({
   sellerProfileId: v.exactOptional(
     v.nullable(resourceIdSchema("sellerProfile")),
   ),
-  buyerName: v.exactOptional(v.nullable(displayNameSchema({ maxLength: 512 }))),
+  buyerName: v.exactOptional(
+    v.nullable(
+      displayNameSchema({ maxLength: INVOICE_BUYER_LIMITS.nameMaxChars }),
+    ),
+  ),
   buyerRegistrationId: v.exactOptional(
     v.nullable(v.pipe(v.string(), v.maxLength(64))),
   ),
   buyerTaxId: v.exactOptional(v.nullable(v.pipe(v.string(), v.maxLength(64)))),
-  buyerVatId: v.exactOptional(v.nullable(v.pipe(v.string(), v.maxLength(64)))),
+  buyerVatId: v.exactOptional(
+    v.nullable(
+      v.pipe(v.string(), v.maxLength(INVOICE_BUYER_LIMITS.vatIdMaxChars)),
+    ),
+  ),
   buyerAddressLine1: v.exactOptional(
     v.nullable(v.pipe(v.string(), v.maxLength(512))),
   ),

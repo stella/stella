@@ -40,7 +40,8 @@ export const ContactBillingAddressEditor = ({
         <BillingAddressFields
           draft={address.value}
           onChange={(value) => form.change(() => address.change(value))}
-          purpose="contact"
+          required={false}
+          storedOn="contact"
         />
       </ContactDetailForm>
     </DetailSection>

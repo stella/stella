@@ -349,6 +349,7 @@ const InvoiceDetail = ({
       {transition.issueRefusal !== null && (
         <InvoiceIssueRefusal
           invoice={invoice}
+          onEditInvoice={() => setEditOpen(true)}
           refusal={transition.issueRefusal}
           workspaceId={workspaceId}
         />
@@ -466,6 +467,15 @@ const InvoiceDetail = ({
               invoiceId={invoiceId}
               invoiceNumber={invoice.invoiceNumber ?? ""}
               notes={invoice.notes ?? ""}
+              onSupplyDateSaved={() => {
+                if (
+                  transition.issueRefusal?.code ===
+                  "invoice_taxable_supply_date_missing"
+                ) {
+                  transition.issueRefusal.clear();
+                }
+              }}
+              taxableSupplyDate={invoice.taxableSupplyDate ?? ""}
               onClose={() => setEditOpen(false)}
               reference={invoice.reference ?? ""}
               workspaceId={workspaceId}
@@ -1096,6 +1106,7 @@ const editInvoiceSchema = v.strictObject({
   ),
   invoiceDate: v.pipe(v.string(), v.isoDate()),
   dueDate: v.union([v.literal(""), v.pipe(v.string(), v.isoDate())]),
+  taxableSupplyDate: v.union([v.literal(""), v.pipe(v.string(), v.isoDate())]),
   reference: trimmedStringSchema(),
   currency: v.pipe(trimmedStringSchema(), v.toUpperCase(), v.length(3)),
   notes: trimmedStringSchema(),
@@ -1110,6 +1121,8 @@ const EditInvoiceForm = ({
   reference: initialReference,
   currency: initialCurrency,
   notes: initialNotes,
+  taxableSupplyDate: initialSupplyDate,
+  onSupplyDateSaved,
   onClose,
 }: {
   workspaceId: string;
@@ -1120,6 +1133,8 @@ const EditInvoiceForm = ({
   reference: string;
   currency: string;
   notes: string;
+  taxableSupplyDate: string;
+  onSupplyDateSaved: () => void;
   onClose: () => void;
 }) => {
   const t = useTranslations();
@@ -1133,6 +1148,7 @@ const EditInvoiceForm = ({
     reference: initialReference,
     currency: initialCurrency,
     notes: initialNotes,
+    taxableSupplyDate: initialSupplyDate,
   });
 
   const form = useForm(
@@ -1155,6 +1171,9 @@ const EditInvoiceForm = ({
             ? { invoiceDate: value.invoiceDate }
             : {}),
           ...(isEdited("dueDate") ? { dueDate: value.dueDate || null } : {}),
+          ...(isEdited("taxableSupplyDate")
+            ? { taxableSupplyDate: value.taxableSupplyDate || null }
+            : {}),
           ...(isEdited("reference")
             ? { reference: value.reference || null }
             : {}),
@@ -1184,6 +1203,9 @@ const EditInvoiceForm = ({
             }),
             "invoices.invalidate",
           );
+          if (changes.taxableSupplyDate) {
+            onSupplyDateSaved();
+          }
           onClose();
         });
       },
@@ -1238,6 +1260,18 @@ const EditInvoiceForm = ({
           {(field) => (
             <Field name={field.name}>
               <Label>{t("billing.invoices.dueDate")}</Label>
+              <DatePickerPopover
+                onChange={(val) => field.handleChange(val ?? "")}
+                value={field.state.value}
+              />
+              <FieldError />
+            </Field>
+          )}
+        </form.Field>
+        <form.Field name="taxableSupplyDate">
+          {(field) => (
+            <Field name={field.name}>
+              <Label>{t("billing.invoiceComposer.taxableSupplyDate")}</Label>
               <DatePickerPopover
                 onChange={(val) => field.handleChange(val ?? "")}
                 value={field.state.value}
