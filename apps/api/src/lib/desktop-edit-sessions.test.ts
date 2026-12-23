@@ -68,7 +68,7 @@ describe("the token a checkpoint hands out", () => {
   test("text moved between neighbouring parts never gives the same token", () => {
     const { sessionId } = request();
     assertProperty(
-      "desktop-edit-token-parts-are-delimited",
+      "text moved between neighbouring parts never gives the same token",
       fc.property(
         fc.string({ minLength: 2, maxLength: 40 }),
         fc.nat(),
