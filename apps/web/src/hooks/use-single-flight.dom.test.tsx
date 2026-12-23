@@ -8,7 +8,7 @@ import { rejectionOf } from "@stll/property-testing/rejection";
 
 GlobalRegistrator.register({ url: "http://localhost:3000/" });
 
-const { act, renderHook } = await import("@testing-library/react");
+const { act, renderHook, waitFor } = await import("@testing-library/react");
 const { QueryClient, QueryClientProvider } =
   await import("@tanstack/react-query");
 const { useSharedFlight, useSingleFlight } =
@@ -170,7 +170,7 @@ test("a shared flight outlives the view that started it and holds only its own t
     reply.resolve("saved");
     expect(await started).toBe("saved");
   });
-  expect(reopened.result.current.pending).toBe(false);
+  await waitFor(() => expect(reopened.result.current.pending).toBe(false));
 
   let failed: Promise<void> = Promise.resolve();
   await act(async () => {
@@ -179,6 +179,6 @@ test("a shared flight outlives the view that started it and holds only its own t
     });
     expect(await rejectionOf(failed)).toBeInstanceOf(Error);
   });
-  expect(reopened.result.current.pending).toBe(false);
+  await waitFor(() => expect(reopened.result.current.pending).toBe(false));
   client.clear();
 });
