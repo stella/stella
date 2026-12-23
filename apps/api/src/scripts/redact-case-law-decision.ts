@@ -9,6 +9,10 @@ import { redactCaseLawDecisionWithSupplementHolders } from "@/api/handlers/case-
 // oxlint-disable-next-line no-restricted-imports -- CLI boundary: brands the decision id parsed from argv
 import { toSafeId } from "@/api/lib/branded-types";
 import { enterCaseLawMaintenanceLane } from "@/api/lib/case-law/maintenance-lane";
+import {
+  REMOVAL_LANE_WAIT_MS,
+  removalLaneRefusal,
+} from "@/api/lib/case-law/removal-lane-wait";
 import { registerSharedPublisherGate } from "@/api/lib/rate-limit/publisher-request-gate";
 import { refreshCorpusS3, refreshS3 } from "@/api/lib/s3";
 
@@ -36,8 +40,6 @@ registerSharedPublisherGate();
 // Hold the maintenance lane before the first statement: operator passes over
 // the case-law tables serialize here instead of deadlocking on row locks.
 await runScriptWithErrorOutput(async () => {
-  const { ingestionDb } = await enterCaseLawMaintenanceLane();
-
   const decisionIdArg = process.argv[2];
   const reasonArg = process.argv[3] ?? "";
   if (
@@ -48,6 +50,18 @@ await runScriptWithErrorOutput(async () => {
     console.error(USAGE);
     process.exit(1);
   }
+
+  const lane = await enterCaseLawMaintenanceLane({
+    mode: "whole-run",
+    laneWaitMs: REMOVAL_LANE_WAIT_MS,
+  });
+  if (lane.status === "busy") {
+    console.error(
+      removalLaneRefusal({ decisionId: decisionIdArg, holder: lane.holder }),
+    );
+    process.exit(1);
+  }
+  const { ingestionDb } = lane.session;
 
   await refreshS3();
   await refreshCorpusS3();
