@@ -12,6 +12,7 @@ import {
   caseLawDecisions,
 } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
+import type { ChunkGrant } from "@/api/handlers/case-law/ingestion/bulk-load/chunk-governor";
 import {
   type BulkChunkRecord,
   type BulkPrecheck,
@@ -267,12 +268,14 @@ export const precheckReplaceChunkTx = async (
     jurisdiction,
     records,
     lock,
+    grant,
   }: {
     sourceId: SafeId<"caseLawSource">;
     adapterKey: string;
     jurisdiction: string;
     records: readonly ReplaceChunkRecord[];
     lock: boolean;
+    grant: ChunkGrant;
   },
 ): Promise<Result<ReplacePrecheck, BulkLoadRefusedError>> => {
   const identities = await precheckBulkChunkTx(tx, {
@@ -280,6 +283,7 @@ export const precheckReplaceChunkTx = async (
     adapterKey,
     jurisdiction,
     records,
+    grant,
   });
   if (identities.isErr()) {
     return Result.err(identities.error);

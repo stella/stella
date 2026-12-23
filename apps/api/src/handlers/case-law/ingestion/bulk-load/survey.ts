@@ -9,7 +9,11 @@ import type {
   CaseLawBulkLoadWrites,
 } from "@/api/db/schema";
 import type { BulkLoadLog } from "@/api/handlers/case-law/ingestion/bulk-load/chunk";
-import type { ChunkGovernor } from "@/api/handlers/case-law/ingestion/bulk-load/chunk-governor";
+import {
+  type ChunkGovernor,
+  type ChunkGrant,
+  measuredMs,
+} from "@/api/handlers/case-law/ingestion/bulk-load/chunk-governor";
 import type {
   AdmittedBulkPart,
   BulkPartObjects,
@@ -79,6 +83,7 @@ type SurveyOutcome =
   | { type: "governor-stopped"; verdict: VerdictKind };
 
 type SurveyedChunk = {
+  grant: ChunkGrant;
   members: Uint8Array;
   records: readonly BulkChunkRecord[];
 };
@@ -167,7 +172,7 @@ type ReplaceTally = {
  */
 const surveyReplaceChunk = async (
   { read, ...source }: SurveyContext,
-  { members, records }: SurveyedChunk,
+  { grant, members, records }: SurveyedChunk,
   { outcomes, exceptions }: ReplaceTally,
 ): Promise<Result<void, BulkLoadRefusedError>> => {
   const comparable = replaceRecordsOf(records);
@@ -180,6 +185,7 @@ const surveyReplaceChunk = async (
         ...source,
         records: comparable.value,
         lock: false,
+        grant,
       }),
   );
   if (checked.isErr()) {
@@ -208,6 +214,7 @@ const surveyReplaceChunk = async (
   const texts = await readStoredTextDigests({
     scopedDb: read,
     decisionIds: untold.map(({ plan }) => plan.decisionId),
+    grant,
   });
   if (texts.isErr()) {
     return Result.err(texts.error);
@@ -250,6 +257,7 @@ export const surveyBulkLoadPart = async ({
   chunks,
   pause,
   clock,
+  signal,
   log,
 }: {
   objects: BulkPartObjects;
@@ -269,6 +277,7 @@ export const surveyBulkLoadPart = async ({
   /** Waits out the gap the governor puts after a chunk. */
   pause: (milliseconds: number) => Promise<void>;
   clock: () => number;
+  signal: AbortSignal | undefined;
   log: BulkLoadLog;
 }): Promise<Result<SurveyOutcome, BulkLoadRefusedError>> => {
   if (
@@ -292,11 +301,13 @@ export const surveyBulkLoadPart = async ({
   const replace: ReplaceTally = { outcomes: new Map(), exceptions: new Map() };
   const quarantined = new Map<string, number>();
   const surveyInsertChunk = async ({
+    grant,
     records,
   }: SurveyedChunk): Promise<Result<void, BulkLoadRefusedError>> => {
     const { read: transact, ...source } = context;
     const checked = await transact(
-      async (tx) => await precheckBulkChunkTx(tx, { ...source, records }),
+      async (tx) =>
+        await precheckBulkChunkTx(tx, { ...source, records, grant }),
     );
     if (checked.isErr()) {
       return Result.err(checked.error);
@@ -310,6 +321,7 @@ export const surveyBulkLoadPart = async ({
   const seen = new Set<string>();
   const startedAt = clock();
   for (const shard of part.shards) {
+    signal?.throwIfAborted();
     const loaded = await readAdmittedBulkShard({
       objects,
       outputPrefix,
@@ -351,15 +363,19 @@ export const surveyBulkLoadPart = async ({
         records.length,
         next + Math.min(admission.size, chunkSize),
       );
-      const surveyed = { members, records: records.slice(next, end) };
+      const surveyed = {
+        grant: admission.grant,
+        members,
+        records: records.slice(next, end),
+      };
+      const readingAt = clock();
       const checked = await (writes === "insert"
         ? surveyInsertChunk(surveyed)
         : surveyReplaceChunk(context, surveyed, replace));
       if (checked.isErr()) {
         return Result.err(checked.error);
       }
-      // A survey never takes the graph gate.
-      chunks.committed(0);
+      chunks.surveyed(measuredMs(clock, readingAt));
       next = end;
       await pause(admission.sleepMs);
     }

@@ -39,6 +39,7 @@ import {
 import type { BulkDecisionRecord } from "@/api/handlers/case-law/ingestion/bulk-transform/contract";
 import { SETTLED_DECISION_CHUNK_MAX } from "@/api/handlers/case-law/ingestion/pipeline/settled-decision-writer";
 import { toSafeId } from "@/api/lib/branded-types";
+import { quietChunkGrant } from "@/api/tests/helpers/bulk-chunk-grant";
 import { testTransaction } from "@/api/tests/helpers/test-transaction";
 import { createTestPglite } from "@/api/tests/pglite-test-db";
 
@@ -63,6 +64,7 @@ const pacing = (chunkSize: number) => {
     }),
     pause,
     clock,
+    signal: undefined,
     log: () => undefined,
   };
 };
@@ -187,6 +189,7 @@ const precheck = async (
   await inTx(
     async (tx) =>
       await precheckBulkChunkTx(tx, {
+        grant: await quietChunkGrant(),
         sourceId: SOURCE_ID,
         adapterKey: overrides.adapterKey ?? "us-courtlistener",
         jurisdiction: overrides.jurisdiction ?? JURISDICTION,

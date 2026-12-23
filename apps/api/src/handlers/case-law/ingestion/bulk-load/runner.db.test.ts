@@ -939,6 +939,32 @@ test("a dry run asks the load governor before every chunk and logs how far it re
   ).toBe(false);
 });
 
+test("a dry run stopped while it asks reads no chunk", async () => {
+  const stop = new AbortController();
+  const reason = new DOMException("The task was stopped", "AbortError");
+  const quiet = runOptions({ dryRun: true, signal: stop.signal });
+  let reads = 0;
+  let readsAtStop: number | null = null;
+  const stopping = runBulkLoadPart({
+    ...quiet,
+    read: async (work) => {
+      reads += 1;
+      return await quiet.read(work);
+    },
+    governor: {
+      ...quiet.governor,
+      readVerdict: async () => {
+        readsAtStop = reads;
+        stop.abort(reason);
+        return await Promise.resolve(NORMAL);
+      },
+    },
+  });
+  expect(await rejectionOf(stopping)).toBe(reason);
+  expect(readsAtStop).not.toBeNull();
+  expect(reads).toBe(readsAtStop ?? expect.unreachable());
+});
+
 test("a stopped task ends the governor's hold instead of waiting it out", async () => {
   const stop = new AbortController();
   const reason = new DOMException("The task was stopped", "AbortError");

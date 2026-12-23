@@ -660,6 +660,7 @@ const attemptChunk = async (
               adapterKey: context.adapterKey,
               jurisdiction: context.jurisdiction,
               chunk: prepared.value,
+              grant: run.grant,
               mode: context.mode,
               log: context.log,
               signal,
@@ -1331,6 +1332,7 @@ const surveyAdmittedPart = async (
         options.signal,
       ),
     clock: options.governor.clock,
+    signal: options.signal,
     log: options.log,
   });
 

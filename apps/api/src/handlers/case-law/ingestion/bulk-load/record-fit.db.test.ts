@@ -56,6 +56,7 @@ import { characterCount, columnWidth } from "@/api/lib/db/column-width";
 import { formatCorpusLocation } from "@/api/lib/legal-search/corpus-location";
 import { packKeyForMembers } from "@/api/lib/legal-search/corpus-pack";
 import type { putCorpusPacks } from "@/api/lib/legal-search/corpus-pack-writer";
+import { quietChunkGrant } from "@/api/tests/helpers/bulk-chunk-grant";
 import { transactionScopedDb } from "@/api/tests/helpers/test-transaction";
 import { createTestPglite } from "@/api/tests/pglite-test-db";
 
@@ -317,6 +318,7 @@ const loadRecords = async (records: readonly BulkDecisionRecord[]) => {
   const logs: { event: string; fields: Record<string, unknown> }[] = [];
   const outcome = (
     await loadBulkChunk({
+      grant: await quietChunkGrant(),
       scopedDb,
       putPacks: landing,
       key,
@@ -595,6 +597,7 @@ test("a publisher id is measured in characters, against the decision's column an
   const refused = await scopedDb(
     async (tx) =>
       await precheckBulkChunkTx(tx, {
+        grant: await quietChunkGrant(),
         sourceId: SOURCE_ID,
         adapterKey: ADAPTER,
         jurisdiction: JURISDICTION,

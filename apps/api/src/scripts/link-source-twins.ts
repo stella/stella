@@ -31,6 +31,7 @@ import { Temporal } from "@stll/time";
 
 import { createDatabaseLoadVerdictReader } from "@/api/db/backfill-runtime";
 import type { Transaction } from "@/api/db/types";
+import { governedRunExitCode } from "@/api/handlers/case-law/ingestion/bulk-load/chunk-governor";
 import { runExclusiveCitationGraphTransaction } from "@/api/lib/case-law/citation-graph-transaction";
 import {
   failOverranMaintenancePass,
@@ -184,5 +185,5 @@ await runScriptWithErrorOutput(async () => {
       outcome,
     }),
   );
-  process.exit(outcome.type === "stopped" ? 2 : 0);
+  process.exit(governedRunExitCode(outcome));
 });

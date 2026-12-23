@@ -25,6 +25,7 @@ import {
   caseLawSources,
 } from "@/api/db/schema";
 import { drainCitationArrivals } from "@/api/handlers/case-law/citation-arrivals";
+import { governedRunExitCode } from "@/api/handlers/case-law/ingestion/bulk-load/chunk-governor";
 import { createSafeId, type SafeId } from "@/api/lib/branded-types";
 import { runExclusiveCitationGraphTransaction } from "@/api/lib/case-law/citation-graph-transaction";
 import { resolveCitationBatch } from "@/api/lib/case-law/citation-resolution";
@@ -699,6 +700,119 @@ test("a dry run surveys the whole file and writes nothing", async () => {
     counts: { ready: 2, "not-stored": 1 },
   });
   expect(await snapshot()).toEqual(before);
+});
+
+/** Pairs nothing stores, enough of them for a page size to show. */
+const unstoredPairs = (count: number) =>
+  Array.from({ length: count }, (_, n) => twin(`none-${n}`, `none-${n}-2`));
+
+test("a dry run asks the load governor before every page, waits between them and grows back", async () => {
+  const events: string[] = [];
+  const surveyedTo: unknown[] = [];
+  let now = 1_000_000;
+  let asked = 0;
+  const { outcome } = await run({
+    pairs: unstoredPairs(120),
+    action: "link",
+    dryRun: true,
+    pageSize: 8,
+    write: () => panic("A dry run opens no write"),
+    read: async (work) => {
+      events.push("read");
+      return await db.transaction(
+        async (tx) => await work(testTransaction(tx)),
+      );
+    },
+    governor: {
+      readVerdict: async () => {
+        events.push("asked");
+        asked += 1;
+        return await Promise.resolve(
+          asked <= 3 ? { kind: "degraded" as const, signals: [] } : NORMAL,
+        );
+      },
+      config: { ...defaultConfig, busyWindows: [], maxHeldMs: 60_000 },
+      clock: () => now,
+      sleep: async (milliseconds) => {
+        events.push("waited");
+        now += milliseconds;
+        await Promise.resolve();
+      },
+    },
+    log: (event, fields) => {
+      if (event === "case_law.source_twins.survey_progress") {
+        expect(fields["partPairs"]).toBe(120);
+        surveyedTo.push(fields["pairs"]);
+      }
+    },
+  });
+  expect(outcome).toEqual({ type: "complete", counts: { "not-stored": 120 } });
+  expect(events).toEqual(
+    surveyedTo
+      .flatMap(() => ["asked", "read", "waited"])
+      .slice(0, surveyedTo.length * 3 - 1),
+  );
+  const sizes = surveyedTo.map(
+    (to, page) => Number(to) - Number(surveyedTo[page - 1] ?? 0),
+  );
+  expect(sizes.slice(0, 3)).toEqual([4, 2, 1]);
+  expect(Math.max(...sizes)).toBe(8);
+});
+
+test("a stop verdict ends a dry run where it stands, and an abort before it reads", async () => {
+  let asked = 0;
+  let reads = 0;
+  let now = 1_000_000;
+  const read: SourceTwinRunOptions["read"] = async (work) => {
+    reads += 1;
+    return await db.transaction(async (tx) => await work(testTransaction(tx)));
+  };
+  const governorAnswering = (
+    verdict: () => typeof NORMAL | typeof STOP,
+  ): SourceTwinRunOptions["governor"] => ({
+    readVerdict: async () => await Promise.resolve(verdict()),
+    config: { ...defaultConfig, busyWindows: [], maxHeldMs: 60_000 },
+    clock: () => now,
+    sleep: async (milliseconds) => {
+      now += milliseconds;
+      await Promise.resolve();
+    },
+  });
+  const options = {
+    pairs: unstoredPairs(6),
+    action: "link",
+    dryRun: true,
+    pageSize: 2,
+    read,
+  } as const;
+  const { outcome } = await run({
+    ...options,
+    governor: governorAnswering(() => {
+      asked += 1;
+      return asked === 1 ? NORMAL : STOP;
+    }),
+  });
+  expect(outcome).toEqual({
+    type: "stopped",
+    stop: "governor",
+    nextPair: 2,
+    counts: { "not-stored": 2 },
+  });
+  expect(governedRunExitCode(outcome)).toBe(2);
+  expect(reads).toBe(1);
+
+  const stop = new AbortController();
+  const reason = new DOMException("The task was stopped", "AbortError");
+  const stopping = run({
+    ...options,
+    signal: stop.signal,
+    governor: governorAnswering(() => {
+      stop.abort(reason);
+      return NORMAL;
+    }),
+  });
+  expect(await rejectionOf(stopping)).toBe(reason);
+  expect(reads).toBe(1);
 });
 
 test("twins and republications each keep to their own sources and way back", async () => {
