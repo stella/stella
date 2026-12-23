@@ -158,15 +158,21 @@ const createWriteLine = (onWritten: (write: SkillCopyWrite) => void) => {
     return { copyVersion: version, path: at };
   };
 
-  const inTurn = async <T>(run: () => Promise<T>): Promise<T> => {
+  /** Waits for the writes already on their way; the next waits for `end`. */
+  const takeTurn = async (): Promise<{ end: () => void }> => {
     const previous = lastTurn;
     const turn = Promise.withResolvers<undefined>();
     lastTurn = turn.promise;
     await previous;
+    return { end: () => turn.resolve(undefined) };
+  };
+
+  const inTurn = async <T>(run: () => Promise<T>): Promise<T> => {
+    const turn = await takeTurn();
     try {
       return await run();
     } finally {
-      turn.resolve(undefined);
+      turn.end();
     }
   };
 
@@ -181,25 +187,46 @@ const createWriteLine = (onWritten: (write: SkillCopyWrite) => void) => {
   const newestCopy = (base: string) =>
     follow({ copyVersion: base, path: undefined }).copyVersion;
 
-  /** Write to the skill behind the writes already on their way. */
-  const write = async <T extends { copyVersion: string }>(
-    run: (expectedCopyVersion: string) => Promise<T>,
-    { base, exact = false, replaced = NO_FILES }: WriteOptions,
-  ): Promise<T> =>
-    await inTurn(async () => {
-      const expectedCopyVersion = exact ? base : newestCopy(base);
-      const result = await run(expectedCopyVersion);
-      written({
-        copyVersion: result.copyVersion,
-        expectedCopyVersion,
-        moves: new Map(),
-        replaced,
-        rewritten: [],
-      });
-      return result;
-    });
+  const beginWrite = async ({
+    base,
+    exact = false,
+    replaced = NO_FILES,
+  }: WriteOptions) => {
+    const { end } = await takeTurn();
+    const expectedCopyVersion = exact ? base : newestCopy(base);
+    return {
+      end,
+      expectedCopyVersion,
+      written: (copyVersion: string) =>
+        written({
+          copyVersion,
+          expectedCopyVersion,
+          moves: new Map(),
+          replaced,
+          rewritten: [],
+        }),
+    };
+  };
 
-  return { follow, inTurn, newestCopy, write, written };
+  return { beginWrite, follow, inTurn, newestCopy, written };
+};
+
+type SkillCopyWriter = Pick<ReturnType<typeof createWriteLine>, "beginWrite">;
+
+/** Write to a skill behind the writes already on their way. */
+export const writeSkillCopy = async <T extends { copyVersion: string }>(
+  { beginWrite }: SkillCopyWriter,
+  send: (expectedCopyVersion: string) => Promise<T>,
+  options: WriteOptions,
+): Promise<T> => {
+  const turn = await beginWrite(options);
+  try {
+    const saved = await send(turn.expectedCopyVersion);
+    turn.written(saved.copyVersion);
+    return saved;
+  } finally {
+    turn.end();
+  }
 };
 
 type FailedSaveReasons = ReadonlyMap<string, string>;
@@ -371,10 +398,11 @@ type FileChangesOptions = {
 /** Changes of several files at once, which no typed text is lost in. */
 const createFileChanges = ({
   drop,
-  line: { inTurn, newestCopy, write, written },
+  line,
   settle,
   texts,
 }: FileChangesOptions) => {
+  const { inTurn, newestCopy, written } = line;
   const unsavedAmong = (paths: readonly string[]) =>
     paths.filter((path) => texts.all().has(path));
 
@@ -438,7 +466,10 @@ const createFileChanges = ({
       if (unsaved.length > 0) {
         return { type: "unsaved", paths: unsaved };
       }
-      const result = await write(run, { base, replaced: paths });
+      const result = await writeSkillCopy(line, run, {
+        base,
+        replaced: paths,
+      });
       for (const path of paths) {
         const text = texts.all().get(path);
         if (text !== undefined) {
@@ -474,7 +505,7 @@ export const createSkillTextOwner = ({
   let edits = 0;
   const texts = createUnsavedTexts(onUnsaved);
   const line = createWriteLine(onWritten);
-  const { follow, inTurn, write, written } = line;
+  const { beginWrite, follow, inTurn, written } = line;
   const { callOff, runLater } = createPauses(schedule);
   const queued = new Map<symbol, Promise<void>>();
   const sending = new Map<symbol, { done: Promise<void>; edit: number }>();
@@ -652,7 +683,11 @@ export const createSkillTextOwner = ({
     /** The newest copy that holds the text the file has in `version`. */
     latest: (version: string, path: string) =>
       follow({ copyVersion: version, path }).copyVersion,
-    write,
+    beginWrite,
+    write: async <T extends { copyVersion: string }>(
+      run: (expectedCopyVersion: string) => Promise<T>,
+      options: WriteOptions,
+    ): Promise<T> => await writeSkillCopy(line, run, options),
     move,
     remove,
     /** Gives up what is unsaved in one file, or in all of them. */

@@ -11,6 +11,7 @@ import {
 import { SKILL_FILE_NAME } from "@stll/skills/format";
 import { stellaToast } from "@stll/ui/toast";
 
+import { writeSkillCopy } from "@/components/inspector/skill-history/skill-text-owner";
 import { useReadSkillAgain } from "@/components/inspector/skill-history/use-read-skill-again";
 import {
   hasTextConflict,
@@ -87,7 +88,7 @@ export const useSkillPublishing = ({
     send: (expectedCopyVersion: string) => Promise<T>,
     replaced?: "all" | readonly string[],
   ) =>
-    await owner.write(send, {
+    await writeSkillCopy(owner, send, {
       base: copyVersion,
       exact: decidedOn === "reviewed-changes",
       replaced,
