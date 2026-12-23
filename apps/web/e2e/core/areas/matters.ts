@@ -9,6 +9,12 @@ const tags = {
   overviewTask: "@core-overview-create",
   listItem: "@core-list-item",
   searchTask: "@core-search-task",
+  matterLifecycle: "@core-matter-lifecycle",
+  taskInbox: "@core-task-inbox",
+  deadline: "@core-deadline",
+  matterReport: "@core-matter-report",
+  firmSetup: "@core-firm-setup",
+  stylesApplied: "@core-styles-applied",
 } as const;
 
 const task = ["update-task", "task", "navigation"] as const;
@@ -45,10 +51,92 @@ export const mattersArea = {
       "lists",
       "list-items",
     ],
+    [tags.matterLifecycle]: [
+      "create-matter",
+      "matter",
+      "update-matter",
+      "matter",
+      "archive-matter",
+      "matter",
+      "unarchive-matter",
+      "navigation",
+      "matter",
+      "delete-matter",
+      "matter-list",
+      "matters",
+      "search",
+    ],
+    [tags.taskInbox]: [
+      "assign-task",
+      "task",
+      "notifications",
+      "update-task",
+      "navigation",
+      "task",
+    ],
+    [tags.deadline]: [
+      "assign-task",
+      "task",
+      "calendar-tasks",
+      "navigation",
+      "deadlines",
+    ],
+    [tags.matterReport]: [
+      "create-view",
+      "views",
+      "export-report",
+      "report-export",
+      "download",
+      "navigation",
+      "report-export",
+    ],
+    [tags.firmSetup]: [
+      "update-org-settings",
+      "org-settings",
+      "apply-vat-preset",
+      "vat-rates",
+      "create-seller-profile",
+      "seller-profiles",
+      "create-document-type",
+      "navigation",
+      "document-types",
+      "matter",
+      "invoice",
+    ],
+    [tags.stylesApplied]: [
+      "create-style-set",
+      "style-sets",
+      "upload-letterhead",
+      "document-designs",
+      "create-styled-document",
+      "navigation",
+      "entity",
+      "download",
+    ],
   },
   writes: {
     "update-matter": {
       pattern: /^POST \/v1\/workspaces\/(?<workspaceId>[^/]+)$/u,
+      domain: "matters",
+    },
+    "create-matter": {
+      pattern: /^PUT \/v1\/workspaces$/u,
+      domain: "matters",
+      creates: {
+        target: "workspaceId",
+        id: responseId("id" satisfies keyof ApiOk<"v1/workspaces", "put">),
+      },
+    },
+    "archive-matter": {
+      pattern: /^POST \/v1\/workspaces\/(?<workspaceId>[^/]+)\/archive$/u,
+      domain: "matters",
+    },
+    "unarchive-matter": {
+      pattern: /^POST \/v1\/workspaces\/(?<workspaceId>[^/]+)\/unarchive$/u,
+      domain: "matters",
+    },
+    "delete-matter": {
+      pattern: /^DELETE \/v1\/workspaces\/(?<workspaceId>[^/]+)$/u,
       domain: "matters",
     },
     "create-list": {
@@ -77,6 +165,74 @@ export const mattersArea = {
       domain: "tasks",
       body: v.object({ taskId: identifier }),
     },
+    "assign-task": {
+      pattern: /^POST \/v1\/tasks\/(?<workspaceId>[^/]+)\/assignees$/u,
+      domain: "tasks",
+      body: v.object({ taskId: identifier }),
+    },
+    "create-view": {
+      pattern: /^PUT \/v1\/views\/(?<workspaceId>[^/]+)$/u,
+      domain: "views",
+      creates: {
+        target: "viewId",
+        id: responseId(
+          "id" satisfies keyof ApiOk<"v1/views/:workspaceId", "put">,
+        ),
+      },
+    },
+    "export-report": {
+      pattern:
+        /^POST \/v1\/workspaces\/(?<workspaceId>[^/]+)\/reports\/export$/u,
+      domain: "reports",
+      creates: {
+        target: "exportId",
+        id: responseId(
+          "exportId" satisfies keyof ApiOk<
+            "v1/workspaces/:workspaceId/reports/export",
+            "post"
+          >,
+        ),
+      },
+    },
+    "update-org-settings": {
+      pattern: /^POST \/v1\/organization-settings$/u,
+      domain: "organization-settings",
+    },
+    "apply-vat-preset": {
+      pattern: /^POST \/v1\/vat-rates\/apply-preset$/u,
+      domain: "vat-rates",
+    },
+    "create-seller-profile": {
+      pattern: /^POST \/v1\/seller-profiles$/u,
+      domain: "seller-profiles",
+    },
+    "create-document-type": {
+      pattern: /^POST \/v1\/document-types$/u,
+      domain: "document-types",
+    },
+    "create-style-set": {
+      pattern: /^PUT \/v1\/style-sets$/u,
+      domain: "style-sets",
+    },
+    "upload-letterhead": {
+      pattern:
+        /^POST \/v1\/organization-settings\/document-designs\/letterheads$/u,
+      domain: "organization-settings",
+    },
+    "create-styled-document": {
+      pattern:
+        /^PUT \/v1\/entities\/(?<workspaceId>[^/]+)\/blank-document-from-style-set$/u,
+      domain: "entities",
+      creates: {
+        target: "entityId",
+        id: responseId(
+          "entityId" satisfies keyof ApiOk<
+            "v1/entities/:workspaceId/blank-document-from-style-set",
+            "put"
+          >,
+        ),
+      },
+    },
   },
   asks: {},
   reads: {
@@ -101,6 +257,28 @@ export const mattersArea = {
         /^GET \/v1\/lists\/(?<workspaceId>[^/]+)\/(?<listId>[^/]+)\/items$/u,
       accepts: ({ value, targets }) =>
         showsOnlyTask(value, targets.get("taskId")) && targets.has("listId"),
+    },
+    matters: { pattern: /^GET \/v1\/workspaces$/u },
+    search: { pattern: /^POST \/v1\/search$/u },
+    notifications: { pattern: /^GET \/v1\/notifications$/u },
+    "calendar-tasks": {
+      pattern: /^POST \/v1\/tasks\/(?<workspaceId>[^/]+)\/calendar$/u,
+    },
+    deadlines: {
+      pattern: /^GET \/v1\/workspaces\/(?<workspaceId>[^/]+)\/deadlines$/u,
+    },
+    views: { pattern: /^GET \/v1\/views\/(?<workspaceId>[^/]+)$/u },
+    "report-export": {
+      pattern:
+        /^GET \/v1\/workspaces\/(?<workspaceId>[^/]+)\/reports\/(?<exportId>[^/]+)$/u,
+    },
+    "org-settings": { pattern: /^GET \/v1\/organization-settings$/u },
+    "vat-rates": { pattern: /^GET \/v1\/vat-rates$/u },
+    "seller-profiles": { pattern: /^GET \/v1\/seller-profiles$/u },
+    "document-types": { pattern: /^GET \/v1\/document-types$/u },
+    "style-sets": { pattern: /^GET \/v1\/style-sets$/u },
+    "document-designs": {
+      pattern: /^GET \/v1\/organization-settings\/document-designs$/u,
     },
   },
 } as const satisfies WorkflowArea<typeof tags>;
