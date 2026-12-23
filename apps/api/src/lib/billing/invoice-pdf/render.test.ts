@@ -664,6 +664,26 @@ describe.each(INVOICE_LAYOUTS)("%s layout", (layout) => {
       expect(text).toContain("art. 43 ust. 1 pkt 29");
     });
 
+    test("prints the basis a Polish seller outside VAT charges none on", async () => {
+      const { text } = await textOf({
+        ...options,
+        seller: { ...options.seller, country: "PL", vatId: null },
+        invoice: {
+          ...options.invoice,
+          currency: "PLN",
+          language: "pl",
+          lines: [
+            {
+              ...sampleLine,
+              vatTreatment: "not_vat_payer",
+              exemptionReason: "art. 43 ust. 1 pkt 29",
+            },
+          ],
+        },
+      });
+      expect(text).toContain("Zwolnienie z podatku: art. 43 ust. 1 pkt 29");
+    });
+
     test("keeps the EU VAT label for a foreign buyer on a Polish invoice", async () => {
       const { text } = await textOf({
         ...options,

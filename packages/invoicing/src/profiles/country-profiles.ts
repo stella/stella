@@ -529,6 +529,10 @@ export const INVOICE_COUNTRY_PROFILES = {
       }),
       // Art. 106e ust. 1 pkt 18a does not apply: legal services are not in Annex 15.
     },
+    // Art. 106e(1)(19) of the Polish VAT Act (Dz.U. 2025 poz. 775): an invoice
+    // for an exempt supply states the provision it is exempt under, also for a
+    // seller exempt under art. 113(1) and (9).
+    // https://api.sejm.gov.pl/eli/acts/DU/2025/775/text.pdf
     exemptionReasonTreatments: ["exempt", "not_vat_payer"],
   },
   // Council Directive 2006/112/EC. Article 226 lists what a taxable person's

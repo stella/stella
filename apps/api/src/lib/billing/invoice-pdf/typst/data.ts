@@ -764,13 +764,17 @@ export const buildInvoiceTemplateData = (options: RenderInvoicePdfOptions) => {
   const legalNotes = legalNotesFor({
     profile,
     language: lang,
-    // A seller outside VAT says so under its IDs, once.
+    // A seller outside VAT says so under its IDs, once; the note is for the
+    // basis its country wants stated (`exemptionReasonTreatments`).
     treatments: invoice.lines
-      .map((line) => line.vatTreatment)
       .filter(
-        (treatment) =>
-          vatLayout === "vat_payer" || treatment !== "not_vat_payer",
-      ),
+        (line) =>
+          vatLayout === "vat_payer" ||
+          line.vatTreatment !== "not_vat_payer" ||
+          (line.exemptionReason !== null &&
+            profile.exemptionReasonTreatments.includes(line.vatTreatment)),
+      )
+      .map((line) => line.vatTreatment),
     exemptionReasons: invoice.lines.flatMap((line) =>
       line.exemptionReason ? [line.exemptionReason] : [],
     ),
