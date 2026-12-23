@@ -78,11 +78,11 @@ test("no area replaces a name, a tag or a request that another area registers", 
     );
   }
   // The browser may ask for what the test also reads for itself.
-  const requests = registered.flatMap(({ writes, reads }) =>
-    [...Object.values(writes), ...Object.values(reads)].map(({ pattern }) =>
-      pattern.source.replaceAll(/\?<\w+>/gu, ""),
-    ),
-  );
+  const requestsOf = (kinds: { pattern: RegExp }[]) =>
+    kinds.map(({ pattern }) => pattern.source.replaceAll(/\?<\w+>/gu, ""));
+  const allWrites = registered.flatMap(({ writes }) => Object.values(writes));
+  const allReads = registered.flatMap((area) => Object.values(area.reads));
+  const allAsks = registered.flatMap((area) => Object.values(area.asks));
   const tags = registered.flatMap((area) => Object.values(area.tags));
   expect(tags.toSorted()).toEqual(Object.values(CORE_WORKFLOW).toSorted());
   for (const names of [
@@ -93,13 +93,34 @@ test("no area replaces a name, a tag or a request that another area registers", 
       ...Object.keys(reads),
     ]),
     tags,
-    requests,
+    requestsOf([...allWrites, ...allReads]),
+    requestsOf([...allWrites, ...allAsks]),
   ]) {
     expect(names.length).toBeGreaterThan(0);
     expect(
       names.filter((name, index) => names.indexOf(name) !== index),
     ).toEqual([]);
   }
+});
+
+test("a filed email counts only when it came from the uploaded file", () => {
+  const targets = new Map([["entityId", "one"]]);
+  const query = new URLSearchParams();
+  const { correspondence, "correspondence-list": list } = emailArea.reads;
+  for (const [sourceEntityId, accepted] of [
+    ["one", true],
+    ["two", false],
+    [null, false],
+  ] as const) {
+    const message = { sourceEntityId };
+    expect(list.accepts({ value: { items: [message] }, query, targets })).toBe(
+      accepted,
+    );
+    expect(
+      correspondence.accepts({ value: { record: message }, query, targets }),
+    ).toBe(accepted);
+  }
+  expect(list.accepts({ value: { items: [] }, query, targets })).toBe(false);
 });
 
 test("a journey names the evidence its own run did not show", () => {
