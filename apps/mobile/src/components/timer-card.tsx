@@ -1,7 +1,7 @@
 import { useState, useTransition } from "react";
 
 import { Result } from "better-result";
-import { StyleSheet, View } from "react-native";
+import { Alert, StyleSheet, View } from "react-native";
 import { useTimeZone, useTranslations } from "use-intl";
 
 import { clockOf, elapsedSeconds } from "@stll/api-contract/timer-activity";
@@ -41,6 +41,7 @@ export const TimerCard = ({
 }) => {
   const t = useTranslations("timers");
   const words = useTranslations("timerActivity");
+  const tMatter = useTranslations("matterInfo");
   const timeZone = useTimeZone() ?? "UTC";
   const { end } = useSession();
   const [failure, setFailure] = useState<WriteFailure | null>(null);
@@ -61,6 +62,19 @@ export const TimerCard = ({
       }
       setFailure(writeFailure(changed.error));
     });
+  };
+
+  const askToDiscard = () => {
+    Alert.alert(t("discardTitle"), t("discardMessage"), [
+      { style: "cancel", text: tMatter("cancel") },
+      {
+        onPress: () => {
+          act(async () => await discardTimer({ fetch, source, timer }));
+        },
+        style: "destructive",
+        text: t("discard"),
+      },
+    ]);
   };
 
   return (
@@ -113,9 +127,7 @@ export const TimerCard = ({
       </View>
       <Button
         disabled={busy}
-        onPress={() => {
-          act(async () => await discardTimer({ fetch, source, timer }));
-        }}
+        onPress={askToDiscard}
         size="sm"
         variant="destructive-ghost"
       >
