@@ -73,6 +73,8 @@ import {
   SITEMAP_RANGE_ROWS,
   SITEMAP_RANGE_ROWS_CEILING,
 } from "@/api/lib/case-law/sitemap-shard-budget";
+import { SITEMAP_SHARD_BUILDS } from "@/api/lib/case-law/sitemap-shard-file";
+import type { SitemapShardBuilds } from "@/api/lib/case-law/sitemap-shard-file";
 import {
   SITEMAP_SHARD_FILE_PLAN_LIMIT,
   sitemapShardFileCandidatesSql,
@@ -296,6 +298,30 @@ const DECISION_LIST_LANGUAGE_PLAN_IDS = {
     undated: "case-law.decisions-list-language-oldest-undated",
   },
 } as const satisfies Record<DecisionListSort, Record<DecisionDateBand, string>>;
+
+/**
+ * This build after an earlier one that answered alike: a served file is in one
+ * of two formats, and the renderer looks for those in the earlier one.
+ */
+const SITEMAP_BUILDS_AFTER_AN_EQUAL_ONE: SitemapShardBuilds = {
+  ...SITEMAP_SHARD_BUILDS,
+  predecessors: [
+    { ...SITEMAP_SHARD_BUILDS.recorded, renderSourceSha256: "0".repeat(64) },
+  ],
+};
+const SITEMAP_FILE_PLAN_SHARD = {
+  country: QUERY_PLAN_SAMPLE.caseLaw.country,
+  year: "2010",
+  month: "02",
+  bucket: "all",
+} as const;
+/** The renderer's plan, one shard handed on by an earlier run. */
+const SITEMAP_FILE_CANDIDATES_PAGE = {
+  deferred: ["CZE|2010|01|all"],
+  limit: SITEMAP_SHARD_FILE_PLAN_LIMIT,
+  renderedBefore: new Date("2010-02-01T00:00:00.000Z"),
+  skipped: [],
+} as const;
 
 /** A minority language of the seed: the selective case a probe would sort. */
 const sampleListLanguage = "en";
@@ -554,12 +580,7 @@ export const QUERY_PLAN_REGISTRY = [
     class: "point",
     role: "public-law-reader",
     build: (tx) =>
-      listedShardFileQuery(tx, {
-        country: QUERY_PLAN_SAMPLE.caseLaw.country,
-        year: "2010",
-        month: "02",
-        bucket: "all",
-      }),
+      listedShardFileQuery(tx, SITEMAP_FILE_PLAN_SHARD, SITEMAP_SHARD_BUILDS),
     seed: "case-law",
     heapFetchMitigation: {
       type: "snapshot",
@@ -568,17 +589,33 @@ export const QUERY_PLAN_REGISTRY = [
     contract: planContracts["case-law.sitemap-shard-file-read"],
   },
   {
+    // The same read while an earlier build's files are served.
+    id: "case-law.sitemap-shard-file-read-earlier-build",
+    class: "point",
+    role: "public-law-reader",
+    build: (tx) =>
+      listedShardFileQuery(
+        tx,
+        SITEMAP_FILE_PLAN_SHARD,
+        SITEMAP_BUILDS_AFTER_AN_EQUAL_ONE,
+      ),
+    seed: "case-law",
+    heapFetchMitigation: {
+      type: "snapshot",
+      relation: "case_law_sitemap_shard_files",
+    },
+    contract: planContracts["case-law.sitemap-shard-file-read-earlier-build"],
+  },
+  {
     // The renderer's plan: shard rows, their files and the change log's month
-    // key, never the decisions. One shard handed on by an earlier run.
+    // key, never the decisions.
     id: "case-law.sitemap-shard-file-candidates",
     class: "page",
     role: "root",
     build: () =>
       sitemapShardFileCandidatesSql({
-        deferred: ["CZE|2010|01|all"],
-        limit: SITEMAP_SHARD_FILE_PLAN_LIMIT,
-        renderedBefore: new Date("2010-02-01T00:00:00.000Z"),
-        skipped: [],
+        ...SITEMAP_FILE_CANDIDATES_PAGE,
+        builds: SITEMAP_SHARD_BUILDS,
       }),
     seed: "case-law",
     heapFetchMitigation: {
@@ -586,6 +623,24 @@ export const QUERY_PLAN_REGISTRY = [
       relation: "case_law_sitemap_shard_files",
     },
     contract: planContracts["case-law.sitemap-shard-file-candidates"],
+  },
+  {
+    // The same plan while it also takes an earlier build's served files.
+    id: "case-law.sitemap-shard-file-candidates-earlier-build",
+    class: "page",
+    role: "root",
+    build: () =>
+      sitemapShardFileCandidatesSql({
+        ...SITEMAP_FILE_CANDIDATES_PAGE,
+        builds: SITEMAP_BUILDS_AFTER_AN_EQUAL_ONE,
+      }),
+    seed: "case-law",
+    heapFetchMitigation: {
+      type: "snapshot",
+      relation: "case_law_sitemap_shard_files",
+    },
+    contract:
+      planContracts["case-law.sitemap-shard-file-candidates-earlier-build"],
   },
   {
     id: "legislation.sitemap-shard-read",

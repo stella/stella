@@ -58,17 +58,15 @@ const sitemapShardBodySchema = v.strictObject({
 export type SitemapShardBody = v.InferOutput<typeof sitemapShardBodySchema>;
 
 /**
- * The modules whose code decides a body's content, relative to `apps/api`:
- * the shard read with `renderSitemapShardBody`, the SQL it builds on, the
- * read helpers that decide which rows it keeps (`read-bounded.ts`), and
- * the predicates that decide which decisions are published and from a
- * source that allows redistribution (`case_law_published_decisions` is
- * defined by the first). Whole files, so nothing a body depends on in them
- * escapes the guard. The list limits a body takes from elsewhere are in the
- * stored format instead (`SITEMAP_SHARD_FILE_FORMAT`).
+ * The modules that decide which decisions a body lists, relative to
+ * `apps/api`: the predicates that decide which decisions are published and
+ * from a source that allows redistribution (`case_law_published_decisions` is
+ * defined by the first), the SQL the shard read builds on, and the read
+ * helpers that decide which rows it keeps (`read-bounded.ts`). A statement
+ * names the published view rather than stating its predicate, so a change to
+ * these need not show in one: any changed byte counts as another listing.
  */
-export const SITEMAP_SHARD_RENDER_SOURCES = [
-  "src/lib/case-law/sitemap-shard-render.ts",
+export const SITEMAP_SHARD_LISTING_SOURCES = [
   "src/lib/case-law/decision-date-order.ts",
   "src/lib/case-law/published-decisions-sql.ts",
   "src/lib/case-law/redistribution.ts",
@@ -78,27 +76,107 @@ export const SITEMAP_SHARD_RENDER_SOURCES = [
 ] as const;
 
 /**
+ * The modules whose code decides a body's content, relative to `apps/api`:
+ * the shard read with `renderSitemapShardBody`, and what decides its listing.
+ * Whole files, so nothing a body depends on in them escapes the guard. The
+ * list limits a body takes from elsewhere are in the stored format instead
+ * (`SITEMAP_SHARD_FILE_FORMAT`).
+ */
+export const SITEMAP_SHARD_RENDER_SOURCES = [
+  "src/lib/case-law/sitemap-shard-render.ts",
+  ...SITEMAP_SHARD_LISTING_SOURCES,
+] as const;
+
+/**
  * SHA-256 of `SITEMAP_SHARD_RENDER_SOURCES` as they are. A guard test
- * (`sitemap-shard-file.test.ts`) fails until a change to them records its new
- * hash here, and the hash is part of the stored format, so recording it
- * renders every file again instead of serving what the previous code built.
+ * (`sitemap-shard-builds.db.test.ts`) fails until a change to them records its
+ * new hash here, and the hash is part of the stored format, so recording it
+ * renders every file again. Until then a shard is read live, unless its file
+ * is one of a predecessor's (`SITEMAP_SHARD_BUILDS`).
  */
 export const SITEMAP_SHARD_RENDER_SOURCE_SHA256 =
   "ba0851aab930b53b1f4902082d44a857d1e068b07d4f91778d9df9684f3c324e";
 
 /**
+ * What a build was seen to list and answer, each a SHA-256 the guard test
+ * computes. Two builds answer a shard alike only if all four are equal.
+ */
+export type SitemapShardEvidence = {
+  /** `SITEMAP_SHARD_LISTING_SOURCES`, byte for byte. */
+  listingSources: string;
+  /**
+   * The published view's definition, then the text and parameters of every
+   * statement the render issues for the fixture's shards, in order.
+   */
+  statements: string;
+  /** What the render answers for the fixture's shards. */
+  answers: string;
+  /**
+   * The fixture and the recorder the other hashes were taken with
+   * (`src/tests/helpers/sitemap-shard-evidence.ts`): evidence taken with
+   * another fixture or recorder is not comparable.
+   */
+  method: string;
+};
+
+/** A build's render sources and the evidence recorded while it was current. */
+export type SitemapShardBuild = {
+  renderSourceSha256: string;
+  evidence: SitemapShardEvidence;
+};
+
+export type SitemapShardBuilds = {
+  /** This build's render sources, which its stored format follows. */
+  renderSourceSha256: string;
+  /** The evidence of this build, with the sources it was taken from. */
+  recorded: SitemapShardBuild;
+  /** Earlier builds whose files may answer until this build renders them. */
+  predecessors: readonly SitemapShardBuild[];
+};
+
+/**
+ * This build and the earlier ones that answer as it does. The guard test
+ * prints what to record here. A predecessor is the previous `recorded` entry,
+ * moved unchanged: its evidence was taken while that build was current, and is
+ * never edited or taken again. One whose evidence differs from this build's is
+ * not served (`servableSitemapShardFileFormats`).
+ */
+export const SITEMAP_SHARD_BUILDS: SitemapShardBuilds = {
+  renderSourceSha256: SITEMAP_SHARD_RENDER_SOURCE_SHA256,
+  recorded: {
+    renderSourceSha256:
+      "ba0851aab930b53b1f4902082d44a857d1e068b07d4f91778d9df9684f3c324e",
+    evidence: {
+      listingSources:
+        "319e1c6bacc38d682eefc1af026963b4696b58b108fc6c328442c6b6c278082f",
+      statements:
+        "9830189811cd6ccf8b838203004c77b0be96d82e7166b9f335036c7914378727",
+      answers:
+        "855e00a15d5a24afbfb353485504ef92c9b5daa4d1ceeb53d2d123e9fc71143d",
+      method:
+        "3a1c01497b1c2215f6dd2dcd31018c9eeb1277ce1ba0421f1fe99d1f8d5254a2",
+    },
+  },
+  predecessors: [],
+};
+
+const SITEMAP_SHARD_BODY_SCHEMA_JSON = JSON.stringify(
+  toRouteJsonSchema(sitemapShardBodySchema),
+);
+
+/**
  * The stored encoding for render code whose sources hash to
  * `renderSourceSha256`: one hash of that and of the body's schema, its list
  * limits among it, so it fits `case_law_sitemap_shard_files.body_format`
- * (varchar(32)). A build that renders other content or another shape stores
- * and serves another format, so a file a previous build rendered is rendered
- * again rather than served as that build answered. A body lists decisions of
- * its own shard's country only, so which other countries are public does not
- * decide it.
+ * (varchar(32)). A build with other render sources or another shape stores
+ * another format. The schema is always this build's, so a predecessor that
+ * stored another shape or other limits names no stored file. A body lists
+ * decisions of its own shard's country only, so which other countries are
+ * public does not decide it.
  */
 export const sitemapShardFileFormat = (renderSourceSha256: string): string =>
   `gzip-json-${Bun.hash(
-    `${renderSourceSha256}\0${JSON.stringify(toRouteJsonSchema(sitemapShardBodySchema))}`,
+    `${renderSourceSha256}\0${SITEMAP_SHARD_BODY_SCHEMA_JSON}`,
   )
     .toString(16)
     .padStart(16, "0")}`;
@@ -107,6 +185,31 @@ export const sitemapShardFileFormat = (renderSourceSha256: string): string =>
 export const SITEMAP_SHARD_FILE_FORMAT = sitemapShardFileFormat(
   SITEMAP_SHARD_RENDER_SOURCE_SHA256,
 );
+
+/**
+ * The formats a stored file may be served in: this build's, then those of the
+ * predecessors whose evidence equals this build's in every part. Evidence
+ * taken from other sources than this build's says nothing about it, so a new
+ * source hash recorded alone leaves only this build's format.
+ */
+export const servableSitemapShardFileFormats = ({
+  renderSourceSha256,
+  recorded,
+  predecessors,
+}: SitemapShardBuilds): readonly string[] => {
+  const equalPredecessors =
+    recorded.renderSourceSha256 === renderSourceSha256
+      ? predecessors.filter(({ evidence }) =>
+          Bun.deepEquals(evidence, recorded.evidence, true),
+        )
+      : [];
+  return [
+    sitemapShardFileFormat(renderSourceSha256),
+    ...equalPredecessors.map((build) =>
+      sitemapShardFileFormat(build.renderSourceSha256),
+    ),
+  ];
+};
 
 export const encodeSitemapShardBody = (body: SitemapShardBody): Buffer => {
   const encoded = encodeCompactGzipJson(body);
@@ -180,17 +283,16 @@ export const sitemapShardChangePendingSql = (
   )`;
 
 /**
- * Whether `file` may answer for the listed `shard` now: rendered for its row
- * exactly as it is (the same shard, range, count and last modification, in
- * this build's format), with no change logged for its month that a recount
- * has yet to follow. The shard read serves a file only while this holds and
- * reads the decisions otherwise; the renderer renders again any file for
- * which it does not, once the month's changes are drained. One predicate for
- * both, so what is served and what counts as current cannot drift apart.
+ * Whether `file` was rendered for `shard`'s row exactly as it is (the same
+ * shard, range, count and last modification), in one of `formats`. The one
+ * statement of the conditions on the file itself. It does not say the file
+ * may be served: a change logged for the month may wait for its recount, which
+ * `sitemapShardFileServableSql` asks too.
  */
-export const sitemapShardFileFreshSql = (
+export const sitemapShardFileMatchesSql = (
   file: SitemapShardFileColumns,
   shard: SitemapShardColumns,
+  formats: readonly string[],
 ): SQL =>
   sql`(${sql.join(
     [
@@ -199,8 +301,28 @@ export const sitemapShardFileFreshSql = (
         (column) => sql`${file[column]} IS NOT DISTINCT FROM ${shard[column]}`,
       ),
       ...STATE_COLUMNS.map((column) => sql`${file[column]} = ${shard[column]}`),
-      sql`${file.bodyFormat} = ${SITEMAP_SHARD_FILE_FORMAT}`,
-      sql`NOT ${sitemapShardChangePendingSql(shard)}`,
+      sql`${file.bodyFormat} IN (${sql.join(
+        formats.map((format) => sql`${format}`),
+        sql`, `,
+      )})`,
     ],
     sql` AND `,
   )})`;
+
+/**
+ * Whether `file` may answer for the listed `shard` now: rendered for its row
+ * as it is, by this build or by an earlier one that answers alike
+ * (`servableSitemapShardFileFormats`), with no change logged for its month
+ * that a recount has yet to follow. The shard read serves a file only while
+ * this holds and reads the decisions otherwise.
+ */
+export const sitemapShardFileServableSql = (
+  file: SitemapShardFileColumns,
+  shard: SitemapShardColumns,
+  builds: SitemapShardBuilds,
+): SQL =>
+  sql`(${sitemapShardFileMatchesSql(
+    file,
+    shard,
+    servableSitemapShardFileFormats(builds),
+  )} AND NOT ${sitemapShardChangePendingSql(shard)})`;
