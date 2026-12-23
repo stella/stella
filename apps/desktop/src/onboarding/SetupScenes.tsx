@@ -174,10 +174,11 @@ const useClosingUp = (
         { x: word.offsetLeft, y: word.offsetTop },
       ]),
     );
+    const glides: Animation[] = [];
     if (state === "clean" && !still) {
       for (const [word, now] of places) {
         const before = stood.current.get(word) ?? now;
-        word.animate(
+        const glide = word.animate(
           [
             {
               translate: `${String(before.x - now.x)}px ${String(before.y - now.y)}px`,
@@ -186,9 +187,15 @@ const useClosingUp = (
           ],
           CLOSING_UP,
         );
+        glides.push(glide);
       }
     }
     stood.current = places;
+    return () => {
+      for (const glide of glides) {
+        glide.cancel();
+      }
+    };
   }, [spoken, state, still]);
   return sentence;
 };
