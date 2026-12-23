@@ -37,11 +37,15 @@ import { getTranslator } from "@/i18n/i18n-store";
  * rest of the bar and truncates. Between the phone and desktop widths an
  * ellipsis indicates the folded items when the bar has room. A wider
  * window keeps every item reachable and truncates them instead, so a link to
- * a parent never disappears beside a busy header: the items in the middle give
- * up their room first, then the first one, and the current one (with any item
- * marked `data-crumb-keep`) last. A crumb component may draw several items, so
- * the fold works on the drawn items, and the ellipsis shows only when there is
- * an item to fold (its two fold items, then at least item, separator, item).
+ * a parent never disappears beside a busy header. A crumb component may draw
+ * several items, so the fold works on the drawn items, and the ellipsis shows
+ * only when there is an item to fold (its two fold items, then at least item,
+ * separator, item).
+ *
+ * A trail with an item marked `data-crumb-keep` shortens in order: the items in
+ * the middle first, then the first one, and the kept ones last, down to a
+ * width that still holds a name and the button beside it. In every other trail
+ * each item sets its own limits.
  *
  * The list fills the bar rather than sizing to its items: a crumb that takes
  * "the rest of the bar" (`flex-1`, the chat title) then shares real free
@@ -55,10 +59,11 @@ const APP_CRUMB_LIST_CLASS = cn(
   "max-md:[&>li:last-child]:min-w-0",
   "max-md:[&>li:last-child]:flex-1",
   "md:[&>[data-crumb-fold]]:hidden",
-  "[&>[data-crumb-keep]]:min-w-0",
-  "md:[&>[data-slot=breadcrumb-item]:not(:last-child,[data-crumb-keep])]:min-w-6",
-  "md:[&>[data-slot=breadcrumb-item]:nth-child(n+4):not(:last-child,[data-crumb-keep])]:shrink-100",
-  "md:[&>[data-slot=breadcrumb-item]:nth-child(3):not(:last-child,[data-crumb-keep])]:shrink-20",
+  "[&>[data-crumb-keep]]:min-w-6",
+  "[&>[data-crumb-keep]:has(button)]:min-w-14",
+  "md:[&:has(>[data-crumb-keep])>[data-slot=breadcrumb-item]:not(:last-child,[data-crumb-keep])]:min-w-6",
+  "md:[&:has(>[data-crumb-keep])>[data-slot=breadcrumb-item]:nth-child(n+4):not(:last-child,[data-crumb-keep])]:shrink-100",
+  "md:[&:has(>[data-crumb-keep])>[data-slot=breadcrumb-item]:nth-child(3):not(:last-child,[data-crumb-keep])]:shrink-20",
   "[&:not(:has(>li:nth-child(5)))>[data-crumb-fold]]:hidden",
 );
 
