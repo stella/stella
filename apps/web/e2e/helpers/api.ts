@@ -1,7 +1,11 @@
 import type { APIRequestContext } from "@playwright/test";
-import { Result } from "better-result";
+import { panic, Result } from "better-result";
 
+import type { ExactRequestBody } from "@stll/api-client";
+
+import type { WebRoutes } from "../../src/generated/api-routes.gen";
 import { observeRead, readDownload } from "../core/evidence";
+import type { ApiOk, RouteNode } from "./route-mock";
 
 /** The API server's origin; its auth and dev routes live outside `/v1`. */
 export const E2E_API_ORIGIN =
@@ -84,39 +88,110 @@ export const apiStatus = async (
   return status;
 };
 
-export const apiPut = async <T = unknown>(
-  request: APIRequestContext,
-  path: string,
-  body: Json,
-): Promise<T> => {
-  const response = await request.put(url(path), {
-    data: body,
-    timeout: API_REQUEST_TIMEOUT_MS,
-  });
-  if (!response.ok()) {
-    throw new Error(
-      `PUT ${path} -> ${String(response.status())}: ${await response.text()}`,
-    );
-  }
-  return (await response.json()) as T;
+type WriteMethod = "patch" | "post" | "put";
+
+type SendJsonOptions = {
+  readonly method: WriteMethod;
+  readonly path: string;
+  readonly body: unknown;
 };
 
-export const apiPost = async <T = unknown>(
+const sendJson = async <T>(
   request: APIRequestContext,
-  path: string,
-  body: Json,
-): Promise<T> =>
-  await observeRead("POST", async () => {
-    const response = await request.post(url(path), {
+  { method, path, body }: SendJsonOptions,
+): Promise<T> => {
+  const send = async () => {
+    const response = await request.fetch(url(path), {
+      method: method.toUpperCase(),
       data: body,
       timeout: API_REQUEST_TIMEOUT_MS,
     });
     if (!response.ok()) {
       throw new Error(
-        `POST ${path} -> ${String(response.status())}: ${await response.text()}`,
+        `${method.toUpperCase()} ${path} -> ${String(response.status())}: ${await response.text()}`,
       );
     }
     return { response, value: (await response.json()) as T };
+  };
+  return method === "post"
+    ? await observeRead("POST", send)
+    : (await send()).value;
+};
+
+export const apiPut = async <T = unknown>(
+  request: APIRequestContext,
+  path: string,
+  body: Json,
+): Promise<T> => await sendJson<T>(request, { method: "put", path, body });
+
+export const apiPost = async <T = unknown>(
+  request: APIRequestContext,
+  path: string,
+  body: Json,
+): Promise<T> => await sendJson<T>(request, { method: "post", path, body });
+
+/** The body a route takes, or `never` for a path and method it does not hold. */
+type RouteBody<Path extends string, Method extends WriteMethod> = [
+  RouteNode<WebRoutes, Path>,
+] extends [never]
+  ? never
+  : RouteNode<WebRoutes, Path> extends Record<Method, { body: infer Body }>
+    ? Body
+    : never;
+
+/** The `:name` segments of a route path. */
+type PathParam<Path extends string> = Path extends `${infer Head}/${infer Rest}`
+  ? PathParam<Head> | PathParam<Rest>
+  : Path extends `:${infer Name}`
+    ? Name
+    : never;
+
+type ApiWriteOptions<
+  Path extends string,
+  Method extends WriteMethod,
+  Body extends RouteBody<Path, Method>,
+> = {
+  readonly method: Method;
+  /** The route as the API declares it, such as `v1/tasks/:workspaceId`. */
+  readonly path: Path;
+  readonly body: ExactRequestBody<RouteBody<Path, Method>, Body>;
+} & ([PathParam<Path>] extends [never]
+  ? { readonly params?: never }
+  : { readonly params: Readonly<Record<PathParam<Path>, string>> });
+
+const fillPath = (
+  path: string,
+  params: Readonly<Record<string, string>>,
+): string =>
+  path
+    .replace(/^v1\//u, "")
+    .split("/")
+    .map((segment) =>
+      segment.startsWith(":")
+        ? encodeURIComponent(
+            params[segment.slice(1)] ?? panic(`${path} needs ${segment}`),
+          )
+        : segment,
+    )
+    .join("/");
+
+/**
+ * Sends a write whose body, path parameters and answer are typed by the API
+ * route, so a field the route does not take fails the type check. New calls
+ * use this; `apiPut` and `apiPost` take any JSON as the body.
+ */
+export const apiWrite = async <
+  const Path extends string,
+  const Method extends WriteMethod,
+  Body extends RouteBody<Path, Method>,
+>(
+  request: APIRequestContext,
+  { method, path, params, body }: ApiWriteOptions<Path, Method, Body>,
+): Promise<ApiOk<Path, Method>> =>
+  await sendJson<ApiOk<Path, Method>>(request, {
+    method,
+    path: fillPath(path, params ?? {}),
+    body,
   });
 
 export const apiDelete = async (
