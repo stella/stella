@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useId, useState } from "react";
 
 import { useTranslations } from "use-intl";
 
@@ -182,6 +182,8 @@ type ResultRowProps = {
 
 const ResultRow = ({ decide, decisions, result }: ResultRowProps) => {
   const { cause, point, withoutSkill, withSkill } = result;
+  const pointId = useId();
+  const plainLabelId = useId();
   const t = useTranslations();
   const tTests = useTranslations("knowledge.agentSkills.blindTests");
   // The heading over the group already says why the others do not count.
@@ -200,6 +202,7 @@ const ResultRow = ({ decide, decisions, result }: ResultRowProps) => {
         <span
           className="text-foreground min-w-0 flex-1 text-sm font-medium text-pretty wrap-break-word"
           dir="auto"
+          id={pointId}
         >
           {point.text}
         </span>
@@ -224,6 +227,7 @@ const ResultRow = ({ decide, decisions, result }: ResultRowProps) => {
             {tTests("compareWords")}
           </CollapsibleTrigger>
           <ViewMenu
+            aboutIds={[pointId]}
             disabled={isSaving}
             onChange={(view) =>
               decide.mutate({
@@ -250,7 +254,11 @@ const ResultRow = ({ decide, decisions, result }: ResultRowProps) => {
                 <AnswerWords match={withSkill} />
               </DetailsItem>
               {withoutSkill !== null && plainStanding !== null && (
-                <DetailsItem label={tTests("withoutSkill")}>
+                <DetailsItem
+                  label={
+                    <span id={plainLabelId}>{tTests("withoutSkill")}</span>
+                  }
+                >
                   <div className="flex flex-col items-start gap-1">
                     {(isApart || withoutSkill.quote !== null) && (
                       <div>
@@ -271,6 +279,7 @@ const ResultRow = ({ decide, decisions, result }: ResultRowProps) => {
                       )}
                       <div className="-ms-2">
                         <ViewMenu
+                          aboutIds={[plainLabelId, pointId]}
                           disabled={isSaving}
                           onChange={(view) =>
                             decide.mutate({
@@ -299,6 +308,8 @@ const ResultRow = ({ decide, decisions, result }: ResultRowProps) => {
 };
 
 type ViewMenuProps<TView extends SkillBlindTestDecision> = {
+  /** The texts that say which verdict this is about; read after the label. */
+  aboutIds: readonly string[];
   disabled: boolean;
   /** Null takes the view back. */
   onChange: (view: TView | null) => void;
@@ -308,6 +319,7 @@ type ViewMenuProps<TView extends SkillBlindTestDecision> = {
 
 /** Where the author takes a view against stella's verdict on one answer. */
 const ViewMenu = <TView extends SkillBlindTestDecision>({
+  aboutIds,
   disabled,
   onChange,
   options,
@@ -315,11 +327,14 @@ const ViewMenu = <TView extends SkillBlindTestDecision>({
 }: ViewMenuProps<TView>) => {
   const t = useTranslations();
   const tTests = useTranslations("knowledge.agentSkills.blindTests");
+  const triggerId = useId();
   const labelOf = (shown: SkillBlindTestDecision) => t(DECISION_KEY[shown]);
   return (
     <Menu>
       <MenuTrigger
+        aria-labelledby={[triggerId, ...aboutIds].join(" ")}
         disabled={disabled}
+        id={triggerId}
         render={<Button size="xs" variant="ghost" />}
       >
         {view === null

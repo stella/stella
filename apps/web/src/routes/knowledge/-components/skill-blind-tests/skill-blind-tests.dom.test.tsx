@@ -188,19 +188,19 @@ const ResultsWithPlainAnswer = ({
       results={{
         extras: [],
         plainAnswer: { filesOpened: [], text: "The claim succeeds." },
-        results: [
-          {
+        results: ["The claim is dismissed.", "The appeal is late."].map(
+          (text, index) => ({
             cause: null,
             point: {
-              id: "p1",
+              id: `p${String(index + 1)}`,
               kind: "conclusion",
               quote: null,
-              text: "The claim is dismissed.",
+              text,
             },
             withSkill: { quote: null, verdict: "found" },
             withoutSkill: { quote: "The claim succeeds.", verdict: "found" },
-          },
-        ],
+          }),
+        ),
         skillAnswer: { filesOpened: [], text: "The claim is dismissed." },
       }}
     />
@@ -211,22 +211,42 @@ describe("a view on the answer without the skill", () => {
   const plainScore = (found: number) =>
     TEXTS.scoreWithoutSkill
       .replace("{found}", () => String(found))
-      .replace("{total}", () => "1");
+      .replace("{total}", () => "2");
+
+  const openWords = () => {
+    for (const trigger of screen.getAllByRole("button", {
+      name: TEXTS.compareWords,
+    })) {
+      fireEvent.click(trigger);
+    }
+  };
+
+  test("has a name that says which answer and which point it is about", () => {
+    renderWithFiles(<ResultsWithPlainAnswer decisions={{}} />);
+    openWords();
+    for (const name of [
+      `${TEXTS.disagree} The claim is dismissed.`,
+      `${TEXTS.disagree} ${TEXTS.withoutSkill} The claim is dismissed.`,
+      `${TEXTS.disagree} The appeal is late.`,
+      `${TEXTS.disagree} ${TEXTS.withoutSkill} The appeal is late.`,
+    ]) {
+      // One control only answers to each full name.
+      expect(screen.getAllByRole("button", { name })).toHaveLength(1);
+    }
+  });
 
   test("is taken in its own words and says which answer it is about", async () => {
     const decided = mock((_change: DecisionChange) => undefined);
     renderWithFiles(
       <ResultsWithPlainAnswer decisions={{}} onDecide={decided} />,
     );
-    expect(screen.getByText(plainScore(1))).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: TEXTS.compareWords }));
-    const menus = screen.getAllByRole("button", { name: TEXTS.disagree });
-    expect(menus).toHaveLength(2);
-    const plain = menus.at(1);
-    if (plain === undefined) {
-      return;
-    }
-    fireEvent.click(plain);
+    expect(screen.getByText(plainScore(2))).toBeTruthy();
+    openWords();
+    fireEvent.click(
+      screen.getByRole("button", {
+        name: `${TEXTS.disagree} ${TEXTS.withoutSkill} The claim is dismissed.`,
+      }),
+    );
     const items = await screen.findAllByRole("menuitem");
     expect(items.map(({ textContent }) => textContent)).toEqual([
       TEXTS.decisionMissed,
@@ -245,12 +265,12 @@ describe("a view on the answer without the skill", () => {
     renderWithFiles(
       <ResultsWithPlainAnswer decisions={{ "p1:withoutSkill": "missed" }} />,
     );
-    expect(screen.getByText(plainScore(0))).toBeTruthy();
+    expect(screen.getByText(plainScore(1))).toBeTruthy();
     expect(
       screen.getByText(
         TEXTS.scoreWithSkill
-          .replace("{found}", () => "1")
-          .replace("{total}", () => "1"),
+          .replace("{found}", () => "2")
+          .replace("{total}", () => "2"),
       ),
     ).toBeTruthy();
   });
