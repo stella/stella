@@ -521,8 +521,7 @@
   },
   "guides": {
     "action": {
-      "replay": "Começar de novo",
-      "skip": "Pular"
+      "replay": "Começar de novo"
     },
     "checklist": {
       "activeTour": "Conclua ou saia do guia atual primeiro.",
@@ -1703,7 +1702,6 @@
       "editComment": "Editar comentário",
       "editedAt": "Editado {time}",
       "explainPassagePrompt": "Explique esta passagem de {citation}:\n\n“{quote}”",
-      "guestAuthor": "Você",
       "guestLimitReached": "Esta aba pode conter até {count, plural, one {# destaque ou nota} many {# destaques e notas} other {# destaques e notas}}. Crie uma conta para salvar mais.",
       "guestMigrationComplete": "Destaques e notas salvos.",
       "guestMigrationFailed": "Não foi possível salvar alguns destaques e notas. Eles permanecerão nesta aba para uma nova tentativa.",

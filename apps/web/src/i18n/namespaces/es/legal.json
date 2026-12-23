@@ -521,8 +521,7 @@
   },
   "guides": {
     "action": {
-      "replay": "Volver a empezar",
-      "skip": "Omitir"
+      "replay": "Volver a empezar"
     },
     "checklist": {
       "activeTour": "Termine o cierre primero la guía actual.",
@@ -1703,7 +1702,6 @@
       "editComment": "Editar comentario",
       "editedAt": "Editado {time}",
       "explainPassagePrompt": "Explica este pasaje de {citation}:\n\n«{quote}»",
-      "guestAuthor": "Tú",
       "guestLimitReached": "Esta pestaña puede contener hasta {count, plural, one {# resaltado o nota} many {# resaltados y notas} other {# resaltados y notas}}. Crea una cuenta para guardar más.",
       "guestMigrationComplete": "Resaltados y notas guardados.",
       "guestMigrationFailed": "No se han podido guardar algunos resaltados y notas. Permanecerán en esta pestaña para otro intento.",

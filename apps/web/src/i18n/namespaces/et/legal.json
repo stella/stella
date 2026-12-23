@@ -521,8 +521,7 @@
   },
   "guides": {
     "action": {
-      "replay": "Alusta uuesti",
-      "skip": "Jäta vahele"
+      "replay": "Alusta uuesti"
     },
     "checklist": {
       "activeTour": "Lõpetage praegune juhend või väljuge sellest.",
@@ -1703,7 +1702,6 @@
       "editComment": "Muuda kommentaari",
       "editedAt": "Muudetud {time}",
       "explainPassagePrompt": "Selgita seda {citation} lõiku:\n\n„{quote}“",
-      "guestAuthor": "Teie",
       "guestLimitReached": "See vahekaart mahutab kuni {count, plural, one {# esiletõstmise või märkuse} other {# esiletõstmist ja märkust}}. Rohkema salvestamiseks looge konto.",
       "guestMigrationComplete": "Esiletõstmised ja märkused salvestati.",
       "guestMigrationFailed": "Mõnda esiletõstmist ja märkust ei õnnestunud salvestada. Need jäävad uue katse jaoks sellele vahekaardile.",

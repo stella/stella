@@ -521,8 +521,7 @@
   },
   "guides": {
     "action": {
-      "replay": "البدء من جديد",
-      "skip": "تخطي"
+      "replay": "البدء من جديد"
     },
     "checklist": {
       "activeTour": "أكمل الدليل الحالي أو اخرج منه أولًا.",
@@ -1703,7 +1702,6 @@
       "editComment": "تعديل التعليق",
       "editedAt": "عُدِّل {time}",
       "explainPassagePrompt": "اشرح هذا المقطع من {citation}:\n\n«{quote}»",
-      "guestAuthor": "أنت",
       "guestLimitReached": "يمكن أن يحتوي هذا التبويب على ما يصل إلى {count, plural, zero {# تمييز أو ملاحظة} one {تمييز واحد أو ملاحظة واحدة (#)} two {تمييزين أو ملاحظتين (#)} few {# تمييزات وملاحظات} many {# تمييزًا وملاحظة} other {# تمييز وملاحظة}}. أنشئ حسابًا لحفظ المزيد.",
       "guestMigrationComplete": "تم حفظ التمييزات والملاحظات.",
       "guestMigrationFailed": "تعذر حفظ بعض التمييزات والملاحظات. ستبقى في هذا التبويب لمحاولة أخرى.",

@@ -521,8 +521,7 @@
   },
   "guides": {
     "action": {
-      "replay": "Uruchom ponownie",
-      "skip": "Pomiń"
+      "replay": "Uruchom ponownie"
     },
     "checklist": {
       "activeTour": "Proszę najpierw ukończyć lub zamknąć bieżący przewodnik.",
@@ -1703,7 +1702,6 @@
       "editComment": "Edytuj komentarz",
       "editedAt": "Edytowano {time}",
       "explainPassagePrompt": "Wyjaśnij ten fragment {citation}:\n\n„{quote}”",
-      "guestAuthor": "Ty",
       "guestLimitReached": "Ta karta może pomieścić do {count, plural, one {# wyróżnienia lub notatki} few {# wyróżnień i notatek} many {# wyróżnień i notatek} other {# wyróżnienia i notatki}}. Utwórz konto, aby zapisać więcej.",
       "guestMigrationComplete": "Wyróżnienia i notatki zapisane.",
       "guestMigrationFailed": "Niektórych wyróżnień i notatek nie udało się zapisać. Pozostaną na tej karcie do kolejnej próby.",

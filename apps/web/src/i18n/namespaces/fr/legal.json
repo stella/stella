@@ -521,8 +521,7 @@
   },
   "guides": {
     "action": {
-      "replay": "Recommencer",
-      "skip": "Ignorer"
+      "replay": "Recommencer"
     },
     "checklist": {
       "activeTour": "Terminez ou quittez d’abord le guide en cours.",
@@ -1703,7 +1702,6 @@
       "editComment": "Modifier le commentaire",
       "editedAt": "Modifié {time}",
       "explainPassagePrompt": "Explique ce passage de {citation} :\n\n« {quote} »",
-      "guestAuthor": "Vous",
       "guestLimitReached": "Cet onglet peut contenir jusqu’à {count, plural, one {# surlignage ou note} many {# surlignages et notes} other {# surlignages et notes}}. Créez un compte pour en enregistrer davantage.",
       "guestMigrationComplete": "Surlignages et notes enregistrés.",
       "guestMigrationFailed": "Certains surlignages et notes n’ont pas pu être enregistrés. Ils resteront dans cet onglet pour une nouvelle tentative.",

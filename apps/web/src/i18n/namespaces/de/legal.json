@@ -521,8 +521,7 @@
   },
   "guides": {
     "action": {
-      "replay": "Neu starten",
-      "skip": "Überspringen"
+      "replay": "Neu starten"
     },
     "checklist": {
       "activeTour": "Schließen oder verlassen Sie zuerst die aktuelle Anleitung.",
@@ -1703,7 +1702,6 @@
       "editComment": "Kommentar bearbeiten",
       "editedAt": "Bearbeitet {time}",
       "explainPassagePrompt": "Erkläre diese Passage aus {citation}:\n\n„{quote}“",
-      "guestAuthor": "Sie",
       "guestLimitReached": "Dieser Tab kann bis zu {count, plural, one {# Hervorhebung oder Notiz} other {# Hervorhebungen und Notizen}} speichern. Erstellen Sie ein Konto, um mehr zu speichern.",
       "guestMigrationComplete": "Hervorhebungen und Notizen gespeichert.",
       "guestMigrationFailed": "Einige Hervorhebungen und Notizen konnten nicht gespeichert werden. Sie bleiben für einen weiteren Versuch in diesem Tab.",

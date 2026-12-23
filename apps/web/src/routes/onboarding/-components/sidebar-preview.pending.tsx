@@ -17,34 +17,28 @@ const pendingNavLabel = (id: SidebarLabel) => (
   <TruncatedTextFace className="flex-1">{pendingLabel(id)}</TruncatedTextFace>
 );
 
+/** The web app's sidebar, as the first step pictures it; without its content
+ *  it is the picture's pending face. */
 export const OnboardingSidebarFrame = ({
-  children,
-  wordmark,
   organization,
-  matter,
+  matters = null,
   label = pendingLabel,
   navLabel = pendingNavLabel,
-  chatActive = false,
-  searchHint,
 }: {
-  children?: ReactNode;
-  wordmark?: ReactNode;
   organization?: ReactNode;
-  matter?: ReactNode;
+  matters?: ReactNode;
   label?: (id: SidebarLabel) => ReactNode;
   navLabel?: (id: SidebarLabel) => ReactNode;
-  chatActive?: boolean;
-  searchHint?: ReactNode;
 }) => (
   <SidebarPreviewFrame
-    active={chatActive ? "chat" : "matters"}
+    active="matters"
     labels={{
       chat: navLabel("navigation.chat"),
       library: navLabel("navigation.knowledge"),
       matters: navLabel("common.matters"),
       search: navLabel("navigation.search"),
     }}
-    matters={matter}
+    matters={matters}
     mattersHeading={label("common.matters")}
     organization={
       organization ?? (
@@ -53,9 +47,5 @@ export const OnboardingSidebarFrame = ({
         </div>
       )
     }
-    searchHint={searchHint}
-    wordmark={wordmark}
-  >
-    {children}
-  </SidebarPreviewFrame>
+  />
 );

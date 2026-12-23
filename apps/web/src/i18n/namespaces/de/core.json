@@ -168,6 +168,7 @@
     "deletedCount": "{count, plural, one {# Element} other {# Elemente}} gelöscht",
     "deleting": "Wird gelöscht…",
     "description": "Beschreibung",
+    "desktopApp": "Desktop-App",
     "details": "Details",
     "detailsHiddenFeatureUnavailable": "Details ausgeblendet: Funktion nicht aktiviert",
     "detailsHiddenUnrecognizedResource": "Änderungen wurden für einen Ressourcentyp aufgezeichnet, den diese Version nicht erkennt.",
@@ -311,6 +312,7 @@
     "lastUpdated": "Zuletzt aktualisiert",
     "layoutResetAfterProblem": "Das Layout wurde nach einem Problem zurückgesetzt.",
     "legalDatabase": "Rechtsdatenbank",
+    "legislation": "Gesetzgebung",
     "letterhead": {
       "description": "Wählen Sie eine DOCX-Datei mit Kopf- oder Fußzeilen, auch für die erste Seite. Bestehende Dokumente bleiben unverändert.",
       "remove": "Briefpapier für zukünftige Dokumente und Vorlagen entfernen?",
@@ -448,6 +450,7 @@
     "showSecretValue": "Geheimen Wert anzeigen",
     "signOut": "Abmelden",
     "signingOut": "Abmeldung läuft…",
+    "skip": "Überspringen",
     "skipToContent": "Zum Inhalt springen",
     "somethingWentWrong": "Etwas ist schiefgelaufen. Versuchen Sie es erneut oder laden Sie die Seite neu, falls es wieder passiert.",
     "sort": "Sortieren",
@@ -503,6 +506,7 @@
     "whenToUse": "Wann verwenden",
     "workflow": "Arbeitsablauf",
     "workflows": "Workflows",
+    "you": "Sie",
     "zoomIn": "Vergrößern",
     "zoomOut": "Verkleinern"
   },
@@ -734,8 +738,6 @@
   "feedback": {
     "area": "Bereich",
     "areas": {
-      "desktop": "Desktop-App",
-      "legislation": "Gesetzgebung",
       "mcpCli": "MCP und CLI",
       "other": "Etwas anderes",
       "webApp": "Web-App"

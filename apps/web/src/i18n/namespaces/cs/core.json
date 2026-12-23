@@ -168,6 +168,7 @@
     "deletedCount": "{count, plural, one {# položka smazána} few {# položky smazány} other {# položek smazáno} many {# položky smazáno}}",
     "deleting": "Mazání…",
     "description": "Popis",
+    "desktopApp": "Desktopová aplikace",
     "details": "Detaily",
     "detailsHiddenFeatureUnavailable": "Podrobnosti jsou skryté: funkce není zapnutá",
     "detailsHiddenUnrecognizedResource": "Změny byly zaznamenány u typu prostředku, který tato verze nerozpoznává.",
@@ -311,6 +312,7 @@
     "lastUpdated": "Naposledy aktualizováno",
     "layoutResetAfterProblem": "Po problému bylo obnoveno výchozí rozložení.",
     "legalDatabase": "Právní databáze",
+    "legislation": "Legislativa",
     "letterhead": {
       "description": "Vyberte soubor DOCX se záhlavím nebo zápatím, včetně případných variant pro první stránku. Stávající dokumenty se nezmění.",
       "remove": "Odebrat hlavičkový papír pro budoucí dokumenty a vzory?",
@@ -448,6 +450,7 @@
     "showSecretValue": "Zobrazit tajnou hodnotu",
     "signOut": "Odhlásit se",
     "signingOut": "Odhlašování…",
+    "skip": "Přeskočit",
     "skipToContent": "Přeskočit na obsah",
     "somethingWentWrong": "Něco se pokazilo. Zkuste to znovu, a pokud se to opakuje, načtěte stránku znovu.",
     "sort": "Řadit",
@@ -503,6 +506,7 @@
     "whenToUse": "Kdy použít",
     "workflow": "Pracovní postup",
     "workflows": "Pracovní postupy",
+    "you": "Vy",
     "zoomIn": "Přiblížit",
     "zoomOut": "Oddálit"
   },
@@ -734,8 +738,6 @@
   "feedback": {
     "area": "Oblast",
     "areas": {
-      "desktop": "Desktopová aplikace",
-      "legislation": "Legislativa",
       "mcpCli": "MCP a CLI",
       "other": "Něco jiného",
       "webApp": "Webová aplikace"

@@ -11,12 +11,12 @@ import {
   SelectValue,
 } from "@stll/ui/select";
 import { TruncatedText } from "@stll/ui/truncated-text";
+import { cn } from "@stll/ui/utils";
 
 import {
   createProviderCredentialDraft,
   getAvailableProviderKeys,
   getNextAvailableProvider,
-  isProviderDraftReadyToCheck,
   isProviderValue,
   PROVIDER_KEYS,
 } from "@/components/ai-config-role-models.logic";
@@ -55,10 +55,8 @@ type AIConfigProvidersEditorProps = {
   disabled?: boolean;
   onProvidersChange: (providers: ProviderCredentialDraft[]) => void;
   providers: ProviderCredentialDraft[];
-  // Optional inline-save UX for the onboarding flow. When supplied,
-  // the editor renders a Save button per row so the user explicitly
-  // confirms each key before validation/network requests fire.
-  onSaveRow?: (index: number) => void;
+  /** What each row's check found, for a form that checks keys before it
+   *  goes on. */
   rowStatuses?: ProviderRowStatus[];
 };
 
@@ -67,7 +65,6 @@ export const AIConfigProvidersEditor = ({
   disabled = false,
   onProvidersChange,
   providers,
-  onSaveRow,
   rowStatuses,
 }: AIConfigProvidersEditorProps) => {
   const t = useTranslations("organization");
@@ -108,7 +105,12 @@ export const AIConfigProvidersEditor = ({
 
   return (
     <Field>
-      <div className="flex w-full items-start gap-3">
+      <div
+        className={cn(
+          "flex w-full gap-3",
+          compact ? "items-center" : "items-start",
+        )}
+      >
         <div className="flex min-w-0 flex-1 flex-col gap-1">
           <FieldLabel>{t("aiConfig.providersPanel")}</FieldLabel>
           {!compact && (
@@ -145,15 +147,14 @@ export const AIConfigProvidersEditor = ({
           const showKeyInput = providerDraft.replacingKey || !hasSavedKey;
 
           if (compact) {
-            const rowStatus: ProviderRowStatus = rowStatuses?.[index] ?? "idle";
-            const showSaveButton =
-              onSaveRow !== undefined &&
-              isProviderDraftReadyToCheck(providerDraft) &&
-              rowStatus !== "saved" &&
-              rowStatus !== "valid";
             return (
               <div
-                className="grid grid-cols-[minmax(0,1fr)_auto] gap-x-2 gap-y-1 border-t p-2 first:border-t-0 sm:grid-cols-[minmax(5rem,0.7fr)_minmax(0,1fr)_auto] sm:items-center"
+                className={cn(
+                  "grid items-center gap-x-2 gap-y-1 border-t p-2 first:border-t-0",
+                  providers.length > 1
+                    ? "grid-cols-[minmax(5rem,0.7fr)_minmax(0,1fr)_auto]"
+                    : "grid-cols-[minmax(5rem,0.7fr)_minmax(0,1fr)]",
+                )}
                 // oxlint-disable-next-line react/no-array-index-key -- ProviderCredentialDraft (shared across onboarding/settings/require-ai-key) has no id field; rows are fully controlled from the draft object with no uncontrolled local state, so index-assisted keys never mismatch rendered content. Adding an id would require a schema change across every call site.
                 key={`${providerDraft.provider}-${index}`}
               >
@@ -191,6 +192,7 @@ export const AIConfigProvidersEditor = ({
                 <div className="min-w-0">
                   {showKeyInput ? (
                     <SecretInput
+                      aria-invalid={rowStatuses?.[index] === "invalid"}
                       aria-label={
                         hasSavedKey
                           ? t("aiConfig.newApiKey")
@@ -238,32 +240,11 @@ export const AIConfigProvidersEditor = ({
                   )}
                 </div>
 
-                {showSaveButton ? (
-                  <Button
-                    className="justify-self-start"
-                    disabled={disabled || rowStatus === "checking"}
-                    disabledReason={
-                      disabled ? tCommon("saving") : tCommon("verifying")
-                    }
-                    loading={rowStatus === "checking"}
-                    onClick={() => onSaveRow(index)}
-                    size="sm"
-                    type="button"
-                    variant={rowStatus === "invalid" ? "outline" : "default"}
-                  >
-                    {rowStatus === "invalid"
-                      ? tCommon("retry")
-                      : tCommon("save")}
-                  </Button>
-                ) : (
+                {providers.length > 1 && (
                   <Button
                     aria-label={t("aiConfig.removeProvider")}
-                    disabled={disabled || providers.length === 1}
-                    disabledReason={
-                      disabled
-                        ? tCommon("saving")
-                        : t("aiConfig.requireProvider")
-                    }
+                    disabled={disabled}
+                    disabledReason={tCommon("saving")}
                     onClick={() => removeProvider(index)}
                     size="icon"
                     type="button"

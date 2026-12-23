@@ -168,6 +168,7 @@
     "deletedCount": "{count, plural, one {# element usunięto} few {# elementy usunięto} many {# elementów usunięto} other {# elementów usunięto}}",
     "deleting": "Usuwanie…",
     "description": "Opis",
+    "desktopApp": "Aplikacja desktopowa",
     "details": "Szczegóły",
     "detailsHiddenFeatureUnavailable": "Szczegóły ukryte: funkcja nie jest włączona",
     "detailsHiddenUnrecognizedResource": "Zarejestrowano zmiany typu zasobu, którego ta wersja nie rozpoznaje.",
@@ -311,6 +312,7 @@
     "lastUpdated": "Ostatnia aktualizacja",
     "layoutResetAfterProblem": "Po wystąpieniu problemu przywrócono domyślny układ.",
     "legalDatabase": "Baza danych prawnych",
+    "legislation": "Legislacja",
     "letterhead": {
       "description": "Wybierz plik DOCX z nagłówkami lub stopkami, w tym dla pierwszej strony. Istniejące dokumenty pozostaną bez zmian.",
       "remove": "Usunąć papier firmowy dla nowych dokumentów i szablonów?",
@@ -448,6 +450,7 @@
     "showSecretValue": "Pokaż tajną wartość",
     "signOut": "Wyloguj się",
     "signingOut": "Wylogowywanie…",
+    "skip": "Pomiń",
     "skipToContent": "Przejdź do treści",
     "somethingWentWrong": "Coś poszło nie tak. Spróbuj ponownie lub odśwież stronę, jeśli problem się powtarza.",
     "sort": "Sortuj",
@@ -503,6 +506,7 @@
     "whenToUse": "Kiedy używać",
     "workflow": "Przepływ pracy",
     "workflows": "Przepływy pracy",
+    "you": "Ty",
     "zoomIn": "Powiększ",
     "zoomOut": "Pomniejsz"
   },
@@ -734,8 +738,6 @@
   "feedback": {
     "area": "Obszar",
     "areas": {
-      "desktop": "Aplikacja desktopowa",
-      "legislation": "Legislacja",
       "mcpCli": "MCP i CLI",
       "other": "Coś innego",
       "webApp": "Aplikacja webowa"

@@ -141,13 +141,6 @@ type RegionValue = Extract<
 >["providers"][number]["region"];
 export type RoleValue = (typeof ROLE_KEYS)[number];
 
-export type ProviderValidationStatus = "checking" | "valid" | "invalid";
-
-export type ProviderPreview = {
-  provider: ProviderValue;
-  status: ProviderValidationStatus;
-};
-
 type ProviderCredentialFields = {
   apiKey: string;
   apiKeyMasked?: string | undefined;

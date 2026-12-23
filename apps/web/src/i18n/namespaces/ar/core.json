@@ -168,6 +168,7 @@
     "deletedCount": "{count, plural, zero {تم حذف أي عنصر} one {تم حذف عنصر واحد} two {تم حذف عنصرين} few {تم حذف # عناصر} many {تم حذف # عنصرًا} other {تم حذف # عنصر}}",
     "deleting": "جارٍ الحذف…",
     "description": "الوصف",
+    "desktopApp": "تطبيق سطح المكتب",
     "details": "التفاصيل",
     "detailsHiddenFeatureUnavailable": "التفاصيل مخفية: الميزة غير مفعّلة",
     "detailsHiddenUnrecognizedResource": "تم تسجيل تغييرات لنوع مورد لا يتعرّف عليه هذا الإصدار.",
@@ -311,6 +312,7 @@
     "lastUpdated": "آخر تحديث",
     "layoutResetAfterProblem": "تمت إعادة ضبط التخطيط بعد حدوث مشكلة.",
     "legalDatabase": "قاعدة البيانات القانونية",
+    "legislation": "التشريعات",
     "letterhead": {
       "description": "اختر ملف DOCX يحتوي على رؤوس صفحات أو تذييلات، بما فيها تلك الخاصة بالصفحة الأولى. ستبقى المستندات الحالية دون تغيير.",
       "remove": "هل تريد إزالة الترويسة الرسمية من المستندات والقوالب المستقبلية؟",
@@ -448,6 +450,7 @@
     "showSecretValue": "إظهار القيمة السرية",
     "signOut": "تسجيل الخروج",
     "signingOut": "جارٍ تسجيل الخروج…",
+    "skip": "تخطي",
     "skipToContent": "تخطَّ إلى المحتوى",
     "somethingWentWrong": "حدث خطأ ما. حاول مرة أخرى، أو أعد تحميل الصفحة إذا تكرر ذلك.",
     "sort": "فرز",
@@ -503,6 +506,7 @@
     "whenToUse": "متى يُستخدَم",
     "workflow": "سير العمل",
     "workflows": "مسارات العمل",
+    "you": "أنت",
     "zoomIn": "تكبير",
     "zoomOut": "تصغير"
   },
@@ -734,8 +738,6 @@
   "feedback": {
     "area": "المجال",
     "areas": {
-      "desktop": "تطبيق سطح المكتب",
-      "legislation": "التشريعات",
       "mcpCli": "MCP وواجهة الأوامر",
       "other": "شيء آخر",
       "webApp": "تطبيق الويب"

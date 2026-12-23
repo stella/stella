@@ -521,8 +521,7 @@
   },
   "guides": {
     "action": {
-      "replay": "Ricomincia",
-      "skip": "Salta"
+      "replay": "Ricomincia"
     },
     "checklist": {
       "activeTour": "Prima termina o chiudi la guida in corso.",
@@ -1703,7 +1702,6 @@
       "editComment": "Modifica commento",
       "editedAt": "Modificato {time}",
       "explainPassagePrompt": "Spiega questo passaggio di {citation}:\n\n«{quote}»",
-      "guestAuthor": "Tu",
       "guestLimitReached": "Questa scheda può contenere fino a {count, plural, one {# evidenziazione o nota} many {# evidenziazioni e note} other {# evidenziazioni e note}}. Crea un account per salvarne altre.",
       "guestMigrationComplete": "Evidenziazioni e note salvate.",
       "guestMigrationFailed": "Non è stato possibile salvare alcune evidenziazioni e note. Restano in questa scheda per un altro tentativo.",

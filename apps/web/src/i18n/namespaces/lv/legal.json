@@ -521,8 +521,7 @@
   },
   "guides": {
     "action": {
-      "replay": "Sākt no jauna",
-      "skip": "Izlaist"
+      "replay": "Sākt no jauna"
     },
     "checklist": {
       "activeTour": "Vispirms pabeidziet pašreizējo ceļvedi vai izejiet no tā.",
@@ -1703,7 +1702,6 @@
       "editComment": "Rediģēt komentāru",
       "editedAt": "Rediģēts {time}",
       "explainPassagePrompt": "Izskaidro šo {citation} fragmentu:\n\n„{quote}”",
-      "guestAuthor": "Jūs",
       "guestLimitReached": "Šajā cilnē var saglabāt līdz {count, plural, zero {# izcēlumiem un piezīmēm} one {# izcēlumam vai piezīmei} other {# izcēlumiem un piezīmēm}}. Lai saglabātu vairāk, izveidojiet kontu.",
       "guestMigrationComplete": "Izcēlumi un piezīmes saglabāti.",
       "guestMigrationFailed": "Dažus izcēlumus un piezīmes neizdevās saglabāt. Tie paliks šajā cilnē nākamajam mēģinājumam.",

@@ -2,50 +2,43 @@ import {
   addTransitionType,
   startTransition,
   useCallback,
-  useMemo,
   useState,
 } from "react";
 
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { getRouteApi, useNavigate } from "@tanstack/react-router";
-import { Result } from "better-result";
+import { panic, Result } from "better-result";
 import { useTranslations } from "use-intl";
 
-import {
-  isToggleableNativeToolBackendSlug,
-  loadCatalogue,
-  recommendedSlugsForJurisdictions,
-} from "@stll/catalogue";
 import { stellaToast } from "@stll/ui/toast";
 
 import {
   createProviderCredentialDraft,
   hasUsableProviderDrafts,
+  isProviderDraftReadyToCheck,
   serializeProviderDrafts,
 } from "@/components/ai-config-role-models.logic";
-import type {
-  ProviderCredentialDraft,
-  ProviderPreview,
-} from "@/components/ai-config-role-models.logic";
+import type { ProviderCredentialDraft } from "@/components/ai-config-role-models.logic";
 import {
   GUIDE_DRAWER_OPEN_SOURCES,
   useGuideDrawerStore,
 } from "@/features/guides/guide-drawer-store";
 import { useBrowserRegion } from "@/hooks/use-browser-region";
+import { useHydrationSafeDesktopPlatform } from "@/hooks/use-hydration-safe-desktop-platform";
 import { useSingleFlight } from "@/hooks/use-single-flight";
 import { useAnalytics } from "@/lib/analytics/provider";
 import { api } from "@/lib/api";
 import { authClient } from "@/lib/auth-client";
 import { refreshAuthQueries, sessionOptions } from "@/lib/auth-queries";
 import { invokeCapability } from "@/lib/capabilities/capability-request";
-import { installCatalogueEntry } from "@/lib/catalogue-install";
 import { detached } from "@/lib/detached";
-import { toAPIError, unwrapApiResponse } from "@/lib/errors/api";
+import { unwrapApiResponse } from "@/lib/errors/api";
 import { toAuthClientError } from "@/lib/errors/auth";
 import {
   notifyAuthClientError,
   notifyUserError,
 } from "@/lib/errors/user-toast";
+import { getDisplayName } from "@/lib/get-display-name";
 import { useIdempotentSubmit } from "@/lib/idempotency/use-idempotent-submit";
 import type { PracticeJurisdiction } from "@/lib/jurisdictions";
 import {
@@ -61,43 +54,41 @@ import { queryView } from "@/lib/query-view.logic";
 import { afterOnboardingNavigation } from "@/lib/redirect";
 import { useQueryViewError } from "@/lib/use-query-view";
 import { resourceMutation } from "@/lib/workspace-realtime";
-import { CatalogueDetailPreview } from "@/routes/onboarding/-components/catalogue-detail-preview";
-import { CatalogueStackPreview } from "@/routes/onboarding/-components/catalogue-stack-preview";
-import {
-  createCatalogueAutoSelectionPlan,
-  createCatalogueSetupPlan,
-  isCatalogueEntryAvailableDuringOnboarding,
-  reconcileCatalogueSlugsForJurisdictions,
-} from "@/routes/onboarding/-components/onboarding-catalogue-setup.logic";
+import { picturedCountries } from "@/routes/onboarding/-components/country-sources.logic";
 import {
   ONBOARDING_TRANSITION_TYPE,
   OnboardingLayout,
 } from "@/routes/onboarding/-components/onboarding-layout";
+import {
+  AppScene,
+  CountriesScene,
+  InviteScene,
+  ProviderScene,
+  SubscriptionScene,
+  TeamScene,
+} from "@/routes/onboarding/-components/onboarding-scenes";
+import type { OnboardingApp } from "@/routes/onboarding/-components/onboarding-scenes";
 import { onboardingStepIndex } from "@/routes/onboarding/-components/onboarding-steps.logic";
 import type { OnboardingStep } from "@/routes/onboarding/-components/onboarding-steps.logic";
-import { SidebarPreview } from "@/routes/onboarding/-components/sidebar-preview";
 import { AIStep } from "@/routes/onboarding/-components/steps/ai-step";
-import { CatalogueStep } from "@/routes/onboarding/-components/steps/catalogue-step";
-import type { DownloadTarget } from "@/routes/onboarding/-components/steps/download-step";
-import {
-  DownloadSetupPreview,
-  DownloadStep,
-} from "@/routes/onboarding/-components/steps/download-step";
+import { fingerprintProviderDraft } from "@/routes/onboarding/-components/steps/ai-step.logic";
+import type { AIChoice } from "@/routes/onboarding/-components/steps/ai-step.logic";
+import { DownloadStep } from "@/routes/onboarding/-components/steps/download-step";
 import { InviteStep } from "@/routes/onboarding/-components/steps/invite-step";
-import {
-  JurisdictionGlobePreview,
-  JurisdictionStep,
-} from "@/routes/onboarding/-components/steps/jurisdiction-step";
+import { JurisdictionStep } from "@/routes/onboarding/-components/steps/jurisdiction-step";
 import { OrganizationStep } from "@/routes/onboarding/-components/steps/organization-step";
 import { nativeToolDeployAvailabilityOptions } from "@/routes/onboarding/-queries";
 
 type WizardData = {
   orgName: string;
   practiceJurisdictions: PracticeJurisdiction[];
-  catalogueSlugs: string[];
   emails: string[];
   aiProviders: ProviderCredentialDraft[];
 };
+
+/** Read before the deployment has said which registers it cannot reach: the
+ *  one that needs its own configuration. */
+const UNCONFIRMED_BACKEND_SLUGS: ReadonlySet<string> = new Set(["edgar"]);
 
 const onboardingRouteApi = getRouteApi("/onboarding");
 
@@ -121,9 +112,13 @@ export const OnboardingWizard = () => {
     useQuery(nativeToolDeployAvailabilityOptions),
   );
   useQueryViewError(nativeToolView, "OnboardingWizard:query-2");
-  const nativeToolDeployAvailability =
-    nativeToolView.type === "items" ? nativeToolView.items : undefined;
+  const unavailableBackendSlugs =
+    nativeToolView.type === "items"
+      ? new Set(nativeToolView.items.unavailableNativeToolBackendSlugs)
+      : UNCONFIRMED_BACKEND_SLUGS;
   const userEmail = sessionData?.user.email ?? "";
+  const userName =
+    getDisplayName(sessionData?.user.name, userEmail) ?? userEmail;
   const [step, setStep] = useState<OnboardingStep>("organization");
   const navigateStep = (nextStep: OnboardingStep) => {
     startTransition(() => {
@@ -135,18 +130,18 @@ export const OnboardingWizard = () => {
       setStep(nextStep);
     });
   };
-  const [catalogueFocusedSlug, setCatalogueFocusedSlug] = useState<
-    string | null
-  >(null);
-  const [catalogueRemovedSlugs, setCatalogueRemovedSlugs] = useState<
-    readonly string[]
-  >([]);
-  const [downloadTarget, setDownloadTarget] =
-    useState<DownloadTarget>("desktop");
+  const [pointedApp, setPointedApp] = useState<OnboardingApp>("desktop");
+  // A subscription answers through the desktop app, so it leads only where
+  // there is one to install.
+  const hasDesktopApp = useHydrationSafeDesktopPlatform() !== "other";
+  const [chosenAI, setChosenAI] = useState<AIChoice | null>(null);
+  const aiChoice = chosenAI ?? (hasDesktopApp ? "subscription" : "key");
+  // The key the pictured provider turned down: until it changes, the picture
+  // shows no answer.
+  const [refusedKey, setRefusedKey] = useState<string | null>(null);
   const [data, setData] = useState<WizardData>(() => ({
     orgName: "",
     practiceJurisdictions: [],
-    catalogueSlugs: [],
     emails: [],
     aiProviders: [createProviderCredentialDraft()],
   }));
@@ -155,7 +150,7 @@ export const OnboardingWizard = () => {
     browserRegion: browserRegion || undefined,
     detectedCountry: sessionData?.user.detectedCountry,
   });
-  // Until the user picks, skips or confirms jurisdictions, the step offers
+  // Until the user picks or confirms jurisdictions, the step offers
   // the best suggestion for where they practise (it sharpens as the session
   // loads).
   const [jurisdictionsChosen, setJurisdictionsChosen] = useState(false);
@@ -168,100 +163,6 @@ export const OnboardingWizard = () => {
       : [{ countryCode: suggestedCountryCode, isPrimary: true }];
 
   const [isCreating, setIsCreating] = useState(false);
-
-  // Live preview state
-  const [previewOrgName, setPreviewOrgName] = useState("");
-  const [previewEmailCount, setPreviewEmailCount] = useState(0);
-  const [previewAiProviders, setPreviewAiProviders] = useState<
-    readonly ProviderPreview[]
-  >([]);
-  const unavailableNativeToolBackendSlugs: ReadonlySet<string> | undefined =
-    (() => {
-      if (!nativeToolDeployAvailability) {
-        return undefined;
-      }
-      return new Set(
-        nativeToolDeployAvailability.unavailableNativeToolBackendSlugs,
-      );
-    })();
-  // oxlint-disable-next-line no-manual-memo/no-manual-memo -- load-bearing, without this memo boundary the React Compiler does not cache this value
-  const onboardingCatalogueEntries = useMemo(
-    () =>
-      loadCatalogue().filter((entry) =>
-        isCatalogueEntryAvailableDuringOnboarding(entry, {
-          unavailableNativeToolBackendSlugs,
-        }),
-      ),
-    [unavailableNativeToolBackendSlugs],
-  );
-  // The selection is what the user kept, plus every stella entry recommended
-  // for their jurisdictions that they have not removed.
-  const recommendedSlugs = recommendedSlugsForJurisdictions(
-    new Set(
-      practiceJurisdictions.map((jurisdiction) =>
-        jurisdiction.countryCode.toUpperCase(),
-      ),
-    ),
-  );
-  const catalogueSlugs = createCatalogueAutoSelectionPlan({
-    recommendedEntries: onboardingCatalogueEntries.filter(
-      (entry) =>
-        (entry.kind !== "native-tool" ||
-          isToggleableNativeToolBackendSlug(entry.backendSlug)) &&
-        !(entry.kind === "native-tool" && entry.pinned) &&
-        recommendedSlugs.has(entry.slug),
-    ),
-    removedSlugs: catalogueRemovedSlugs,
-    selectedSlugs: data.catalogueSlugs,
-  }).selectedSlugs;
-
-  const continueFromJurisdiction = () => {
-    setData((currentData) => ({
-      ...currentData,
-      practiceJurisdictions,
-      catalogueSlugs: [
-        ...reconcileCatalogueSlugsForJurisdictions({
-          entries: onboardingCatalogueEntries,
-          practiceJurisdictions,
-          selectedSlugs: currentData.catalogueSlugs,
-        }),
-      ],
-    }));
-    setJurisdictionsChosen(true);
-    setCatalogueFocusedSlug(null);
-    navigateStep("catalogue");
-  };
-
-  const setCatalogueSlugRemoved = (slug: string, removed: boolean) => {
-    setCatalogueRemovedSlugs((currentSlugs) => {
-      const next = new Set(currentSlugs);
-      if (removed) {
-        next.add(slug);
-      } else {
-        next.delete(slug);
-      }
-      if (next.size === currentSlugs.length) {
-        return currentSlugs;
-      }
-      return [...next];
-    });
-  };
-
-  const markCatalogueSlugsRemoved = (slugs: readonly string[]) => {
-    if (slugs.length === 0) {
-      return;
-    }
-    setCatalogueRemovedSlugs((currentSlugs) => {
-      const next = new Set(currentSlugs);
-      for (const slug of slugs) {
-        next.add(slug);
-      }
-      if (next.size === currentSlugs.length) {
-        return currentSlugs;
-      }
-      return [...next];
-    });
-  };
 
   // oxlint-disable-next-line no-manual-memo/no-manual-memo -- load-bearing, without this memo boundary the React Compiler does not cache this value
   const executeSetup = useCallback(
@@ -375,58 +276,7 @@ export const OnboardingWizard = () => {
           }
         }
 
-        // Phase 1b: Install selected catalogue entries and persist
-        // explicit opt-outs for omitted default-on native tools. Runs
-        // in parallel; partial failure surfaces as a toast but doesn't
-        // block the rest of setup.
-        const catalogueEntries = loadCatalogue();
-        const catalogueSetupPlan = createCatalogueSetupPlan({
-          entries: catalogueEntries,
-          practiceJurisdictions: finalData.practiceJurisdictions,
-          selectedSlugs: finalData.catalogueSlugs,
-          unavailableNativeToolBackendSlugs,
-        });
-        const installTasks = catalogueSetupPlan.installSlugs.map(
-          async (slug) => {
-            const entry = catalogueEntries.find((e) => e.slug === slug);
-            if (!entry) {
-              return;
-            }
-            await installCatalogueEntry(entry);
-          },
-        );
-        const optOutTasks = catalogueSetupPlan.nativeToolOptOuts.map(
-          async (entry) => {
-            const { error } = await api.mcp["native-tools"]({
-              slug: entry.backendSlug,
-            }).patch({ enabled: false });
-            if (error) {
-              throw toAPIError(error);
-            }
-          },
-        );
-        const catalogueTasks = [...installTasks, ...optOutTasks];
-        if (catalogueTasks.length > 0) {
-          const catalogueResults = await Promise.allSettled(catalogueTasks);
-          const installResults = catalogueResults.slice(0, installTasks.length);
-          const failedInstallCount = installResults.filter(
-            (r) => r.status === "rejected",
-          ).length;
-          const failed = catalogueResults.filter(
-            (r) => r.status === "rejected",
-          ).length;
-          if (failed > 0) {
-            stellaToast.add({
-              title: t("onboarding.cataloguePartial", {
-                installed: String(installTasks.length - failedInstallCount),
-                failed: String(failed),
-              }),
-              type: "warning",
-            });
-          }
-        }
-
-        // Phase 2: Save AI config (BYOK) if user provided one
+        // Save the AI provider (BYOK) if the user gave one
         if (hasUsableProviderDrafts(finalData.aiProviders)) {
           const saveAIProviders = resourceMutation({
             mutation: "updateOrganizationAIConfig",
@@ -474,7 +324,7 @@ export const OnboardingWizard = () => {
           }
         }
 
-        // Phase 3: Send invitations
+        // Send invitations
         if (finalData.emails.length > 0) {
           const inviteResults = await Promise.all(
             finalData.emails.map(
@@ -521,259 +371,181 @@ export const OnboardingWizard = () => {
         setStep("download");
       });
     },
-    [
-      analytics,
-      createIntent,
-      queryClient,
-      setIsCreating,
-      t,
-      unavailableNativeToolBackendSlugs,
-    ],
+    [analytics, createIntent, queryClient, setIsCreating, t],
   );
 
-  let preview = (
-    <SidebarPreview
-      aiProviders={previewAiProviders}
-      chatActive={step === "ai"}
-      emailCount={previewEmailCount}
-      matterName=""
-      organizationName={previewOrgName}
-    />
-  );
-  if (step === "jurisdiction") {
-    preview = (
-      <JurisdictionGlobePreview
-        onChange={(chosen) => {
-          setData((d) => ({ ...d, practiceJurisdictions: chosen }));
-          setJurisdictionsChosen(true);
-        }}
-        selected={practiceJurisdictions}
-      />
-    );
-  } else if (step === "catalogue") {
-    const focusedEntry = catalogueFocusedSlug
-      ? onboardingCatalogueEntries.find(
-          (entry) => entry.slug === catalogueFocusedSlug,
-        )
-      : undefined;
-    if (focusedEntry) {
-      const installed = catalogueSlugs.includes(focusedEntry.slug);
-      preview = (
-        <CatalogueDetailPreview
-          entry={focusedEntry}
-          installed={installed}
-          onCancel={() => setCatalogueFocusedSlug(null)}
-          onConfirm={() => {
-            const next = new Set(catalogueSlugs);
-            if (installed) {
-              next.delete(focusedEntry.slug);
-              setCatalogueSlugRemoved(focusedEntry.slug, true);
-            } else {
-              next.add(focusedEntry.slug);
-              setCatalogueSlugRemoved(focusedEntry.slug, false);
-            }
-            setData((d) => ({ ...d, catalogueSlugs: [...next] }));
-            setCatalogueFocusedSlug(null);
-          }}
-        />
-      );
-    } else {
-      preview = (
-        <CatalogueStackPreview
-          entries={onboardingCatalogueEntries}
-          onFocus={setCatalogueFocusedSlug}
-          selectedSlugs={catalogueSlugs}
-        />
-      );
-    }
-  } else if (step === "download") {
-    preview = <DownloadSetupPreview target={downloadTarget} />;
-  }
-
-  // Land where the visitor was headed before signing up, or in chat.
-  const enterApp = () => {
-    detached(
-      navigate(afterOnboardingNavigation(redirectTo)),
-      "onboarding-wizard.navigate",
-    );
+  const chooseJurisdictions = (chosen: PracticeJurisdiction[]) => {
+    setData((current) => ({ ...current, practiceJurisdictions: chosen }));
+    setJurisdictionsChosen(true);
   };
 
-  const renderStep = () => {
-    if (step === "organization") {
+  /** Leaves the AI step with its answer. Only a confirmed key is kept for
+   *  the team; a key typed before changing one's mind is dropped. */
+  const settleAI = (answer: AIChoice | "skipped") => {
+    if (answer !== "key") {
+      setData((current) => ({
+        ...current,
+        aiProviders: [createProviderCredentialDraft()],
+      }));
+    }
+    navigateStep("invite");
+  };
+
+  switch (step) {
+    case "organization":
       return (
         <OnboardingLayout
-          currentStep={onboardingStepIndex("organization")}
-          preview={preview}
+          picture={<TeamScene teamName={data.orgName} />}
+          step={step}
         >
           <OrganizationStep
             defaultName={data.orgName}
-            onNameChange={setPreviewOrgName}
+            onNameChange={(orgName) => {
+              setData((current) => ({ ...current, orgName }));
+            }}
             onNext={({ name }) => {
-              setData((d) => ({
-                ...d,
-                orgName: name,
-              }));
-              setPreviewOrgName(name);
+              setData((current) => ({ ...current, orgName: name }));
               navigateStep("jurisdiction");
             }}
           />
         </OnboardingLayout>
       );
-    }
-
-    if (step === "jurisdiction") {
+    case "jurisdiction":
       return (
         <OnboardingLayout
-          currentStep={onboardingStepIndex("jurisdiction")}
-          onBack={() => navigateStep("organization")}
-          preview={preview}
+          picture={
+            <CountriesScene
+              countries={picturedCountries(
+                practiceJurisdictions,
+                unavailableBackendSlugs,
+              )}
+            />
+          }
+          step={step}
         >
           <JurisdictionStep
-            selected={practiceJurisdictions}
-            suggestedCountryCodes={suggestedCountryCodes}
-            onChange={(chosen) => {
-              setData((d) => ({ ...d, practiceJurisdictions: chosen }));
-              setJurisdictionsChosen(true);
-            }}
-            onNext={continueFromJurisdiction}
-            onSkip={() => {
-              setData((d) => ({
-                ...d,
-                catalogueSlugs: [],
-                practiceJurisdictions: [],
-              }));
-              setJurisdictionsChosen(true);
-              setCatalogueFocusedSlug(null);
-              navigateStep("catalogue");
-            }}
-          />
-        </OnboardingLayout>
-      );
-    }
-
-    if (step === "catalogue") {
-      return (
-        <OnboardingLayout
-          currentStep={onboardingStepIndex("catalogue")}
-          onBack={() => navigateStep("jurisdiction")}
-          preview={preview}
-        >
-          <CatalogueStep
-            focusedSlug={catalogueFocusedSlug}
-            onAdd={(slug) => {
-              setCatalogueSlugRemoved(slug, false);
-              setData((d) => {
-                if (d.catalogueSlugs.includes(slug)) {
-                  return d;
-                }
-                return { ...d, catalogueSlugs: [...d.catalogueSlugs, slug] };
-              });
-            }}
-            onFocusChange={setCatalogueFocusedSlug}
-            onNext={() => navigateStep("ai")}
-            onRemove={(slug) => {
-              setCatalogueSlugRemoved(slug, true);
-              setData((d) => ({
-                ...d,
-                catalogueSlugs: d.catalogueSlugs.filter((s) => s !== slug),
-              }));
-              if (catalogueFocusedSlug === slug) {
-                setCatalogueFocusedSlug(null);
-              }
-            }}
-            onSkip={() => {
-              markCatalogueSlugsRemoved(catalogueSlugs);
-              setData((d) => ({ ...d, catalogueSlugs: [] }));
+            onBack={() => navigateStep("organization")}
+            onChange={chooseJurisdictions}
+            onNext={() => {
+              chooseJurisdictions(practiceJurisdictions);
               navigateStep("ai");
             }}
-            practiceJurisdictions={practiceJurisdictions}
-            selectedSlugs={catalogueSlugs}
-            unavailableNativeToolBackendSlugs={
-              unavailableNativeToolBackendSlugs
+            selected={practiceJurisdictions}
+            suggestedCountryCodes={suggestedCountryCodes}
+          />
+        </OnboardingLayout>
+      );
+    case "ai": {
+      const pictured = data.aiProviders.at(0);
+      return (
+        <OnboardingLayout
+          picture={
+            <AIScene
+              choice={aiChoice}
+              pictured={pictured}
+              refusedKey={refusedKey}
+            />
+          }
+          step={step}
+        >
+          <AIStep
+            choice={aiChoice}
+            hasDesktopApp={hasDesktopApp}
+            onBack={() => navigateStep("jurisdiction")}
+            onChoose={setChosenAI}
+            onNext={() => settleAI(aiChoice)}
+            onProvidersChange={(aiProviders) => {
+              setData((current) => ({ ...current, aiProviders }));
+            }}
+            onRefused={(draft) => {
+              if (draft.provider === pictured?.provider) {
+                setRefusedKey(fingerprintProviderDraft(draft));
+              }
+            }}
+            onSkip={
+              chosenAI === "subscription"
+                ? undefined
+                : () => settleAI("skipped")
             }
+            providers={data.aiProviders}
           />
         </OnboardingLayout>
       );
     }
-
-    if (step === "invite") {
+    case "invite":
       return (
         <OnboardingLayout
-          currentStep={onboardingStepIndex("invite")}
-          preview={preview}
-          {...(isCreating ? {} : { onBack: () => navigateStep("ai") })}
+          picture={<InviteScene emails={data.emails} name={userName} />}
+          step={step}
         >
           <InviteStep
+            emails={data.emails}
             isSubmitting={isCreating}
-            onEmailCountChange={setPreviewEmailCount}
-            userEmail={userEmail}
-            onNext={({ emails }) => {
-              const finalData = {
-                ...data,
-                practiceJurisdictions,
-                catalogueSlugs: [...catalogueSlugs],
-                emails,
-              };
+            onBack={() => navigateStep("ai")}
+            onEmailsChange={(emails) => {
+              setData((current) => ({ ...current, emails }));
+            }}
+            onNext={(emails) => {
+              const finalData = { ...data, practiceJurisdictions, emails };
               setData(finalData);
               detached(
                 creationFlight.run(async () => await executeSetup(finalData)),
                 "onboarding-wizard.execute-setup",
               );
             }}
+            userEmail={userEmail}
           />
         </OnboardingLayout>
       );
-    }
-
-    if (step === "ai") {
+    // The organization exists by now, so there is no way back and nothing
+    // further to run: the main action lands the person in the app.
+    case "download":
       return (
-        <OnboardingLayout
-          currentStep={onboardingStepIndex("ai")}
-          onBack={() => navigateStep("catalogue")}
-          preview={preview}
-        >
-          <AIStep
-            onNext={() => navigateStep("invite")}
-            onPreviewChange={setPreviewAiProviders}
-            onProvidersChange={(aiProviders) => {
-              setData((d) => ({ ...d, aiProviders }));
+        <OnboardingLayout picture={<AppScene app={pointedApp} />} step={step}>
+          <DownloadStep
+            onNext={() => {
+              // Set before navigating: the sidebar that owns the drawer
+              // mounts with the chat route and reads the store on first
+              // render.
+              openGuideDrawer(GUIDE_DRAWER_OPEN_SOURCES.onboarding);
+              // Land where the visitor was headed before signing up, or in
+              // chat.
+              detached(
+                navigate(afterOnboardingNavigation(redirectTo)),
+                "onboarding-wizard.navigate",
+              );
             }}
-            onSkip={() => {
-              setData((d) => ({
-                ...d,
-                aiProviders: [createProviderCredentialDraft()],
-              }));
-              setPreviewAiProviders([]);
-              navigateStep("invite");
-            }}
-            providers={data.aiProviders}
+            onPoint={setPointedApp}
           />
         </OnboardingLayout>
       );
-    }
+    default:
+      step satisfies never;
+      return panic("Unhandled onboarding step");
+  }
+};
 
-    // step === "download": the org already exists by this point, so there
-    // is no back affordance and no further setup to run — the buttons just
-    // land the user in the app.
-    return (
-      <OnboardingLayout
-        currentStep={onboardingStepIndex("download")}
-        preview={preview}
-      >
-        <DownloadStep
-          onSelect={setDownloadTarget}
-          selected={downloadTarget}
-          onNext={() => {
-            // Set before navigating: the sidebar that owns the drawer mounts
-            // with the chat route and reads the store on first render.
-            openGuideDrawer(GUIDE_DRAWER_OPEN_SOURCES.onboarding);
-            enterApp();
-          }}
-          onSkip={enterApp}
-        />
-      </OnboardingLayout>
-    );
-  };
-
-  return renderStep();
+/** The AI step's picture follows the choice: a subscription answers at once,
+ *  a key once there is one the provider has not turned down. */
+const AIScene = ({
+  choice,
+  pictured,
+  refusedKey,
+}: {
+  choice: AIChoice;
+  pictured: ProviderCredentialDraft | undefined;
+  refusedKey: string | null;
+}) => {
+  if (choice === "subscription") {
+    return <SubscriptionScene />;
+  }
+  return pictured === undefined ? null : (
+    <ProviderScene
+      connected={
+        isProviderDraftReadyToCheck(pictured) &&
+        fingerprintProviderDraft(pictured) !== refusedKey
+      }
+      provider={pictured.provider}
+    />
+  );
 };

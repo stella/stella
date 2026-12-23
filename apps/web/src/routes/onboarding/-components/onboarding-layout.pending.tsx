@@ -1,35 +1,117 @@
-import type { ReactNode } from "react";
+import type {
+  ComponentProps,
+  ComponentType,
+  ReactNode,
+  Ref,
+  SVGProps,
+} from "react";
 
-import { FlutedGlass } from "@stll/ui/fluted-glass";
+import { SetupStage } from "@stll/ui/setup-frame";
+import { StellaWordmarkLatin } from "@stll/ui/stella-wordmark";
+import { cn } from "@stll/ui/utils";
 
+import { ThemeLanguagePickerPending } from "@/components/theme-language-picker.pending";
+
+import { onboardingGlass } from "./onboarding-steps.logic";
+import type { OnboardingStep } from "./onboarding-steps.logic";
+
+/** Where a picture of one group sits: in the middle of the stage, or on a
+ *  phone from its top and off its lower edge. */
+export const ONBOARDING_PICTURE_CLASS_NAME =
+  "absolute inset-x-6 top-6 bottom-0 flex flex-col items-center md:inset-y-0 md:justify-center";
+
+type OnboardingLayoutShellProps = {
+  children: ReactNode;
+  glass: Pick<ComponentProps<typeof SetupStage>, "placement" | "variant">;
+  /** First on the screen at every width: where the person is in setup, or on
+   *  a screen of its own whose screen it is. */
+  header: ReactNode;
+  /** The product at work on what the step asks. */
+  picture: ReactNode;
+  /** Holds what scrolls: itself on a phone, its last child on a wide window. */
+  scrolledRef?: Ref<HTMLDivElement>;
+};
+
+const COLUMN_CLASS_NAME = "mx-auto w-full max-w-115";
+
+/**
+ * An onboarding step: where the person is, the picture, and the text with its
+ * answer, in the order a screen reader hears them. On a wide window the
+ * picture stands beside the two others and only the text scrolls, where a step
+ * is taller than the window. On a phone the picture scrolls away with the text,
+ * so an open keyboard leaves room for the field.
+ */
 export const OnboardingLayoutShell = ({
   children,
-  preview,
-}: {
-  children: ReactNode;
-  preview: ReactNode;
-}) => (
-  <div className="flex h-dvh overflow-hidden" data-slot="onboarding-layout">
-    {/* Left: form. overflow-y-auto so tall steps (AI provider/model
-        picker, invite form) stay scrollable on short viewports
-        instead of clipping the footer controls. */}
-    <div className="flex w-full flex-col overflow-y-auto px-6 pt-[8svh] pb-10 md:w-1/2 md:px-12 md:pt-[10svh] lg:px-20">
-      <div
-        className="relative mx-auto flex min-h-0 w-full flex-1 flex-col"
-        style={{ maxWidth: 460 }}
-      >
-        {children}
-      </div>
+  glass,
+  header,
+  picture,
+  scrolledRef,
+}: OnboardingLayoutShellProps) => (
+  <div
+    className="flex h-dvh flex-col overflow-hidden md:grid md:grid-cols-2 md:grid-rows-[auto_minmax(0,1fr)]"
+    data-slot="onboarding-layout"
+  >
+    <div className="shrink-0 px-6 pt-[max(--spacing(4),var(--safe-area-top))] pb-3 md:px-12 md:pt-[10svh] md:pb-10 lg:px-20">
+      <div className={COLUMN_CLASS_NAME}>{header}</div>
     </div>
-
-    {/* Right: preview — matches left column's vertical padding so the
-        floating Theme/Language buttons (top-4) and the back arrow
-        have breathing room above the card. */}
-    <div className="bg-muted relative hidden items-center justify-center overflow-hidden px-6 pt-[10svh] pb-10 md:flex md:w-1/2">
-      <FlutedGlass />
-      <div className="relative z-10 flex h-full w-full items-center justify-center">
-        {preview}
+    {/* A field that gets the focus comes to stand clear of the actions, with
+        its label. */}
+    <div
+      className="flex min-h-0 flex-1 scroll-pt-12 scroll-pb-24 flex-col overflow-y-auto md:contents"
+      ref={scrolledRef}
+    >
+      <SetupStage
+        {...glass}
+        className="h-[32svh] shrink-0 md:col-start-2 md:row-span-2 md:row-start-1 md:h-auto"
+      >
+        {picture}
+      </SetupStage>
+      <div className="flex shrink-0 grow scroll-pt-12 scroll-pb-24 flex-col px-6 pt-4 [--setup-foot:max(--spacing(6),var(--safe-area-bottom))] md:min-h-0 md:overflow-y-auto md:px-12 md:pt-0 md:[--setup-foot:--spacing(10)] lg:px-20">
+        <div className={cn(COLUMN_CLASS_NAME, "flex min-h-0 flex-1 flex-col")}>
+          {children}
+        </div>
       </div>
     </div>
   </div>
+);
+
+/** What assistive technology finds as the page, in every one of its states. */
+export const SetupMain = ({ children }: { children: ReactNode }) => (
+  <main className="min-w-0 flex-1">{children}</main>
+);
+
+export type SetupPageShellProps = {
+  children: ReactNode;
+  /** Which light of the glass the page stands in, as the step of that name. */
+  light: OnboardingStep;
+  /** Unset while the page loads. */
+  picker?: ReactNode;
+  picture: ReactNode;
+  wordmark?: ComponentType<SVGProps<SVGSVGElement>>;
+};
+
+/** A setup page of its own, such as an invitation: with no steps to show, it
+ *  says whose page it is, and how it looks and speaks. */
+export const SetupPageShell = ({
+  children,
+  light,
+  picker,
+  picture,
+  wordmark: Wordmark = StellaWordmarkLatin,
+}: SetupPageShellProps) => (
+  <SetupMain>
+    <OnboardingLayoutShell
+      glass={onboardingGlass(light)}
+      header={
+        <div className="flex items-center justify-between gap-3">
+          <Wordmark className="text-foreground h-5 w-auto" />
+          {picker ?? <ThemeLanguagePickerPending />}
+        </div>
+      }
+      picture={picture}
+    >
+      {children}
+    </OnboardingLayoutShell>
+  </SetupMain>
 );

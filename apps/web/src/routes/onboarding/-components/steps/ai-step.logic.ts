@@ -1,5 +1,3 @@
-import { panic } from "better-result";
-
 import { isOptionalModelOverrideGroup } from "@stll/ai-catalog";
 
 import type { ProviderRowStatus } from "@/components/ai-config-providers-editor";
@@ -12,12 +10,18 @@ import {
 } from "@/components/ai-config-role-models.logic";
 import type {
   ProviderCredentialDraft,
-  ProviderPreview,
   ProviderValue,
   RoleValue,
 } from "@/components/ai-config-role-models.logic";
 
-type FingerprintedRowStatus = Exclude<ProviderRowStatus, "idle" | "saved">;
+/** Whose AI account answers: each person's own subscription, through the
+ *  desktop app, or one API key for the whole team. */
+export type AIChoice = "key" | "subscription";
+
+type FingerprintedRowStatus = Exclude<
+  ProviderRowStatus,
+  "idle" | "invalid" | "saved"
+>;
 
 export type RowState =
   | { status: "idle"; savedKey?: never }
@@ -26,6 +30,12 @@ export type RowState =
       // Fingerprint of the key this validation attempt checked. Any edit
       // resets the row to "idle", which cannot retain a stale fingerprint.
       savedKey: string;
+    }
+  | {
+      status: "invalid";
+      savedKey: string;
+      /** The provider's own words, where it gave any. */
+      refusal: string | null;
     };
 
 export type RowStateMap = Record<ProviderValue, RowState>;
@@ -44,17 +54,10 @@ export const unservedOptionalRoles = (
       !providers.some((provider) => isProviderRoleSupported(provider, role)),
   );
 
-export const canContinueWithProviderConfiguration = ({
-  providers,
-  hasAnyConfirmed,
-  allProvidersConfirmed,
-}: {
-  providers: readonly ProviderValue[];
-  hasAnyConfirmed: boolean;
-  allProvidersConfirmed: boolean;
-}): boolean =>
-  hasAnyConfirmed &&
-  allProvidersConfirmed &&
+/** Whether `providers` together serve every role an organization needs. */
+export const servesRequiredRoles = (
+  providers: readonly ProviderValue[],
+): boolean =>
   ROLE_KEYS.every(
     (role) =>
       isOptionalModelOverrideGroup(role) ||
@@ -83,41 +86,6 @@ export const isProviderRowConfirmed = (
   return (
     draft.provider !== "openai_compatible" || draft.savedModels === "validated"
   );
-};
-
-/** Whether a row stands for a provider that was checked or saved. */
-export const isProviderRowKnown = (
-  draft: ProviderCredentialDraft,
-  state: RowState,
-): boolean => state.status === "valid" || isStoredProviderDraft(draft);
-
-export const createProviderPreview = (
-  providers: readonly ProviderCredentialDraft[],
-  rowStates: RowStateMap,
-): ProviderPreview[] => {
-  const items: ProviderPreview[] = [];
-  for (const draft of providers) {
-    const state = rowStates[draft.provider];
-    switch (state.status) {
-      case "checking":
-      case "invalid":
-        items.push({ provider: draft.provider, status: state.status });
-        break;
-      case "valid":
-        items.push({ provider: draft.provider, status: "valid" });
-        break;
-      case "idle":
-        if (isStoredProviderDraft(draft)) {
-          items.push({ provider: draft.provider, status: "valid" });
-        }
-        break;
-      default: {
-        state satisfies never;
-        return panic(`Unhandled state: ${String(state)}`);
-      }
-    }
-  }
-  return items;
 };
 
 const PROVIDER_KEY_PREVIEW_LEN = 8;
