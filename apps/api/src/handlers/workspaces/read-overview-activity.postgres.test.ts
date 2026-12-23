@@ -157,7 +157,8 @@ describe.skipIf(process.env["STELLA_RUN_POSTGRES_TESTS"] !== "true")(
             for (const size of SIZES) {
               // Entities that are gone, versions without an entity id, one
               // document that is edited again and again, and contacts that are
-              // gone, beside a matter and an organization with much more.
+              // gone, beside a matter and an organization with much more. Some
+              // entries come from before the category was stored.
               // db-await-in-loop: each size is measured after the one before
               await db.execute(sql`
                 INSERT INTO ${auditLogs} (
@@ -177,7 +178,8 @@ describe.skipIf(process.env["STELLA_RUN_POSTGRES_TESTS"] !== "true")(
                     ELSE jsonb_build_object('name', jsonb_build_object(
                       'old', 'Draft', 'new', 'Agreement')) END,
                   'user',
-                  CASE WHEN n % 4 = 3 THEN 'team' ELSE 'documents' END,
+                  CASE WHEN n % 8 = 0 THEN NULL WHEN n % 4 = 3 THEN 'team'
+                    ELSE 'documents' END,
                   timestamptz '2026-01-01 00:00:00Z' - n * interval '1 second'
                 FROM generate_series(${seeded + 1}::int, ${size}::int) AS n
               `);

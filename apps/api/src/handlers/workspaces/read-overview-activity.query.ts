@@ -6,6 +6,7 @@ import {
   inArray,
   isNull,
   ne,
+  notInArray,
   or,
   type SQL,
   sql,
@@ -40,11 +41,12 @@ import { AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
 import {
   auditReadActivityActionSql,
   auditReadChangesSql,
+  newestAuditRows,
 } from "@/api/lib/audit-log-details";
 import type { AuditReadContext } from "@/api/lib/audit-log-details";
 import type { SafeId } from "@/api/lib/branded-types";
 import { createTimestampIdCursorCodec } from "@/api/lib/db-pagination";
-import { readBounded } from "@/api/lib/db/read-bounded";
+import { boundedReadLimit, readBounded } from "@/api/lib/db/read-bounded";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import type { FeatureAccessSnapshot } from "@/api/lib/feature-access/policy";
 import { createCursorPage } from "@/api/lib/pagination";
@@ -83,6 +85,12 @@ const contactSnapshotAuditLogs = alias(
 );
 
 type ActivityCategory = Exclude<MatterActivityCategory, "all">;
+
+const ENTITY_ACTIVITY_RESOURCE_TYPES = [
+  AUDIT_RESOURCE_TYPE.ENTITY,
+  AUDIT_RESOURCE_TYPE.ENTITY_VERSION,
+  AUDIT_RESOURCE_TYPE.FIELD,
+] as const;
 
 export type ActivityChangedField =
   | "dueDate"
@@ -398,6 +406,10 @@ end`;
   };
 };
 
+type CategoryRows =
+  | { type: "one-walk"; condition: SQL | undefined }
+  | { type: "two-walks"; stored: SQL | undefined; legacy: SQL | undefined };
+
 const createActivityExpressions = (context: AuditReadContext) => {
   const projectedChanges = auditReadChangesSql(context, auditLogs);
   const projectedContactChanges = auditReadChangesSql(
@@ -420,11 +432,7 @@ const createActivityExpressions = (context: AuditReadContext) => {
   } = createEntitySnapshotExpressions(context);
   const taskEntityResourceCondition = () =>
     and(
-      inArray(auditLogs.resourceType, [
-        AUDIT_RESOURCE_TYPE.ENTITY,
-        AUDIT_RESOURCE_TYPE.ENTITY_VERSION,
-        AUDIT_RESOURCE_TYPE.FIELD,
-      ]),
+      inArray(auditLogs.resourceType, ENTITY_ACTIVITY_RESOURCE_TYPES),
       sql`${legacyResourceKind()} = 'task'`,
     ) ?? sql`false`;
 
@@ -511,11 +519,7 @@ end`;
           or(
             eq(auditLogs.resourceType, AUDIT_RESOURCE_TYPE.USER_FILE),
             and(
-              inArray(auditLogs.resourceType, [
-                AUDIT_RESOURCE_TYPE.ENTITY,
-                AUDIT_RESOURCE_TYPE.ENTITY_VERSION,
-                AUDIT_RESOURCE_TYPE.FIELD,
-              ]),
+              inArray(auditLogs.resourceType, ENTITY_ACTIVITY_RESOURCE_TYPES),
               sql`coalesce(${legacyResourceKind()}, '') <> 'task'`,
             ),
           ) ?? sql`false`
@@ -523,11 +527,7 @@ end`;
       case "tasks":
         return (
           and(
-            inArray(auditLogs.resourceType, [
-              AUDIT_RESOURCE_TYPE.ENTITY,
-              AUDIT_RESOURCE_TYPE.ENTITY_VERSION,
-              AUDIT_RESOURCE_TYPE.FIELD,
-            ]),
+            inArray(auditLogs.resourceType, ENTITY_ACTIVITY_RESOURCE_TYPES),
             sql`${legacyResourceKind()} = 'task'`,
           ) ?? sql`false`
         );
@@ -567,6 +567,78 @@ end`;
     }
   };
 
+  /**
+   * The rows of a category. Each side of `two-walks` fixes its category, so an
+   * index hands its rows out newest first and the walk ends with the page. One
+   * condition for both sides leaves no such index: the planner may then read
+   * and sort everything the matter has left.
+   */
+  const categoryRows = (category: MatterActivityCategory): CategoryRows => {
+    switch (category) {
+      case "all":
+        return { type: "one-walk", condition: undefined };
+      case "tasks":
+        // A task's entry counts whatever category it was stored with, so its
+        // rows have no category to walk by.
+        return {
+          type: "one-walk",
+          condition: or(
+            eq(auditLogs.activityCategory, category),
+            and(
+              isNull(auditLogs.activityCategory),
+              legacyCategoryCondition(category),
+            ),
+            taskEntityResourceCondition(),
+          ),
+        };
+      case "documents":
+        return {
+          type: "two-walks",
+          stored: and(
+            eq(auditLogs.activityCategory, category),
+            or(
+              notInArray(
+                auditLogs.resourceType,
+                ENTITY_ACTIVITY_RESOURCE_TYPES,
+              ),
+              sql`coalesce(${legacyResourceKind()}, '') <> 'task'`,
+            ),
+          ),
+          legacy: and(
+            isNull(auditLogs.activityCategory),
+            legacyCategoryCondition(category),
+          ),
+        };
+      case "automation":
+        return {
+          type: "two-walks",
+          stored: eq(auditLogs.activityCategory, category),
+          legacy: and(
+            isNull(auditLogs.activityCategory),
+            or(
+              ne(auditLogs.performerType, "user"),
+              legacyCategoryCondition(category),
+            ),
+          ),
+        };
+      case "matter":
+      case "team":
+      case "court":
+      case "correspondence":
+        return {
+          type: "two-walks",
+          stored: eq(auditLogs.activityCategory, category),
+          legacy: and(
+            isNull(auditLogs.activityCategory),
+            legacyCategoryCondition(category),
+          ),
+        };
+      default:
+        category satisfies never;
+        return panic(`Unhandled category: ${String(category)}`);
+    }
+  };
+
   const activityActionCondition = (action: MatterActivityAction): SQL => {
     if (action === "all") {
       return sql`true`;
@@ -583,13 +655,12 @@ end`;
     siblingDeletedEntityName,
     siblingDeletedEntityMimeType,
     legacyResourceKind,
-    taskEntityResourceCondition,
     legacyWorkspaceTeamEvent,
     auditReviewDocumentName,
     auditCorrespondenceSubject,
     teamContactNameSnapshot,
     teamUserIdSnapshot,
-    legacyCategoryCondition,
+    categoryRows,
     activityActionCondition,
     activityColumns,
   };
@@ -716,13 +787,16 @@ const normalizeActivityReadWindow = (
   read: ReadOverviewActivityOptions["read"],
 ) => {
   switch (read.type) {
-    case "page":
-      return {
-        limit: normalizeTenantPageLimit(read.limit),
-        cursorValue: read.cursor,
-      };
+    case "page": {
+      const limit = normalizeTenantPageLimit(read.limit);
+      return { limit, rowLimit: limit + 1, cursorValue: read.cursor };
+    }
     case "export":
-      return { limit: read.cap, cursorValue: null };
+      return {
+        limit: read.cap,
+        rowLimit: boundedReadLimit(read.cap),
+        cursorValue: null,
+      };
     default: {
       read satisfies never;
       return panic("Unsupported activity read mode");
@@ -751,20 +825,19 @@ const readOverviewActivity = async ({
       siblingDeletedEntityName,
       siblingDeletedEntityMimeType,
       legacyResourceKind,
-      taskEntityResourceCondition,
       legacyWorkspaceTeamEvent,
       auditReviewDocumentName,
       auditCorrespondenceSubject,
       teamContactNameSnapshot,
       teamUserIdSnapshot,
-      legacyCategoryCondition,
+      categoryRows,
       activityActionCondition,
       activityColumns,
     } = createActivityExpressions({
       featureAccessSnapshot,
       principal: { organizationId, userId },
     });
-    const { limit, cursorValue } = normalizeActivityReadWindow(read);
+    const { limit, rowLimit, cursorValue } = normalizeActivityReadWindow(read);
     const fromDate =
       filters.from === null ? null : timestampMicroseconds(filters.from);
     const toExclusiveDate =
@@ -821,42 +894,6 @@ const readOverviewActivity = async ({
       );
     }
 
-    if (filters.category === "automation") {
-      conditions.push(
-        or(
-          eq(auditLogs.activityCategory, "automation"),
-          and(
-            isNull(auditLogs.activityCategory),
-            or(
-              ne(auditLogs.performerType, "user"),
-              legacyCategoryCondition("automation"),
-            ),
-          ),
-        ) ?? sql`false`,
-      );
-    } else if (filters.category !== "all") {
-      const legacyCondition = legacyCategoryCondition(filters.category);
-      const storedOrLegacyCategory =
-        or(
-          eq(auditLogs.activityCategory, filters.category),
-          and(isNull(auditLogs.activityCategory), legacyCondition),
-        ) ?? sql`false`;
-      if (filters.category === "tasks") {
-        conditions.push(
-          or(storedOrLegacyCategory, taskEntityResourceCondition()) ??
-            sql`false`,
-        );
-      } else if (filters.category === "documents") {
-        conditions.push(
-          and(
-            storedOrLegacyCategory,
-            sql`NOT coalesce(${taskEntityResourceCondition()}, false)`,
-          ) ?? sql`false`,
-        );
-      } else {
-        conditions.push(storedOrLegacyCategory);
-      }
-    }
     if (cursor) {
       const cursorCondition = filteredCursor.keysetAfter({
         cursor,
@@ -870,6 +907,15 @@ const readOverviewActivity = async ({
 
     const result = yield* Result.await(
       safeDb(async (tx) => {
+        const category = categoryRows(filters.category);
+        const inScope = allOf(conditions);
+        const pageRows = newestAuditRows(tx, {
+          limit: rowLimit,
+          walks:
+            category.type === "one-walk"
+              ? [and(inScope, category.condition)]
+              : [and(inScope, category.stored), and(inScope, category.legacy)],
+        });
         const query = tx
           .select({
             action: sql<VisibleActivityAction>`${auditLogs.action}`,
@@ -915,14 +961,13 @@ const readOverviewActivity = async ({
             teamUserIdSnapshot: teamUserIdSnapshot(),
             userId: auditLogs.userId,
           })
-          .from(auditLogs)
-          .where(allOf(conditions))
+          .from(pageRows)
           .orderBy(desc(auditLogs.createdAt), desc(auditLogs.id));
 
         const bounded =
           read.type === "export"
             ? await readBounded(query, read.cap)
-            : { type: "complete" as const, rows: await query.limit(limit + 1) };
+            : { type: "complete" as const, rows: await query.limit(rowLimit) };
         if (bounded.type === "overflow") {
           return bounded;
         }
