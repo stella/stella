@@ -1260,7 +1260,9 @@ const tagLoadedShard = async (
     return recorded.stop;
   }
   if (!recorded.value) {
-    return panic(`Shard ${row.shardId} was loaded but its mark failed`);
+    return ledgerMismatch(
+      `Shard ${row.shardId} is not loaded any more: a restore wrote over it`,
+    );
   }
   context.log("case_law.bulk_load.shard_marked", {
     shardId: row.shardId,

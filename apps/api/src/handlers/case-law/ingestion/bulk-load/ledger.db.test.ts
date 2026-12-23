@@ -503,6 +503,7 @@ test("a part is loaded only once every shard a load opened is marked", async () 
 });
 
 test("a restored shard is not loaded and does not open again, whatever its checkpoint held", async () => {
+  const shardKey = key;
   const load = {
     sourceId: SOURCE_ID,
     runId: key.runId,
@@ -528,6 +529,23 @@ test("a restored shard is not loaded and does not open again, whatever its check
       true,
     );
     await inGate(async (tx) => await markBulkPartRestoredTx(tx, load));
+    expect(await inTx(async (tx) => await isBulkPartLoadedTx(tx, load))).toBe(
+      false,
+    );
+    // A finalizer that read the shard before the restore writes after it.
+    const retained = {
+      location: TEST_EXTRACT,
+      manifest: null,
+      outcome: "retained-unversioned",
+    } as const;
+    for (const late of [undefined, retained]) {
+      expect(
+        // db-await-in-loop: each late mark is one case
+        await inTx(
+          async (tx) => await markBulkLoadShardObjectsTx(tx, shardKey, late),
+        ),
+      ).toBe(false);
+    }
     expect(await inTx(async (tx) => await isBulkPartLoadedTx(tx, load))).toBe(
       false,
     );

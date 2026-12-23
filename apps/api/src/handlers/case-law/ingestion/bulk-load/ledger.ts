@@ -95,6 +95,8 @@ const shardWhere = ({ sourceId, runId, shardId }: BulkLoadShardKey) =>
     eq(caseLawBulkLoadShards.shardId, shardId),
   );
 
+const isNotRestored = sql`${caseLawBulkLoadShards.finalization} ->> 'outcome' IS DISTINCT FROM 'restored'`;
+
 const updateBulkLoadShardTx = async (
   tx: Transaction,
   key: BulkLoadShardKey,
@@ -418,7 +420,8 @@ export const recordBulkLoadChunkTx = async (
  * Record that a loaded shard's objects carry the loaded tag, so their expiry
  * may take them. Only a shard whose every decision committed may be marked
  * (`case_law_bulk_load_shards_marked`); marking again keeps the first time.
- * False when the shard is not loaded, or no load opened it.
+ * False when the shard is not loaded, no load opened it, or a restore wrote
+ * over it since: that mark stays.
  */
 export const markBulkLoadShardObjectsTx = async (
   tx: Transaction,
@@ -436,7 +439,7 @@ export const markBulkLoadShardObjectsTx = async (
       : {
           objectsMarkedAt: sql`COALESCE(${shards.objectsMarkedAt}, now())`,
         },
-    where: isNotNull(shards.loadedAt),
+    where: and(isNotNull(shards.loadedAt), isNotRestored),
   });
   return marked.length === 1;
 };
@@ -474,7 +477,7 @@ export const markBulkPartRestoredTx = async (
         eq(caseLawBulkLoadShards.runId, runId),
         eq(caseLawBulkLoadShards.extract, extract),
         eq(caseLawBulkLoadShards.part, part),
-        sql`${finalization} ->> 'outcome' IS DISTINCT FROM 'restored'`,
+        isNotRestored,
       ),
     );
 };
