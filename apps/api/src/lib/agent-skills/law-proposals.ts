@@ -13,7 +13,6 @@ import {
   signals,
 } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
-import { canEditActiveSkill } from "@/api/lib/agent-skills/access";
 import { prepareSkillCitations } from "@/api/lib/agent-skills/citations";
 import {
   draftSkillLawProposal,
@@ -23,6 +22,7 @@ import {
   publicationInstant,
   publicationTiming,
 } from "@/api/lib/agent-skills/law-publication-date";
+import { memberMayEditSkill } from "@/api/lib/agent-skills/member-edit-access";
 import { publishSkillProposal } from "@/api/lib/agent-skills/publish-proposal";
 import { loadLatestSkillRevision } from "@/api/lib/agent-skills/revisions";
 import { recordAIExecution } from "@/api/lib/ai-execution/execution-records";
@@ -45,9 +45,7 @@ import {
   legislationPublicReadDb,
   type LegislationReadDb,
 } from "@/api/lib/legislation-public-read-db";
-import { isMemberRole } from "@/api/lib/member-roles";
 import { logger } from "@/api/lib/observability/logger";
-import { sessionMemberRole } from "@/api/lib/permission-authorization";
 import { createRootMembershipScopedDb } from "@/api/lib/root-scoped-db";
 import { brandPersistedUserId } from "@/api/lib/safe-id-boundaries";
 import type { SchedulerDb } from "@/api/lib/scheduler/types";
@@ -141,41 +139,14 @@ const retire = async (tx: Transaction, job: Job) => {
 };
 
 /** Use live membership and the same binding reach as interactive review. */
-const mayEdit = async (job: Job, userId: SafeId<"user">) => {
-  const scoped = createRootMembershipScopedDb({
-    organizationId: job.organizationId,
-    userId,
-  });
-  const [entry] = await scoped(
+const mayEdit = async (
+  { organizationId, skillId }: Job,
+  userId: SafeId<"user">,
+) => {
+  const scoped = createRootMembershipScopedDb({ organizationId, userId });
+  return await scoped(
     async (tx) =>
-      await tx
-        .select({
-          role: member.role,
-          origin: skills.origin,
-          scope: skills.scope,
-          skillUserId: skills.userId,
-          boundClientId: skills.boundClientId,
-          boundWorkspaceId: skills.boundWorkspaceId,
-        })
-        .from(skills)
-        .innerJoin(
-          member,
-          and(
-            eq(member.organizationId, skills.organizationId),
-            eq(member.userId, userId),
-          ),
-        )
-        .where(skillPredicate(job))
-        .limit(1),
-  );
-  return (
-    entry !== undefined &&
-    isMemberRole(entry.role) &&
-    canEditActiveSkill({
-      ...entry,
-      memberRole: sessionMemberRole(entry.role),
-      userId,
-    })
+      await memberMayEditSkill(tx, { organizationId, skillId, userId }),
   );
 };
 

@@ -85,6 +85,22 @@ export const SKILL_PACKAGE_SKILL_NOT_FOUND_CODE =
 export const SKILL_STATES = ["published", "draft"] as const;
 export type SkillState = (typeof SKILL_STATES)[number];
 
+type ShownSkillCopyOptions = {
+  /** A reader asked to look at the unpublished changes. */
+  lookAtDraft: boolean;
+  mayEditContent: boolean;
+};
+
+/**
+ * Which copy of a skill a person is shown and tries out: its editors the one
+ * they are working on, everyone else the published one.
+ */
+export const shownSkillCopy = ({
+  lookAtDraft,
+  mayEditContent,
+}: ShownSkillCopyOptions): SkillState =>
+  mayEditContent || lookAtDraft ? "draft" : "published";
+
 /** How a file of a skill's draft differs from the published folder. */
 export type SkillDraftFileChange = "added" | "changed" | "deleted" | "renamed";
 

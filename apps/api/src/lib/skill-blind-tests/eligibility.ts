@@ -1,6 +1,7 @@
 import { panic, Result } from "better-result";
 import { and, eq, inArray, or, sql } from "drizzle-orm";
 
+import { shownSkillCopy } from "@stll/api-contract";
 import type { SkillBlindTestRefusal } from "@stll/api-contract/skill-blind-test";
 import type { PermissionInput } from "@stll/permissions";
 
@@ -17,6 +18,7 @@ import {
   skillBindingAllows,
 } from "@/api/lib/agent-skills/binding";
 import { isSkillText } from "@/api/lib/agent-skills/file-changes";
+import { memberMayEditSkill } from "@/api/lib/agent-skills/member-edit-access";
 import { readSkillSnapshot } from "@/api/lib/agent-skills/skill-snapshot";
 import { admitsWorkspaceStatus } from "@/api/lib/auth/accessible-workspace";
 import type { SafeId } from "@/api/lib/branded-types";
@@ -161,11 +163,22 @@ export const loadBlindTestSkill = async (
   if (Result.isError(scope)) {
     return Result.err(scope.error);
   }
+  const mayEditContent = await safeDb(
+    async (tx) =>
+      await memberMayEditSkill(tx, { organizationId, skillId, userId }),
+  );
+  if (Result.isError(mayEditContent)) {
+    return Result.err(mayEditContent.error);
+  }
   const snapshot = await readSkillSnapshot(safeDb, {
     organizationId,
     skillId,
-    // An author tests the text on their page, before it is published too.
-    state: "draft",
+    // The copy on the person's own page. A reader has none of a skill never
+    // published, which the read answers as not found.
+    state: shownSkillCopy({
+      lookAtDraft: false,
+      mayEditContent: mayEditContent.value,
+    }),
     userId,
   });
   if (Result.isError(snapshot)) {

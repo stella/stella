@@ -1,6 +1,7 @@
 import { panic } from "better-result";
 
 import {
+  shownSkillCopy,
   SKILL_PROPOSAL_REVIEW_REFUSAL_CODE,
   type SkillProposalReviewRefusal,
   type SkillState,
@@ -241,15 +242,17 @@ type ShownSkillStateOptions = {
 };
 
 /**
- * Which copy of a skill a person is shown: its editors the one with the
- * unpublished changes, everyone else the published one.
+ * Which copy of a skill the page reads. With nothing unpublished both are the
+ * same, so readers and editors share the working copy's read.
  */
 export const shownSkillState = ({
   access,
   hasChanges,
   lookAtDraft,
 }: ShownSkillStateOptions): SkillState =>
-  !hasChanges || lookAtDraft || access === "content" ? "draft" : "published";
+  hasChanges
+    ? shownSkillCopy({ lookAtDraft, mayEditContent: access === "content" })
+    : "draft";
 
 type OrganizationMember = {
   userId: string;
