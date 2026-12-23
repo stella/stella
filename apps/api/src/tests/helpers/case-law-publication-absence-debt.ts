@@ -71,6 +71,8 @@ export const TYPED_ABSENCE_DEBT = {
   "cz-isir": [],
   "br-tst": [],
   "us-courtlistener": unclassified,
+  "sk-nss-index": [],
+  "sk-nss-sentences": [],
 } as const satisfies Record<
   SourceRegistrationKey,
   readonly PublicationAbsenceDebt[]

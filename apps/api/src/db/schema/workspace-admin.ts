@@ -8,6 +8,7 @@ import {
   CHAT_LOCAL_RUN_APPROVAL_CEILINGS,
   CHAT_LOCAL_RUN_DEFAULT_MAX_APPROVALS,
 } from "@stll/api-contract/chat-run-target";
+import type { ReleasedCitationStyleId } from "@stll/api-contract/citation-styles";
 import { ORGANIZATION_DATA_BOX_LIMIT } from "@stll/api-contract/data-box";
 import {
   DEFAULT_DESKTOP_AI_ACTION_POLICY,
@@ -317,6 +318,11 @@ export const organizationSettings = p.pgTable(
      * leaves uploaded names alone. See `@stll/api-contract/document-name`.
      */
     documentNamePattern: p.varchar("document_name_pattern", { length: 128 }),
+    /**
+     * Citation style chosen for the organization; null derives it from the
+     * primary practice jurisdiction. See `citationStyleOfPractice`.
+     */
+    citationStyle: p.text("citation_style").$type<ReleasedCitationStyleId>(),
     matterNumberPadding: p
       .integer("matter_number_padding")
       .notNull()

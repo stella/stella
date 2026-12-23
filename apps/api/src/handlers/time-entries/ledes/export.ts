@@ -8,22 +8,23 @@ import type { CentsAmount } from "@stll/money";
 import { withBillingRead } from "@stll/permissions";
 import { Temporal, todayFor } from "@stll/time";
 
-import { allOf } from "@/api/db/predicates";
 import { BILLING_STATUS, timeEntries } from "@/api/db/schema";
 import {
-  loadTimekeeperNames,
-  timeEntryExportConditions,
+  deliverTimeEntryExport,
+  readTimeEntryExport,
   timeEntryExportQuerySchema,
 } from "@/api/handlers/time-entries/export-query";
-import type { TimeEntryExportHandlerProps } from "@/api/handlers/time-entries/export-query";
+import type {
+  TimeEntryExportData,
+  TimeEntryExportFile,
+  TimeEntryExportHandlerProps,
+} from "@/api/handlers/time-entries/export-query";
 import { ACCOUNT_ACCESS, createSafeHandler } from "@/api/lib/api-handlers";
 import type { WorkspaceHandlerConfig } from "@/api/lib/api-handlers";
 import { UNPRICED_TIME_ENTRY_CURRENCY } from "@/api/lib/billing-constants";
 import { exportAmountText } from "@/api/lib/billing/export-amount";
 import type { SafeId } from "@/api/lib/branded-types";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
-import { LIMITS } from "@/api/lib/limits";
-import { readOrganizationTimeZone } from "@/api/lib/organization-time-zone";
 
 /**
  * Neutralize a user-controlled value for a LEDES 1998B field. The format is
@@ -48,57 +49,20 @@ type LedesLineItem = {
   userName: string;
 };
 
+type RenderLedesOptions = TimeEntryExportData &
+  Pick<TimeEntryExportHandlerProps, "workspaceId"> & { at: Temporal.Instant };
+
 /**
  * Generates a LEDES 1998B formatted export.
  * LEDES 1998B uses pipe-delimited lines with a fixed header row.
  */
-export const exportLedesHandler = async ({
-  scopedDb,
+export const renderLedes = ({
+  rows,
+  userMap,
+  timeZone,
   workspaceId,
-  organizationId,
-  query,
-  at = Temporal.Now.instant(),
-}: TimeEntryExportHandlerProps) => {
-  const conditions = timeEntryExportConditions({ workspaceId, query });
-
-  // LEDES 1998B is a client e-billing file: it must contain only billable,
-  // charged line items, never internal non-billable or written-off time.
-  conditions.push(eq(timeEntries.billable, true));
-  conditions.push(eq(timeEntries.noCharge, false));
-  conditions.push(ne(timeEntries.status, BILLING_STATUS.WRITTEN_OFF));
-
-  const { rows, timeZone } = await scopedDb(async (tx) => ({
-    timeZone: await readOrganizationTimeZone(tx, organizationId),
-    rows: await tx
-      .select({
-        id: timeEntries.id,
-        activityGroup: timeEntries.activityGroup,
-        userId: timeEntries.userId,
-        dateWorked: timeEntries.dateWorked,
-        durationMinutes: timeEntries.durationMinutes,
-        billedMinutes: timeEntries.billedMinutes,
-        rateAtEntry: timeEntries.rateAtEntry,
-        currency: timeEntries.currency,
-        narrative: timeEntries.narrative,
-        invoiceNarrative: timeEntries.invoiceNarrative,
-        billable: timeEntries.billable,
-        noCharge: timeEntries.noCharge,
-        status: timeEntries.status,
-        taskCode: timeEntries.taskCode,
-        activityCode: timeEntries.activityCode,
-      })
-      .from(timeEntries)
-      .where(allOf(conditions))
-      .orderBy(timeEntries.dateWorked)
-      .limit(LIMITS.exportRowLimit),
-  }));
-
-  const userMap = await loadTimekeeperNames({
-    scopedDb,
-    organizationId,
-    rows,
-  });
-
+  at,
+}: RenderLedesOptions): Result<TimeEntryExportFile<string>, HandlerError> => {
   // LEDES 1998B header
   const header =
     "INVOICE_DATE|INVOICE_NUMBER|CLIENT_ID" +
@@ -135,6 +99,7 @@ export const exportLedesHandler = async ({
       return Result.err(
         new HandlerError({
           status: 400,
+          code: "time_entry_rate_required",
           message:
             "LEDES export contains time entries without an effective rate",
         }),
@@ -189,6 +154,7 @@ export const exportLedesHandler = async ({
     return Result.err(
       new HandlerError({
         status: 400,
+        code: "billing_currency_mismatch",
         message: `LEDES 1998B cannot represent a batch spanning multiple currencies (${currencies}); export a single currency at a time by narrowing the date or matter filters`,
       }),
     );
@@ -242,17 +208,36 @@ export const exportLedesHandler = async ({
     );
   }
 
-  return Result.ok(lines.join("\n"));
+  return Result.ok({ body: lines.join("\n"), entryCount: lineItems.length });
 };
 
+// LEDES 1998B is a client e-billing file: it must contain only billable,
+// charged line items, never internal non-billable or written-off time.
+const LEDES_CONDITIONS = [
+  eq(timeEntries.billable, true),
+  eq(timeEntries.noCharge, false),
+  ne(timeEntries.status, BILLING_STATUS.WRITTEN_OFF),
+];
+
+export const exportLedesHandler = async ({
+  at = Temporal.Now.instant(),
+  ...props
+}: TimeEntryExportHandlerProps) =>
+  (
+    await readTimeEntryExport({ ...props, formatConditions: LEDES_CONDITIONS })
+  ).andThen((data) =>
+    renderLedes({ ...data, workspaceId: props.workspaceId, at }),
+  );
+
 const config = {
-  effect: "unverified",
+  effect: "write",
   moneyResponse: moneyExportSchema,
   contract: "patch",
   accountAccess: ACCOUNT_ACCESS.standard,
+  contentDelivery: { type: "audited" },
   featureAccess: { featureId: "time-billing", type: "required" },
   description:
-    "Export a matter's client time entries as a LEDES 1998B e-billing file. Only " +
+    "Export all of a matter's client time entries as one LEDES 1998B e-billing file. Only " +
     "billable, charged, not-written-off entries are included, so the " +
     "selection is narrower than the CSV export of the same filters. Refused " +
     "when an included entry has no effective rate, or when the selection " +
@@ -270,20 +255,20 @@ const config = {
 
 const exportLedes = createSafeHandler(
   config,
-  async function* ({ query, scopedDb, session, workspaceId }) {
-    const response = yield* Result.await(
-      Result.tryPromise(
-        async () =>
-          await exportLedesHandler({
-            workspaceId,
-            organizationId: session.activeOrganizationId,
-            query,
-            scopedDb,
-          }),
-      ),
-    );
-
-    return response;
+  async function* ({ query, recordAuditEvent, safeDb, session, workspaceId }) {
+    return yield* deliverTimeEntryExport({
+      safeDb,
+      recordAuditEvent,
+      workspaceId,
+      format: "ledes",
+      buildFile: async () =>
+        await exportLedesHandler({
+          workspaceId,
+          organizationId: session.activeOrganizationId,
+          query,
+          safeDb,
+        }),
+    });
   },
 );
 

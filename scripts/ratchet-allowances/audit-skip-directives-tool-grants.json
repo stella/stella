@@ -1,0 +1,5 @@
+{
+  "metric": "audit-skip-directives",
+  "delta": 3,
+  "reason": "Recording, approving and using a run's approval are steps of one tool call, not changes to a member's data. The call itself records its audit event when it writes, and the run's rows are deleted with the run."
+}

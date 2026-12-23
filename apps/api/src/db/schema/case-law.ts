@@ -4527,8 +4527,8 @@ export const caseLawSitemapShards = p.pgTable(
  * shard row in place, and a file outlives that to be compared with the
  * row; a recount deletes its month's files with the rows. The file carries
  * the shard state it was rendered for; the shard read serves it only while
- * that is the row's state in this build's format, and the renderer renders
- * it again otherwise. Row security is forced (migration
+ * that is the row's state in a format this build may serve, and the renderer
+ * renders it again unless it is this build's. Row security is forced (migration
  * `20261211200107_case_law_sitemap_shard_files`) like the shards'.
  */
 export const caseLawSitemapShardFiles = p.pgTable(
@@ -4548,7 +4548,7 @@ export const caseLawSitemapShardFiles = p.pgTable(
     /** The rendered range's end as the shard row named it; null to the month's end. */
     rangeEndDate: p.date("range_end_date"),
     rangeEndId: p.uuid("range_end_id"),
-    /** Which encoding of the shard read's answer `body` holds; another is never served. */
+    /** Which build's encoding of the shard read's answer `body` holds; see `SITEMAP_SHARD_BUILDS`. */
     bodyFormat: p.varchar("body_format", { length: 32 }).notNull(),
     /** The shard read's answer as gzip-compressed JSON. */
     body: bytea("body").notNull(),

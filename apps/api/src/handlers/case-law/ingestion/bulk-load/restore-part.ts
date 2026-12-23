@@ -251,6 +251,11 @@ const attemptChunk = async (
             scopedDb,
             sourceId: context.sourceId,
             jurisdiction: context.jurisdiction,
+            load: {
+              runId: context.runId,
+              extract: context.extract,
+              part: context.part,
+            },
             saves,
             grant: admission.grant,
             clock,
@@ -522,7 +527,9 @@ const listShardSaves = async ({
  * named in the log. Two runs over the same decisions are undone newest
  * first. Nothing records the progress: a restored decision holds its saved
  * state, so running it again goes on where it stopped. The replacing run is
- * spent either way: its ledger says its shards are loaded.
+ * spent with the first decision written back: its ledger says it was restored
+ * (`markBulkPartRestoredTx`), so it loads nothing more and its twins are not
+ * linked.
  */
 export const restoreBulkLoadPart = async (
   options: BulkRestoreOptions,

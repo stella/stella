@@ -3,6 +3,7 @@
     "addressNotConfigured": "Set up incoming correspondence before creating an address.",
     "addressTitle": "Matter email address",
     "assertedOriginal": "Original headers (as stated by the forwarder)",
+    "attachmentCountMismatch": "Attachments in the original message: {expected, number}. Filed here: {linked, number}. Check the original message.",
     "authResults": {
       "fail": "Fail",
       "pass": "Pass",

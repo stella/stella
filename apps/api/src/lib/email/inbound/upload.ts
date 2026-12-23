@@ -440,7 +440,9 @@ const dataBoxCorrespondence = ({
   sourceEntityId,
   originalSignature: UNVERIFIED_SIGNATURE,
   channel: "data_box",
-  dataBox: envelope,
+  // Persist the original count with the record before any document write.
+  // A failed or superseded attempt can leave only some ordinals linked.
+  dataBox: { ...envelope, expectedAttachmentCount: files.length },
   certifiedEmail: null,
   direction: null,
   messageId: envelope.messageId,

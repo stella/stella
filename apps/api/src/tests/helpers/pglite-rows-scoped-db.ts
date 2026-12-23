@@ -1,8 +1,9 @@
-import type { Result } from "better-result";
 import type { SQL } from "drizzle-orm";
 
 import type { rootDb, Transaction } from "@/api/db/root";
-import type { SafeDb, SafeDbError, ScopedDb } from "@/api/db/safe-db";
+import type { SafeDb, ScopedDb } from "@/api/db/safe-db";
+import { readInSnapshot, withSnapshotRunner } from "@/api/db/scoped";
+import type { SnapshotSafeDb } from "@/api/db/scoped";
 import { executedRows } from "@/api/lib/db/executed-rows";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import {
@@ -70,16 +71,18 @@ export const executeRowsScopedDb =
   async <T>(fn: (tx: Transaction) => Promise<T>): Promise<T> =>
     await scopedDb(async (tx) => await fn(executeRowsTransaction(tx)));
 
-/** SafeDb counterpart of executeRowsScopedDb. */
-export const executeRowsSafeDb = (safeDb: unknown): SafeDb => {
+/** SafeDb counterpart of executeRowsScopedDb, snapshot reads included. */
+export const executeRowsSafeDb = (safeDb: unknown): SnapshotSafeDb => {
   const pgliteSafeDb =
-    asTestRaw<
-      <T>(
-        fn: (tx: ExecuteOnlyTransaction) => Promise<T>,
-      ) => Promise<Result<T, SafeDbError>>
-    >(safeDb);
-  return async (fn) =>
+    asTestRaw<SnapshotSafeDb<ExecuteOnlyTransaction>>(safeDb);
+  const run: SafeDb = async (fn) =>
     await pgliteSafeDb(async (tx) => await fn(executeRowsTransaction(tx)));
+  const runInSnapshot: SafeDb = async (fn) =>
+    await readInSnapshot(
+      pgliteSafeDb,
+      async (tx) => await fn(executeRowsTransaction(tx)),
+    );
+  return withSnapshotRunner(run, runInSnapshot);
 };
 
 /** Adapt only transaction callbacks while preserving the database's query API. */

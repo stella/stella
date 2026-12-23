@@ -422,6 +422,12 @@ export const LIMITS = {
   // An invoice read returns every payment, voided ones included.
   invoicePaymentsPerInvoice: 200,
   exportRowLimit: 10_000,
+  /** Rows one statement of a complete time entry export fetches. */
+  timeEntryExportPageRows: 5000,
+  /** What one time entry export takes of `documentBytesInFlight`. A PDF of a
+   *  full matter peaks near 190 MiB, about six times this, the same ratio the
+   *  budget is sized for. */
+  timeEntryExportBytesInFlight: 32 * 1024 * 1024,
   /** One reader's highlights and comments on one decision or statute
    *  version, read whole when the reader opens the document. */
   readerAnnotationsPageSizeDefault: 100,
@@ -440,7 +446,6 @@ export const LIMITS = {
   // an anchor up to the limit above) beside two digests; its maximal encoding
   // is under 900 characters.
   decisionReaderCursorMaxChars: 1024,
-  exportPdfRowLimit: 5000,
   /** Hard cap on rows (contracts) a single view-to-report export may span.
    *  A DD report drafts per-contract AI narrative, so the row count bounds
    *  the metered model calls; exceeding it at enqueue/build time is a typed

@@ -349,6 +349,7 @@ describe("reading the organization time zone", () => {
         matterNumberPadding: 3,
         matterNumberPattern: "{SEQ}",
         documentNamePattern: null,
+        citationStyle: null,
         matterNumberingEnabled: false,
         notificationDetailsHidden: false,
         practiceJurisdictions,

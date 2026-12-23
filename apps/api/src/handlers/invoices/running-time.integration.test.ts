@@ -13,7 +13,6 @@ import {
 import { eq, inArray, sql } from "drizzle-orm";
 
 import { user as authUser } from "@/api/db/auth-schema";
-import type { SafeDb } from "@/api/db/safe-db";
 import {
   BILLING_STATUS,
   expenses,
@@ -28,6 +27,7 @@ import {
   workspaces,
 } from "@/api/db/schema";
 import { createSafeDb, createScopedDb } from "@/api/db/scoped";
+import type { SnapshotSafeDb } from "@/api/db/scoped";
 import type { ApiRoutePath } from "@/api/http/api-route-types";
 import type { SafeHandlerLogContext } from "@/api/lib/api-handlers";
 import type { AuditEvent } from "@/api/lib/audit-log";
@@ -35,6 +35,7 @@ import { createSafeId, type SafeId } from "@/api/lib/branded-types";
 import { LIMITS } from "@/api/lib/limits";
 import { cents } from "@/api/lib/money";
 import { sessionMemberRole } from "@/api/lib/permission-authorization";
+import { interceptSafeDb } from "@/api/tests/helpers/intercept-safe-db";
 import { seedIssuingSeller } from "@/api/tests/helpers/issuing-seller";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import { enrolledTimeBillingSnapshot } from "@/api/tests/helpers/time-billing-enrolment";
@@ -648,19 +649,19 @@ test("concurrent invoice creation respects the final available matter slot", asy
   );
   const bothStarted = Promise.withResolvers();
   let startedCount = 0;
-  const realSafeDb = asTestRaw<SafeDb>(
+  const realSafeDb = asTestRaw<SnapshotSafeDb>(
     createSafeDb(db, [workspaceId], ids.orgA, ids.userAdmin),
   );
   // Synchronize competing requests at transaction admission, since eligibility
   // is now checked inside the guarded transaction rather than in a preflight.
-  const safeDb: SafeDb = async (run, retry) => {
+  const safeDb = interceptSafeDb(realSafeDb, (run) => async (fn, retry) => {
     startedCount += 1;
     if (startedCount === 2) {
       bothStarted.resolve(undefined);
     }
     await bothStarted.promise;
-    return await realSafeDb(run, retry);
-  };
+    return await run(fn, retry);
+  });
   const results = await Promise.all(
     entryIds.map(
       async (entryId) =>

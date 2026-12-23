@@ -36,6 +36,7 @@ import {
   NO_AUDIT,
   NO_DB,
 } from "@/api/tests/helpers/handler-context";
+import { interceptSafeDb } from "@/api/tests/helpers/intercept-safe-db";
 import { testModelAdmission } from "@/api/tests/helpers/model-dispatch-admission";
 import { deleteOrganizationsForTest } from "@/api/tests/helpers/organization-deletion";
 import { getTestDb, releaseTestDb } from "@/api/tests/security/test-utils";
@@ -180,10 +181,10 @@ const start = async ({
   onTransaction?: () => void;
 }) => {
   const scoped = createSafeDb(testDb, [workspaceId], organizationId, userId);
-  const safeDb: typeof scoped = async (operation) => {
+  const safeDb = interceptSafeDb(scoped, (run) => async (operation, retry) => {
     onTransaction();
-    return await scoped(operation);
-  };
+    return await run(operation, retry);
+  });
   return await createFactExtraction.handler(
     createTestHandlerContext<
       Parameters<typeof createFactExtraction.handler>[0]

@@ -1813,6 +1813,22 @@ describe("Claude Code adapter over stream-json stdio", () => {
     });
   });
 
+  test("an answer the CLI repeats again, or one to nothing, breaks the protocol", async () => {
+    const [repeated, unasked] = await Promise.all([
+      run("answer_repeated_twice"),
+      run("answer_to_nothing"),
+    ]);
+    for (const { events } of [repeated, unasked]) {
+      expect(terminal(events)).toMatchObject({
+        type: "turn.failed",
+        failure: {
+          type: "protocol_violation",
+          message: "The harness answered a request that was not sent.",
+        },
+      });
+    }
+  });
+
   test("a crashed harness fails the turn with its exit code", async () => {
     const { events } = await run("crash");
     expect(terminal(events)).toMatchObject({

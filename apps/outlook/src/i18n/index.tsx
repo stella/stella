@@ -118,7 +118,6 @@ const messages = {
       "Access was not granted. Sign in again and allow access to continue.",
     signInFailedDescription:
       "stella could not complete sign-in. Try again in a moment.",
-    signInHeadline: "Clarity for every case.",
     signInOutsideOutlook: "Open stella from Outlook to sign in.",
     signInSubtitle:
       "Documents, case law, and review under control. Powered by AI.",

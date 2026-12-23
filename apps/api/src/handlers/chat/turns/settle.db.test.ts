@@ -4,9 +4,9 @@ import { inArray } from "drizzle-orm";
 
 import { CHAT_TOOL_EXECUTOR_METADATA_KEY } from "@stll/api-contract/chat";
 
-import type { SafeDb } from "@/api/db/safe-db";
 import { chatMessages, chatThreads } from "@/api/db/schema";
 import { createScopedDb } from "@/api/db/scoped";
+import type { SnapshotSafeDb } from "@/api/db/scoped";
 import {
   chatMessageFromPersisted,
   toPersistableChatMessage,
@@ -178,7 +178,7 @@ const seedRunningTurnWithCheckpoint = async (): Promise<SeededTurn> => {
   };
 };
 
-const memberOf = (userId: SafeId<"user">, safeDb: SafeDb) => ({
+const memberOf = (userId: SafeId<"user">, safeDb: SnapshotSafeDb) => ({
   getActiveWorkspaceIds: async () => await Promise.resolve([ids.wsA1]),
   recordAuditEvent: noAudit,
   safeDb,

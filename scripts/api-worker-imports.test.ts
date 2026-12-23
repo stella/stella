@@ -755,6 +755,8 @@ review(
     "redact-case-law-decision",
     "case-law-raw-layout",
     "complete-sk-us-raw",
+    "sk-court-index-load",
+    "link-superseded-index-decisions",
     "decision-analysis-candidates",
     "decision-analysis-input",
     "decision-analysis-save",

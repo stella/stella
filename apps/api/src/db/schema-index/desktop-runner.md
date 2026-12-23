@@ -107,44 +107,58 @@ desktop_runner_app_calls.paired_tool_call_id  varchar      null                d
 desktop_runner_app_calls.created_at           timestamptz  default,not null    desktop-runner.ts:488
 ```
 
-## chat_local_run_step_contents · `chatLocalRunStepContents` · desktop-runner.ts:530 · rls
+## desktop_runner_tool_grants · `desktopRunnerToolGrants` · desktop-runner.ts:518 · rls
+
+The stella tool calls a run's approval cards asked about, one row per request, written before the member can see the card.
+
+```text
+desktop_runner_tool_grants.run_id          uuid         fk,not null       desktop-runner.ts:521
+desktop_runner_tool_grants.request_id      uuid         not null          desktop-runner.ts:526  The approval request the card answers.
+desktop_runner_tool_grants.tool_name       varchar      not null          desktop-runner.ts:527
+desktop_runner_tool_grants.arguments_hash  varchar      not null          desktop-runner.ts:529  SHA-256 of the arguments as the card shows them.
+desktop_runner_tool_grants.approved_at     timestamptz  null              desktop-runner.ts:531  When the member approved the call; null while they have not.
+desktop_runner_tool_grants.used_at         timestamptz  null              desktop-runner.ts:533  When a call used the grant up, or the request asked something else.
+desktop_runner_tool_grants.created_at      timestamptz  default,not null  desktop-runner.ts:534
+```
+
+## chat_local_run_step_contents · `chatLocalRunStepContents` · desktop-runner.ts:567 · rls
 
 What the steps of a chat's local runs produced (a command's output, a change's diff, a subagent's conversation, an image a step viewed), one row per step of a…
 
 ```text
-chat_local_run_step_contents.thread_id       uuid         fk,not null       desktop-runner.ts:533
-chat_local_run_step_contents.step_key        varchar      not null          desktop-runner.ts:535  SHA-256 hex of the step's chat call id, which names its run.
-chat_local_run_step_contents.run_id          uuid         not null          desktop-runner.ts:537  The run whose step this is; its row may be gone.
-chat_local_run_step_contents.turn_id         uuid         fk,null           desktop-runner.ts:539  The turn that produced the step; null for a row a fork copied.
-chat_local_run_step_contents.message_id      uuid         fk,null           desktop-runner.ts:541  The message a fork copied the step for; null for a run's own row.
-chat_local_run_step_contents.kind            text         null              desktop-runner.ts:543  What the step produced; null while the step is awaited.
-chat_local_run_step_contents.outcome         text         not null          desktop-runner.ts:548  How the step's content settled (stored, or why it was not), or `awaited` while its run, now over, has still to send it.
-chat_local_run_step_contents.total_bytes     bigint       not null          desktop-runner.ts:550  How many bytes the step produced, stored or not.
-chat_local_run_step_contents.stored_bytes    integer      not null          desktop-runner.ts:552  How many bytes are stored: a text's kept start, or the whole image.
-chat_local_run_step_contents.text_encrypted  bytea        null              desktop-runner.ts:554  The stored text, encrypted for the thread's organization.
-chat_local_run_step_contents.text_iv         bytea        null              desktop-runner.ts:556  The IV of `text_encrypted`; set with it.
-chat_local_run_step_contents.user_file_id    uuid         fk,null           desktop-runner.ts:558  The chat file a stored image is.
-chat_local_run_step_contents.created_at      timestamptz  default,not null  desktop-runner.ts:559
+chat_local_run_step_contents.thread_id       uuid         fk,not null       desktop-runner.ts:570
+chat_local_run_step_contents.step_key        varchar      not null          desktop-runner.ts:572  SHA-256 hex of the step's chat call id, which names its run.
+chat_local_run_step_contents.run_id          uuid         not null          desktop-runner.ts:574  The run whose step this is; its row may be gone.
+chat_local_run_step_contents.turn_id         uuid         fk,null           desktop-runner.ts:576  The turn that produced the step; null for a row a fork copied.
+chat_local_run_step_contents.message_id      uuid         fk,null           desktop-runner.ts:578  The message a fork copied the step for; null for a run's own row.
+chat_local_run_step_contents.kind            text         null              desktop-runner.ts:580  What the step produced; null while the step is awaited.
+chat_local_run_step_contents.outcome         text         not null          desktop-runner.ts:585  How the step's content settled (stored, or why it was not), or `awaited` while its run, now over, has still to send it.
+chat_local_run_step_contents.total_bytes     bigint       not null          desktop-runner.ts:587  How many bytes the step produced, stored or not.
+chat_local_run_step_contents.stored_bytes    integer      not null          desktop-runner.ts:589  How many bytes are stored: a text's kept start, or the whole image.
+chat_local_run_step_contents.text_encrypted  bytea        null              desktop-runner.ts:591  The stored text, encrypted for the thread's organization.
+chat_local_run_step_contents.text_iv         bytea        null              desktop-runner.ts:593  The IV of `text_encrypted`; set with it.
+chat_local_run_step_contents.user_file_id    uuid         fk,null           desktop-runner.ts:595  The chat file a stored image is.
+chat_local_run_step_contents.created_at      timestamptz  default,not null  desktop-runner.ts:596
 ```
 
-## desktop_runner_folder_restores · `desktopRunnerFolderRestores` · desktop-runner.ts:647 · rls
+## desktop_runner_folder_restores · `desktopRunnerFolderRestores` · desktop-runner.ts:684 · rls
 
 A member's request to undo the file changes of a chat turn run on their computer: the chat's folder goes back to the checkpoint the run took before it started.
 
 ```text
-desktop_runner_folder_restores.id               uuid                not null          desktop-runner.ts:650
-desktop_runner_folder_restores.user_id          text                fk,not null       desktop-runner.ts:651
-desktop_runner_folder_restores.organization_id  safeOrganizationId  fk,not null       desktop-runner.ts:652
-desktop_runner_folder_restores.chat_thread_id   uuid                fk,not null       desktop-runner.ts:653
-desktop_runner_folder_restores.chat_turn_id     uuid                fk,null           desktop-runner.ts:658  The turn the undo was asked from; null once an edit removed that turn.
-desktop_runner_folder_restores.run_id           uuid                fk,not null       desktop-runner.ts:660  The run whose checkpoint the folder goes back to.
-desktop_runner_folder_restores.desktop_id       uuid                fk,not null       desktop-runner.ts:662  The run's computer and device key; only that socket is sent it.
-desktop_runner_folder_restores.device_jkt       text                fk,not null       desktop-runner.ts:663
-desktop_runner_folder_restores.state            text                not null          desktop-runner.ts:664
-desktop_runner_folder_restores.reason           text                null              desktop-runner.ts:666  Set with `refused`: why the computer refused it.
-desktop_runner_folder_restores.created_at       timestamptz         default,not null  desktop-runner.ts:667
-desktop_runner_folder_restores.expires_at       timestamptz         not null          desktop-runner.ts:669  A `queued` request not sent by then is never sent.
-desktop_runner_folder_restores.settled_at       timestamptz         null              desktop-runner.ts:671  When it was restored, refused or expired.
-desktop_runner_folder_restores.noted_run_id     uuid                fk,null           desktop-runner.ts:676  The latest run whose request carried the note that the folder went back; it is told once the computer accepts that run.
-desktop_runner_folder_restores.noted_at         timestamptz         null              desktop-runner.ts:678  When an accepted run of the chat was told the folder went back.
+desktop_runner_folder_restores.id               uuid                not null          desktop-runner.ts:687
+desktop_runner_folder_restores.user_id          text                fk,not null       desktop-runner.ts:688
+desktop_runner_folder_restores.organization_id  safeOrganizationId  fk,not null       desktop-runner.ts:689
+desktop_runner_folder_restores.chat_thread_id   uuid                fk,not null       desktop-runner.ts:690
+desktop_runner_folder_restores.chat_turn_id     uuid                fk,null           desktop-runner.ts:695  The turn the undo was asked from; null once an edit removed that turn.
+desktop_runner_folder_restores.run_id           uuid                fk,not null       desktop-runner.ts:697  The run whose checkpoint the folder goes back to.
+desktop_runner_folder_restores.desktop_id       uuid                fk,not null       desktop-runner.ts:699  The run's computer and device key; only that socket is sent it.
+desktop_runner_folder_restores.device_jkt       text                fk,not null       desktop-runner.ts:700
+desktop_runner_folder_restores.state            text                not null          desktop-runner.ts:701
+desktop_runner_folder_restores.reason           text                null              desktop-runner.ts:703  Set with `refused`: why the computer refused it.
+desktop_runner_folder_restores.created_at       timestamptz         default,not null  desktop-runner.ts:704
+desktop_runner_folder_restores.expires_at       timestamptz         not null          desktop-runner.ts:706  A `queued` request not sent by then is never sent.
+desktop_runner_folder_restores.settled_at       timestamptz         null              desktop-runner.ts:708  When it was restored, refused or expired.
+desktop_runner_folder_restores.noted_run_id     uuid                fk,null           desktop-runner.ts:713  The latest run whose request carried the note that the folder went back; it is told once the computer accepts that run.
+desktop_runner_folder_restores.noted_at         timestamptz         null              desktop-runner.ts:715  When an accepted run of the chat was told the folder went back.
 ```

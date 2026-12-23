@@ -4,6 +4,7 @@ import type { ReactNode, RefObject } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { panic } from "better-result";
 import { useTranslations } from "use-intl";
+import * as v from "valibot";
 
 import {
   BROWSER_CONTROL_ACTION,
@@ -55,6 +56,7 @@ import {
   DESKTOP_RUNNER_DEFAULT_APPROVAL_MODE,
   type DesktopRunnerApprovalMode,
 } from "@stll/api-contract/desktop-runner";
+import { rememberInputSchema } from "@stll/api-contract/memory-remember";
 import { BidiText } from "@stll/ui/bidi-text";
 import { Button } from "@stll/ui/button";
 import {
@@ -81,6 +83,7 @@ import { cn } from "@stll/ui/utils";
 import { MessageResponse } from "@/components/ai-elements/message";
 import { AuthorNameRequiredDialog } from "@/components/chat/author-name-required-dialog";
 import { useChatApproval } from "@/components/chat/chat-approval-context";
+import { memoryAttributionOptions } from "@/components/chat/chat-memory-attribution";
 import {
   getApprovalToolName,
   getChatToolIcon,
@@ -151,6 +154,7 @@ import { DesktopFeatureUpdateNotice } from "@/features/chat/desktop-feature-upda
 import { revealTranscriptElement } from "@/hooks/use-stick-to-bottom";
 import type { TranslationKey } from "@/i18n/types";
 import { SIGNED_OUT_QUERY_OWNER } from "@/lib/account/auth-query-owner";
+import { MEMORY_KIND_KEYS } from "@/lib/account/memory-kind-keys";
 import { useMaybeAuthenticatedUser } from "@/lib/authenticated-user-context";
 import type { DocxEditRepresentation } from "@/lib/chat-edit-mode";
 import { DOCX_EDIT_REPRESENTATION } from "@/lib/chat-edit-mode";
@@ -1342,6 +1346,11 @@ const ToolApprovalSummary = ({
 
   const name = getApprovalToolName(part);
   const input = getApprovalPartInput(part);
+  const memory =
+    name === "remember" ? v.safeParse(rememberInputSchema, input) : null;
+  if (memory?.success) {
+    return <RememberSummary memory={memory.output} />;
+  }
   const proposedPlan = localRunProposedPlan({ name, input });
   // A run's approval of a tool that is not its agent's own: every argument
   // goes to the tool as given, so the card reads each whole. Nothing has
@@ -2049,6 +2058,78 @@ const RegistryWriteSummary = ({
         ))}
       </DetailsGrid>
     </div>
+  );
+};
+
+/** What is saved, for whom, and the text of the memory it takes away. */
+const RememberSummary = ({
+  memory: { content, kind, replaces, scope },
+}: {
+  memory: v.InferOutput<typeof rememberInputSchema>;
+}) => {
+  const t = useTranslations();
+  return (
+    <div className="border-border/50 border-t px-3 py-2">
+      <DetailsGrid variant="list">
+        <DetailsItem label={t("memory.pageTitle")}>
+          <WholeValue>{content}</WholeValue>
+        </DetailsItem>
+        <DetailsItem label={t("common.kind")}>
+          {t(MEMORY_KIND_KEYS[kind])}
+        </DetailsItem>
+        <MemoryPlace scope={scope} />
+        {replaces !== undefined && <ReplacedMemory memoryId={replaces} />}
+      </DetailsGrid>
+    </div>
+  );
+};
+
+/** Where the memory is kept: with the member alone, or in the chat's matter. */
+const MemoryPlace = ({
+  scope,
+}: Pick<v.InferOutput<typeof rememberInputSchema>, "scope">) => {
+  const t = useTranslations();
+  const { threadRef } = useChatApproval();
+  const mattersById = useMattersById();
+  const label = t("chat.approval.memory.savedIn");
+  if (scope === "user") {
+    return (
+      <DetailsItem label={label}>
+        {t("chat.approval.memory.onlyYou")}
+      </DetailsItem>
+    );
+  }
+  if (threadRef.scope === "global") {
+    return (
+      <DetailsItem label={label}>
+        {t("chat.approval.memory.noMatter")}
+      </DetailsItem>
+    );
+  }
+  return (
+    <RegistryWriteSummaryRow
+      label={label}
+      matter={mattersById.get(threadRef.workspaceId)}
+      value={t("memory.tabs.matter")}
+    />
+  );
+};
+
+/** Its text, or its id until that is read or where the member cannot read it. */
+const ReplacedMemory = ({ memoryId }: { memoryId: string }) => {
+  const t = useTranslations();
+  const user = useMaybeAuthenticatedUser();
+  const query = useQuery({
+    ...memoryAttributionOptions(user?.id ?? SIGNED_OUT_QUERY_OWNER, memoryId),
+    enabled: user !== null,
+  });
+  const view = queryView(query);
+  return (
+    <DetailsItem label={t("chat.approval.memory.replaces")}>
+      <WholeValue>
+        {view.type === "items" ? view.items.content : memoryId}
+      </WholeValue>
+    </DetailsItem>
   );
 };
 

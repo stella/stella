@@ -1,0 +1,9 @@
+{
+  "name": "remember",
+  "nameChars": 8,
+  "descriptionChars": 266,
+  "inputSchemaChars": 744,
+  "totalChars": 1018,
+  "estimatedTokens": 402,
+  "modelVisibleTokens": null
+}

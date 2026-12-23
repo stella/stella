@@ -3,6 +3,13 @@ import { describe, expect, test } from "bun:test";
 
 import { rejectionOf } from "@stll/property-testing/rejection";
 
+import { safeDbFromScoped } from "@/api/db/safe-db";
+import {
+  attenuateSafeDb,
+  composeSafeDb,
+  readInSnapshot,
+} from "@/api/db/scoped";
+import type { SnapshotSafeDb } from "@/api/db/scoped";
 import type getMessages from "@/api/handlers/chat/messages/list";
 import type { SafeHandlerLogContext } from "@/api/lib/api-handlers";
 import { ACCOUNT_ACCESS, createSafeHandler } from "@/api/lib/api-handlers";
@@ -20,7 +27,9 @@ import {
   NO_AUDIT,
   NO_DB,
 } from "@/api/tests/helpers/handler-context";
+import { interceptSafeDb } from "@/api/tests/helpers/intercept-safe-db";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { transactionDouble } from "@/api/tests/helpers/test-transaction";
 
 const event = {
   action: AUDIT_ACTION.UPDATE,
@@ -79,6 +88,54 @@ export const checkRequiredInvocationScope = (request: Request) => {
 };
 
 describe("handler contexts require explicit collaborators", () => {
+  test("a snapshot read on a handle without snapshots names what to build", async () => {
+    const { safeDb } = createTestHandlerContext({
+      audit: NO_AUDIT,
+      safeDb: safeDbFromScoped(async (run) => await run(transactionDouble({}))),
+      scopedDb: NO_DB,
+    });
+    expect(Result.isOk(await safeDb(async () => 1))).toBe(true);
+    expect(
+      await rejectionOf(readInSnapshot(safeDb, async () => 1)),
+    ).toMatchObject({ message: expect.stringContaining("toSafeDbMock") });
+  });
+
+  test("an interceptor sees plain, snapshot and narrowed calls", async () => {
+    const opened: string[] = [];
+    const handle = (scope: string): SnapshotSafeDb =>
+      composeSafeDb({
+        run: async (fn) => {
+          opened.push(`${scope} plain`);
+          return Result.ok(await fn(transactionDouble({})));
+        },
+        runInSnapshot: async (fn) => {
+          opened.push(`${scope} snapshot`);
+          return Result.ok(await fn(transactionDouble({})));
+        },
+        narrow: () => handle("narrowed"),
+      });
+    let seen = 0;
+    const safeDb = interceptSafeDb(
+      handle("full"),
+      (run) => async (fn, retry) => {
+        seen += 1;
+        return await run(fn, retry);
+      },
+    );
+    const narrowed = attenuateSafeDb(safeDb, []);
+    for (const opener of [safeDb, narrowed]) {
+      await opener(async () => 1);
+      await readInSnapshot(opener, async () => 1);
+    }
+    expect(opened).toEqual([
+      "full plain",
+      "full snapshot",
+      "narrowed plain",
+      "narrowed snapshot",
+    ]);
+    expect(seen).toBe(4);
+  });
+
   test("each request has its own response status and headers", () => {
     const collaborators = { audit: NO_AUDIT, safeDb: NO_DB, scopedDb: NO_DB };
     const first = createTestHandlerContext(collaborators);
@@ -154,16 +211,22 @@ describe("handler contexts require explicit collaborators", () => {
 
   test.each(["safeDb", "scopedDb"] as const)(
     "NO_DB refuses access through %s",
-    (type) => {
+    async (type) => {
       const context = createTestHandlerContext({
         audit: NO_AUDIT,
         safeDb: NO_DB,
         scopedDb: NO_DB,
       });
-      // The sentinel panics synchronously, before the callback can run.
-      expect(() => {
-        void context[type](async () => undefined);
-      }).toThrow("NO_DB path accessed the database");
+      let ran = false;
+      const access = async () =>
+        await context[type](async () => {
+          ran = true;
+          await Promise.resolve();
+        });
+      expect(await rejectionOf(access())).toMatchObject({
+        message: expect.stringContaining("NO_DB path accessed the database"),
+      });
+      expect(ran).toBe(false);
     },
   );
 

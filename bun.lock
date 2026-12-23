@@ -354,6 +354,7 @@
         "@stll/anonymize-data": "catalog:",
         "@stll/anonymize-wasm": "catalog:",
         "@stll/api-contract": "workspace:*",
+        "@stll/brand": "workspace:*",
         "@stll/clipboard": "workspace:*",
         "@stll/folio-react": "catalog:",
         "@stll/locales": "workspace:*",
@@ -510,6 +511,7 @@
       "version": "0.0.0",
       "dependencies": {
         "@stll/api-contract": "workspace:*",
+        "@stll/brand": "workspace:*",
         "@stll/clipboard": "workspace:*",
         "@stll/concurrency": "workspace:*",
         "@stll/fetch": "workspace:*",
@@ -930,6 +932,7 @@
       "name": "@stll/brand",
       "version": "0.0.0",
       "dependencies": {
+        "@stll/locales": "workspace:*",
         "better-result": "catalog:",
       },
       "devDependencies": {

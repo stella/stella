@@ -185,6 +185,8 @@ runs:
         request_staging_lease() {
           local hours="$1"
           [[ -n "$hours" ]] || return 0
+          # The wait for the runner queue can take most of a token's hour.
+          refresh_app_token
           STAGING_POWER_TOKEN="$current_app_token" \
             STAGING_LEASE_ONLY=true \
             STAGING_LEASE_HOURS="$hours" \
