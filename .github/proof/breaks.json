@@ -1,0 +1,16 @@
+[
+  {
+    "tag": "@core-email-filing",
+    "file": "apps/api/src/lib/search/process-extraction.ts",
+    "search": "  await recordUploadedMail({ source, enqueueUploadedMail, run });\n",
+    "replace": "",
+    "expect": "Comments on the draft lease"
+  },
+  {
+    "tag": "@core-email-in",
+    "file": "apps/api/src/lib/email/correspondence/realtime.ts",
+    "search": "  broadcast(workspaceId, { type: REALTIME_EVENT_TYPE.CORRESPONDENCE_CHANGED });\n",
+    "replace": "",
+    "expect": "Signed supply contract"
+  }
+]
