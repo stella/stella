@@ -77,10 +77,12 @@ test(
     await page.goto(`/workspaces/${matter.id}/${matter.viewId}`, {
       waitUntil: "commit",
     });
-    await openSavedView(page, "Table", ready);
+    await openSavedView(page, "Files", ready);
 
     await page
-      .getByRole("button", { name: "Upload documents", exact: true })
+      .locator("main")
+      .getByRole("button", { name: "Add", exact: true })
+      .first()
       .click(ready);
     await page
       .getByRole("menuitem", {
@@ -148,7 +150,9 @@ test(
 
     const createdName =
       created.name ?? panic("Filled template document has no name");
-    await page.reload({ waitUntil: "commit" });
+    await page.goto(`/workspaces/${matter.id}/${matter.viewId}`, {
+      waitUntil: "commit",
+    });
     await openSavedView(page, "Table", ready);
     await expect(
       page.getByRole("button", { name: createdName, exact: true }).first(),

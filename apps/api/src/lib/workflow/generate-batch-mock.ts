@@ -61,7 +61,7 @@ const randomElements = <T>(values: readonly T[]): T[] => {
 
 const SCRIPTED_BATCH_ANSWERS = [
   {
-    marker: "[journey:table-review]",
+    marker: "journey:table-review",
     answer: "Thirty days written notice required.",
   },
 ] as const;

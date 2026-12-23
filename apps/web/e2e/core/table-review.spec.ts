@@ -62,7 +62,7 @@ test(
         name: COLUMN_NAME,
         contentType: "text",
         toolType: "ai-model",
-        prompt: "Extract the termination notice period. [journey:table-review]",
+        prompt: "Extract the termination notice period. journey:table-review",
         dependencies: [
           { dependsOnPropertyId: matter.filePropertyId, condition: null },
         ],
@@ -162,6 +162,7 @@ test(
     await openSavedView(page, "Table", ready);
     await expect(
       firstRow.getByText(CORRECTED_ANSWER, { exact: true }),
+      "manually corrected cell must survive a column rerun",
     ).toBeVisible(ready);
     expect(
       await readCellValue(first.entityId),

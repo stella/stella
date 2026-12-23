@@ -112,7 +112,10 @@ test(
         async () => {
           const history = await apiGet<
             ApiOk<"v1/chat/threads/:threadId/messages", "get">
-          >(request, `/chat/threads/${threadId}/messages`);
+          >(
+            request,
+            `/chat/threads/${threadId}/messages?workspaceId=${matter.id}`,
+          );
           const assistantText = history.messages
             .filter(({ role }) => role === "assistant")
             .flatMap(({ parts }) =>
