@@ -65,7 +65,9 @@ import { publishedLegislationDocumentFor } from "@/api/lib/legal-search/legislat
 import {
   applicableKind,
   eligibleExpression,
+  hasInconsistentWindow,
   inForceOn,
+  isDated,
   isInconsistentWindowGapAt,
   legalDayAt,
   legislationVersionRefAt,
@@ -380,16 +382,39 @@ const workNeverInForce = sql`coalesce((
 ), false)`;
 
 /**
- * Whether the latest version of the listed row's Work that opened by `asOf`
- * has an inconsistent window: the reads by date answer that day with the gap,
- * so an earlier wording's end does not say that the Work ended. An aggregate
- * for the reason `workNeverInForce` gives.
+ * Whether the listed row's Work holds a dated version with an inconsistent
+ * window. The covering version index answers it without reading a version, as
+ * long as it names no column outside that index.
  */
-const workHasWindowGapAt = (asOf: SQLWrapper): SQL => sql`coalesce((
-  SELECT bool_or(${isInconsistentWindowGapAt(legislationVersionRowAt("work"), asOf)})
+const workHasDatedInconsistentWindow = sql`coalesce((
+  SELECT bool_or(${hasInconsistentWindow(workRef)})
   FROM legislation_documents AS work
   WHERE ${sameWork}
+    AND ${isDated(workRef)}
+    AND ${hasInconsistentWindow(workRef)}
 ), false)`;
+
+/**
+ * Whether the latest version of the listed row's Work that opened by `asOf`
+ * has an inconsistent window: the reads by date answer that day with the gap,
+ * so an earlier wording's end does not say that the Work ended. Asked of an
+ * eligible listed wording only.
+ *
+ * Nearly every Work is answered by the first branch, from the index. An
+ * undated version sorts below every dated one, so once the listed wording
+ * opened by `asOf` only a dated version can name the gap; without one the
+ * Work's versions need no reading. Aggregates for the reason
+ * `workNeverInForce` gives.
+ */
+export const workHasWindowGapAt = (asOf: SQLWrapper): SQL => sql`(CASE
+  WHEN ${opensOnOrBefore(listedRef, asOf)}
+    AND NOT ${workHasDatedInconsistentWindow} THEN false
+  ELSE coalesce((
+    SELECT bool_or(${isInconsistentWindowGapAt(legislationVersionRowAt("work"), asOf)})
+    FROM legislation_documents AS work
+    WHERE ${sameWork}
+  ), false)
+END)`;
 
 /**
  * Whether the listed wording still applies on `asOf`; see
