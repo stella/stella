@@ -30,7 +30,13 @@ import {
   setCorpusBackfillStatementTimeout,
   withDedicatedCorpusBackfillDb,
 } from "@/api/lib/legal-search/backfill-statement-timeout";
+import {
+  caseLawSearchableText,
+  caseLawSearchTitle,
+} from "@/api/lib/legal-search/case-law-searchable-text";
+import { maintainsPgFtsProjection } from "@/api/lib/legal-search/pg-fts-projection";
 import { writeProjectionWithinTsvectorCeiling } from "@/api/lib/legal-search/tsvector-bounds";
+import type { LegalSearchEngine } from "@/api/lib/legal-search/types";
 import { handlerErrorContext } from "@/api/lib/observability/exception-context";
 import { logger } from "@/api/lib/observability/logger";
 import {
@@ -240,6 +246,16 @@ type ProjectionWriteScope =
   | { type: "shared"; scopedDb: ScopedDb }
   | { type: "dedicated"; scopedDb: ScopedDb };
 
+type CaseLawSearchIndexDependencies = {
+  resolveConfig: typeof resolveLocalFtsConfig;
+  /** The search provider, `LEGAL_SEARCH_PROVIDER` when absent. */
+  provider?: LegalSearchEngine;
+};
+
+const DEFAULT_DEPENDENCIES: CaseLawSearchIndexDependencies = {
+  resolveConfig: resolveLocalFtsConfig,
+};
+
 const sectionsToPlainText = (
   sections: readonly DecisionSection[] | null,
 ): string => sections?.map((s) => s.text).join(" ") ?? "";
@@ -251,13 +267,22 @@ const sectionsToPlainText = (
  *
  * Mirrors the pattern from `lib/search/index-entity.ts` but
  * operates on the global (no tenant column) search table.
+ *
+ * Under a provider that does not search the table this writes nothing; the
+ * removals below stay unconditional, so a copy can always be erased.
  */
 export const indexDecision = async (
   decisionId: SafeId<"caseLawDecision">,
   scopedDb: ScopedDb,
-  resolveConfig: typeof resolveLocalFtsConfig = resolveLocalFtsConfig,
+  {
+    provider,
+    resolveConfig,
+  }: CaseLawSearchIndexDependencies = DEFAULT_DEPENDENCIES,
   writeScope?: ProjectionWriteScope,
 ): Promise<Result<void, unknown>> => {
+  if (!maintainsPgFtsProjection(provider)) {
+    return Result.ok(undefined);
+  }
   const projectionWriteScope =
     writeScope ??
     ({ type: "shared", scopedDb } as const satisfies ProjectionWriteScope);
@@ -300,7 +325,7 @@ export const indexDecision = async (
     return Result.ok(undefined);
   }
 
-  const title = `${decision.caseNumber} — ${decision.court}`;
+  const title = caseLawSearchTitle(decision);
   const bodyText =
     decision.fulltext ??
     // SAFETY: sections is typed as unknown in Drizzle's JSONB
@@ -308,15 +333,7 @@ export const indexDecision = async (
     // by the ingestion pipeline (segmenter.ts).
     sectionsToPlainText(decision.sections);
 
-  const searchableText = [
-    decision.caseNumber,
-    decision.ecli,
-    ...decision.identifiers,
-    decision.court,
-    bodyText,
-  ]
-    .filter(Boolean)
-    .join(" ");
+  const searchableText = caseLawSearchableText({ ...decision, text: bodyText });
 
   const fts = await resolveConfig(decision.language);
 
@@ -446,9 +463,12 @@ type SearchIndexBackfillResult = {
 export const backfillSearchIndex = async (
   scopedDb: ScopedDb,
   batchSize: number,
-  resolveConfig: typeof resolveLocalFtsConfig = resolveLocalFtsConfig,
+  dependencies: CaseLawSearchIndexDependencies = DEFAULT_DEPENDENCIES,
   withProjectionDb: typeof withDedicatedCorpusBackfillDb = withDedicatedCorpusBackfillDb,
 ): Promise<SearchIndexBackfillResult> => {
+  if (!maintainsPgFtsProjection(dependencies.provider)) {
+    return { found: 0, indexed: 0, parked: { type: "parked", count: 0 } };
+  }
   // Find decisions that need (re)indexing. ASC order clears the backlog in
   // insertion order; the failure marker lets later rows pass a cooling or
   // parked decision.
@@ -582,7 +602,7 @@ export const backfillSearchIndex = async (
         try: async () =>
           await withProjectionDb(
             async (dedicatedDb) =>
-              await indexDecision(decisionId, scopedDb, resolveConfig, {
+              await indexDecision(decisionId, scopedDb, dependencies, {
                 type: "dedicated",
                 scopedDb: dedicatedDb,
               }),
