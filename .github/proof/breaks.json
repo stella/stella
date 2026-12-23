@@ -1,0 +1,16 @@
+[
+  {
+    "tag": "@core-time-approval",
+    "file": "apps/api/src/lib/billing/time-entry-approval.ts",
+    "search": "): TimeReturnRefusal | null => {\n  if (\n    !canApproveAssignedTimeEntry({",
+    "replace": "): TimeReturnRefusal | null => {\n  if (\n    entry.userId !== currentUserId &&\n    !canApproveAssignedTimeEntry({",
+    "expect": "not_approver"
+  },
+  {
+    "tag": "@core-invoice-issue",
+    "file": "apps/web/src/lib/workspaces/mutations/invoices.ts",
+    "search": "finalize: [\"finalized\", \"sent\", \"paid\", \"void\"],",
+    "replace": "finalize: [\"sent\", \"paid\", \"void\"],",
+    "expect": "The draft was saved but could not be issued."
+  }
+]
