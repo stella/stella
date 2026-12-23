@@ -105,37 +105,7 @@ const DecisionText = ({
               <p className="reading">{page.headnote.text}</p>
             </section>
           )}
-          {page.courtSentences.type === "records" &&
-            page.courtSentences.records.map((record) => (
-              <section
-                className="headnote"
-                key={`${record.source.label}:${record.paragraphs.join(",")}`}
-              >
-                <h2>{record.label}</h2>
-                {record.paragraphs.map((paragraph) => (
-                  <p className="reading" key={paragraph}>
-                    {paragraph}
-                  </p>
-                ))}
-                {page.courtSentences.type === "unreadable" && (
-                  <section className="headnote">
-                    <h2>{page.courtSentences.label}</h2>
-                    <p className="caption">{page.courtSentences.message}</p>
-                  </section>
-                )}
-                {record.keywords === "" ? null : (
-                  <p className="caption">{record.keywords}</p>
-                )}
-                {record.source.href === null ? (
-                  <p className="caption">{record.source.label}</p>
-                ) : (
-                  <SourceLink
-                    href={record.source.href}
-                    label={record.source.label}
-                  />
-                )}
-              </section>
-            ))}
+          <CourtSentences sentences={page.courtSentences} />
         </header>
         {page.blocks.length === 0 ? (
           <div className="unavailable">
@@ -157,6 +127,49 @@ const DecisionText = ({
       </article>
     </>
   );
+};
+
+const CourtSentences = ({
+  sentences,
+}: {
+  sentences: DecisionPage["courtSentences"];
+}) => {
+  switch (sentences.type) {
+    case "none":
+      return null;
+    case "unreadable":
+      return (
+        <section className="headnote">
+          <h2>{sentences.label}</h2>
+          <p className="caption">{sentences.message}</p>
+        </section>
+      );
+    case "records":
+      return sentences.records.map((record) => (
+        <section
+          className="headnote"
+          key={`${record.source.label}:${record.paragraphs.join(",")}`}
+        >
+          <h2>{record.label}</h2>
+          {record.paragraphs.map((paragraph) => (
+            <p className="reading" key={paragraph}>
+              {paragraph}
+            </p>
+          ))}
+          {record.keywords === "" ? null : (
+            <p className="caption">{record.keywords}</p>
+          )}
+          {record.source.href === null ? (
+            <p className="caption">{record.source.label}</p>
+          ) : (
+            <SourceLink href={record.source.href} label={record.source.label} />
+          )}
+        </section>
+      ));
+    default:
+      sentences satisfies never;
+      return panic("Unhandled court sentences");
+  }
 };
 
 const Block = ({ block }: { block: ReaderBlock }) => {
