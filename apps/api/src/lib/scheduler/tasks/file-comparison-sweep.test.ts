@@ -5,10 +5,9 @@ import {
   beforeEach,
   describe,
   expect,
-  mock,
   test,
 } from "bun:test";
-import { eq, inArray } from "drizzle-orm";
+import { and, eq, inArray } from "drizzle-orm";
 
 import { dbClock } from "@stll/test-kit/db";
 
@@ -22,16 +21,19 @@ import {
 import { createSafeId } from "@/api/lib/branded-types";
 import { DeleteOrganizationFileError } from "@/api/lib/files/delete-organization-file";
 import { OrganizationFileUsageError } from "@/api/lib/files/organization-file-usage";
+import { logger } from "@/api/lib/observability/logger";
+import { DueSlot } from "@/api/lib/scheduler/due-slot";
 import { runJob } from "@/api/lib/scheduler/runner";
+import {
+  createSweepFileComparisonUploadsTask,
+  SWEEP_FILE_COMPARISON_UPLOADS_TASK,
+} from "@/api/lib/scheduler/tasks/file-comparison-sweep";
 import type {
   SchedulerDb,
   SchedulerTaskContext,
 } from "@/api/lib/scheduler/types";
-import {
-  FILE_COMPARISON_SWEEP_LIMIT,
-  FileComparisonSweepError,
-  sweepExpiredFileComparisonUploads,
-} from "@/api/lib/uploads/file-comparison/sweep";
+import { FileComparisonSweepError } from "@/api/lib/uploads/file-comparison/sweep";
+import type { DeleteStagedObject } from "@/api/lib/uploads/staged-object-deletion";
 import {
   installRecordingAnalytics,
   installRecordingLogger,
@@ -48,204 +50,6 @@ import {
   releaseRlsFixture,
 } from "@/api/tests/security/rls-fixture";
 
-beforeEach(() => {
-  sweepMock.mockReset();
-  sweepMock.mockImplementation(sweepDefault);
-});
-
-const sweepDefault = async () =>
-  Result.ok({ scanned: 0, sweptUploads: 0, failed: 0 });
-const sweepMock = mock(sweepDefault);
-const {
-  createSweepFileComparisonUploadsTask,
-  SWEEP_FILE_COMPARISON_UPLOADS_TASK,
-} = await import("@/api/lib/scheduler/tasks/file-comparison-sweep");
-
-const recordingDb = (cause?: Error) => {
-  const rows: unknown[] = [];
-  const tables: unknown[] = [];
-  const db = asTestRaw<SchedulerDb>({
-    insert: (table: unknown) => {
-      tables.push(table);
-      return {
-        values: async (row: unknown) => {
-          if (cause) {
-            throw cause;
-          }
-          rows.push(row);
-        },
-      };
-    },
-  });
-  return { db, rows, tables };
-};
-
-const RUN_ID = "0192f1d2-0000-7000-8000-000000000001";
-
-test("schedules one bounded global sweep of expired comparison staging", async () => {
-  sweepMock.mockResolvedValue(
-    Result.ok({ scanned: 3, sweptUploads: 3, failed: 0 }),
-  );
-  const info = mock();
-  const signal = new AbortController().signal;
-  const { db, rows, tables } = recordingDb();
-
-  await createSweepFileComparisonUploadsTask({
-    rootSafeDb: asTestRaw<SafeDb>(async () => Result.ok(undefined)),
-    sweep: sweepMock,
-  })(
-    asTestRaw<SchedulerTaskContext>({
-      db,
-      logger: { info },
-      runId: RUN_ID,
-      signal,
-    }),
-  );
-
-  expect(sweepMock).toHaveBeenCalledWith({
-    limit: FILE_COMPARISON_SWEEP_LIMIT,
-    safeDb: expect.any(Function),
-    signal,
-  });
-  expect(info).toHaveBeenCalledWith("scheduler.file_comparison_uploads_swept", {
-    "fileComparisonUploads.swept": 3,
-    "fileComparisonUploads.scanned": 3,
-    "fileComparisonUploads.failed": 0,
-  });
-  expect(tables).toEqual([systemAuditRuns]);
-  expect(rows).toEqual([
-    {
-      id: expect.any(String),
-      actor: "system:file-comparison-sweep",
-      subject: RUN_ID,
-      counts: { sweptUploads: 3 },
-    },
-  ]);
-});
-
-test("drains full pages until the sweep reaches a short page", async () => {
-  const pages = [
-    { scanned: 50, sweptUploads: 50, failed: 0 },
-    { scanned: 50, sweptUploads: 49, failed: 0 },
-    { scanned: 2, sweptUploads: 2, failed: 0 },
-  ];
-  const sweep = mock(async () =>
-    Result.ok(pages.shift() ?? { scanned: 0, sweptUploads: 0, failed: 0 }),
-  );
-  const { db, rows } = recordingDb();
-
-  await createSweepFileComparisonUploadsTask({ sweep })(
-    asTestRaw<SchedulerTaskContext>({
-      db,
-      logger: { info: mock() },
-      runId: RUN_ID,
-      signal: new AbortController().signal,
-    }),
-  );
-
-  expect(sweep).toHaveBeenCalledTimes(3);
-  expect(rows).toEqual([
-    expect.objectContaining({ counts: { sweptUploads: 101 } }),
-  ]);
-});
-
-test("bounds catch-up by batch count and wall-clock budget", async () => {
-  const fullPage = {
-    scanned: FILE_COMPARISON_SWEEP_LIMIT,
-    sweptUploads: FILE_COMPARISON_SWEEP_LIMIT,
-    failed: 0,
-  };
-  const byBatch = mock(async () => Result.ok(fullPage));
-  const byTime = mock(async () => Result.ok(fullPage));
-  const batchDb = recordingDb().db;
-  const timeDb = recordingDb().db;
-
-  await createSweepFileComparisonUploadsTask({
-    maxBatches: 2,
-    sweep: byBatch,
-  })(
-    asTestRaw<SchedulerTaskContext>({
-      db: batchDb,
-      logger: { info: mock() },
-      runId: RUN_ID,
-      signal: new AbortController().signal,
-    }),
-  );
-  await createSweepFileComparisonUploadsTask({
-    maxDurationMs: 1,
-    now: (() => {
-      let tick = 0;
-      return () => tick++;
-    })(),
-    sweep: byTime,
-  })(
-    asTestRaw<SchedulerTaskContext>({
-      db: timeDb,
-      logger: { info: mock() },
-      runId: RUN_ID,
-      signal: new AbortController().signal,
-    }),
-  );
-
-  expect(byBatch).toHaveBeenCalledTimes(2);
-  expect(byTime).toHaveBeenCalledTimes(1);
-});
-
-test("a sweep that removed nothing records no audit run", async () => {
-  sweepMock.mockResolvedValue(
-    Result.ok({ scanned: 0, sweptUploads: 0, failed: 0 }),
-  );
-  const { db, rows } = recordingDb();
-
-  await createSweepFileComparisonUploadsTask({
-    rootSafeDb: asTestRaw<SafeDb>(async () => Result.ok(undefined)),
-    sweep: sweepMock,
-  })(
-    asTestRaw<SchedulerTaskContext>({
-      db,
-      logger: { info: mock() },
-      runId: RUN_ID,
-      signal: new AbortController().signal,
-    }),
-  );
-
-  expect(rows).toEqual([]);
-});
-
-test.each(["healthy", "partial"] as const)(
-  "%s sweep propagates audit failure without replacing the first cause",
-  async (mode) => {
-    const auditCause = new TypeError("Audit insert failed");
-    const sweepCause = new FileComparisonSweepError({
-      message: "Object deletion failed",
-      cause: new TypeError("Object failed"),
-      summary: { scanned: 2, sweptUploads: 1, failed: 1 },
-    });
-    const { db } = recordingDb(auditCause);
-    const warn = mock();
-    const outcome = await createSweepFileComparisonUploadsTask({
-      sweep: async () =>
-        mode === "partial"
-          ? Result.err(sweepCause)
-          : Result.ok({ scanned: 1, sweptUploads: 1, failed: 0 }),
-    })(
-      asTestRaw<SchedulerTaskContext>({
-        db,
-        logger: { info: mock(), warn },
-        runId: RUN_ID,
-        signal: new AbortController().signal,
-      }),
-    );
-    if (!outcome || Result.isOk(outcome)) {
-      throw new Error("Expected task failure");
-    }
-    expect(outcome.error.cause).toBe(
-      mode === "partial" ? sweepCause : auditCause,
-    );
-    expect(warn).toHaveBeenCalledTimes(mode === "partial" ? 1 : 0);
-  },
-);
-
 const { testDb, ids } = await getRlsFixture();
 const JOB_ID = "test.comparisonSweep.reporting";
 const uploadIds = Array.from({ length: 3 }, () =>
@@ -257,15 +61,59 @@ const safeDb: SafeDb = async (run) =>
       await testDb.transaction(async (tx) => await run(testTransaction(tx))),
   );
 
+type SweepTaskOptions = NonNullable<
+  Parameters<typeof createSweepFileComparisonUploadsTask>[0]
+>;
+
+const sweepJob = async () =>
+  (await testDb.query.schedulerJobs.findFirst({
+    where: { id: { eq: JOB_ID } },
+  })) ?? panic("Expected comparison sweep job");
+
+const deleted: DeleteStagedObject = async () =>
+  await Promise.resolve(Result.ok(undefined));
+
+/** One run from the job row the last one left. */
+const runOnce = async (
+  options: SweepTaskOptions,
+  db = asTestRaw<SchedulerDb>(testDb),
+) => {
+  const job = await sweepJob();
+  const runId = createSafeId<"schedulerJobRun">();
+  const continuations: Date[] = [];
+  const outcome = await createSweepFileComparisonUploadsTask({
+    deleteObject: deleted,
+    ...options,
+  })(
+    asTestRaw<SchedulerTaskContext>({
+      db,
+      dueAt: DueSlot.of(job),
+      job,
+      logger,
+      payload: job.payload,
+      runId,
+      scheduleContinuation: (nextRunAt) => {
+        continuations.push(nextRunAt);
+      },
+      signal: new AbortController().signal,
+    }),
+  );
+  const audited = await testDb
+    .select({ counts: systemAuditRuns.counts })
+    .from(systemAuditRuns)
+    .where(
+      and(
+        eq(systemAuditRuns.subject, runId),
+        eq(systemAuditRuns.actor, "system:file-comparison-sweep"),
+      ),
+    );
+  return { audited, continuations, outcome };
+};
+
 const runInRunner = async (
   task: ReturnType<typeof createSweepFileComparisonUploadsTask>,
 ) => {
-  const job = await testDb.query.schedulerJobs.findFirst({
-    where: { id: { eq: JOB_ID } },
-  });
-  if (!job) {
-    panic("Expected comparison sweep job");
-  }
+  const job = await sweepJob();
   return await runJob({
     db: asTestRaw<SchedulerDb>(testDb),
     heartbeatIntervalMs: 60_000,
@@ -313,11 +161,10 @@ describe("comparison sweep replay and runner capture", () => {
         schedule: { type: "interval", everyMs: 300_000 },
         nextRunAt: new Date(),
         ...heldSchedulerLease("test-lease"),
-        payload: { cursor: null },
       })
       .onConflictDoUpdate({
         target: schedulerJobs.id,
-        set: heldSchedulerLease("test-lease"),
+        set: { ...heldSchedulerLease("test-lease"), payload: null },
       });
   });
   afterEach(async () => {
@@ -375,32 +222,28 @@ describe("comparison sweep replay and runner capture", () => {
       const failedIds = uploadIds.filter((_, index) => index !== 1);
       const task = createSweepFileComparisonUploadsTask({
         rootSafeDb,
-        sweep: async (options) =>
-          await sweepExpiredFileComparisonUploads({
-            ...options,
-            deleteObject: async (key) => {
-              if (
-                (stage === "objects" || stage === "ledger") &&
-                failedIds.some((id) => key.endsWith(id))
-              ) {
-                if (stage === "ledger") {
-                  return Result.err(
-                    new DeleteOrganizationFileError({
-                      message: "Ledger unavailable",
-                      stage: "usage_removal",
-                      cause: new OrganizationFileUsageError({
-                        message: "Ledger unavailable",
-                        reason: "storage_unavailable",
-                        cause,
-                      }),
-                    }),
-                  );
-                }
-                throw cause;
-              }
-              return Result.ok(undefined);
-            },
-          }),
+        deleteObject: async (key) => {
+          if (
+            (stage === "objects" || stage === "ledger") &&
+            failedIds.some((id) => key.endsWith(id))
+          ) {
+            if (stage === "ledger") {
+              return Result.err(
+                new DeleteOrganizationFileError({
+                  message: "Ledger unavailable",
+                  stage: "usage_removal",
+                  cause: new OrganizationFileUsageError({
+                    message: "Ledger unavailable",
+                    reason: "storage_unavailable",
+                    cause,
+                  }),
+                }),
+              );
+            }
+            throw cause;
+          }
+          return Result.ok(undefined);
+        },
       });
       expect(await runInRunner(task)).toBe("failed");
       expect(analytics.exceptions()).toHaveLength(grade === "defect" ? 1 : 0);
@@ -443,32 +286,22 @@ describe("comparison sweep replay and runner capture", () => {
           .from(schedulerJobRuns)
           .where(eq(schedulerJobRuns.jobId, JOB_ID)),
       ).toEqual([{ status: "failed" }]);
-      const replay = await sweepExpiredFileComparisonUploads({
-        safeDb,
-        deleteObject: async () => Result.ok(undefined),
-      });
-      expect(replay).toEqual(
-        Result.ok({
-          scanned: retained.length,
-          sweptUploads: retained.length,
-          failed: 0,
-        }),
-      );
+      const replay = await runOnce({ rootSafeDb: safeDb });
+      expect(replay.outcome).toEqual(Result.ok(undefined));
+      expect(replay.audited).toEqual([
+        { counts: { sweptUploads: retained.length } },
+      ]);
       expect(await remainingIds()).toEqual([]);
-      expect(
-        await sweepExpiredFileComparisonUploads({
-          safeDb,
-          deleteObject: async () => Result.ok(undefined),
-        }),
-      ).toEqual(Result.ok({ scanned: 0, sweptUploads: 0, failed: 0 }));
+      const empty = await runOnce({ rootSafeDb: safeDb });
+      expect(empty.outcome).toEqual(Result.ok(undefined));
+      expect(empty.audited).toEqual([]);
       expect(analytics.exceptions()).toHaveLength(grade === "defect" ? 1 : 0);
     },
   );
 
   test("counts only rows still expired at the removal fence", async () => {
     const renewedId = uploadIds.at(0) ?? panic("Expected a renewed upload");
-    const outcome = await sweepExpiredFileComparisonUploads({
-      safeDb,
+    const { audited, outcome } = await runOnce({
       deleteObject: async (key) => {
         if (key.endsWith(renewedId)) {
           await testDb
@@ -479,9 +312,8 @@ describe("comparison sweep replay and runner capture", () => {
         return Result.ok(undefined);
       },
     });
-    expect(outcome).toEqual(
-      Result.ok({ scanned: 3, sweptUploads: 2, failed: 0 }),
-    );
+    expect(outcome).toEqual(Result.ok(undefined));
+    expect(audited).toEqual([{ counts: { sweptUploads: 2 } }]);
     expect(await remainingIds()).toEqual([renewedId]);
     expect(analytics.exceptions()).toHaveLength(0);
   });
@@ -497,26 +329,110 @@ describe("comparison sweep replay and runner capture", () => {
       })
       .where(eq(fileComparisonUploads.id, claimedId));
 
-    expect(
-      await sweepExpiredFileComparisonUploads({
-        safeDb,
-        deleteObject: async () => Result.ok(undefined),
-      }),
-    ).toEqual(
-      Result.ok({ scanned: uploadIds.length - 1, sweptUploads: 2, failed: 0 }),
-    );
+    expect((await runOnce({})).audited).toEqual([
+      { counts: { sweptUploads: 2 } },
+    ]);
     expect(await remainingIds()).toEqual([claimedId]);
 
     await testDb
       .update(fileComparisonUploads)
-      .set({ claimExpiresAt: dbClock.ago(1) })
+      .set({ claimExpiresAt: dbClock.ago(60_000) })
       .where(eq(fileComparisonUploads.id, claimedId));
-    expect(
-      await sweepExpiredFileComparisonUploads({
-        safeDb,
-        deleteObject: async () => Result.ok(undefined),
-      }),
-    ).toEqual(Result.ok({ scanned: 1, sweptUploads: 1, failed: 0 }));
+    expect((await runOnce({})).audited).toEqual([
+      { counts: { sweptUploads: 1 } },
+    ]);
     expect(await remainingIds()).toEqual([]);
   });
+
+  test("a run drains every page and records it once", async () => {
+    const { audited, continuations } = await runOnce({ pageSize: 1 });
+
+    expect(await remainingIds()).toEqual([]);
+    expect(audited).toEqual([{ counts: { sweptUploads: 3 } }]);
+    expect(continuations).toEqual([]);
+  });
+
+  test("a run stops at its page cap or its time and asks to go on", async () => {
+    const capped = await runOnce({ maxBatches: 2, pageSize: 1 });
+    expect(await remainingIds()).toHaveLength(1);
+    expect(capped.continuations).toHaveLength(1);
+
+    await runOnce({ pageSize: 1 });
+    expect(await remainingIds()).toEqual([]);
+  });
+
+  test("a run out of time stops after its page", async () => {
+    let tick = 0;
+    const { continuations } = await runOnce({
+      maxDurationMs: 1,
+      now: () => {
+        tick += 1;
+        return tick;
+      },
+      pageSize: 1,
+    });
+
+    expect(await remainingIds()).toHaveLength(2);
+    expect(continuations).toHaveLength(1);
+  });
+
+  test("an upload that cannot be deleted keeps no other waiting", async () => {
+    const refusedKeys: string[] = [];
+    const refuseFirst: DeleteStagedObject = async (key) => {
+      if (refusedKeys.length === 0) {
+        refusedKeys.push(key);
+      }
+      if (refusedKeys.includes(key)) {
+        throw new TypeError("storage unavailable");
+      }
+      return await Promise.resolve(Result.ok(undefined));
+    };
+    const oneRow = { deleteObject: refuseFirst, maxBatches: 1, pageSize: 1 };
+
+    const first = await runOnce(oneRow);
+    expect(first.outcome !== undefined && Result.isError(first.outcome)).toBe(
+      true,
+    );
+    expect(await remainingIds()).toHaveLength(3);
+    await runOnce(oneRow);
+    await runOnce(oneRow);
+    expect(await remainingIds()).toHaveLength(1);
+  });
+
+  test.each(["healthy", "partial"] as const)(
+    "%s sweep propagates audit failure without replacing the first cause",
+    async (mode) => {
+      const auditCause = new TypeError("Audit insert failed");
+      const failedId = uploadIds.at(0) ?? panic("Expected an upload");
+      const { outcome } = await runOnce(
+        {
+          rootSafeDb: safeDb,
+          deleteObject: async (key) => {
+            if (mode === "partial" && key.endsWith(failedId)) {
+              throw new TypeError("Object failed");
+            }
+            return await Promise.resolve(Result.ok(undefined));
+          },
+        },
+        asTestRaw<SchedulerDb>({
+          insert: () => ({
+            values: async () => await Promise.reject(auditCause),
+          }),
+        }),
+      );
+      if (!outcome || Result.isOk(outcome)) {
+        return panic("Expected task failure");
+      }
+      if (mode === "healthy") {
+        expect(outcome.error.cause).toBe(auditCause);
+      } else {
+        expect(outcome.error.cause).toBeInstanceOf(FileComparisonSweepError);
+      }
+      expect(
+        logs.records.filter(
+          ({ message }) => message === "file_comparison.sweep_audit_failed",
+        ),
+      ).toHaveLength(mode === "partial" ? 1 : 0);
+    },
+  );
 });

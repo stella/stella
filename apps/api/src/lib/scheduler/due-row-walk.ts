@@ -16,7 +16,7 @@ const WALK_CURSOR_KEY = "walkCursor";
  */
 export type DueRowWalkEnd = "drained" | "continued" | "lease-lost";
 
-type WalkContext = Pick<
+export type DueRowWalkContext = Pick<
   SchedulerTaskContext,
   | "db"
   | "dueAt"
@@ -29,7 +29,7 @@ type WalkContext = Pick<
 >;
 
 type WalkDueRowsOptions<Row, Cursor> = {
-  context: WalkContext;
+  context: DueRowWalkContext;
   /** Read a cursor `readPage` returned as text; null when it is no cursor. */
   decodeCursor: (text: string) => Cursor | null;
   /** One page in a fixed total order, from the start when `after` is null. */
@@ -40,30 +40,34 @@ type WalkDueRowsOptions<Row, Cursor> = {
   work: (rows: Row[]) => Promise<void>;
 };
 
+type StoredCursorOptions<Cursor> = {
+  stored: unknown;
+  decode: (stored: unknown) => Cursor | null;
+};
+
 /**
  * Where the last run stopped. A stored value this version cannot read starts
  * a new lap: the job keeps its payload, so failing on it would fail every run.
  */
-const readStoredCursor = <Cursor>(
-  { job, logger, payload }: WalkContext,
-  decodeCursor: (text: string) => Cursor | null,
-): { after: Cursor | null; isStored: boolean } => {
-  const stored = payload?.[WALK_CURSOR_KEY] ?? null;
-  if (stored === null) {
-    return { after: null, isStored: false };
+export const readStoredCursor = <Cursor>(
+  { job, logger }: Pick<DueRowWalkContext, "job" | "logger">,
+  { stored, decode }: StoredCursorOptions<Cursor>,
+): Cursor | null => {
+  if (stored === null || stored === undefined) {
+    return null;
   }
-  const after = typeof stored === "string" ? decodeCursor(stored) : null;
-  if (after === null) {
+  const cursor = decode(stored);
+  if (cursor === null) {
     logger.warn("scheduler.due_row_cursor_unreadable", {
       "scheduler.job_id": job.id,
     });
   }
-  return { after, isStored: true };
+  return cursor;
 };
 
 /** False when another runner took the job over. */
 const storeCursor = async (
-  { db, job, runId }: WalkContext,
+  { db, job, runId }: DueRowWalkContext,
   cursor: string | null,
 ): Promise<boolean> => {
   const leaseToken =
@@ -105,7 +109,11 @@ export const walkDueRows = async <Row, Cursor>({
   readPage,
   work,
 }: WalkDueRowsOptions<Row, Cursor>): Promise<DueRowWalkEnd> => {
-  const { after, isStored } = readStoredCursor(context, decodeCursor);
+  const stored = context.payload?.[WALK_CURSOR_KEY] ?? null;
+  const after = readStoredCursor(context, {
+    stored,
+    decode: (value) => (typeof value === "string" ? decodeCursor(value) : null),
+  });
   const { items, nextCursor } = await readPage(after);
   // A stopped run must not move the cursor past a page it will not work on.
   context.signal.throwIfAborted();
@@ -113,7 +121,7 @@ export const walkDueRows = async <Row, Cursor>({
     return panic("A due row walk cannot read the cursor of its own page");
   }
   if (
-    (nextCursor !== null || isStored) &&
+    (nextCursor !== null || stored !== null) &&
     !(await storeCursor(context, nextCursor))
   ) {
     return "lease-lost";

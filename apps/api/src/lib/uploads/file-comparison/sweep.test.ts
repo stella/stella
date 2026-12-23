@@ -1,12 +1,15 @@
 import { Result } from "better-result";
 import { describe, expect, test } from "bun:test";
 
+import { createTestClock } from "@stll/test-kit";
+
 import type { SafeDb } from "@/api/db/safe-db";
 import { DeleteOrganizationFileError } from "@/api/lib/files/delete-organization-file";
 import { OrganizationFileUsageError } from "@/api/lib/files/organization-file-usage";
 import {
+  deleteExpiredFileComparisonUploads,
   FileComparisonSweepError,
-  sweepExpiredFileComparisonUploads,
+  readExpiredFileComparisonUploads,
 } from "@/api/lib/uploads/file-comparison/sweep";
 import { transactionDouble } from "@/api/tests/helpers/test-transaction";
 
@@ -31,7 +34,7 @@ const createHarness = ({
   ledgerFailsFor?: Set<string>;
   rows?: ExpiredRow[];
   deleteObject?: NonNullable<
-    Parameters<typeof sweepExpiredFileComparisonUploads>[0]["deleteObject"]
+    Parameters<typeof deleteExpiredFileComparisonUploads>[0]["deleteObject"]
   >;
   readCause?: Error;
   removeCause?: Error;
@@ -78,8 +81,19 @@ const createHarness = ({
     deletedKeys,
     rowDeletes,
     selectLimits,
-    sweep: async (limit?: number) =>
-      await sweepExpiredFileComparisonUploads({
+    sweep: async (limit?: number) => {
+      const cutoff = createTestClock().now();
+      const page = await readExpiredFileComparisonUploads({
+        after: null,
+        cutoff,
+        ...(limit === undefined ? {} : { limit }),
+        safeDb,
+      });
+      if (Result.isError(page)) {
+        return page;
+      }
+      return await deleteExpiredFileComparisonUploads({
+        cutoff,
         deleteObject:
           deleteObject ??
           (async (key) => {
@@ -101,9 +115,10 @@ const createHarness = ({
             deletedKeys.push(key);
             return Result.ok(undefined);
           }),
-        ...(limit === undefined ? {} : { limit }),
         safeDb,
-      }),
+        uploads: page.value.items,
+      });
+    },
   };
 };
 
@@ -175,12 +190,12 @@ describe("file comparison expiry sweep", () => {
     ]);
   });
 
-  test("bounds one tick to the batch it was given", async () => {
+  test("reads one row past the page it was given", async () => {
     const harness = createHarness();
 
     await harness.sweep(7);
 
-    expect(harness.selectLimits).toEqual([7]);
+    expect(harness.selectLimits).toEqual([8]);
   });
 
   test("does nothing, and deletes nothing, when nothing has expired", async () => {
