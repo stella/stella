@@ -72,6 +72,15 @@ struct StartupTrace {
   first_focus_claimed: bool,
 }
 
+impl StartupTrace {
+  fn claim_focus_paint(&mut self) -> Option<ClipboardOpenKind> {
+    if std::mem::replace(&mut self.first_focus_claimed, true) {
+      return Some(ClipboardOpenKind::Reopen);
+    }
+    (self.open_kind == ClipboardOpenKind::Prepared).then_some(self.open_kind)
+  }
+}
+
 impl ClipboardStartupTrace {
   fn begin(&self, started: Instant, open_kind: ClipboardOpenKind) {
     if let Ok(mut trace) = self.0.lock() {
@@ -99,15 +108,10 @@ impl ClipboardStartupTrace {
   /// first focus of a window created on demand belongs to the open its first
   /// paint already covers: `None`.
   pub fn focus_paint_kind(&self) -> Option<ClipboardOpenKind> {
-    let mut trace = self.0.lock().ok()?;
-    let Some(trace) = trace.as_mut() else {
-      return Some(ClipboardOpenKind::Reopen);
-    };
-    if std::mem::replace(&mut trace.first_focus_claimed, true) {
-      return Some(ClipboardOpenKind::Reopen);
-    }
-    (trace.open_kind == ClipboardOpenKind::Prepared)
-      .then_some(ClipboardOpenKind::Prepared)
+    self.0.lock().ok()?.as_mut().map_or(
+      Some(ClipboardOpenKind::Reopen),
+      StartupTrace::claim_focus_paint,
+    )
   }
 
   fn elapsed(&self) -> Option<(Duration, ClipboardOpenKind)> {
@@ -139,8 +143,8 @@ impl ClipboardStartupTrace {
   }
 }
 
-/// How far the clipboard window is. It is created once and then lives as long
-/// as the process.
+/// How far the clipboard window is. Closing hides it; only a close the system
+/// forces destroys it, and the next request creates it again.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 enum WindowStage {
   #[default]
@@ -172,7 +176,12 @@ impl WindowStage {
       Self::NotCreated => (Self::Opening, OpenStep::Create),
       Self::Preparing => (Self::Opening, OpenStep::TakeOver),
       Self::Opening => (Self::Opening, OpenStep::Wait),
-      Self::Prepared => (Self::Opened, OpenStep::Present(ClipboardOpenKind::Prepared)),
+      // Stays prepared until it is really up: a failed first open is tried
+      // again as one.
+      Self::Prepared => (
+        Self::Prepared,
+        OpenStep::Present(ClipboardOpenKind::Prepared),
+      ),
       Self::Opened => (Self::Opened, OpenStep::Present(ClipboardOpenKind::Reopen)),
     };
     *self = next;
@@ -188,23 +197,32 @@ impl WindowStage {
     true
   }
 
-  /// The page loaded. True when the window is to be shown.
+  /// The page loaded. True when somebody waits for the window; a reload
+  /// never brings it up.
   fn page_loaded(&mut self) -> bool {
     match *self {
-      Self::Preparing | Self::Prepared => {
+      Self::Preparing => {
         *self = Self::Prepared;
         false
       }
-      Self::NotCreated | Self::Opening | Self::Opened => {
-        *self = Self::Opened;
+      Self::Opening => {
+        *self = Self::Prepared;
         true
       }
+      Self::NotCreated | Self::Prepared | Self::Opened => false,
     }
   }
 
-  /// The window could not be created, so the next request tries again. True
-  /// when somebody asked for this one.
-  fn creation_failed(&mut self) -> bool {
+  /// The window is up.
+  fn presented(&mut self) {
+    if *self == Self::Prepared {
+      *self = Self::Opened;
+    }
+  }
+
+  /// There is no window, as it could not be created or was destroyed: the
+  /// next request creates it. True when somebody still waits for this one.
+  fn gone(&mut self) -> bool {
     std::mem::replace(self, Self::NotCreated) == Self::Opening
   }
 }
@@ -697,7 +715,7 @@ fn create_requested(
   created_kind: ClipboardOpenKind,
 ) {
   if create_window(app, requested, created_kind).is_err() {
-    change_stage(app, WindowStage::creation_failed);
+    change_stage(app, WindowStage::gone);
     capture_window_error(
       app,
       DesktopTelemetryOperation::ClipboardWindowOpen,
@@ -731,6 +749,7 @@ fn present_existing(app: &AppHandle, requested: Instant, open_kind: ClipboardOpe
     );
     return;
   }
+  change_stage(app, WindowStage::presented);
   begin_window_session(app);
   capture_window_timing(
     app,
@@ -764,7 +783,7 @@ fn note_clips_opened() {
 fn used_recently(last_opened: Option<&str>, today: chrono::NaiveDate) -> bool {
   last_opened
     .and_then(|day| day.parse::<chrono::NaiveDate>().ok())
-    .is_some_and(|day| (today - day).num_days() <= RECENT_USE_DAYS)
+    .is_some_and(|day| (0..=RECENT_USE_DAYS).contains(&(today - day).num_days()))
 }
 
 /// Creates the clipboard window hidden a while after launch, so its first
@@ -799,7 +818,7 @@ pub fn prepare_after_launch(app: &AppHandle) {
       return;
     }
     let created = create_window(&app, started, ClipboardOpenKind::Prepared);
-    if created.is_err() && change_stage(&app, WindowStage::creation_failed) {
+    if created.is_err() && change_stage(&app, WindowStage::gone) {
       show(&app);
     }
   });
@@ -862,6 +881,7 @@ fn create_window(
         );
         return;
       }
+      change_stage(app, WindowStage::presented);
       // The page may not listen yet; it starts in a fresh session anyway.
       begin_window_session(app);
       if let Some((elapsed, open_kind)) = app
@@ -916,6 +936,12 @@ fn create_window(
       }
       let window_to_hide = window.clone();
       window.on_window_event(move |event| {
+        if matches!(event, tauri::WindowEvent::Destroyed) {
+          let app = window_to_hide.app_handle();
+          end_window_session(app, HideReason::Requested);
+          change_stage(app, WindowStage::gone);
+          return;
+        }
         if !matches!(event, tauri::WindowEvent::Focused(false)) {
           return;
         }
@@ -1377,7 +1403,10 @@ mod tests {
     assert!(!stage.page_loaded());
     // A reload while hidden does not show it either.
     assert!(!stage.page_loaded());
+    // A first open that failed is tried again as one.
     assert_eq!(stage.open(), OpenStep::Present(ClipboardOpenKind::Prepared));
+    assert_eq!(stage.open(), OpenStep::Present(ClipboardOpenKind::Prepared));
+    stage.presented();
     assert_eq!(stage.open(), OpenStep::Present(ClipboardOpenKind::Reopen));
   }
 
@@ -1389,6 +1418,9 @@ mod tests {
     // Impatient presses neither show it blank nor create a second one.
     assert_eq!(stage.open(), OpenStep::Wait);
     assert!(stage.page_loaded());
+    stage.presented();
+    // A reload never brings a hidden window up.
+    assert!(!stage.page_loaded());
     assert_eq!(stage.open(), OpenStep::Present(ClipboardOpenKind::Reopen));
   }
 
@@ -1403,24 +1435,37 @@ mod tests {
   }
 
   #[test]
+  fn a_destroyed_window_is_created_again() {
+    let mut stage = WindowStage::default();
+    assert_eq!(stage.open(), OpenStep::Create);
+    assert!(stage.page_loaded());
+    stage.presented();
+    assert!(!stage.gone());
+    // Its page answering late does not count as a window.
+    assert!(!stage.page_loaded());
+    assert_eq!(stage.open(), OpenStep::Create);
+  }
+
+  #[test]
   fn a_failed_creation_can_be_tried_again() {
     let mut stage = WindowStage::default();
     assert!(stage.prepare());
-    assert!(!stage.creation_failed());
+    assert!(!stage.gone());
     assert!(stage.prepare());
     assert_eq!(stage.open(), OpenStep::TakeOver);
-    assert!(stage.creation_failed());
+    assert!(stage.gone());
     assert_eq!(stage.open(), OpenStep::Create);
   }
 
   #[test]
   fn the_first_focus_is_an_open_of_its_own_only_when_prepared() {
     let trace = ClipboardStartupTrace::default();
-    trace.begin(Instant::now(), ClipboardOpenKind::Prepared);
+    let start = Instant::now(); // kit-allow: only a start marker, never compared
+    trace.begin(start, ClipboardOpenKind::Prepared);
     assert_eq!(trace.focus_paint_kind(), Some(ClipboardOpenKind::Prepared));
     assert_eq!(trace.focus_paint_kind(), Some(ClipboardOpenKind::Reopen));
 
-    trace.begin(Instant::now(), ClipboardOpenKind::FirstOpen);
+    trace.begin(start, ClipboardOpenKind::FirstOpen);
     assert_eq!(trace.focus_paint_kind(), None);
     assert_eq!(trace.focus_paint_kind(), Some(ClipboardOpenKind::Reopen));
   }
@@ -1428,9 +1473,10 @@ mod tests {
   #[test]
   fn taking_a_window_over_keeps_the_snapshot_claimed() {
     let trace = ClipboardStartupTrace::default();
-    trace.begin(Instant::now(), ClipboardOpenKind::Prepared);
+    let start = Instant::now(); // kit-allow: only a start marker, never compared
+    trace.begin(start, ClipboardOpenKind::Prepared);
     assert_eq!(trace.claim_snapshot(), Some(ClipboardOpenKind::Prepared));
-    trace.take_over(Instant::now(), ClipboardOpenKind::FirstOpen);
+    trace.take_over(start, ClipboardOpenKind::FirstOpen);
     assert_eq!(trace.open_kind(), Some(ClipboardOpenKind::FirstOpen));
     assert_eq!(trace.claim_snapshot(), None);
   }
@@ -1441,6 +1487,7 @@ mod tests {
     assert!(used_recently(Some("2026-03-15"), today));
     assert!(used_recently(Some("2026-03-01"), today));
     assert!(!used_recently(Some("2026-02-28"), today));
+    assert!(!used_recently(Some("2026-03-16"), today));
     assert!(!used_recently(Some("not a day"), today));
     assert!(!used_recently(None, today));
   }
