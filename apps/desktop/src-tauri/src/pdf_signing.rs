@@ -596,12 +596,6 @@ pub fn submit_dialog_choice(
 /// Release a dialog that was closed with the window control rather than with
 /// a button, so the flow does not wait out its timeout.
 fn cancel_dialog() {
-  drop(
-    DIALOG_PREVIEW
-      .lock()
-      .unwrap_or_else(|e| e.into_inner())
-      .take(),
-  );
   let bridge = DIALOG_BRIDGE
     .lock()
     .unwrap_or_else(|e| e.into_inner())
@@ -918,9 +912,6 @@ pub async fn redeem_and_sign(
   }
   // Only the flow that holds the dialog keeps a card scan, until it ends.
   let _card_scan = CardScanGuard::start(cards);
-  // And only it asks for the page, so the dialog never shows another
-  // document's.
-  start_document_preview(&session);
 
   let content = DialogContent {
     api_base_url: &session.api_base_url,
@@ -933,7 +924,7 @@ pub async fn redeem_and_sign(
     version_number: redeemed.version_number,
     workspace_name: &redeemed.workspace_name,
   };
-  let (window, prompt_owner) = match open_dialog(&app_handle, content) {
+  let (window, prompt_owner) = match open_dialog(&app_handle, content, &session) {
     Ok(opened) => opened,
     Err(error) => {
       cancel_dialog();
@@ -1711,6 +1702,7 @@ async fn sign_digest(
 fn open_dialog(
   app_handle: &AppHandle,
   content: DialogContent<'_>,
+  session: &SigningSession,
 ) -> Result<(tauri::WebviewWindow, PromptOwner), String> {
   use tauri::Manager;
 
@@ -1719,6 +1711,9 @@ fn open_dialog(
   if app_handle.get_webview_window(DIALOG_LABEL).is_some() {
     return Err("A PDF signing dialog is already open.".to_string());
   }
+  // Only the flow whose window opens here asks for the page, so a dialog
+  // never shows another document's.
+  start_document_preview(session);
 
   let listed: Vec<DialogIdentity> = content
     .identities

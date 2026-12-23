@@ -182,7 +182,7 @@ const MicrophoneRow = ({
           {meter === null ? (
             select
           ) : (
-            <div className="flex items-center gap-2">
+            <div className="flex h-4 items-center gap-2">
               {meter}
               {outcome === "hearing" ? message : null}
             </div>

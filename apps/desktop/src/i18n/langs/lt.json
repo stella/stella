@@ -1404,7 +1404,7 @@
     "done": "Atlikta",
     "doneBodyMac": "stella desktop rasite meniu juostoje.",
     "doneBodyOther": "stella desktop rasite pranešimų srityje.",
-    "doneBodyWindows": "stella desktop rasite pranešimų srityje. „Windows“ gali paslėpti naujas piktogramas po ^; nuvilkite stella desktop į užduočių juostą, kad ji liktų matoma.",
+    "doneBodyWindows": "stella desktop rasite pranešimų srityje. Jei piktograma paslėpta po ^, nuvilkite ją į užduočių juostą.",
     "doneTitle": "Viskas paruošta",
     "enablingDictation": "Įjungiamas diktavimas…",
     "errorLoad": "stella desktop nepavyko įkelti sąrankos.",

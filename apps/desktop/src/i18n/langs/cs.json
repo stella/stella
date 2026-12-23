@@ -1404,7 +1404,7 @@
     "done": "Hotovo",
     "doneBodyMac": "stella desktop najdete na řádku nabídek.",
     "doneBodyOther": "stella desktop najdete v oznamovací oblasti.",
-    "doneBodyWindows": "stella desktop najdete v oznamovací oblasti. Windows může nové ikony skrýt pod ^; přetáhněte stella desktop na hlavní panel, aby zůstal vidět.",
+    "doneBodyWindows": "stella desktop najdete v oznamovací oblasti. Pokud se ikona skryje pod ^, přetáhněte ji na hlavní panel.",
     "doneTitle": "Hotovo, můžete začít",
     "enablingDictation": "Zapíná se diktování…",
     "errorLoad": "stella desktop nemohl načíst nastavení.",

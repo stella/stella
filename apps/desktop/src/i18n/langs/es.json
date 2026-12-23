@@ -1404,7 +1404,7 @@
     "done": "Listo",
     "doneBodyMac": "stella desktop está en la barra de menús.",
     "doneBodyOther": "stella desktop está en el área de notificaciones.",
-    "doneBodyWindows": "stella desktop está en el área de notificaciones. Windows puede ocultar los iconos nuevos bajo ^; arrastre stella desktop a la barra de tareas para que siga visible.",
+    "doneBodyWindows": "stella desktop está en el área de notificaciones. Si su icono queda bajo ^, arrástrelo a la barra de tareas.",
     "doneTitle": "Todo listo",
     "enablingDictation": "Activando el dictado…",
     "errorLoad": "stella desktop no pudo cargar la configuración.",

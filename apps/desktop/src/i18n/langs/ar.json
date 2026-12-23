@@ -1404,7 +1404,7 @@
     "done": "تم",
     "doneBodyMac": "تجد stella desktop في شريط القوائم.",
     "doneBodyOther": "تجد stella desktop في منطقة الإشعارات.",
-    "doneBodyWindows": "تجد stella desktop في منطقة الإشعارات. قد يخفي Windows الأيقونات الجديدة تحت ^؛ اسحب stella desktop إلى شريط المهام ليبقى ظاهراً.",
+    "doneBodyWindows": "تجد stella desktop في منطقة الإشعارات. إن اختفت أيقونته تحت ^، فاسحبها إلى شريط المهام.",
     "doneTitle": "كل شيء جاهز",
     "enablingDictation": "جارٍ تشغيل الإملاء…",
     "errorLoad": "تعذّر على stella desktop تحميل الإعداد.",

@@ -141,6 +141,8 @@ export const DictationMicrophoneChoice = ({
   const [level, setLevel] = useState<MicrophoneLevel | null>(null);
   const reducedMotion = useLatest(usePrefersReducedMotion());
   const lastShown = useRef(0);
+  /** Settles once the test before is over, so a new one is not stopped. */
+  const stopping = useRef(Promise.resolve());
 
   // The list follows devices plugged in or out while the window was away.
   useExternalSyncEffect(() => {
@@ -186,6 +188,10 @@ export const DictationMicrophoneChoice = ({
     let disposed = false;
     let started: Promise<boolean> | null = null;
     const start = async () => {
+      await stopping.current;
+      if (disposed) {
+        return false;
+      }
       const running = await runCommand(
         "dictation_test_microphone_start",
         telemetryWindow,
@@ -208,7 +214,7 @@ export const DictationMicrophoneChoice = ({
     const stopLevels = subscribeDesktopEvent<unknown>({
       event: MICROPHONE_LEVEL_EVENT,
       handler: ({ payload }) => {
-        if (!isMicrophoneLevel(payload)) {
+        if (disposed || !isMicrophoneLevel(payload)) {
           return;
         }
         const now = performance.now();
@@ -228,7 +234,9 @@ export const DictationMicrophoneChoice = ({
     const stopEnded = subscribeDesktopEvent({
       event: MICROPHONE_TEST_ENDED_EVENT,
       handler: () => {
-        setTest(null);
+        if (!disposed) {
+          setTest(null);
+        }
       },
       onError: (rejection) => {
         onError(rejection);
@@ -249,7 +257,7 @@ export const DictationMicrophoneChoice = ({
       stopLevels();
       stopEnded();
       window.removeEventListener("blur", onBlur);
-      void stop();
+      stopping.current = stop();
     };
   }, [reducedMotion, telemetryWindow, test]);
 

@@ -145,31 +145,41 @@ const SystemItems = ({
   );
 };
 
-type EdgeLayout = { bar: string; menu: string; vertical: boolean };
+type EdgeLayout = {
+  bar: string;
+  menu: string;
+  /** Windows keeps a menu on the screen by moving it to the bar's end; a Mac
+   *  opens it from its icon. */
+  menuFrom: "bar" | "icon";
+  vertical: boolean;
+};
 
 const EDGE_LAYOUTS = {
   top: {
     bar: "inset-x-0 top-0 h-9 border-b px-3",
-    // A Mac opens a menu from its icon's leading edge, Windows from the other.
     menu:
       DESKTOP_PLATFORM === "windows"
-        ? "end-0 top-full mt-2"
+        ? "end-3 top-full mt-2"
         : "start-0 top-full mt-2",
+    menuFrom: DESKTOP_PLATFORM === "windows" ? "bar" : "icon",
     vertical: false,
   },
   bottom: {
     bar: "inset-x-0 bottom-0 h-11 border-t px-3",
-    menu: "end-0 bottom-full mb-3",
+    menu: "end-3 bottom-full mb-3",
+    menuFrom: "bar",
     vertical: false,
   },
   left: {
     bar: "inset-y-0 start-0 w-11 flex-col border-e py-3",
     menu: "start-full bottom-0 ms-3",
+    menuFrom: "icon",
     vertical: true,
   },
   right: {
     bar: "inset-y-0 end-0 w-11 flex-col border-s py-3",
     menu: "end-full bottom-0 me-3",
+    menuFrom: "icon",
     vertical: true,
   },
 } as const satisfies Record<TrayLocation["edge"], EdgeLayout>;
@@ -195,7 +205,12 @@ export const TrayLocationPreview = ({
   location: TrayLocation;
   menu: readonly (readonly TrayMenuEntry[])[];
 }) => {
-  const { bar, menu: menuPlace, vertical } = EDGE_LAYOUTS[location.edge];
+  const {
+    bar,
+    menu: menuPlace,
+    menuFrom,
+    vertical,
+  } = EDGE_LAYOUTS[location.edge];
   // Right-to-left systems keep the icons at the other end of the bar.
   const direction = location.along < 0.5 && !vertical ? "rtl" : "ltr";
   return (
@@ -213,7 +228,10 @@ export const TrayLocationPreview = ({
         data-tray-bar=""
         dir={direction}
       >
-        <span className="relative" data-tray-icon="">
+        <span
+          className={cn(menuFrom === "icon" && "relative")}
+          data-tray-icon=""
+        >
           <span className="bg-accent grid size-6.5 place-items-center rounded-md">
             <StellaMark className="size-4" />
           </span>
@@ -245,11 +263,11 @@ const TrayMenu = ({
       className,
     )}
     data-tray-menu=""
-    dir="auto"
   >
     {menu.map((group, index) => (
       <div
         className={cn(index > 0 && "mt-1.25 border-t pt-1.25")}
+        dir="auto"
         key={group.map(({ label }) => label).join("|")}
       >
         {group.map(({ feature, label, submenu }) => (

@@ -283,6 +283,39 @@ test("a suggestion that cannot be saved keeps the screen, says so and can be ski
   });
 });
 
+test("a microphone test started again is not stopped by the one before", async () => {
+  const started = Promise.withResolvers<null>();
+  const native = nativeSide({
+    dictation: DICTATION_ON,
+    microphoneTestStarted: started.promise,
+    permissions: MICROPHONE_ALLOWED,
+  });
+  const view = await renderSetup(native);
+  const testCommands = () =>
+    sentCommands(native).filter((command) =>
+      command.startsWith("dictation_test_microphone"),
+    );
+  const start = { name: dictation.microphone.test };
+  fireEvent.click(await view.findByRole("button", start));
+  await waitFor(() => {
+    expect(testCommands()).toEqual(["dictation_test_microphone_start"]);
+  });
+  fireEvent.click(
+    view.getByRole("button", { name: dictation.microphone.stopTest }),
+  );
+  fireEvent.click(await view.findByRole("button", start));
+  await act(nextMacrotask);
+
+  started.resolve(null);
+  await waitFor(() => {
+    expect(testCommands()).toEqual([
+      "dictation_test_microphone_start",
+      "dictation_test_microphone_stop",
+      "dictation_test_microphone_start",
+    ]);
+  });
+});
+
 test("leaving while the microphone test is starting still stops it", async () => {
   const started = Promise.withResolvers<null>();
   const native = nativeSide({

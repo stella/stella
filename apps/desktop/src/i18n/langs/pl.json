@@ -1404,7 +1404,7 @@
     "done": "Gotowe",
     "doneBodyMac": "stella desktop znajdziesz na pasku menu.",
     "doneBodyOther": "stella desktop znajdziesz w obszarze powiadomień.",
-    "doneBodyWindows": "stella desktop znajdziesz w obszarze powiadomień. Windows może ukrywać nowe ikony pod ^; przeciągnij stella desktop na pasek zadań, aby był widoczny.",
+    "doneBodyWindows": "stella desktop znajdziesz w obszarze powiadomień. Jeśli ikona ukryje się pod ^, przeciągnij ją na pasek zadań.",
     "doneTitle": "Gotowe",
     "enablingDictation": "Włączanie dyktowania…",
     "errorLoad": "stella desktop nie mógł wczytać konfiguracji.",

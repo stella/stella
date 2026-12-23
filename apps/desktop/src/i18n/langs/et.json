@@ -1404,7 +1404,7 @@
     "done": "Valmis",
     "doneBodyMac": "stella desktop asub menüüribal.",
     "doneBodyOther": "stella desktop asub teavitusalal.",
-    "doneBodyWindows": "stella desktop asub teavitusalal. Windows võib uued ikoonid peita ^ alla; lohistage stella desktop tegumiribale, et see nähtavale jääks.",
+    "doneBodyWindows": "stella desktop asub teavitusalal. Kui ikoon on peidus ^ all, lohistage see tegumiribale.",
     "doneTitle": "Kõik on valmis",
     "enablingDictation": "Dikteerimise sisselülitamine…",
     "errorLoad": "stella desktop ei saanud seadistust laadida.",

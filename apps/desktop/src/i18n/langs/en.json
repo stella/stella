@@ -1404,7 +1404,7 @@
     "done": "Done",
     "doneBodyMac": "stella desktop lives in the menu bar.",
     "doneBodyOther": "stella desktop lives in the notification area.",
-    "doneBodyWindows": "stella desktop lives in the notification area. Windows may hide new icons under ^; drag stella desktop onto the taskbar to keep it in view.",
+    "doneBodyWindows": "stella desktop lives in the notification area. If its icon hides under ^, drag it onto the taskbar.",
     "doneTitle": "You're set",
     "enablingDictation": "Turning on dictation…",
     "errorLoad": "stella desktop could not load setup.",

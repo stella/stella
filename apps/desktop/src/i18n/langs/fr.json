@@ -1404,7 +1404,7 @@
     "done": "Terminé",
     "doneBodyMac": "stella desktop se trouve dans la barre des menus.",
     "doneBodyOther": "stella desktop se trouve dans la zone de notification.",
-    "doneBodyWindows": "stella desktop se trouve dans la zone de notification. Windows peut masquer les nouvelles icônes sous ^ ; faites glisser stella desktop dans la barre des tâches pour le garder visible.",
+    "doneBodyWindows": "stella desktop se trouve dans la zone de notification. Si son icône est sous ^, glissez-la dans la barre des tâches.",
     "doneTitle": "C'est prêt",
     "enablingDictation": "Activation de la dictée…",
     "errorLoad": "stella desktop n'a pas pu charger la configuration.",

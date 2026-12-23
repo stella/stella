@@ -1404,7 +1404,7 @@
     "done": "Kész",
     "doneBodyMac": "A stella desktop a menüsoron található.",
     "doneBodyOther": "A stella desktop az értesítési területen található.",
-    "doneBodyWindows": "A stella desktop az értesítési területen található. A Windows az új ikonokat elrejtheti a ^ alatt; húzza a stella desktopot a tálcára, hogy látható maradjon.",
+    "doneBodyWindows": "A stella desktop az értesítési területen található. Ha az ikonja a ^ alá kerül, húzza a tálcára.",
     "doneTitle": "Minden kész",
     "enablingDictation": "A diktálás bekapcsolása…",
     "errorLoad": "A stella desktop nem tudta betölteni a beállítást.",

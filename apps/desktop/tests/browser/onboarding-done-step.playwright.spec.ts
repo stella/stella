@@ -144,8 +144,13 @@ test("the last step lists no clipboard where the organization turned it off", as
     MAC,
   );
 
-  await expect(page.getByText(en.onboarding.howActivity)).toBeVisible();
-  await expect(page.getByText(en.onboarding.howClipboard)).toHaveCount(0);
+  const ready = page.locator("main li");
+  await expect(
+    ready.filter({ hasText: en.onboarding.howActivity }),
+  ).toBeVisible();
+  await expect(
+    ready.filter({ hasText: en.onboarding.howClipboard }),
+  ).toHaveCount(0);
 });
 
 test("the last step shows only the permissions no feature asks for itself", async ({

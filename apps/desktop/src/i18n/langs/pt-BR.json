@@ -1404,7 +1404,7 @@
     "done": "Concluído",
     "doneBodyMac": "O stella desktop fica na barra de menus.",
     "doneBodyOther": "O stella desktop fica na área de notificação.",
-    "doneBodyWindows": "O stella desktop fica na área de notificação. O Windows pode esconder ícones novos sob ^; arraste o stella desktop para a barra de tarefas para mantê-lo visível.",
+    "doneBodyWindows": "O stella desktop fica na área de notificação. Se o ícone ficar sob ^, arraste-o para a barra de tarefas.",
     "doneTitle": "Tudo pronto",
     "enablingDictation": "Ativando o ditado…",
     "errorLoad": "O stella desktop não conseguiu carregar a configuração.",

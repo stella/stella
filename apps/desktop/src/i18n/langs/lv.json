@@ -1404,7 +1404,7 @@
     "done": "Gatavs",
     "doneBodyMac": "stella desktop atrodas izvēļņu joslā.",
     "doneBodyOther": "stella desktop atrodas paziņojumu apgabalā.",
-    "doneBodyWindows": "stella desktop atrodas paziņojumu apgabalā. Windows var paslēpt jaunas ikonas zem ^; velciet stella desktop uz uzdevumjoslu, lai tā paliktu redzama.",
+    "doneBodyWindows": "stella desktop atrodas paziņojumu apgabalā. Ja ikona ir paslēpta zem ^, velciet to uz uzdevumjoslu.",
     "doneTitle": "Viss gatavs",
     "enablingDictation": "Notiek diktēšanas ieslēgšana…",
     "errorLoad": "stella desktop nevarēja ielādēt iestatīšanu.",

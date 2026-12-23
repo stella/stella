@@ -1404,7 +1404,7 @@
     "done": "Fatto",
     "doneBodyMac": "stella desktop si trova nella barra dei menu.",
     "doneBodyOther": "stella desktop si trova nell’area di notifica.",
-    "doneBodyWindows": "stella desktop si trova nell’area di notifica. Windows può nascondere le nuove icone sotto ^; trascina stella desktop sulla barra delle applicazioni per tenerlo in vista.",
+    "doneBodyWindows": "stella desktop si trova nell’area di notifica. Se l’icona finisce sotto ^, trascinala sulla barra delle applicazioni.",
     "doneTitle": "Tutto pronto",
     "enablingDictation": "Attivazione della dettatura…",
     "errorLoad": "stella desktop non è riuscita a caricare la configurazione.",

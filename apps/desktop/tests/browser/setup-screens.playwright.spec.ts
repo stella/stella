@@ -174,8 +174,12 @@ const seeThroughText = async (page: Page) =>
     return found;
   });
 
-for (const language of ["en", "de"] as const) {
-  test(`setup screens lead with a short title, its reason and a picture, and keep one main action in place (${language})`, async ({
+for (const [platform, language] of [
+  ["mac", "en"],
+  ["mac", "de"],
+  ["windows", "de"],
+] as const) {
+  test(`setup screens lead with a short title, its reason and a picture, and keep one main action in place (${platform} ${language})`, async ({
     page,
   }) => {
     const places = new Set<string>();
@@ -183,7 +187,7 @@ for (const language of ["en", "de"] as const) {
       await test.step(name, async () => {
         await openOnboardingWindow(page, snapshot, {
           language,
-          platform: "mac",
+          platform,
           scheme: "light",
         });
         await expect(page.locator("[data-step-action=primary]")).toHaveCount(1);

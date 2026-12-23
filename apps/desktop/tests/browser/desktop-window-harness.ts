@@ -246,6 +246,8 @@ const openWindow = async (
       // The updater is idle, so About shows only its check button.
       updater_state: () => ({ revision: 1, state: { status: "idle" } }),
       onboarding_get_snapshot: () => data.onboarding,
+      // Opens the browser; the account arrives with the next snapshot.
+      open_stella_account: () => null,
       permissions_get_snapshot: () => data.permissions,
       permissions_open_settings: () => null,
       permissions_request: (args) => {

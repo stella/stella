@@ -1404,7 +1404,7 @@
     "done": "Fertig",
     "doneBodyMac": "stella desktop finden Sie in der Menüleiste.",
     "doneBodyOther": "stella desktop finden Sie im Infobereich.",
-    "doneBodyWindows": "stella desktop finden Sie im Infobereich. Windows blendet neue Symbole eventuell unter ^ aus; ziehen Sie stella desktop auf die Taskleiste, damit es sichtbar bleibt.",
+    "doneBodyWindows": "stella desktop finden Sie im Infobereich. Liegt das Symbol unter ^, ziehen Sie es auf die Taskleiste.",
     "doneTitle": "Alles bereit",
     "enablingDictation": "Diktierfunktion wird aktiviert…",
     "errorLoad": "stella desktop konnte die Einrichtung nicht laden.",

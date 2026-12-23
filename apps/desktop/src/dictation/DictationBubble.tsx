@@ -31,7 +31,7 @@ export const DictationBubble = ({
   <section
     aria-label={label}
     className={cn(
-      "bg-background/95 text-foreground rounded-xl border px-3 py-2 shadow-lg backdrop-blur",
+      "bg-background text-foreground rounded-xl border px-3 py-2 shadow-lg",
       className,
     )}
     data-film={film}

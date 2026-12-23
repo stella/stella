@@ -109,7 +109,8 @@ export const ConnectStep = ({ onBack, onContinue, snapshot }: StepProps) => {
             </TruncatedText>
           ) : null}
         </div>
-        {snapshot.linked ? (
+        {/* Without a name to stand beside, the row's title says it. */}
+        {snapshot.linked && account ? (
           <span className="text-success-foreground text-sm font-medium">
             {t("connectConnected")}
           </span>

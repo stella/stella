@@ -1223,7 +1223,7 @@
   "onboarding.done": "Done",
   "onboarding.doneBodyMac": "stella desktop lives in the menu bar.",
   "onboarding.doneBodyOther": "stella desktop lives in the notification area.",
-  "onboarding.doneBodyWindows": "stella desktop lives in the notification area. Windows may hide new icons under ^; drag stella desktop onto the taskbar to keep it in view.",
+  "onboarding.doneBodyWindows": "stella desktop lives in the notification area. If its icon hides under ^, drag it onto the taskbar.",
   "onboarding.doneTitle": "You're set",
   "onboarding.enablingDictation": "Turning on dictation…",
   "onboarding.errorLoad": "stella desktop could not load setup.",
