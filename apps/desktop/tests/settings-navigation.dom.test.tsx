@@ -73,11 +73,19 @@ const ACCOUNT = {
   avatar: null,
 } satisfies DesktopAccountSnapshot;
 
+/** What a native command rejects with: English for the log, not the user. */
+const INTERNAL_ERROR = "clipboard handle unavailable (os error 5)";
+
 type Native = {
   activity?: boolean;
   dictation?: DictationAccess;
   /** What each attempt to delete the account's files answers, in order. */
   files?: ("erased" | "left" | Promise<"erased" | "left">)[];
+  /** How the system answers a support action: `false` when it refused, or
+   *  the native command's own untranslated error. */
+  support?: "done" | "refused" | "failed";
+  /** Whether AI apps on this computer already read recorded days. */
+  sharesActivity?: boolean;
   /** "pending" never answers `get_state`, as before the snapshot arrives. */
   snapshot?: "ready" | "pending";
 };
@@ -87,7 +95,9 @@ const renderApp = async ({
   activity = false,
   dictation = "unavailable",
   files = [],
+  sharesActivity = false,
   snapshot = "ready",
+  support = "done",
 }: Native) => {
   const commands: string[] = [];
   const answers = [...files];
@@ -105,6 +115,24 @@ const renderApp = async ({
           return snapshot === "ready"
             ? APP_STATE
             : await Promise.withResolvers<never>().promise;
+        case "copy_diagnostics":
+        case "email_support":
+        case "reveal_support_root":
+          if (support === "failed") {
+            throw INTERNAL_ERROR;
+          }
+          return support === "done";
+        case "local_mcp_get_settings":
+          return {
+            activityBlockedByPolicy: false,
+            blockedByPolicy: false,
+            configSnippet: null,
+            executablePath: "/stella-desktop",
+            shareActivity: sharesActivity,
+            shareTranscribe: false,
+            signedIn: true,
+            transcribeBlockedByPolicy: false,
+          };
         case "updater_state":
           return { revision: 1, state: { status: "idle" } };
         case "check_for_updates":
@@ -517,3 +545,42 @@ test("dictation turned off by the organization keeps its page, which says so", a
   ]);
   expect(await findByText(defaultMessages.dictation.managed)).toBeTruthy();
 });
+
+for (const support of ["refused", "failed"] as const) {
+  test(`a support action that ${support} says so in the app's own words`, async () => {
+    const { container, entry, getByRole } = await renderApp({ support });
+    const { settings } = defaultMessages;
+    await act(async () => {
+      fireEvent.click(entry(pages.about));
+    });
+
+    for (const [action, message] of [
+      [settings.copyDiagnostics, settings.errorCopyDiagnostics],
+      [settings.revealAppData, settings.errorRevealAppData],
+    ] as const) {
+      await act(async () => {
+        getByRole("button", { name: action }).click();
+      });
+      await waitFor(() => {
+        expect(container.textContent).toContain(message);
+      });
+      expect(container.textContent).not.toContain(INTERNAL_ERROR);
+    }
+  });
+}
+
+for (const sharesActivity of [false, true]) {
+  test(`Developer access is ${sharesActivity ? "open while it shares data" : "folded until opened"}`, async () => {
+    const { entry, getByRole } = await renderApp({ sharesActivity });
+    await act(async () => {
+      fireEvent.click(entry(pages.agents));
+    });
+
+    const trigger = await waitFor(() =>
+      getByRole("button", {
+        name: new RegExp(defaultMessages.localMcp.developerTitle, "u"),
+      }),
+    );
+    expect(trigger.getAttribute("aria-expanded")).toBe(String(sharesActivity));
+  });
+}
