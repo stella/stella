@@ -17,41 +17,18 @@ import {
 import {
   defineTextFieldSpec,
   deriveTextFieldPaths,
+  listTextUnits,
+  type TextUnit,
+  textUnit,
+  textUnitTextFieldSpec,
 } from "@/api/mcp/text-field-spec";
 import type { McpTextFieldSpec } from "@/api/mcp/tool-types";
 
 // --- Text-field specs (plan 049, Option B) --------------------------------
 
-/**
- * Normalized read/write pair over one field's tenant-authored text unit. A
- * `FieldContent`'s text-bearing value is not always a lone scalar: a
- * multi-select holds several array-indexed values, a clip holds two named
- * fields (snippet, citation), and a "changed" diff segment holds several
- * inline runs. Every text-bearing shape becomes one unit apiece; a single
- * `McpTextFieldSpec` then just iterates `TextUnit`s without re-deriving the
- * union's shape at every call site.
- */
-type TextUnit = {
-  read: () => string | null | undefined;
-  write: (value: string) => void;
-};
-
 /** One entity/version field row as fetched from the DB — text-field specs
  * only ever touch `content`. */
 type EntityFieldRow = { content: FieldContent };
-
-const textUnit = (
-  read: TextUnit["read"],
-  write: TextUnit["write"],
-): TextUnit => ({ read, write });
-
-const listTextUnits = (values: string[]): TextUnit[] =>
-  values.map((_value, index) => ({
-    read: () => values[index],
-    write: (value) => {
-      values[index] = value;
-    },
-  }));
 
 type StoredRecord = Extract<RecordResult, { kind: "one" }>["record"];
 
@@ -392,30 +369,6 @@ const diffSegmentTextUnits = (
   });
 
 /**
- * One anonymize-mode spec over a flat list of `TextUnit`s, shared by every
- * field-values path (`fields[].value`, `version.fields[].value`) and the diff
- * path (`diff.segments[].text`) below.
- */
-const textUnitTextFieldSpec = <TPayload>({
-  path,
-  units,
-  workspaceId,
-}: {
-  path: string;
-  units: (payload: TPayload) => readonly TextUnit[];
-  workspaceId: string;
-}): McpTextFieldSpec<TPayload> =>
-  defineTextFieldSpec({
-    path,
-    items: units,
-    scope: () => workspaceId,
-    read: (unit: TextUnit) => unit.read(),
-    apply: (unit: TextUnit, value) => {
-      unit.write(value);
-    },
-  });
-
-/**
  * One anonymize-mode spec over a single `{ name: string }`-shaped payload,
  * shared across read_document's default/version/diff branches (P1: the whole
  * branch response shares one resolved `workspaceId`).
@@ -474,6 +427,7 @@ export const propertyListTextFieldSpecs = (
 /** Version-history fields this surface redacts. See `VersionHistoryEntry`
  * below for the full row shape fetched from the DB. */
 type VersionHistoryTextItem = {
+  stamp: string | null;
   label: string | null;
   description: string | null;
 };
@@ -508,10 +462,20 @@ export const readDocumentDefaultTextFieldSpecs = (
 ): readonly McpTextFieldSpec<ReadDocumentDefaultPayload>[] => [
   nameTextFieldSpec<ReadDocumentDefaultPayload>(workspaceId),
   textUnitTextFieldSpec({
-    path: "fields[].value",
+    path: "fields[].content",
     units: (payload: ReadDocumentDefaultPayload) =>
       fieldContentTextUnits(payload.fields),
-    workspaceId,
+    scopeId: workspaceId,
+  }),
+  // A stamp is built from the matter's reference.
+  defineTextFieldSpec({
+    path: "versions[].stamp",
+    items: readDocumentVersionHistoryItems,
+    scope: () => workspaceId,
+    read: (item) => item.stamp,
+    apply: (item, value) => {
+      item.stamp = value;
+    },
   }),
   defineTextFieldSpec({
     path: "versions[].label",
@@ -536,6 +500,7 @@ export const readDocumentDefaultTextFieldSpecs = (
 type ReadDocumentVersionDetailPayload = {
   name: string;
   version: {
+    stamp: string | null;
     label: string | null;
     description: string | null;
     fields: readonly EntityFieldRow[];
@@ -552,6 +517,15 @@ export const readDocumentVersionDetailTextFieldSpecs = (
   workspaceId: string,
 ): readonly McpTextFieldSpec<ReadDocumentVersionDetailPayload>[] => [
   nameTextFieldSpec<ReadDocumentVersionDetailPayload>(workspaceId),
+  defineTextFieldSpec({
+    path: "version.stamp",
+    items: (payload: ReadDocumentVersionDetailPayload) => [payload.version],
+    scope: () => workspaceId,
+    read: (item) => item.stamp,
+    apply: (item, value) => {
+      item.stamp = value;
+    },
+  }),
   defineTextFieldSpec({
     path: "version.label",
     items: (payload: ReadDocumentVersionDetailPayload) => [payload.version],
@@ -571,10 +545,10 @@ export const readDocumentVersionDetailTextFieldSpecs = (
     },
   }),
   textUnitTextFieldSpec({
-    path: "version.fields[].value",
+    path: "version.fields[].content",
     units: (payload: ReadDocumentVersionDetailPayload) =>
       fieldContentTextUnits(payload.version.fields),
-    workspaceId,
+    scopeId: workspaceId,
   }),
 ];
 
@@ -596,7 +570,7 @@ export const readDocumentDiffTextFieldSpecs = (
     path: "diff.segments[].text",
     units: (payload: ReadDocumentDiffPayload) =>
       diffSegmentTextUnits(payload.diff.segments),
-    workspaceId,
+    scopeId: workspaceId,
   }),
 ];
 
@@ -604,10 +578,41 @@ export const readDocumentDiffTextFieldSpecs = (
 // same response at once, but each has its own payload shape, so the declared
 // path list is the union of all three specs' paths (deduped: `name` is
 // shared by every branch).
+const CELL_TEXT_PATHS = [
+  "value",
+  "value[]",
+  "snippet",
+  "citation",
+  "jurisdiction",
+  "sourceType",
+  "fileName",
+  "scanWarnings[]",
+  "name",
+  "state",
+];
+
+/** A spec over a union walks several places at once; these are their paths. */
+const WALKED_PATHS = new Map([
+  [
+    "fields[].content",
+    CELL_TEXT_PATHS.map((path) => `fields[].content.${path}`),
+  ],
+  [
+    "version.fields[].content",
+    CELL_TEXT_PATHS.map((path) => `version.fields[].content.${path}`),
+  ],
+  [
+    "diff.segments[].text",
+    ["diff.segments[].text", "diff.segments[].runs[].text"],
+  ],
+]);
+
 export const READ_DOCUMENT_TEXT_FIELD_PATHS = [
-  ...new Set([
-    ...deriveTextFieldPaths(readDocumentDefaultTextFieldSpecs("")),
-    ...deriveTextFieldPaths(readDocumentVersionDetailTextFieldSpecs("")),
-    ...deriveTextFieldPaths(readDocumentDiffTextFieldSpecs("")),
-  ]),
+  ...new Set(
+    [
+      ...deriveTextFieldPaths(readDocumentDefaultTextFieldSpecs("")),
+      ...deriveTextFieldPaths(readDocumentVersionDetailTextFieldSpecs("")),
+      ...deriveTextFieldPaths(readDocumentDiffTextFieldSpecs("")),
+    ].flatMap((path) => WALKED_PATHS.get(path) ?? [path]),
+  ),
 ];

@@ -2,6 +2,7 @@ import type { CallToolResult } from "@modelcontextprotocol/server";
 import { Result } from "better-result";
 import { afterAll, beforeEach, describe, expect, mock, test } from "bun:test";
 
+import { AGENT_INPUT_REFUSAL_REASON } from "@stll/agent-input";
 import type {
   RecordCellState,
   RecordProvenance,
@@ -132,7 +133,8 @@ const loadOrgAIConfigMock = mock(
 );
 
 const { finalizeToolEgress } = await import("@/api/mcp/egress");
-const { serializeToolResult } = await import("@/api/mcp/tool-utils");
+const { serializeToolResult, structuredErrorResult } =
+  await import("@/api/mcp/tool-utils");
 const finalizeMcpEgress = async (
   options: Omit<Parameters<typeof finalizeToolEgress>[0], "outputSchema">,
 ) =>
@@ -153,6 +155,7 @@ const { COMPAT_TOOL_SET } = await import("@/api/mcp/compat-tools");
 const { STELLA_TOOL_SET } = await import("@/api/mcp/stella-tools");
 const { DOCUMENT_TOOL_SET } = await import("@/api/mcp/document-tools");
 const { MATTER_TOOL_SET } = await import("@/api/mcp/matter-tools");
+const { SITE_NOTES_TOOL_SET } = await import("@/api/mcp/site-notes-tools");
 const { TEMPLATE_TOOL_SET } = await import("@/api/mcp/template-tools");
 const { BILLING_TOOL_SET } = await import("@/api/mcp/billing-tools");
 const { KNOWLEDGE_TOOL_SET } = await import("@/api/mcp/knowledge-tools");
@@ -1635,11 +1638,18 @@ describe("MCP anonymization canary corpus", () => {
       const labelSeed = mkSeed(tool, 4);
       const hintSeed = mkSeed(tool, 5);
       const aiPromptSeed = mkSeed(tool, 6);
+      const structural: string[] = [];
+      const seed = () => {
+        const next = mkSeed(tool, 100 + structural.length);
+        structural.push(next);
+        return next;
+      };
       describeStoredTemplateMock.mockResolvedValue({
         name: nameSeed,
         fields: [
           {
-            path: "field1",
+            path: seed(),
+            visibleWhen: seed(),
             label: labelSeed,
             inputType: "text",
             required: false,
@@ -1648,15 +1658,27 @@ describe("MCP anonymization canary corpus", () => {
             formats: null,
             aiPrompt: aiPromptSeed,
             aiAdapt: false,
-            optionsFrom: null,
+            optionsFrom: seed(),
+            validation: { pattern: seed() },
             dateFormat: null,
             parts: null,
             format: null,
           },
+          {
+            path: "total",
+            inputType: "text",
+            required: false,
+            formula: seed(),
+          },
         ],
-        arrays: [],
-        conditions: [],
-        computed: [],
+        arrays: [
+          { path: seed(), itemFieldPaths: [seed()], itemAliases: [seed()] },
+        ],
+        conditions: [
+          { path: seed(), kind: "rule", condition: seed() },
+          { path: seed(), kind: "asked" },
+        ],
+        computed: [{ path: seed(), formula: seed() }],
       });
       const context = buildContext({
         tx: {
@@ -1687,7 +1709,13 @@ describe("MCP anonymization canary corpus", () => {
       });
       const result = await finalize(context, response);
 
-      const seeds = [nameSeed, labelSeed, hintSeed, aiPromptSeed];
+      const seeds = [
+        ...structural,
+        nameSeed,
+        labelSeed,
+        hintSeed,
+        aiPromptSeed,
+      ];
       expectNoSeedLeak(result, seeds);
       expectSeedsQueuedForAnonymization(seeds);
     },
@@ -2085,9 +2113,11 @@ describe("MCP anonymization canary corpus", () => {
       recordedDescriptionSeed,
       recordedUnitSeed,
       matterNameSeed,
-      ...Object.values(buyerSeeds),
+      buyerSeeds.buyerName,
+      buyerSeeds.buyerCountry,
     ];
-    expectNoSeedLeak(result, seeds);
+    // The buyer's numbers and address are left out, not masked.
+    expectNoSeedLeak(result, [...seeds, ...Object.values(buyerSeeds)]);
     expectSeedsQueuedForAnonymization(seeds);
   };
   invoicesCanary(
@@ -2228,6 +2258,8 @@ describe("MCP anonymization canary corpus", () => {
       const variantLabelSeed = mkSeed(tool, 8);
       const variantBodySeed = mkSeed(tool, 9);
       const metadataSeed = mkSeed(tool, 10);
+      const styleSeed = mkSeed(tool, 11);
+      const expressionSeed = mkSeed(tool, 12);
       const tx = {
         select: () => clauseRows(titleSeed, descriptionSeed),
         $count: async () => 0,
@@ -2240,7 +2272,15 @@ describe("MCP anonymization canary corpus", () => {
               description: descriptionSeed,
               usageNotes: usageNotesSeed,
               language: "en",
-              body: [{ text: bodySeed }],
+              body: [
+                {
+                  text: bodySeed,
+                  style: styleSeed,
+                  isDirective: true,
+                  directiveKind: "if",
+                  directiveExpression: expressionSeed,
+                },
+              ],
               metadata: { notes: metadataSeed },
               currentVersion: 1,
               createdBy: "user_1",
@@ -2275,6 +2315,8 @@ describe("MCP anonymization canary corpus", () => {
       const result = await finalize(context, response);
 
       const seeds = [
+        styleSeed,
+        expressionSeed,
         titleSeed,
         descriptionSeed,
         usageNotesSeed,
@@ -2449,6 +2491,18 @@ describe("MCP anonymization canary corpus", () => {
       const talkingPointSeed = mkSeed(tool, 14);
       const escalationSeed = mkSeed(tool, 15);
       const purposeSeed = mkSeed(tool, 16);
+      const structural: string[] = [];
+      const seed = () => {
+        const next = mkSeed(tool, 100 + structural.length);
+        structural.push(next);
+        return next;
+      };
+      const select = () => ({
+        version: 1,
+        type: "single-select",
+        options: [{ color: "gray", value: seed() }],
+        fallback: seed(),
+      });
       const tx = {
         // The listed row the full read's `detail` is added to.
         select: () =>
@@ -2468,7 +2522,11 @@ describe("MCP anonymization canary corpus", () => {
               id: "00000000-0000-4000-8000-000000050002",
               name: nameSeed,
               description: descriptionSeed,
-              scope: "organization",
+              scope: {
+                documentTypeKey: seed(),
+                perspective: seed(),
+                trigger: seed(),
+              },
               positions: {
                 version: 3,
                 items: [
@@ -2488,10 +2546,43 @@ describe("MCP anonymization canary corpus", () => {
                       escalation: escalationSeed,
                     },
                     enabled: true,
+                    check: {
+                      kind: "constraint",
+                      condition: {
+                        type: "group",
+                        combinator: "and",
+                        children: [
+                          {
+                            type: "compare",
+                            op: "eq",
+                            left: { type: "path", path: seed() },
+                            right: { type: "literal", value: seed() },
+                          },
+                          {
+                            type: "compare",
+                            op: "eq",
+                            left: { type: "formula", expr: seed() },
+                            right: { type: "literal", value: [seed()] },
+                          },
+                          {
+                            type: "predicate",
+                            op: "contains",
+                            operand: { type: "kind" },
+                            value: seed(),
+                          },
+                          {
+                            type: "predicate",
+                            op: "in",
+                            operand: { type: "kind" },
+                            value: [seed(), seed()],
+                          },
+                        ],
+                      },
+                    },
                     ask: {
                       mode: "manual",
                       question: questionSeed,
-                      content: { type: "text" },
+                      content: select(),
                     },
                     standard: {
                       source: "tiers",
@@ -2536,7 +2627,7 @@ describe("MCP anonymization canary corpus", () => {
                       mode: "auto",
                       derived: {
                         question: derivedQuestionSeed,
-                        content: { type: "text" },
+                        content: select(),
                         rulesHash: "hash",
                       },
                     },
@@ -2572,6 +2663,7 @@ describe("MCP anonymization canary corpus", () => {
       const result = await finalize(context, response);
 
       const seeds = [
+        ...structural,
         nameSeed,
         descriptionSeed,
         issueSeed,
@@ -2592,4 +2684,66 @@ describe("MCP anonymization canary corpus", () => {
       expectSeedsQueuedForAnonymization(seeds);
     },
   );
+
+  canaryTestsFor("read_site_notes")(
+    "read_site_notes anonymizes each note's step and text",
+    async (tool) => {
+      const seeds = [mkSeed(tool, 0), mkSeed(tool, 1)] as const;
+      const context = buildContext();
+      const response = await mcpToolHandler(
+        SITE_NOTES_TOOL_SET,
+        "read_site_notes",
+      )({
+        args: { url: "https://research.example.org/search" },
+        context: {
+          ...context,
+          testDependencies: {
+            ...context.testDependencies,
+            readBrowserSiteNotes: async () =>
+              await Promise.resolve(
+                Result.ok([
+                  {
+                    id: "note_1",
+                    kind: "works" as const,
+                    step: seeds[0],
+                    text: seeds[1],
+                    confirmedAt: "2026-01-01T00:00:00.000Z",
+                  },
+                ]),
+              ),
+          },
+        },
+      });
+      const result = await finalize(context, response);
+
+      expectNoSeedLeak(result, seeds);
+      expectSeedsQueuedForAnonymization(seeds);
+    },
+  );
+
+  test("a refusal's words leave under the same rules as an answer's", async () => {
+    const seeds = ["SEED_error_0", "SEED_error_1", "SEED_error_2"] as const;
+    const refusal = structuredErrorResult({
+      code: "validation_error",
+      message: `No single match for ${seeds[0]}`,
+      hint: `Pass the id of ${seeds[1]}`,
+      issues: [
+        {
+          path: "name",
+          message: `${seeds[2]} is taken`,
+          reason: AGENT_INPUT_REFUSAL_REASON.notAdmitted,
+        },
+      ],
+      attachments: [{ attachmentId: "file_1", fileName: "SEED_error_3.docx" }],
+    });
+
+    const result = await finalize(buildContext(), refusal);
+
+    expect(result.isError).toBe(true);
+    expectNoSeedLeak(result, [...seeds, "SEED_error_3"]);
+    expect(parseResultText(result)).toContain("validation_error");
+    expect(parseResultText(result)).toContain("file_1");
+    // The handler's own result is not rewritten.
+    expect(JSON.stringify(refusal)).toContain(seeds[2]);
+  });
 });

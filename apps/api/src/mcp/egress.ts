@@ -18,8 +18,15 @@ import {
 } from "@/api/mcp/compat-contract";
 import type { McpMode } from "@/api/mcp/constants";
 import { hasEffectiveAuthority } from "@/api/mcp/effective-authority";
+import { hasIssues, refusalIssues } from "@/api/mcp/error-codes";
 import type { AnonymizedFieldBoundaryError } from "@/api/mcp/field-markers";
+import {
+  runTextFieldSpecs,
+  textUnit,
+  textUnitTextFieldSpec,
+} from "@/api/mcp/text-field-spec";
 import type {
+  InternalToolErrorResult,
   InternalToolResult,
   McpCompatFetchSubject,
   McpEgressPlan,
@@ -139,15 +146,17 @@ export async function finalizeToolEgress(
       message: "Forbidden",
     });
   }
-  if (!isMcpEgressPlan(response)) {
-    return response;
-  }
-
   const anonymizer = {
     anonymize: countingRefusals(anonymize),
     loadAllowlist,
     loadGazetteer,
   };
+
+  if (!isMcpEgressPlan(response)) {
+    return response.status === "error" && mode === "anonymized"
+      ? await anonymizeErrorResult({ anonymizer, context, result: response })
+      : response;
+  }
 
   if (response.egress === "compatSearch") {
     return await finalizeCompatSearch({
@@ -360,6 +369,79 @@ const anonymizationFailedResult = (): InternalToolResult =>
     message: "Tool output could not be anonymized",
     hint: MCP_INTERNAL_ERROR_HINT,
   });
+
+/**
+ * A refusal can repeat stored text (the name a lookup matched, the value a
+ * check refused), so its words leave under the same rules as a payload's. An
+ * error names no matter, so the organization is its scope. A file the caller
+ * must choose keeps its id and is called by its position.
+ */
+const anonymizeErrorResult = async ({
+  anonymizer,
+  context,
+  result,
+}: {
+  anonymizer: EgressAnonymizer;
+  context: AuthorizedMcpRequestContext;
+  result: InternalToolErrorResult;
+}): Promise<InternalToolResult> => {
+  const error = { ...result.error };
+  const texts = [
+    textUnit(
+      () => error.message,
+      (value) => {
+        error.message = value;
+      },
+    ),
+  ];
+  if (error.type === "structured") {
+    texts.push(
+      textUnit(
+        () => error.hint,
+        (value) => {
+          error.hint = value;
+        },
+      ),
+    );
+    if (error.issues !== undefined && hasIssues(error.issues)) {
+      const issues = error.issues.map((issue) => ({ ...issue }));
+      error.issues = refusalIssues(issues);
+      for (const issue of issues) {
+        texts.push(
+          textUnit(
+            () => issue.message,
+            (value) => {
+              issue.message = value;
+            },
+          ),
+        );
+      }
+    }
+    if (error.attachments !== undefined) {
+      error.attachments = error.attachments.map(({ attachmentId }, index) => ({
+        attachmentId,
+        fileName: `File ${index + 1}`,
+      }));
+    }
+  }
+  const anonymized = await anonymizeTextFieldsByWorkspace({
+    anonymizer,
+    context,
+    fields: runTextFieldSpecs(
+      [
+        textUnitTextFieldSpec({
+          path: "error",
+          scopeId: context.organizationId,
+          units: () => texts,
+        }),
+      ],
+      error,
+    ),
+  });
+  return Result.isError(anonymized)
+    ? anonymizationFailedResult()
+    : { status: "error", error };
+};
 
 const finalizeStructured = async ({
   anonymizer,
