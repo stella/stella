@@ -628,6 +628,8 @@ const CODE_ERROR_KEYS = {
   vat_rate_missing: "errors.apiCodes.vatRateMissing",
   advance_deducted: "billing.invoices.deduction.advanceDeducted",
   advance_deduction_refused: "billing.invoices.deduction.refused",
+  invoice_transition_unavailable:
+    "errors.apiCodes.invoiceTransitionUnavailable",
   invoice_refund_unavailable: "billing.refunds.unavailable",
   invoice_receipt_refunded: "billing.refunds.voidFirst",
   invoice_export_advance_deduction_unsupported:

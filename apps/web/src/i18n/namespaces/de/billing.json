@@ -159,6 +159,7 @@
       "issueFailed": "Der Entwurf wurde gespeichert, konnte aber nicht ausgestellt werden.",
       "issueInvoice": "Rechnung ausstellen",
       "issuedTitle": "Rechnung {number} ausgestellt",
+      "issuedWithoutNumberTitle": "Rechnung ausgestellt",
       "lines": "Rechnungspositionen",
       "loggedHours": "{hours} Std. erfasst",
       "noCharge": "Ohne Berechnung",
@@ -366,6 +367,8 @@
         "sentPartial": "Rechnung gesendet, aber diese Adressen waren nicht erreichbar: {addresses}",
         "title": "Rechnung {number} senden"
       },
+      "statusOutOfDate": "Die Änderung wurde übernommen, aber diese Seite ist nicht aktuell",
+      "statusUnconfirmed": "Der Status der Rechnung ließ sich nicht bestätigen",
       "statuses": {
         "draft": "Entwurf",
         "finalized": "Abgeschlossen",

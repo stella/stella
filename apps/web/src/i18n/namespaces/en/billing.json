@@ -159,6 +159,7 @@
       "issueFailed": "The draft was saved but could not be issued.",
       "issueInvoice": "Issue invoice",
       "issuedTitle": "Invoice {number} issued",
+      "issuedWithoutNumberTitle": "Invoice issued",
       "lines": "Invoice lines",
       "loggedHours": "{hours} h logged",
       "noCharge": "No charge",
@@ -366,6 +367,8 @@
         "sentPartial": "Invoice sent, but these addresses could not be reached: {addresses}",
         "title": "Send invoice {number}"
       },
+      "statusOutOfDate": "The change went through, but this page is out of date",
+      "statusUnconfirmed": "Couldn't confirm the invoice's status",
       "statuses": {
         "draft": "Draft",
         "finalized": "Finalized",

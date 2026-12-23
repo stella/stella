@@ -159,6 +159,7 @@
       "issueFailed": "O rascunho foi salvo, mas não foi possível emitir a fatura.",
       "issueInvoice": "Emitir fatura",
       "issuedTitle": "Fatura {number} emitida",
+      "issuedWithoutNumberTitle": "Fatura emitida",
       "lines": "Linhas da fatura",
       "loggedHours": "{hours} h lançadas",
       "noCharge": "Sem cobrança",
@@ -366,6 +367,8 @@
         "sentPartial": "Fatura enviada, mas não foi possível entregar nestes endereços: {addresses}",
         "title": "Enviar fatura {number}"
       },
+      "statusOutOfDate": "A alteração foi feita, mas esta página está desatualizada",
+      "statusUnconfirmed": "Não foi possível confirmar o status da fatura",
       "statuses": {
         "draft": "Rascunho",
         "finalized": "Finalizado",

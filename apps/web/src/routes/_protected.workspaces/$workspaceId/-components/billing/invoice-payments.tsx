@@ -48,6 +48,7 @@ import {
 } from "@/components/blocking-form";
 import { DatePickerPopover } from "@/components/date-picker-popover";
 import { ConfirmAction } from "@/features/billing/confirm-action";
+import { InvoiceActionButton } from "@/features/billing/invoice-transition";
 import { useFormatter, useFormattingLocale } from "@/i18n/formatting-context";
 import { api } from "@/lib/api";
 import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
@@ -170,14 +171,14 @@ export const InvoicePaymentsSection = ({
                 })}
           </span>
           {canUpdate && canRecordInvoicePayment(invoice) && (
-            <Button onClick={onRecord} size="sm" variant="outline">
+            <InvoiceActionButton onClick={onRecord} size="sm" variant="outline">
               <PlusIcon className="size-3.5" />
               {t(
                 refund
                   ? "billing.refunds.record"
                   : "billing.invoices.payments.record",
               )}
-            </Button>
+            </InvoiceActionButton>
           )}
         </div>
       </div>
@@ -255,7 +256,7 @@ export const InvoicePaymentsSection = ({
                             )}
                             onConfirm={() => voidMutation.mutate(payment.id)}
                           >
-                            <Button
+                            <InvoiceActionButton
                               aria-label={t(
                                 refund
                                   ? "billing.refunds.void"
@@ -266,7 +267,7 @@ export const InvoicePaymentsSection = ({
                               variant="ghost"
                             >
                               <XCircleIcon className="text-muted-foreground size-3.5" />
-                            </Button>
+                            </InvoiceActionButton>
                           </ConfirmAction>
                         )}
                       </TableCell>

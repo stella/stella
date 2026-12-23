@@ -159,6 +159,7 @@
       "issueFailed": "حُفظت المسودة، لكن تعذّر إصدار الفاتورة.",
       "issueInvoice": "إصدار الفاتورة",
       "issuedTitle": "صدرت الفاتورة {number}",
+      "issuedWithoutNumberTitle": "صدرت الفاتورة",
       "lines": "بنود الفاتورة",
       "loggedHours": "مسجل {hours} ساعة",
       "noCharge": "دون مقابل",
@@ -366,6 +367,8 @@
         "sentPartial": "تم إرسال الفاتورة، لكن تعذر التسليم إلى هذه العناوين: {addresses}",
         "title": "إرسال الفاتورة {number}"
       },
+      "statusOutOfDate": "تم التغيير، لكن هذه الصفحة غير محدّثة",
+      "statusUnconfirmed": "تعذّر تأكيد حالة الفاتورة",
       "statuses": {
         "draft": "مسودة",
         "finalized": "مُنهاة",

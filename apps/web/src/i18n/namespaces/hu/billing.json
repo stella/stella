@@ -159,6 +159,7 @@
       "issueFailed": "A piszkozat elmentve, de a számlát nem sikerült kiállítani.",
       "issueInvoice": "Számla kiállítása",
       "issuedTitle": "A(z) {number} számla kiállítva",
+      "issuedWithoutNumberTitle": "Számla kiállítva",
       "lines": "Számlatételek",
       "loggedHours": "{hours} óra rögzítve",
       "noCharge": "Díjmentes",
@@ -366,6 +367,8 @@
         "sentPartial": "Számla elküldve, de ezekre a címekre nem sikerült kézbesíteni: {addresses}",
         "title": "{number} számla küldése"
       },
+      "statusOutOfDate": "A módosítás megtörtént, de ez az oldal nem naprakész",
+      "statusUnconfirmed": "A számla állapotát nem sikerült megerősíteni",
       "statuses": {
         "draft": "Tervezet",
         "finalized": "Véglegesített",

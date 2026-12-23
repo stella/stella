@@ -159,6 +159,7 @@
       "issueFailed": "El borrador se guardó, pero no se pudo emitir la factura.",
       "issueInvoice": "Emitir factura",
       "issuedTitle": "Factura {number} emitida",
+      "issuedWithoutNumberTitle": "Factura emitida",
       "lines": "Líneas de la factura",
       "loggedHours": "{hours} h registradas",
       "noCharge": "Sin cargo",
@@ -366,6 +367,8 @@
         "sentPartial": "Factura enviada, pero no se pudo entregar a estas direcciones: {addresses}",
         "title": "Enviar factura {number}"
       },
+      "statusOutOfDate": "El cambio se ha aplicado, pero esta página no está actualizada",
+      "statusUnconfirmed": "No se pudo confirmar el estado de la factura",
       "statuses": {
         "draft": "Borrador",
         "finalized": "Finalizada",
