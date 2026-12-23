@@ -29,6 +29,7 @@ import {
 } from "@/api/tests/helpers/handler-context";
 import { interceptSafeDb } from "@/api/tests/helpers/intercept-safe-db";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { transactionDouble } from "@/api/tests/helpers/test-transaction";
 
 const event = {
   action: AUDIT_ACTION.UPDATE,
@@ -90,7 +91,7 @@ describe("handler contexts require explicit collaborators", () => {
   test("a snapshot read on a handle without snapshots names what to build", async () => {
     const { safeDb } = createTestHandlerContext({
       audit: NO_AUDIT,
-      safeDb: safeDbFromScoped(async (run) => await run(transaction())),
+      safeDb: safeDbFromScoped(async (run) => await run(transactionDouble({}))),
       scopedDb: NO_DB,
     });
     expect(Result.isOk(await safeDb(async () => 1))).toBe(true);
@@ -105,11 +106,11 @@ describe("handler contexts require explicit collaborators", () => {
       composeSafeDb({
         run: async (fn) => {
           opened.push(`${scope} plain`);
-          return Result.ok(await fn(transaction()));
+          return Result.ok(await fn(transactionDouble({})));
         },
         runInSnapshot: async (fn) => {
           opened.push(`${scope} snapshot`);
-          return Result.ok(await fn(transaction()));
+          return Result.ok(await fn(transactionDouble({})));
         },
         narrow: () => handle("narrowed"),
       });
