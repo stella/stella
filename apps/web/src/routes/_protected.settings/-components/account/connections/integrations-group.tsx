@@ -83,14 +83,6 @@ const useToolsLink = (search: { kind: "mcp" } | { slug: string }) => {
   return { href: href ?? panic("Missing tools route"), onClick };
 };
 
-/** The connections the AI's tool set is read from. */
-const suppliesTools = ({
-  enabled,
-  responseDisposition,
-  status,
-}: IntegrationConnection) =>
-  enabled && status === "connected" && responseDisposition === "normal";
-
 export type IntegrationsData = {
   /** Every integration the organization added. */
   installed: readonly CatalogueMcp[];
@@ -178,7 +170,7 @@ export const IntegrationsGroup = ({
   const link = useToolsLink({ kind: "mcp" });
   const connectedCount = connectionBySlug
     .values()
-    .filter(suppliesTools)
+    .filter(({ suppliesTools }) => suppliesTools)
     .toArray().length;
   return (
     <RowsSection

@@ -40,7 +40,10 @@ import {
   READ_DOCUMENT_VERSION_PROJECTION,
   SEARCH_ACROSS_MATTERS_PROJECTION,
 } from "@/api/lib/chat/projections";
-import type { LIST_PROPERTIES_PROJECTION } from "@/api/lib/chat/projections";
+import type {
+  LIST_PROPERTIES_PROJECTION,
+  LIST_TASKS_PROJECTION,
+} from "@/api/lib/chat/projections";
 import { createChatRefRegistry } from "@/api/lib/chat/ref-registry";
 import { TOOL_OUTPUT_CONTRACT_DEGRADED_EVENT } from "@/api/lib/chat/tool-output-degrade";
 import { containsRawUuid, MASKED_CONTENT_ID } from "@/api/lib/chat/uuid-mask";
@@ -657,17 +660,17 @@ describe("projectForChat", () => {
       payload: {
         tasks: [
           {
-            id: ENTITY_UUID,
+            id: toSafeId<"entity">(ENTITY_UUID),
             name: "Call the counterparty",
             status: "todo",
             priority: null,
             itemType: "task",
             dueDate: null,
-            matterId: WS_UUID,
+            matterId: toSafeId<"workspace">(WS_UUID),
             matterName: "Lindqvist retainer",
             matterReference: "REF-1",
             detail: {
-              taskId: ENTITY_UUID,
+              taskId: toSafeId<"entity">(ENTITY_UUID),
               name: "Call the counterparty",
               status: "todo",
               priority: null,
@@ -681,11 +684,12 @@ describe("projectForChat", () => {
                 { userId: USER_ID, name: "jankubica96", role: "owner" },
               ],
               links: [],
+              linksTotal: 0,
             },
           },
         ],
         nextCursor: null,
-      },
+      } satisfies v.InferInput<typeof LIST_TASKS_PROJECTION>,
       refRegistry,
       schema: READ_TOOL_REF_FIELD_MAP.list_tasks.projection,
     }).unwrap();

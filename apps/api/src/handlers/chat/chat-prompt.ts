@@ -1868,7 +1868,7 @@ type BuildWorkspacePromptProps = {
   workspaceId: SafeId<"workspace">;
 };
 
-const buildWorkspacePromptPartsFromDb = async ({
+export const buildWorkspacePromptPartsFromDb = async ({
   featureAccessContext,
   promptTarget,
   documentedChatReads,
