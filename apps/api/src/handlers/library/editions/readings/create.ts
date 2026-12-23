@@ -52,6 +52,11 @@ const config = {
     type: "independent",
     reason: "Reads the stored files of a single library edition again.",
   },
+  contentDelivery: {
+    type: "none",
+    reason:
+      "Reads the stored files of a library edition again and returns edition and revision metadata.",
+  },
   description:
     "Read the stored files of a library edition again into a new revision. The text people read stays until the new one is ready, and stays for good when the reading fails. What was entered about the book is not changed.",
   permissions: { libraryWork: ["create"] },
