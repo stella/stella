@@ -17,6 +17,7 @@
 // parser-output-unchanged: the GLEIF and FDIC gate labels apply only to their own request scheduling.
 // parser-output-unchanged: adaptive pacing widens and narrows the gap between requests; responses and parsed output are unchanged.
 // parser-output-unchanged: an exclusive gate holds one connection within its hours; responses and parsed output are unchanged.
+// parser-output-unchanged: test fixtures check which gate is registered; parsed output is unchanged.
 import { panic, Result, TaggedError } from "better-result";
 
 import { parseDecimalToken } from "@stll/agent-input/numeric-token";
@@ -37,6 +38,7 @@ import {
   admitPublisherPace,
   EXCLUSIVE_CONNECTION_LEASE_MS,
   EXCLUSIVE_REQUEST_DEADLINE_MS,
+  getPublisherRequestGate,
   PUBLISHER_PACE,
   type PublisherConnection,
   type PublisherGateClient,
@@ -359,6 +361,12 @@ export const withPublisherGateFixture = async <T>(
 ): Promise<T> => {
   if (!isLocalTestRun()) {
     panic("Publisher gate fixtures require a local test run");
+  }
+  // Another gate's slots would send without reading these dependencies.
+  if (!getPublisherRequestGate().makesSlotsWith(createPublisherRequestSlot)) {
+    panic(
+      "The registered publisher gate ignores this fixture. Call registerSharedPublisherGate() at the top of the test file",
+    );
   }
   return await fixtureDependencies.run(dependencies, operation);
 };
