@@ -168,10 +168,9 @@ export const IntegrationsGroup = ({
   });
 
   const link = useToolsLink({ kind: "mcp" });
-  const connectedCount = connectionBySlug
-    .values()
-    .filter(({ suppliesTools }) => suppliesTools)
-    .toArray().length;
+  const connectedCount = [...connectionBySlug.values()].filter(
+    ({ suppliesTools }) => suppliesTools,
+  ).length;
   return (
     <RowsSection
       title={t("settings.connections.integrationsTitle")}
