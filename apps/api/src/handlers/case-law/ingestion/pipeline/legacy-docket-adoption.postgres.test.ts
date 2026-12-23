@@ -44,8 +44,10 @@ const pausingBeforeRowRead = (
     },
   });
   const query = new Proxy(tx.query, {
-    get: (target, key) =>
-      key === "caseLawDecisions" ? pausing : Reflect.get(target, key, target),
+    get: (target, key) => {
+      const member: unknown = Reflect.get(target, key, target);
+      return key === "caseLawDecisions" ? pausing : member;
+    },
   });
   return new Proxy(tx, {
     get: (target, key) => {

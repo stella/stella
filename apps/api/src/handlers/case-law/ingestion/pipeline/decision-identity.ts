@@ -391,10 +391,7 @@ const MATCHED_ROW_COLUMNS = {
   sourceUrl: caseLawDecisions.sourceUrl,
 } as const;
 
-type MatchedRowRead = Pick<
-  typeof caseLawDecisions.$inferSelect,
-  keyof typeof MATCHED_ROW_COLUMNS
->;
+type MatchedRowRead = Awaited<ReturnType<typeof legacyDocketRowsQuery>>[number];
 
 /** How the row was picked, which is what the full read still has to prove. */
 type IdentityRowCandidate =
