@@ -2480,6 +2480,7 @@
         "$TURBO_ROOT$/packages/html/src/email.ts",
         "$TURBO_ROOT$/packages/business-registries/src/entity-checks/__fixtures__/isir-file-found.xml",
         "$TURBO_DEFAULT$",
+        "$TURBO_ROOT$/scripts/export-read-rule.ts",
         "$TURBO_ROOT$/scripts/source-line-number.ts",
         "$TURBO_ROOT$/scripts/prepare-mcp-apps.ts",
         // A run started at the repository root, in scripts/test-start-guards.test.ts.
