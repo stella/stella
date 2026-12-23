@@ -6,6 +6,14 @@ import { test } from "./desktop-app";
 const CLAUSE = "The tenant returns the keys on the last day of the lease.";
 const ADDRESS = "Example Street 12, 110 00 Prague";
 
+// The program and its windows' titles as Windows lists them.
+const APP = "stella-desktop";
+const SETUP_TITLE = "stella desktop";
+const CLIPS_TITLE = "stella clipboard";
+
+const STEP_CHANGE_MS = 2000;
+const LAST_STEPS_MS = 30_000;
+
 const clips = (page: Page) =>
   page.getByRole("list", { name: "Clipboard timeline" }).getByRole("listitem");
 
@@ -13,9 +21,41 @@ test("text copied in another program is found again and copied back, also after 
   app,
   computer,
 }) => {
-  let window = await app.start();
+  await app.start();
 
-  await test.step("the first start ends with one click", async () => {
+  await test.step("setup is walked to its end without an account", async () => {
+    const setup = await app.setup();
+    const press = async (name: string) => {
+      await setup.getByRole("button", { name, exact: true }).click();
+    };
+    const heading = (name: string) => setup.getByRole("heading", { name });
+    await press("Continue");
+    await expect(heading("Connect your stella account")).toBeVisible();
+    await press("Skip");
+    await expect(heading("Get back anything you copied")).toBeVisible();
+    computer.pressClipsShortcut();
+    await expect(heading("Get back anything you copied")).toBeHidden();
+    // An account's features decide whether Dictation and Activity follow.
+    const skip = setup.getByRole("button", { name: "Skip", exact: true });
+    const end = heading("You're set");
+    await expect(async () => {
+      if (await skip.isVisible()) {
+        await skip.click();
+      }
+      await expect(end).toBeVisible({ timeout: STEP_CHANGE_MS });
+    }).toPass({ timeout: LAST_STEPS_MS });
+    await press("Done");
+    await expect.poll(() => computer.shownWindow(APP)).not.toBe(SETUP_TITLE);
+  });
+
+  let window = await app.clips();
+
+  await test.step("Clips opens with the shortcut and starts with one click", async () => {
+    // The press during setup may have left it open; the shortcut would hide it.
+    if (computer.shownWindow(APP) !== CLIPS_TITLE) {
+      computer.pressClipsShortcut();
+    }
+    await expect.poll(() => computer.shownWindow(APP)).toBe(CLIPS_TITLE);
     await window.getByRole("button", { name: "Start copying" }).click();
     await expect(
       window.getByRole("button", { name: "Start copying" }),
@@ -45,7 +85,8 @@ test("text copied in another program is found again and copied back, also after 
 
   await test.step("history survives a crash and stays on this computer", async () => {
     await app.kill();
-    window = await app.start();
+    await app.start();
+    window = await app.clips();
     await expect(clips(window)).toHaveCount(2);
     await expect(clips(window).filter({ hasText: CLAUSE })).toHaveCount(1);
     await expect(
