@@ -1546,7 +1546,18 @@ const PLACEHOLDER_PHRASES = new Set([
   "test only",
   "cleanup",
 ]);
-const TRAILING_FILLER = new Set([".", "!", " "]);
+const TRAILING_FILLER = new Set([
+  ".",
+  "!",
+  "?",
+  ",",
+  ":",
+  ";",
+  "\u{2026}",
+  " ",
+]);
+/** Fewer different letters than this spell no word, whatever the length. */
+const MIN_DISTINCT_LETTERS = 3;
 
 /** A reason that names no cause: an opener such as "todo", or a stock phrase. */
 const isPlaceholderReason = (reason: string): boolean => {
@@ -1569,5 +1580,4 @@ const isPlaceholderReason = (reason: string): boolean => {
 export const isSpecificReason = (reason: string): boolean =>
   reason.length >= MIN_REASON_LENGTH &&
   !isPlaceholderReason(reason) &&
-  /\p{L}/u.test(reason) &&
-  new Set(reason).size > 1;
+  new Set(reason.match(/\p{L}/gu)).size >= MIN_DISTINCT_LETTERS;

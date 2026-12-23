@@ -28,8 +28,10 @@
 import type { Plugin } from "@oxlint/plugins";
 
 import schedulerTasks from "../apps/api/src/lib/scheduler/task-names.json" with { type: "json" };
-import { isIdentifier, isSpecificReason } from "./utils.ts";
+import { guardEnforcesLine } from "../scripts/guard-rollouts.ts";
+import { filenameForContext, isIdentifier, isSpecificReason } from "./utils.ts";
 
+const RULE_NAME = "detached-work-durable-source";
 const RECOVERED_BY_PREFIX = "recovered-by:";
 const LOSS_OK_PREFIX = "loss-ok:";
 const TASK_NAMES: ReadonlySet<string> = new Set(schedulerTasks.names);
@@ -51,71 +53,91 @@ const answerOf = (comment: string): Answer | null => {
   return null;
 };
 
-export default {
-  meta: { name: "detached-work-durable-source" },
-  rules: {
-    "detached-work-durable-source": {
-      meta: {
-        type: "problem",
-        schema: [],
-        messages: {
-          missingSource:
-            "Detached work is lost when its process ends. Directly above the " +
-            "call, name the scheduler task that does it again " +
-            "(`// recovered-by: <task>`) or why nothing is owed " +
-            "(`// loss-ok: <reason>`). With neither, write the work as a row " +
-            "in the transaction that causes it.",
-          unknownTask:
-            "`recovered-by` names no scheduler task. Use a name listed in " +
-            "apps/api/src/lib/scheduler/task-names.json.",
-          vagueReason:
-            "`loss-ok` needs a specific reason of at least 12 characters: " +
-            "what the reader or a later step still gets when this is lost.",
+/** The plugin; a test passes the lines a change touched. */
+export const createDetachedWorkPlugin = (enforcesLine = guardEnforcesLine) =>
+  ({
+    meta: { name: RULE_NAME },
+    rules: {
+      [RULE_NAME]: {
+        meta: {
+          type: "problem",
+          schema: [],
+          messages: {
+            missingSource:
+              "Detached work is lost when its process ends. Directly above the " +
+              "call, name the scheduler task that does it again " +
+              "(`// recovered-by: <task>`) or why nothing is owed " +
+              "(`// loss-ok: <reason>`). With neither, write the work as a row " +
+              "in the transaction that causes it.",
+            unknownTask:
+              "`recovered-by` names no scheduler task. Use a name listed in " +
+              "apps/api/src/lib/scheduler/task-names.json.",
+            vagueReason:
+              "`loss-ok` needs a specific reason of at least 12 characters: " +
+              "what the reader or a later step still gets when this is lost.",
+          },
+        },
+        createOnce(context) {
+          let ownLineComments = new Map<number, string>();
+          return {
+            before() {
+              ownLineComments = new Map();
+            },
+            Program() {
+              const { sourceCode } = context;
+              for (const comment of sourceCode.getAllComments()) {
+                if (comment.type !== "Line") {
+                  continue;
+                }
+                const { line, column } = sourceCode.getLocFromIndex(
+                  comment.range[0],
+                );
+                const before = sourceCode.text.slice(
+                  comment.range[0] - column,
+                  comment.range[0],
+                );
+                if (before.trim() === "") {
+                  ownLineComments.set(line, comment.value);
+                }
+              }
+            },
+            CallExpression(node) {
+              if (
+                !isIdentifier(node.callee) ||
+                node.callee.name !== "detached"
+              ) {
+                return;
+              }
+              const { line } = context.sourceCode.getLocFromIndex(
+                node.range[0],
+              );
+              let answer: Answer | null = null;
+              const lines = [line];
+              for (
+                let above = line - 1;
+                answer === null && ownLineComments.has(above);
+                above -= 1
+              ) {
+                answer = answerOf(ownLineComments.get(above) ?? "");
+                lines.push(above);
+              }
+              // First-week rollout: only calls whose first line, or a comment
+              // above it, this change touched
+              // (scripts/guard-rollouts/detached-work-durable-source.json).
+              const file = filenameForContext(context);
+              if (
+                answer !== "accepted" &&
+                lines.some((changed) =>
+                  enforcesLine({ guard: RULE_NAME, file, line: changed }),
+                )
+              ) {
+                context.report({ node, messageId: answer ?? "missingSource" });
+              }
+            },
+          };
         },
       },
-      createOnce(context) {
-        let ownLineComments = new Map<number, string>();
-        return {
-          before() {
-            ownLineComments = new Map();
-          },
-          Program() {
-            const { sourceCode } = context;
-            for (const comment of sourceCode.getAllComments()) {
-              if (comment.type !== "Line") {
-                continue;
-              }
-              const { line, column } = sourceCode.getLocFromIndex(
-                comment.range[0],
-              );
-              const before = sourceCode.text.slice(
-                comment.range[0] - column,
-                comment.range[0],
-              );
-              if (before.trim() === "") {
-                ownLineComments.set(line, comment.value);
-              }
-            }
-          },
-          CallExpression(node) {
-            if (!isIdentifier(node.callee) || node.callee.name !== "detached") {
-              return;
-            }
-            const { line } = context.sourceCode.getLocFromIndex(node.range[0]);
-            let answer: Answer | null = null;
-            for (
-              let above = line - 1;
-              answer === null && ownLineComments.has(above);
-              above -= 1
-            ) {
-              answer = answerOf(ownLineComments.get(above) ?? "");
-            }
-            if (answer !== "accepted") {
-              context.report({ node, messageId: answer ?? "missingSource" });
-            }
-          },
-        };
-      },
     },
-  },
-} satisfies Plugin;
+  }) satisfies Plugin;
+
+export default createDetachedWorkPlugin();
