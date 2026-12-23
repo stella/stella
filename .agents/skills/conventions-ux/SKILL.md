@@ -92,8 +92,7 @@ should recognise it without reading the name.
   blue rays. Where no component can draw it (a phone image, an
   installer, a shared link's card), the picture is rendered by
   `scripts/brand-glass-images.ts`, never exported by hand.
-  [test: .oxlint-plugins/__tests__/no-coloured-gradient.test.ts,
-  scripts/brand-glass-images.test.ts]
+  [test: scripts/brand-glass-images.test.ts]
 - **Sign-in shows the plain sky.** It is a form people pass every day, so
   no glass stands behind it: only the wash that follows the time of day
   (`auth-sky.logic.ts`), on the web, the phone and in Outlook. No other
