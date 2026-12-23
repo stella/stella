@@ -17215,9 +17215,12 @@ let outputCensusRequested = false;
 const OWNED_DELIVERY_FIXTURE_EXPIRY = "2099-01-01T00:00:00.000Z";
 
 test("reports the text size limit for an owned file delivery", async () => {
-  const context = createContext({
-    scopedDb: createScopedDbMock({ select: selectDeliveryReader }).scopedDb,
-  });
+  const context = {
+    ...createContext({
+      scopedDb: createScopedDbMock({ select: selectDeliveryReader }).scopedDb,
+    }),
+    grantedScopes: ["stella:read"],
+  } satisfies AuthorizedMcpRequestContext;
   const delivery = (
     await describeFileDelivery({
       fileName: "agreement.pdf",
