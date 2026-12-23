@@ -48,6 +48,7 @@ import {
   insertTestSkill,
   skillHandlerContext,
 } from "@/api/tests/helpers/agent-skill-db";
+import { callerTierOf } from "@/api/tests/helpers/caller-skill-tier";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import { transactionScopedDb } from "@/api/tests/helpers/test-transaction";
 import {
@@ -138,7 +139,9 @@ const caller = () => ({
 const chat = () => ({ ...caller(), bindingScope: NO_SKILL_BINDING_SCOPE });
 
 const storedRow = async () =>
-  await testDb.select().from(agentSkills).where(eq(agentSkills.id, skillId));
+  (
+    await testDb.select().from(agentSkills).where(eq(agentSkills.id, skillId))
+  ).map((row) => ({ ...row, tier: callerTierOf("admin") }));
 
 const active = async (request: { skillId?: SafeId<"agentSkill"> }) =>
   await resolveActiveSkillContext({

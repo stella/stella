@@ -25,9 +25,9 @@ import {
   skillBuilds,
 } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
-import { canManageSkill } from "@/api/lib/agent-skills/access";
 import { readSkillFolder } from "@/api/lib/agent-skills/skill-folder";
 import { writeSkillCheckSummary } from "@/api/lib/agent-skills/skill-folder-write";
+import { mayWriteSkill } from "@/api/lib/agent-skills/skill-tier";
 import {
   AUDIT_ACTION,
   AUDIT_RESOURCE_TYPE,
@@ -341,12 +341,7 @@ const requireEditableSkill = async (
   if (Result.isError(skill)) {
     return Result.err(skill.error);
   }
-  return canManageSkill({
-    memberRole,
-    skill: skill.value.skill,
-    spends: "update",
-    userId: owner.userId,
-  })
+  return mayWriteSkill({ memberRole, skill: skill.value, write: "edit" })
     ? Result.ok(skill.value.skill.contentHash)
     : Result.err(
         new HandlerError({

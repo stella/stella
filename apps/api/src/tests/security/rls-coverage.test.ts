@@ -833,7 +833,6 @@ describe("policy coverage", () => {
   // History tables whose writes belong to a privileged operation.
   const SELECT_ONLY = new Set([
     "agent_skill_revisions",
-    "agent_skill_grants",
     // The worker counts the calls; the settings only read the day.
     "agent_skill_law_call_days",
     "folio_collab_room_records",

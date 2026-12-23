@@ -54,8 +54,13 @@ import {
   readSkillFolder,
   readSkillFolderFiles,
   type SkillDraftRow,
+  skillNotFound,
   workingSkillRow,
 } from "@/api/lib/agent-skills/skill-folder";
+import {
+  type CallerSkillTier,
+  callerSkillTier,
+} from "@/api/lib/agent-skills/skill-tier";
 import {
   AUDIT_ACTION,
   AUDIT_RESOURCE_TYPE,
@@ -89,6 +94,8 @@ export type WorkingSkillFolder = {
   publishedFiles: PublishedSkillFile[];
   /** The skill as the editors see it. */
   skill: SkillRow;
+  /** What the caller may do to it, read under the lock. */
+  tier: CallerSkillTier;
   /** Names the copy an editor must have read to write. */
   copyVersion: string;
 };
@@ -132,7 +139,19 @@ export const skillFileWrite = ({
 export const loadWorkingSkillFolder = async (
   tx: Transaction,
   skill: SkillRow,
-): Promise<WorkingSkillFolder> => {
+): Promise<Result<WorkingSkillFolder, HandlerError>> => {
+  // Read after the lock: a grant taken away while this write waited for it
+  // counts. The skill itself may be gone from the caller's sight by then.
+  const [access] = await tx
+    .select({ draft: agentSkillDrafts, tier: callerSkillTier })
+    .from(agentSkills)
+    .leftJoin(agentSkillDrafts, eq(agentSkillDrafts.skillId, agentSkills.id))
+    .where(eq(agentSkills.id, skill.id))
+    .limit(1);
+  if (access === undefined) {
+    return Result.err(skillNotFound());
+  }
+  const { draft, tier } = access;
   const publishedFiles = await tx
     .select({
       chars: sql<number>`char_length(${agentSkillResources.content})`,
@@ -145,11 +164,6 @@ export const loadWorkingSkillFolder = async (
     })
     .from(agentSkillResources)
     .where(eq(agentSkillResources.skillId, skill.id));
-  const [draft = null] = await tx
-    .select()
-    .from(agentSkillDrafts)
-    .where(eq(agentSkillDrafts.skillId, skill.id))
-    .limit(1);
   const rows =
     draft === null
       ? []
@@ -177,7 +191,7 @@ export const loadWorkingSkillFolder = async (
           : { type: "stored", facts: { ...facts, sizeBytes } },
     }),
   );
-  return {
+  return Result.ok({
     copyVersion: workingCopyVersion({
       draftWrites: draft?.copyWrites ?? 0,
       skillWrites: skill.copyWrites,
@@ -188,7 +202,8 @@ export const loadWorkingSkillFolder = async (
     published: skill,
     publishedFiles,
     skill: workingSkillRow(skill, draft),
-  };
+    tier,
+  });
 };
 
 /** The text columns one call sets; `slug` follows a new `name`. */

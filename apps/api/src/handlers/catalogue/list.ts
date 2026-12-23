@@ -26,12 +26,17 @@ import {
   computeCatalogueInstallState,
 } from "@/api/handlers/catalogue/install-state";
 import {
-  canManageSkill,
   canOpenPublishedSkillChat,
   canReadActiveSkillBody,
 } from "@/api/lib/agent-skills/access";
 import { skillIconOf } from "@/api/lib/agent-skills/fixed-skill-icon";
 import { EDITABLE_AGENT_SKILL_ORIGINS } from "@/api/lib/agent-skills/origin";
+import {
+  type CallerSkillTier,
+  callerSkillTier,
+  managesTeamSkills,
+  mayWriteSkill,
+} from "@/api/lib/agent-skills/skill-tier";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import { arrayOrEmpty } from "@/api/lib/array";
@@ -40,7 +45,6 @@ import { isBusinessRegistryNativeToolDeployAvailable } from "@/api/lib/business-
 import { isDeploymentFeatureEnabled } from "@/api/lib/deployment-feature";
 import { LIMITS } from "@/api/lib/limits";
 import { NATIVE_TOOL_SLUGS } from "@/api/lib/mcp-connectors/catalog-metadata";
-import { hasManagementPermission } from "@/api/lib/permission-authorization";
 import type { AuthorizedMemberRole } from "@/api/lib/permission-authorization";
 import { resolveWebSearchProvidersFromOrgSettingsRow } from "@/api/lib/web-search/load-org-keys";
 
@@ -213,6 +217,7 @@ const listCatalogue = createSafeRootHandler(
                   userId: agentSkills.userId,
                   boundWorkspaceId: agentSkills.boundWorkspaceId,
                   boundClientId: agentSkills.boundClientId,
+                  tier: callerSkillTier,
                 })
                 .from(agentSkills)
                 .where(
@@ -248,6 +253,7 @@ const listCatalogue = createSafeRootHandler(
             name: agentSkills.name,
             description: agentSkills.description,
             license: agentSkills.license,
+            tier: callerSkillTier,
           })
           .from(agentSkills)
           .where(
@@ -609,7 +615,7 @@ type CustomSkillRow = Pick<
   | "name"
   | "description"
   | "license"
->;
+> & { tier: CallerSkillTier };
 
 type CatalogueSkillBinding = "matter" | "client";
 
@@ -647,24 +653,13 @@ export const appendCustomSkillEntries = ({
   // coexist (different uniqueness gates), but the catalogue surface
   // is keyed by slug. Management role ranks visible team rows first;
   // row permissions independently decide visibility and handles.
-  const preferTeam = hasManagementPermission(memberRole, {
-    agentSkill: ["delete"],
-  });
+  const preferTeam = managesTeamSkills(memberRole, "delete");
   const bySlug = new Map<string, CustomSkillRow>();
   for (const row of skills) {
     if (
       curatedSlugs.has(row.slug) ||
-      (!canReadActiveSkillBody({
-        boundClientId: row.boundClientId,
-        boundWorkspaceId: row.boundWorkspaceId,
-        enabled: row.enabled,
-        memberRole,
-        origin: row.origin,
-        scope: row.scope,
-        skillUserId: row.userId,
-        userId,
-      }) &&
-        !canManageSkill({ memberRole, skill: row, spends: "delete", userId }))
+      (!canReadActiveSkillBody({ memberRole, skill: row, userId }) &&
+        !mayWriteSkill({ memberRole, skill: row, write: "delete" }))
     ) {
       continue;
     }
@@ -717,20 +712,10 @@ const buildCustomSkillCatalogueEntry = ({
   isLocked: false,
   isRecommendedForOrg: false,
   installState: "installed",
-  installedSkillId: canManageSkill({
-    memberRole,
-    skill,
-    spends: "delete",
-    userId,
-  })
+  installedSkillId: mayWriteSkill({ memberRole, skill, write: "delete" })
     ? skill.id
     : null,
-  chatSkillId: canOpenPublishedSkillChat({
-    ...skill,
-    memberRole,
-    skillUserId: skill.userId,
-    userId,
-  })
+  chatSkillId: canOpenPublishedSkillChat({ memberRole, skill, userId })
     ? skill.id
     : null,
   installedConnectorSlug: null,

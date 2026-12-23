@@ -132,8 +132,8 @@ const getSkill = createSafeRootHandler(
           ),
       ),
     );
-    const { contents, copyVersion, skill } = yield* read;
-    const editAccess = skillEditAccess({ memberRole, skill, userId: user.id });
+    const { contents, copyVersion, skill, tier } = yield* read;
+    const editAccess = skillEditAccess({ memberRole, skill: {origin:skill.origin, tier} });
     const citesLaw = contents.editor?.citesLaw ?? false;
     const waitsUntil =
       citesLaw && editAccess === "content"

@@ -1,21 +1,20 @@
 import { Result } from "better-result";
-import { and, eq, type SQL, sql } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 
 import type { SkillEditAccess } from "@stll/api-contract";
 
-import { SETTING_USER_ID } from "@/api/db/rls";
 import { agentSkills } from "@/api/db/schema";
 import type { AgentSkillOrigin, AgentSkillScope } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
-import type { SkillBinding } from "@/api/lib/agent-skills/binding";
 import { requireEditableSkillOrigin } from "@/api/lib/agent-skills/origin";
+import {
+  type CallerSkillTier,
+  callerSkillTier,
+  mayWriteSkill,
+} from "@/api/lib/agent-skills/skill-tier";
 import type { SafeId } from "@/api/lib/branded-types";
 import { withAggregateRowQuery } from "@/api/lib/db/aggregate-lock";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
-import {
-  hasManagementPermission,
-  hasMemberPermission,
-} from "@/api/lib/permission-authorization";
 import type { AuthorizedMemberRole } from "@/api/lib/permission-authorization";
 
 type LoadVisibleSkillOptions = {
@@ -35,6 +34,7 @@ type VisibleSkill = {
   version: string | null;
   body: string;
   contentHash: string;
+  tier: CallerSkillTier;
 };
 
 const VISIBLE_SKILL_COLUMNS = {
@@ -49,13 +49,13 @@ const VISIBLE_SKILL_COLUMNS = {
   version: agentSkills.version,
   body: agentSkills.body,
   contentHash: agentSkills.contentHash,
+  tier: callerSkillTier,
 } as const;
 
 /**
  * Load the skill a revision, proposal, or comment hangs off, restricted to the
- * caller's organization. Row-level security narrows this further to the team
- * skills of that organization plus the caller's own private ones, so a skill
- * the caller may not see is indistinguishable from one that does not exist.
+ * caller's organization. Row-level security narrows this further to what
+ * the caller may see, so a skill hidden from them is indistinguishable from one that does not exist.
  *
  * Answers a 404 when the skill is not visible.
  */
@@ -82,80 +82,13 @@ export const loadVisibleSkill = async (
   return Result.ok(skill);
 };
 
-type CanManageSkillOptions = {
-  skill: Pick<
-    VisibleSkill,
-    "scope" | "userId" | "boundClientId" | "boundWorkspaceId"
-  >;
+type SkillAccessOptions = {
   memberRole: AuthorizedMemberRole;
-  userId: SafeId<"user">;
-  /** The skill permission the write spends: `delete` removes the skill,
-   *  `update` covers every other direct write. */
-  spends: "update" | "delete";
+  skill: { origin: AgentSkillOrigin; tier: CallerSkillTier };
 };
-
-/**
- * Who may write to a skill directly (edit it, accept a proposal against it,
- * remove someone else's proposal or comment, delete it), each spending the
- * permission the write needs:
- * - team skills: admins and owners, or the author of one bound to a matter;
- * - private skills: the author, and a client-bound one only as a manager.
- * Everyone else who can see the skill proposes and comments instead. Row
- * security adds the binding's reach; this mirrors `agentSkillWriteRule`.
- */
-function managementRule<T>(
-  [manager, author, boundMatter, noClient]: [T, T, T, T],
-  both: (a: T, b: T) => T,
-  either: (a: T, b: T) => T,
-) {
-  return {
-    team: either(manager, both(boundMatter, author)),
-    private: both(author, either(noClient, manager)),
-  } satisfies Record<AgentSkillScope, T>;
-}
-
-type ManageSkillQuery = Pick<CanManageSkillOptions, "memberRole" | "spends"> & {
-  type: "query";
-};
-export function canManageSkill(options: ManageSkillQuery): SQL;
-export function canManageSkill(options: CanManageSkillOptions): boolean;
-export function canManageSkill(
-  options: CanManageSkillOptions | ManageSkillQuery,
-): boolean | SQL {
-  const { memberRole, spends } = options;
-  const permission = { agentSkill: [spends] };
-  const manager = hasManagementPermission(memberRole, permission);
-  const member = hasMemberPermission(memberRole, permission);
-  if ("skill" in options) {
-    const { skill, userId } = options;
-    return managementRule<boolean>(
-      [
-        manager,
-        member && skill.userId === userId,
-        skill.boundWorkspaceId !== null,
-        skill.boundClientId === null,
-      ],
-      (a, b) => a && b,
-      (a, b) => a || b,
-    )[skill.scope];
-  }
-  // SQL form for paginated queries. The caller's scoped transaction supplies
-  // both the actor and the binding reach through agent_skills RLS.
-  const rules = managementRule<SQL>(
-    [
-      sql`${manager}`,
-      sql`(${member} AND ${agentSkills.userId} = (SELECT current_setting(${SETTING_USER_ID},true)))`,
-      sql`${agentSkills.boundWorkspaceId} IS NOT NULL`,
-      sql`${agentSkills.boundClientId} IS NULL`,
-    ],
-    (a, b) => sql`(${a} AND ${b})`,
-    (a, b) => sql`(${a} OR ${b})`,
-  );
-  return sql`CASE ${agentSkills.scope} WHEN 'team' THEN ${rules.team} WHEN 'private' THEN ${rules.private} ELSE false END`;
-}
 
 type LockManagedSkillOptions = LoadVisibleSkillOptions &
-  Omit<CanManageSkillOptions, "skill">;
+  {memberRole: AuthorizedMemberRole; write: "edit" | "delete"};
 
 /**
  * The skill, row-locked for the rest of the transaction, once the caller may
@@ -169,8 +102,7 @@ export const lockManagedSkill = async (
     memberRole,
     organizationId,
     skillId,
-    spends,
-    userId,
+    write,
   }: LockManagedSkillOptions,
 ): Promise<Result<VisibleSkill, HandlerError>> => {
   const { rows } = await withAggregateRowQuery({
@@ -187,26 +119,22 @@ export const lockManagedSkill = async (
     tx,
   });
   const skill = rows.at(0);
-  if (skill && canManageSkill({ skill, memberRole, userId, spends })) {
+  if (skill && mayWriteSkill({skill, memberRole, write})) {
     return Result.ok(skill);
   }
   const visible = await loadVisibleSkill(tx, { skillId, organizationId });
   return visible.isErr()
     ? visible
     : Result.err(new HandlerError({ status: 403, message: "Forbidden" }));
-};
 
-type SkillEditAccessOptions = Omit<CanManageSkillOptions, "spends"> & {
-  skill: { origin: AgentSkillOrigin };
 };
 
 /** The one answer the edit routes check and every read of a skill reports. */
 export const skillEditAccess = ({
   memberRole,
   skill,
-  userId,
-}: SkillEditAccessOptions): SkillEditAccess => {
-  if (!canManageSkill({ memberRole, skill, spends: "update", userId })) {
+}: SkillAccessOptions): SkillEditAccess => {
+  if (!mayWriteSkill({ memberRole, skill, write: "edit" })) {
     return "none";
   }
   return Result.isError(requireEditableSkillOrigin(skill.origin))
@@ -214,64 +142,23 @@ export const skillEditAccess = ({
     : "content";
 };
 
-type ActiveSkillAccessOptions = SkillBinding & {
+type ReadActiveSkillOptions = {
   memberRole: AuthorizedMemberRole;
-  origin: AgentSkillOrigin;
-  scope: "private" | "team";
-  skillUserId: string;
+  skill: SkillAccessOptions["skill"] &
+    Pick<typeof agentSkills.$inferSelect, "enabled" | "scope" | "userId">;
   userId: SafeId<"user">;
 };
 
-export const canEditActiveSkill = ({
-  boundClientId,
-  boundWorkspaceId,
-  memberRole,
-  origin,
-  scope,
-  skillUserId,
-  userId,
-}: ActiveSkillAccessOptions): boolean =>
-  skillEditAccess({
-    memberRole,
-    skill: {
-      boundClientId,
-      boundWorkspaceId,
-      origin,
-      scope,
-      userId: skillUserId,
-    },
-    userId,
-  }) === "content";
-
+/** A team skill switched off is read only by those who can edit its text. */
 export const canReadActiveSkillBody = ({
-  boundClientId,
-  boundWorkspaceId,
-  enabled,
   memberRole,
-  origin,
-  scope,
-  skillUserId,
+  skill,
   userId,
-}: ActiveSkillAccessOptions & {
-  enabled: boolean;
-}): boolean => {
-  if (scope === "private") {
-    return skillUserId === userId;
+}: ReadActiveSkillOptions): boolean => {
+  if (skill.scope === "private") {
+    return skill.userId === userId;
   }
-
-  if (enabled) {
-    return true;
-  }
-
-  return canEditActiveSkill({
-    boundClientId,
-    boundWorkspaceId,
-    memberRole,
-    origin,
-    scope,
-    skillUserId,
-    userId,
-  });
+  return skill.enabled || skillEditAccess({ memberRole, skill }) === "content";
 };
 
 /**
@@ -279,8 +166,10 @@ export const canReadActiveSkillBody = ({
  * runs only in the chat of its own editor, which reads the draft.
  */
 export const canOpenPublishedSkillChat = ({
-  publication,
-  ...access
-}: Parameters<typeof canReadActiveSkillBody>[0] &
-  Pick<typeof agentSkills.$inferSelect, "publication">): boolean =>
-  publication === "published" && canReadActiveSkillBody(access);
+  skill,
+  ...options
+}: ReadActiveSkillOptions & {
+  skill: Pick<typeof agentSkills.$inferSelect, "publication">;
+}): boolean =>
+  skill.publication === "published" &&
+  canReadActiveSkillBody({ ...options, skill });

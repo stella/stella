@@ -78,7 +78,7 @@ const reviewSkillDraft = createSafeRootHandler(
       ),
     );
     const folder = yield* read;
-    const { copyVersion, published, skill } = folder;
+    const { copyVersion, published, skill, tier } = folder;
     const { files, summary } = folder.contents;
     const details = comparedSkillDetails(folder);
     return Result.ok({
@@ -90,8 +90,7 @@ const reviewSkillDraft = createSafeRootHandler(
       /** Whether the caller may publish or discard what they review. */
       editAccess: skillEditAccess({
         memberRole,
-        skill: published,
-        userId: user.id,
+        skill: { origin: published.origin, tier },
       }),
       /** Names what is reviewed here: every edit makes another one. */
       copyVersion,
