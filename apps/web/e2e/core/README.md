@@ -44,6 +44,9 @@ area registers; two areas may not register the same request.
 `asks` names a browser request that saves nothing, such as a search or a public
 page, for a journey that begins with one. It covers no domain.
 
+A dropped folder counts as uploaded once every file it reserved is stored; the
+write after it names the document the journey follows.
+
 `watchColleague` adds a second person's browser to the evidence.
 
 ## Execution
