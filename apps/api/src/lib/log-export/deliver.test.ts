@@ -42,6 +42,7 @@ type ExportOptions = {
     limit: number,
   ) => Promise<Result<string[], LogExportError>>;
   withTurn?: LogExportDependencies["withTurn"];
+  openUpload?: LogExportDependencies["openUpload"];
 };
 
 /** A permission as the checks find it, one answer after the other. */
@@ -71,6 +72,7 @@ const runExport = async ({
   tick = 0,
   readRows = readEntries,
   withTurn,
+  openUpload,
 }: ExportOptions = {}) => {
   let now = 0;
   const storage = createLogExportStorage({
@@ -121,6 +123,7 @@ const runExport = async ({
       dependencies: {
         ...storage.dependencies,
         ...(withTurn === undefined ? {} : { withTurn }),
+        ...(openUpload === undefined ? {} : { openUpload }),
       },
     }),
   );
@@ -251,6 +254,18 @@ describe("delivering a log export", () => {
     });
     expect(read).toEqual([START]);
     expect(files).toEqual([]);
+  });
+
+  test("only storage that fails answers as a failure of storage", async () => {
+    const { result, events } = await runExport({
+      openUpload: () => ({
+        write: async () => await Promise.reject(new TypeError("Unreachable")),
+        end: async () => await Promise.resolve(),
+      }),
+    });
+
+    expect(result.isErr() && result.error).toMatchObject({ status: 502 });
+    expect(delivered(events)).toEqual([]);
   });
 
   test("an export nobody waits for while memory is busy never starts", async () => {

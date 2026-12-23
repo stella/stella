@@ -2,7 +2,7 @@ import { panic } from "better-result";
 import { describe, expect, test } from "bun:test";
 import { and, eq, sql } from "drizzle-orm";
 
-import { member } from "@/api/db/auth-schema";
+import { member, user } from "@/api/db/auth-schema";
 import { auditLogs, workspaceMembers, workspaces } from "@/api/db/schema";
 import { createMembershipSafeDb, markRlsDatabase } from "@/api/db/scoped";
 import { createExportAuditLogs } from "@/api/handlers/audit-logs/export";
@@ -15,6 +15,10 @@ import type { LogExportDependencies } from "@/api/lib/log-export/deliver";
 import { withGatedTestClients } from "@/api/tests/gated-test-database";
 import type { GatedTestDb } from "@/api/tests/gated-test-database";
 import { auditRecorderDouble } from "@/api/tests/helpers/audit-recorder-double";
+import {
+  mintAuthProviderId,
+  mintAuthProviderIdValue,
+} from "@/api/tests/helpers/auth-provider-id";
 import { createTestHandlerContext } from "@/api/tests/helpers/handler-context";
 import { createLogExportStorage } from "@/api/tests/helpers/log-export-storage";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
@@ -56,6 +60,28 @@ const seedEntries = async (
     .limit(ROWS + 1);
 };
 
+/** An organization keeps an owner, so one leaves only beside another. */
+const addSecondOwner = async (
+  db: GatedTestDb,
+  organizationId: TimeEntryReportFixture["organizationId"],
+) => {
+  const userId = mintAuthProviderId<"user">();
+  await db.insert(user).values({
+    id: userId,
+    name: "Second owner",
+    email: `${userId}@example.test`,
+    emailVerified: true,
+  });
+  await db.insert(member).values({
+    id: mintAuthProviderIdValue(),
+    organizationId,
+    userId,
+    role: "owner",
+    createdAt: new Date("2020-01-01"),
+  });
+  return userId;
+};
+
 /** The clock closes a part after `PAGES_PER_PART` pages. */
 const createPartClock = () => {
   let now = 0;
@@ -69,9 +95,13 @@ const createPartClock = () => {
 const createExports = (
   { context, organizationId, userId, workspaceId, db }: TimeEntryReportFixture,
   dependencies: LogExportDependencies,
+  signal?: AbortSignal,
 ) => {
   const shared = {
     ...context,
+    ...(signal === undefined
+      ? {}
+      : { request: new Request(context.request.url, { signal }) }),
     audit: auditRecorderDouble(),
     session: { activeOrganizationId: organizationId, id: "session" },
     workspaceId,
@@ -158,11 +188,15 @@ const withEntries = async (
     },
   );
 
-/** Storage that runs `change` once the first page was written. */
+/**
+ * Storage that runs `change` once the first page was written. A change that
+ * failed is no failure of the storage: `changed` hands it to the test.
+ */
 const createStorageChanging = (change: () => Promise<void>) => {
   const storage = createLogExportStorage();
   const openUpload =
     storage.dependencies.openUpload ?? panic("The storage opens uploads");
+  let changing: Promise<void> | null = null;
   const dependencies: LogExportDependencies = {
     ...storage.dependencies,
     openUpload: (object) => {
@@ -175,13 +209,19 @@ const createStorageChanging = (change: () => Promise<void>) => {
           writes += 1;
           // The first write is the head of the file.
           if (writes === 2) {
-            await change();
+            changing = change();
+            await Promise.allSettled([changing]);
           }
         },
       };
     },
   };
-  return { dependencies, files: storage.files };
+  return {
+    dependencies,
+    files: storage.files,
+    changed: async () =>
+      await (changing ?? panic("The export ended before its second write")),
+  };
 };
 
 describe.skipIf(process.env["STELLA_RUN_POSTGRES_TESTS"] !== "true")(
@@ -228,7 +268,8 @@ describe.skipIf(process.env["STELLA_RUN_POSTGRES_TESTS"] !== "true")(
 
     test("a person who leaves during a part gets no file of either log", async () => {
       await withEntries(async ({ db, fixture }) => {
-        const { organizationId, userId } = fixture;
+        const { organizationId, userId, workspaceId } = fixture;
+        const secondOwner = await addSecondOwner(db, organizationId);
         const ofPerson = and(
           eq(member.organizationId, organizationId),
           eq(member.userId, userId),
@@ -242,39 +283,79 @@ describe.skipIf(process.env["STELLA_RUN_POSTGRES_TESTS"] !== "true")(
           return panic("The fixture has a member");
         }
         for (const kind of ["audit", "activity"] as const) {
-          const { dependencies, files } = createStorageChanging(async () => {
-            await db.delete(member).where(ofPerson);
-          });
+          const { changed, dependencies, files } = createStorageChanging(
+            async () => {
+              await db.delete(member).where(ofPerson);
+            },
+          );
           const { count, exportPart } = createExports(fixture, dependencies);
           const { cursor } = await count(kind);
-          expect(await exportPart(kind, cursor, 1)).toMatchObject({
-            code: 404,
-          });
+          const answer = await exportPart(kind, cursor, 1);
+          await changed();
+          expect(answer).toMatchObject({ code: 404 });
           expect(files).toEqual([]);
+          // Leaving the organization also ended the matter membership.
           await db.insert(member).values(membership);
+          await db.insert(workspaceMembers).values({ workspaceId, userId });
         }
+        await db.delete(user).where(eq(user.id, secondOwner));
       });
     });
 
     test("a matter closed to the person during a part is not delivered", async () => {
       await withEntries(async ({ db, fixture }) => {
-        const { workspaceId } = fixture;
-        const { dependencies, files } = createStorageChanging(async () => {
-          await db
-            .delete(workspaceMembers)
-            .where(eq(workspaceMembers.workspaceId, workspaceId));
-          // Without a client the person's role alone does not reach it.
+        const { clientId, userId, workspaceId } = fixture;
+        for (const kind of ["audit", "activity"] as const) {
+          const { changed, dependencies, files } = createStorageChanging(
+            async () => {
+              await db
+                .delete(workspaceMembers)
+                .where(eq(workspaceMembers.workspaceId, workspaceId));
+              // Without a client the person's role alone does not reach it.
+              await db
+                .update(workspaces)
+                .set({ clientId: null })
+                .where(eq(workspaces.id, workspaceId));
+            },
+          );
+          const { count, exportPart } = createExports(fixture, dependencies);
+          const { cursor } = await count(kind);
+          const answer = await exportPart(kind, cursor, 1);
+          await changed();
+          expect(answer).toMatchObject({ code: 404 });
+          expect(files).toEqual([]);
           await db
             .update(workspaces)
-            .set({ clientId: null })
+            .set({ clientId })
             .where(eq(workspaces.id, workspaceId));
-        });
-        const { count, exportPart } = createExports(fixture, dependencies);
-        const { cursor } = await count("audit");
-        expect(await exportPart("audit", cursor, 1)).toMatchObject({
-          code: 404,
-        });
-        expect(files).toEqual([]);
+          await db.insert(workspaceMembers).values({ workspaceId, userId });
+        }
+      });
+    });
+
+    test("a request given up during a part answers as given up", async () => {
+      await withEntries(async ({ fixture }) => {
+        for (const kind of ["audit", "activity"] as const) {
+          const controller = new AbortController();
+          const { changed, dependencies, files } = createStorageChanging(
+            async () => {
+              controller.abort();
+              await Promise.resolve();
+            },
+          );
+          const { count, exportPart } = createExports(
+            fixture,
+            dependencies,
+            controller.signal,
+          );
+          const { cursor } = await count(kind);
+          const answer = await exportPart(kind, cursor, 1);
+          await changed();
+          expect(answer).toMatchObject({
+            response: { code: "request_aborted" },
+          });
+          expect(files).toEqual([]);
+        }
       });
     });
   },
