@@ -1,9 +1,11 @@
 import { CancelledError } from "@tanstack/react-query";
+import { Result } from "better-result";
 import { afterEach, describe, expect, mock, spyOn, test } from "bun:test";
 
 import { MCP_HANDOFF_STEP_UP_REQUIRED } from "@stll/api-contract/mcp-web-handoff";
 import { stellaToast } from "@stll/ui/toast";
 
+import en from "@/i18n/langs/en.json" with { type: "json" };
 import { getAnalytics } from "@/lib/analytics/provider";
 import { reportErrorOnce } from "@/lib/analytics/reported-error";
 import { toAPIError } from "@/lib/errors/api";
@@ -360,6 +362,107 @@ describe("notifyUserError", () => {
       type: "info",
     });
   });
+});
+
+describe("a lost connection", () => {
+  const OWN_DESCRIPTION = "Your edits are kept";
+
+  const shown = async (
+    kind: "network" | "timeout" | "aborted",
+    wrapped: boolean,
+    fallback: string,
+    options?: Parameters<typeof notifyUserError>[2],
+  ) => {
+    spyOn(getAnalytics(), "captureError").mockImplementation(() => undefined);
+    const add = spyOn(stellaToast, "add").mockReturnValue("failure-toast");
+    const failure = toAPIError({ status: 0, kind, cause: null });
+    const caught = await Result.tryPromise(async () => {
+      await Promise.resolve();
+      throw failure;
+    });
+    if (!Result.isError(caught)) {
+      throw new TypeError("Expected the call to fail");
+    }
+    notifyUserError(wrapped ? caught.error : failure, fallback, options);
+    return {
+      notices: add.mock.calls.map(([{ description, title }]) => ({
+        description,
+        title,
+      })),
+      sentence: failure.message,
+    };
+  };
+
+  for (const { kind, name, wrapped } of [
+    { kind: "network", name: "network, caught", wrapped: true },
+    { kind: "network", name: "network, thrown", wrapped: false },
+    { kind: "timeout", name: "timeout, caught", wrapped: true },
+    { kind: "timeout", name: "timeout, thrown", wrapped: false },
+  ] as const) {
+    test(`${name}: the caller's own title stays, with the cause below`, async () => {
+      const { notices, sentence } = await shown(kind, wrapped, FAILURE);
+      expect(notices).toEqual([{ description: sentence, title: FAILURE }]);
+    });
+
+    test(`${name}: the caller's own description stays`, async () => {
+      const { notices } = await shown(kind, wrapped, FAILURE, {
+        description: OWN_DESCRIPTION,
+      });
+      expect(notices).toEqual([
+        { description: OWN_DESCRIPTION, title: FAILURE },
+      ]);
+    });
+
+    test(`${name}: a description that repeats the title gives way to the cause`, async () => {
+      const { notices, sentence } = await shown(kind, wrapped, FAILURE, {
+        description: FAILURE,
+      });
+      expect(notices).toEqual([{ description: sentence, title: FAILURE }]);
+    });
+
+    for (const generic of [
+      en.errors.actionFailed,
+      en.common.somethingWentWrong,
+      en.common.unexpectedError,
+    ]) {
+      test(`${name}: the cause replaces "${generic}"`, async () => {
+        const asTitle = await shown(kind, wrapped, generic, {
+          description: generic,
+        });
+        expect(asTitle.notices).toEqual([
+          { description: undefined, title: asTitle.sentence },
+        ]);
+        mock.restore();
+        const asDescription = await shown(kind, wrapped, FAILURE, {
+          description: generic,
+        });
+        expect(asDescription.notices).toEqual([
+          { description: asDescription.sentence, title: FAILURE },
+        ]);
+      });
+    }
+
+    test(`${name}: a write that may have landed keeps its own advice`, async () => {
+      const { notices } = await shown(kind, wrapped, FAILURE, {
+        unconfirmedWriteMessage: "Check the list first",
+      });
+      expect(notices).toEqual([
+        { description: undefined, title: "Check the list first" },
+      ]);
+    });
+  }
+
+  test.each([true, false])(
+    "work that was called off shows nothing and ends its progress toast (caught: %p)",
+    async (wrapped) => {
+      const close = spyOn(stellaToast, "close").mockReturnValue(undefined);
+      const { notices } = await shown("aborted", wrapped, FAILURE, {
+        toastId: "progress",
+      });
+      expect(notices).toEqual([]);
+      expect(close.mock.calls).toEqual([["progress"]]);
+    },
+  );
 });
 
 describe("notifyUserError with a progress toast", () => {

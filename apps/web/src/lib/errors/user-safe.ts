@@ -7,6 +7,7 @@ import type { ApiRefusalCode } from "@stll/api-contract/refusal-codes";
 import { ChatAttachmentReadError } from "@/features/chat/lib/chat-attachment-read-error";
 import {
   APIError,
+  isCancellation,
   isDisplayableAPIError,
   isUnconfirmedWriteError,
   toAPIError,
@@ -78,6 +79,12 @@ const unwrapThrown = (error: unknown): unknown => {
     : cause;
 };
 
+/** The sentence for a lost connection or a timeout; null for other failures. */
+export const connectionFailureMessage = (thrown: unknown): string | null => {
+  const error = unwrapThrown(thrown);
+  return isUnconfirmedWriteError(error) ? error.message : null;
+};
+
 export const userErrorFromThrown = (
   thrown: unknown,
   fallback: string,
@@ -93,7 +100,8 @@ export const userErrorFromThrown = (
   }
   if (APIError.is(error)) {
     if (error.transportKind !== undefined) {
-      return error.message;
+      // The message of a request that was called off is not for a person.
+      return isCancellation(error) ? fallback : error.message;
     }
     return displayedMessage(error, fallback);
   }
