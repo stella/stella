@@ -17,6 +17,7 @@ use crate::desktop_telemetry::{
   DesktopTelemetryOperation, DesktopTelemetrySpan, DesktopTelemetryWindow,
   DesktopTimingReport,
 };
+use crate::device_preference::DevicePreference;
 use crate::window_placement::{self, WorkArea};
 
 pub(crate) const CLIPBOARD_WINDOW_LABEL: &str = "clipboard";
@@ -65,8 +66,36 @@ pub struct ClipboardStartupTrace(Mutex<Option<StartupTrace>>);
 
 struct StartupTrace {
   started: Instant,
+  spans: StartupSpans,
+}
+
+/// Which spans of the window's creation are still to be reported, and as what.
+struct StartupSpans {
   open_kind: ClipboardOpenKind,
   snapshot_claimed: bool,
+  /// Whether the page reported the paint after its first focus.
+  first_focus_claimed: bool,
+}
+
+impl StartupSpans {
+  fn new(open_kind: ClipboardOpenKind) -> Self {
+    Self {
+      open_kind,
+      snapshot_claimed: false,
+      first_focus_claimed: false,
+    }
+  }
+
+  fn claim_snapshot(&mut self) -> Option<ClipboardOpenKind> {
+    (!std::mem::replace(&mut self.snapshot_claimed, true)).then_some(self.open_kind)
+  }
+
+  fn claim_focus_paint(&mut self) -> Option<ClipboardOpenKind> {
+    if std::mem::replace(&mut self.first_focus_claimed, true) {
+      return Some(ClipboardOpenKind::Reopen);
+    }
+    (self.open_kind == ClipboardOpenKind::Prepared).then_some(self.open_kind)
+  }
 }
 
 impl ClipboardStartupTrace {
@@ -74,10 +103,34 @@ impl ClipboardStartupTrace {
     if let Ok(mut trace) = self.0.lock() {
       *trace = Some(StartupTrace {
         started,
-        open_kind,
-        snapshot_claimed: false,
+        spans: StartupSpans::new(open_kind),
       });
     }
+  }
+
+  /// The window being prepared was asked for: its page load is waited for
+  /// from now on. What its page already reported stays claimed.
+  fn take_over(&self, requested: Instant, kind: ClipboardOpenKind) {
+    if let Ok(mut trace) = self.0.lock()
+      && let Some(trace) = trace.as_mut()
+    {
+      trace.started = requested;
+      trace.spans.open_kind = kind;
+    }
+  }
+
+  /// Open kind for a paint the page measured from its window's focus. The
+  /// first focus of a window created on demand belongs to the open its first
+  /// paint already covers: `None`.
+  pub fn focus_paint_kind(&self) -> Option<ClipboardOpenKind> {
+    self
+      .0
+      .lock()
+      .ok()?
+      .as_mut()
+      .map_or(Some(ClipboardOpenKind::Reopen), |trace| {
+        trace.spans.claim_focus_paint()
+      })
   }
 
   fn elapsed(&self) -> Option<(Duration, ClipboardOpenKind)> {
@@ -86,11 +139,16 @@ impl ClipboardStartupTrace {
       .lock()
       .ok()?
       .as_ref()
-      .map(|trace| (trace.started.elapsed(), trace.open_kind))
+      .map(|trace| (trace.started.elapsed(), trace.spans.open_kind))
   }
 
   pub fn open_kind(&self) -> Option<ClipboardOpenKind> {
-    self.0.lock().ok()?.as_ref().map(|trace| trace.open_kind)
+    self
+      .0
+      .lock()
+      .ok()?
+      .as_ref()
+      .map(|trace| trace.spans.open_kind)
   }
 
   /// Open kind for the first snapshot read after the window was created;
@@ -101,12 +159,102 @@ impl ClipboardStartupTrace {
       .lock()
       .ok()?
       .as_mut()
-      .filter(|trace| !trace.snapshot_claimed)
-      .map(|trace| {
-        trace.snapshot_claimed = true;
-        trace.open_kind
-      })
+      .and_then(|trace| trace.spans.claim_snapshot())
   }
+}
+
+/// How far the clipboard window is. Closing hides it; only a close the system
+/// forces destroys it, and the next request creates it again.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+enum WindowStage {
+  #[default]
+  NotCreated,
+  /// Created hidden ahead of its first open; its page is loading.
+  Preparing,
+  /// Hidden with its page loaded, not opened yet.
+  Prepared,
+  /// Asked for; its page is loading and shows it once done.
+  Opening,
+  /// Shown at least once.
+  Opened,
+}
+
+/// What asking for the window takes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum OpenStep {
+  Create,
+  /// The page of a window being prepared shows it instead.
+  TakeOver,
+  /// Already asked for: its page is about to show it.
+  Wait,
+  Present(ClipboardOpenKind),
+}
+
+impl WindowStage {
+  fn open(&mut self) -> OpenStep {
+    let (next, step) = match *self {
+      Self::NotCreated => (Self::Opening, OpenStep::Create),
+      Self::Preparing => (Self::Opening, OpenStep::TakeOver),
+      Self::Opening => (Self::Opening, OpenStep::Wait),
+      // Stays prepared until it is really up: a failed first open is tried
+      // again as one.
+      Self::Prepared => (
+        Self::Prepared,
+        OpenStep::Present(ClipboardOpenKind::Prepared),
+      ),
+      Self::Opened => (Self::Opened, OpenStep::Present(ClipboardOpenKind::Reopen)),
+    };
+    *self = next;
+    step
+  }
+
+  /// True when the window may be created ahead: nobody asked for it yet.
+  fn prepare(&mut self) -> bool {
+    if *self != Self::NotCreated {
+      return false;
+    }
+    *self = Self::Preparing;
+    true
+  }
+
+  /// The page loaded. True when somebody waits for the window; a reload
+  /// never brings it up.
+  fn page_loaded(&mut self) -> bool {
+    match *self {
+      Self::Preparing => {
+        *self = Self::Prepared;
+        false
+      }
+      Self::Opening => {
+        *self = Self::Prepared;
+        true
+      }
+      Self::NotCreated | Self::Prepared | Self::Opened => false,
+    }
+  }
+
+  /// The window is up.
+  fn presented(&mut self) {
+    if *self == Self::Prepared {
+      *self = Self::Opened;
+    }
+  }
+
+  /// There is no window, as it could not be created or was destroyed: the
+  /// next request creates it. True when somebody still waits for this one.
+  fn gone(&mut self) -> bool {
+    std::mem::replace(self, Self::NotCreated) == Self::Opening
+  }
+}
+
+#[derive(Default)]
+pub struct ClipboardWindowStage(Mutex<WindowStage>);
+
+fn change_stage<T>(app: &AppHandle, change: impl FnOnce(&mut WindowStage) -> T) -> T {
+  let stage = app.state::<ClipboardWindowStage>();
+  // The stage is a plain value, so a panic elsewhere cannot leave it
+  // half-written.
+  change(&mut stage.0.lock().unwrap_or_else(PoisonError::into_inner))
 }
 
 /// Why the clipboard window hid.
@@ -558,31 +706,151 @@ fn show_as(app: &AppHandle, created_kind: ClipboardOpenKind) {
     return;
   }
   let requested = Instant::now();
+  // Starting the app also shows the window; only asking for it is use.
+  if created_kind != ClipboardOpenKind::Launch {
+    note_clips_opened();
+  }
 
-  if let Some(window) = app.get_webview_window(CLIPBOARD_WINDOW_LABEL) {
-    position_window(app, &window);
-    if present(&window).is_err() {
-      capture_window_error(
-        app,
-        DesktopTelemetryOperation::ClipboardWindowOpen,
-        DesktopTelemetryWindow::Clipboard,
-      );
-      return;
+  let trace = app.state::<ClipboardStartupTrace>();
+  let step = change_stage(app, |stage| {
+    let step = stage.open();
+    match step {
+      OpenStep::Create => trace.begin(requested, created_kind),
+      OpenStep::TakeOver => trace.take_over(requested, created_kind),
+      OpenStep::Present(_) | OpenStep::Wait => {}
     }
-    begin_window_session(app);
-    capture_window_timing(
+    step
+  });
+  match step {
+    OpenStep::Create => create_requested(app, requested, created_kind),
+    OpenStep::TakeOver | OpenStep::Wait => {}
+    OpenStep::Present(open_kind) => present_existing(app, requested, open_kind),
+  }
+}
+
+/// Creates the window somebody asked for.
+fn create_requested(
+  app: &AppHandle,
+  requested: Instant,
+  created_kind: ClipboardOpenKind,
+) {
+  if create_window(app, requested, created_kind).is_err() {
+    change_stage(app, WindowStage::gone);
+    capture_window_error(
       app,
-      DesktopTelemetrySpan::ClipboardWindowShow,
-      requested.elapsed(),
-      ClipboardOpenKind::Reopen,
+      DesktopTelemetryOperation::ClipboardWindowOpen,
+      DesktopTelemetryWindow::Clipboard,
+    );
+  }
+}
+
+fn present_existing(app: &AppHandle, requested: Instant, open_kind: ClipboardOpenKind) {
+  let first_open = open_kind == ClipboardOpenKind::Prepared;
+  let presented =
+    app
+      .get_webview_window(CLIPBOARD_WINDOW_LABEL)
+      .is_some_and(|window| {
+        // A window that was never shown keeps WebKit's scrolling layers at the
+        // old size when it is resized hidden, so it moves to another screen only
+        // once it is up. On the same screen it already has its frame.
+        if first_open {
+          let presented = present(&window).is_ok();
+          position_window(app, &window);
+          return presented;
+        }
+        position_window(app, &window);
+        present(&window).is_ok()
+      });
+  if !presented {
+    capture_window_error(
+      app,
+      DesktopTelemetryOperation::ClipboardWindowOpen,
+      DesktopTelemetryWindow::Clipboard,
     );
     return;
   }
-
-  if let Some(trace) = app.try_state::<ClipboardStartupTrace>() {
-    trace.begin(requested, created_kind);
+  change_stage(app, WindowStage::presented);
+  begin_window_session(app);
+  capture_window_timing(
+    app,
+    DesktopTelemetrySpan::ClipboardWindowShow,
+    requested.elapsed(),
+    open_kind,
+  );
+  if first_open {
+    prewarm_editor(app);
   }
+}
 
+/// The day the clipboard window was last opened on this computer.
+const LAST_OPENED_FILE_NAME: &str = "clipboard-last-opened";
+/// Opened within this many days, the window is prepared at the next start.
+const RECENT_USE_DAYS: i64 = 14;
+/// Leaves the start of the app, and of the computer, to more urgent work.
+const PREPARE_DELAY: Duration = Duration::from_secs(10);
+
+fn note_clips_opened() {
+  tauri::async_runtime::spawn_blocking(|| {
+    let today = chrono::Utc::now().date_naive().to_string();
+    if let Err(error) =
+      DevicePreference::in_app_data(LAST_OPENED_FILE_NAME).write(&today)
+    {
+      tracing::warn!(%error, "the last use of the clipboard window was not kept");
+    }
+  });
+}
+
+fn used_recently(last_opened: Option<&str>, today: chrono::NaiveDate) -> bool {
+  last_opened
+    .and_then(|day| day.parse::<chrono::NaiveDate>().ok())
+    .is_some_and(|day| (0..=RECENT_USE_DAYS).contains(&(today - day).num_days()))
+}
+
+/// Creates the clipboard window hidden a while after launch, so its first
+/// open finds the page loaded. Only where it was opened lately: the page
+/// takes memory that nobody else should pay for.
+pub fn prepare_after_launch(app: &AppHandle) {
+  if crate::managed_policy::current().clipboard_disabled {
+    return;
+  }
+  let app = app.clone();
+  tauri::async_runtime::spawn(async move {
+    tokio::time::sleep(PREPARE_DELAY).await;
+    let recently = tauri::async_runtime::spawn_blocking(|| {
+      let last_opened = DevicePreference::in_app_data(LAST_OPENED_FILE_NAME).read();
+      used_recently(last_opened.as_deref(), chrono::Utc::now().date_naive())
+    })
+    .await
+    .unwrap_or(false);
+    if !recently {
+      return;
+    }
+    let started = Instant::now();
+    let trace = app.state::<ClipboardStartupTrace>();
+    let preparing = change_stage(&app, |stage| {
+      let preparing = stage.prepare();
+      if preparing {
+        trace.begin(started, ClipboardOpenKind::Prepared);
+      }
+      preparing
+    });
+    if !preparing {
+      return;
+    }
+    let created = create_window(&app, started, ClipboardOpenKind::Prepared);
+    if created.is_err() && change_stage(&app, WindowStage::gone) {
+      show(&app);
+    }
+  });
+}
+
+/// Creates the window hidden; its page shows it once loaded, unless it is
+/// only being prepared.
+fn create_window(
+  app: &AppHandle,
+  requested: Instant,
+  created_kind: ClipboardOpenKind,
+) -> tauri::Result<()> {
   // Created at its docked frame: resizing the webview while the window is
   // hidden leaves WebKit's scrolling layers at the old size until a later
   // layout, which clips the rail on the first open.
@@ -621,6 +889,9 @@ fn show_as(app: &AppHandle, created_kind: ClipboardOpenKind) {
         return;
       }
       let app = window.app_handle();
+      if !change_stage(app, WindowStage::page_loaded) {
+        return;
+      }
       position_window(app, &window);
       if present(&window).is_err() {
         capture_window_error(
@@ -630,6 +901,7 @@ fn show_as(app: &AppHandle, created_kind: ClipboardOpenKind) {
         );
         return;
       }
+      change_stage(app, WindowStage::presented);
       // The page may not listen yet; it starts in a fresh session anyway.
       begin_window_session(app);
       if let Some((elapsed, open_kind)) = app
@@ -684,6 +956,12 @@ fn show_as(app: &AppHandle, created_kind: ClipboardOpenKind) {
       }
       let window_to_hide = window.clone();
       window.on_window_event(move |event| {
+        if matches!(event, tauri::WindowEvent::Destroyed) {
+          let app = window_to_hide.app_handle();
+          end_window_session(app, HideReason::Requested);
+          change_stage(app, WindowStage::gone);
+          return;
+        }
         if !matches!(event, tauri::WindowEvent::Focused(false)) {
           return;
         }
@@ -696,14 +974,11 @@ fn show_as(app: &AppHandle, created_kind: ClipboardOpenKind) {
           );
         }
       });
+      Ok(())
     }
     Err(error) => {
       tracing::error!(error = %error, "clipboard window could not be created");
-      capture_window_error(
-        app,
-        DesktopTelemetryOperation::ClipboardWindowOpen,
-        DesktopTelemetryWindow::Clipboard,
-      );
+      Err(error)
     }
   }
 }
@@ -1140,6 +1415,98 @@ fn place_editor(app: &AppHandle, window: &WebviewWindow, content: EditorContent)
 #[cfg(test)]
 mod tests {
   use super::*;
+
+  #[test]
+  fn a_prepared_window_stays_hidden_until_it_is_asked_for() {
+    let mut stage = WindowStage::default();
+    assert!(stage.prepare());
+    assert!(!stage.page_loaded());
+    // A reload while hidden does not show it either.
+    assert!(!stage.page_loaded());
+    // A first open that failed is tried again as one.
+    assert_eq!(stage.open(), OpenStep::Present(ClipboardOpenKind::Prepared));
+    assert_eq!(stage.open(), OpenStep::Present(ClipboardOpenKind::Prepared));
+    stage.presented();
+    assert_eq!(stage.open(), OpenStep::Present(ClipboardOpenKind::Reopen));
+  }
+
+  #[test]
+  fn a_window_asked_for_while_it_loads_is_shown_once_by_its_page() {
+    let mut stage = WindowStage::default();
+    assert!(stage.prepare());
+    assert_eq!(stage.open(), OpenStep::TakeOver);
+    // Impatient presses neither show it blank nor create a second one.
+    assert_eq!(stage.open(), OpenStep::Wait);
+    assert!(stage.page_loaded());
+    stage.presented();
+    // A reload never brings a hidden window up.
+    assert!(!stage.page_loaded());
+    assert_eq!(stage.open(), OpenStep::Present(ClipboardOpenKind::Reopen));
+  }
+
+  #[test]
+  fn a_window_asked_for_first_is_never_prepared() {
+    let mut stage = WindowStage::default();
+    assert_eq!(stage.open(), OpenStep::Create);
+    assert!(!stage.prepare());
+    assert_eq!(stage.open(), OpenStep::Wait);
+    assert!(stage.page_loaded());
+    assert!(!stage.prepare());
+  }
+
+  #[test]
+  fn a_destroyed_window_is_created_again() {
+    let mut stage = WindowStage::default();
+    assert_eq!(stage.open(), OpenStep::Create);
+    assert!(stage.page_loaded());
+    stage.presented();
+    assert!(!stage.gone());
+    // Its page answering late does not count as a window.
+    assert!(!stage.page_loaded());
+    assert_eq!(stage.open(), OpenStep::Create);
+  }
+
+  #[test]
+  fn a_failed_creation_can_be_tried_again() {
+    let mut stage = WindowStage::default();
+    assert!(stage.prepare());
+    assert!(!stage.gone());
+    assert!(stage.prepare());
+    assert_eq!(stage.open(), OpenStep::TakeOver);
+    assert!(stage.gone());
+    assert_eq!(stage.open(), OpenStep::Create);
+  }
+
+  #[test]
+  fn the_first_focus_is_an_open_of_its_own_only_when_prepared() {
+    let mut prepared = StartupSpans::new(ClipboardOpenKind::Prepared);
+    let first = prepared.claim_focus_paint();
+    assert_eq!(first, Some(ClipboardOpenKind::Prepared));
+    let second = prepared.claim_focus_paint();
+    assert_eq!(second, Some(ClipboardOpenKind::Reopen));
+
+    let mut created = StartupSpans::new(ClipboardOpenKind::FirstOpen);
+    assert_eq!(created.claim_focus_paint(), None);
+    assert_eq!(created.claim_focus_paint(), Some(ClipboardOpenKind::Reopen));
+  }
+
+  #[test]
+  fn only_the_first_snapshot_read_is_reported() {
+    let mut spans = StartupSpans::new(ClipboardOpenKind::FirstOpen);
+    assert_eq!(spans.claim_snapshot(), Some(ClipboardOpenKind::FirstOpen));
+    assert_eq!(spans.claim_snapshot(), None);
+  }
+
+  #[test]
+  fn only_a_recent_open_counts_as_use() {
+    let today = chrono::NaiveDate::from_ymd_opt(2026, 3, 15).unwrap();
+    assert!(used_recently(Some("2026-03-15"), today));
+    assert!(used_recently(Some("2026-03-01"), today));
+    assert!(!used_recently(Some("2026-02-28"), today));
+    assert!(!used_recently(Some("2026-03-16"), today));
+    assert!(!used_recently(Some("not a day"), today));
+    assert!(!used_recently(None, today));
+  }
 
   #[test]
   fn an_image_opens_larger_and_every_editor_fits_a_small_screen() {

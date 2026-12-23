@@ -447,6 +447,8 @@ pub enum ClipboardOpenKind {
   Launch,
   /// Window created on demand by an already running process.
   FirstOpen,
+  /// Window created hidden ahead of its first open.
+  Prepared,
   /// Existing hidden window shown again.
   Reopen,
 }
@@ -456,6 +458,7 @@ impl ClipboardOpenKind {
     match self {
       Self::Launch => "launch",
       Self::FirstOpen => "firstOpen",
+      Self::Prepared => "prepared",
       Self::Reopen => "reopen",
     }
   }
@@ -996,11 +999,20 @@ pub fn desktop_report_timing(
   startup: State<'_, ClipboardStartupTrace>,
 ) {
   // The startup trace holds the kind the window was created with, so it only
-  // labels the initial-open spans. A reopen paint is a reopen by definition;
-  // reading the trace would misattribute it to launch or first open.
+  // labels the initial-open spans. It tells a focus paint apart by itself:
+  // only the first one can be anything but a reopen.
   let open_kind = match (report.window, report.span) {
     (DesktopTelemetryWindow::Clipboard, DesktopTelemetrySpan::ClipboardReopenPaint) => {
-      Some(ClipboardOpenKind::Reopen)
+      let Some(open_kind) = startup.focus_paint_kind() else {
+        return;
+      };
+      Some(open_kind)
+    }
+    // Nobody waited for a page that loaded hidden.
+    (DesktopTelemetryWindow::Clipboard, _)
+      if startup.open_kind() == Some(ClipboardOpenKind::Prepared) =>
+    {
+      return;
     }
     (DesktopTelemetryWindow::Clipboard, _) => startup.open_kind(),
     (
