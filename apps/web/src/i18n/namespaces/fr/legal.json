@@ -1667,6 +1667,7 @@
       "commandConflict": "Une compétence avec cette commande / existe déjà",
       "commandHelp": "Saisissez-la dans une conversation pour exécuter cette compétence.",
       "commandLabel": "Commande de conversation (facultatif)",
+      "commandName": "Commande de conversation",
       "commandPlaceholder": "p. ex. résumer",
       "errors": {
         "commandInvalid": "Utilisez uniquement des lettres minuscules, des chiffres, des traits d'union et des tirets bas"

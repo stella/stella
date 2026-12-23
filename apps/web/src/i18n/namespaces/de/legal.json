@@ -1667,6 +1667,7 @@
       "commandConflict": "Ein Skill mit diesem / Befehl existiert bereits",
       "commandHelp": "Geben Sie den Befehl im Chat ein, um diesen Skill auszuführen.",
       "commandLabel": "Chat-Befehl (optional)",
+      "commandName": "Chat-Befehl",
       "commandPlaceholder": "z. B. zusammenfassen",
       "errors": {
         "commandInvalid": "Verwenden Sie nur Kleinbuchstaben, Ziffern, Bindestriche und Unterstriche"

@@ -1667,6 +1667,7 @@
       "commandConflict": "Umiejętność z tym poleceniem / już istnieje",
       "commandHelp": "Wpisz to na czacie, aby uruchomić tę umiejętność.",
       "commandLabel": "Polecenie czatu (opcjonalne)",
+      "commandName": "Polecenie czatu",
       "commandPlaceholder": "np. podsumuj",
       "errors": {
         "commandInvalid": "Używaj tylko małych liter, cyfr, łączników i podkreśleń"

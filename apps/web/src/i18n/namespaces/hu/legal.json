@@ -1667,6 +1667,7 @@
       "commandConflict": "Már létezik készség ezzel a / paranccsal",
       "commandHelp": "A készség futtatásához írja be a parancsot a csevegésbe.",
       "commandLabel": "Csevegési parancs (nem kötelező)",
+      "commandName": "Csevegési parancs",
       "commandPlaceholder": "pl. összefoglalás",
       "errors": {
         "commandInvalid": "Csak kisbetűket, számjegyeket, kötőjeleket és aláhúzásjeleket használjon"

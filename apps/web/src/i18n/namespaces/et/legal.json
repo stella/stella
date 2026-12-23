@@ -1667,6 +1667,7 @@
       "commandConflict": "Selle / käsuga oskus on juba olemas",
       "commandHelp": "Selle oskuse käivitamiseks sisestage käsk vestlusse.",
       "commandLabel": "Vestluse käsk (valikuline)",
+      "commandName": "Vestluse käsk",
       "commandPlaceholder": "nt kokku võtta",
       "errors": {
         "commandInvalid": "Kasuta ainult väiketähti, numbreid, sidekriipse ja allkriipse"

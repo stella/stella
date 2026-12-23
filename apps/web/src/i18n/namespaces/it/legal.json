@@ -1667,6 +1667,7 @@
       "commandConflict": "Esiste già una skill con questo comando /",
       "commandHelp": "Digitalo in chat per eseguire questa skill.",
       "commandLabel": "Comando chat (facoltativo)",
+      "commandName": "Comando chat",
       "commandPlaceholder": "es. riassumi",
       "errors": {
         "commandInvalid": "Usa solo lettere minuscole, cifre, trattini e underscore"

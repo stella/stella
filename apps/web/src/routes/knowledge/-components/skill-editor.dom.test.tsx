@@ -870,6 +870,14 @@ test("someone who cannot edit the skill reads its settings as text", async () =>
   ]) {
     expect(screen.queryByRole("textbox", { name })).toBeNull();
   }
+  // What only an editor asks: what may stay empty, and why it is fixed.
+  screen.getByText(messages.knowledge.skills.commandName);
+  for (const text of [
+    messages.knowledge.skills.commandLabel,
+    messages.knowledge.agentSkills.availabilityFixedHelp,
+  ]) {
+    expect(screen.queryByText(text)).toBeNull();
+  }
 });
 
 test("an unbound private skill is used in all matters by its author alone", async () => {

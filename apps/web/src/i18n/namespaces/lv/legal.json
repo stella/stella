@@ -1667,6 +1667,7 @@
       "commandConflict": "Prasme ar šo / komandu jau pastāv",
       "commandHelp": "Ierakstiet to tērzēšanā, lai palaistu šo prasmi.",
       "commandLabel": "Tērzēšanas komanda (nav obligāta)",
+      "commandName": "Tērzēšanas komanda",
       "commandPlaceholder": "piem. apkopot",
       "errors": {
         "commandInvalid": "Izmantojiet tikai mazos burtus, ciparus, defises un pasvītras"

@@ -1667,6 +1667,7 @@
       "commandConflict": "Zručnosť s týmto / príkazom už existuje",
       "commandHelp": "Napíšte tento príkaz do chatu a spustite zručnosť.",
       "commandLabel": "Príkaz v chate (voliteľné)",
+      "commandName": "Príkaz v chate",
       "commandPlaceholder": "napr. zhrnúť",
       "errors": {
         "commandInvalid": "Používajte iba malé písmená, číslice, spojovníky a podčiarkovníky"

@@ -2057,7 +2057,7 @@ function SkillSettingsPanel({
                 {command !== "" && (
                   <SkillFact
                     help={t("knowledge.skills.commandHelp")}
-                    label={t("knowledge.skills.commandLabel")}
+                    label={t("knowledge.skills.commandName")}
                   >
                     {`/${command}`}
                   </SkillFact>
@@ -2073,6 +2073,7 @@ function SkillSettingsPanel({
             <SkillAvailabilitySummary
               boundClientId={boundClientId}
               boundWorkspaceId={boundWorkspaceId}
+              editable={canEditContent}
             />
             {scope === "team" && <SkillAccess skillId={skillId} />}
           </div>

@@ -1667,6 +1667,7 @@
       "commandConflict": "توجد بالفعل مهارة بأمر / هذا",
       "commandHelp": "اكتبه في الدردشة لتشغيل هذه المهارة.",
       "commandLabel": "أمر الدردشة (اختياري)",
+      "commandName": "أمر الدردشة",
       "commandPlaceholder": "مثال: summarize",
       "errors": {
         "commandInvalid": "استخدم الحروف الصغيرة والأرقام والشرطات والشرطات السفلية فقط"

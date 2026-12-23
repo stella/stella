@@ -1667,6 +1667,7 @@
       "commandConflict": "A skill with this / command already exists",
       "commandHelp": "Type it in chat to run this skill.",
       "commandLabel": "Chat command (optional)",
+      "commandName": "Chat command",
       "commandPlaceholder": "e.g. summarize",
       "errors": {
         "commandInvalid": "Use only lowercase letters, digits, hyphens and underscores"

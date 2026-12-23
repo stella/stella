@@ -162,6 +162,8 @@ export const SkillAvailabilityField = ({
 type SkillAvailabilitySummaryProps = {
   boundClientId: string | null;
   boundWorkspaceId: string | null;
+  /** Only somebody who edits the rest wonders why this cannot be changed. */
+  editable: boolean;
 };
 
 /**
@@ -174,6 +176,7 @@ type SkillAvailabilitySummaryProps = {
 export const SkillAvailabilitySummary = ({
   boundClientId,
   boundWorkspaceId,
+  editable,
 }: SkillAvailabilitySummaryProps) => {
   const t = useTranslations();
   const tSkills = useTranslations("knowledge.agentSkills");
@@ -217,7 +220,7 @@ export const SkillAvailabilitySummary = ({
 
   return (
     <SkillFact
-      help={tSkills("availabilityFixedHelp")}
+      help={editable ? tSkills("availabilityFixedHelp") : undefined}
       label={tSkills("availabilityLabel")}
     >
       {label}

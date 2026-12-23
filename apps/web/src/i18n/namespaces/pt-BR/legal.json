@@ -1667,6 +1667,7 @@
       "commandConflict": "Já existe uma habilidade com este comando /",
       "commandHelp": "Digite no chat para executar esta habilidade.",
       "commandLabel": "Comando do chat (opcional)",
+      "commandName": "Comando do chat",
       "commandPlaceholder": "p. ex. resumir",
       "errors": {
         "commandInvalid": "Use apenas letras minúsculas, dígitos, hifens e sublinhados"

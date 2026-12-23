@@ -1667,6 +1667,7 @@
       "commandConflict": "Įgūdis su šia / komanda jau yra",
       "commandHelp": "Įveskite komandą pokalbyje, kad paleistumėte šį įgūdį.",
       "commandLabel": "Pokalbio komanda (neprivaloma)",
+      "commandName": "Pokalbio komanda",
       "commandPlaceholder": "pvz. apibendrinti",
       "errors": {
         "commandInvalid": "Naudokite tik mažąsias raides, skaitmenis, brūkšnelius ir pabraukimus"

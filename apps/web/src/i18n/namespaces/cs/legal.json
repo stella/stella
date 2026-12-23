@@ -1667,6 +1667,7 @@
       "commandConflict": "Dovednost s tímto / příkazem už existuje",
       "commandHelp": "Napsáním v chatu spustíte tuto dovednost.",
       "commandLabel": "Příkaz v chatu (volitelné)",
+      "commandName": "Příkaz v chatu",
       "commandPlaceholder": "např. shrnout",
       "errors": {
         "commandInvalid": "Používejte pouze malá písmena, číslice, pomlčky a podtržítka"
