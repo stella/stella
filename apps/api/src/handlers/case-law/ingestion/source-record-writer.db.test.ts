@@ -1,4 +1,4 @@
-import { Result } from "better-result";
+import { panic, Result } from "better-result";
 import {
   afterAll,
   afterEach,
@@ -26,9 +26,14 @@ import { underRenewingSourceLease } from "@/api/handlers/case-law/ingestion/sour
 import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
 import { SOURCE_LEASE_LOSS_MESSAGE } from "@/api/lib/legal-search/case-law-source-ingestion-lease";
+import { SK_COURT_INDEX_VERSION } from "@/api/lib/legal-search/sk-collection-enrichment";
 import {
+  extendSkCourtIndexLoadLedger,
   loadSkCourtIndex,
+  readSkCourtIndexLoadLedger,
+  settleSkCourtIndexLoad,
   type SkCourtIndexLoadPorts,
+  textsToAskFor,
 } from "@/api/scripts/sk-court-index-load-plan";
 import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
 import type { FakeS3 } from "@/api/tests/helpers/fake-s3";
@@ -246,3 +251,67 @@ test("a record is written whole while the run keeps its source", async () => {
   });
   expect((await committed()).decisions).toHaveLength(1);
 });
+
+test.each(["claim", "release"] as const)(
+  "a database error at a lease's %s ends the load with that cause and keeps what it loaded",
+  async (failsAt) => {
+    const entry = skNssIndexEntry();
+    const cause = new DOMException("The connection was closed", "NetworkError");
+    let releases = false;
+    const leaseWith = (scopedDb: ScopedDb) =>
+      underRenewingSourceLease({
+        scopedDb,
+        sourceId,
+        signal: new AbortController().signal,
+      });
+    const underTextLease = leaseWith(async (work) => {
+      if (failsAt === "release" && releases) {
+        throw cause;
+      }
+      return await transactionScopedDb(db)(work);
+    });
+    const loaded = await loadSkCourtIndex(
+      { texts: [entry], sentences: [entry] },
+      1,
+      {
+        readDecisionPdf: async () => {
+          releases = true;
+          return await Promise.resolve(Result.ok({ status: "no-document" }));
+        },
+        portalHoldsEcli: async () => await Promise.resolve(false),
+        underTextLease,
+        underSentenceLease: leaseWith(async () => await Promise.reject(cause)),
+        governor: {
+          readVerdict: async () =>
+            await Promise.resolve({ kind: "normal", signals: [] }),
+          config: { ...defaultConfig, busyWindows: [] },
+          clock: () => 1_000_000,
+          sleep: async () => await Promise.resolve(),
+        },
+        onHold: () => undefined,
+      },
+    );
+    const run = {
+      status: "complete" as const,
+      version: SK_COURT_INDEX_VERSION,
+      total: 1,
+      entries: [entry],
+      unknownFields: [],
+      completedOn: "2026-01-02",
+    };
+    let ledger = readSkCourtIndexLoadLedger(run, null);
+    await settleSkCourtIndexLoad(loaded, {
+      save: async (result) => {
+        ledger = extendSkCourtIndexLoadLedger(ledger, result);
+        await Promise.resolve();
+      },
+      releaseLane: () => panic("Only a held run gives the lane back early"),
+    });
+    expect(loaded.end).toEqual({ status: "interrupted", cause });
+    expect(loaded.texts).toEqual([
+      { ecli: entry.record.ecli, status: "no-document" },
+    ]);
+    // The next run no longer asks for the text this one settled.
+    expect(textsToAskFor([entry], ledger)).toEqual([]);
+  },
+);
