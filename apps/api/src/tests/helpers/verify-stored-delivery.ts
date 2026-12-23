@@ -24,6 +24,10 @@ type DeliveryExpectation = DeliveryMetadata &
         diagnostics: FillDiagnostics;
       }
     | {
+        /** The one result of a comparison, without its file name and link. */
+        comparison: Record<string, unknown>;
+      }
+    | {
         source: Omit<
           Extract<OwnedDeliveryFile["source"], { type: "stored" }>,
           "key"
@@ -42,6 +46,25 @@ export type StoredDelivery = {
   besideDownload?: Record<string, unknown>;
 };
 
+const comparedSchema = v.strictObject({
+  results: v.strictTuple([v.looseObject({ download: fileDeliverySchema })]),
+});
+
+/** The delivery inside a comparison's answer, once the rest of it is as expected. */
+const comparedDelivery = (
+  value: unknown,
+  { comparison, fileName }: { comparison: object; fileName: string },
+) => {
+  const { download } = v.parse(comparedSchema, value).results[0];
+  deepStrictEqual(value, { results: [{ ...comparison, fileName, download }] });
+  return download;
+};
+
+const deliveryIn = (value: unknown, nested: boolean) =>
+  nested
+    ? v.parse(v.looseObject({ download: fileDeliverySchema }), value).download
+    : v.parse(fileDeliverySchema, value);
+
 // The grant and object key are generated per request. Follow the returned
 // link to check its ownership and bytes instead of masking dynamic fields.
 export const verifyStoredDelivery = async (
@@ -59,9 +82,10 @@ export const verifyStoredDelivery = async (
     "a delivery has diagnostics or declared fields, not both",
   );
   const nested = wrapped || besideDownload !== undefined;
-  const response = nested
-    ? v.parse(v.looseObject({ download: fileDeliverySchema }), value).download
-    : v.parse(fileDeliverySchema, value);
+  const response =
+    "comparison" in delivery
+      ? comparedDelivery(value, delivery)
+      : deliveryIn(value, nested);
   if (wrapped) {
     deepStrictEqual(value, {
       download: response,
@@ -82,7 +106,7 @@ export const verifyStoredDelivery = async (
   ok(grant);
   let key: string;
   let source: OwnedDeliveryFile["source"];
-  if (wrapped) {
+  if (wrapped || "comparison" in delivery) {
     ok(grant.source.type === "temporary");
     source = { type: "temporary", uploadId: grant.source.uploadId };
     key = fileComparisonObjectKey({
