@@ -230,6 +230,7 @@ const attemptChunk = async (
       await context.write(
         async (scopedDb, signal, lane): Promise<RestoreAttempt> => {
           const admission = await context.chunks.recheck();
+          context.signal.throwIfAborted();
           if (admission.type === "stopped") {
             return {
               type: "stopped",
@@ -468,13 +469,13 @@ const surveyShard = async (
   const { read, sourceId, chunks, governor, signal } = context;
   let from = 0;
   while (from < saves.length) {
-    // db-await-in-loop: each chunk is admitted by a fresh load verdict.
     const admission = await chunks.admit();
     if (admission.type === "stopped") {
       return { type: "governor-stopped", verdict: admission.verdict };
     }
     const chunk = saves.slice(from, from + admission.size);
     const readingAt = governor.clock();
+    // db-await-in-loop: one chunk per grant, as the governor admits them
     const { restorable, alreadyPrior, left } = await surveyRestoreChunk({
       scopedDb: read,
       sourceId,

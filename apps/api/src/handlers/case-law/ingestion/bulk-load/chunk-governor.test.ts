@@ -67,7 +67,6 @@ test("a survey's chunks are back at their first size once the load is calm", asy
         };
         for (const verdict of before) {
           kind = verdict;
-          // db-await-in-loop: each chunk follows the one before it
           await surveyOne();
         }
         kind = "normal";
@@ -129,7 +128,6 @@ test("a grant ends with its chunk, and with the governor's next answer", async (
     },
   ];
   for (const end of ends) {
-    // db-await-in-loop: each way to end a chunk follows an admission of its own
     const { grant } = await admittedSize(chunks);
     grant.assertCovers(1);
     await end();

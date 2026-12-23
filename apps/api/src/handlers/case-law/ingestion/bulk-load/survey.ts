@@ -93,6 +93,7 @@ type SurveyContext = {
   sourceId: SafeId<"caseLawSource">;
   adapterKey: string;
   jurisdiction: string;
+  signal: AbortSignal | undefined;
 };
 
 const count = <K>(counts: Map<K, number>, key: K, by = 1) =>
@@ -171,7 +172,7 @@ type ReplaceTally = {
  * only packing them tells.
  */
 const surveyReplaceChunk = async (
-  { read, ...source }: SurveyContext,
+  { read, signal, ...source }: SurveyContext,
   { grant, members, records }: SurveyedChunk,
   { outcomes, exceptions }: ReplaceTally,
 ): Promise<Result<void, BulkLoadRefusedError>> => {
@@ -215,11 +216,13 @@ const surveyReplaceChunk = async (
     scopedDb: read,
     decisionIds: untold.map(({ plan }) => plan.decisionId),
     grant,
+    signal,
   });
   if (texts.isErr()) {
     return Result.err(texts.error);
   }
   for (const { plan, record } of untold) {
+    signal?.throwIfAborted();
     const stored = storedDocumentOf(texts.value, plan.decisionId);
     if (stored.type === "unreadable") {
       count(exceptions, "stored-unreadable");
@@ -294,6 +297,7 @@ export const surveyBulkLoadPart = async ({
     sourceId,
     adapterKey: part.sourceKey,
     jurisdiction,
+    signal,
   };
   let decisions = 0;
   let loadable = 0;
@@ -351,7 +355,6 @@ export const surveyBulkLoadPart = async ({
     }
     let next = 0;
     while (next < records.length) {
-      // db-await-in-loop: each chunk is admitted by a fresh load verdict.
       const admission = await chunks.admit();
       if (admission.type === "stopped") {
         return Result.ok({

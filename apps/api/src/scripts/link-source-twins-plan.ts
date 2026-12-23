@@ -392,7 +392,6 @@ export const runSourceTwins = async ({
   let sizeCap = pageSize;
   while (nextPair < pairs.length) {
     signal?.throwIfAborted();
-    // db-await-in-loop: each page is admitted by a fresh load verdict.
     const admission = await chunks.admit();
     if (admission.type === "stopped") {
       return { type: "stopped", stop: "governor", nextPair, counts: counts() };
@@ -436,6 +435,7 @@ export const runSourceTwins = async ({
       // The lane may have kept the page waiting past the verdict that
       // admitted it: the page is written only on the verdict of now.
       const recheck = await chunks.recheck();
+      signal?.throwIfAborted();
       if (recheck.type !== "run" || recheck.size < page.length) {
         return { type: "deferred" as const, recheck };
       }

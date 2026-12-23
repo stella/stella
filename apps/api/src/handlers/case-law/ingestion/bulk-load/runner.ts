@@ -916,7 +916,8 @@ const loadNextChunk = async (
       tuplesUpdated: null,
     };
     if (tried.type === "committed") {
-      context.chunks.committed(tried.loaded.timings.gateHoldMs);
+      // A coarse clock may read no time at all; the governor takes only time.
+      context.chunks.committed(Math.max(1, tried.loaded.timings.gateHoldMs));
       const decisions = toRecord - fromRecord;
       const { inserted, replaced, unchanged } = tried.loaded;
       const excepted = tried.loaded.exceptions.length;

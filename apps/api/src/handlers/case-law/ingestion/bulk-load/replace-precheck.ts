@@ -103,8 +103,10 @@ type ReplacePrecheck = {
 export const readStoredRowsTx = async (
   tx: Pick<Transaction, "select">,
   decisionIds: readonly SafeId<"caseLawDecision">[],
-) =>
-  decisionIds.length === 0
+  grant: ChunkGrant,
+) => {
+  grant.assertCovers(decisionIds.length);
+  return decisionIds.length === 0
     ? []
     : await tx
         .select({
@@ -129,6 +131,7 @@ export const readStoredRowsTx = async (
         })
         .from(caseLawDecisions)
         .where(inArray(caseLawDecisions.id, [...decisionIds]));
+};
 
 type StoredRow = Awaited<ReturnType<typeof readStoredRowsTx>>[number];
 
@@ -312,12 +315,12 @@ export const precheckReplaceChunkTx = async (
     await lockCaseLawDecisionRowsForRemoval({ tx, decisionIds });
   }
   const stored = new Map(
-    (await readStoredRowsTx(tx, decisionIds)).map((row) => [
+    (await readStoredRowsTx(tx, decisionIds, grant)).map((row) => [
       row.sourceDocumentId,
       row,
     ]),
   );
-  const satellitesOf = await readStoredSatellitesTx(tx, decisionIds);
+  const satellitesOf = await readStoredSatellitesTx(tx, decisionIds, grant);
   const replaceable: PlannedReplacement[] = [];
   const unchanged: number[] = [];
   const exceptions: ReplacePrecheckException[] = [];

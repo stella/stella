@@ -139,13 +139,17 @@ const planRestoreTx = async (
   {
     sourceId,
     saves,
-  }: { sourceId: SafeId<"caseLawSource">; saves: readonly PriorDecision[] },
+    grant,
+  }: Pick<RestoreChunkOptions, "sourceId" | "saves" | "grant">,
 ): Promise<RestorePlan> => {
   const decisionIds = saves.map(({ decisionId }) => decisionId);
   const rows = new Map(
-    (await readStoredRowsTx(tx, decisionIds)).map((row) => [row.id, row]),
+    (await readStoredRowsTx(tx, decisionIds, grant)).map((row) => [
+      row.id,
+      row,
+    ]),
   );
-  const satellitesOf = await readStoredSatellitesTx(tx, decisionIds);
+  const satellitesOf = await readStoredSatellitesTx(tx, decisionIds, grant);
   const holding = await readDecisionsHoldingStateTx(tx, saves);
   const plan: RestorePlan = { restorable: [], alreadyPrior: [], left: [] };
   for (const save of saves) {
@@ -466,7 +470,7 @@ type ReadyChunk = {
  */
 const restoreInGateTx = async (
   tx: ExclusiveCitationGraphTransaction<Transaction>,
-  { sourceId, jurisdiction, signal }: RestoreChunkOptions,
+  { sourceId, jurisdiction, grant, signal }: RestoreChunkOptions,
   { planned, restorations, addresses, unheld, order }: ReadyChunk,
 ): Promise<void> => {
   const projectionLock = await lockActiveCorpusProjectionSourceByIdTx(tx, {
@@ -483,7 +487,7 @@ const restoreInGateTx = async (
       planned.get(decisionId)?.save ??
       panic(`Decision ${decisionId} was not planned`),
   );
-  const again = await planRestoreTx(tx, { sourceId, saves });
+  const again = await planRestoreTx(tx, { sourceId, saves, grant });
   const still = again.restorable.filter(
     ({ save: { decisionId }, storedContentHash }) =>
       planned.get(decisionId)?.storedContentHash === storedContentHash,
@@ -572,9 +576,8 @@ export const surveyRestoreChunk = async (
   left: RestoreLeft[];
 }> => {
   const { scopedDb, sourceId, saves, grant } = options;
-  grant.assertCovers(saves.length);
   const { restorable, alreadyPrior, left } = await scopedDb(
-    async (tx) => await planRestoreTx(tx, { sourceId, saves }),
+    async (tx) => await planRestoreTx(tx, { sourceId, saves, grant }),
   );
   const unserved = await findUnservedDecisions(
     options,
@@ -609,9 +612,8 @@ export const restoreBulkChunk = async (
   options: RestoreChunkOptions,
 ): Promise<Result<RestoredChunk, BulkLoadRefusedError>> => {
   const { scopedDb, sourceId, saves, grant, clock, signal } = options;
-  grant.assertCovers(saves.length);
   const plan = await scopedDb(
-    async (tx) => await planRestoreTx(tx, { sourceId, saves }),
+    async (tx) => await planRestoreTx(tx, { sourceId, saves, grant }),
   );
   const { alreadyPrior } = plan;
   if (plan.restorable.length === 0) {
