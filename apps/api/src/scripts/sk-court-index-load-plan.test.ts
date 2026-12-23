@@ -22,6 +22,7 @@ import {
 import {
   extendSkCourtIndexLoadLedger,
   loadSkCourtIndex,
+  openSkCourtIndexLoad,
   planSkCourtIndexLoad,
   readSkCourtIndexLoadLedger,
   settleSkCourtIndexLoad,
@@ -791,4 +792,51 @@ test("a stop during a request ends the load, and the next run asks for that deci
   const next = await runOnce(undefined);
   expect(next.asked).toEqual([String(second), String(third)]);
   expect(next.end).toEqual({ status: "finished" });
+});
+
+test("the lane is entered once the plan is read, and sees what the run before it saved", async () => {
+  const records = [1, 2].map((index) => skNssIndexEntry(index));
+  const run = runOf(records);
+  const [first, second] = eclis(records);
+  const empty = readSkCourtIndexLoadLedger(run, null);
+  const log: string[] = [];
+  let saved = empty;
+  const opened = await openSkCourtIndexLoad(run, {
+    readHeld: async () => {
+      log.push("plan read");
+      return await Promise.resolve([]);
+    },
+    // Another run ends, and saves its outcomes, while this one waits.
+    enterLane: async () => {
+      saved = extendSkCourtIndexLoadLedger(empty, {
+        texts: [{ ecli: String(first), status: "no-document" }],
+        sentences: [],
+      });
+      log.push("lane entered");
+      return await Promise.resolve("lane");
+    },
+    readSaved: async () => {
+      log.push("outcomes read");
+      return await Promise.resolve(saved);
+    },
+  });
+  expect(log).toEqual(["plan read", "lane entered", "outcomes read"]);
+  expect(eclis(opened.plan.texts)).toEqual([String(first), String(second)]);
+  expect(eclis(textsToAskFor(opened.plan.texts, opened.ledger))).toEqual([
+    String(second),
+  ]);
+});
+
+test("a plan whose read fails never enters the lane", async () => {
+  const cause = new DOMException("The read was refused", "AbortError");
+  const opened = await Result.tryPromise({
+    try: async () =>
+      await openSkCourtIndexLoad(runOf([skNssIndexEntry()]), {
+        readHeld: async () => await Promise.reject(cause),
+        enterLane: () => panic("The lane must stay free"),
+        readSaved: async () => await Promise.resolve(null),
+      }),
+    catch: (error) => error,
+  });
+  expect(opened).toEqual(Result.err(cause));
 });

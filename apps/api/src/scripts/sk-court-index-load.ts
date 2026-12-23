@@ -19,7 +19,7 @@
  *
  * Every run with `--apply` writes all of the walk's sentence records again,
  * so load a walk with one large `--limit`, not with many small ones. The run
- * holds the maintenance lane from its start to its end.
+ * holds the maintenance lane from the end of its plan to its own end.
  *
  * Every record's reads and writes wait for the shared load governor, and no
  * request is sent while it holds. A run held past the governor's longest hold,
@@ -68,8 +68,7 @@ import { openScriptStop } from "@/api/scripts/script-stop";
 import {
   extendSkCourtIndexLoadLedger,
   loadSkCourtIndex,
-  planSkCourtIndexLoad,
-  readSkCourtIndexLoadLedger,
+  openSkCourtIndexLoad,
   settleSkCourtIndexLoad,
   skCourtIndexLoadGovernor,
   type SkCourtIndexLoadOutcome,
@@ -159,17 +158,15 @@ await runScriptWithErrorOutput(async () => {
     usage: USAGE,
   });
   const run = requireCompleteSkCourtIndexRun(await loadSkCourtIndexRun(store));
-  const lane = apply ? await enterCaseLawMaintenanceLane() : null;
-  const { ingestionDb } =
-    lane ?? (await openCaseLawReadOnlySession({ reads: "paged" }));
-  const plan = planSkCourtIndexLoad(
-    run,
-    await readSkCourtIndexHeldDecisions(ingestionDb, run.entries),
-  );
-  const ledger = readSkCourtIndexLoadLedger(
-    run,
-    await store.readJson(SK_COURT_INDEX_RUN_FILES.LOAD),
-  );
+  const { ingestionDb: planDb } = await openCaseLawReadOnlySession({
+    reads: "paged",
+  });
+  const { lane, ledger, plan } = await openSkCourtIndexLoad(run, {
+    readHeld: async () =>
+      await readSkCourtIndexHeldDecisions(planDb, run.entries),
+    enterLane: async () => (apply ? await enterCaseLawMaintenanceLane() : null),
+    readSaved: async () => await store.readJson(SK_COURT_INDEX_RUN_FILES.LOAD),
+  });
   const unloaded = [...plan.texts, ...plan.unsettled];
   const texts = values["ask-again"]
     ? unloaded
@@ -189,6 +186,7 @@ await runScriptWithErrorOutput(async () => {
     process.exit(0);
   }
 
+  const { ingestionDb } = lane;
   const textSourceId = await requireSource(
     ingestionDb,
     IMPORT_SOURCE_KEYS.SK_NSS_INDEX,

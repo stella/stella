@@ -683,3 +683,29 @@ export const summarizeSkCourtIndexTexts = (
   }
   return { settled, counts: Object.fromEntries(counts) };
 };
+
+/**
+ * Plans the load and only then enters the write lane, so the plan's long read
+ * never keeps the lane. What earlier runs loaded is read under the lane: a run
+ * that waited for another one must see the outcomes that one saved.
+ */
+export const openSkCourtIndexLoad = async <Lane>(
+  run: CompleteRun,
+  {
+    enterLane,
+    readHeld,
+    readSaved,
+  }: {
+    enterLane: () => Promise<Lane>;
+    readHeld: () => Promise<readonly SkCourtIndexHeldDecision[]>;
+    readSaved: () => Promise<unknown>;
+  },
+) => {
+  const plan = planSkCourtIndexLoad(run, await readHeld());
+  const lane = await enterLane();
+  return {
+    plan,
+    lane,
+    ledger: readSkCourtIndexLoadLedger(run, await readSaved()),
+  };
+};

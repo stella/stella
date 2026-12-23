@@ -252,6 +252,21 @@ test("a record is written whole while the run keeps its source", async () => {
   expect((await committed()).decisions).toHaveLength(1);
 });
 
+test("a text another run stored after the plan was read is not stored twice", async () => {
+  const unmoved = async () => await Promise.resolve();
+  await loadOneText(unmoved);
+  const stored = await committed();
+  // The same plan again: it still lists the text the first load stored.
+  const { ecli, loaded } = await loadOneText(unmoved);
+  expect(loaded.texts).toEqual([{ ecli, status: "written" }]);
+  const { decisions, identities } = await committed();
+  expect(decisions.map(({ id }) => id)).toEqual(
+    stored.decisions.map(({ id }) => id),
+  );
+  expect(decisions).toHaveLength(1);
+  expect(identities).toEqual(stored.identities);
+});
+
 test.each(["claim", "release"] as const)(
   "a database error at a lease's %s ends the load with that cause and keeps what it loaded",
   async (failsAt) => {
