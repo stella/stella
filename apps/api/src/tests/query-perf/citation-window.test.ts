@@ -431,6 +431,7 @@ const seedCitationWindowFixture = async (
     subjectId,
     singleVersionSubjectId,
     subjectDecision: {
+      id: subjectId,
       caseNumber: "C-999/24",
       caseNumberType: DECISION_IDENTIFIER_TYPES.CASE_NUMBER,
       country: "CZE",
@@ -636,7 +637,7 @@ describe.skipIf(!enabled)("decision citation window on PostgreSQL", () => {
             !("items" in incoming.value) ||
             !("items" in singleVersionIncoming.value)
           ) {
-            return panic("Expected citation pages");
+            panic("Expected citation pages");
           }
           expect(outgoing.value.items).toHaveLength(50);
           expect(outgoing.value.nextCursor).not.toBeNull();

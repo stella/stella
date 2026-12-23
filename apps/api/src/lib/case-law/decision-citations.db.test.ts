@@ -83,6 +83,19 @@ type IncomingItem = {
   sectionIndex: number | null;
 };
 
+type ScannedRow = {
+  item: OutgoingItem | IncomingItem;
+  scanId: SafeId<"caseLawCitation">;
+  visible: boolean;
+  canonical: boolean;
+  ordinal: number;
+};
+
+const oracleCursorId = (cursor: string): string => {
+  const id = decodePaginationCursor(cursor)?.at(0);
+  return typeof id === "string" ? id : panic("Expected a citation id cursor");
+};
+
 const normalizeLanguage = (language: string) =>
   language.toLowerCase().replaceAll("_", "-");
 
@@ -92,11 +105,12 @@ const oracleWorkMembers = (
   subjectId: SafeId<"caseLawDecision">,
 ): SafeId<"caseLawDecision">[] => {
   const subject = decisions.find((decision) => decision.id === subjectId);
-  if (subject === undefined || subject.languageGroupKey === null) {
+  const groupKey = subject?.languageGroupKey ?? null;
+  if (groupKey === null) {
     return [subjectId];
   }
   const group = decisions.filter(
-    (decision) => decision.languageGroupKey === subject.languageGroupKey,
+    (decision) => decision.languageGroupKey === groupKey,
   );
   if (group.length > DECISION_WORK_MANIFESTATIONS_MAX) {
     return [subjectId];
@@ -141,8 +155,7 @@ const oracleCitationPage = ({
   work: DecisionWork;
   cursor: string | undefined;
 }): Page<OutgoingItem | IncomingItem> => {
-  const afterId =
-    cursor === undefined ? undefined : decodePaginationCursor(cursor)?.at(0);
+  const afterId = cursor === undefined ? undefined : oracleCursorId(cursor);
   const byId = new Map(decisions.map((decision) => [decision.id, decision]));
   const workMemberSet = new Set(work.manifestationIds);
   const memberCache = new Map<
@@ -229,7 +242,11 @@ const oracleCitationPage = ({
     .filter(({ ordinal, canonical }) => ordinal === windowSize || canonical)
     .slice(0, PAGE_LIMIT + 1);
 
-  const scannedRows = candidates.flatMap(({ row, ordinal, canonical }) => {
+  const toScannedRows = ({
+    row,
+    ordinal,
+    canonical,
+  }: (typeof candidates)[number]): ScannedRow[] => {
     const farEndId = relatedOf(row);
     const relatedId =
       direction === "outgoing" && farEndId !== null && queuedHosts.has(farEndId)
@@ -237,8 +254,7 @@ const oracleCitationPage = ({
         : farEndId;
     const farDecision = farEndId === null ? undefined : byId.get(farEndId);
     const fromOpenSource =
-      farEndId === null ||
-      (farDecision !== undefined && farDecision.openSource);
+      farEndId === null || farDecision?.openSource === true;
     const inReadableCountry =
       farDecision !== undefined &&
       READABLE_COUNTRIES.some((country) => country === farDecision.country);
@@ -256,9 +272,9 @@ const oracleCitationPage = ({
             citationText: row.citationText,
             citingDecisionId: relatedId,
             sectionIndex: row.sectionIndex,
-          } satisfies IncomingItem,
+          },
           scanId: row.id,
-          visible: visible && linked && farDecision !== undefined,
+          visible,
           canonical,
           ordinal,
         },
@@ -271,14 +287,15 @@ const oracleCitationPage = ({
           citationText: row.citationText,
           citedDecisionId: linked ? relatedId : null,
           sectionIndex: row.sectionIndex,
-        } satisfies OutgoingItem,
+        },
         scanId: row.id,
         visible,
         canonical,
         ordinal,
       },
     ];
-  });
+  };
+  const scannedRows = candidates.flatMap(toScannedRows);
 
   const canonicalRows = scannedRows.filter((row) => row.canonical);
   const scanned = canonicalRows.slice(0, PAGE_LIMIT);
@@ -410,7 +427,9 @@ const verifyAgainstOracle = async ({
 
       for (const direction of ["outgoing", "incoming"] as const) {
         // db-await-in-loop: walk every page of each direction.
-        const actualPages = await walkPages(async (cursor) => {
+        const readPage = async (
+          cursor: string | undefined,
+        ): Promise<Page<OutgoingItem | IncomingItem>> => {
           const page = await withReader(async (tx) =>
             direction === "outgoing"
               ? await listOutgoingDecisionCitations({
@@ -430,7 +449,8 @@ const verifyAgainstOracle = async ({
             return panic("Expected citation page result");
           }
           return page;
-        });
+        };
+        const actualPages = await walkPages(readPage);
 
         const expectedPages: Page<OutgoingItem | IncomingItem>[] = [];
         let cursor: string | undefined;
