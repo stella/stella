@@ -33,7 +33,7 @@ const removalOwed = {
  * Stored objects a decision, its publisher identities, its supplements and
  * its attachments no longer name: a replacement, a replay or a repair pointed
  * the row elsewhere, or the row left. Written only by owner-run triggers
- * (migration `20261223140000_case_law_dropped_copies`).
+ * (migration `20261223224136_case_law_dropped_copies`).
  *
  * An erasure takes the rows of its decision: a packed address becomes a
  * tombstone in the same commit, a standalone object is owed a removal and
