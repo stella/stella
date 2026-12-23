@@ -25,6 +25,7 @@ const tags = {
   organizeFiles: "@core-file-organize",
   rename: "@core-file-rename",
   searchDocument: "@core-document-search",
+  signPdf: "@core-pdf-sign",
 } as const;
 
 const foundDocuments = v.object({
@@ -151,6 +152,18 @@ export const documentsArea = {
       "tree",
       "navigation",
     ],
+    // The signature itself comes from the computer, not from the page.
+    [tags.signPdf]: [
+      "mark-document",
+      "marks",
+      "upload-version",
+      "start-signing",
+      "versions",
+      "navigation",
+      "versions",
+      "marks",
+      "download",
+    ],
   },
   writes: {
     propose: {
@@ -195,6 +208,17 @@ export const documentsArea = {
         /^PATCH \/v1\/entities\/(?<workspaceId>[^/]+)\/entity\/(?<entityId>[^/]+)\/versions\/[^/]+\/label$/u,
       domain: "entities",
     },
+    "mark-document": {
+      pattern:
+        /^POST \/v1\/entities\/(?<workspaceId>[^/]+)\/entity\/(?<entityId>[^/]+)\/field\/[^/]+\/annotations$/u,
+      domain: "entities",
+    },
+    "start-signing": {
+      pattern:
+        /^POST \/v1\/entities\/(?<workspaceId>[^/]+)\/pdf-signing-handoffs$/u,
+      domain: "entities",
+      body: v.object({ entityId: identifier }),
+    },
     "move-file": {
       pattern: /^PATCH \/v1\/entities\/(?<workspaceId>[^/]+)\/move$/u,
       domain: "entities",
@@ -230,6 +254,10 @@ export const documentsArea = {
     entity: {
       pattern:
         /^GET \/v1\/entities\/(?<workspaceId>[^/]+)\/entity\/(?<entityId>[^/]+)$/u,
+    },
+    marks: {
+      pattern:
+        /^GET \/v1\/entities\/(?<workspaceId>[^/]+)\/entity\/(?<entityId>[^/]+)\/field\/[^/]+\/annotations$/u,
     },
     tree: {
       pattern: /^POST \/v1\/entities\/(?<workspaceId>[^/]+)\/filesystem-tree$/u,
