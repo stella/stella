@@ -78,6 +78,18 @@ for service in "$@"; do
       bash "$workspace/scripts/ci/wait-for-collab-server.sh"
       ;;
 
+    # SharePoint, still off for every organization until it turns it on. The
+    # API asks a stand-in for Microsoft on port 4010, which the journey starts;
+    # see the action's API step.
+    compose:sharepoint | prepare:sharepoint | start:sharepoint) ;;
+    environment:sharepoint)
+      echo "FEATURE_SHAREPOINT=true"
+      echo "FEATURE_SHAREPOINT_SYNC=true"
+      echo "MICROSOFT_AUTH_CLIENT_ID=local-microsoft"
+      echo "MICROSOFT_AUTH_CLIENT_SECRET=local-microsoft"
+      echo "MICROSOFT_AUTH_TENANT_ID=00000000-0000-0000-0000-000000000000"
+      ;;
+
     # Decisions and statutes, searchable through Postgres. The seeds also write
     # the search rows, so nothing has to be indexed afterwards. Opening a
     # decision asks the mock model for its analysis.
