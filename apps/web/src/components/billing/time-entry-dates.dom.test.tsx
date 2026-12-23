@@ -1,5 +1,13 @@
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
-import { afterAll, afterEach, describe, expect, spyOn, test } from "bun:test";
+import {
+  afterAll,
+  afterEach,
+  describe,
+  expect,
+  setSystemTime,
+  spyOn,
+  test,
+} from "bun:test";
 
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 import { Temporal } from "@stll/time";
@@ -290,6 +298,44 @@ describe("a browser on another calendar day than the zone sent", () => {
         }
       } finally {
         zone.mockRestore();
+      }
+    });
+
+    test(`the date picker marks today in ${sent}, not in ${browser}`, async () => {
+      // At a month's end, so the browser's today is in another month.
+      setSystemTime(new Date("2026-06-30T10:30:00.000Z"));
+      const zone = spyOn(Temporal.Now, "timeZoneId").mockReturnValue(browser);
+      try {
+        const today = todayIn(sent);
+        expect(localISODate().slice(0, 7)).not.toBe(today.slice(0, 7));
+        const { save, submitted } = await mountForm({
+          dateWorked: Temporal.PlainDate.from(today)
+            .subtract({ days: 3 })
+            .toString(),
+          role: "member",
+          settings: policySettings({ timeEditWindowDays: 30 }),
+          timezoneId: sent,
+        });
+        await screen.findByText(/30 days back/u);
+        await act(async () => {
+          fireEvent.click(screen.getByLabelText(DATE_PICKER));
+        });
+        await act(async () => {
+          fireEvent.click(
+            await screen.findByRole("button", { name: messages.common.today }),
+          );
+        });
+        const marked = await screen.findByRole("gridcell", { current: "date" });
+        expect(marked.dataset["date"]).toBe(today);
+        expect(marked.getAttribute("aria-disabled")).toBeNull();
+        await act(async () => {
+          fireEvent.click(marked);
+        });
+        await saveIt(save);
+        await waitFor(() => expect(submitted).toEqual([today]));
+      } finally {
+        zone.mockRestore();
+        setSystemTime();
       }
     });
 
