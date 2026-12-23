@@ -56,7 +56,10 @@ const readPreview = async (
       provider: "corpus-index",
       readCaseLawText: async () =>
         await Promise.resolve(
-          Result.ok("Žalobce se domáhal náhrady škody za vadné plnění."),
+          Result.ok({
+            type: "read",
+            text: "Žalobce se domáhal náhrady škody za vadné plnění.",
+          }),
         ),
       ...(runStoredTextStatement === undefined
         ? {}

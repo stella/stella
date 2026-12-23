@@ -628,6 +628,24 @@ type CaseLawDecisionTextSource = {
   contentHash: string | null;
 };
 
+/** What a read of a decision's flat text found. */
+export type CaseLawDecisionText =
+  /** The text itself: the stored object's, or the row's own when it names none. */
+  | { type: "read"; text: string }
+  /** The row names no stored text and holds none. */
+  | { type: "absent" }
+  /**
+   * The row names a stored text that was not read. The row's older copy may
+   * still show a reader something; it is no proof of what the text says now.
+   */
+  | {
+      type: "unread";
+      reason: "object_unavailable" | "storage_off";
+      rowCopy: string | null;
+    }
+  /** The row or the store refuses the text; no copy of it may be used. */
+  | { type: "withheld" };
+
 /**
  * A published decision's flat text wherever its corpus storage keeps it: the
  * Postgres column, or, once storage is canonical, the stored text object (the
@@ -645,36 +663,76 @@ export const readCaseLawDecisionText = async (
     /** The stored text object's read; the corpus reader when omitted. */
     readStoredText?: (textS3Key: string) => Promise<string>;
   } = {},
-): Promise<Result<string | null, UnhandledException>> => {
+): Promise<Result<CaseLawDecisionText, UnhandledException>> => {
   const { caseLawPayloadDenial } =
     await import("@/api/lib/case-law/payload-read-authority");
   if (caseLawPayloadDenial(owner) !== null) {
-    return Result.ok(null);
+    return Result.ok({ type: "withheld" });
   }
-  if (storageMode === "off" || textS3Key === null || contentHash === null) {
-    return Result.ok(fulltext);
+  if (textS3Key === null) {
+    return Result.ok(
+      fulltext === null ? { type: "absent" } : { type: "read", text: fulltext },
+    );
+  }
+  if (storageMode === "off") {
+    return Result.ok({
+      type: "unread",
+      reason: "storage_off",
+      rowCopy: fulltext,
+    });
+  }
+  if (contentHash === null) {
+    return Result.ok({
+      type: "unread",
+      reason: "object_unavailable",
+      rowCopy: fulltext,
+    });
   }
   const { readAdmittedCaseLawPayload } =
     await import("@/api/lib/case-law/payload-read-admission");
   const { readCorpusPayloadOrFallback } =
     await import("@/api/lib/legal-search/corpus-storage");
-  return await Result.tryPromise(
-    async () =>
-      await readCorpusPayloadOrFallback({
-        documentId: owner.decisionId,
-        key: textS3Key,
-        step: "searchPreview.decisionText",
-        read: async () =>
-          await readAdmittedCaseLawPayload(
-            owner,
-            async ({ readCorpusText }) =>
-              await (readStoredText ?? readCorpusText)(textS3Key),
-          ),
-        fallback: () => fulltext,
-        // The hit's heading still previews when the store does not serve the text.
-        whenUnserved: "absent",
-      }),
-  );
+  return await Result.tryPromise(async (): Promise<CaseLawDecisionText> => {
+    const served = { byRow: false };
+    const text = await readCorpusPayloadOrFallback({
+      documentId: owner.decisionId,
+      key: textS3Key,
+      step: "searchPreview.decisionText",
+      read: async () =>
+        await readAdmittedCaseLawPayload(
+          owner,
+          async ({ readCorpusText }) =>
+            await (readStoredText ?? readCorpusText)(textS3Key),
+        ),
+      fallback: () => {
+        served.byRow = true;
+        return fulltext;
+      },
+      whenUnserved: "absent",
+    });
+    if (text === null) {
+      return { type: "withheld" };
+    }
+    return served.byRow
+      ? { type: "unread", reason: "object_unavailable", rowCopy: text }
+      : { type: "read", text };
+  });
+};
+
+/** What a preview may show of the text: the row's copy when the object is out of reach. */
+const previewableText = (text: CaseLawDecisionText): string => {
+  switch (text.type) {
+    case "read":
+      return text.text;
+    case "unread":
+      return text.rowCopy ?? "";
+    case "absent":
+    case "withheld":
+      return "";
+    default:
+      text satisfies never;
+      return panic("Unhandled decision text outcome");
+  }
 };
 
 /**
@@ -894,7 +952,7 @@ const readCaseLawDecisionPreview = async (
     return text;
   }
   const title = caseLawSearchTitle({ caseNumber, court });
-  const storedText = text.value ?? "";
+  const storedText = previewableText(text.value);
   // Postgres text holds no NUL, which a stored object may carry.
   const body = storedText
     .slice(0, SEARCH_PREVIEW_STORED_TEXT_CHARACTER_LIMIT)

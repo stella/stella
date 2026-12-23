@@ -5,8 +5,15 @@ import type { PGlite } from "@electric-sql/pglite";
  * searchable text (`ts_stat`), as an installation that keeps the Postgres
  * search projection would count it.
  */
-import { Result } from "better-result";
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { panic } from "better-result";
+import {
+  afterAll,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  test,
+} from "bun:test";
 import { eq, isNotNull, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 
@@ -19,11 +26,14 @@ import {
   caseLawSources,
 } from "@/api/db/schema";
 import { createSafeId } from "@/api/lib/branded-types";
+import type { CorpusStorageMode } from "@/api/lib/corpus-storage-mode";
+import { CorpusMemberTombstonedError } from "@/api/lib/errors/tagged-errors";
 import { indexDecision } from "@/api/lib/legal-search/case-law-search-index";
 import {
   readVocabularyPage,
   type VocabularyPage,
 } from "@/api/lib/legal-search/expansion-vocabulary";
+import { readCaseLawDecisionText } from "@/api/lib/search/preview";
 import { caseLawSourceRow } from "@/api/tests/helpers/case-law-source-row";
 import { transactionScopedDb } from "@/api/tests/helpers/test-transaction";
 import { createTestPglite } from "@/api/tests/pglite-test-db";
@@ -87,14 +97,30 @@ const seedDecision = async ({ text, ...columns }: SeedOptions) => {
   return id;
 };
 
+type VocabularyOptions = {
+  storageMode?: CorpusStorageMode;
+  /** The stored object's read, by default the seeded text. */
+  readStoredText?: (textS3Key: string) => Promise<string>;
+};
+
+const readSeededText = async (textS3Key: string) =>
+  await Promise.resolve(
+    stored.get(textS3Key) ?? panic(`No text was seeded under ${textS3Key}`),
+  );
+
 const vocabularyOf = async (
   language: "cs" | "pl" | "sk",
   pageSize: number,
-  unreadable: ReadonlySet<string> = new Set(),
+  {
+    readStoredText = readSeededText,
+    storageMode = "canonical",
+  }: VocabularyOptions = {},
 ) => {
   const tokens = new Map<string, number>();
   let counted = 0;
   let unread = 0;
+  let storageOff = 0;
+  let withoutText = 0;
   let pages = 0;
   const walk = async (afterId: VocabularyPage["lastId"]): Promise<void> => {
     const page = await readVocabularyPage({
@@ -102,17 +128,8 @@ const vocabularyOf = async (
       language,
       afterId,
       pageSize,
-      readText: async ({ fulltext, textS3Key }) =>
-        await Result.tryPromise(async () => {
-          if (textS3Key !== null && unreadable.has(textS3Key)) {
-            return await Promise.reject(
-              new TypeError("storage did not answer"),
-            );
-          }
-          return textS3Key === null
-            ? fulltext
-            : (stored.get(textS3Key) ?? null);
-        }),
+      readText: async (source) =>
+        await readCaseLawDecisionText(source, { readStoredText, storageMode }),
     });
     if (page.lastId === null) {
       return;
@@ -120,13 +137,15 @@ const vocabularyOf = async (
     pages += 1;
     counted += page.counted;
     unread += page.unread;
+    storageOff += page.storageOff;
+    withoutText += page.withoutText;
     for (const [word, documents] of page.tokens) {
       tokens.set(word, (tokens.get(word) ?? 0) + documents);
     }
     await walk(page.lastId);
   };
   await walk(null);
-  return { tokens, counted, unread, pages };
+  return { tokens, counted, unread, storageOff, withoutText, pages };
 };
 
 const sorted = (tokens: ReadonlyMap<string, number>) =>
@@ -282,21 +301,156 @@ describe("the expansion vocabulary", () => {
     expect(after.tokens.has("vymazanéslovo")).toBe(false);
   });
 
-  test("counts a text that cannot be read apart from one without words", async () => {
-    const id = await seedDecision({ language: "pl", text: "Nieczytelny." });
-    const [row] = await db
-      .select({ textS3Key: caseLawDecisions.textS3Key })
-      .from(caseLawDecisions)
-      .where(eq(caseLawDecisions.id, id));
-    await seedDecision({ language: "pl", text: "" });
+  describe("a decision whose text was not read", () => {
+    const COURT = "Nepřečtenýsoud";
+    const WORDS = ["nepřečtenýsoud", "tajnéslovo", "oddílovéslovo"];
+    const SECTIONS = [
+      {
+        index: 0,
+        text: "Oddílovéslovo.",
+        title: null,
+        type: "argumentation" as const,
+      },
+    ];
 
-    const { counted, tokens, unread } = await vocabularyOf(
-      "pl",
-      1000,
-      new Set([row?.textS3Key ?? ""]),
+    beforeEach(async () => {
+      await db
+        .delete(caseLawDecisions)
+        .where(eq(caseLawDecisions.language, "pl"));
+    });
+
+    const seedUnread = async (storageMode: CorpusStorageMode) =>
+      await seedDecision({
+        court: COURT,
+        language: "pl",
+        text: "Tajnéslovo.",
+        // Under dual-write the row still holds the older copies.
+        ...(storageMode === "canonical"
+          ? {}
+          : { fulltext: "Tajnéslovo.", sections: SECTIONS }),
+      });
+
+    const expectUncounted = (
+      page: Awaited<ReturnType<typeof vocabularyOf>>,
+      storageOff: number,
+    ) => {
+      expect(page).toMatchObject({ counted: 0, unread: 1, storageOff });
+      for (const word of WORDS) {
+        expect({ word, held: page.tokens.has(word) }).toEqual({
+          word,
+          held: false,
+        });
+      }
+    };
+
+    const refused = async () =>
+      await Promise.reject(
+        new CorpusMemberTombstonedError({
+          message: "Fixture member is not served",
+          location: "pack:fixture:0:1",
+          refusal: "erased",
+        }),
+      );
+    const gone = async () =>
+      await Promise.reject(new TypeError("storage did not answer"));
+
+    test.each(["canonical", "dual-write"] as const)(
+      "is not counted from a %s row with storage off, and says why",
+      async (seededMode) => {
+        await seedUnread(seededMode);
+        expectUncounted(
+          await vocabularyOf("pl", 1000, { storageMode: "off" }),
+          1,
+        );
+      },
     );
-    expect({ counted, unread }).toEqual({ counted: 1, unread: 1 });
-    expect(tokens.has("nieczytelny")).toBe(false);
-    expect(tokens.has("nejvyšší")).toBe(true);
+
+    test.each([
+      { storageMode: "canonical", how: "refused", readStoredText: refused },
+      { storageMode: "dual-write", how: "refused", readStoredText: refused },
+      { storageMode: "canonical", how: "unreachable", readStoredText: gone },
+      { storageMode: "dual-write", how: "unreachable", readStoredText: gone },
+    ] as const)(
+      "is not counted when its $storageMode object is $how after its row was read",
+      async ({ readStoredText, storageMode }) => {
+        await seedUnread(storageMode);
+        expectUncounted(
+          await vocabularyOf("pl", 1000, { readStoredText, storageMode }),
+          0,
+        );
+      },
+    );
+
+    test.each([
+      {
+        name: "withdrawn",
+        change: { textWithdrawnAt: new Date("2026-03-02T12:00:00Z") },
+      },
+      {
+        name: "changed",
+        change: { updatedAt: new Date("2027-01-01T00:00:00Z") },
+      },
+    ])(
+      "is not counted when it is $name while its text is read",
+      async ({ change }) => {
+        const id = await seedUnread("canonical");
+        expectUncounted(
+          await vocabularyOf("pl", 1000, {
+            readStoredText: async (textS3Key) => {
+              await db
+                .update(caseLawDecisions)
+                .set(change)
+                .where(eq(caseLawDecisions.id, id));
+              return await readSeededText(textS3Key);
+            },
+          }),
+          0,
+        );
+      },
+    );
+
+    test("is apart from a text without words and from a row that has none", async () => {
+      await seedDecision({ language: "pl", text: "" });
+      await seedDecision({
+        contentHash: null,
+        court: COURT,
+        language: "pl",
+        text: "",
+        textS3Key: null,
+      });
+      const page = await vocabularyOf("pl", 1000);
+      expect(page).toMatchObject({ counted: 1, unread: 0, withoutText: 1 });
+      expect(page.tokens.has("nejvyšší")).toBe(true);
+      expect(page.tokens.has("nepřečtenýsoud")).toBe(false);
+    });
   });
+
+  // timeout: parses a text of several million characters on embedded Postgres.
+  test(
+    "counts a word once in a decision too long for one statement",
+    async () => {
+      await db
+        .delete(caseLawDecisions)
+        .where(eq(caseLawDecisions.language, "pl"));
+      const filler = "opakovanéslovo\u00A0";
+      await seedDecision({
+        language: "pl",
+        text: `Krajnéslovo ${filler.repeat(Math.ceil(4_100_000 / filler.length))} krajnéslovo`,
+      });
+      await seedDecision({ language: "pl", text: "Krajnéslovo." });
+
+      const { counted, tokens } = await vocabularyOf("pl", 1000);
+      expect(counted).toBe(2);
+      expect(tokens.get("krajnéslovo")).toBe(2);
+      expect(tokens.get("opakovanéslovo")).toBe(1);
+      // No word was cut in two where the text was.
+      expect(
+        [...tokens.keys()].filter(
+          (word) =>
+            word !== "opakovanéslovo" && "opakovanéslovo".includes(word),
+        ),
+      ).toEqual([]);
+    },
+    DB_TEST_TIMEOUT_MS,
+  );
 });

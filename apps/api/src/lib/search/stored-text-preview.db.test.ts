@@ -120,7 +120,7 @@ const previewOf = async ({
         readCaseLawText: async () =>
           provider === "pg-fts"
             ? panic("The projection's preview read the stored text")
-            : Result.ok(storedText),
+            : Result.ok({ type: "read", text: storedText }),
         runStoredTextStatement: async (statement) =>
           (await db.execute<Record<string, unknown>>(statement)).rows,
       },

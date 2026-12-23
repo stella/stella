@@ -321,7 +321,10 @@ describe("case-law preview without a search projection row", () => {
     const preview = await readSearchPreview({ ...query, query: "" }, scopedDb, {
       readCaseLawText: async (source) => {
         reads.push(source);
-        return Result.ok("Žalobce se domáhal náhrady škody.");
+        return Result.ok({
+          type: "read",
+          text: "Žalobce se domáhal náhrady škody.",
+        });
       },
     });
 
@@ -351,7 +354,8 @@ describe("case-law preview without a search projection row", () => {
   test("a search its deadline ends answers with the text's beginning", async () => {
     answering(decisionRow);
     const preview = await readSearchPreview(query, scopedDb, {
-      readCaseLawText: async () => Result.ok("Žalobce se domáhal náhrady."),
+      readCaseLawText: async () =>
+        Result.ok({ type: "read", text: "Žalobce se domáhal náhrady." }),
       runStoredTextStatement: cancelledWith(
         "canceling statement due to statement timeout",
       ),
@@ -364,7 +368,8 @@ describe("case-law preview without a search projection row", () => {
   test("a search cancelled by request is an error, not a short answer", async () => {
     answering(decisionRow);
     const preview = await readSearchPreview(query, scopedDb, {
-      readCaseLawText: async () => Result.ok("Žalobce se domáhal náhrady."),
+      readCaseLawText: async () =>
+        Result.ok({ type: "read", text: "Žalobce se domáhal náhrady." }),
       runStoredTextStatement: cancelledWith(
         "canceling statement due to user request",
       ),
@@ -376,7 +381,8 @@ describe("case-law preview without a search projection row", () => {
   test("any other failed search is an error", async () => {
     answering(decisionRow);
     const preview = await readSearchPreview(query, scopedDb, {
-      readCaseLawText: async () => Result.ok("Žalobce se domáhal náhrady."),
+      readCaseLawText: async () =>
+        Result.ok({ type: "read", text: "Žalobce se domáhal náhrady." }),
       runStoredTextStatement: async () =>
         await Promise.reject(new Error("connection closed")),
     });
@@ -387,7 +393,7 @@ describe("case-law preview without a search projection row", () => {
   test("shows the title alone when the decision has no text", async () => {
     answering(decisionRow);
     const preview = await readSearchPreview(query, scopedDb, {
-      readCaseLawText: async () => Result.ok(null),
+      readCaseLawText: async () => Result.ok({ type: "absent" }),
     });
 
     expect(preview.unwrap()).toEqual({
@@ -443,6 +449,26 @@ describe("case-law preview without a search projection row", () => {
     });
   });
 
+  test.each([
+    { name: "storage off", storageMode: "off" as const },
+    { name: "the object out of reach", storageMode: "dual-write" as const },
+  ])("previews the row's copy with $name", async ({ storageMode }) => {
+    answering({ ...decisionRow, fulltext: "Synthetic row text." });
+    const preview = await readSearchPreview({ ...query, query: "" }, scopedDb, {
+      readCaseLawText: async (source) =>
+        await readCaseLawDecisionText(source, {
+          storageMode,
+          readStoredText: async () =>
+            await Promise.reject(new Error("Fixture object store unavailable")),
+        }),
+    });
+
+    expect(preview.unwrap()).toMatchObject({
+      type: "plain-text",
+      content: expect.stringContaining("Synthetic row text."),
+    });
+  });
+
   test("a storage failure with no fallback returns an error", async () => {
     answering(decisionRow);
     const preview = await readSearchPreview(query, scopedDb, {
@@ -460,7 +486,7 @@ describe("case-law preview without a search projection row", () => {
   test("a decision the public may not read has no preview", async () => {
     answering(null);
     const preview = await readSearchPreview(query, scopedDb, {
-      readCaseLawText: async () => Result.ok("unused"),
+      readCaseLawText: async () => Result.ok({ type: "read", text: "unused" }),
     });
 
     expect(preview.unwrap()).toBeNull();
