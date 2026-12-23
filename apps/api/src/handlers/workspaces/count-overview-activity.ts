@@ -8,7 +8,7 @@ import {
   matterActivityFilterQueryProperties,
   toMatterActivityFilters,
 } from "./matter-activity-query";
-import { countOverviewActivity } from "./read-overview-activity.query";
+import { readOverviewActivityExportStart } from "./read-overview-activity.query";
 
 const config = {
   effect: "unverified",
@@ -20,7 +20,7 @@ const config = {
   query: v.object(matterActivityFilterQueryProperties),
 } satisfies WorkspaceHandlerConfig;
 
-/** How many entries an export with these filters holds, asked before it starts. */
+/** How many entries an export with these filters holds, and where it starts. */
 const countOverviewActivityExport = createSafeHandler(
   config,
   async function* ({
@@ -31,8 +31,8 @@ const countOverviewActivityExport = createSafeHandler(
     user,
     featureAccessSnapshot,
   }) {
-    const rowCount = yield* Result.await(
-      countOverviewActivity({
+    const start = yield* Result.await(
+      readOverviewActivityExportStart({
         featureAccessSnapshot,
         filters: toMatterActivityFilters(query),
         organizationId: session.activeOrganizationId,
@@ -41,7 +41,7 @@ const countOverviewActivityExport = createSafeHandler(
         workspaceId,
       }),
     );
-    return Result.ok({ rowCount });
+    return Result.ok(start);
   },
 );
 

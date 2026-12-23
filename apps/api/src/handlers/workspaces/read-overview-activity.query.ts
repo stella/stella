@@ -49,6 +49,7 @@ import type { AuditLogWalk } from "@/api/lib/db/read-all-pages";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import type { FeatureAccessSnapshot } from "@/api/lib/feature-access/policy";
 import { LIMITS } from "@/api/lib/limits";
+import { readLogExportStart } from "@/api/lib/log-export/start";
 import { createCursorPage } from "@/api/lib/pagination";
 import { normalizeTenantPageLimit } from "@/api/lib/rate-limit/action-size-limits";
 import {
@@ -643,7 +644,7 @@ export type MatterActivityPage = {
 
 type ActivityReadTransaction = Pick<
   PgAsyncDatabase<PgQueryResultHKT>,
-  "$count" | "select" | "selectDistinct"
+  "select" | "selectDistinct"
 > & { query: Pick<Transaction["query"], "workspaces"> };
 
 type OverviewActivityScope = {
@@ -1227,8 +1228,8 @@ export const readOverviewActivityPage = async ({
   });
 
 type WalkOverviewActivityOptions = OverviewActivityScope & {
-  /** Where an earlier file of the export ended, or null for the first. */
-  cursor: string | null;
+  /** Where the export starts, or the file before this one ended. */
+  cursor: string;
   safeDb: ActivityReader;
   onPage: (
     items: readonly MatterActivityItem[],
@@ -1286,19 +1287,19 @@ export const walkOverviewActivity = async ({
     return Result.ok(walked);
   });
 
-/** How many entries `walkOverviewActivity` hands on for the same filters. */
-export const countOverviewActivity = async ({
+/** How many entries an export with these filters holds, and where it starts. */
+export const readOverviewActivityExportStart = async ({
   safeDb,
   ...scope
 }: OverviewActivityScope & { safeDb: ActivityReader }): Promise<
-  Result<number, HandlerError | SafeDbError>
+  Result<{ rowCount: number; cursor: string }, HandlerError | SafeDbError>
 > =>
   await Result.gen(async function* () {
-    const { conditions } = yield* activitySelection(scope);
-    const rowCount = yield* Result.await(
-      safeDb(async (tx) => await tx.$count(auditLogs, allOf(conditions))),
+    const { conditions, cursor: codec } = yield* activitySelection(scope);
+    const start = yield* Result.await(
+      safeDb(async (tx) => await readLogExportStart({ tx, conditions, codec })),
     );
-    return Result.ok(rowCount);
+    return Result.ok(start);
   });
 
 type EntityRow = {

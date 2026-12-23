@@ -32,6 +32,7 @@ import { createScopedDbMock } from "@/api/tests/scoped-db-mock";
 
 import { walkAuditLogLines } from "./export";
 import readAuditLogs from "./list";
+import { auditLogCursor } from "./query";
 
 const PRINCIPAL = {
   organizationId: toSafeId<"organization">("org_test"),
@@ -181,7 +182,10 @@ const exportedLines = async ({
     safeDb,
     featureAccessSnapshot,
     filter: {},
-    cursor: null,
+    cursor: auditLogCursor.encode(
+      "2026-07-16T13:00:00.000000Z",
+      "00000000-0000-0000-0000-000000000000",
+    ),
     onPage: async (lines) => {
       exported.push(...lines);
       return await Promise.resolve(Result.ok(undefined));

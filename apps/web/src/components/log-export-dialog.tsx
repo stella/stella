@@ -19,7 +19,7 @@ import { getAnalytics } from "@/lib/analytics/provider";
 import { detached } from "@/lib/detached";
 import { notifyUserError } from "@/lib/errors/user-toast";
 import { downloadApiFile } from "@/lib/files/download-api-file";
-import { LOG_EXPORT_START, runLogExport } from "@/lib/files/log-export";
+import { logExportStart, runLogExport } from "@/lib/files/log-export";
 import type {
   LogExportProgress,
   LogExportSource,
@@ -33,7 +33,7 @@ type LogExportRequest = {
 type LogExportState =
   | { type: "closed" }
   | ({ type: "counting" | "countFailed" } & LogExportRequest)
-  | ({ type: "ready"; total: number } & LogExportRequest)
+  | ({ type: "ready"; counted: LogExportCount } & LogExportRequest)
   | ({
       type: "running" | "failed" | "done";
       total: number;
@@ -82,7 +82,7 @@ export const useLogExport = ({
       report(counted.error);
       return;
     }
-    setState({ type: "ready", total: counted.value, ...request });
+    setState({ type: "ready", counted: counted.value, ...request });
   };
 
   const download = async (
@@ -212,7 +212,9 @@ const LogExportStatus = ({
     case "countFailed":
       return failure;
     case "ready":
-      return t("billing.invoices.totalEntries", { count: state.total });
+      return t("billing.invoices.totalEntries", {
+        count: state.counted.rowCount,
+      });
     case "done":
       return t("billing.invoices.totalEntries", {
         count: state.progress.rowCount,
@@ -258,7 +260,7 @@ const LogExportAction = ({
     case "running":
       return (
         <Button
-          disabled={state.type !== "ready" || state.total === 0}
+          disabled={state.type !== "ready" || state.counted.rowCount === 0}
           disabledReason={
             state.type === "ready"
               ? t("settings.organization.auditLogsEmpty")
@@ -271,7 +273,7 @@ const LogExportAction = ({
           loading={state.type === "running"}
           onClick={() => {
             if (state.type === "ready") {
-              onDownload(state.total, LOG_EXPORT_START);
+              onDownload(state.counted.rowCount, logExportStart(state.counted));
             }
           }}
         >

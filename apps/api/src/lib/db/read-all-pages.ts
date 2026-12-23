@@ -83,13 +83,10 @@ export const readAllPages = async <
 type WalkAuditLogPagesOptions<TRow, TError> = {
   /** Rows one statement fetches. */
   pageRows: number;
-  /** Where an earlier walk stopped, or null for the newest entry. */
-  after: string | null;
+  /** Where the count of the export was taken, or an earlier walk stopped. */
+  after: string;
   /** The entries after `cursor`, newest first and by `id` within an instant. */
-  readRows: (
-    cursor: string | null,
-    limit: number,
-  ) => Promise<Result<TRow[], TError>>;
+  readRows: (cursor: string, limit: number) => Promise<Result<TRow[], TError>>;
   cursorForRow: (row: TRow) => string;
   /** Takes one page before the next is read. */
   onPage: (rows: readonly TRow[]) => Promise<Result<void, TError>>;

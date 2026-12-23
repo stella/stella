@@ -205,7 +205,7 @@ export async function* deliverLogExport<TRow>({
       writeFile(upload, { file, monotonic, walk }),
     );
     const fileName =
-      part === 1
+      part === 1 && nextCursor === null
         ? `${FILE_BASE_NAME[content]}.${format}`
         : `${FILE_BASE_NAME[content]}-${String(part)}.${format}`;
     const downloadUrl = yield* Result.await(

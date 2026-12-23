@@ -37,6 +37,7 @@ import type { TestIds } from "@/api/tests/security/rls-helpers";
 import type { TestDatabase } from "@/api/tests/security/test-utils";
 
 import { createExportAuditLogs } from "./export";
+import countAuditLogs from "./export-count";
 import { queryAuditLogPage } from "./query";
 
 setDefaultTimeout(120_000);
@@ -185,22 +186,35 @@ const exportEntries = async (
   resourceId: string,
   resourceType: ChatAuditResourceType = AUDIT_RESOURCE_TYPE.CHAT_THREAD,
 ) => {
+  const context = {
+    memberRole: sessionMemberRole("owner"),
+    recordAuditEvent: unwrittenAuditRecorder,
+    request: new Request("http://localhost/v1/audit-logs/export"),
+    safeDb: reader,
+    session: { activeOrganizationId: ids.orgA, id: "session" },
+    user: { id: ids.userAdmin },
+  };
+  const counted = asTestRaw<{ rowCount: number; cursor: string }>(
+    await countAuditLogs.handler(
+      asTestRaw<Parameters<typeof countAuditLogs.handler>[0]>({
+        ...context,
+        query: { resourceType, resourceId },
+        route: "/v1/audit-logs/export/count" satisfies ApiRoutePath,
+      }),
+    ),
+  );
   const storage = createLogExportStorage();
   const result = await createExportAuditLogs(storage.dependencies).handler(
     asTestRaw<ExportContext>({
-      memberRole: sessionMemberRole("owner"),
-      query: { resourceType, resourceId },
-      recordAuditEvent: unwrittenAuditRecorder,
-      request: new Request("http://localhost/v1/audit-logs/export"),
+      ...context,
+      query: { resourceType, resourceId, cursor: counted.cursor },
       route: "/v1/audit-logs/export" satisfies ApiRoutePath,
-      safeDb: reader,
-      session: { activeOrganizationId: ids.orgA, id: "session" },
-      user: { id: ids.userAdmin },
     }),
   );
   const { key, text } = storage.onlyFile();
   expect(result).toMatchObject({
     downloadUrl: `https://storage.example.test/${key}`,
+    rowCount: counted.rowCount,
     nextCursor: null,
   });
   return text;

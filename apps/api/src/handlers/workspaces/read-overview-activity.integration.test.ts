@@ -33,12 +33,13 @@ import {
 import type { TestIds } from "@/api/tests/security/rls-helpers";
 import type { TestDatabase } from "@/api/tests/security/test-utils";
 
+import countOverviewActivityExport from "./count-overview-activity";
 import { createExportOverviewActivity } from "./export-overview-activity";
 import { toMatterActivityFilters } from "./matter-activity-query";
 import readOverviewActivity from "./read-overview-activity";
 import readOverviewActivityActors from "./read-overview-activity-actors";
 import {
-  countOverviewActivity,
+  readOverviewActivityExportStart,
   readOverviewActivityPage,
   walkOverviewActivity,
 } from "./read-overview-activity.query";
@@ -256,9 +257,16 @@ describe("matter overview activity", () => {
     expect(shown.length).toBeGreaterThan(1);
 
     const exported: MatterActivityItem[] = [];
+    const start = (await readOverviewActivityExportStart(options)).unwrap();
+    // Recorded while the export runs, as its own events are.
+    const later = await seedActivity({
+      organizationId: ids.orgA,
+      workspaceId: ids.wsA1,
+      userId: ids.userA1,
+    });
     const walked = await walkOverviewActivity({
       ...options,
-      cursor: null,
+      cursor: start.cursor,
       onPage: async (items) => {
         exported.push(...items);
         return await Promise.resolve(Result.ok(undefined));
@@ -270,7 +278,10 @@ describe("matter overview activity", () => {
       rowCount: shown.length,
       nextCursor: null,
     });
-    expect((await countOverviewActivity(options)).unwrap()).toBe(shown.length);
+    expect(start.rowCount).toBe(shown.length);
+    expect((await readActivityOfWorkspaceA1()).map(({ id }) => id)).toContain(
+      later,
+    );
   });
 
   test("reports the matter's own activity", async () => {
@@ -339,6 +350,17 @@ describe("matter overview activity", () => {
       user: { id: ids.userA1 },
       workspaceId: ids.wsA1,
     };
+    const counted = asTestRaw<{ rowCount: number; cursor: string }>(
+      await countOverviewActivityExport.handler(
+        asTestRaw<Parameters<typeof countOverviewActivityExport.handler>[0]>({
+          request: new Request("https://api.example.test/activity"),
+          route:
+            "/v1/workspaces/:workspaceId/overview/activity" satisfies ApiRoutePath,
+          ...context,
+          query: {},
+        }),
+      ),
+    );
     const exportFile = async (format: "csv" | "json") => {
       const storage = createLogExportStorage();
       const result = await createExportOverviewActivity(
@@ -353,7 +375,7 @@ describe("matter overview activity", () => {
           route:
             "/v1/workspaces/:workspaceId/overview/activity" satisfies ApiRoutePath,
           ...context,
-          query: { format },
+          query: { format, cursor: counted.cursor },
         }),
       );
       const file = storage.onlyFile();
@@ -361,6 +383,7 @@ describe("matter overview activity", () => {
       expect(result).toMatchObject({
         downloadUrl: `https://storage.example.test/${file.key}`,
         fileName: `matter-activity.${format}`,
+        rowCount: counted.rowCount,
         nextCursor: null,
       });
       return file;

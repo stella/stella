@@ -316,16 +316,12 @@ export function AuditLogsPage() {
             fetch: { signal },
             query: filter,
           }),
-        ).rowCount,
+        ),
       exportPart: async ({ cursor: after, part, signal }) =>
         unwrapApiResponse(
           await api["audit-logs"].export.get({
             fetch: { signal, timeoutMs: LOG_EXPORT_TIMEOUT_MS },
-            query: {
-              ...filter,
-              ...(after === null ? {} : { cursor: after }),
-              part,
-            },
+            query: { ...filter, cursor: after, part },
           }),
         ),
     });

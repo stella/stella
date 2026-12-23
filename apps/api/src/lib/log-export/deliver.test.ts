@@ -15,17 +15,19 @@ import { createScopedDbMock } from "@/api/tests/scoped-db-mock";
 
 const ORGANIZATION_ID = toSafeId<"organization">("organization_test");
 const PAGE_ROWS = 2;
+/** Where the count was taken: newer than every entry. */
+const START = "start";
 /** Newest first; the cursor is the entry itself. */
 const ENTRIES = ["5", "4", "3", "2", "1"];
 
 type ExportOptions = {
-  after?: string | null;
+  after?: string;
   part?: number;
   allowed?: boolean;
   /** Milliseconds the clock moves on with each look at it. */
   tick?: number;
   readRows?: (
-    cursor: string | null,
+    cursor: string,
     limit: number,
   ) => Promise<Result<string[], LogExportError>>;
 };
@@ -34,12 +36,12 @@ const readEntries: NonNullable<ExportOptions["readRows"]> = async (
   cursor,
   limit,
 ) => {
-  const start = cursor === null ? 0 : ENTRIES.indexOf(cursor) + 1;
+  const start = cursor === START ? 0 : ENTRIES.indexOf(cursor) + 1;
   return await Promise.resolve(Result.ok(ENTRIES.slice(start, start + limit)));
 };
 
 const runExport = async ({
-  after = null,
+  after = START,
   part = 1,
   allowed = true,
   tick = 0,
@@ -124,7 +126,7 @@ describe("delivering a log export", () => {
     const texts: string[] = [];
     const names: string[] = [];
     let rows = 0;
-    let after: string | null = null;
+    let after: string | null = START;
     let part = 1;
     do {
       const run: Awaited<ReturnType<typeof runExport>> = await runExport({
@@ -142,7 +144,7 @@ describe("delivering a log export", () => {
 
     expect(texts).toEqual(["head|0:5,4|end", "head|0:3,2|end", "head|0:1|end"]);
     expect(names).toEqual([
-      "audit-logs.csv",
+      "audit-logs-1.csv",
       "audit-logs-2.csv",
       "audit-logs-3.csv",
     ]);
@@ -153,7 +155,7 @@ describe("delivering a log export", () => {
     const failure = new HandlerError({ status: 503, message: "Unavailable" });
     const { result, events, files } = await runExport({
       readRows: async (cursor, limit) =>
-        cursor === null
+        cursor === START
           ? await readEntries(cursor, limit)
           : Result.err(failure),
     });

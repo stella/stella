@@ -6,6 +6,7 @@ import { toSafeId } from "@/api/lib/branded-types";
 import { createScopedDbMock } from "@/api/tests/scoped-db-mock";
 
 import { walkAuditLogLines } from "./export";
+import { auditLogCursor } from "./query";
 
 describe("exportAuditLogs", () => {
   test("exports the standard chat change projection", async () => {
@@ -60,7 +61,10 @@ describe("exportAuditLogs", () => {
       userId,
       featureAccessSnapshot: undefined,
       filter: {},
-      cursor: null,
+      cursor: auditLogCursor.encode(
+        "2026-07-16T13:00:00.000000Z",
+        "00000000-0000-0000-0000-000000000000",
+      ),
       onPage: async (lines) => {
         exported.push(...lines);
         return await Promise.resolve(Result.ok(undefined));

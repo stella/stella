@@ -89,12 +89,12 @@ export const countOverviewActivityExport = async ({
       fetch: { signal },
       query: toMatterActivityQuery(filters),
     });
-  return unwrapApiResponse(response).rowCount;
+  return unwrapApiResponse(response);
 };
 
 type ExportOverviewActivityOptions = {
-  /** Where the file before this one ended, or null for the first. */
-  cursor: string | null;
+  /** Where the export starts, or the file before this one ended. */
+  cursor: string;
   filters: MatterActivityFilters;
   format: "csv" | "json";
   part: number;
@@ -116,7 +116,7 @@ export const exportOverviewActivity = async ({
       fetch: { signal, timeoutMs: LOG_EXPORT_TIMEOUT_MS },
       query: {
         ...toMatterActivityQuery(filters),
-        ...(cursor === null ? {} : { cursor }),
+        cursor,
         format,
         part,
       },

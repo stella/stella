@@ -26,7 +26,10 @@ import type { FeatureAccessSnapshot } from "@/api/lib/feature-access/policy";
 import { LIMITS } from "@/api/lib/limits";
 import { deliverLogExport } from "@/api/lib/log-export/deliver";
 import type { LogExportDependencies } from "@/api/lib/log-export/deliver";
-import { logExportPartSchema } from "@/api/lib/log-export/part";
+import {
+  logExportCursorSchema,
+  logExportPartSchema,
+} from "@/api/lib/log-export/part";
 
 import {
   auditLogCursor,
@@ -45,6 +48,7 @@ const config = {
   mcp: { type: "internal", reason: "ui_navigation_state" },
   query: v.object({
     ...readAuditLogsQuerySchema.entries,
+    cursor: logExportCursorSchema,
     part: logExportPartSchema,
   }),
 } satisfies HandlerConfig;
@@ -55,8 +59,8 @@ type WalkAuditLogLinesOptions = {
   userId: SafeId<"user">;
   featureAccessSnapshot: FeatureAccessSnapshot | undefined;
   filter: Omit<AuditLogFilter, "cursor">;
-  /** Where an earlier file of the export ended, or null for the first. */
-  cursor: string | null;
+  /** Where the export starts, or the file before this one ended. */
+  cursor: string;
   onPage: (
     lines: readonly string[],
   ) => Promise<Result<void, HandlerError | SafeDbError>>;
@@ -99,7 +103,7 @@ export const walkAuditLogLines = async ({
             allOf(
               toAuditLogConditions({
                 organizationId,
-                filter: after === null ? filter : { ...filter, cursor: after },
+                filter: { ...filter, cursor: after },
               }),
             ),
           )
@@ -136,12 +140,9 @@ export const createExportAuditLogs = (
       user: actor,
       featureAccessSnapshot,
       recordAuditEvent,
-      query: { cursor = null, part = 1, ...filter },
+      query: { cursor, part = 1, ...filter },
     }) {
-      const invalid = validateAuditLogFilter({
-        ...filter,
-        ...(cursor === null ? {} : { cursor }),
-      });
+      const invalid = validateAuditLogFilter({ ...filter, cursor });
       if (invalid !== null) {
         return Result.err(
           new HandlerError({

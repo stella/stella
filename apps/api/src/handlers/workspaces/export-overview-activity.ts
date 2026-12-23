@@ -7,11 +7,13 @@ import { ACCOUNT_ACCESS, createSafeHandler } from "@/api/lib/api-handlers";
 import type { WorkspaceHandlerConfig } from "@/api/lib/api-handlers";
 import { AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
 import { escapeCSV } from "@/api/lib/csv";
-import { paginationCursorSchema } from "@/api/lib/custom-schema";
 import { readableMattersOfMember } from "@/api/lib/db/member-authority";
 import { deliverLogExport } from "@/api/lib/log-export/deliver";
 import type { LogExportDependencies } from "@/api/lib/log-export/deliver";
-import { logExportPartSchema } from "@/api/lib/log-export/part";
+import {
+  logExportCursorSchema,
+  logExportPartSchema,
+} from "@/api/lib/log-export/part";
 
 import {
   matterActivityFilterQueryProperties,
@@ -35,7 +37,7 @@ const config = {
   access: "read",
   query: v.object({
     ...matterActivityFilterQueryProperties,
-    cursor: v.exactOptional(paginationCursorSchema()),
+    cursor: logExportCursorSchema,
     format: v.picklist([...MATTER_ACTIVITY_EXPORT_FORMATS]),
     part: logExportPartSchema,
   }),
@@ -110,7 +112,7 @@ export const createExportOverviewActivity = (
   createSafeHandler(
     config,
     async function* ({
-      query: { cursor = null, format, part = 1, ...filterQuery },
+      query: { cursor, format, part = 1, ...filterQuery },
       recordAuditEvent,
       safeDb,
       session,

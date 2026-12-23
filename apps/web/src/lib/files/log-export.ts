@@ -15,21 +15,22 @@ type LogExportPart = {
   nextCursor: string | null;
 };
 
+/** The rows an export will hold, and the cursor it starts from. */
+export type LogExportCount = { rowCount: number; cursor: string };
+
 export type LogExportSource = {
-  countRows: (signal: AbortSignal) => Promise<number>;
+  countRows: (signal: AbortSignal) => Promise<LogExportCount>;
   exportPart: (request: {
-    cursor: string | null;
+    cursor: string;
     /** Counted from 1. */
     part: number;
     signal: AbortSignal;
   }) => Promise<LogExportPart>;
 };
 
-export const LOG_EXPORT_START: LogExportProgress = {
-  rowCount: 0,
-  files: 0,
-  cursor: null,
-};
+export const logExportStart = ({
+  cursor,
+}: LogExportCount): LogExportProgress => ({ rowCount: 0, files: 0, cursor });
 
 type RunLogExportOptions = Pick<LogExportSource, "exportPart"> & {
   /** What an earlier run delivered before it failed; those files stay. */
@@ -47,7 +48,7 @@ export const runLogExport = async ({
   onPart,
 }: RunLogExportOptions): Promise<void> => {
   let progress = from;
-  do {
+  while (progress.cursor !== null && !signal.aborted) {
     const part = await exportPart({
       cursor: progress.cursor,
       part: progress.files + 1,
@@ -62,5 +63,5 @@ export const runLogExport = async ({
       cursor: part.nextCursor,
     };
     onPart(part, progress);
-  } while (progress.cursor !== null && !signal.aborted);
+  }
 };

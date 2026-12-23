@@ -1,12 +1,12 @@
 import { Result } from "better-result";
 
-import { allOf } from "@/api/db/predicates";
-import { auditLogs } from "@/api/db/schema";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
+import { readLogExportStart } from "@/api/lib/log-export/start";
 
 import {
+  auditLogCursor,
   readAuditLogsQuerySchema,
   toAuditLogConditions,
   validateAuditLogFilter,
@@ -21,7 +21,7 @@ const config = {
   query: readAuditLogsQuerySchema,
 } satisfies HandlerConfig;
 
-/** How many entries an export with this filter holds, asked before it starts. */
+/** How many entries an export with this filter holds, and where it starts. */
 const countAuditLogs = createSafeRootHandler(
   config,
   async function* ({ safeDb, session, query }) {
@@ -35,21 +35,20 @@ const countAuditLogs = createSafeRootHandler(
         }),
       );
     }
-    const rowCount = yield* Result.await(
+    const start = yield* Result.await(
       safeDb(
         async (tx) =>
-          await tx.$count(
-            auditLogs,
-            allOf(
-              toAuditLogConditions({
-                organizationId: session.activeOrganizationId,
-                filter: query,
-              }),
-            ),
-          ),
+          await readLogExportStart({
+            tx,
+            conditions: toAuditLogConditions({
+              organizationId: session.activeOrganizationId,
+              filter: query,
+            }),
+            codec: auditLogCursor,
+          }),
       ),
     );
-    return Result.ok({ rowCount });
+    return Result.ok(start);
   },
 );
 

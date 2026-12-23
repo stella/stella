@@ -6,6 +6,8 @@ import { assertProperty } from "@stll/property-testing";
 
 import { walkAuditLogPages } from "@/api/lib/db/read-all-pages";
 
+const START = "start";
+
 type Entry = { at: number; id: number };
 
 /** An append-only log, newest first, whose entries can share an instant. */
@@ -13,12 +15,13 @@ const createLog = (instants: readonly number[]) => {
   const entries: Entry[] = instants
     .toSorted((left, right) => left - right)
     .map((at, id) => ({ at, id }));
+  const before = entries.length;
   const cursorOf = ({ at, id }: Entry) => `${String(at)}:${String(id)}`;
-  const readRows = async (cursor: string | null, limit: number) => {
+  const readRows = async (cursor: string, limit: number) => {
     const newestFirst = entries.toReversed();
     const start =
-      cursor === null
-        ? 0
+      cursor === START
+        ? newestFirst.length - before
         : newestFirst.findIndex((entry) => cursorOf(entry) === cursor) + 1;
     return await Promise.resolve(
       Result.ok(newestFirst.slice(start, start + limit)),
@@ -48,9 +51,10 @@ describe("walking the audit log", () => {
         async (instants, pageRows, pagesPerWalk) => {
           const log = createLog(instants);
           const expected = log.entries.toReversed();
+          log.append();
           const seen: Entry[] = [];
           const pageSizes: number[] = [];
-          const walkFrom = async (after: string | null) => {
+          const walkFrom = async (after: string) => {
             let pages = 0;
             const walked = await walkAuditLogPages<Entry, never>({
               pageRows,
@@ -70,7 +74,7 @@ describe("walking the audit log", () => {
             });
             return walked.unwrap();
           };
-          let walked = await walkFrom(null);
+          let walked = await walkFrom(START);
           let counted = walked.rowCount;
           while (walked.nextCursor !== null) {
             walked = await walkFrom(walked.nextCursor);
@@ -89,14 +93,14 @@ describe("walking the audit log", () => {
     const log = createLog([1, 2, 3]);
     const options = {
       pageRows: 2,
-      after: null,
+      after: START,
       cursorForRow: log.cursorOf,
       mayContinue: () => true,
     };
     const unread = await walkAuditLogPages<Entry, "unread">({
       ...options,
       readRows: async (cursor, limit) =>
-        cursor === null
+        cursor === START
           ? await log.readRows(cursor, limit)
           : Result.err("unread"),
       onPage: async () => await Promise.resolve(Result.ok(undefined)),

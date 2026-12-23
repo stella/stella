@@ -1,8 +1,10 @@
 import { Result } from "better-result";
 import { describe, expect, test } from "bun:test";
 
-import { LOG_EXPORT_START, runLogExport } from "@/lib/files/log-export";
+import { logExportStart, runLogExport } from "@/lib/files/log-export";
 import type { LogExportProgress } from "@/lib/files/log-export";
+
+const START = logExportStart({ rowCount: 5, cursor: "counted" });
 
 const FILES = [
   { downloadUrl: "/first", rowCount: 3, nextCursor: "after-first" },
@@ -11,16 +13,10 @@ const FILES = [
 
 /** Answers with the files in turn; `failing` parts fail the first time. */
 const createSource = (failing: ReadonlySet<number> = new Set()) => {
-  const asked: { cursor: string | null; part: number }[] = [];
+  const asked: { cursor: string; part: number }[] = [];
   return {
     asked,
-    exportPart: async ({
-      cursor,
-      part,
-    }: {
-      cursor: string | null;
-      part: number;
-    }) => {
+    exportPart: async ({ cursor, part }: { cursor: string; part: number }) => {
       const isFirstTry = !asked.some((request) => request.part === part);
       asked.push({ cursor, part });
       const file = FILES.at(part - 1);
@@ -36,10 +32,10 @@ describe("running a log export", () => {
   test("asks for each file once and counts every row", async () => {
     const source = createSource();
     const saved: string[] = [];
-    let last: LogExportProgress = LOG_EXPORT_START;
+    let last: LogExportProgress = START;
     await runLogExport({
       exportPart: source.exportPart,
-      from: LOG_EXPORT_START,
+      from: START,
       signal: new AbortController().signal,
       onPart: ({ downloadUrl }, progress) => {
         saved.push(downloadUrl);
@@ -49,7 +45,7 @@ describe("running a log export", () => {
 
     expect(saved).toEqual(["/first", "/second"]);
     expect(source.asked).toEqual([
-      { cursor: null, part: 1 },
+      { cursor: "counted", part: 1 },
       { cursor: "after-first", part: 2 },
     ]);
     expect(last).toEqual({ rowCount: 5, files: 2, cursor: null });
@@ -58,7 +54,7 @@ describe("running a log export", () => {
   test("goes on after a failure without repeating a delivered file", async () => {
     const source = createSource(new Set([2]));
     const saved: string[] = [];
-    let last: LogExportProgress = LOG_EXPORT_START;
+    let last: LogExportProgress = START;
     const run = async () =>
       await runLogExport({
         exportPart: source.exportPart,
@@ -82,10 +78,10 @@ describe("running a log export", () => {
     const controller = new AbortController();
     await runLogExport({
       exportPart: source.exportPart,
-      from: LOG_EXPORT_START,
+      from: START,
       signal: controller.signal,
       onPart: () => controller.abort(),
     });
-    expect(source.asked).toEqual([{ cursor: null, part: 1 }]);
+    expect(source.asked).toEqual([{ cursor: "counted", part: 1 }]);
   });
 });
