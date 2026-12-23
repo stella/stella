@@ -1385,19 +1385,21 @@
     "connectWhy": "Näete siin oma toimikuid ja salvestate dokumendid otse neisse tagasi.",
     "continue": "Jätka",
     "dictationAccessibility": "Et kirjutada, mida ütlete",
-    "dictationDownloadContinues": "Võite jätkata. Allalaadimine jätkub taustal.",
     "dictationFailed": "stella desktop ei saanud dikteerimist sisse lülitada. Proovige uuesti.",
     "dictationMicrophone": "Et teid kuulda",
     "dictationSetup": {
       "cleanup": {
-        "cloud": "Parandab vead ja vorminduse. Teie tekst saadetakse teie organisatsiooni tehisintellekti teenusepakkujale.",
-        "computer": "Parandab vead ja vorminduse teie enda Claude’i kontoga, või kui Claude pole saadaval, teie organisatsiooni tehisintellekti teenusepakkuja kaudu."
+        "body": "Parandab vead ja vorminduse ning jätab välja selle, mille tagasi võtate.",
+        "cloud": "Teie tekst saadetakse teie organisatsiooni tehisintellekti teenusepakkujale.",
+        "computer": "Kasutab teie enda Claude’i kontot, või kui Claude pole saadaval, teie organisatsiooni tehisintellekti teenusepakkujat.",
+        "title": "Laske dikteeritud tekst parandada"
       },
       "microphone": {
         "body": "Hoidke all {shortcut}, rääkige ja laske lahti. Tekst ilmub sinna, kuhu kirjutate.",
         "title": "Rääkige tippimise asemel"
       },
       "screens": {
+        "cleanup": "Parandamine",
         "microphone": "Mikrofon",
         "transcription": "Transkribeerimine"
       },
@@ -1407,6 +1409,7 @@
         "cloudBody": "Parem kvaliteet. Heli saadetakse tehisintellekti teenusepakkujale; stella seda ei salvesta.",
         "cloudTitle": "stella AI",
         "downloadModel": "Laadi alla kõnemudel ({size} MB)",
+        "downloading": "Allalaadimine: {percent}%. Võite samal ajal jätkata.",
         "localBody": "Töötab võrguühenduseta. Heli ei lahku kunagi sellest arvutist.",
         "localTitle": "Selles arvutis",
         "title": "Kus teie kõne tekstiks muudetakse?",
@@ -1457,7 +1460,7 @@
       "clip": "Üürileandja tagastab tagatisraha 30 päeva jooksul.",
       "draftReady": "Ajakanne on ülevaatamiseks valmis",
       "entry": "Vaadatud üle üürilepingu projekt ja tehtud ettepanekud tagatisraha punkti muutmiseks.",
-      "heard": "ee noh palun saatke mulle see see allkirjastatud üürileping reedeks reedeks",
+      "heard": "palun saatke mulle allkirjastatud üürileping neljapäevaks see tähendab reedeks",
       "matterEmployment": "Töövaidlus",
       "matterShares": "Osaluse ost",
       "matterTrademark": "Kaubamärgi registreerimine",

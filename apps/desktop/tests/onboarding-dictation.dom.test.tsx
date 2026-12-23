@@ -64,7 +64,7 @@ type View = Awaited<ReturnType<typeof renderSetup>>;
 
 /** Clicks Continue until `title` heads the step. */
 const continueTo = async (view: View, title: string) => {
-  for (let screen = 0; screen < 2; screen += 1) {
+  for (let screen = 0; screen < 3; screen += 1) {
     if (view.queryByRole("heading", { level: 1, name: title }) !== null) {
       return;
     }
@@ -121,6 +121,7 @@ test("the first screen names the macOS shortcut and asks for the microphone, the
   expect(steps.map((step) => step.textContent)).toEqual([
     setup.screens.microphone,
     setup.screens.transcription,
+    setup.screens.cleanup,
   ]);
   expect(steps[0]?.getAttribute("aria-current")).toBe("step");
 });
@@ -211,7 +212,8 @@ test("without stella AI the transcription screen offers this computer alone, wit
     }),
   );
 
-  await view.findByText(dictation.downloading.replace("{percent}", "0"));
+  const progress = setup.transcription.downloading;
+  await view.findByText(progress.replace("{percent}", "0"));
   native.dictation = {
     ...DICTATION_ON,
     model: { received: 370_181_584, status: "downloading", total: 740_363_168 },
@@ -219,8 +221,7 @@ test("without stella AI the transcription screen offers this computer alone, wit
   await act(async () => {
     await emit("dictation-changed");
   });
-  await view.findByText(dictation.downloading.replace("{percent}", "50"));
-  await view.findByText(onboarding.dictationDownloadContinues);
+  await view.findByText(progress.replace("{percent}", "50"));
 });
 
 test("a model already in place is not offered for download again", async () => {
@@ -250,16 +251,11 @@ test("stella AI is suggested where the account can use it, and nothing is saved 
   expect(sentCommands(native)).not.toContain("dictation_set_destination");
 
   fireEvent.click(view.getByRole("button", { name: onboarding.continue }));
-  await waitFor(() => {
-    expect(native.calls).toContainEqual(advanced("continue"));
-  });
+  await view.findByRole("heading", { level: 1, name: setup.cleanup.title });
   expect(native.calls).toContainEqual({
     args: { destination: "cloud" },
     command: "dictation_set_destination",
   });
-  expect(
-    sentCommands(native).indexOf("dictation_set_destination"),
-  ).toBeLessThan(sentCommands(native).indexOf("onboarding_advance"));
 });
 
 test("a suggestion that cannot be saved keeps the screen, says so and can be skipped", async () => {
@@ -350,9 +346,7 @@ test("a destination the user picked is shown, not the suggestion, and not saved 
 
   expect(radio(view, "local").checked).toBe(true);
   fireEvent.click(view.getByRole("button", { name: onboarding.continue }));
-  await waitFor(() => {
-    expect(native.calls).toContainEqual(advanced("continue"));
-  });
+  await view.findByRole("heading", { level: 1, name: setup.cleanup.title });
   expect(sentCommands(native)).not.toContain("dictation_set_destination");
 });
 
@@ -414,15 +408,19 @@ test("stella AI turned off by the organization shows who decided and cannot be c
   await continueTo(view, setup.transcription.title);
 
   await view.findByText(onboarding.setByOrganization);
+  // Why it is not offered stands in place of what it would do.
+  expect(view.queryByText(setup.transcription.cloudBody)).toBeNull();
   expect(radio(view, "cloud").disabled).toBe(true);
   expect(radio(view, "cloud").checked).toBe(false);
   expect(radio(view, "local").checked).toBe(true);
 });
 
-test("the transcription screen shows AI cleanup, on by default, and turns it off", async () => {
+test("the cleanup screen shows AI cleanup, on by default, and turns it off", async () => {
   const native = nativeSide({ dictation: DICTATION_ON });
   const view = await renderSetup(native);
   await continueTo(view, setup.transcription.titleLocal);
+  expect(view.queryByRole("switch")).toBeNull();
+  await continueTo(view, setup.cleanup.title);
 
   const toggle = await view.findByRole("switch", {
     name: dictation.cleanup.title,
@@ -440,11 +438,27 @@ test("the transcription screen shows AI cleanup, on by default, and turns it off
   });
 });
 
-test("the last screen ends the step with Continue; there is nothing to skip", async () => {
-  const native = nativeSide({ dictation: DICTATION_ON });
+test("a role that may not use AI is not asked about cleanup", async () => {
+  const native = nativeSide({
+    dictation: { ...DICTATION_ON, cleanupComputerMiss: "notPermitted" },
+  });
   const view = await renderSetup(native);
   await continueTo(view, setup.transcription.titleLocal);
 
+  expect(view.queryByText(setup.screens.cleanup)).toBeNull();
+  fireEvent.click(view.getByRole("button", { name: onboarding.continue }));
+  await waitFor(() => {
+    expect(native.calls).toContainEqual(advanced("continue"));
+  });
+});
+
+test("past the microphone a choice is on view, and only Continue saves it: there is nothing to skip", async () => {
+  const native = nativeSide({ dictation: DICTATION_ON });
+  const view = await renderSetup(native);
+  await continueTo(view, setup.transcription.titleLocal);
+  expect(view.queryByRole("button", { name: onboarding.skipRest })).toBeNull();
+
+  await continueTo(view, setup.cleanup.title);
   expect(view.queryByRole("button", { name: onboarding.skipRest })).toBeNull();
   fireEvent.click(view.getByRole("button", { name: onboarding.continue }));
   await waitFor(() => {
@@ -569,7 +583,7 @@ test("dictation that arrives after setup walks the same screens and closes once"
 
   await findByRole("heading", { level: 1, name: setup.microphone.title });
   await findByText(onboarding.introduceDictationTitle);
-  expect(container.querySelectorAll("[data-slot=step]")).toHaveLength(2);
+  expect(container.querySelectorAll("[data-slot=step]")).toHaveLength(3);
   // Nothing comes before it in this window.
   expect(queryByRole("button", { name: onboarding.back })).toBeNull();
   fireEvent.click(await findByRole("button", { name: onboarding.later }));
@@ -595,12 +609,18 @@ test("the introduction ends in Done on the same screens, with Settings one click
   expect(screenNames(view)).toEqual([
     setup.screens.microphone,
     setup.screens.transcription,
+    setup.screens.cleanup,
   ]);
   fireEvent.click(view.getByRole("button", { name: onboarding.continue }));
   await view.findByRole("heading", {
     level: 1,
     name: setup.transcription.titleLocal,
   });
+  // Leaving for Settings here would skip the screen that follows.
+  expect(
+    view.queryByRole("button", { name: onboarding.openSettings }),
+  ).toBeNull();
+  await continueTo(view, setup.cleanup.title);
 
   view.getByRole("button", { name: onboarding.openSettings });
   fireEvent.click(view.getByRole("button", { name: onboarding.done }));

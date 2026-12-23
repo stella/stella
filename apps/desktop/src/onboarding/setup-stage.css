@@ -22,8 +22,10 @@
   [data-setup-caret] {
     animation: setup-caret 1100ms steps(1) infinite;
   }
+  /* Not `both`: an animation that still holds the opacity keeps a dropped
+   * word from fading, so it would go before it is seen crossed out. */
   [data-spoken-word] {
-    animation: setup-word 180ms ease-out both;
+    animation: setup-word 180ms ease-out backwards;
   }
   [data-setup-connection="waiting"] [data-setup-connection-pulse] {
     animation: setup-connection-travel 1500ms ease-in-out infinite alternate;

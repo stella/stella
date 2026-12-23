@@ -1385,19 +1385,21 @@
     "connectWhy": "Uvidíte tu své spisy a dokumenty uložíte rovnou zpět do nich.",
     "continue": "Pokračovat",
     "dictationAccessibility": "K napsání toho, co řeknete",
-    "dictationDownloadContinues": "Můžete pokračovat. Stahování poběží na pozadí.",
     "dictationFailed": "stella desktop nemohl zapnout diktování. Zkuste to znovu.",
     "dictationMicrophone": "Aby vás bylo slyšet",
     "dictationSetup": {
       "cleanup": {
-        "cloud": "Opraví chyby a formátování. Text se odesílá poskytovateli AI vaší organizace.",
-        "computer": "Opraví chyby a formátování pomocí vašeho vlastního účtu Claude, nebo přes poskytovatele AI vaší organizace, když Claude není dostupný."
+        "body": "Opraví chyby a formátování a vynechá, co vezmete zpět.",
+        "cloud": "Text se odesílá poskytovateli AI vaší organizace.",
+        "computer": "Používá váš vlastní účet Claude, nebo poskytovatele AI vaší organizace, když Claude není dostupný.",
+        "title": "Nechte si diktát upravit"
       },
       "microphone": {
         "body": "Podržte {shortcut}, mluvte a pusťte. Text se objeví tam, kde píšete.",
         "title": "Mluvte místo psaní"
       },
       "screens": {
+        "cleanup": "Úprava",
         "microphone": "Mikrofon",
         "transcription": "Přepis"
       },
@@ -1407,6 +1409,7 @@
         "cloudBody": "Vyšší kvalita. Zvuk se posílá poskytovateli AI; stella ho neukládá.",
         "cloudTitle": "stella AI",
         "downloadModel": "Stáhnout řečový model ({size} MB)",
+        "downloading": "Stahuje se: {percent} %. Zatím můžete pokračovat.",
         "localBody": "Funguje offline. Zvuk nikdy neopustí tento počítač.",
         "localTitle": "Na tomto počítači",
         "title": "Kde se řeč převádí na text?",
@@ -1457,7 +1460,7 @@
       "clip": "Pronajímatel vrátí jistotu do 30 dnů.",
       "draftReady": "Časový záznam ke kontrole",
       "entry": "Kontrola návrhu nájemní smlouvy a návrh změn ustanovení o jistotě.",
-      "heard": "ehm no pošlete mi prosím tu tu podepsanou nájemní smlouvu do do pátku",
+      "heard": "pošlete mi prosím podepsanou nájemní smlouvu do čtvrtka teda do pátku",
       "matterEmployment": "Pracovněprávní spor",
       "matterShares": "Koupě akcií",
       "matterTrademark": "Registrace ochranné známky",

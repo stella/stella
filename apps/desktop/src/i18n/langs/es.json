@@ -1385,19 +1385,21 @@
     "connectWhy": "Vea aquí sus asuntos y guarde los documentos directamente en ellos.",
     "continue": "Continuar",
     "dictationAccessibility": "Para escribir lo que dice",
-    "dictationDownloadContinues": "Puede continuar. La descarga sigue en segundo plano.",
     "dictationFailed": "stella desktop no pudo activar el dictado. Inténtelo de nuevo.",
     "dictationMicrophone": "Para oírle",
     "dictationSetup": {
       "cleanup": {
-        "cloud": "Corrige errores y formato. Su texto se envía al proveedor de IA de su organización.",
-        "computer": "Corrige errores y formato con su propia cuenta de Claude, o con el proveedor de IA de su organización si Claude no está disponible."
+        "body": "Corrige errores y formato, y omite lo que se rectifica al hablar.",
+        "cloud": "Su texto se envía al proveedor de IA de su organización.",
+        "computer": "Usa su propia cuenta de Claude, o el proveedor de IA de su organización si Claude no está disponible.",
+        "title": "Corrija lo que dicta"
       },
       "microphone": {
         "body": "Mantenga pulsado {shortcut}, hable y suelte. El texto aparece donde escribe.",
         "title": "Hable en vez de teclear"
       },
       "screens": {
+        "cleanup": "Corrección",
         "microphone": "Micrófono",
         "transcription": "Transcripción"
       },
@@ -1407,6 +1409,7 @@
         "cloudBody": "Mayor calidad. El audio se envía a un proveedor de IA; stella no lo guarda.",
         "cloudTitle": "stella IA",
         "downloadModel": "Descargar modelo de voz ({size} MB)",
+        "downloading": "Descargando: {percent} %. Puede continuar mientras tanto.",
         "localBody": "Funciona sin conexión. El audio nunca sale de este ordenador.",
         "localTitle": "En este ordenador",
         "title": "¿Dónde se convierte su voz en texto?",
@@ -1457,7 +1460,7 @@
       "clip": "El arrendador devolverá la fianza en un plazo de 30 días.",
       "draftReady": "Registro de tiempo listo para revisar",
       "entry": "Revisión del borrador de arrendamiento y propuesta de cambios en la cláusula de fianza.",
-      "heard": "eh bueno envíeme por favor el el contrato de arrendamiento firmado para para el viernes",
+      "heard": "envíeme por favor el contrato de arrendamiento firmado para el jueves perdón para el viernes",
       "matterEmployment": "Conflicto laboral",
       "matterShares": "Compra de participaciones",
       "matterTrademark": "Registro de marca",

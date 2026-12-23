@@ -35,7 +35,7 @@ import type {
   DictationDestinationChoice,
   DictationSetupScreen,
 } from "./dictation-setup-steps";
-import { CleanupScene, SpeakScene } from "./SetupScenes";
+import { CleanupScene, SpeakScene, TranscriptionScene } from "./SetupScenes";
 import {
   ChoiceCard,
   ChoiceGroup,
@@ -91,6 +91,8 @@ export const DictationSetupScreenBody = ({
           snapshot={snapshot}
         />
       );
+    case "cleanup":
+      return <CleanupScreen controls={controls} snapshot={snapshot} />;
     default:
       screen satisfies never;
       return panic("Unknown dictation setup screen.");
@@ -220,7 +222,7 @@ const TranscriptionScreen = ({
   const offersCloud = snapshot.cloudAccess !== "unavailable";
   return (
     <>
-      <CleanupScene cleanup={snapshot.cleanup} destination={destination} />
+      <TranscriptionScene destination={destination} />
       <ScreenHeader
         body={offersCloud ? t("body") : t("bodyLocal")}
         title={offersCloud ? t("title") : t("titleLocal")}
@@ -256,7 +258,6 @@ const TranscriptionScreen = ({
             value={"local" satisfies DictationDestinationChoice}
           />
         </ChoiceGroup>
-        <CleanupChoice controls={controls} snapshot={snapshot} />
       </ScreenContent>
     </>
   );
@@ -379,7 +380,7 @@ const LocalModel = ({ controls, model, modelBytes }: LocalModelProps) => {
     return (
       <div className="flex flex-col gap-2">
         <p className="text-sm tabular-nums" role="status">
-          {dictationT("downloading", { percent })}
+          {t("dictationSetup.transcription.downloading", { percent })}
         </p>
         <div
           aria-hidden="true"
@@ -390,9 +391,6 @@ const LocalModel = ({ controls, model, modelBytes }: LocalModelProps) => {
             style={{ width: `${percent}%` }}
           />
         </div>
-        <p className="text-muted-foreground text-xs">
-          {t("dictationDownloadContinues")}
-        </p>
       </div>
     );
   }
@@ -411,8 +409,8 @@ const LocalModel = ({ controls, model, modelBytes }: LocalModelProps) => {
     return download;
   }
   return (
-    <div className="flex flex-wrap items-center justify-between gap-3">
-      <p className="text-muted-foreground min-w-0 flex-1 text-sm">
+    <div className="flex flex-col items-start gap-2">
+      <p className="text-muted-foreground text-sm">
         {dictationT("downloadFailed")}
       </p>
       {download}
@@ -420,19 +418,25 @@ const LocalModel = ({ controls, model, modelBytes }: LocalModelProps) => {
   );
 };
 
-/** AI cleanup beside the transcription choice: whether the text goes to
- *  the organization's AI model as well. */
-const CleanupChoice = ({ controls, snapshot }: ScreenProps) => {
+/** 3. Whether AI cleans the text up before it is typed, and where the text
+ *  goes for that. */
+const CleanupScreen = ({ controls, snapshot }: ScreenProps) => {
   const t = useTranslations("onboarding.dictationSetup.cleanup");
   const dictationT = useTranslations("dictation");
   return (
-    <SwitchCard
-      checked={snapshot.cleanup}
-      description={usesComputer(snapshot) ? t("computer") : t("cloud")}
-      onChange={(enabled) => {
-        void controls.setCleanup(enabled);
-      }}
-      title={dictationT("cleanup.title")}
-    />
+    <>
+      <CleanupScene cleanup={snapshot.cleanup} />
+      <ScreenHeader body={t("body")} title={t("title")} />
+      <ScreenContent>
+        <SwitchCard
+          checked={snapshot.cleanup}
+          description={usesComputer(snapshot) ? t("computer") : t("cloud")}
+          onChange={(enabled) => {
+            void controls.setCleanup(enabled);
+          }}
+          title={dictationT("cleanup.title")}
+        />
+      </ScreenContent>
+    </>
   );
 };

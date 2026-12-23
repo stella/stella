@@ -1385,19 +1385,21 @@
     "connectWhy": "Veja seus casos aqui e salve documentos direto neles.",
     "continue": "Continuar",
     "dictationAccessibility": "Para digitar o que você diz",
-    "dictationDownloadContinues": "Você pode continuar. O download segue em segundo plano.",
     "dictationFailed": "O stella desktop não conseguiu ativar o ditado. Tente novamente.",
     "dictationMicrophone": "Para ouvir você",
     "dictationSetup": {
       "cleanup": {
-        "cloud": "Corrige erros e formatação. Seu texto é enviado ao provedor de IA da sua organização.",
-        "computer": "Corrige erros e formatação com sua própria conta Claude, ou com o provedor de IA da sua organização quando o Claude não está disponível."
+        "body": "Corrige erros e formatação e remove o que você retifica.",
+        "cloud": "Seu texto é enviado ao provedor de IA da sua organização.",
+        "computer": "Usa sua própria conta Claude, ou o provedor de IA da sua organização quando o Claude não está disponível.",
+        "title": "Revise o que você dita"
       },
       "microphone": {
         "body": "Segure {shortcut}, fale e solte. O texto aparece onde você digita.",
         "title": "Fale em vez de digitar"
       },
       "screens": {
+        "cleanup": "Revisão",
         "microphone": "Microfone",
         "transcription": "Transcrição"
       },
@@ -1407,6 +1409,7 @@
         "cloudBody": "Qualidade superior. O áudio é enviado a um provedor de IA; a stella não o armazena.",
         "cloudTitle": "stella IA",
         "downloadModel": "Baixar modelo de fala ({size} MB)",
+        "downloading": "Baixando: {percent}%. Você já pode continuar.",
         "localBody": "Funciona offline. O áudio nunca sai deste computador.",
         "localTitle": "Neste computador",
         "title": "Onde sua fala vira texto?",
@@ -1457,7 +1460,7 @@
       "clip": "O locador deverá devolver a caução no prazo de 30 dias.",
       "draftReady": "Lançamento pronto para revisão",
       "entry": "Revisão da minuta do contrato de locação e proposta de alterações na cláusula de caução.",
-      "heard": "é então por favor me envie o o contrato de locação assinado até até sexta",
+      "heard": "por favor me envie o contrato de locação assinado até quinta quer dizer até sexta",
       "matterEmployment": "Disputa trabalhista",
       "matterShares": "Compra de participação",
       "matterTrademark": "Registro de marca",

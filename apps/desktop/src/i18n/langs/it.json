@@ -1385,19 +1385,21 @@
     "connectWhy": "Vedi qui le tue pratiche e salva i documenti direttamente al loro interno.",
     "continue": "Continua",
     "dictationAccessibility": "Per scrivere ciò che dici",
-    "dictationDownloadContinues": "Puoi continuare. Il download prosegue in background.",
     "dictationFailed": "stella desktop non è riuscita ad attivare la dettatura. Riprova.",
     "dictationMicrophone": "Per sentirti",
     "dictationSetup": {
       "cleanup": {
-        "cloud": "Corregge errori e formattazione. Il testo viene inviato al provider AI della tua organizzazione.",
-        "computer": "Corregge errori e formattazione con il tuo account Claude, o con il provider AI della tua organizzazione se Claude non è disponibile."
+        "body": "Corregge errori e formattazione e toglie ciò che rettifichi.",
+        "cloud": "Il testo viene inviato al provider AI della tua organizzazione.",
+        "computer": "Usa il tuo account Claude, o il provider AI della tua organizzazione se Claude non è disponibile.",
+        "title": "Pulisci ciò che detti"
       },
       "microphone": {
         "body": "Tieni premuto {shortcut}, parla e rilascia. Il testo appare dove stai scrivendo.",
         "title": "Parla invece di digitare"
       },
       "screens": {
+        "cleanup": "Pulizia del testo",
         "microphone": "Microfono",
         "transcription": "Trascrizione"
       },
@@ -1407,6 +1409,7 @@
         "cloudBody": "Qualità superiore. L’audio viene inviato a un provider AI; stella non lo conserva.",
         "cloudTitle": "stella AI",
         "downloadModel": "Scarica il modello vocale ({size} MB)",
+        "downloading": "Download in corso: {percent}%. Intanto puoi continuare.",
         "localBody": "Funziona offline. L’audio non lascia mai questo computer.",
         "localTitle": "Su questo computer",
         "title": "Dove viene trascritta la tua voce?",
@@ -1457,7 +1460,7 @@
       "clip": "Il locatore restituisce il deposito cauzionale entro 30 giorni.",
       "draftReady": "Registrazione del tempo da rivedere",
       "entry": "Esaminata la bozza di locazione e proposte modifiche alla clausola sul deposito cauzionale.",
-      "heard": "ehm allora per favore mandami il il contratto di locazione firmato entro entro venerdì",
+      "heard": "per favore mandami il contratto di locazione firmato entro giovedì anzi entro venerdì",
       "matterEmployment": "Controversia di lavoro",
       "matterShares": "Acquisizione di quote",
       "matterTrademark": "Registrazione marchio",

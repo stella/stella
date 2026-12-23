@@ -1,6 +1,8 @@
 import { describe, expect, test } from "bun:test";
 import path from "node:path";
 
+import { acceptDictationCleanup } from "@stll/api-contract/dictation-cleanup-model";
+
 import {
   alignSpokenWords,
   dictationFilm,
@@ -30,6 +32,16 @@ describe("the dictation film", () => {
         words.filter(({ typed }) => typed === null).length,
         file,
       ).toBeGreaterThan(1);
+    }
+  });
+
+  test("the typed sentence is an answer cleanup accepts for the words said", () => {
+    for (const { file, scenes } of catalogs) {
+      const accepted = acceptDictationCleanup(
+        { segments: [{ bold: false, text: scenes.typed, type: "text" }] },
+        { transcript: scenes.heard },
+      );
+      expect(accepted.isOk(), file).toBe(true);
     }
   });
 

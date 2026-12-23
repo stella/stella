@@ -1385,19 +1385,21 @@
     "connectWhy": "Matykite čia savo bylas ir išsaugokite dokumentus tiesiai į jas.",
     "continue": "Tęsti",
     "dictationAccessibility": "Kad įrašytų, ką sakote",
-    "dictationDownloadContinues": "Galite tęsti. Atsisiuntimas vyks fone.",
     "dictationFailed": "stella desktop nepavyko įjungti diktavimo. Bandykite dar kartą.",
     "dictationMicrophone": "Kad jus girdėtų",
     "dictationSetup": {
       "cleanup": {
-        "cloud": "Ištaiso klaidas ir formatavimą. Jūsų tekstas siunčiamas jūsų organizacijos DI paslaugų teikėjui.",
-        "computer": "Ištaiso klaidas ir formatavimą naudodama jūsų Claude paskyrą arba, kai Claude nepasiekiamas, jūsų organizacijos DI paslaugų teikėją."
+        "body": "Ištaiso klaidas bei formatavimą ir praleidžia tai, ką atšaukiate.",
+        "cloud": "Jūsų tekstas siunčiamas jūsų organizacijos DI paslaugų teikėjui.",
+        "computer": "Naudoja jūsų Claude paskyrą arba, kai Claude nepasiekiamas, jūsų organizacijos DI paslaugų teikėją.",
+        "title": "Pataisykite padiktuotą tekstą"
       },
       "microphone": {
         "body": "Laikykite {shortcut}, kalbėkite ir atleiskite. Tekstas atsiranda ten, kur rašote.",
         "title": "Kalbėkite, užuot rašę"
       },
       "screens": {
+        "cleanup": "Taisymas",
         "microphone": "Mikrofonas",
         "transcription": "Perrašymas"
       },
@@ -1407,6 +1409,7 @@
         "cloudBody": "Aukštesnė kokybė. Garsas siunčiamas DI paslaugų teikėjui; stella jo nesaugo.",
         "cloudTitle": "stella DI",
         "downloadModel": "Atsisiųsti kalbos modelį ({size} MB)",
+        "downloading": "Atsisiunčiama: {percent} %. Tuo metu galite tęsti.",
         "localBody": "Veikia be interneto. Garsas niekada nepalieka šio kompiuterio.",
         "localTitle": "Šiame kompiuteryje",
         "title": "Kur jūsų kalba paverčiama tekstu?",
@@ -1457,7 +1460,7 @@
       "clip": "Nuomotojas grąžina užstatą per 30 dienų.",
       "draftReady": "Laiko įrašą galima peržiūrėti",
       "entry": "Peržiūrėtas nuomos sutarties projektas ir pasiūlyti užstato sąlygos pakeitimai.",
-      "heard": "ėė tai prašau atsiųsti man tą tą pasirašytą nuomos sutartį iki iki penktadienio",
+      "heard": "prašau atsiųsti man pasirašytą nuomos sutartį iki ketvirtadienio tiksliau iki penktadienio",
       "matterEmployment": "Darbo ginčas",
       "matterShares": "Akcijų pirkimas",
       "matterTrademark": "Prekių ženklo registracija",

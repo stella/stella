@@ -1385,19 +1385,21 @@
     "connectWhy": "Skatiet šeit savas lietas un saglabājiet dokumentus tieši tajās.",
     "continue": "Turpināt",
     "dictationAccessibility": "Lai ierakstītu teikto",
-    "dictationDownloadContinues": "Varat turpināt. Lejupielāde turpinās fonā.",
     "dictationFailed": "stella desktop neizdevās ieslēgt diktēšanu. Mēģiniet vēlreiz.",
     "dictationMicrophone": "Lai jūs dzirdētu",
     "dictationSetup": {
       "cleanup": {
-        "cloud": "Izlabo kļūdas un formatējumu. Jūsu teksts tiek nosūtīts jūsu organizācijas AI pakalpojumu sniedzējam.",
-        "computer": "Izlabo kļūdas un formatējumu, izmantojot jūsu Claude kontu vai, ja Claude nav pieejams, jūsu organizācijas AI pakalpojumu sniedzēju."
+        "body": "Izlabo kļūdas un formatējumu un izlaiž to, ko atsaucat.",
+        "cloud": "Jūsu teksts tiek nosūtīts jūsu organizācijas AI pakalpojumu sniedzējam.",
+        "computer": "Izmanto jūsu Claude kontu vai, ja Claude nav pieejams, jūsu organizācijas AI pakalpojumu sniedzēju.",
+        "title": "Labojiet nodiktēto tekstu"
       },
       "microphone": {
         "body": "Turiet {shortcut}, runājiet un atlaidiet. Teksts parādās tur, kur rakstāt.",
         "title": "Runājiet, nevis rakstiet"
       },
       "screens": {
+        "cleanup": "Labošana",
         "microphone": "Mikrofons",
         "transcription": "Transkripcija"
       },
@@ -1407,6 +1409,7 @@
         "cloudBody": "Augstāka kvalitāte. Audio tiek nosūtīts AI pakalpojumu sniedzējam; stella to neglabā.",
         "cloudTitle": "stella AI",
         "downloadModel": "Lejupielādēt runas modeli ({size} MB)",
+        "downloading": "Lejupielāde: {percent}%. Tikmēr varat turpināt.",
         "localBody": "Darbojas bezsaistē. Audio nekad neatstāj šo datoru.",
         "localTitle": "Šajā datorā",
         "title": "Kur jūsu runa tiek pārvērsta tekstā?",
@@ -1457,7 +1460,7 @@
       "clip": "Iznomātājs atmaksā drošības naudu 30 dienu laikā.",
       "draftReady": "Laika ieraksts gatavs pārskatīšanai",
       "entry": "Pārskatīts nomas līguma projekts un ierosināti grozījumi drošības naudas punktā.",
-      "heard": "ē nu lūdzu atsūtiet man to to parakstīto nomas līgumu līdz līdz piektdienai",
+      "heard": "lūdzu atsūtiet man parakstīto nomas līgumu līdz ceturtdienai pareizāk sakot līdz piektdienai",
       "matterEmployment": "Darba strīds",
       "matterShares": "Akciju iegāde",
       "matterTrademark": "Preču zīmes reģistrācija",

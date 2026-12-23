@@ -12,6 +12,7 @@ import {
 import type { Permission } from "../shared/permissions";
 import { DESKTOP_PLATFORM } from "../shared/use-clipboard-shortcut";
 import {
+  applicableDictationScreens,
   DICTATION_SETUP_SCREENS,
   microphoneScreenPermissions,
   shownDestination,
@@ -54,7 +55,7 @@ type DictationSetupFlowProps = {
 
 /**
  * Dictation set up one choice per screen: the microphone with its
- * permissions, then where speech is transcribed and whether AI cleans it
+ * permissions, then where speech is transcribed, then whether AI cleans it
  * up. Each screen writes the same stored preference as Settings → Dictation
  * the moment it changes, so leaving at any screen keeps what was chosen and
  * the rest keeps its default.
@@ -98,7 +99,7 @@ export const DictationSetupFlow = ({
     );
   }
 
-  const screens = DICTATION_SETUP_SCREENS;
+  const screens = applicableDictationScreens(snapshot);
   const screen = shownScreen({
     order: DICTATION_SETUP_SCREENS,
     screen: requested,
@@ -180,7 +181,9 @@ export const DictationSetupFlow = ({
     if (!snapshot.enabled) {
       return { label: skipLabel, onAct: onLeaveForward };
     }
-    if (!last) {
+    // Past the microphone a screen shows a choice as made, which only
+    // Continue saves: skipping there would leave without it.
+    if (screen === "microphone") {
       return { label: t("skipRest"), onAct: onLeaveForward };
     }
     // A choice that cannot be saved must not hold the setup up.

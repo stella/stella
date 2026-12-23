@@ -61,6 +61,7 @@
     "onboarding.connectConnected",
     "onboarding.connectNotConnected",
     "onboarding.connectSignIn",
+    "onboarding.dictationSetup.screens.cleanup",
     "onboarding.dictationSetup.screens.microphone",
     "onboarding.dictationSetup.screens.transcription",
     "onboarding.dictationSetup.transcription.cloudTitle",

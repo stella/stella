@@ -137,11 +137,14 @@ const SampleDictation = ({
   );
 };
 
-/** The sample phrase and the moment its film is at. */
-const useSamplePhrase = () => {
+/** The sample phrase and the moment its film is at. `corrected`: the speaker
+ *  changes a word on the way, for the cleanup to take out. `plain`: the
+ *  sentence is said as it is typed. */
+const useSamplePhrase = (said: "corrected" | "plain") => {
   const t = useTranslations("onboarding.scenes");
-  const heard = t("heard");
-  const words = alignSpokenWords(heard, t("typed"));
+  const typed = t("typed");
+  const heard = said === "plain" ? typed : t("heard");
+  const words = alignSpokenWords(heard, typed);
   return { film: useDictationFilm(words.length), heard, words };
 };
 
@@ -514,7 +517,7 @@ export const ClipboardScene = ({ pressed }: { pressed: boolean }) => {
 
 /** A dictation from its first word to the finished sentence. */
 export const SpeakScene = () => {
-  const phrase = useSamplePhrase();
+  const phrase = useSamplePhrase("plain");
   const matter = useMatterName();
   return (
     <Scene name="speak">
@@ -525,7 +528,7 @@ export const SpeakScene = () => {
             <span className="text-sm font-medium">{matter}</span>
           </span>
           <span className="mt-6 block text-2xl leading-snug font-light tracking-tight">
-            <DictatedText cleanup phrase={phrase} />
+            <DictatedText cleanup={false} phrase={phrase} />
           </span>
         </Surface>
         <SampleDictation
@@ -537,16 +540,13 @@ export const SpeakScene = () => {
   );
 };
 
-/** The same dictation with and without the cleanup, and where the speech
- *  goes. */
-export const CleanupScene = ({
-  cleanup,
+/** The same dictation, and where the speech goes to become text. */
+export const TranscriptionScene = ({
   destination,
 }: {
-  cleanup: boolean;
   destination: "cloud" | "local";
 }) => {
-  const phrase = useSamplePhrase();
+  const phrase = useSamplePhrase("plain");
   const transcriptionT = useTranslations(
     "onboarding.dictationSetup.transcription",
   );
@@ -555,7 +555,7 @@ export const CleanupScene = ({
     { icon: CloudIcon, id: "cloud", label: transcriptionT("cloudTitle") },
   ] as const;
   return (
-    <Scene name="cleanup">
+    <Scene name="transcription">
       <Centered className="mx-12 gap-5">
         <span className="flex min-h-10 items-center justify-between gap-3">
           <span className="grid text-sm font-medium">
@@ -572,6 +572,22 @@ export const CleanupScene = ({
           </span>
           <SampleDictation stage={phrase.film.stage} />
         </span>
+        <Surface className="p-7 text-2xl leading-snug font-light tracking-tight">
+          <DictatedText cleanup={false} phrase={phrase} />
+        </Surface>
+      </Centered>
+    </Scene>
+  );
+};
+
+/** A dictation in which the speaker changes a word: the cleanup crosses out
+ *  what was taken back; without it, every word stays. */
+export const CleanupScene = ({ cleanup }: { cleanup: boolean }) => {
+  const phrase = useSamplePhrase("corrected");
+  return (
+    <Scene name="cleanup">
+      <Centered className="mx-12 gap-5">
+        <SampleDictation className="self-center" stage={phrase.film.stage} />
         <Surface className="p-7 text-2xl leading-snug font-light tracking-tight">
           <DictatedText cleanup={cleanup} phrase={phrase} />
         </Surface>

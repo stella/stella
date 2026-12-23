@@ -1385,19 +1385,21 @@
     "connectWhy": "Consultez vos dossiers ici et enregistrez-y directement vos documents.",
     "continue": "Continuer",
     "dictationAccessibility": "Pour saisir vos paroles",
-    "dictationDownloadContinues": "Vous pouvez continuer. Le téléchargement se poursuit en arrière-plan.",
     "dictationFailed": "stella desktop n'a pas pu activer la dictée. Réessayez.",
     "dictationMicrophone": "Pour vous entendre",
     "dictationSetup": {
       "cleanup": {
-        "cloud": "Corrige les erreurs et la mise en forme. Votre texte est envoyé au fournisseur d’IA de votre organisation.",
-        "computer": "Corrige les erreurs et la mise en forme avec votre propre compte Claude, ou le fournisseur d’IA de votre organisation si Claude est indisponible."
+        "body": "Corrige les erreurs et la mise en forme, et retire les mots sur lesquels vous revenez.",
+        "cloud": "Votre texte est envoyé au fournisseur d’IA de votre organisation.",
+        "computer": "Utilise votre propre compte Claude, ou le fournisseur d’IA de votre organisation si Claude est indisponible.",
+        "title": "Corrigez ce que vous dictez"
       },
       "microphone": {
         "body": "Maintenez {shortcut}, parlez, puis relâchez. Le texte apparaît là où vous écrivez.",
         "title": "Parlez au lieu de taper"
       },
       "screens": {
+        "cleanup": "Correction",
         "microphone": "Microphone",
         "transcription": "Transcription"
       },
@@ -1407,6 +1409,7 @@
         "cloudBody": "Meilleure qualité. L’audio est envoyé à un fournisseur d’IA ; stella ne le conserve pas.",
         "cloudTitle": "stella AI",
         "downloadModel": "Télécharger le modèle vocal ({size} Mo)",
+        "downloading": "Téléchargement : {percent} %. Vous pouvez continuer.",
         "localBody": "Fonctionne hors ligne. L’audio ne quitte jamais cet ordinateur.",
         "localTitle": "Sur cet ordinateur",
         "title": "Où votre voix est-elle transcrite ?",
@@ -1457,7 +1460,7 @@
       "clip": "Le bailleur restitue le dépôt de garantie dans un délai de 30 jours.",
       "draftReady": "Saisie de temps à vérifier",
       "entry": "Relecture du projet de bail et propositions de modifications de la clause de dépôt de garantie.",
-      "heard": "euh alors envoyez-moi le le bail signé d’ici d’ici vendredi s’il vous plaît",
+      "heard": "envoyez-moi le bail signé d’ici jeudi je veux dire vendredi s’il vous plaît",
       "matterEmployment": "Litige du travail",
       "matterShares": "Cession de parts",
       "matterTrademark": "Dépôt de marque",

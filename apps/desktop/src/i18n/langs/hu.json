@@ -1385,19 +1385,21 @@
     "connectWhy": "Itt láthatja ügyeit, és a dokumentumokat közvetlenül azokba mentheti vissza.",
     "continue": "Tovább",
     "dictationAccessibility": "Hogy beírja, amit mond",
-    "dictationDownloadContinues": "Továbbléphet. A letöltés a háttérben folytatódik.",
     "dictationFailed": "A stella desktop nem tudta bekapcsolni a diktálást. Próbálja újra.",
     "dictationMicrophone": "Hogy hallja Önt",
     "dictationSetup": {
       "cleanup": {
-        "cloud": "Javítja a hibákat és a formázást. A szöveg a szervezete AI-szolgáltatójához kerül.",
-        "computer": "Javítja a hibákat és a formázást az Ön saját Claude-fiókjával, vagy ha a Claude nem érhető el, a szervezete AI-szolgáltatójával."
+        "body": "Javítja a hibákat és a formázást, és kihagyja, amit visszavon.",
+        "cloud": "A szöveg a szervezete AI-szolgáltatójához kerül.",
+        "computer": "Az Ön saját Claude-fiókját használja, vagy ha a Claude nem érhető el, a szervezete AI-szolgáltatóját.",
+        "title": "Javíttassa a lediktált szöveget"
       },
       "microphone": {
         "body": "Tartsa nyomva a(z) {shortcut} billentyűt, beszéljen, majd engedje el. A szöveg ott jelenik meg, ahol ír.",
         "title": "Beszéljen gépelés helyett"
       },
       "screens": {
+        "cleanup": "Javítás",
         "microphone": "Mikrofon",
         "transcription": "Átírás"
       },
@@ -1407,6 +1409,7 @@
         "cloudBody": "Jobb minőség. A hang egy AI-szolgáltatóhoz kerül; a stella nem tárolja.",
         "cloudTitle": "stella AI",
         "downloadModel": "Beszédmodell letöltése ({size} MB)",
+        "downloading": "Letöltés: {percent}%. Közben folytathatja.",
         "localBody": "Offline is működik. A hang soha nem hagyja el ezt a számítógépet.",
         "localTitle": "Ezen a számítógépen",
         "title": "Hol lesz a beszédből szöveg?",
@@ -1457,7 +1460,7 @@
       "clip": "A bérbeadó az óvadékot 30 napon belül visszafizeti.",
       "draftReady": "Ellenőrizhető időbejegyzés",
       "entry": "A bérleti szerződés tervezetének átnézése, módosítási javaslatok az óvadékra vonatkozó kikötéshez.",
-      "heard": "öö szóval kérem küldje el nekem az az aláírt bérleti szerződést péntek péntekig",
+      "heard": "kérem küldje el nekem az aláírt bérleti szerződést csütörtökig vagyis péntekig",
       "matterEmployment": "Munkaügyi jogvita",
       "matterShares": "Részvény-adásvétel",
       "matterTrademark": "Védjegybejelentés",

@@ -431,38 +431,123 @@ const cardsOverflow = async (page: Page) =>
       };
     });
 
+const continueSetup = async (page: Page, language: string) => {
+  await page
+    .getByRole("button", {
+      exact: true,
+      name: messageIn(language, "onboarding.continue"),
+    })
+    .click();
+};
+
 const openTranscription = async (
   page: Page,
   options: Parameters<typeof openOnboardingWindow>[2],
 ) => {
   await openOnboardingWindow(page, screenOf("dictation"), options);
-  await page
-    .getByRole("button", {
-      exact: true,
-      name: messageIn(options.language, "onboarding.continue"),
-    })
-    .click();
+  await continueSetup(page, options.language);
   await expect(page.getByRole("radio").first()).toBeVisible();
 };
 
-for (const { language, platform } of EVERY_LANGUAGE) {
-  test(`where speech is transcribed fits the window (${language}, ${platform})`, async ({
-    page,
-  }) => {
-    // The most a computer without a fault shows: stella AI offered, this
-    // computer chosen, its model still to download.
-    await openTranscription(page, {
+/** Opens the screen that asks about cleanup. */
+const openCleanup = async (page: Page) => {
+  await openTranscription(page, ENGLISH);
+  await continueSetup(page, ENGLISH.language);
+  await expect(page.getByRole("switch")).toBeVisible();
+};
+
+test("a browser context that shows one language refuses a second", async ({
+  context,
+  page,
+}) => {
+  await openOnboardingWindow(page, screenOf("connect"), ENGLISH);
+  const second = await context.newPage();
+  await expect(
+    openOnboardingWindow(second, screenOf("connect"), {
+      ...ENGLISH,
+      language: "de",
+    }),
+  ).rejects.toThrow("Open each language in a context of its own.");
+});
+
+const MISSING = { status: "missing" } as const;
+const DOWNLOADING = { received: 1, status: "downloading", total: 1 } as const;
+const NO_CLOUD_MODEL = { defaultModelId: null, models: [] } as const;
+
+/** The transcription screen with each line that comes and goes, then the
+ *  cleanup screen after it. Every state says which text it is here for. */
+const DICTATION_SCREENS_AT_THEIR_TALLEST = [
+  {
+    cleanup: "onboarding.dictationSetup.cleanup.cloud",
+    options: { dictation: { ...DICTATION_READY, model: MISSING } },
+    transcription: "onboarding.dictationSetup.transcription.cloudBody",
+  },
+  {
+    cleanup: "onboarding.dictationSetup.cleanup.computer",
+    options: {
       dictation: {
         ...DICTATION_READY,
-        destinationChosen: true,
-        model: { status: "missing" },
+        cleanupComputerMiss: null,
+        model: DOWNLOADING,
       },
-      language,
-      platform,
-      scheme: "light",
-    });
-    const { below } = await cardsOverflow(page);
-    expect(below).toBeLessThanOrEqual(0);
+    },
+    transcription: "onboarding.dictationSetup.transcription.cloudBody",
+  },
+  {
+    cleanup: "onboarding.dictationSetup.cleanup.cloud",
+    options: {
+      cloudModels: { ...NO_CLOUD_MODEL, unavailable: "region" },
+      dictation: { ...DICTATION_READY, model: MISSING },
+    },
+    transcription: "dictation.destination.unavailableRegion",
+  },
+  {
+    cleanup: "onboarding.dictationSetup.cleanup.computer",
+    options: {
+      cloudModels: { ...NO_CLOUD_MODEL, unavailable: "provider" },
+      dictation: {
+        ...DICTATION_READY,
+        cleanupComputerMiss: null,
+        model: DOWNLOADING,
+      },
+    },
+    transcription: "dictation.destination.unavailableProvider",
+  },
+] as const;
+
+for (const { language, platform } of EVERY_LANGUAGE) {
+  test(`where speech is transcribed and cleaned up fits the window (${language}, ${platform})`, async ({
+    context,
+  }) => {
+    for (const {
+      cleanup,
+      options,
+      transcription,
+    } of DICTATION_SCREENS_AT_THEIR_TALLEST) {
+      const page = await context.newPage();
+      await openTranscription(page, {
+        cloudModels: "cloudModels" in options ? options.cloudModels : undefined,
+        dictation: { ...options.dictation, destinationChosen: true },
+        language,
+        platform,
+        scheme: "light",
+      });
+      const shown = page.locator("main");
+      await expect(
+        shown.getByText(messageIn(language, transcription)),
+      ).toBeAttached();
+      expect
+        .soft((await cardsOverflow(page)).below, transcription)
+        .toBeLessThanOrEqual(0);
+      await continueSetup(page, language);
+      await expect(
+        shown.getByText(messageIn(language, cleanup)),
+      ).toBeAttached();
+      expect
+        .soft((await cardsOverflow(page)).below, cleanup)
+        .toBeLessThanOrEqual(0);
+      await page.close();
+    }
   });
 }
 
@@ -491,18 +576,28 @@ test("cards that outgrow the window fade at the edge", async ({ page }) => {
 });
 
 test("the picture follows a choice at once", async ({ page }) => {
-  await openOnboardingWindow(page, screenOf("dictation"), ENGLISH);
-  await page
-    .getByRole("button", { exact: true, name: en.onboarding.continue })
-    .click();
+  await openCleanup(page);
   const dictated = page.locator("[data-slot=setup-stage] [data-dictated-text]");
   await expect(dictated).toHaveAttribute("data-dictated-text", "clean");
-  await page
-    .getByRole("switch", {
-      name: en.dictation.cleanup.title,
-    })
-    .click();
+  const dropped = dictated.locator("[data-spoken-word=dropped]");
+  await expect(dropped.first()).toBeHidden();
+  await page.getByRole("switch", { name: en.dictation.cleanup.title }).click();
   await expect(dictated).toHaveAttribute("data-dictated-text", "heard");
+  await expect(dropped.first()).toBeVisible();
+});
+
+test("only the cleanup screen's picture takes words away", async ({ page }) => {
+  await openOnboardingWindow(page, screenOf("dictation"), ENGLISH);
+  const words = page.locator("[data-dictated-text] [data-spoken-word]");
+  const taken = page.locator("[data-spoken-word=dropped]");
+  await expect(words.first()).toBeVisible();
+  await expect(taken).toHaveCount(0);
+  await continueSetup(page, ENGLISH.language);
+  await expect(page.getByRole("radio").first()).toBeVisible();
+  await expect(words.first()).toBeVisible();
+  await expect(taken).toHaveCount(0);
+  await continueSetup(page, ENGLISH.language);
+  await expect(taken).not.toHaveCount(0);
 });
 
 test("the microphone's row stays one row while it is chosen and tried", async ({
@@ -528,10 +623,10 @@ test("the microphone's row stays one row while it is chosen and tried", async ({
   expect(Math.abs((await height()) - asked)).toBeLessThanOrEqual(2);
 });
 
-test("the sample dictation is said word by word, then loses its fillers", async ({
+test("the sample dictation is said word by word, then loses what was taken back", async ({
   page,
 }) => {
-  await openOnboardingWindow(page, screenOf("dictation"), ENGLISH);
+  await openCleanup(page);
   await page.emulateMedia({ reducedMotion: "no-preference" });
   const dictated = page.locator("[data-dictated-text]");
   const words = dictated.locator("[data-spoken-word]");
@@ -549,6 +644,38 @@ test("the sample dictation is said word by word, then loses its fillers", async 
       ).join(" "),
     )
     .toBe(en.onboarding.scenes.typed);
+});
+
+test("the words taken back are seen crossed out before they go", async ({
+  page,
+}) => {
+  await openCleanup(page);
+  const crossedOut = page.evaluate(
+    async () =>
+      await new Promise<{ line: string; opacity: string }[]>((resolve) => {
+        const look = () => {
+          const words = document.querySelectorAll(
+            "[data-dictated-text=dropping] [data-spoken-word=dropped]",
+          );
+          if (words.length === 0) {
+            requestAnimationFrame(look);
+            return;
+          }
+          resolve(
+            Array.from(words, (word) => {
+              const { opacity, textDecorationLine } = getComputedStyle(word);
+              return { line: textDecorationLine, opacity };
+            }),
+          );
+        };
+        look();
+      }),
+  );
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  const words = await crossedOut;
+  expect(words).toEqual(
+    words.map(() => ({ line: "line-through", opacity: "1" })),
+  );
 });
 
 test("this computer and stella are drawn apart until they are connected", async ({

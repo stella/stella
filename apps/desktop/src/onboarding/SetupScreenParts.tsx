@@ -118,8 +118,9 @@ export const ChoiceGroup = ({
 
 /** One answer of a choice with its name and what it means, as a card of
  *  its own inside a `ChoiceGroup`. A `note` says why an answer is not
- *  offered; `details` sit under the card, lined up with its text, for
- *  controls that belong to the answer (a download, a model). */
+ *  offered; one that cannot be chosen shows it in place of what the answer
+ *  means. `details` sit under the card, lined up with its text, for controls
+ *  that belong to the answer (a download, a model). */
 export const ChoiceCard = ({
   checked,
   description,
@@ -158,9 +159,11 @@ export const ChoiceCard = ({
         <span className="text-foreground block text-sm font-medium">
           {title}
         </span>
-        <span className="text-muted-foreground mt-0.5 block text-sm leading-relaxed text-pretty">
-          {description}
-        </span>
+        {note !== undefined && disabled && !checked ? null : (
+          <span className="text-muted-foreground mt-0.5 block text-sm leading-relaxed text-pretty">
+            {description}
+          </span>
+        )}
         {note === undefined ? null : (
           <span
             className="text-muted-foreground mt-1 flex items-center gap-1.5 text-xs"

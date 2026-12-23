@@ -1385,19 +1385,21 @@
     "connectWhy": "Zobaczysz tu swoje sprawy i zapiszesz dokumenty prosto do nich.",
     "continue": "Dalej",
     "dictationAccessibility": "Aby wpisać to, co mówisz",
-    "dictationDownloadContinues": "Możesz kontynuować. Pobieranie trwa w tle.",
     "dictationFailed": "stella desktop nie mógł włączyć dyktowania. Spróbuj ponownie.",
     "dictationMicrophone": "Aby Cię słyszeć",
     "dictationSetup": {
       "cleanup": {
-        "cloud": "Poprawia błędy i formatowanie. Tekst jest wysyłany do dostawcy AI Twojej organizacji.",
-        "computer": "Poprawia błędy i formatowanie przy użyciu Twojego konta Claude, a gdy Claude jest niedostępny, przez dostawcę AI Twojej organizacji."
+        "body": "Poprawia błędy i formatowanie oraz pomija to, co sprostujesz.",
+        "cloud": "Tekst jest wysyłany do dostawcy AI Twojej organizacji.",
+        "computer": "Używa Twojego konta Claude, a gdy Claude jest niedostępny, dostawcy AI Twojej organizacji.",
+        "title": "Popraw podyktowany tekst"
       },
       "microphone": {
         "body": "Przytrzymaj {shortcut}, mów i puść. Tekst pojawi się tam, gdzie piszesz.",
         "title": "Mów zamiast pisać"
       },
       "screens": {
+        "cleanup": "Poprawianie",
         "microphone": "Mikrofon",
         "transcription": "Transkrypcja"
       },
@@ -1407,6 +1409,7 @@
         "cloudBody": "Wyższa jakość. Dźwięk trafia do dostawcy AI; stella go nie przechowuje.",
         "cloudTitle": "stella AI",
         "downloadModel": "Pobierz model mowy ({size} MB)",
+        "downloading": "Pobieranie: {percent}%. Możesz już przejść dalej.",
         "localBody": "Działa offline. Dźwięk nigdy nie opuszcza tego komputera.",
         "localTitle": "Na tym komputerze",
         "title": "Gdzie mowa jest zamieniana na tekst?",
@@ -1457,7 +1460,7 @@
       "clip": "Wynajmujący zwróci kaucję w terminie 30 dni.",
       "draftReady": "Wpis czasu do sprawdzenia",
       "entry": "Analiza projektu umowy najmu i propozycje zmian klauzuli o kaucji.",
-      "heard": "yyy no to proszę mi przesłać tę tę podpisaną umowę najmu do do piątku",
+      "heard": "proszę mi przesłać podpisaną umowę najmu do czwartku to znaczy do piątku",
       "matterEmployment": "Spór pracowniczy",
       "matterShares": "Nabycie udziałów",
       "matterTrademark": "Rejestracja znaku towarowego",

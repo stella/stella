@@ -1385,19 +1385,21 @@
     "connectWhy": "Sehen Sie hier Ihre Akten und speichern Sie Dokumente direkt dorthin zurück.",
     "continue": "Weiter",
     "dictationAccessibility": "Um Ihre Worte zu tippen",
-    "dictationDownloadContinues": "Sie können weitermachen. Der Download läuft im Hintergrund weiter.",
     "dictationFailed": "stella desktop konnte das Diktieren nicht einschalten. Versuchen Sie es erneut.",
     "dictationMicrophone": "Um Sie zu hören",
     "dictationSetup": {
       "cleanup": {
-        "cloud": "Korrigiert Fehler und Formatierung. Ihr Text geht an den KI-Anbieter Ihrer Organisation.",
-        "computer": "Korrigiert Fehler und Formatierung mit Ihrem eigenen Claude-Konto, oder mit dem KI-Anbieter Ihrer Organisation, wenn Claude nicht verfügbar ist."
+        "body": "Korrigiert Fehler und Formatierung und lässt weg, was Sie zurücknehmen.",
+        "cloud": "Ihr Text geht an den KI-Anbieter Ihrer Organisation.",
+        "computer": "Nutzt Ihr eigenes Claude-Konto, oder den KI-Anbieter Ihrer Organisation, wenn Claude nicht verfügbar ist.",
+        "title": "Lassen Sie Ihr Diktat überarbeiten"
       },
       "microphone": {
         "body": "Halten Sie {shortcut}, sprechen Sie und lassen Sie los. Der Text erscheint dort, wo Sie schreiben.",
         "title": "Sprechen statt tippen"
       },
       "screens": {
+        "cleanup": "Überarbeitung",
         "microphone": "Mikrofon",
         "transcription": "Transkription"
       },
@@ -1407,6 +1409,7 @@
         "cloudBody": "Höhere Qualität. Audio geht an einen KI-Anbieter; stella speichert es nicht.",
         "cloudTitle": "stella KI",
         "downloadModel": "Sprachmodell herunterladen ({size} MB)",
+        "downloading": "Wird geladen: {percent} %. Sie können schon weitermachen.",
         "localBody": "Funktioniert offline. Audio verlässt diesen Computer nie.",
         "localTitle": "Auf diesem Computer",
         "title": "Wo wird Ihre Sprache zu Text?",
@@ -1457,7 +1460,7 @@
       "clip": "Der Vermieter hat die Kaution innerhalb von 30 Tagen zurückzuzahlen.",
       "draftReady": "Zeiteintrag bereit zur Prüfung",
       "entry": "Mietvertragsentwurf geprüft und Änderungen an der Kautionsklausel vorgeschlagen.",
-      "heard": "ähm also bitte schicken sie mir den den unterschriebenen mietvertrag bis bis freitag",
+      "heard": "bitte schicken sie mir den unterschriebenen mietvertrag bis donnerstag ich meine bis freitag",
       "matterEmployment": "Arbeitsrechtsstreit",
       "matterShares": "Anteilskauf",
       "matterTrademark": "Markenanmeldung",

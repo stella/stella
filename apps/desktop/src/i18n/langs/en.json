@@ -1385,19 +1385,21 @@
     "connectWhy": "See your matters here and save documents straight back to them.",
     "continue": "Continue",
     "dictationAccessibility": "To type what you say",
-    "dictationDownloadContinues": "You can continue. The download goes on in the background.",
     "dictationFailed": "stella desktop could not turn on dictation. Try again.",
     "dictationMicrophone": "To hear you",
     "dictationSetup": {
       "cleanup": {
-        "cloud": "Fixes mistakes and formatting. Your text is sent to your organization’s AI provider.",
-        "computer": "Fixes mistakes and formatting with your own Claude account, or your organization’s AI provider when Claude is unavailable."
+        "body": "Fixes mistakes and formatting, and drops words you take back.",
+        "cloud": "Your text is sent to your organization’s AI provider.",
+        "computer": "Uses your own Claude account, or your organization’s AI provider when Claude is unavailable.",
+        "title": "Clean up what you say"
       },
       "microphone": {
         "body": "Hold {shortcut}, speak, and let go. The text appears where you type.",
         "title": "Speak instead of typing"
       },
       "screens": {
+        "cleanup": "Clean up",
         "microphone": "Microphone",
         "transcription": "Transcription"
       },
@@ -1407,6 +1409,7 @@
         "cloudBody": "Higher quality. Audio is sent to an AI provider; stella does not store it.",
         "cloudTitle": "stella AI",
         "downloadModel": "Download speech model ({size} MB)",
+        "downloading": "Downloading: {percent}%. You can continue meanwhile.",
         "localBody": "Works offline. Audio never leaves this computer.",
         "localTitle": "On this computer",
         "title": "Where is your speech turned into text?",
@@ -1457,7 +1460,7 @@
       "clip": "The landlord shall return the deposit within 30 days.",
       "draftReady": "Time entry ready to review",
       "entry": "Reviewed the draft lease and proposed changes to the deposit clause.",
-      "heard": "um so please send me the the signed lease by by Friday",
+      "heard": "please send me the signed lease by thursday i mean friday",
       "matterEmployment": "Employment dispute",
       "matterShares": "Share purchase",
       "matterTrademark": "Trademark registration",
