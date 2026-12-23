@@ -1,4 +1,4 @@
-import { panic } from "better-result";
+import { panic, Result } from "better-result";
 import {
   afterAll,
   beforeAll,
@@ -16,9 +16,14 @@ import { auditLogs, featureEnrolments, timeEntries } from "@/api/db/schema";
 import { createSafeDb, readInSnapshot } from "@/api/db/scoped";
 import { toResponse } from "@/api/http/respond";
 import { AUDIT_ACTION, createAuditRecorder } from "@/api/lib/audit-log";
+import type { AuditRecorder } from "@/api/lib/audit-log";
 import { createSafeId } from "@/api/lib/branded-types";
 import { readAllPages } from "@/api/lib/db/read-all-pages";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
+import type {
+  CarryTextFile,
+  TextFile,
+} from "@/api/lib/file-delivery/text-file";
 import { LIMITS } from "@/api/lib/limits";
 import { DOCUMENT_BYTES_ADMISSION } from "@/api/lib/load/document-bytes-admission";
 import { cents } from "@/api/lib/money";
@@ -144,7 +149,12 @@ const props = (
   ...(limits === undefined ? {} : { limits }),
 });
 
-const context = () => ({
+type ExportOverrides = {
+  carryTextFile?: CarryTextFile;
+  audit?: AuditRecorder;
+};
+
+const context = (overrides: ExportOverrides = {}) => ({
   query: SELECTION,
   workspaceId: ids.wsA2,
   user: { id: ids.userAdmin },
@@ -163,6 +173,7 @@ const context = () => ({
     request: new Request("https://example.test/time-entries/export"),
     server: null,
   }),
+  ...overrides,
 });
 
 const recordedCounts = async () =>
@@ -325,6 +336,71 @@ test("an export waits for the process's file budget before it reads", async () =
   expect(await pending).toContain("Entry 0.");
   expect(DOCUMENT_BYTES_ADMISSION.inUseBytes()).toBe(0);
   expect(await recordedCounts()).toHaveLength(1);
+});
+
+test("a caller that takes the text as a file receives all of it, recorded once the file exists", async () => {
+  await db
+    .insert(timeEntries)
+    .values(DAYS.map((day, index) => entry(day, `Entry ${String(index)}.`)));
+  const link = {
+    fileName: "time-entries.csv",
+    contentType: "text/csv",
+    sizeBytes: 1,
+    sha256: "a".repeat(64),
+    downloadUrl: "https://files.example.test/file",
+    expiresAt: "2099-01-01T00:00:00.000Z",
+  };
+  const carried: TextFile[] = [];
+  const recordedWhenCarried: number[] = [];
+  const carryTextFile: CarryTextFile = async (file) => {
+    carried.push(file);
+    recordedWhenCarried.push((await recordedCounts()).length);
+    return Result.ok(link);
+  };
+  const csv = async (overrides: ExportOverrides) =>
+    await exportCsv.handler(
+      createTestHandlerContext<Parameters<typeof exportCsv.handler>[0]>(
+        context(overrides),
+      ),
+    );
+
+  const text = await csv({});
+  expect(await recordedCounts()).toHaveLength(1);
+  expect(await csv({ carryTextFile })).toEqual(link);
+  expect(carried.map((file) => file.text)).toEqual([String(text)]);
+  expect(carried.at(0)).toMatchObject({
+    workspaceId: ids.wsA2,
+    rights: {
+      permissions: exportCsv.config.permissions,
+      featureId: "time-billing",
+    },
+  });
+  expect(recordedWhenCarried).toEqual([1]);
+  expect(await recordedCounts()).toHaveLength(2);
+
+  expect(
+    await csv({
+      carryTextFile: async () =>
+        await Promise.resolve(
+          Result.err(
+            new HandlerError({
+              status: 429,
+              code: "rate_limited",
+              message: "Full",
+            }),
+          ),
+        ),
+    }),
+  ).toMatchObject({ code: 429 });
+  expect(await recordedCounts()).toHaveLength(2);
+
+  const unrecorded = await csv({
+    carryTextFile,
+    audit: async () => await Promise.reject(new TypeError("not recorded")),
+  });
+  expect(unrecorded).toMatchObject({ code: 500 });
+  expect(JSON.stringify(unrecorded)).not.toContain(link.downloadUrl);
+  expect(await recordedCounts()).toHaveLength(2);
 });
 
 test("a selection above what a matter holds is refused, never shortened", async () => {

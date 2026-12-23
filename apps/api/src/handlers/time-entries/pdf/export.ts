@@ -1,3 +1,5 @@
+import { Result } from "better-result";
+
 import { moneyExportSchema } from "@stll/api-contract/billing-money";
 import { PDF_MIME_TYPE } from "@stll/api-contract/mime-types";
 import { chunk as chunkItems } from "@stll/concurrency/chunk";
@@ -259,6 +261,7 @@ const exportPdf = createSafeHandler(
       recordAuditEvent,
       workspaceId,
       format: "pdf",
+      answer: async (body) => await Promise.resolve(Result.ok(body)),
       buildFile: async () =>
         await exportPdfHandler({
           workspaceId,

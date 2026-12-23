@@ -3,6 +3,7 @@ import { eq, ne } from "drizzle-orm";
 
 import { TIME_ENTRY_ACTIVITY_GROUP } from "@stll/api-contract";
 import { moneyExportSchema } from "@stll/api-contract/billing-money";
+import { PLAIN_TEXT_MIME_TYPE } from "@stll/api-contract/mime-types";
 import { MoneyTotals, timeEntryAmount } from "@stll/money";
 import type { CentsAmount } from "@stll/money";
 import { withBillingRead } from "@stll/permissions";
@@ -25,6 +26,8 @@ import { UNPRICED_TIME_ENTRY_CURRENCY } from "@/api/lib/billing-constants";
 import { exportAmountText } from "@/api/lib/billing/export-amount";
 import type { SafeId } from "@/api/lib/branded-types";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
+import { deliveryRights } from "@/api/lib/file-delivery/grant";
+import { answerTextFile } from "@/api/lib/file-delivery/text-file";
 
 /**
  * Neutralize a user-controlled value for a LEDES 1998B field. The format is
@@ -241,7 +244,8 @@ const config = {
     "billable, charged, not-written-off entries are included, so the " +
     "selection is narrower than the CSV export of the same filters. Refused " +
     "when an included entry has no effective rate, or when the selection " +
-    "spans more than one currency, which the format cannot represent.",
+    "spans more than one currency, which the format cannot represent. " +
+    "Over MCP, a large file arrives as a temporary download link.",
   permissions: withBillingRead({ timeEntry: ["approve"] }),
   mcp: {
     type: "capability",
@@ -255,12 +259,27 @@ const config = {
 
 const exportLedes = createSafeHandler(
   config,
-  async function* ({ query, recordAuditEvent, safeDb, session, workspaceId }) {
+  async function* ({
+    carryTextFile,
+    query,
+    recordAuditEvent,
+    safeDb,
+    session,
+    workspaceId,
+  }) {
     return yield* deliverTimeEntryExport({
       safeDb,
       recordAuditEvent,
       workspaceId,
       format: "ledes",
+      answer: async (text) =>
+        await answerTextFile(carryTextFile, {
+          text,
+          fileName: "time-entries.ledes.txt",
+          contentType: PLAIN_TEXT_MIME_TYPE,
+          rights: deliveryRights(config),
+          workspaceId,
+        }),
       buildFile: async () =>
         await exportLedesHandler({
           workspaceId,

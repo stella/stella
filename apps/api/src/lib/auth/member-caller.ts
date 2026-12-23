@@ -5,6 +5,7 @@ import type { AuditExecutionContext, AuditRecorder } from "@/api/lib/audit-log";
 import type { AccessibleWorkspace } from "@/api/lib/auth/accessible-workspace";
 import type { SafeId } from "@/api/lib/branded-types";
 import type { FeatureAccessSnapshot } from "@/api/lib/feature-access/policy";
+import type { CarryTextFile } from "@/api/lib/file-delivery/text-file";
 import type { AuthorizedMemberRole } from "@/api/lib/permission-authorization";
 import type { SseStreamBinding } from "@/api/lib/sse";
 import type { McpSession } from "@/api/mcp/auth";
@@ -102,6 +103,8 @@ export type MemberCaller = {
    * copy/move utilities).
    */
   readonly createAuditRecorder: AuditRecorderFactory;
+  /** Set by a transport whose answers hold only a text of limited length. */
+  readonly carryTextFile?: CarryTextFile;
 };
 
 /**

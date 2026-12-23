@@ -200,7 +200,10 @@ export const readTimeEntryExport = async ({
   );
 };
 
-type DeliverTimeEntryExportOptions<TBody extends string | Uint8Array> = {
+type DeliverTimeEntryExportOptions<
+  TBody extends string | Uint8Array,
+  TAnswer,
+> = {
   safeDb: SafeDb;
   recordAuditEvent: AuditRecorder;
   workspaceId: SafeId<"workspace">;
@@ -208,6 +211,8 @@ type DeliverTimeEntryExportOptions<TBody extends string | Uint8Array> = {
   buildFile: () => Promise<
     Result<TimeEntryExportFile<TBody>, HandlerError | SafeDbError>
   >;
+  /** What the caller receives for the file. It exists before it is recorded. */
+  answer: (body: TBody) => Promise<Result<TAnswer, HandlerError>>;
 };
 
 /**
@@ -217,13 +222,15 @@ type DeliverTimeEntryExportOptions<TBody extends string | Uint8Array> = {
  */
 export async function* deliverTimeEntryExport<
   TBody extends string | Uint8Array,
+  TAnswer,
 >({
   safeDb,
   recordAuditEvent,
   workspaceId,
   format,
   buildFile,
-}: DeliverTimeEntryExportOptions<TBody>) {
+  answer,
+}: DeliverTimeEntryExportOptions<TBody, TAnswer>) {
   const release = await DOCUMENT_BYTES_ADMISSION.acquire(
     LIMITS.timeEntryExportBytesInFlight,
     LIMITS.documentBytesAdmissionWaitMs,
@@ -242,6 +249,7 @@ export async function* deliverTimeEntryExport<
   }
   try {
     const { body, entryCount } = yield* Result.await(buildFile());
+    const answered = yield* Result.await(answer(body));
     yield* Result.await(
       safeDb(async (tx) => {
         await recordAuditEvent(tx, {
@@ -252,7 +260,7 @@ export async function* deliverTimeEntryExport<
         });
       }),
     );
-    return Result.ok(body);
+    return Result.ok(answered);
   } finally {
     release();
   }

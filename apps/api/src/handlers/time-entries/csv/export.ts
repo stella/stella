@@ -1,4 +1,5 @@
 import { moneyExportSchema } from "@stll/api-contract/billing-money";
+import { CSV_MIME_TYPE } from "@stll/api-contract/mime-types";
 import { timeEntryAmount } from "@stll/money";
 import { withBillingRead } from "@stll/permissions";
 
@@ -16,6 +17,8 @@ import { ACCOUNT_ACCESS, createSafeHandler } from "@/api/lib/api-handlers";
 import type { WorkspaceHandlerConfig } from "@/api/lib/api-handlers";
 import { exportAmountText } from "@/api/lib/billing/export-amount";
 import { escapeCSV } from "@/api/lib/csv";
+import { deliveryRights } from "@/api/lib/file-delivery/grant";
+import { answerTextFile } from "@/api/lib/file-delivery/text-file";
 
 type RenderTimeEntryCsvOptions = Pick<TimeEntryExportData, "rows" | "userMap"> &
   Pick<TimeEntryExportHandlerProps, "workspaceId">;
@@ -97,7 +100,8 @@ const config = {
     "date, timekeeper name, activity group, work item, minutes, rate, amount, billable flag, " +
     "status, task and activity codes, and narratives. Filter by date-worked " +
     "range, status, and work item. Unlike the LEDES export this includes " +
-    "non-billable and written-off entries.",
+    "non-billable and written-off entries. " +
+    "Over MCP, a large file arrives as a temporary download link.",
   permissions: withBillingRead({ timeEntry: ["approve"] }),
   mcp: {
     type: "capability",
@@ -111,12 +115,27 @@ const config = {
 
 const exportCsv = createSafeHandler(
   config,
-  async function* ({ query, recordAuditEvent, safeDb, session, workspaceId }) {
+  async function* ({
+    carryTextFile,
+    query,
+    recordAuditEvent,
+    safeDb,
+    session,
+    workspaceId,
+  }) {
     return yield* deliverTimeEntryExport({
       safeDb,
       recordAuditEvent,
       workspaceId,
       format: "csv",
+      answer: async (text) =>
+        await answerTextFile(carryTextFile, {
+          text,
+          fileName: "time-entries.csv",
+          contentType: CSV_MIME_TYPE,
+          rights: deliveryRights(config),
+          workspaceId,
+        }),
       buildFile: async () =>
         await exportCsvHandler({
           workspaceId,

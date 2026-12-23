@@ -17,6 +17,7 @@ import type {
 } from "@/api/lib/auth/member-caller";
 import type { SafeId } from "@/api/lib/branded-types";
 import { capabilityRoute } from "@/api/lib/capability-route";
+import { toolResultTextFile } from "@/api/mcp/capability-text-file";
 import type { McpRequestResources } from "@/api/mcp/context";
 import { mcpMemberAuthority } from "@/api/mcp/effective-authority";
 import { bindWorkspaceRecorder } from "@/api/mcp/tool-utils";
@@ -132,6 +133,11 @@ const mcpMemberCaller = (
     getOrgAISettings,
     recordAuditEvent: context.recordAuditEvent,
     createAuditRecorder: recorderFactory(context, request, null),
+    carryTextFile: toolResultTextFile({
+      context,
+      scopedDb: operationDatabaseScope.scopedDb,
+      signal: request.signal,
+    }),
   };
 };
 
