@@ -16,7 +16,7 @@ const daysBack = (days: number) => TODAY.subtract({ days }).toString();
 describe("the first open day", () => {
   test("splits past days exactly where the refusal does", () => {
     assertProperty(
-      "api-contract.time-entry-date-floor-matches-refusal",
+      "splits past days exactly where the refusal does",
       fc.property(
         // The stored setting is a Postgres integer without an upper bound.
         fc.option(
