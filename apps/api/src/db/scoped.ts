@@ -556,17 +556,45 @@ export type SnapshotSafeDb<TTransaction = Transaction> =
     readonly [READ_SNAPSHOT_RUNNER]: SafeDb<TTransaction>;
   };
 
+type SnapshotSafeDbParts<TTransaction> = {
+  run: SafeDb<TTransaction>;
+  runInSnapshot: SafeDb<TTransaction>;
+  /** The same handle over an explicit subset of its workspaces. */
+  narrow: (
+    workspaceIds: readonly SafeId<"workspace">[],
+  ) => SnapshotSafeDb<TTransaction>;
+};
+
+/** The one place that puts a handle's abilities together. */
+export const composeSafeDb = <TTransaction>({
+  narrow,
+  run,
+  runInSnapshot,
+}: SnapshotSafeDbParts<TTransaction>): SnapshotSafeDb<TTransaction> => {
+  const safeDb = async <T>(
+    fn: (tx: TTransaction) => Promise<T>,
+    retry?: SafeDbRetryConfig<SafeDbError>,
+  ) => await run(fn, retry);
+  safeDb[WORKSPACE_SCOPE_ATTENUATOR] = narrow;
+  safeDb[READ_SNAPSHOT_RUNNER] = runInSnapshot;
+  return safeDb;
+};
+
+export const opensSnapshots = <TTransaction>(
+  safeDb: SafeDb<TTransaction>,
+): safeDb is SnapshotSafeDb<TTransaction> => READ_SNAPSHOT_RUNNER in safeDb;
+
 /**
  * Name what opens a snapshot for a handle built outside the factories here.
- * The result is a new handle, so one that can be narrowed to fewer workspaces
- * is refused: a copy without its attenuator could not be narrowed any more.
+ * The result is a new handle without the other's abilities, so one that
+ * already opens snapshots is refused.
  */
 export const withSnapshotRunner = <TTransaction>(
   safeDb: SafeDb<TTransaction>,
   runInSnapshot: SafeDb<TTransaction>,
 ): SnapshotSafeDb<TTransaction> => {
-  if (hasWorkspaceScopeAttenuator(safeDb)) {
-    return panic("A handle with a workspace scope already opens snapshots");
+  if (opensSnapshots(safeDb)) {
+    return panic("This handle already opens snapshots");
   }
   const withRunner = async <T>(
     fn: (tx: TTransaction) => Promise<T>,
@@ -832,14 +860,11 @@ const safeDbRunner = <TTransaction extends ScopedTransactionBase>({
         },
         retry,
       );
-  const run = runWith();
-  const safeDb = async <T>(
-    fn: (tx: TTransaction) => Promise<T>,
-    retry?: SafeDbRetryConfig<SafeDbError>,
-  ) => await run(fn, retry);
-  safeDb[WORKSPACE_SCOPE_ATTENUATOR] = narrow;
-  safeDb[READ_SNAPSHOT_RUNNER] = runWith("read-snapshot");
-  return safeDb;
+  return composeSafeDb({
+    run: runWith(),
+    runInSnapshot: runWith("read-snapshot"),
+    narrow,
+  });
 };
 
 /** Result-wrapped form of createExplicitScopedDb. */

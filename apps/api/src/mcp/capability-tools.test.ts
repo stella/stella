@@ -24,6 +24,7 @@ import {
   searchHistoryOwners,
   searchHistoryTombstones,
 } from "@/api/db/schema";
+import type { SnapshotSafeDb } from "@/api/db/scoped";
 import { env } from "@/api/env";
 import {
   READ_TOOL_REF_FIELD_MAP,
@@ -253,7 +254,7 @@ const createContext = ({
   memberRole?: AuthorizedMcpRequestContext["memberRole"];
   pinServerValidatedWorkspaceId?: AuthorizedMcpRequestContext["pinServerValidatedWorkspaceId"];
   scopedDb?: AuthorizedMcpRequestContext["scopedDb"];
-  safeDb?: AuthorizedMcpRequestContext["safeDb"];
+  safeDb?: SnapshotSafeDb;
   archivedWorkspaceIds?: string[];
   workspaceIds?: string[];
   toolConfirmation?: AuthorizedMcpRequestContext["toolConfirmation"];

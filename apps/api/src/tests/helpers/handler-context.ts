@@ -1,8 +1,12 @@
 import { panic } from "better-result";
 
 import type { SafeDb, ScopedDb } from "@/api/db/safe-db";
-import { createScopedDb } from "@/api/db/scoped";
-import type { RlsDatabase } from "@/api/db/scoped";
+import {
+  createScopedDb,
+  opensSnapshots,
+  withSnapshotRunner,
+} from "@/api/db/scoped";
+import type { RlsDatabase, SnapshotSafeDb } from "@/api/db/scoped";
 import { createResponseSet, type RequestContext } from "@/api/http/context";
 import {
   createOrgAISettingsGetter,
@@ -128,6 +132,26 @@ const unconfiguredAuditRecorder: AuditRecorder = () =>
 const unconfiguredDb = (): never =>
   panic("createTestHandlerContext: NO_DB path accessed the database");
 
+const unconfiguredSafeDb: SafeDb = async () => unconfiguredDb();
+
+const unconfiguredSnapshot: SafeDb = async () =>
+  panic(
+    "createTestHandlerContext: this safeDb opens no snapshots; build it with toSafeDbMock or createSafeDb",
+  );
+
+/** A supplied handle that opens snapshots passes through as is. */
+const memberSafeDb = (
+  safeDb: TestHandlerContextOverrides["safeDb"],
+): SnapshotSafeDb => {
+  if (safeDb === NO_DB) {
+    return withSnapshotRunner(unconfiguredSafeDb, unconfiguredSafeDb);
+  }
+  const supplied = asTestRaw<SafeDb>(safeDb);
+  return opensSnapshots(supplied)
+    ? supplied
+    : withSnapshotRunner(supplied, unconfiguredSnapshot);
+};
+
 const createBaseContext = (): Omit<
   BaseTestHandlerContext,
   | "safeDb"
@@ -197,8 +221,7 @@ export const createTestHandlerContext = <TContext = BaseTestHandlerContext>(
     ...base,
     ...fields,
     getOrgAISettings,
-    // Only the sentinel is replaced; any supplied double passes through as is.
-    safeDb: safeDb === NO_DB ? unconfiguredDb : safeDb,
+    safeDb: memberSafeDb(safeDb),
     scopedDb: scopedDb === NO_DB ? unconfiguredDb : scopedDb,
     recordAuditEvent,
     createAuditRecorder: createAuditRecorder ?? (() => recordAuditEvent),
