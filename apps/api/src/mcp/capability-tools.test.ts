@@ -4764,11 +4764,7 @@ test.each(["default-deny", "granted", "colleague"] as const)(
     const userId = toSafeId<"user">(kind === "colleague" ? "user_2" : "user_1");
     const workspaceId = "11111111-1111-4111-8111-111111111111";
     const checkedQueries: unknown[] = [];
-    const select = mock(() => ({
-      from: () => ({
-        where: () => ({ orderBy: () => ({ limit: async () => [] }) }),
-      }),
-    }));
+    const select = mock(() => createSelectQueryMock([]));
     const insert = mock(() => undefined);
     const database = createScopedDbMock({ select, insert });
     const context = createContext({
@@ -4898,7 +4894,9 @@ test.each(["default-deny", "granted", "colleague"] as const)(
         },
       });
       expect(ordinary.isError).not.toBe(true);
-      expect(select).toHaveBeenCalledTimes(kind === "granted" ? 2 : 1);
+      // One export reads its entries and the organization's time zone.
+      const exportsRun = kind === "granted" ? 2 : 1;
+      expect(select).toHaveBeenCalledTimes(2 * exportsRun);
       expect(insert).not.toHaveBeenCalled();
     } finally {
       if (previous === undefined) {
