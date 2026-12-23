@@ -9,8 +9,6 @@ requireLocalDevOpen("Journey feature flags");
 
 const UNREGISTERED_FEATURE_FLAGS = [
   "FEATURE_PUBLIC_TOOLS",
-  "FEATURE_SHAREPOINT",
-  "FEATURE_SHAREPOINT_SYNC",
   "FEATURE_TEMPLATE_PACKS",
 ] as const satisfies readonly DeploymentFeatureFlag[];
 

@@ -76,6 +76,16 @@ for service in "$@"; do
       bash "$workspace/scripts/ci/wait-for-collab-server.sh"
       ;;
 
+    # Speech to text of saved recordings, answered inside the API; see the action's API step.
+    compose:speech | prepare:speech | environment:speech | start:speech) ;;
+
+    # SharePoint, still off for every organization until it turns it on.
+    compose:sharepoint | prepare:sharepoint | start:sharepoint) ;;
+    environment:sharepoint)
+      echo "FEATURE_SHAREPOINT=true"
+      echo "FEATURE_SHAREPOINT_SYNC=true"
+      ;;
+
     # Decisions and statutes, searchable through Postgres. The seeds also write
     # the search rows, so nothing has to be indexed afterwards.
     compose:legal) ;;
@@ -90,7 +100,7 @@ for service in "$@"; do
     compose:mail) echo mailpit ;;
     prepare:mail | environment:mail | start:mail) ;;
 
-    # Every feature a deployment can turn on. The API also grants them to the
+    # Every feature a deployment can turn on, except SharePoint. The API also grants them to the
     # seeded organization; see the action's API step.
     compose:features | prepare:features) ;;
     environment:features) api_script scripts/journey-feature-flags.ts ;;
