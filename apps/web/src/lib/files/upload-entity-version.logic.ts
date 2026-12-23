@@ -1,5 +1,6 @@
 import { panic, Result } from "better-result";
 
+import { detached } from "@/lib/detached";
 import { ClientOperationError } from "@/lib/errors/client";
 import { finalizeFailureKeepsUpload } from "@/lib/workspaces/mutations/file-entity-upload.logic";
 
@@ -13,6 +14,7 @@ export const FINALIZE_RETRY_DELAYS_MS = [
 ] as const;
 
 type CompleteEntityVersionUploadOptions<TResult> = {
+  /** Best effort, so nobody waits for its answer. */
   abort: () => Promise<void>;
   finalize: () => Promise<TResult>;
   put: () => Promise<Response>;
@@ -57,12 +59,12 @@ export const completeEntityVersionUpload = async <TResult>({
   try {
     putResponse = await put();
   } catch (error) {
-    await abort();
+    detached(abort(), "upload-entity-version.abort");
     throw error;
   }
 
   if (!putResponse.ok) {
-    await abort();
+    detached(abort(), "upload-entity-version.abort");
     throw new ClientOperationError({
       action: "upload-version-to-s3",
       message: `S3 rejected upload (${putResponse.status})`,
