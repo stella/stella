@@ -6,6 +6,7 @@ import { CORE_WORKFLOW } from "../core/workflows";
 import { apiGet, apiPost, apiPut } from "../helpers/api";
 import {
   BILLING_CURRENCY,
+  BILLING_TIME_ZONE,
   createBilledClient,
   createBilledMatter,
   createIncompleteSeller,
@@ -39,7 +40,7 @@ test(
       clientId: client.id,
     });
     // Before the 15th of last month, which the invoice is dated below.
-    const dateWorked = Temporal.Now.plainDateISO("UTC")
+    const dateWorked = Temporal.Now.plainDateISO(BILLING_TIME_ZONE)
       .subtract({ months: 1 })
       .with({ day: 10 })
       .toString();
@@ -48,7 +49,7 @@ test(
       `/time-entries/${matter.id}`,
       {
         dateWorked,
-        timezoneId: "UTC",
+        timezoneId: BILLING_TIME_ZONE,
         durationMinutes: 90,
         narrative: NARRATIVE,
       },

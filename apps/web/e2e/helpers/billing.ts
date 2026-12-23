@@ -10,6 +10,12 @@ export const BILLING_CURRENCY = "CZK";
 /** 3,600.00 an hour, in minor units. */
 export const HOURLY_RATE = 360_000;
 
+/**
+ * The zone the browsers under test run in. `setUpBilling` gives it to the
+ * organization, so the day a form proposes is the day the server accepts.
+ */
+export const BILLING_TIME_ZONE = Temporal.Now.timeZoneId();
+
 type BilledMatterOptions = {
   label: string;
   clientId?: string;
@@ -79,6 +85,9 @@ export const setUpBilling = async (request: APIRequestContext) => {
     "/organization-settings/feature-enrolments/time-billing",
     {},
   );
+  await apiPost(request, "/organization-settings", {
+    timeZone: BILLING_TIME_ZONE,
+  });
   await apiPost(request, "/vat-rates/apply-preset", { country: "CZ" });
   await apiPost(request, "/number-series", {
     documentType: "invoice",
@@ -113,14 +122,14 @@ export const createApprovedTime = async (
   matterId: string,
   { narrative, durationMinutes }: ApprovedTimeOptions,
 ) => {
-  const dateWorked = Temporal.Now.plainDateISO("UTC")
+  const dateWorked = Temporal.Now.plainDateISO(BILLING_TIME_ZONE)
     .subtract({ months: 1 })
     .with({ day: 10 })
     .toString();
   const { id } = await apiPut<ApiOk<"v1/time-entries/:workspaceId", "put">>(
     request,
     `/time-entries/${matterId}`,
-    { dateWorked, timezoneId: "UTC", durationMinutes, narrative },
+    { dateWorked, timezoneId: BILLING_TIME_ZONE, durationMinutes, narrative },
   );
   await apiPost(request, "/time-entries/approve", { ids: [id] });
   return { id, dateWorked };
@@ -132,7 +141,7 @@ export const createSentInvoice = async (
   matterId: string,
   timeEntryIds: string[],
 ) => {
-  const invoiceDate = Temporal.Now.plainDateISO("UTC")
+  const invoiceDate = Temporal.Now.plainDateISO(BILLING_TIME_ZONE)
     .subtract({ months: 1 })
     .with({ day: 15 })
     .toString();
