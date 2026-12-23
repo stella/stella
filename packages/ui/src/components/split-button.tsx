@@ -29,9 +29,9 @@ type SplitButtonSharedProps = {
   menuDisabledReason?: string | undefined;
   className?: string;
 } & (
-  | { chrome?: "framed"; size?: SplitButtonSize }
+  | { variant?: "outline"; size?: SplitButtonSize }
   /** Beside ghost buttons in a bar: the bar's own `sm` box, no outline. */
-  | { chrome: "ghost"; size?: never }
+  | { variant: "ghost"; size?: never }
 );
 
 // Rich primary content names itself through `primaryLabel` and says what it
@@ -85,11 +85,11 @@ export const SplitButton = (props: SplitButtonProps) => {
     menu,
     primaryDisabledReason,
     menuDisabledReason,
-    chrome = "framed",
+    variant = "outline",
     size = "md",
     className,
   } = props;
-  const classes = splitButtonClasses(chrome, size);
+  const classes = splitButtonClasses(variant, size);
   // Supplying a reason prop opts into focus retention as its value changes.
   const primaryState = Object.hasOwn(props, "primaryDisabledReason")
     ? {
@@ -113,8 +113,8 @@ export const SplitButton = (props: SplitButtonProps) => {
   const renderControls = (trigger: ReactNode) => (
     <div
       className={cn(classes.root, className)}
-      data-chrome={chrome}
-      data-size={chrome === "ghost" ? "sm" : size}
+      data-variant={variant}
+      data-size={variant === "ghost" ? "sm" : size}
       data-slot="split-button"
     >
       <Button

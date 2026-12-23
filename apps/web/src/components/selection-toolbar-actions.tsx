@@ -214,7 +214,7 @@ const ExplainSplitButton = ({
   const t = useTranslations();
   return (
     <SplitButton
-      chrome="ghost"
+      variant="ghost"
       menu={menu.popup}
       menuDisabledReason={menu.disabledReason}
       menuLabel={menu.label}

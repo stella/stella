@@ -70,28 +70,25 @@ test("a menu disabled with a reason keeps its chevron focusable and says why", (
 });
 
 test.each([
-  { chrome: "framed" },
-  { chrome: "ghost" },
+  { variant: "outline" },
+  { variant: "ghost" },
 ] as const satisfies readonly Pick<
   ComponentProps<typeof SplitButton>,
-  "chrome"
->[])(
-  "the $chrome chrome draws an outline of its own only when framed",
-  (look) => {
-    const markup = renderToStaticMarkup(
-      <SplitButton
-        {...look}
-        menu={null}
-        menuLabel="More create options"
-        onPrimaryClick={() => undefined}
-      >
-        Create document
-      </SplitButton>,
-    );
-    const root = /<div[^>]*data-slot="split-button"[^>]*>/u.exec(markup)?.at(0);
-    expect(root).toBeDefined();
-    expect(root?.includes("hover:border-border")).toBe(
-      look.chrome === "framed",
-    );
-  },
-);
+  "variant"
+>[])("the $variant variant says whether it draws a line of its own", (look) => {
+  const markup = renderToStaticMarkup(
+    <SplitButton
+      {...look}
+      menu={null}
+      menuLabel="More create options"
+      onPrimaryClick={() => undefined}
+    >
+      Create document
+    </SplitButton>,
+  );
+  const root = /<div[^>]*data-slot="split-button"[^>]*>/u.exec(markup)?.at(0);
+  expect(root).toBeDefined();
+  expect(root?.includes("hover:border-border")).toBe(
+    look.variant === "outline",
+  );
+});

@@ -473,7 +473,8 @@ it, and add it here in the same change that adds it to `packages/ui`.
 - `SidebarMenuSubButton`, `SplitButton`, `SplitButtonFace` `size`: `md`, `sm`
 - `SortDirectionIcon` `direction`: `asc`, `desc`
 - `SortableHead`, `SortableHeadFace` `sortDirection`: `asc`, `desc`
-- `SplitButton` `surface`: `menu`, `popover`
+- `SplitButton` `surface`: `hosted`, `menu`, `popover`
+- `SplitButton` `variant`: `ghost`, `outline`
 - `StatusMark` `status`: `done`, `failed`, `pending`, `running`
 - `Step` `status`: `completed`, `current`, `upcoming`
 - `Steps` `variant`: `compact`, `default`, `progress`

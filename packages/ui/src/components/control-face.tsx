@@ -518,11 +518,11 @@ export const TabsFace = ({
 export type SplitButtonSize = "sm" | "md";
 
 /**
- * How a split button sits on its surface: `framed` draws one outline around
+ * How a split button sits on its surface: `outline` draws one line around
  * both halves on hover, `ghost` is a plain action among the ghost buttons of a
  * bar that already has an outline of its own.
  */
-export type SplitButtonChrome = "framed" | "ghost";
+export type SplitButtonVariant = "ghost" | "outline";
 
 /** The quiet chrome around both halves. */
 export const SPLIT_BUTTON_ROOT_CLASS =
@@ -550,7 +550,7 @@ export const SPLIT_BUTTON_TRIGGER_CLASS = {
 } as const satisfies Record<SplitButtonSize, string>;
 
 /**
- * The ghost chrome: each half fills alone, in the box and touch reach of the
+ * The ghost variant: each half fills alone, in the box and touch reach of the
  * `sm` ghost buttons beside it, and a thin line parts the two while the control
  * is hovered or focused.
  */
@@ -558,12 +558,12 @@ const SPLIT_BUTTON_GHOST_PRIMARY_CLASS = "gap-1.5 pe-1.5";
 const SPLIT_BUTTON_GHOST_TRIGGER_CLASS =
   "data-popup-open:bg-accent before:bg-border w-4 px-0 before:inset-y-1.5 before:start-0 before:end-auto before:w-px before:rounded-none before:opacity-0 group-hover/split:before:opacity-100 group-has-focus-visible/split:before:opacity-100 pointer-coarse:w-6 [&_svg]:mx-0";
 
-/** The classes of the root and both halves, for one chrome and size. */
+/** The classes of the root and both halves, for one variant and size. */
 export const splitButtonClasses = (
-  chrome: SplitButtonChrome,
+  variant: SplitButtonVariant,
   size: SplitButtonSize,
 ) =>
-  chrome === "ghost"
+  variant === "ghost"
     ? {
         primary: SPLIT_BUTTON_GHOST_PRIMARY_CLASS,
         root: "group/split inline-flex shrink-0 items-center",

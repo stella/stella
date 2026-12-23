@@ -68,7 +68,7 @@ export const CopySplitButton = ({
         </Button>
       ) : (
         <SplitButton
-          chrome="ghost"
+          variant="ghost"
           menu={menu}
           menuLabel={t("legalReader.copyFormats")}
           onOpenChange={onOpenChange}
