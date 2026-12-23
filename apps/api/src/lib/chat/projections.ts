@@ -712,6 +712,7 @@ export const READ_DOCUMENT_DEFAULT_PROJECTION = v.strictObject({
     ),
   ),
   hasMoreCitations: v.optional(v.boolean()),
+  nextCitationsCursor: v.optional(v.nullable(passthroughId())),
   contentState: documentContentStateProjection,
   searchIndexState: documentSearchIndexStateProjection,
   versions: v.optional(v.array(documentVersionEntryProjection)),

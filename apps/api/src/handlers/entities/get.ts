@@ -1,6 +1,7 @@
 import { Result } from "better-result";
 
 import type { SafeDb } from "@/api/db/safe-db-types";
+import { encodeCitationCursor } from "@/api/handlers/entities/citations/list";
 import { ACCOUNT_ACCESS, createSafeHandler } from "@/api/lib/api-handlers";
 import type { WorkspaceHandlerConfig } from "@/api/lib/api-handlers";
 import { arrayOrEmpty } from "@/api/lib/array";
@@ -17,6 +18,7 @@ import {
 } from "@/api/lib/document-content-provenance";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { LIMITS } from "@/api/lib/limits";
+import { createCursorPage } from "@/api/lib/pagination";
 
 const readEntityByIdParamsSchema = workspaceParams({
   entityId: resourceIdSchema("entity", { description: "Document entity ID" }),
@@ -153,11 +155,14 @@ export const readEntityByIdHandler = async function* ({
   const rawCitations = arrayOrEmpty(currentExtracted?.citations).filter(
     (citation) => citation.entityVersionId === versionId,
   );
+  const citationPage = createCursorPage({
+    rows: rawCitations,
+    limit: CITATION_PREVIEW_LIMIT,
+    cursorForItem: (citation) => encodeCitationCursor(citation.ordinal),
+  });
   const linkedCitations =
-    rawCitations.length > 0
-      ? await attachDocumentCitationLinks(
-          rawCitations.slice(0, CITATION_PREVIEW_LIMIT),
-        )
+    citationPage.items.length > 0
+      ? await attachDocumentCitationLinks(citationPage.items)
       : [];
   const citationsStatus =
     entity.kind === "document"
@@ -175,7 +180,8 @@ export const readEntityByIdHandler = async function* ({
     ...(linkedCitations.length > 0
       ? {
           citations: linkedCitations,
-          hasMoreCitations: rawCitations.length > CITATION_PREVIEW_LIMIT,
+          hasMoreCitations: citationPage.nextCursor !== null,
+          nextCitationsCursor: citationPage.nextCursor,
         }
       : {}),
     emailFilingRefusal:
@@ -243,6 +249,7 @@ const readEntityById = createSafeHandler(
         ? {
             citations: entity.citations,
             hasMoreCitations: entity.hasMoreCitations,
+            nextCitationsCursor: entity.nextCitationsCursor,
           }
         : {}),
     });

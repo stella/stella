@@ -23,6 +23,10 @@ import type {
   FieldContent,
   PropertyContentType,
 } from "@/api/db/schema-validators";
+import {
+  decodeCitationCursor,
+  listEntityCitationsHandler,
+} from "@/api/handlers/entities/citations/list";
 import { createEntitiesHandler } from "@/api/handlers/entities/create";
 import { deleteEntitiesHandler } from "@/api/handlers/entities/delete";
 import { readEntityByIdHandler } from "@/api/handlers/entities/get";
@@ -492,6 +496,10 @@ const readDocumentArgsSchema = nullAsAbsent(
       versions_cursor: cursorInput({
         description:
           "Cursor from a previous call for the next page of version history",
+      }),
+      citations_cursor: cursorInput({
+        description:
+          "Cursor from a previous call for the next page of legal citations",
       }),
     }),
     // A diff needs both endpoints: compare_with_version_id (base) is only
@@ -1237,6 +1245,41 @@ const handleReadDocumentTool: TypedMcpToolHandler<
     versionHistory = history;
   }
 
+  let pagedCitations:
+    | {
+        items: NonNullable<typeof current.citations>;
+        hasMore: boolean;
+        nextCursor: string | null;
+      }
+    | undefined;
+  if (parsed.output.citations_cursor !== undefined) {
+    if (decodeCitationCursor(parsed.output.citations_cursor) === null) {
+      return invalidCursorResult({ cursor: parsed.output.citations_cursor });
+    }
+    const citationsPage = await Result.gen(() =>
+      listEntityCitationsHandler({
+        safeDb: context.scopedDb,
+        workspaceId,
+        entityId,
+        cursor: parsed.output.citations_cursor,
+      }),
+    );
+    if (Result.isError(citationsPage)) {
+      return handlerErrorToMcpResult(citationsPage.error);
+    }
+    pagedCitations = {
+      items: citationsPage.value.items,
+      hasMore: citationsPage.value.hasMore,
+      nextCursor: citationsPage.value.nextCursor,
+    };
+  }
+
+  const effectiveCitations = pagedCitations?.items ?? current.citations;
+  const effectiveHasMoreCitations =
+    pagedCitations?.hasMore ?? current.hasMoreCitations;
+  const effectiveNextCitationsCursor =
+    pagedCitations?.nextCursor ?? current.nextCitationsCursor;
+
   const payload = projectionPayload(READ_DOCUMENT_DEFAULT_PROJECTION, {
     documentId: current.entityId,
     kind: current.kind,
@@ -1245,9 +1288,9 @@ const handleReadDocumentTool: TypedMcpToolHandler<
     ...(current.citationsStatus === undefined
       ? {}
       : { citationsStatus: current.citationsStatus }),
-    ...(current.citations
+    ...(effectiveCitations
       ? {
-          citations: current.citations.map(
+          citations: effectiveCitations.map(
             ({
               kind,
               rawText,
@@ -1270,7 +1313,8 @@ const handleReadDocumentTool: TypedMcpToolHandler<
               readerPath,
             }),
           ),
-          hasMoreCitations: current.hasMoreCitations,
+          hasMoreCitations: effectiveHasMoreCitations,
+          nextCitationsCursor: effectiveNextCitationsCursor,
         }
       : {}),
     contentState: processingStates.contentState,
@@ -2563,7 +2607,7 @@ export const DOCUMENT_TOOL_DEFINITIONS = [
     description:
       "Read a document's metadata and property values by document_id. By default " +
       "returns the current version's name, kind, and property values. " +
-      "When recognized, citations lists up to 100 legal references in reading order with UTF-16 offsets, resolution and reader paths. Check hasMoreCitations for truncation. " +
+      "When recognized, citations lists up to 100 legal references in reading order with UTF-16 offsets, resolution and reader paths; pass citations_cursor with nextCitationsCursor for more. " +
       "The default response also reports contentState and searchIndexState, " +
       "including an actionable remediation or escalation requirement when " +
       "document text processing is required. " +
