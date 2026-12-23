@@ -1146,15 +1146,21 @@ const App = () => {
 
   const [disconnecting, setDisconnecting] = useState<DisconnectStep>("idle");
   const handleOpenStellaWeb = async () => {
-    try {
-      if (accountState.status === "reconnectRequired") {
-        const files = await invoke<unknown>("account_disconnect");
-        setAccountState({
-          status: "disconnected",
-          server: accountState.server,
-        });
-        setDisconnecting(disconnectStepAfter(files));
+    if (accountState.status === "reconnectRequired") {
+      const files = await Result.tryPromise(async () =>
+        invoke<unknown>("account_disconnect"),
+      );
+      if (Result.isError(files)) {
+        setError(t("errorDisconnectAccount"));
+        return;
       }
+      setAccountState({
+        status: "disconnected",
+        server: accountState.server,
+      });
+      setDisconnecting(disconnectStepAfter(files.value));
+    }
+    try {
       await invoke("open_stella_account");
       setError(null);
     } catch {
