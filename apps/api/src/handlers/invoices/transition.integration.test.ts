@@ -35,6 +35,7 @@ import {
   ISSUABLE_SELLER_PARTICULARS,
   removeIssuingSeller,
   seedIssuingSeller,
+  seedSellerProfile,
 } from "@/api/tests/helpers/issuing-seller";
 import { afterReading } from "@/api/tests/helpers/read-invoice-transition";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
@@ -60,6 +61,7 @@ const seededInvoiceIds: SafeId<"invoice">[] = [];
 const seededTimeEntryIds: SafeId<"timeEntry">[] = [];
 const seededSeriesIds: SafeId<"numberSeries">[] = [];
 const seededExpenseIds: SafeId<"expense">[] = [];
+const seededSellerIds: SafeId<"sellerProfile">[] = [];
 /** The seller every seeded invoice is issued by unless a test says otherwise. */
 let issuingSellerId: SafeId<"sellerProfile">;
 
@@ -106,6 +108,11 @@ afterAll(async () => {
       await testDb
         .delete(invoices)
         .where(inArray(invoices.id, seededInvoiceIds));
+    }
+    if (seededSellerIds.length > 0) {
+      await testDb
+        .delete(sellerProfiles)
+        .where(inArray(sellerProfiles.id, seededSellerIds));
     }
     await removeIssuingSeller(testDb, issuingSellerId);
   } finally {
@@ -583,7 +590,10 @@ describe("invoice transition integration", () => {
           vatExchangeRate: "24.750000000000",
           vatExchangeRateSource: sample.source,
         });
-        expect(await handler.handler(context)).toEqual({ id: invoiceId });
+        // The first issue stored the rate, so the draft is read again.
+        expect(await handler.handler(await afterReading(context))).toEqual({
+          id: invoiceId,
+        });
         expect(await readRate()).toEqual({
           vatExchangeRate: "24.750000000000",
           vatExchangeRateSource: sample.source,
@@ -994,7 +1004,13 @@ describe("invoice transition integration", () => {
   }[])(
     "an invoice whose content changed after the read ($change) is not issued",
     async ({ make }) => {
-      const seller = await seedIssuingSeller(testDb, ids.orgA);
+      const seller = await seedSellerProfile(testDb, ids.orgA, {
+        legalName: "Kanzlei Rhein",
+        ...ISSUABLE_SELLER_PARTICULARS,
+        country: "DE",
+        defaultCurrency: "USD",
+      });
+      seededSellerIds.push(seller);
       const invoiceId = await seedInvoice({
         status: INVOICE_STATUS.DRAFT,
         sellerProfileId: seller,
