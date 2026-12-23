@@ -502,7 +502,10 @@ export type ChatRefRegistry = {
    */
   offerMatterRef: (workspaceId: SafeId<"workspace">) => string;
   hydrateAssistantTextRefs: (text: string) => string;
-  hydrateUserTextRefs: (text: string) => string;
+  hydrateUserTextRefs: (
+    text: string,
+    defaultWorkspaceId: SafeId<"workspace"> | undefined,
+  ) => string;
   hydrateAssistantValueRefs: (value: unknown) => unknown;
   /**
    * Mint (or reuse) this turn's ref for one already-resolved id, chosen by
@@ -831,7 +834,10 @@ export const createChatRefRegistry = (
     );
   };
 
-  const hydrateUserTextRefs = (text: string) => {
+  const hydrateUserTextRefs = (
+    text: string,
+    defaultWorkspaceId: SafeId<"workspace"> | undefined,
+  ) => {
     // A user may paste a durable source href, but only normalized review
     // output may mint a model-facing source ref. Strip the locator's raw ids
     // while preserving ordinary entity and matter mentions.
@@ -850,16 +856,19 @@ export const createChatRefRegistry = (
             return `${CHAT_WORKSPACE_REF_PREFIX}${toMatterRef(
               brandPersistedWorkspaceId(target.resource.id),
             )}`;
-          case RESOURCE_TYPE.ENTITY:
-            if (target.location.type !== "workspace") {
+          case RESOURCE_TYPE.ENTITY: {
+            const entityWorkspaceId =
+              target.location.type === "workspace"
+                ? brandPersistedWorkspaceId(target.location.workspace.id)
+                : defaultWorkspaceId;
+            if (entityWorkspaceId === undefined) {
               return href;
             }
             return `${CHAT_ENTITY_REF_PREFIX}${toEntityRef({
               entityId: brandPersistedEntityId(target.resource.id),
-              workspaceId: brandPersistedWorkspaceId(
-                target.location.workspace.id,
-              ),
+              workspaceId: entityWorkspaceId,
             })}`;
+          }
           case RESOURCE_TYPE.CASE_LAW_DECISION:
           case RESOURCE_TYPE.USER:
             return href;

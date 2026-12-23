@@ -467,7 +467,34 @@ test("a cell citation resolves to its canonical link and back", () => {
       "[Cap](#stella-unresolved-ref)",
     );
   }
-  expect(registry.hydrateUserTextRefs(`[Cap](${canonical})`)).toBe(
+  expect(registry.hydrateUserTextRefs(`[Cap](${canonical})`, undefined)).toBe(
     "[Cap](#stella-unresolved-ref)",
   );
+});
+
+test("hydrates a matter-less entity mention only when the chat belongs to a matter", () => {
+  const target = entityTarget(0);
+  const otherTarget = entityTarget(1);
+  const bareMention = `[Lease](#stella-entity=${target.entityId})`;
+  const crossMatterMention = `[Addendum](#stella-entity=${otherTarget.workspaceId}:${otherTarget.entityId})`;
+
+  const matterRegistry = createChatRefRegistry();
+  const hydrated = matterRegistry.hydrateUserTextRefs(
+    `${bareMention} and ${crossMatterMention}`,
+    target.workspaceId,
+  );
+  expect(hydrated).toBe(
+    "[Lease](#stella-entity-ref=ent_1) and [Addendum](#stella-entity-ref=ent_2)",
+  );
+  expect(matterRegistry.resolveAssistantTextRefs(hydrated)).toBe(
+    `[Lease](#stella-entity=${target.workspaceId}:${target.entityId}) and [Addendum](#stella-entity=${otherTarget.workspaceId}:${otherTarget.entityId})`,
+  );
+
+  const globalRegistry = createChatRefRegistry();
+  expect(globalRegistry.hydrateUserTextRefs(bareMention, undefined)).toBe(
+    bareMention,
+  );
+  expect(globalRegistry.resolveEntityRefs(["ent_1"])).toMatchObject({
+    status: "error",
+  });
 });

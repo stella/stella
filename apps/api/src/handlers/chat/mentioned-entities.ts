@@ -12,6 +12,7 @@ import { isChatTextPart } from "@/api/handlers/chat/chat-message-parts";
 import { COMPACTION_SUMMARY_MESSAGE_ID } from "@/api/handlers/chat/compaction";
 import { markdownLinkHrefs } from "@/api/handlers/chat/markdown-link-hrefs";
 import type { ChatMessage } from "@/api/handlers/chat/types";
+import type { SafeId } from "@/api/lib/branded-types";
 import type {
   ChatRefRegistry,
   EntityTarget,
@@ -50,6 +51,7 @@ const latestUserMessageOf = <TMessage extends LatestUserMessage>(
  */
 export const entityMentionTargetsOfLatestUserMessage = (
   messages: readonly LatestUserMessage[],
+  workspaceId: SafeId<"workspace"> | undefined,
 ): EntityTarget[] => {
   const latest = latestUserMessageOf(messages);
   if (latest === undefined) {
@@ -62,17 +64,21 @@ export const entityMentionTargetsOfLatestUserMessage = (
     }
     for (const href of markdownLinkHrefs(part.content)) {
       const target = parseChatResourceHref(href);
-      if (
-        target?.type !== RESOURCE_TYPE.ENTITY ||
-        target.location.type !== "workspace"
-      ) {
+      if (target?.type !== RESOURCE_TYPE.ENTITY) {
+        continue;
+      }
+      const targetWorkspaceId =
+        target.location.type === "workspace"
+          ? brandPersistedWorkspaceId(target.location.workspace.id)
+          : workspaceId;
+      if (targetWorkspaceId === undefined) {
         continue;
       }
       const entityId = brandPersistedEntityId(target.resource.id);
       if (!targets.has(entityId)) {
         targets.set(entityId, {
           entityId,
-          workspaceId: brandPersistedWorkspaceId(target.location.workspace.id),
+          workspaceId: targetWorkspaceId,
         });
       }
     }
@@ -84,6 +90,8 @@ type ResolveMentionedEntitiesProps = {
   messages: readonly LatestUserMessage[];
   /** The caller's RLS-scoped handle: a link to an item they cannot reach resolves to nothing. */
   safeDb: SafeDb;
+  /** The matter the chat belongs to, for same-matter mentions that omit `workspaceId`. */
+  workspaceId: SafeId<"workspace"> | undefined;
 };
 
 /**
@@ -94,10 +102,14 @@ type ResolveMentionedEntitiesProps = {
 export const resolveMentionedEntities = async ({
   messages,
   safeDb,
+  workspaceId,
 }: ResolveMentionedEntitiesProps): Promise<
   Result<MentionedEntity[], SafeDbError>
 > => {
-  const targets = entityMentionTargetsOfLatestUserMessage(messages);
+  const targets = entityMentionTargetsOfLatestUserMessage(
+    messages,
+    workspaceId,
+  );
   if (targets.length === 0) {
     return Result.ok([]);
   }
