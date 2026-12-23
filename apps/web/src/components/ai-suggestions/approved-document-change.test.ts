@@ -14,17 +14,17 @@ const approvalOf = (queryClient = new QueryClient()) => {
     calls,
     give: async ({
       delivery = "sent",
-      opened = "document",
+      open = async () => ({ type: "opened", document: "document" }),
     }: {
       delivery?: ChatAnswerDelivery;
-      opened?: string | null;
+      open?: Parameters<typeof makeApprovedChange<string>>[0]["open"];
     } = {}) =>
       await makeApprovedChange({
         approvalKey: "thread:approval",
         queryClient,
         open: async () => {
           calls.push("open");
-          return opened;
+          return await open();
         },
         approve: async () => {
           calls.push("approve");
@@ -75,11 +75,34 @@ for (const delivery of Object.values(NOT_GRANTED)) {
 
 test("a document that is not ready spends no approval", async () => {
   const approval = approvalOf();
-  await approval.give({ opened: null });
+  await approval.give({ open: async () => ({ type: "kept" }) });
   expect(approval.calls).toEqual(["open"]);
 
   await approval.give();
   expect(approval.calls).toEqual(["open", ...ONCE]);
+});
+
+test("a change approved again after coming back is made", async () => {
+  const approval = approvalOf();
+  const opening = Promise.withResolvers<undefined>();
+  const first = approval.give({
+    open: async () => {
+      await opening.promise;
+      return { type: "left" };
+    },
+  });
+  // Back, and approved twice, while the document of the first visit opens.
+  const again = [approval.give(), approval.give()];
+  opening.resolve(undefined);
+  await Promise.all([first, ...again]);
+  expect(approval.calls).toEqual(["open", ...ONCE]);
+});
+
+test("a change approved again while its document opens is told of once", async () => {
+  const approval = approvalOf();
+  const open = async () => ({ type: "kept" }) as const;
+  await Promise.all([approval.give({ open }), approval.give({ open })]);
+  expect(approval.calls).toEqual(["open"]);
 });
 
 /** The editor's handle; folio renews it, and `document` is what lasts. */

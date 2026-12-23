@@ -1,61 +1,91 @@
 import { useRef } from "react";
 import type { RefObject } from "react";
 
+import { panic } from "better-result";
+
 import { sleep } from "@stll/concurrency/sleep";
 import type { DocxEditorRef } from "@stll/folio-react";
 import { useLatestCallback, useLayoutSyncEffect } from "@stll/ui/effects";
 
-import type { DocxEditModeResult } from "./docx-browser-editor.logic";
-import type { EditSessionState } from "./use-edit-session.logic";
+import type {
+  DocxEditAccess,
+  DocxEditModeResult,
+} from "./docx-browser-editor.logic";
 
 const EDITABLE_POLL_MS = 16;
 /** A long draft takes seconds to parse on a slow machine. */
 const EDITABLE_WAIT_MS = 30_000;
 
-type UseEditableDocumentOptions = {
-  editorRef: RefObject<Pick<
-    DocxEditorRef,
-    "ensureEditorView" | "getEditor" | "getReadOnlyReason"
-  > | null>;
-  fieldId: string;
-  isUnlocked: boolean;
-  sessionStatus: EditSessionState["status"];
+/** What the wait reads of the editor. */
+export type AwaitedDocxEditor = Pick<
+  DocxEditorRef,
+  "ensureEditorView" | "getReadOnlyReason"
+> & {
+  getEditor: () => {
+    getCanonicalCommittedVersion: () => string | null;
+    getView: () => { editable: boolean } | null;
+  } | null;
 };
+
+type UseEditableDocumentOptions = {
+  access: DocxEditAccess;
+  editorRef: RefObject<AwaitedDocxEditor | null>;
+  fieldId: string;
+};
+
+const NOT_YET: DocxEditModeResult = { type: "blocked", reason: "opening" };
 
 /** Tells when the editor on screen takes edits, or why it will not. */
 export const useEditableDocument = ({
+  access,
   editorRef,
   fieldId,
-  isUnlocked,
-  sessionStatus,
 }: UseEditableDocumentOptions) => {
   // Read across awaits, as the editor last rendered.
-  const shownRef = useRef({ fieldId, isUnlocked, sessionStatus });
+  const shownRef = useRef({ access, fieldId });
   // Whether the session waited for has been open. One that was and is not any
   // more has ended, however short it was.
   const wasOpenRef = useRef(false);
   useLayoutSyncEffect(() => {
-    shownRef.current = { fieldId, isUnlocked, sessionStatus };
-    wasOpenRef.current ||= sessionStatus === "editing";
-  }, [fieldId, isUnlocked, sessionStatus]);
+    shownRef.current = { access, fieldId };
+    wasOpenRef.current ||=
+      access.type === "editing" || access.type === "loading";
+  }, [access, fieldId]);
 
   /** `null` while the editor may still come to take edits. */
-  const readOutcome = (): DocxEditModeResult | null => {
-    const editor = editorRef.current;
-    if (editor === null) {
-      return { type: "blocked", reason: "opening" };
-    }
-    if (!shownRef.current.isUnlocked) {
-      return null;
-    }
+  const readEditor = (editor: AwaitedDocxEditor): DocxEditModeResult | null => {
     const reason = editor.getReadOnlyReason();
     if (reason === "review-display-mode") {
       return { type: "blocked", reason: "reviewView" };
     }
     // The editor holds no session to read before its view is up.
     editor.ensureEditorView({ focus: false });
-    const version = editor.getEditor()?.getCanonicalCommittedVersion() ?? null;
-    return reason === null && version !== null ? { type: "editing" } : null;
+    const session = editor.getEditor();
+    const isOpen = (session?.getCanonicalCommittedVersion() ?? null) !== null;
+    // A shared document gives no reason while it joins its room; its view
+    // takes no edits until it has.
+    const takesEdits = session?.getView()?.editable === true;
+    return reason === null && isOpen && takesEdits ? { type: "editing" } : null;
+  };
+
+  const readOutcome = (): DocxEditModeResult | null => {
+    const shown = shownRef.current.access;
+    const editor = editorRef.current;
+    switch (shown.type) {
+      case "blocked":
+        return shown;
+      case "closed":
+        // A session that ended never comes to it.
+        return wasOpenRef.current || editor === null ? NOT_YET : null;
+      case "loading":
+        return editor === null ? NOT_YET : null;
+      case "editing":
+        // The editor takes the session over in a later render.
+        return editor === null ? NOT_YET : readEditor(editor);
+      default:
+        shown satisfies never;
+        return panic("Unhandled DOCX edit access");
+    }
   };
 
   /**
@@ -68,30 +98,21 @@ export const useEditableDocument = ({
       if (open !== undefined) {
         wasOpenRef.current = false;
         if (!(await open())) {
-          return { type: "blocked", reason: "opening" };
+          return NOT_YET;
         }
       }
       const deadline = performance.now() + EDITABLE_WAIT_MS;
-      for (;;) {
-        const shown = shownRef.current;
-        if (shown.sessionStatus === "released") {
-          return { type: "blocked", reason: "released" };
-        }
-        // Another document, or a session that ended, never comes to it.
-        if (
-          shown.fieldId !== asked ||
-          (wasOpenRef.current && shown.sessionStatus !== "editing") ||
-          performance.now() > deadline
-        ) {
-          return { type: "blocked", reason: "opening" };
-        }
+      while (
+        shownRef.current.fieldId === asked &&
+        performance.now() <= deadline
+      ) {
         const outcome = readOutcome();
         if (outcome !== null) {
           return outcome;
         }
-        // The editor takes the session over in a later render.
         await sleep(EDITABLE_POLL_MS);
       }
+      return NOT_YET;
     },
   );
 };

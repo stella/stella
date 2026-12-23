@@ -302,17 +302,17 @@ const DocxBrowserEditorContent = (props: DocxBrowserEditorContentProps) => {
     state,
   });
   /* oxlint-enable react/refs */
-  const { isDocumentShown, noteDocumentLoaded } =
-    useShownDocument(editorBuffer);
+  const { documentLoad, editorKey, noteDocumentLoaded, noteEditorError } =
+    useShownDocument({ collaborationSession, editorBuffer, previewFile });
 
   const opening = useDocxEditOpening({
     canUnlock,
     collaboration: collaborationRuntime,
     compatibility,
+    documentLoad,
     editorRef,
     editSession,
     fieldId,
-    isDocumentShown,
     isEditing,
     onBlockedUnlock,
     onClose,
@@ -438,7 +438,6 @@ const DocxBrowserEditorContent = (props: DocxBrowserEditorContentProps) => {
   }
 
   const canEdit = isUnlocked && !autosave.isClosing;
-  const previewIdentity = previewFile.fileId;
 
   return (
     <div
@@ -463,7 +462,7 @@ const DocxBrowserEditorContent = (props: DocxBrowserEditorContentProps) => {
       <DocxSuggestionsStatus document={props} editorRef={editorRef} />
       {find.isOpen && <DocxFindBar find={find} />}
       <DocxEditorAiOverlay
-        key={`ai-${previewIdentity}`}
+        key={`ai-${previewFile.fileId}`}
         closing={autosave.isClosing}
         onEditAttempt={opening.handleLockedEditAttempt}
         citationCheckCard={view.citationCheckCard}
@@ -478,7 +477,7 @@ const DocxBrowserEditorContent = (props: DocxBrowserEditorContentProps) => {
         workspaceId={workspaceId}
       >
         <DocxEditor
-          key={`docx-${previewIdentity}-${collaborationSession?.roomId ?? "local"}`}
+          key={editorKey}
           ref={editorHandle}
           accessibleName={previewFile.fileName}
           autoOpenReviewSidebar={false}
@@ -495,6 +494,7 @@ const DocxBrowserEditorContent = (props: DocxBrowserEditorContentProps) => {
             noteDocumentLoaded();
             handleCompatibilityChange(next);
           }}
+          onError={noteEditorError}
           {...view.editorProps}
           plugins={evidence.plugins}
           derivedFields={evidence.derivedFields}

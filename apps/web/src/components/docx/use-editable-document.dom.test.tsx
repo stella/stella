@@ -6,6 +6,10 @@ import {
   unregisterDomEnvironment,
 } from "@stll/property-testing/dom-environment";
 
+import { keysOf } from "@/lib/arrays";
+
+import type { DocxEditAccess } from "./docx-browser-editor.logic";
+
 registerDomEnvironment({ url: "http://localhost:3000/workspaces" });
 
 const { cleanup, renderHook } = await import("@testing-library/react");
@@ -19,12 +23,11 @@ afterAll(async () => {
 type Shown = Omit<Parameters<typeof useEditableDocument>[0], "editorRef">;
 
 const LOADING_DRAFT: Shown = {
+  access: { type: "loading" },
   fieldId: "field-1",
-  isUnlocked: false,
-  sessionStatus: "editing",
 };
 
-const CLOSED: Shown = { ...LOADING_DRAFT, sessionStatus: "idle" };
+const CLOSED: Shown = { ...LOADING_DRAFT, access: { type: "closed" } };
 
 /**
  * An editor whose document never comes; the session goes on around it. With
@@ -48,15 +51,25 @@ const waitForDocument = (
   return { outcome: result.current(open), show: rerender };
 };
 
-test("the wait ends when another tab takes the session", async () => {
-  const { outcome, show } = waitForDocument("viewing-mode");
-  show({ ...LOADING_DRAFT, sessionStatus: "released" });
-  expect(await outcome).toEqual({ type: "blocked", reason: "released" });
-});
+const NEVER_TAKES_EDITS = {
+  readOnly: "the shared session turns read-only",
+  released: "another tab takes the session",
+  unreadable: "the document cannot be read",
+} as const satisfies Record<
+  Extract<DocxEditAccess, { type: "blocked" }>["reason"],
+  string
+>;
+for (const reason of keysOf(NEVER_TAKES_EDITS)) {
+  test(`the wait ends with a reason of its own when ${NEVER_TAKES_EDITS[reason]}`, async () => {
+    const { outcome, show } = waitForDocument("viewing-mode");
+    show({ ...LOADING_DRAFT, access: { type: "blocked", reason } });
+    expect(await outcome).toEqual({ type: "blocked", reason });
+  });
+}
 
 test("the wait ends when the session ends", async () => {
   const { outcome, show } = waitForDocument("viewing-mode");
-  show({ ...LOADING_DRAFT, sessionStatus: "idle" });
+  show(CLOSED);
   expect(await outcome).toEqual({ type: "blocked", reason: "opening" });
 });
 
@@ -68,7 +81,7 @@ test("the wait ends when the person moves to another document", async () => {
 
 test("a view that takes no edits is not told as editing", async () => {
   const { outcome, show } = waitForDocument("review-display-mode");
-  show({ ...LOADING_DRAFT, isUnlocked: true });
+  show({ ...LOADING_DRAFT, access: { type: "editing" } });
   expect(await outcome).toEqual({ type: "blocked", reason: "reviewView" });
 });
 

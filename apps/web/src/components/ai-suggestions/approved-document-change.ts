@@ -39,17 +39,30 @@ export const captureApprovedDocument = <
 };
 
 /**
+ * How an attempt to make an approved change ended:
+ * - `made`: the approval went through, and the change with it.
+ * - `kept`: the approval stays open; the person was told why.
+ * - `left`: the person went elsewhere before the document was open.
+ */
+type AttemptOutcome = "made" | "kept" | "left";
+
+/**
  * The approvals whose change is being made or was made, by approval. They
  * outlive the chat's view, which the person may leave and open again.
  */
-const changes = new WeakMap<QueryClient, Map<string, Promise<void>>>();
+const changes = new WeakMap<
+  QueryClient,
+  Map<string, Promise<AttemptOutcome>>
+>();
 
 type ApprovedDocumentChange<Opened> = {
   /** Names the approval among all chats. */
   approvalKey: string;
   queryClient: QueryClient;
-  /** Opens the document; `null` keeps the approval for later. */
-  open: () => Promise<Opened | null>;
+  /** Opens the document, or says why the approval is kept for later. */
+  open: () => Promise<
+    { type: "opened"; document: Opened } | { type: "kept" } | { type: "left" }
+  >;
   approve: () => Promise<ChatAnswerDelivery>;
   /** Makes the change, once and only after the approval went through. */
   change: (opened: Opened) => Promise<void>;
@@ -57,7 +70,8 @@ type ApprovedDocumentChange<Opened> = {
 
 /**
  * Makes the change a person approved at most once. Another approval of it
- * joins the first; one that did not go through may be given again.
+ * joins the first; one that did not go through may be given again. One given
+ * after the person came back stands for itself, not for the visit they left.
  */
 export const makeApprovedChange = async <Opened>({
   approvalKey,
@@ -66,24 +80,31 @@ export const makeApprovedChange = async <Opened>({
   open,
   queryClient,
 }: ApprovedDocumentChange<Opened>): Promise<void> => {
-  const known = changes.get(queryClient) ?? new Map<string, Promise<void>>();
+  const known =
+    changes.get(queryClient) ?? new Map<string, Promise<AttemptOutcome>>();
   changes.set(queryClient, known);
-  const running = known.get(approvalKey);
-  if (running !== undefined) {
-    await running;
-    return;
+  for (
+    let running = known.get(approvalKey);
+    running !== undefined;
+    running = known.get(approvalKey)
+  ) {
+    if ((await running) !== "left") {
+      return;
+    }
   }
-  const make = async () => {
+  const make = async (): Promise<AttemptOutcome> => {
     let isApproved = false;
     try {
       const opened = await open();
-      if (opened === null) {
-        return;
+      if (opened.type !== "opened") {
+        return opened.type;
       }
       isApproved = (await approve()) === "sent";
-      if (isApproved) {
-        await change(opened);
+      if (!isApproved) {
+        return "kept";
       }
+      await change(opened.document);
+      return "made";
     } finally {
       if (!isApproved) {
         known.delete(approvalKey);

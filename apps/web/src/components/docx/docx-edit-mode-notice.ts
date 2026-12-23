@@ -41,6 +41,10 @@ const EDIT_MODE_BLOCKED_MESSAGES = {
     title: "docxReview.notApplied",
     description: "folio.readOnlyReason.reviewDisplayMode",
   },
+  unreadable: {
+    title: "docxReview.notApplied",
+    description: "folio.loadDocumentFailedTitle",
+  },
 } as const satisfies Record<
   DocxEditModeBlockReason,
   {
@@ -60,7 +64,8 @@ const EDIT_MODE_BLOCKED_MESSAGES = {
           | "folio.editSessionReleased"
           | "folio.unsupportedDocxEditDescription"
         >
-      // The editor's own message, merged into the app's.
+      // The editor's own messages, merged into the app's.
+      | "folio.loadDocumentFailedTitle"
       | "folio.readOnlyReason.reviewDisplayMode";
   }
 >;

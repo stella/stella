@@ -40,7 +40,8 @@ type CounterpartyNoteDescriptionKey =
       | "inspector.review.noteBlockedOpening"
       | "inspector.review.noteBlockedReadOnly"
     >
-  // The editor's own message, merged into the app's.
+  // The editor's own messages, merged into the app's.
+  | "folio.loadDocumentFailedTitle"
   | "folio.readOnlyReason.reviewDisplayMode";
 
 type CounterpartyNoteMessage = {
@@ -94,6 +95,11 @@ export const COUNTERPARTY_NOTE_BLOCKED_MESSAGES = {
     tone: "info",
     title: "inspector.review.noteNotAdded",
     description: "folio.readOnlyReason.reviewDisplayMode",
+  },
+  unreadable: {
+    tone: "info",
+    title: "inspector.review.noteNotAdded",
+    description: "folio.loadDocumentFailedTitle",
   },
 } as const satisfies Record<DocxEditModeBlockReason, CounterpartyNoteMessage>;
 

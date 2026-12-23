@@ -1923,17 +1923,17 @@ const FileChatOverlayInner = ({
         const opened = await opening;
         const approved = readApproved();
         if (approved.type === "left") {
-          return null;
+          return { type: "left" };
         }
         if (opened.type === "later") {
           notifyEditModeBlocked(opened.reason, t);
-          return null;
+          return { type: "kept" };
         }
         if (approved.type === "reloaded") {
           notifyEditModeBlocked("opening", t);
-          return null;
+          return { type: "kept" };
         }
-        return opened;
+        return { type: "opened", document: opened };
       },
       approve,
       change: async (opened) => {

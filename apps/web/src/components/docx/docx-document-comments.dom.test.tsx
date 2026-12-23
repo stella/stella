@@ -1009,6 +1009,26 @@ describe("a change asked for while the document is locked", () => {
     );
   });
 
+  test("an approval stays open when the stored draft cannot be read", async () => {
+    const source = await commentedDocument();
+    const first = source.ids.at(0) ?? panic("No first comment");
+    const opened = await openBrowserEditor(source.bytes, "locked", {
+      draft: new TextEncoder().encode("Not a document").buffer,
+      replyAskedFor: first,
+    });
+    await approveReply();
+    // The editor says so in the document's place, the notice about the reply
+    // in the same words.
+    await waitFor(() =>
+      expect(
+        screen.getAllByText(englishMessages.folio.loadDocumentFailedTitle)
+          .length,
+      ).toBe(2),
+    );
+    await waitFor(() => expect(offersApproval()).toBe(true));
+    expect(opened.answersPosted()).toBe(0);
+  });
+
   test("a reply approved again and again is made once", async () => {
     const source = await commentedDocument();
     const first = source.ids.at(0) ?? panic("No first comment");
