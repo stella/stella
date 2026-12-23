@@ -265,6 +265,13 @@ const parseModule = (
           break;
         }
         for (const { local, exported } of statement.specifiers) {
+          if (
+            statement.source === null &&
+            exportedName(local) === exportedName(exported)
+          ) {
+            // The name stands for its own declaration or import.
+            continue;
+          }
           const target =
             statement.source === null
               ? file
@@ -388,7 +395,10 @@ const SQL_LIMIT_RE = /\b(?:LIMIT|FETCH\s+(?:FIRST|NEXT))\s*$/iu;
 const SQL_FIXED_LIMIT_RE = /\b(?:LIMIT|FETCH\s+(?:FIRST|NEXT))\s+(?!1\b)\d/iu;
 
 /** A `sql` text that limits its rows to anything but one row or its keys. */
-const limitsSql = (node: Node, keys: ReadonlySet<string>): boolean => {
+const limitsSql = (
+  node: Node,
+  isAllowedLimit: (limit: Node) => boolean,
+): boolean => {
   if (node.type !== "TaggedTemplateExpression") {
     return false;
   }
@@ -401,7 +411,7 @@ const limitsSql = (node: Node, keys: ReadonlySet<string>): boolean => {
     return (
       next !== undefined &&
       SQL_LIMIT_RE.test(value.raw) &&
-      !isLookupLimit(next, keys)
+      !isAllowedLimit(next)
     );
   });
 };
@@ -436,7 +446,9 @@ const readsOf = (declaration: Node, names: ModuleNames): DeclarationReads => {
           members.push({ file, name: node.property.name });
         }
       }
-      if (limitsSql(node, keys)) {
+      if (
+        limitsSql(node, (limit) => isLookupLimit(limit, keys) || isGiven(limit))
+      ) {
         partial.push({ read: "LIMIT", node });
       }
       if (node.type !== "CallExpression") {
@@ -623,10 +635,12 @@ export const pagedExportRoutes = (options: ExportFilesOptions): string[] => {
     .filter((route) =>
       exportCode({ route, moduleOf, visited: new Set() }).some(
         ({ owner, reads }) =>
-          reads.references.some(
-            (name) =>
-              owner.imports.get(name)?.file === PAGED_READ_OWNER &&
-              owner.imports.get(name)?.name === PAGED_READ,
+          [
+            ...reads.references.map((name) => owner.imports.get(name)),
+            ...reads.members,
+          ].some(
+            (read) =>
+              read?.file === PAGED_READ_OWNER && read.name === PAGED_READ,
           ),
       ),
     )
