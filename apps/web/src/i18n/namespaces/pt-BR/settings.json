@@ -610,6 +610,7 @@
       "browserSiteDeleteNote": "Excluir a nota sobre {step}",
       "browserSiteDeleteNotes": "Excluir notas",
       "browserSiteDeleteNotesFor": "Excluir as notas de {site}",
+      "browserSiteDeleteNotesTitle": "Excluir as notas de {site}?",
       "browserSiteNoteKinds": {
         "fixed": "Corrigido",
         "works": "Funciona"
@@ -1005,6 +1006,9 @@
           "scimDescription": "O provedor de identidade pode adicionar e remover membros de acordo com os grupos dele. Esta configuração é opcional.",
           "scimGenerateToken": "Gerar token",
           "scimRevokeToken": "Revogar",
+          "scimRevokeTokenConsequence": "Seu provedor de identidade não poderá mais sincronizar membros com ele. Esta ação não pode ser desfeita.",
+          "scimRevokeTokenNamed": "Revogar token",
+          "scimRevokeTokenTitle": "Revogar o token SCIM {token}?",
           "scimSetUp": "Configurar SCIM",
           "scimTitle": "Gerenciamento automático de membros (SCIM)",
           "scimTokenCreated": "Token SCIM criado",

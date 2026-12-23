@@ -34,7 +34,10 @@ import {
   CollapsiblePanel,
   CollapsibleTrigger,
 } from "@stll/ui/collapsible";
-import { DestructiveConfirmDialog } from "@stll/ui/destructive-confirm-dialog";
+import {
+  DestructiveConfirm,
+  DestructiveConfirmDialog,
+} from "@stll/ui/destructive-confirm-dialog";
 import { Field, FieldDescription, FieldLabel } from "@stll/ui/field";
 import { Form } from "@stll/ui/form";
 import { ExternalLinkIcon } from "@stll/ui/icons";
@@ -849,16 +852,36 @@ const SsoScim = ({
             }
           >
             {token.status === "active" && (
-              <Button
-                disabled={revokeTokenMutation.isPending}
-                disabledReason={t("common.loading")}
-                onClick={() => revokeTokenMutation.mutate(token.id)}
-                size="sm"
-                type="button"
-                variant="muted-destructive"
-              >
-                {t("settings.organization.sso.active.scimRevokeToken")}
-              </Button>
+              <DestructiveConfirm
+                cancelLabel={t("common.cancel")}
+                confirmLabel={t(
+                  "settings.organization.sso.active.scimRevokeTokenNamed",
+                )}
+                description={t(
+                  "settings.organization.sso.active.scimRevokeTokenConsequence",
+                )}
+                failureMessage={t("errors.actionFailed")}
+                onConfirm={async () =>
+                  await revokeTokenMutation.mutateAsync(token.id)
+                }
+                title={t(
+                  "settings.organization.sso.active.scimRevokeTokenTitle",
+                  {
+                    token: token.id,
+                  },
+                )}
+                trigger={
+                  <Button
+                    disabled={revokeTokenMutation.isPending}
+                    disabledReason={t("common.loading")}
+                    size="sm"
+                    type="button"
+                    variant="muted-destructive"
+                  >
+                    {t("settings.organization.sso.active.scimRevokeToken")}
+                  </Button>
+                }
+              />
             )}
           </SettingsRow>
         ))}

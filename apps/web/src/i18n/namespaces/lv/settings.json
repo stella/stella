@@ -610,6 +610,7 @@
       "browserSiteDeleteNote": "Dzēst piezīmi par soli {step}",
       "browserSiteDeleteNotes": "Dzēst piezīmes",
       "browserSiteDeleteNotesFor": "Dzēst vietnes {site} piezīmes",
+      "browserSiteDeleteNotesTitle": "Vai dzēst vietnes {site} piezīmes?",
       "browserSiteNoteKinds": {
         "fixed": "Izlabots",
         "works": "Darbojas"
@@ -1005,6 +1006,9 @@
           "scimDescription": "Jūsu identitātes nodrošinātājs var pievienot un noņemt dalībniekus atbilstoši savām grupām. Tas nav obligāti.",
           "scimGenerateToken": "Ģenerēt pilnvaru",
           "scimRevokeToken": "Atsaukt",
+          "scimRevokeTokenConsequence": "Jūsu identitātes nodrošinātājs ar to vairs nevarēs sinhronizēt dalībniekus. Šo darbību nevar atsaukt.",
+          "scimRevokeTokenNamed": "Atsaukt pilnvaru",
+          "scimRevokeTokenTitle": "Vai atsaukt SCIM pilnvaru {token}?",
           "scimSetUp": "Iestatīt SCIM",
           "scimTitle": "Automātiska dalībnieku pārvaldība (SCIM)",
           "scimTokenCreated": "SCIM pilnvara izveidota",

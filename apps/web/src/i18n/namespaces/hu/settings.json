@@ -610,6 +610,7 @@
       "browserSiteDeleteNote": "A(z) {step} lépés jegyzetének törlése",
       "browserSiteDeleteNotes": "Jegyzetek törlése",
       "browserSiteDeleteNotesFor": "{site} jegyzeteinek törlése",
+      "browserSiteDeleteNotesTitle": "Törli a(z) {site} webhely jegyzeteit?",
       "browserSiteNoteKinds": {
         "fixed": "Javítva",
         "works": "Működik"
@@ -1005,6 +1006,9 @@
           "scimDescription": "Az identitásszolgáltató a csoportjai alapján tagokat adhat hozzá és távolíthat el. Ez nem kötelező.",
           "scimGenerateToken": "Token létrehozása",
           "scimRevokeToken": "Visszavonás",
+          "scimRevokeTokenConsequence": "Az identitásszolgáltató többé nem tudja vele szinkronizálni a tagokat. Ez a művelet nem vonható vissza.",
+          "scimRevokeTokenNamed": "Token visszavonása",
+          "scimRevokeTokenTitle": "Visszavonja a(z) {token} SCIM-tokent?",
           "scimSetUp": "SCIM beállítása",
           "scimTitle": "Automatikus tagkezelés (SCIM)",
           "scimTokenCreated": "SCIM-token létrehozva",

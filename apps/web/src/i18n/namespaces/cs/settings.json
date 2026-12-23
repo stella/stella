@@ -610,6 +610,7 @@
       "browserSiteDeleteNote": "Smazat poznámku ke kroku {step}",
       "browserSiteDeleteNotes": "Smazat poznámky",
       "browserSiteDeleteNotesFor": "Smazat poznámky k webu {site}",
+      "browserSiteDeleteNotesTitle": "Smazat poznámky k webu {site}?",
       "browserSiteNoteKinds": {
         "fixed": "Opraveno",
         "works": "Funguje"
@@ -1005,6 +1006,9 @@
           "scimDescription": "Poskytovatel identity může členy přidávat a odebírat podle svých skupin. Nastavení je volitelné.",
           "scimGenerateToken": "Vygenerovat token",
           "scimRevokeToken": "Zneplatnit",
+          "scimRevokeTokenConsequence": "Poskytovatel identity s ním už nebude moci synchronizovat členy. Tuto akci nelze vrátit zpět.",
+          "scimRevokeTokenNamed": "Zneplatnit token",
+          "scimRevokeTokenTitle": "Zneplatnit token SCIM {token}?",
           "scimSetUp": "Nastavit SCIM",
           "scimTitle": "Automatická správa členů (SCIM)",
           "scimTokenCreated": "Token SCIM byl vytvořen",

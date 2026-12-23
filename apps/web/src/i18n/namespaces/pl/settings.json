@@ -610,6 +610,7 @@
       "browserSiteDeleteNote": "Usuń notatkę o kroku {step}",
       "browserSiteDeleteNotes": "Usuń notatki",
       "browserSiteDeleteNotesFor": "Usuń notatki dla {site}",
+      "browserSiteDeleteNotesTitle": "Usunąć notatki dotyczące {site}?",
       "browserSiteNoteKinds": {
         "fixed": "Naprawione",
         "works": "Działa"
@@ -1005,6 +1006,9 @@
           "scimDescription": "Dostawca tożsamości może dodawać i usuwać członków na podstawie swoich grup. To ustawienie jest opcjonalne.",
           "scimGenerateToken": "Wygeneruj token",
           "scimRevokeToken": "Unieważnij",
+          "scimRevokeTokenConsequence": "Dostawca tożsamości nie będzie już mógł synchronizować za jego pomocą członków. Tej operacji nie można cofnąć.",
+          "scimRevokeTokenNamed": "Unieważnij token",
+          "scimRevokeTokenTitle": "Unieważnić token SCIM {token}?",
           "scimSetUp": "Skonfiguruj SCIM",
           "scimTitle": "Automatyczne zarządzanie członkami (SCIM)",
           "scimTokenCreated": "Utworzono token SCIM",

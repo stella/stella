@@ -610,6 +610,7 @@
       "browserSiteDeleteNote": "حذف الملاحظة عن {step}",
       "browserSiteDeleteNotes": "حذف الملاحظات",
       "browserSiteDeleteNotesFor": "حذف ملاحظات {site}",
+      "browserSiteDeleteNotesTitle": "حذف الملاحظات الخاصة بـ {site}؟",
       "browserSiteNoteKinds": {
         "fixed": "تم الإصلاح",
         "works": "تعمل"
@@ -1005,6 +1006,9 @@
           "scimDescription": "يمكن لموفر الهوية إضافة الأعضاء وإزالتهم وفقا لمجموعاته. هذا الإعداد اختياري.",
           "scimGenerateToken": "إنشاء رمز",
           "scimRevokeToken": "إلغاء",
+          "scimRevokeTokenConsequence": "لن يتمكن موفّر الهوية من مزامنة الأعضاء باستخدامه بعد الآن. لا يمكن التراجع عن هذا الإجراء.",
+          "scimRevokeTokenNamed": "إلغاء الرمز",
+          "scimRevokeTokenTitle": "إلغاء رمز SCIM ‏{token}؟",
           "scimSetUp": "إعداد SCIM",
           "scimTitle": "الإدارة التلقائية للأعضاء (SCIM)",
           "scimTokenCreated": "تم إنشاء رمز SCIM",

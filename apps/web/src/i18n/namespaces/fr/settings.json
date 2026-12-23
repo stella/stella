@@ -610,6 +610,7 @@
       "browserSiteDeleteNote": "Supprimer la note sur {step}",
       "browserSiteDeleteNotes": "Supprimer les notes",
       "browserSiteDeleteNotesFor": "Supprimer les notes pour {site}",
+      "browserSiteDeleteNotesTitle": "Supprimer les notes pour {site} ?",
       "browserSiteNoteKinds": {
         "fixed": "Corrigé",
         "works": "Fonctionne"
@@ -1005,6 +1006,9 @@
           "scimDescription": "Votre fournisseur d'identité peut ajouter et retirer des membres en fonction de ses groupes. Cette option est facultative.",
           "scimGenerateToken": "Générer un jeton",
           "scimRevokeToken": "Révoquer",
+          "scimRevokeTokenConsequence": "Votre fournisseur d’identité ne pourra plus synchroniser les membres avec ce jeton. Cette action est irréversible.",
+          "scimRevokeTokenNamed": "Révoquer le jeton",
+          "scimRevokeTokenTitle": "Révoquer le jeton SCIM {token} ?",
           "scimSetUp": "Configurer SCIM",
           "scimTitle": "Gestion automatique des membres (SCIM)",
           "scimTokenCreated": "Jeton SCIM créé",

@@ -610,6 +610,7 @@
       "browserSiteDeleteNote": "Notiz zu {step} löschen",
       "browserSiteDeleteNotes": "Notizen löschen",
       "browserSiteDeleteNotesFor": "Notizen zu {site} löschen",
+      "browserSiteDeleteNotesTitle": "Notizen zu {site} löschen?",
       "browserSiteNoteKinds": {
         "fixed": "Behoben",
         "works": "Funktioniert"
@@ -1005,6 +1006,9 @@
           "scimDescription": "Ihr Identitätsanbieter kann Mitglieder anhand seiner Gruppen hinzufügen und entfernen. Dies ist optional.",
           "scimGenerateToken": "Token erstellen",
           "scimRevokeToken": "Widerrufen",
+          "scimRevokeTokenConsequence": "Ihr Identitätsanbieter kann damit keine Mitglieder mehr synchronisieren. Diese Aktion kann nicht rückgängig gemacht werden.",
+          "scimRevokeTokenNamed": "Token widerrufen",
+          "scimRevokeTokenTitle": "SCIM-Token {token} widerrufen?",
           "scimSetUp": "SCIM einrichten",
           "scimTitle": "Automatische Mitgliederverwaltung (SCIM)",
           "scimTokenCreated": "SCIM-Token erstellt",

@@ -610,6 +610,7 @@
       "browserSiteDeleteNote": "Kustuta sammu {step} märge",
       "browserSiteDeleteNotes": "Kustuta märkmed",
       "browserSiteDeleteNotesFor": "Kustuta saidi {site} märkmed",
+      "browserSiteDeleteNotesTitle": "Kas kustutada saidi {site} märkmed?",
       "browserSiteNoteKinds": {
         "fixed": "Parandatud",
         "works": "Töötab"
@@ -1005,6 +1006,9 @@
           "scimDescription": "Identiteedipakkuja saab liikmeid oma rühmade alusel lisada ja eemaldada. See on valikuline.",
           "scimGenerateToken": "Loo tõend",
           "scimRevokeToken": "Tühista",
+          "scimRevokeTokenConsequence": "Teie identiteedipakkuja ei saa sellega enam liikmeid sünkroonida. Seda toimingut ei saa tagasi võtta.",
+          "scimRevokeTokenNamed": "Tühista tõend",
+          "scimRevokeTokenTitle": "Kas tühistada SCIM-i tõend {token}?",
           "scimSetUp": "Seadista SCIM",
           "scimTitle": "Liikmete automaatne haldus (SCIM)",
           "scimTokenCreated": "SCIM-i tõend loodud",

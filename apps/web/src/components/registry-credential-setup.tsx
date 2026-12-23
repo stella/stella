@@ -8,6 +8,7 @@ import { BUSINESS_REGISTRY_CONFIGURATION } from "@stll/api-contract";
 import type { BusinessRegistryCredentialSlug } from "@stll/api-contract";
 import { BUSINESS_REGISTRY_CREDENTIAL_MAX_LENGTH } from "@stll/api-contract/domain-schemas";
 import { Button } from "@stll/ui/button";
+import { DestructiveConfirm } from "@stll/ui/destructive-confirm-dialog";
 import { Input } from "@stll/ui/input";
 import { Label } from "@stll/ui/label";
 import { stellaToast } from "@stll/ui/toast";
@@ -217,18 +218,27 @@ export const RegistryCredentialSetup = ({
           {t("common.save")}
         </Button>
         {source === "organization" ? (
-          <Button
-            className="min-h-11"
-            variant="ghost"
-            disabled={pending}
-            disabledReason={
-              remove.isPending ? t("common.removing") : t("common.saving")
+          <DestructiveConfirm
+            cancelLabel={t("common.cancel")}
+            confirmLabel={t("search.registryCredentialRemove")}
+            description={t("search.registryCredentialRemoveConsequence")}
+            failureMessage={t("errors.actionFailed")}
+            onConfirm={async () => await remove.mutateAsync()}
+            title={t("search.registryCredentialRemoveTitle")}
+            trigger={
+              <Button
+                className="min-h-11"
+                variant="ghost"
+                disabled={pending}
+                disabledReason={
+                  remove.isPending ? t("common.removing") : t("common.saving")
+                }
+                loading={remove.isPending}
+              >
+                {t("common.remove")}
+              </Button>
             }
-            loading={remove.isPending}
-            onClick={() => remove.mutate()}
-          >
-            {t("common.remove")}
-          </Button>
+          />
         ) : null}
       </div>
     </div>

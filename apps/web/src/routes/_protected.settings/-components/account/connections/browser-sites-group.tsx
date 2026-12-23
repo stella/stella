@@ -6,6 +6,7 @@ import { useTranslations } from "use-intl";
 import { browserSiteGrantHost } from "@stll/api-contract/browser-site-grants";
 import type { BrowserSiteNoteKind } from "@stll/api-contract/browser-site-notes";
 import { stripDirectionalControls } from "@stll/ui/bidi-text";
+import { DestructiveConfirm } from "@stll/ui/destructive-confirm-dialog";
 import { GlobeIcon, StickyNoteIcon } from "@stll/ui/icons";
 import {
   ItemRow,
@@ -132,6 +133,10 @@ const BrowserSiteRow = ({ site }: { site: BrowserSite }) => {
   const queryClient = useQueryClient();
   const { activeOrganizationId, id: userId } = useAuthenticatedUser();
   const [notesOpen, setNotesOpen] = useState(false);
+  const [confirmOpen, setConfirmOpen] = useState(false);
+  const [deletion, setDeletion] = useState<"notes" | "approval-and-notes">(
+    "notes",
+  );
   const host = browserSiteGrantHost(site.origin);
   const remove = useMutation({
     mutationFn: async (grantId: string) =>
@@ -163,7 +168,17 @@ const BrowserSiteRow = ({ site }: { site: BrowserSite }) => {
     }
   };
   const hasNotes = site.notes.length > 0;
-  const deleteNotes = () => removeNotes.mutate(site.origin);
+  const askToDelete = (next: typeof deletion) => {
+    setDeletion(next);
+    setConfirmOpen(true);
+  };
+  const askToDeleteNotes = () => askToDelete("notes");
+  const runDeletion = async () => {
+    await removeNotes.mutateAsync(site.origin);
+    if (deletion === "approval-and-notes" && site.grant !== null) {
+      await remove.mutateAsync(site.grant.id);
+    }
+  };
   const removeLabel = t(
     site.grant === null
       ? "settings.connections.browserSiteDeleteNotesFor"
@@ -183,16 +198,13 @@ const BrowserSiteRow = ({ site }: { site: BrowserSite }) => {
             },
             {
               label: t("settings.connections.browserSiteDeleteNotes"),
-              onSelect: deleteNotes,
+              onSelect: askToDeleteNotes,
             },
             {
               label: t(
                 "settings.connections.browserSiteRemoveApprovalAndNotes",
               ),
-              onSelect: () => {
-                removeApproval();
-                deleteNotes();
-              },
+              onSelect: () => askToDelete("approval-and-notes"),
             },
           ],
         } as const satisfies RowAction)
@@ -200,7 +212,7 @@ const BrowserSiteRow = ({ site }: { site: BrowserSite }) => {
           kind: "button",
           label: t("common.remove"),
           ariaLabel: removeLabel,
-          onPress: site.grant === null ? deleteNotes : removeApproval,
+          onPress: site.grant === null ? askToDeleteNotes : removeApproval,
         } as const satisfies RowAction);
 
   return (
@@ -237,6 +249,22 @@ const BrowserSiteRow = ({ site }: { site: BrowserSite }) => {
               ]
             : [removeAction]
         }
+      />
+      <DestructiveConfirm
+        cancelLabel={t("common.cancel")}
+        confirmLabel={t(
+          deletion === "approval-and-notes"
+            ? "settings.connections.browserSiteRemoveApprovalAndNotes"
+            : "settings.connections.browserSiteDeleteNotes",
+        )}
+        description={t("common.cannotBeUndone")}
+        failureMessage={t("errors.actionFailed")}
+        onConfirm={runDeletion}
+        onOpenChange={setConfirmOpen}
+        open={confirmOpen}
+        title={t("settings.connections.browserSiteDeleteNotesTitle", {
+          site: host,
+        })}
       />
       {/* The notes follow their website's row in the same list, so they
           keep its row anatomy; closed, they leave the page. */}
