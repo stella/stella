@@ -29,6 +29,27 @@ export const readOrganizationSession = async (api: APIRequestContext) =>
     return { response, value: session };
   });
 
+const memberList = v.object({
+  members: v.array(
+    v.object({
+      role: v.string(),
+      user: v.object({ email: v.string(), id: v.string() }),
+    }),
+  ),
+});
+
+/** Everyone in the active organization of the person signed in on `api`. */
+export const readOrganizationMembers = async (api: APIRequestContext) =>
+  await observeRead("GET", async () => {
+    const response = await api.get(
+      `${E2E_API_ORIGIN}/api/auth/organization/list-members`,
+      { timeout: API_REQUEST_TIMEOUT_MS },
+    );
+    expect(response.ok(), await response.text()).toBe(true);
+    const { members } = v.parse(memberList, await response.json());
+    return { response, value: members };
+  });
+
 type MemberFixtures = {
   member: { api: APIRequestContext; userId: string };
 };
