@@ -189,6 +189,9 @@ test(
           .getByRole("button", { name: "Add", exact: true })
           .click(ready),
       ]);
+      // A saved type empties its input; a reload before that can stop the save.
+      await expect(ownerInput).toHaveValue("", ready);
+      await expect(adminInput).toHaveValue("", ready);
 
       await page.reload({ waitUntil: "commit" });
       const typeNameInputs = page.getByRole("textbox", {

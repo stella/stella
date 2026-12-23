@@ -154,8 +154,12 @@ test(
       );
     } finally {
       stopWatching();
-      await Promise.all([other.close(), invited.close()]);
-      await deleteAccountOf(email);
+      // Closing a context runs its own checks, which may fail the journey.
+      try {
+        await Promise.all([other.close(), invited.close()]);
+      } finally {
+        await deleteAccountOf(email);
+      }
     }
   },
 );
