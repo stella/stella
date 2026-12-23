@@ -27,6 +27,7 @@ type DeliveryExpectation = DeliveryMetadata &
         /** The one result of a comparison, without its file name, its link
          *  and the generated block ids of its changes. */
         comparison: Record<string, unknown>;
+        workspaceId: string;
       }
     | {
         source: Omit<
@@ -128,7 +129,14 @@ export const verifyStoredDelivery = async (
   let source: OwnedDeliveryFile["source"];
   if (wrapped || "comparison" in delivery) {
     ok(grant.source.type === "temporary");
-    source = { type: "temporary", uploadId: grant.source.uploadId };
+    source = {
+      type: "temporary",
+      uploadId: grant.source.uploadId,
+      // A comparison's file belongs to the matter of its documents.
+      ...("comparison" in delivery
+        ? { workspaceId: delivery.workspaceId }
+        : {}),
+    };
     key = fileComparisonObjectKey({
       organizationId: toSafeId<"organization">(delivery.organizationId),
       uploadId: toSafeId<"fileComparisonUpload">(source.uploadId),

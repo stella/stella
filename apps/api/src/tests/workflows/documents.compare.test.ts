@@ -78,6 +78,7 @@ testWriteWorkflow(
             metadata: {
               organizationId,
               userId,
+              workspaceId,
               fileName: "Agreement redline.docx",
               contentType: DOCX_MIME_TYPE,
               comparison: {
