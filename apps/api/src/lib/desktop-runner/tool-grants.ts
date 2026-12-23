@@ -118,9 +118,10 @@ export type AdmittedRunCall = {
 
 /**
  * Whether the run may make a call its member decides on: `approved` used up
- * their approval of exactly this call, given to `requestId`; `unasked` is a run whose level asks
- * for none. Refused when there is neither (`not_approved`), and when no chat
- * run of the member is going, or it was told to stop (`run_unavailable`).
+ * their approval of exactly this call, given to `requestId`; `unasked` is a
+ * run whose level asks for none. Refused when there is neither
+ * (`not_approved`), and when no chat run of the member is going, or it was
+ * told to stop (`run_unavailable`).
  */
 export type RunCallAdmission =
   | { type: "approved"; requestId: string; run: AdmittedRunCall }
@@ -142,6 +143,9 @@ const stellaWritesOf = (run: {
       ]
     : CHAT_LOCAL_RUN_STELLA_WRITES.asks;
 };
+
+/** Identical approved calls of one run that may wait at once; more ask again. */
+const MAX_GRANTS_TRIED = 8;
 
 export const admitRunCall = async (
   db: Pick<DesktopRunnerDb, "select" | "update">,
@@ -176,64 +180,62 @@ export const admitRunCall = async (
     isNotNull(grants.approvedAt),
     isNull(grants.usedAt),
   );
-  for (;;) {
-    const run = (
-      await db
-        .select({
-          harness: runs.harness,
-          start: commands.payload,
-          workspaceIds: runs.workspaceIds,
-          sourceMessageId: chatTurns.userMessageId,
-        })
-        .from(runs)
-        .leftJoin(chatTurns, eq(chatTurns.id, runs.chatTurnId))
-        .innerJoin(
-          commands,
-          and(
-            eq(commands.runId, runs.runId),
-            eq(commands.kind, DESKTOP_RUNNER_SERVER_MESSAGE.runStart),
-          ),
-        )
-        .where(going)
-        .limit(1)
-    ).at(0);
-    if (run === undefined) {
-      return { type: "run_unavailable" };
+  const run = (
+    await db
+      .select({
+        harness: runs.harness,
+        start: commands.payload,
+        workspaceIds: runs.workspaceIds,
+        sourceMessageId: chatTurns.userMessageId,
+      })
+      .from(runs)
+      .leftJoin(chatTurns, eq(chatTurns.id, runs.chatTurnId))
+      .innerJoin(
+        commands,
+        and(
+          eq(commands.runId, runs.runId),
+          eq(commands.kind, DESKTOP_RUNNER_SERVER_MESSAGE.runStart),
+        ),
+      )
+      .where(going)
+      .limit(1)
+  ).at(0);
+  if (run === undefined) {
+    return { type: "run_unavailable" };
+  }
+  const admitted: AdmittedRunCall = {
+    workspaceIds: run.workspaceIds.map(brandPersistedWorkspaceId),
+    sourceMessageId: run.sourceMessageId,
+  };
+  if (stellaWritesOf(run) === CHAT_LOCAL_RUN_STELLA_WRITES.unasked) {
+    return { type: "unasked", run: admitted };
+  }
+  const candidates = await db
+    .select({ requestId: grants.requestId })
+    .from(grants)
+    .where(free)
+    .orderBy(asc(grants.approvedAt), asc(grants.requestId))
+    .limit(MAX_GRANTS_TRIED);
+  const stillGoing = db.select({ runId: runs.runId }).from(runs).where(going);
+  // A call made at the same moment may use a grant first: try the next one.
+  for (let tried = 0; tried < MAX_GRANTS_TRIED; tried += 1) {
+    const candidate = candidates.at(tried);
+    if (candidate === undefined) {
+      break;
     }
-    const admitted: AdmittedRunCall = {
-      workspaceIds: run.workspaceIds.map(brandPersistedWorkspaceId),
-      sourceMessageId: run.sourceMessageId,
-    };
-    if (stellaWritesOf(run) === CHAT_LOCAL_RUN_STELLA_WRITES.unasked) {
-      return { type: "unasked", run: admitted };
-    }
-    const grant = (
-      await db
-        .select({ requestId: grants.requestId })
-        .from(grants)
-        .where(free)
-        .orderBy(asc(grants.approvedAt), asc(grants.requestId))
-        .limit(1)
-    ).at(0);
-    if (grant === undefined) {
-      return { type: "not_approved" };
-    }
+    const { requestId } = candidate;
     // audit: skip - run bookkeeping; the MCP server audits the member's call
     const used = await db
       .update(grants)
       .set({ usedAt: sql`now()` })
-      .where(
-        and(
-          free,
-          eq(grants.requestId, grant.requestId),
-          exists(db.select({ runId: runs.runId }).from(runs).where(going)),
-        ),
-      )
+      .where(and(free, eq(grants.requestId, requestId), exists(stillGoing)))
       .returning({ requestId: grants.requestId });
     if (used.length > 0) {
-      return { type: "approved", requestId: grant.requestId, run: admitted };
+      return { type: "approved", requestId, run: admitted };
     }
-    // The run was told to stop, or a call made at the same moment used that
-    // grant: look again.
   }
+  // No grant was free, or the run was told to stop since it was read.
+  return (await stillGoing).length > 0
+    ? { type: "not_approved" }
+    : { type: "run_unavailable" };
 };
