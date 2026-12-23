@@ -577,6 +577,7 @@ const MatterMetadataForm = ({
         confirmLabel={t("common.delete")}
         confirmation={workspace.name}
         description={t("workspaces.deleteWorkspaceConfirmDescription")}
+        failureMessage={t("errors.actionFailed")}
         inputLabel={t("common.typeNameToConfirm")}
         loading={deleteWorkspace.isPending}
         onConfirm={handleDeleteWorkspace}

@@ -366,6 +366,7 @@ export const KnowhowGroups = ({
                       cancelLabel={t("common.cancel")}
                       confirmLabel={t("common.delete")}
                       confirmation={name}
+                      failureMessage={t("errors.actionFailed")}
                       inputLabel={t("common.typeNameToConfirm")}
                       loading={management.isPending}
                       onConfirm={async () => {

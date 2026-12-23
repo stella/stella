@@ -354,6 +354,7 @@ export const useMatterActions = (
         confirmLabel={t("common.delete")}
         confirmation={target.name}
         description={t("workspaces.deleteWorkspaceConfirmDescription")}
+        failureMessage={t("errors.actionFailed")}
         inputLabel={t("common.typeNameToConfirm")}
         loading={deleteWorkspace.isPending}
         onConfirm={handleDelete}

@@ -135,6 +135,7 @@ export const OrganizationLetterheadCard = () => {
         confirmation={title}
         confirmLabel={t("common.remove")}
         description={t("common.letterhead.remove")}
+        failureMessage={t("errors.actionFailed")}
         inputLabel={t("admin.deleteTypeToConfirm", { name: title })}
         loading={mutation.isPending}
         onConfirm={async () => {

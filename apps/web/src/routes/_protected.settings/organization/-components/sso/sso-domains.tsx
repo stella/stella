@@ -153,6 +153,7 @@ export const SsoDomains = ({ domains, header, onChanged }: SsoDomainsProps) => {
         confirmation={pendingDeleteDomain}
         confirmLabel={t("common.remove")}
         description={pendingDeleteDomain}
+        failureMessage={t("errors.actionFailed")}
         inputLabel={t("admin.deleteTypeToConfirm", {
           name: pendingDeleteDomain,
         })}

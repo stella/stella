@@ -52,6 +52,8 @@ type RowConfirmation = {
   description: string;
   confirmLabel: string;
   cancelLabel: string;
+  /** Shown in the dialog when the action fails. */
+  failureMessage: string;
   /** The word the person types to confirm. */
   confirmation: string;
   inputLabel: string;

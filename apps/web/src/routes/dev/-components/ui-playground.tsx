@@ -1590,7 +1590,7 @@ function DestructiveConfirmDialogPlayground() {
     stellaToast.success(
       t("workspaces.deletedItem", { name: MATTER_CONFIRMATION }),
     );
-    return "done" as const;
+    return await Promise.resolve("done" as const);
   };
 
   const handleContactConfirm = async () => {
@@ -1624,6 +1624,7 @@ function DestructiveConfirmDialogPlayground() {
         confirmation={MATTER_CONFIRMATION}
         confirmLabel={t("common.delete")}
         description={t("workspaces.deleteWorkspaceConfirmDescription")}
+        failureMessage={t("errors.actionFailed")}
         inputLabel={t("common.typeNameToConfirm")}
         onConfirm={handleMatterConfirm}
         onOpenChange={setMatterOpen}
@@ -1635,6 +1636,7 @@ function DestructiveConfirmDialogPlayground() {
         confirmation={CONTACT_CONFIRMATION}
         confirmLabel={t("common.delete")}
         description={t("contacts.deleteContactConfirmDescription")}
+        failureMessage={t("errors.actionFailed")}
         inputLabel={t("common.typeNameToConfirm")}
         loading={contactLoading}
         onConfirm={handleContactConfirm}

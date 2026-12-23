@@ -95,14 +95,22 @@ const useConfirmRun = ({ isOpen, onClose, onConfirm }: ConfirmRun) => {
   };
 };
 
+const ConfirmFailure = ({ children }: { children: React.ReactNode }) => (
+  <p className="text-destructive-foreground text-sm" role="alert">
+    {children}
+  </p>
+);
+
 type DestructiveConfirmDialogProps = {
   cancelLabel: React.ReactNode;
   confirmLabel: React.ReactNode;
   confirmation: string;
   description: React.ReactNode;
+  /** Shown in the dialog when the action fails. */
+  failureMessage: React.ReactNode;
   inputLabel: React.ReactNode;
   loading?: boolean | undefined;
-  /** Settles with the write; the caller reports a failure. */
+  /** Settles with the write; a rejection counts as `failed`. */
   onConfirm: () => Promise<DestructiveConfirmOutcome>;
   onOpenChange: (open: boolean) => void;
   open: boolean;
@@ -115,6 +123,7 @@ const DestructiveConfirmDialog = ({
   confirmLabel,
   confirmation,
   description,
+  failureMessage,
   inputLabel,
   loading = false,
   onConfirm,
@@ -135,7 +144,7 @@ const DestructiveConfirmDialog = ({
           <AlertDialogTitle>{title}</AlertDialogTitle>
           <AlertDialogDescription>{description}</AlertDialogDescription>
         </AlertDialogHeader>
-        <AlertDialogPanel>
+        <AlertDialogPanel className="space-y-3">
           <DestructiveActionConfirmation
             confirmation={confirmation}
             label={inputLabel}
@@ -143,6 +152,9 @@ const DestructiveConfirmDialog = ({
             placeholder={confirmation}
             value={typed}
           />
+          {phase === "failed" ? (
+            <ConfirmFailure>{failureMessage}</ConfirmFailure>
+          ) : null}
         </AlertDialogPanel>
         <AlertDialogFooter>
           <AlertDialogClose render={<Button variant="ghost" />}>
@@ -242,9 +254,7 @@ const DestructiveConfirm = ({
         </AlertDialogHeader>
         {phase === "failed" ? (
           <AlertDialogPanel>
-            <p className="text-destructive-foreground text-sm" role="alert">
-              {failureMessage}
-            </p>
+            <ConfirmFailure>{failureMessage}</ConfirmFailure>
           </AlertDialogPanel>
         ) : null}
         <AlertDialogFooter>

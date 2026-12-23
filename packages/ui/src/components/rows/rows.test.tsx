@@ -95,6 +95,7 @@ const rowsIn = (state: RowState) =>
             confirmLabel: "Delete",
             cancelLabel: "Cancel",
             confirmation: "delete",
+            failureMessage: "The day was not deleted.",
             inputLabel: "Type delete to confirm",
           },
           onConfirm: async () => "done",

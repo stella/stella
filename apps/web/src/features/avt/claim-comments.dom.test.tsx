@@ -357,8 +357,8 @@ test("a comment whose delete failed is back in its place, with a message that sa
     expect(screen.getByText("Ask for the minutes.")).toBeTruthy(),
   );
   await waitFor(() => expect(requests).toHaveLength(2));
-  expect(toast.mock.calls.map(([options]) => options.title)).toEqual([
-    messages.legalReader.annotations.deleteFailed,
+  expect(toast.mock.calls).toMatchObject([
+    [{ title: messages.legalReader.annotations.deleteFailed }],
   ]);
 });
 

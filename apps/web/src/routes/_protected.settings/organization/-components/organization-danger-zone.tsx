@@ -336,6 +336,7 @@ export const OrganizationDangerZone = ({
         confirmation={organizationName}
         confirmLabel={t("admin.leaveOrganization")}
         description={t("admin.leaveDescription")}
+        failureMessage={t("errors.actionFailed")}
         inputLabel={t("admin.deleteTypeToConfirm", {
           name: organizationName,
         })}
@@ -378,6 +379,7 @@ export const OrganizationDangerZone = ({
               )}
             </>
           }
+          failureMessage={t("errors.actionFailed")}
           inputLabel={t("admin.deleteTypeToConfirm", {
             name: organizationName,
           })}

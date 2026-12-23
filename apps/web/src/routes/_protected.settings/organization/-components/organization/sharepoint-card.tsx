@@ -257,6 +257,7 @@ const SharepointEnablement = ({
         confirmLabel={t("common.turnOff")}
         confirmation={DISABLE_CONFIRMATION}
         description={t("sharepoint.admin.disableDescription")}
+        failureMessage={t("errors.actionFailed")}
         inputLabel={t("sharepoint.admin.disableInputLabel", {
           confirmation: DISABLE_CONFIRMATION,
         })}

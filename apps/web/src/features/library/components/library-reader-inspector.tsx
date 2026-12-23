@@ -99,23 +99,23 @@ type LibraryReaderInspectorProps = {
 };
 
 type AnnotationDeleteButtonProps = {
-  kind: ReaderAnnotationItem["kind"];
-  onDelete: () => Promise<unknown>;
+  annotation: Pick<ReaderAnnotationItem, "id" | "kind">;
+  onDelete: (annotationId: string) => Promise<unknown>;
 };
 
 /** A highlight is made again with one selection; a comment's words are not. */
 const AnnotationDeleteButton = ({
-  kind,
+  annotation,
   onDelete,
 }: AnnotationDeleteButtonProps) => {
   const t = useTranslations();
   const icon = <Trash2Icon className="size-3" />;
-  if (kind === "highlight") {
+  if (annotation.kind === "highlight") {
     return (
       <Button
         aria-label={t("common.delete")}
         onClick={() => {
-          detached(onDelete(), "library.annotation-delete");
+          detached(onDelete(annotation.id), "library.annotation-delete");
         }}
         size="icon-xs"
         variant="ghost"
@@ -127,7 +127,7 @@ const AnnotationDeleteButton = ({
   return (
     <DeleteCommentConfirm
       onConfirm={async () => {
-        await onDelete();
+        await onDelete(annotation.id);
         return "done";
       }}
       trigger={
@@ -615,10 +615,8 @@ export const LibraryReaderInspector = ({
                               )}
                             </Button>
                             <AnnotationDeleteButton
-                              kind={annotation.kind}
-                              onDelete={async () =>
-                                await onDeleteAnnotation(annotation.id)
-                              }
+                              annotation={annotation}
+                              onDelete={onDeleteAnnotation}
                             />
                           </div>
                         ) : null}

@@ -519,6 +519,7 @@ export function ContactDetailPage() {
         confirmLabel={t("common.delete")}
         confirmation={contact.displayName}
         description={t("contacts.deleteContactConfirmDescription")}
+        failureMessage={t("errors.actionFailed")}
         inputLabel={t("common.typeNameToConfirm")}
         loading={deleteContact.isPending}
         onConfirm={handleDelete}

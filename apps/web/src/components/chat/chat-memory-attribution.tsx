@@ -274,6 +274,7 @@ const MemoryAttributionItem = ({ reference }: MemoryAttributionItemProps) => {
         confirmLabel={commonT("delete")}
         confirmation={commonT("delete")}
         description={memoryT("deleteDescription")}
+        failureMessage={tErrors("actionFailed")}
         inputLabel={memoryT("deleteConfirmation", {
           confirmation: commonT("delete"),
         })}

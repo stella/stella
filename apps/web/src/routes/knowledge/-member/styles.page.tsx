@@ -323,6 +323,7 @@ const MemberStyleSetsPage = () => {
         confirmation={deleteTarget?.name ?? ""}
         confirmLabel={t("common.delete")}
         description={t("styleSets.deleteDescription")}
+        failureMessage={t("errors.actionFailed")}
         inputLabel={t("styleSets.deleteConfirmation")}
         loading={busy}
         onConfirm={remove}

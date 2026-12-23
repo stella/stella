@@ -211,6 +211,7 @@ const TrustedIssuers = ({
         confirmation={pendingIssuer}
         confirmLabel={t("common.remove")}
         description={t("settings.organization.autoConnect.removeDescription")}
+        failureMessage={t("errors.actionFailed")}
         inputLabel={t("admin.deleteTypeToConfirm", { name: pendingIssuer })}
         loading={removeMutation.isPending}
         onConfirm={confirmRemove}

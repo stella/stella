@@ -387,6 +387,7 @@ const MemberActions = ({
           confirmation={email}
           confirmLabel={t("common.removeMember")}
           description={name}
+          failureMessage={t("errors.actionFailed")}
           inputLabel={t("organization.members.typeEmailToConfirm", { email })}
           loading={mutation.isPending}
           onConfirm={handleConfirm}

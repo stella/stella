@@ -107,7 +107,7 @@ const RuleRow = ({
   /** The rule names a credential or account number, which recorded details
    * no longer show: it is never changed for the member, only flagged. */
   review: boolean;
-  onSave: (value: string) => void;
+  onSave: (value: string) => Promise<boolean>;
   onDelete: () => Promise<boolean>;
 }) => {
   const t = useTranslations("activity");
@@ -142,7 +142,7 @@ const RuleRow = ({
           onSubmit={(event) => {
             event.preventDefault();
             if (changed) {
-              onSave(candidate);
+              void onSave(candidate);
             }
           }}
         >
@@ -282,8 +282,8 @@ export const MatterRulesSettings = ({ date }: { date: string }) => {
               rules: current.rules.filter(({ id }) => id !== rule.id),
             }))
           }
-          onSave={(value) =>
-            update((current) => ({
+          onSave={async (value) =>
+            await update((current) => ({
               ...current,
               rules: current.rules.map((saved) =>
                 saved.id === rule.id

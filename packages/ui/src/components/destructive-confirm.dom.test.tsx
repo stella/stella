@@ -119,7 +119,7 @@ describe("DestructiveConfirm", () => {
         onConfirm={item === "second" ? second : async () => await first.promise}
         onOpenChange={() => undefined}
         open={item !== null}
-        title={`Delete ${item}?`}
+        title={`Delete ${item ?? "nothing"}?`}
       />
     );
     const { rerender } = render(dialog("first"));
@@ -152,6 +152,7 @@ describe("DestructiveConfirmDialog", () => {
         confirmation="Example matter"
         confirmLabel="Delete matter"
         description="Its documents go with it."
+        failureMessage="It was not deleted."
         inputLabel="Type the name"
         onConfirm={onConfirm}
         onOpenChange={() => undefined}
@@ -174,8 +175,10 @@ describe("DestructiveConfirmDialog", () => {
       await write.promise;
     });
     expect(isOpen()).toBe(true);
+    expect(page().getByRole("alert").textContent).toBe("It was not deleted.");
     rerender(dialog(false));
     rerender(dialog(true));
+    expect(page().queryByRole("alert") === null).toBe(true);
     expect(page().getByRole("textbox")).toHaveProperty("value", "");
   });
 });

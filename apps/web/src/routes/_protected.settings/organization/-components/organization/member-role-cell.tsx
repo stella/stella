@@ -106,6 +106,7 @@ export const RoleCell = ({
                 newRole: pendingRole,
               })
         }
+        failureMessage={t("errors.actionFailed")}
         inputLabel={t("organization.members.typeEmailToConfirm", {
           email: memberEmail,
         })}

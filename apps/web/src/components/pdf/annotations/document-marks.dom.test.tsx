@@ -758,8 +758,8 @@ test.each(MARK_SURFACES)(
     });
     expect(await deleteButton()).toBeTruthy();
     await waitFor(() => expect(methods).toEqual(["DELETE", "GET"]));
-    expect(toast.mock.calls.map(([options]) => options.title)).toEqual([
-      messages.legalReader.annotations.deleteFailed,
+    expect(toast.mock.calls).toMatchObject([
+      [{ title: messages.legalReader.annotations.deleteFailed }],
     ]);
     client.clear();
   },

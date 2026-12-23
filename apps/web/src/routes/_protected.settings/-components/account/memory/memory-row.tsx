@@ -185,6 +185,7 @@ export const MemoryRow = ({
         confirmLabel: commonT("delete"),
         confirmation: commonT("delete"),
         description: t("deleteDescription"),
+        failureMessage: tErrors("actionFailed"),
         inputLabel: t("deleteConfirmation", {
           confirmation: commonT("delete"),
         }),

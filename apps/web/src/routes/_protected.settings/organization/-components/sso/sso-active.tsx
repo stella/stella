@@ -285,6 +285,7 @@ const SsoConnections = ({
         confirmation={pendingDeleteLabel}
         confirmLabel={t("common.delete")}
         description={pendingDeleteLabel}
+        failureMessage={t("errors.actionFailed")}
         inputLabel={t("admin.deleteTypeToConfirm", {
           name: pendingDeleteLabel,
         })}

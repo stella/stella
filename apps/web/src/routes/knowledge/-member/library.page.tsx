@@ -1955,6 +1955,7 @@ const MemberLibraryPage = () => {
         confirmLabel={t("common.delete")}
         confirmation={deleteTarget?.title ?? ""}
         description={t("internalLibrary.deleteConfirmDescription")}
+        failureMessage={t("errors.actionFailed")}
         inputLabel={t("clauses.titleLabel")}
         onConfirm={async () => {
           if (deleteTarget) {

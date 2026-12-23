@@ -123,6 +123,7 @@ const LoadedTest = ({ actions, onDeleted, test }: LoadedTestProps) => {
         confirmation={matterName}
         confirmLabel={t("common.delete")}
         description={tTests("deleteDescription")}
+        failureMessage={t("errors.actionFailed")}
         inputLabel={tTests("deleteConfirmation")}
         loading={actions.remove.isPending}
         onConfirm={remove}

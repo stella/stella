@@ -339,6 +339,7 @@ export const DictationVocabularyCard = () => {
         description={t(
           "settings.organization.dictation.deleteSelectedDescription",
         )}
+        failureMessage={t("errors.actionFailed")}
         inputLabel={t("settings.organization.dictation.deleteSelectedInput", {
           number: String(selected.size),
         })}

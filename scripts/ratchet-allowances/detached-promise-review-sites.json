@@ -1,5 +1,5 @@
 {
   "metric": "detached-promise-review-sites",
-  "delta": 33,
-  "reason": "Delete confirmations await these async callbacks, show a rejection in the open dialog and need the named outcome each one returns, so no promise is left unobserved."
+  "delta": 28,
+  "reason": "Confirmation dialogs await these async callbacks, need the named outcome each one returns and show their required failure message when one rejects, so no promise is left unobserved."
 }

@@ -379,6 +379,7 @@ export const DocumentDesignLibrary = ({
               ? t("styleSets.compose.removeDesign")
               : t("styleSets.compose.removeLetterhead")
           }
+          failureMessage={t("errors.actionFailed")}
           inputLabel={t("admin.deleteTypeToConfirm", { name: target.name })}
           loading={writes.saving}
           onConfirm={remove}

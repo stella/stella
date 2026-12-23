@@ -1181,9 +1181,8 @@ const RateEntriesView = ({
               <DeleteRateAction
                 currency={table.currency}
                 entry={entry}
-                onDelete={async () =>
-                  await writes.deleteEntry({ rateTableId, id: entry.id })
-                }
+                onDelete={writes.deleteEntry}
+                rateTableId={rateTableId}
               />
             </div>
           ))}
@@ -1523,14 +1522,16 @@ type RateEntryView = {
 
 type DeleteRateActionProps = {
   currency: string;
-  entry: RateEntryView;
-  onDelete: () => Promise<unknown>;
+  entry: RateEntryView & { id: string };
+  onDelete: RateWrites["deleteEntry"];
+  rateTableId: string;
 };
 
 const DeleteRateAction = ({
   currency,
   entry,
   onDelete,
+  rateTableId,
 }: DeleteRateActionProps) => {
   const t = useTranslations();
   const format = useFormatter();
@@ -1547,7 +1548,7 @@ const DeleteRateAction = ({
       })}
       failureMessage={t("errors.actionFailed")}
       onConfirm={async () => {
-        await onDelete();
+        await onDelete({ rateTableId, id: entry.id });
         return "done";
       }}
       title={t("common.deleteNamedTitle", {

@@ -556,6 +556,7 @@ const DestructiveAction = ({
         confirmLabel={action.confirm.confirmLabel}
         confirmation={action.confirm.confirmation}
         description={action.confirm.description}
+        failureMessage={action.confirm.failureMessage}
         inputLabel={action.confirm.inputLabel}
         loading={pending}
         onConfirm={async () =>
