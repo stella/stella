@@ -30,6 +30,7 @@ import type {
 } from "@/api/lib/legal-search/reader-annotations/target";
 import {
   libraryAnnotationSections,
+  type LibraryMarkPlacement,
   placeInheritedLibraryMarks,
 } from "@/api/lib/library/annotation-continuity";
 import { LIMITS } from "@/api/lib/limits";
@@ -51,6 +52,8 @@ export const listAnnotationsQuerySchema = v.object({
     ),
   ),
 });
+
+const PLACED = { status: "placed" } as const satisfies LibraryMarkPlacement;
 
 const annotationCursor = createTimestampIdCursorCodec({
   column: legalReaderAnnotations.createdAt,
@@ -128,7 +131,7 @@ true satisfies UnexpectedProjectedAnnotationColumn extends never ? true : never;
  * membership, so a name is only ever shown for a colleague. Oldest first,
  * so the margin reads in the order the notes were made.
  */
-type ListReaderAnnotationsProps = Omit<
+type ReadAnnotationPageProps = Omit<
   AnnotationAuthorScope,
   "recordAuditEvent"
 > & {
@@ -152,7 +155,7 @@ type ListReaderAnnotationsProps = Omit<
   librarySection?: LibrarySectionRef;
 };
 
-export const listReaderAnnotationsHandler = async function* ({
+const readAnnotationPage = async function* ({
   librarySection,
   organizationId,
   query,
@@ -160,7 +163,7 @@ export const listReaderAnnotationsHandler = async function* ({
   readCopies = readWithdrawnCopyProjection,
   userId,
   verificationClaim,
-}: ListReaderAnnotationsProps) {
+}: ReadAnnotationPageProps) {
   const targetType = requireAnnotationTargetType(query.targetType);
   if (
     (targetType === "verification-claim") !==
@@ -197,7 +200,11 @@ export const listReaderAnnotationsHandler = async function* ({
     const cursor = annotationCursor.decode(query.cursor);
     if (!cursor) {
       return Result.err(
-        new HandlerError({ status: 400, message: "Invalid cursor" }),
+        new HandlerError({
+          status: 400,
+          code: "invalid_cursor",
+          message: "Invalid cursor",
+        }),
       );
     }
     const cursorCondition = annotationCursor.keysetAfter({
@@ -283,11 +290,9 @@ export const listReaderAnnotationsHandler = async function* ({
       }),
     );
   }
-  // Advance the cursor over the original rows even if a historical mark
-  // cannot be placed. Otherwise the same unplaceable mark stalls paging.
   const items = blocks
     ? placeInheritedLibraryMarks(annotationPage.items, blocks)
-    : annotationPage.items;
+    : annotationPage.items.map((item) => ({ ...item, placement: PLACED }));
 
   const projection = yield* Result.await(
     Result.tryPromise(async () =>
@@ -300,11 +305,53 @@ export const listReaderAnnotationsHandler = async function* ({
   return Result.ok({
     ...annotationPage,
     limit,
-    items: items.map(({ createdAtCursor: _, inherited: _inherited, ...item }) =>
-      projection.annotation(
-        item,
-        targetType === "decision" ? query.targetId : null,
-      ),
+    items: items.map(
+      ({ createdAtCursor: _, inherited: _inherited, placement, ...item }) => ({
+        annotation: projection.annotation(
+          item,
+          targetType === "decision" ? query.targetId : null,
+        ),
+        placement,
+      }),
     ),
+  });
+};
+
+/** A document's marks at their stored positions. */
+export const listReaderAnnotationsHandler = async function* (
+  props: Omit<ReadAnnotationPageProps, "librarySection">,
+) {
+  const page = yield* readAnnotationPage(props);
+  if (page.status === "error") {
+    return page;
+  }
+  const { items, ...rest } = page.value;
+  return Result.ok({
+    ...rest,
+    items: items.map(({ annotation }) => annotation),
+  });
+};
+
+/**
+ * A library section's marks, those made on earlier readings of the book among
+ * them. Each says whether it has a place in the text the section has now; one
+ * without keeps the position it was stored with, which names nothing here.
+ */
+export const listLibrarySectionAnnotationsHandler = async function* (
+  props: Omit<ReadAnnotationPageProps, "verificationClaim"> & {
+    librarySection: LibrarySectionRef;
+  },
+) {
+  const page = yield* readAnnotationPage(props);
+  if (page.status === "error") {
+    return page;
+  }
+  const { items, ...rest } = page.value;
+  return Result.ok({
+    ...rest,
+    items: items.map(({ annotation, placement }) => ({
+      ...annotation,
+      placement,
+    })),
   });
 };
