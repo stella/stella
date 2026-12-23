@@ -1,5 +1,5 @@
 import { panic, Result } from "better-result";
-import { and, eq, sql } from "drizzle-orm";
+import { and, eq, isNull, sql } from "drizzle-orm";
 
 import type {
   CorrespondenceScanVerdict,
@@ -450,6 +450,7 @@ export const createCorrespondence = async (
             eq(entityVersions.workspaceId, workspaceId),
             eq(entityVersions.entityId, options.parsed.sourceEntityId),
             eq(entityVersions.id, options.expectedSourceVersionId),
+            isNull(entityVersions.deletedAt),
             sql`${entityVersions.emailFilingRefusal}->>'sourceFileId' = ${options.uploadedEmailFileId}`,
           ),
         )
