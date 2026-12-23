@@ -1,0 +1,9 @@
+[
+  {
+    "tag": "@core-memory",
+    "file": "apps/api/src/handlers/chat/memory-context.ts",
+    "search": "    if (\n      featureAccessSnapshot === undefined ||\n      !isFeatureEnabled(featureAccessSnapshot, AI_MEMORY_FEATURE_ID, {",
+    "replace": "    if (\n      true ||\n      featureAccessSnapshot === undefined ||\n      !isFeatureEnabled(featureAccessSnapshot, AI_MEMORY_FEATURE_ID, {",
+    "expect": "saved memory must be injected into a new chat"
+  }
+]
