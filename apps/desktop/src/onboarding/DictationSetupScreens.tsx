@@ -176,7 +176,12 @@ const MicrophoneRow = ({
       fallback={usual}
       labelledBy={id}
       layout={({ message, meter, outcome, select, test }) => (
-        <PermissionRowFrame actions={test} labelId={id} media="icon" row={row}>
+        <PermissionRowFrame
+          actions={test}
+          labelId={id}
+          media="system"
+          row={row}
+        >
           {/* The level takes the name's line while the test runs, so the row
               keeps its height. */}
           {meter === null ? (

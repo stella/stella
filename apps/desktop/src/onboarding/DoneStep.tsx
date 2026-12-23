@@ -3,11 +3,13 @@ import type { ReactNode } from "react";
 
 import { useLocale, useTranslations } from "use-intl";
 
-import { ScrollArea } from "@stll/ui/scroll-area";
+import { ListItemDescription, ListItemMedia } from "@stll/ui/list";
+import { Separator } from "@stll/ui/separator";
 
 import { PermissionsSection } from "../mainview/PermissionsSection";
-import { FeatureIcon } from "../shared/FeatureIcon";
+import { FEATURE_ICONS } from "../shared/FeatureIcon";
 import { holdKeyCaps } from "../shared/hold-key";
+import { IconRow } from "../shared/IconRow";
 import { Keycaps } from "../shared/Keycaps";
 import { PERMISSIONS } from "../shared/permissions";
 import { shortcutKeycaps } from "../shared/shortcut-keys";
@@ -18,10 +20,10 @@ import {
   useKeyboardLayout,
 } from "../shared/use-clipboard-shortcut";
 import { DESKTOP_TELEMETRY_WINDOWS } from "../telemetry/desktop-telemetry";
-import { FeatureRow } from "./FeatureRow";
 import { reportOnboardingFailure } from "./onboarding-telemetry";
 import type { OnboardingSnapshot } from "./onboarding-types";
 import { DoneScene } from "./SetupScenes";
+import { ScreenContent } from "./SetupScreenParts";
 import { StepFooter } from "./StepFooter";
 import { useDictation } from "./use-dictation";
 
@@ -40,7 +42,6 @@ const DONE_BODY = {
 /** What the last step lists, each with its item in the app's menu. */
 type ReadyFeature = {
   caps: ReactNode;
-  icon: ReactNode;
   id: "activity" | "clipboard" | "dictation";
   title: string;
 };
@@ -70,7 +71,6 @@ export const DoneStep = ({
       caps: shortcut ? (
         <Keycaps caps={shortcutKeycaps({ keys: shortcut.keys, ...keyboard })} />
       ) : null,
-      icon: <FeatureIcon feature="clipboard" />,
       id: "clipboard",
       title: t("howClipboard"),
     });
@@ -87,7 +87,6 @@ export const DoneStep = ({
           })}
         />
       ),
-      icon: <FeatureIcon feature="dictation" />,
       id: "dictation",
       title: t("howDictation"),
     });
@@ -95,7 +94,6 @@ export const DoneStep = ({
   if (snapshot.activityAvailable) {
     features.push({
       caps: null,
-      icon: <FeatureIcon feature="activity" />,
       id: "activity",
       title: t("howActivity"),
     });
@@ -114,25 +112,39 @@ export const DoneStep = ({
       </p>
       {/* Scrolls above the footer where a language or a scale needs more
           room than the window has. */}
-      <ScrollArea axis="vertical" className="-mx-3 mt-4">
-        <ul className="flex flex-col gap-1">
-          {features.map(({ caps, icon, id, title }) => (
-            <FeatureRow
-              description={t(`ready.${id}`)}
-              icon={icon}
-              key={id}
-              onPoint={() => setPointed(id)}
-              title={title}
-              trailing={caps}
-            />
-          ))}
-        </ul>
-        <div className="bg-card mx-3 mt-4 overflow-hidden rounded-xl border">
+      <ScreenContent>
+        <div className="bg-card overflow-hidden rounded-xl border">
+          <ul className="divide-y">
+            {features.map(({ caps, id, title }) => {
+              const Icon = FEATURE_ICONS[id];
+              return (
+                <li key={id}>
+                  <IconRow
+                    actions={caps}
+                    className="hover:bg-accent transition-colors"
+                    media={
+                      <ListItemMedia>
+                        <Icon />
+                      </ListItemMedia>
+                    }
+                    onPointerEnter={() => setPointed(id)}
+                    title={title}
+                  >
+                    <ListItemDescription>
+                      {t(`ready.${id}`)}
+                    </ListItemDescription>
+                  </IconRow>
+                </li>
+              );
+            })}
+          </ul>
+          {features.length > 0 ? <Separator /> : null}
           <PermissionsSection
             descriptions={{
               notifications: t("ready.notifications"),
               openAtLogin: t("ready.openAtLogin"),
             }}
+            media="symbol"
             only={PERMISSIONS.filter(
               (permission) =>
                 !snapshot.activityPermissions.includes(permission) &&
@@ -141,7 +153,7 @@ export const DoneStep = ({
             window={DESKTOP_TELEMETRY_WINDOWS.onboarding}
           />
         </div>
-      </ScrollArea>
+      </ScreenContent>
       <StepFooter
         primary={{ label: t("done"), onAct: onFinish }}
         secondary={{ label: t("openSettings"), onAct: onOpenSettings }}

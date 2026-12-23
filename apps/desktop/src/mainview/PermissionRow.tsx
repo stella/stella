@@ -12,15 +12,13 @@ import {
 } from "@stll/ui/icons";
 import type { LucideIcon } from "@stll/ui/icons";
 import {
-  ListItemActions,
-  ListItemContent,
   ListItemDescription,
   ListItemMedia,
   ListItemStatus,
-  ListItemTitle,
 } from "@stll/ui/list";
 import { Switch } from "@stll/ui/switch";
 
+import { IconRow } from "../shared/IconRow";
 import type { Permission, PermissionRow as Row } from "../shared/permissions";
 
 const PERMISSION_COPY = {
@@ -52,9 +50,10 @@ const PERMISSION_ICONS = {
 /** Why the permission is asked is read whole: long languages need the room. */
 const PURPOSE_LINES = 4;
 
-/** Whether a row leads with its permission's icon tile. Rows mixed in with
- *  other settings that have none go without. */
-export type PermissionRowMedia = "icon" | "none";
+/** What a row leads with: the icon the system shows for its permission, the
+ *  app's own symbol in a list whose other rows have one, or nothing among
+ *  settings that have none. */
+export type PermissionRowMedia = "none" | "symbol" | "system";
 
 type PermissionRowProps = {
   /** Replaces the usual purpose where one feature asks for the permission. */
@@ -155,37 +154,37 @@ export const PermissionRowFrame = ({
 }: PermissionRowFrameProps) => {
   const t = useTranslations("settings");
   return (
-    <div
-      className="flex min-h-14 flex-wrap items-center gap-x-3 gap-y-2 px-4 py-2.5"
+    <IconRow
+      actions={actions}
       data-permission={row.permission}
+      media={permissionMedia(media, row)}
+      title={t(PERMISSION_COPY[row.permission].label)}
+      titleId={labelId}
     >
-      {media === "icon" ? (
-        <PermissionMedia icon={row.icon} permission={row.permission} />
-      ) : null}
-      <ListItemContent className="min-w-40 basis-40">
-        <ListItemTitle id={labelId} variant="statement">
-          {t(PERMISSION_COPY[row.permission].label)}
-        </ListItemTitle>
-        {children}
-      </ListItemContent>
-      <ListItemActions className="ms-auto">{actions}</ListItemActions>
-    </div>
+      {children}
+    </IconRow>
   );
 };
 
 /** The icon System Settings shows for the permission, or the design system's
  *  where the OS has none. */
-const PermissionMedia = ({
-  icon,
-  permission,
-}: Pick<Row, "icon" | "permission">) => {
+const permissionMedia = (
+  media: PermissionRowMedia,
+  { icon, permission }: Row,
+) => {
+  if (media === "none") {
+    return null;
+  }
+  if (media === "system" && icon !== null) {
+    return (
+      <img alt="" className="size-8 shrink-0" draggable={false} src={icon} />
+    );
+  }
   const Icon = PERMISSION_ICONS[permission];
-  return icon === null ? (
+  return (
     <ListItemMedia>
       <Icon />
     </ListItemMedia>
-  ) : (
-    <img alt="" className="size-8 shrink-0" draggable={false} src={icon} />
   );
 };
 

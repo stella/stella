@@ -148,6 +148,11 @@ what looks cheaper, and fix that.
   "Test microphone" on a line of its own; now the one row names the device
   and ends in "Test".
   [test: apps/desktop/tests/browser/setup-screens.playwright.spec.ts]
+- **One list, one kind of row.** Rows that stand together share their icon
+  tile, text sizes and edges, whatever they hold; only what stands at the end
+  differs (keys, a button, a switch). Features on open rows above permissions
+  in a card read as two screens glued together. [test:
+  apps/desktop/tests/browser/setup-screens.playwright.spec.ts]
 - **The picture answers the choice.** Picking an option changes the picture
   at once, before saving finishes: names blur when they will not be
   recorded, messy speech becomes the clean sentence. A refused save puts it

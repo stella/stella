@@ -132,6 +132,46 @@ const looseParts = async (page: Page) =>
     return loose;
   });
 
+/** How each row with an icon tile is drawn: its tile and the size of its
+ *  lines. Rows on one screen are drawn one way. */
+const rowLooks = async (page: Page) =>
+  await page.evaluate(() => {
+    const isTile = (element: Element) => {
+      const { height, width } = element.getBoundingClientRect();
+      return (
+        width >= 24 &&
+        width <= 48 &&
+        Math.abs(width - height) < 1 &&
+        !element.textContent.trim() &&
+        element.closest("button, kbd, label, svg") === null &&
+        (element.matches("img") || element.querySelector("img, svg") !== null)
+      );
+    };
+    const tiles = [...document.querySelectorAll("main *")].filter(
+      (element) =>
+        isTile(element) &&
+        element.nextElementSibling !== null &&
+        !(element.parentElement && isTile(element.parentElement)),
+    );
+    return [
+      ...new Set(
+        tiles.map((tile) => {
+          const lines = [
+            ...(tile.nextElementSibling?.querySelectorAll("*") ?? []),
+          ]
+            .filter(
+              ({ children, textContent }) =>
+                children.length === 0 && textContent.trim() !== "",
+            )
+            .slice(0, 2)
+            .map((line) => getComputedStyle(line).fontSize);
+          const { left, width } = tile.getBoundingClientRect();
+          return `tile ${Math.round(width)} at ${Math.round(left)}, text ${lines.join(" and ")}`;
+        }),
+      ),
+    ];
+  });
+
 /** Text on a see-through panel that has only the glass behind it. */
 const seeThroughText = async (page: Page) =>
   await page.evaluate(() => {
@@ -194,6 +234,8 @@ for (const [platform, language] of [
         await expect(page.locator("[data-setup-scene]")).toHaveCount(1);
         expect.soft(await looseParts(page), name).toEqual([]);
         expect.soft(await seeThroughText(page), name).toEqual([]);
+        const looks = await rowLooks(page);
+        expect.soft(looks, looks.join("; ")).toHaveLength(looks.length && 1);
         const screen = await measure(page);
         expect.soft(screen, name).not.toBeNull();
         if (screen === null) {

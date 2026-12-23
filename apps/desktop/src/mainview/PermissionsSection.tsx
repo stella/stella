@@ -39,7 +39,7 @@ type GrantedPermissionRows = Partial<Record<Permission, GrantedPermissionRow>>;
 export const PermissionsSection = ({
   descriptions,
   granted,
-  media = "icon",
+  media = "system",
   onRows,
   only,
   window: telemetryWindow,

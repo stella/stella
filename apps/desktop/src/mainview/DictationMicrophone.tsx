@@ -257,7 +257,10 @@ export const DictationMicrophoneChoice = ({
       stopLevels();
       stopEnded();
       window.removeEventListener("blur", onBlur);
-      stopping.current = stop();
+      // A test that never started leaves the one before to finish stopping.
+      if (started !== null) {
+        stopping.current = stop();
+      }
     };
   }, [reducedMotion, telemetryWindow, test]);
 

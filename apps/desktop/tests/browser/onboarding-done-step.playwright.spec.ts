@@ -144,7 +144,7 @@ test("the last step lists no clipboard where the organization turned it off", as
     MAC,
   );
 
-  const ready = page.locator("main li");
+  const ready = page.locator("main [data-slot=list-item-title]");
   await expect(
     ready.filter({ hasText: en.onboarding.howActivity }),
   ).toBeVisible();
