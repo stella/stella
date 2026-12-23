@@ -31,6 +31,11 @@ const GATE_HOOK =
   "packages/case-law-ingestion-core/src/publisher-request-gate-hook.ts";
 const GATE_READER = "getPublisherRequestGate";
 const GATE_WRITER = "registerPublisherRequestGate";
+/** Every export that puts a gate in force; the second only for test files. */
+const GATE_INSTALLERS: ReadonlySet<string> = new Set([
+  GATE_WRITER,
+  "setTestFilePublisherGate",
+]);
 
 /** The shared gate, or a fake for a script whose requests are recorded. */
 const REGISTRATIONS: ReadonlySet<string> = new Set([
@@ -583,7 +588,7 @@ const readImportGraph = ({
       ].some((source) => {
         if (
           typeof source === "string" ||
-          (source.name !== GATE_WRITER && source.name !== EVERY_EXPORT)
+          (!GATE_INSTALLERS.has(source.name) && source.name !== EVERY_EXPORT)
         ) {
           return false;
         }
