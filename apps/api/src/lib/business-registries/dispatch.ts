@@ -88,6 +88,10 @@ import {
   isLicenceNumberShape as isEruLicenceNumberShape,
 } from "@stll/business-registries/eru";
 import {
+  readRegistrationChanges,
+  type RegistrationChangesSection,
+} from "@stll/business-registries/fr";
+import {
   GcisAPIError,
   type GcisCompany,
   GcisRequestError,
