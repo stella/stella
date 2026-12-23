@@ -862,6 +862,11 @@ review(
   database,
   `${api}scripts/plan-decision-body-restoration.ts`,
 );
+review(
+  "Dictionary option harness forwards process.env and expects a refusal before any read",
+  database,
+  `${api}scripts/build-expansion-dictionary.ts`,
+);
 
 test("reviewed processes are still launched", () => {
   for (const [file, { reason, env }] of reviewed) {
