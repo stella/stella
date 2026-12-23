@@ -82,7 +82,6 @@ const updateSkillResource = createSafeRootHandler(
     const outcome = yield* Result.await(
       safeDb(async (tx) => {
         const locked = await lockSkillFolder(tx, {
-          expectedCopyVersion: undefined,
           organizationId: session.activeOrganizationId,
           skillId: params.skillId,
         });
@@ -138,7 +137,8 @@ const updateSkillResource = createSafeRootHandler(
       }),
     );
 
-    const { file, copyVersion } = yield* outcome;
+    const written = yield* outcome;
+    const { file, copyVersion } = written;
     return Result.ok({
       copyVersion,
       id: file.id,

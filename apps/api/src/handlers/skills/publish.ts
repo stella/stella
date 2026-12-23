@@ -125,7 +125,6 @@ const publishSkill = createSafeRootHandler(
     const outcome = yield* Result.await(
       safeDb(async (tx) => {
         const locked = await lockSkillFolder(tx, {
-          expectedCopyVersion: undefined,
           organizationId,
           skillId,
         });
@@ -147,7 +146,8 @@ const publishSkill = createSafeRootHandler(
         return await publish(tx, folder);
       }),
     );
-    return Result.ok({ id: skillId, copyVersion: yield* outcome });
+    const copyVersion = yield* outcome;
+    return Result.ok({ id: skillId, copyVersion });
   },
 );
 

@@ -222,7 +222,6 @@ export async function readSkillCopy(
     if (Result.isError(contents)) {
       return contents;
     }
-    // db-await-in-loop: at most COPY_READ_ATTEMPTS closing reads of one skill, each after a save in between
     const after = await readSkillFolder(tx, options);
     if (Result.isError(after)) {
       return after;

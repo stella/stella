@@ -122,7 +122,6 @@ export default createSafeRootHandler(
     const result = yield* Result.await(
       safeDb(async (tx) => {
         const locked = await lockSkillFolder(tx, {
-          expectedCopyVersion: undefined,
           organizationId,
           skillId,
         });

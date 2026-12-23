@@ -20,7 +20,10 @@ import { uniqueSlug } from "@/api/handlers/skills/slug";
 import { auditedSkillBody } from "@/api/lib/agent-skills/audited-body";
 import type { AuditedSkillBody } from "@/api/lib/agent-skills/audited-body";
 import { prepareSkillCitations } from "@/api/lib/agent-skills/citations";
-import { expectedCopyVersionSchema } from "@/api/lib/agent-skills/copy-version";
+import {
+  expectedCopyVersionSchema,
+  skillConflict,
+} from "@/api/lib/agent-skills/copy-version";
 import { lockSkillFolder } from "@/api/lib/agent-skills/edit-skill";
 import { requireEditableSkillOrigin } from "@/api/lib/agent-skills/origin";
 import {
@@ -48,7 +51,6 @@ import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { LIMITS } from "@/api/lib/limits";
 import { isPgError, PG_ERROR } from "@/api/lib/pg-error";
 import { includes } from "@/api/lib/type-guards";
-import { enforceWritePrecondition } from "@/api/lib/write-contract/write-contract";
 
 const updateSkillParamsSchema = v.object({
   skillId: resourceIdSchema("agentSkill"),
@@ -86,9 +88,11 @@ const updateSkillBodySchema = v.object({
 
 const config = {
   effect: "write",
-  contract: "replace",
+  // Only the fields sent change. New text is written over the copy it was
+  // typed into, compared under the skill's lock; a switch that changes no text
+  // is not.
+  contract: "patch",
   aggregateMutation: { type: "aggregate", aggregates: ["agentSkill"] },
-  precondition: { type: "revision", fields: ["expectedCopyVersion"] },
   description:
     "Pass copyVersion from skills.get as expectedCopyVersion. On version_conflict, reload and reconcile your edits. " +
     "Change an agent skill: enable or disable it, set its invocation (`auto`: " +
@@ -401,7 +405,6 @@ const updateSkill = createSafeRootHandler(
     const outcome = yield* Result.await(
       safeDb(async (tx) => {
         const locked = await lockSkillFolder(tx, {
-          expectedCopyVersion: undefined,
           organizationId: session.activeOrganizationId,
           skillId: params.skillId,
         });
@@ -418,16 +421,9 @@ const updateSkill = createSafeRootHandler(
             folder.draft?.fields.invocation !== undefined) ||
           (body.enabled === true &&
             folder.published.publication === "unpublished");
-        const conflict = enforceWritePrecondition({
-          type: "revision",
-          field: "expectedCopyVersion",
-          storedRevision: changesCopy
-            ? folder.copyVersion
-            : body.expectedCopyVersion,
-          expectedRevision: body.expectedCopyVersion,
-          resource: "Skill",
-          recovery: "editor",
-        });
+        const conflict = changesCopy
+          ? skillConflict(folder.copyVersion, body.expectedCopyVersion)
+          : null;
         if (conflict) {
           return Result.err(conflict);
         }

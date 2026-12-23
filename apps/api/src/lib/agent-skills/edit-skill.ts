@@ -17,8 +17,8 @@ import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { LIMITS } from "@/api/lib/limits";
 
 type LockSkillFolderOptions = {
-  /** The copy the editor read; absent takes whatever is there. */
-  expectedCopyVersion: string | undefined;
+  /** The copy the editor read; absent leaves the comparison to the caller. */
+  expectedCopyVersion?: string | undefined;
   organizationId: SafeId<"organization">;
   skillId: SafeId<"agentSkill">;
 };
