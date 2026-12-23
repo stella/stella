@@ -1,5 +1,4 @@
 import { moneyExportSchema } from "@stll/api-contract/billing-money";
-import { CSV_MIME_TYPE } from "@stll/api-contract/mime-types";
 import { timeEntryAmount } from "@stll/money";
 import { withBillingRead } from "@stll/permissions";
 
@@ -98,8 +97,7 @@ const config = {
     "date, timekeeper name, activity group, work item, minutes, rate, amount, billable flag, " +
     "status, task and activity codes, and narratives. Filter by date-worked " +
     "range, status, and work item. Unlike the LEDES export this includes " +
-    "non-billable and written-off entries. " +
-    "Over MCP, a large file arrives as a temporary download link.",
+    "non-billable and written-off entries.",
   permissions: withBillingRead({ timeEntry: ["approve"] }),
   mcp: {
     type: "capability",
@@ -108,7 +106,6 @@ const config = {
     consumesServices: false,
   },
   access: "read",
-  textFile: { fileName: "time-entries.csv", mediaType: CSV_MIME_TYPE },
   query: timeEntryExportQuerySchema,
 } satisfies WorkspaceHandlerConfig;
 

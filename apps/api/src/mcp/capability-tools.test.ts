@@ -1,4 +1,4 @@
-import { panic, Result } from "better-result";
+import { panic } from "better-result";
 import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
 import type { SQL } from "drizzle-orm";
 import { PgDialect, QueryBuilder } from "drizzle-orm/pg-core";
@@ -46,7 +46,6 @@ import {
   LEGAL_LISTS_FEATURE_ID,
   LIST_VERIFICATION_FEATURE_ID,
 } from "@/api/lib/feature-access/registry";
-import type { StoreFileDeliveryOptions } from "@/api/lib/file-delivery/store";
 import {
   remainingRequestBudgetMs,
   runWithinRequestLatencyBudget,
@@ -2843,58 +2842,6 @@ describe("handlerCtx capability authorization lifetime", () => {
       id: "retained-narrative",
       name: "Narrative",
     });
-  });
-
-  test("a text file too large for a tool result arrives as a temporary download with the whole text", async () => {
-    const capability = "time-entries.csv.export";
-    const endpoint = await loadCapabilityEndpoint(capability);
-    if (endpoint === null) {
-      throw new TypeError("Expected the CSV export");
-    }
-    const run = async (text: string) => {
-      const stored: StoreFileDeliveryOptions[] = [];
-      const context = createContext();
-      context.request = new Request("http://localhost/mcp", { method: "POST" });
-      context.testDependencies = {
-        ...context.testDependencies,
-        loadCapabilityEndpoint: async () => ({
-          ...endpoint,
-          handler: async () => text,
-        }),
-        storeFileDelivery: async (options) => {
-          stored.push(options);
-          return Result.ok({
-            uploadId: toSafeId<"fileComparisonUpload">("upload_1"),
-            delivery: {
-              fileName: options.fileName,
-              contentType: options.contentType,
-              sizeBytes: options.bytes.byteLength,
-              sha256: "a".repeat(64),
-              downloadUrl: "https://files.example.test/time-entries.csv",
-              expiresAt: "2026-01-01T00:00:00.000Z",
-            },
-          });
-        },
-      };
-      const result = await handleCapabilityCall({
-        args: { capability, input: { params: { matterId: "ws_1" } } },
-        context,
-      });
-      return { result, stored };
-    };
-
-    const small = await run("Date,User");
-    expect(parseToolPayload(small.result)).toBe("Date,User");
-    expect(small.stored).toEqual([]);
-
-    const text = "Příprava smlouvy\n".repeat(80_000);
-    const large = await run(text);
-    expect(large.result.isError).not.toBe(true);
-    expect(parseToolPayload(large.result)).toMatchObject({
-      downloadUrl: "https://files.example.test/time-entries.csv",
-      fileName: "time-entries.csv",
-    });
-    expect(new TextDecoder().decode(large.stored.at(0)?.bytes)).toBe(text);
   });
 
   test("preserves MCP provenance in recorders rebound to another workspace", async () => {

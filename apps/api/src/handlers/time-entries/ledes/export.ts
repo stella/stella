@@ -3,7 +3,6 @@ import { eq, ne } from "drizzle-orm";
 
 import { TIME_ENTRY_ACTIVITY_GROUP } from "@stll/api-contract";
 import { moneyExportSchema } from "@stll/api-contract/billing-money";
-import { PLAIN_TEXT_MIME_TYPE } from "@stll/api-contract/mime-types";
 import { MoneyTotals, timeEntryAmount } from "@stll/money";
 import type { CentsAmount } from "@stll/money";
 import { withBillingRead } from "@stll/permissions";
@@ -242,8 +241,7 @@ const config = {
     "billable, charged, not-written-off entries are included, so the " +
     "selection is narrower than the CSV export of the same filters. Refused " +
     "when an included entry has no effective rate, or when the selection " +
-    "spans more than one currency, which the format cannot represent. " +
-    "Over MCP, a large file arrives as a temporary download link.",
+    "spans more than one currency, which the format cannot represent.",
   permissions: withBillingRead({ timeEntry: ["approve"] }),
   mcp: {
     type: "capability",
@@ -252,10 +250,6 @@ const config = {
     consumesServices: false,
   },
   access: "read",
-  textFile: {
-    fileName: "time-entries.ledes.txt",
-    mediaType: PLAIN_TEXT_MIME_TYPE,
-  },
   query: timeEntryExportQuerySchema,
 } satisfies WorkspaceHandlerConfig;
 

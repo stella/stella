@@ -80,7 +80,6 @@ import type {
 } from "@/api/mcp/capability-endpoint-types";
 import { isCapabilityFeatureEnabled } from "@/api/mcp/capability-feature";
 import { consumeInvokeCapabilityRateLimit } from "@/api/mcp/capability-rate-limit";
-import { deliverLargeTextFile } from "@/api/mcp/capability-text-file";
 import { CONTEXT_FIDELITY_WAIVERS } from "@/api/mcp/capability-waivers";
 import { bindApprovedMcpAuditContext } from "@/api/mcp/context";
 import type { McpRequestContext } from "@/api/mcp/context";
@@ -2906,23 +2905,14 @@ const executeInvoke = async ({
     workspaceId,
   });
 
-  const result = await runWithinCapabilityDeadline(
-    entry,
-    async () => await endpoint.handler(ctx),
-  );
-  return (
-    (await deliverLargeTextFile({
-      context,
-      file: endpoint.config.textFile,
-      result,
-      workspaceId,
-    })) ??
-    (await mapCapabilityResult({
-      id,
-      idempotency: endpoint.config.idempotency,
-      result,
-    }))
-  );
+  return await mapCapabilityResult({
+    id,
+    idempotency: endpoint.config.idempotency,
+    result: await runWithinCapabilityDeadline(
+      entry,
+      async () => await endpoint.handler(ctx),
+    ),
+  });
 };
 
 /**

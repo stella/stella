@@ -65,11 +65,6 @@ export type RouteConfig = {
   /** Raw responses bypass the JSON encoder. File transports own their media list. */
   readonly responseMediaType?: typeof SSE_MEDIA_TYPE | typeof PDF_MIME_TYPE;
   readonly encodeJsonFile?: (payload: never) => string;
-  /**
-   * The answer is this file's text. A caller whose transport cannot carry the
-   * whole text receives it as a temporary download instead.
-   */
-  readonly textFile?: { readonly fileName: string; readonly mediaType: string };
   /** How the body is read; by content type unless the route says otherwise. */
   readonly bodyMode?: BodyMode;
   /** Tightens global multipart admission before the request body is buffered. */

@@ -791,7 +791,7 @@ export const createReceiptedIngestionDb = <
 
 type SafeDbRunnerOptions<TTransaction extends ScopedTransactionBase> = Omit<
   RunScopedTransactionOptions<TTransaction, never>,
-  "fn"
+  "fn" | "isolation" | "organizationRow"
 > & {
   /** The same scope over an explicit subset of its workspaces. */
   narrow: (
