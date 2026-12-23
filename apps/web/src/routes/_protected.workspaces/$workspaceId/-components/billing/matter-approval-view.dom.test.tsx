@@ -314,7 +314,9 @@ const { invoicePrefillOptions } =
 const { timeEntriesOptions } =
   await import("@/lib/workspaces/queries/time-entries");
 const { expensesOptions } = await import("@/lib/workspaces/queries/expenses");
+const { workspacesKeys } = await import("@/lib/workspaces/queries.logic");
 const { MatterApprovalView } = await import("./matter-approval-view");
+const { usePendingApprovalCount } = await import("./new-invoice-loader");
 const { InvoiceComposer } =
   await import("@/components/billing/invoice-composer");
 
@@ -362,6 +364,10 @@ const ComposerFromPrefill = ({ pending }: { pending: number }) => {
     />
   );
 };
+
+const ComposerWithPendingCount = () => (
+  <ComposerFromPrefill pending={usePendingApprovalCount(WORKSPACE)} />
+);
 
 const mount = async (
   role: "owner" | "member",
@@ -417,6 +423,18 @@ const approvalPage = () => (
     </Suspense>
   </>
 );
+
+const seedLead =
+  ({ billingAccess, lead }: { billingAccess: boolean; lead: string }) =>
+  (client: Client) => {
+    client.setQueryData(rootKeys.activeMember, {
+      role: "member",
+      billingAccess,
+    });
+    client.setQueryData(workspacesKeys.byId(WORKSPACE), {
+      leadUserId: lead,
+    });
+  };
 
 const rowOf = (narrative: string) => {
   const row = testing.screen.getByText(narrative).closest(".rounded-md");
@@ -525,6 +543,49 @@ describe("matter approval view", () => {
     expect(testing.screen.queryByRole("checkbox")).toBeNull();
     expect(server.listReads).toBe(0);
   });
+
+  test("the matter lead with billing access approves its expenses, not its time", async () => {
+    resetServer([entry("entry-a")], [expense("expense-a")]);
+    await mount(
+      "member",
+      approvalPage,
+      seedLead({ billingAccess: true, lead: USER }),
+    );
+    await testing.screen.findByText(/Expense expense-a/u);
+    expect(testing.screen.queryByText("Narrative entry-a")).toBeNull();
+    expect(server.listReads).toBe(0);
+
+    await testing.act(async () => {
+      testing.fireEvent.click(
+        testing.screen.getByRole("button", { name: messages.billing.approve }),
+      );
+    });
+    await testing.waitFor(() =>
+      expect(server.expenses.get("expense-a")?.status).toBe("approved"),
+    );
+  });
+
+  for (const { name, seed } of [
+    {
+      name: "a lead without billing access",
+      seed: seedLead({ billingAccess: false, lead: USER }),
+    },
+    {
+      name: "a member with billing access who does not lead the matter",
+      seed: seedLead({ billingAccess: true, lead: "lead-1" }),
+    },
+  ]) {
+    test(`${name} is offered no expense to approve`, async () => {
+      resetServer([], [expense("expense-a")]);
+      await mount("member", approvalPage, seed);
+      await testing.waitFor(() => expect(server.prefillReads).toBe(1));
+
+      expect(testing.screen.queryByText(/Expense expense-a/u)).toBeNull();
+      expect(
+        server.listRequests.filter(({ list }) => list === "expenses"),
+      ).toEqual([]);
+    });
+  }
 
   test("a refused unpriced entry shows the reason on that entry only", async () => {
     resetServer([
@@ -1037,6 +1098,54 @@ describe("invoice composer with nothing approved", () => {
       );
     });
   }
+
+  const composerPage = () => (
+    <Suspense fallback={null}>
+      <ComposerWithPendingCount />
+    </Suspense>
+  );
+  const approvalLinks = () =>
+    testing.screen.queryAllByRole("link").flatMap((link) => {
+      const href = link.getAttribute("href") ?? "";
+      return href.includes("view=approvals") ? [link.textContent] : [];
+    });
+
+  test("tells the matter lead about its draft expenses without reading its time", async () => {
+    resetServer(
+      [entry("entry-a")],
+      [expense("expense-a"), expense("expense-b")],
+    );
+    await mount(
+      "member",
+      composerPage,
+      seedLead({ billingAccess: true, lead: USER }),
+    );
+    await testing.waitFor(() => expect(approvalLinks()).toHaveLength(1));
+    expect(approvalLinks().at(0)).toContain("2");
+    expect(server.listReads).toBe(0);
+  });
+
+  test("tells an approver about time and expenses together", async () => {
+    resetServer([entry("entry-a")], [expense("expense-a")]);
+    await mount("owner", composerPage);
+    await testing.waitFor(() =>
+      expect(approvalLinks().at(0) ?? "").toContain("2"),
+    );
+  });
+
+  test("tells a member who does not lead the matter nothing", async () => {
+    resetServer([entry("entry-a")], [expense("expense-a")]);
+    await mount(
+      "member",
+      composerPage,
+      seedLead({ billingAccess: true, lead: "lead-1" }),
+    );
+    await testing.screen.findByText(
+      messages.billing.invoiceComposer.nothingToBill,
+    );
+    expect(approvalLinks()).toEqual([]);
+    expect(server.listRequests).toEqual([]);
+  });
 
   test("links to the timesheet when nothing awaits approval", async () => {
     resetServer([]);

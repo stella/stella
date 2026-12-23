@@ -200,7 +200,7 @@ type InvoiceComposerProps = {
    */
   onSaved?: (saved: SavedInvoice) => void;
   /**
-   * Draft time entries and expenses on the matter the viewer may approve;
+   * Submitted time and draft expenses on the matter the viewer may approve;
    * zero for someone who cannot approve them.
    */
   pendingApprovalCount: number;
