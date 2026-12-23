@@ -33,6 +33,8 @@ type OpenBrowserOfOptions = {
   api: APIRequestContext | null;
   browser: Browser;
   browserErrors: BrowserErrorCollector;
+  /** Names the device in the person's list; Chromium's own when left out. */
+  userAgent?: string;
 };
 
 /** A browser of its own for one person. */
@@ -40,9 +42,11 @@ export const openBrowserOf = async ({
   api,
   browser,
   browserErrors,
+  userAgent,
 }: OpenBrowserOfOptions) => {
   const context = await newWatchedContext(browser, {
     baseURL: e2eEnv.webOrigin,
+    ...(userAgent === undefined ? {} : { userAgent }),
     storageState:
       api === null ? { cookies: [], origins: [] } : await api.storageState(),
   });
