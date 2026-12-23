@@ -229,7 +229,6 @@
     "apps/web/src/features/case-law/queries/decisions.ts:latestDecisionsOptions:queryOptions:reader": "Existing query reader pending migration to resourceQueryOptions resource metadata.",
     "apps/web/src/features/case-law/queries/provisions.ts:decisionProvisionsForLinkingOptions:queryOptions:reader": "Existing query reader pending migration to resourceQueryOptions resource metadata.",
     "apps/web/src/features/case-law/queries/provisions.ts:decisionProvisionsInfiniteOptions:infiniteQueryOptions:reader": "Existing query reader pending migration to resourceQueryOptions resource metadata.",
-    "apps/web/src/features/case-law/queries/provisions.ts:statuteVersionsOptions:queryOptions:reader": "Existing query reader pending migration to resourceQueryOptions resource metadata.",
     "apps/web/src/features/case-law/queries/provisions.ts:statutesResolveOptions:queryOptions:reader": "Existing query reader pending migration to resourceQueryOptions resource metadata.",
     "apps/web/src/features/case-law/research/add-question-column.tsx:PickQuestionColumn/isLimitReached:useQuestionColumnsCountLimit:reader": "Existing query reader pending migration to resourceQueryOptions resource metadata.",
     "apps/web/src/features/case-law/research/queries.ts:questionAnswersOptions:queryOptions:reader": "Existing query reader pending migration to resourceQueryOptions resource metadata.",

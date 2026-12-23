@@ -639,6 +639,7 @@
       "disconnectSuccess": "Se desconectó {clientName}",
       "integrationsDescription": "Servicios externos que la IA puede usar por ti, como tu almacén de documentos.",
       "integrationsEmpty": "Añade tu primer servicio",
+      "integrationsOverLimit": "Hay demasiados servicios conectados. La IA solo usa las herramientas de los {max} primeros; desconecta uno que no necesites para dejar sitio a otro.",
       "integrationsTitle": "Servicios conectados",
       "mcpAnonymizedLabel": "Endpoint anonimizado",
       "mcpAnonymizedShortNote": "Las mismas herramientas, con los datos personales enmascarados.",

@@ -350,6 +350,10 @@ export const brandPersistedAgentSkillId = (
   agentSkillId: string,
 ): SafeId<"agentSkill"> => toSafeId<"agentSkill">(agentSkillId);
 
+export const brandPersistedAgentSkillCommentId = (
+  commentId: string,
+): SafeId<"agentSkillComment"> => toSafeId<"agentSkillComment">(commentId);
+
 export const brandPersistedBillingCodeId = (
   billingCodeId: string,
 ): SafeId<"billingCode"> => toSafeId<"billingCode">(billingCodeId);

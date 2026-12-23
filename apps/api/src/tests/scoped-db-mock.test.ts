@@ -14,6 +14,7 @@ import {
   createScopedDbMock,
   createSelectQueryMock,
   toSafeDbMock,
+  withSavepoints,
 } from "@/api/tests/scoped-db-mock";
 
 const organizationId = toSafeId<"organization">("org-a");
@@ -167,4 +168,23 @@ test("a complete read runs on the double only when it is opened as a snapshot", 
 
   await readInSnapshot(safeDb, async (tx) => await tx.execute("SELECT 1"));
   expect(statements.at(-1)).toBe("SELECT 1");
+});
+
+test("a savepoint inside a snapshot read has the snapshot too", async () => {
+  const { safeDb } = createScopedDbMock(withSavepoints({}));
+  const readInSavepoint = async (tx: Transaction) =>
+    await tx.transaction(
+      async (savepoint) =>
+        await readAllPages({
+          tx: savepoint,
+          pageRows: 1,
+          maxRows: 1,
+          pageAfter: () => ({ limit: async () => await Promise.resolve([]) }),
+        }),
+    );
+
+  expect(
+    (await readInSnapshot(safeDb, readInSavepoint)).unwrap(),
+  ).toMatchObject({ type: "complete", rows: [] });
+  expect(Result.isError(await safeDb(readInSavepoint))).toBe(true);
 });

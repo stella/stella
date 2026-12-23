@@ -39,8 +39,8 @@ import { toAPIError } from "@/lib/errors/api";
 import { userErrorFromThrown } from "@/lib/errors/user-safe";
 import { notifyUserError } from "@/lib/errors/user-toast";
 import {
+  allClausesOptions,
   clauseCategoriesOptions,
-  clausesOptions,
   templateClausesOptions,
   templatePreviewOptions,
 } from "@/lib/knowledge/queries";
@@ -145,7 +145,7 @@ export const LinkClauseDialog = ({
     isLoading: clausesLoading,
     isError: clausesError,
   } = useQuery({
-    ...clausesOptions(activeOrganizationId, { limit: 200 }),
+    ...allClausesOptions(activeOrganizationId),
     enabled: open,
   });
 
