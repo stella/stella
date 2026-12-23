@@ -10,6 +10,7 @@
     "./api-version": "./src/api-version.ts",
     "./billing-money": "./src/billing-money.ts",
     "./case-law-research": "./src/case-law-research.ts",
+    "./citation-styles": "./src/citation-styles.ts",
     "./desktop-edit-file-types": "./src/desktop-edit-file-types.ts",
     "./document-review": "./src/document-review.ts",
     "./document-review-order": "./src/document-review-order.ts",

@@ -95,6 +95,7 @@ const settings = {
   matterNumberPadding: 3,
   matterNumberingEnabled: false,
   notificationDetailsHidden: false,
+  citationStyle: null,
   practiceJurisdictions: [],
   promptCachingEnabled: true,
   managedAIResidency: "eu",

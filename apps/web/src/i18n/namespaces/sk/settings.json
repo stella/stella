@@ -861,6 +861,16 @@
         "ledes": "Elektronická fakturácia (LEDES)",
         "title": "AI návrhy výkazov práce"
       },
+      "citationStyle": {
+        "description": "Štýl, v ktorom sa kopírujú citácie kníh.",
+        "example": "Ukážka:",
+        "styles": {
+          "cz": "Český štýl",
+          "eu": "Štýl EÚ",
+          "oscola": "Britský štýl (OSCOLA)"
+        },
+        "title": "Citačný štýl"
+      },
       "connections": {
         "noneOffered": "SharePoint a OneDrive nie sú pre túto inštaláciu nastavené. Požiadajte toho, kto ju spravuje, aby ich nastavil."
       },

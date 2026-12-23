@@ -861,6 +861,16 @@
         "ledes": "Elektrooniline arveldamine (LEDES)",
         "title": "Tehisintellekti arveldusmustandid"
       },
+      "citationStyle": {
+        "description": "Stiil, milles raamatuviited kopeeritakse.",
+        "example": "Näide:",
+        "styles": {
+          "cz": "Tšehhi stiil",
+          "eu": "ELi stiil",
+          "oscola": "Briti stiil (OSCOLA)"
+        },
+        "title": "Viitamisstiil"
+      },
       "connections": {
         "noneOffered": "SharePoint ja OneDrive ei ole selles paigalduses seadistatud. Paluge paigalduse haldajal need seadistada."
       },

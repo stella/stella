@@ -80,6 +80,7 @@ describe("projectOrganizationSettingsRow", () => {
         matterNumberPadding: 3,
         matterNumberPattern: "{SEQ}",
         documentNamePattern: null,
+        citationStyle: null,
         matterNumberingEnabled: false,
         notificationDetailsHidden: false,
         practiceJurisdictions: [

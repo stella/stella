@@ -861,6 +861,16 @@
         "ledes": "Facturación electrónica (LEDES)",
         "title": "Borradores de facturación con IA"
       },
+      "citationStyle": {
+        "description": "El estilo en que se copian las citas de libros.",
+        "example": "Ejemplo:",
+        "styles": {
+          "cz": "Estilo checo",
+          "eu": "Estilo de la UE",
+          "oscola": "Estilo británico (OSCOLA)"
+        },
+        "title": "Estilo de cita"
+      },
       "connections": {
         "noneOffered": "SharePoint y OneDrive no están configurados en esta instalación. Pide a quien la gestiona que los configure."
       },

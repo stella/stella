@@ -861,6 +861,16 @@
         "ledes": "Faturamento eletrônico (LEDES)",
         "title": "Rascunhos de faturamento com IA"
       },
+      "citationStyle": {
+        "description": "O estilo em que as citações de livros são copiadas.",
+        "example": "Exemplo:",
+        "styles": {
+          "cz": "Estilo tcheco",
+          "eu": "Estilo da UE",
+          "oscola": "Estilo britânico (OSCOLA)"
+        },
+        "title": "Estilo de citação"
+      },
       "connections": {
         "noneOffered": "SharePoint e OneDrive não estão configurados nesta instalação. Peça a quem a administra para configurá-los."
       },

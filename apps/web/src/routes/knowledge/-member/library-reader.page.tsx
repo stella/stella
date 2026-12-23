@@ -1,4 +1,4 @@
-import { type ReactElement, useRef, useState } from "react";
+import { type ReactElement, type RefObject, useRef, useState } from "react";
 
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { getRouteApi, useLinkProps, useNavigate } from "@tanstack/react-router";
@@ -34,7 +34,6 @@ import {
   ChevronDownIcon,
   ChevronLeftIcon,
   ChevronRightIcon,
-  CopyFromMenuIcon,
   GlobeIcon,
   InfoIcon,
   LinkIcon,
@@ -52,11 +51,14 @@ import { Sheet, SheetHeader, SheetPopup, SheetTitle } from "@stll/ui/sheet";
 import { Textarea } from "@stll/ui/textarea";
 import { TruncatedText } from "@stll/ui/truncated-text";
 import { typedCharacter } from "@stll/ui/typed-character";
+import { containedEventHandler } from "@stll/ui/use-contained-handler";
 import { cn } from "@stll/ui/utils";
 
 import { BlockingFields } from "@/components/blocking-form";
-import { useCopyControl } from "@/components/copy-control";
-import type { SelectionAnchor } from "@/components/legal-reader/annotations/selection-anchor";
+import {
+  useCopyControl,
+  useSelectionCopyControl,
+} from "@/components/copy-control";
 import { LegalReaderAIChat } from "@/components/legal-reader/legal-reader-ai-chat";
 import { LEGAL_READER_LAYOUT_CLASS_NAME } from "@/components/legal-reader/legal-reader-controls.pending";
 import { OutlineJumpField } from "@/components/legal-reader/outline-jump-field";
@@ -66,6 +68,11 @@ import { openPublicLawChat } from "@/components/public-law-ask";
 import { QueryViewFeedback } from "@/components/query-view-feedback";
 import { useCommentSubmission } from "@/components/selection-comment";
 import { MarkColorSwatches } from "@/components/selection-toolbar-marks";
+import {
+  BookCopyMenu,
+  bookCopyText,
+} from "@/features/library/components/book-copy-menu";
+import type { CopiedPassage } from "@/features/library/components/book-copy-menu";
 import {
   LibraryReaderInspector,
   type ReaderInspectorTab,
@@ -78,6 +85,7 @@ import {
 } from "@/features/library/library-citation-anchors";
 import {
   libraryPageRange,
+  pageRangeText,
   resolveLibraryPassage,
   selectedLibraryPages,
 } from "@/features/library/library-passage";
@@ -89,6 +97,7 @@ import {
   librarySectionCitationsOptions,
   librarySectionOptions,
 } from "@/features/library/library-queries";
+import { useCitationStyle } from "@/features/library/use-citation-style";
 import { useLibrarySectionAnnotations } from "@/features/library/use-library-section-annotations";
 import {
   type FloatingSelectionState,
@@ -143,8 +152,9 @@ const FloatingSelectionToolbar = ({
   selection,
   annotations: { isCreating, createComment, createHighlight },
   onCompose,
-  onCopyCitation,
+  articleRef,
   copyControl,
+  passage,
   sectionId,
   onAskAi,
   onDismiss,
@@ -155,7 +165,9 @@ const FloatingSelectionToolbar = ({
     "isCreating" | "createComment" | "createHighlight"
   >;
   onCompose: () => void;
-  onCopyCitation: () => void;
+  /** The section's text, whose own copy the bar's Copy confirms. */
+  articleRef: RefObject<HTMLElement | null>;
+  passage: CopiedPassage;
   copyControl: ReturnType<typeof useCopyControl>;
   sectionId: string;
   onAskAi: () => void;
@@ -174,6 +186,12 @@ const FloatingSelectionToolbar = ({
       section: sectionId,
       passage: selection.anchors.at(0)?.blockAnchorId,
     },
+  });
+  const barRef = useRef<HTMLDivElement>(null);
+  const selectionCopy = useSelectionCopyControl({
+    ownsSelection: (selected, root) =>
+      root.contains(selected.anchorNode) && root.contains(selected.focusNode),
+    rootRef: articleRef,
   });
   const commentOpen = selection.mode === "comment";
   const [commentBody, setCommentBody] = useState("");
@@ -194,20 +212,23 @@ const FloatingSelectionToolbar = ({
   return (
     <div
       className="bg-popover text-popover-foreground fixed z-50 max-w-[calc(100vw-1rem)] -translate-x-1/2 rounded-md border shadow-lg"
-      onMouseDown={(event) => {
+      onMouseDown={containedEventHandler((event) => {
         if (!(
           event.target instanceof HTMLTextAreaElement ||
           event.target instanceof HTMLInputElement
         )) {
           event.preventDefault();
         }
-      }}
+      })}
       role="toolbar"
       style={{ top, left }}
       tabIndex={-1}
     >
       <BlockingFields pending={submission.pending}>
-        <div className="flex flex-wrap items-center gap-1 px-2 py-1.5">
+        <div
+          className="flex flex-wrap items-center gap-1 px-2 py-1.5"
+          ref={barRef}
+        >
           {!commentOpen && (
             <>
               <MarkColorSwatches
@@ -230,10 +251,11 @@ const FloatingSelectionToolbar = ({
                 {t("internalLibrary.noteAction")}
               </Button>
 
-              <Button onClick={onCopyCitation} size="xs" variant="ghost">
-                <CopyFromMenuIcon className="size-3.5" />
-                {t("internalLibrary.citeAction")}
-              </Button>
+              <BookCopyMenu
+                barRef={barRef}
+                copy={selectionCopy}
+                passage={passage}
+              />
 
               {href ? (
                 <Button
@@ -1031,32 +1053,6 @@ const useReaderKeyboardShortcuts = ({
   }, [handleKeyDown]);
 };
 
-const formatSelectionCitation = ({
-  anchors,
-  authors,
-  workTitle,
-  editionLabel,
-  sectionTitle,
-  pageLabel,
-}: {
-  anchors: readonly SelectionAnchor[];
-  authors: readonly string[];
-  workTitle: string;
-  editionLabel: string | null;
-  sectionTitle: string | null;
-  pageLabel: string | null;
-}): string => {
-  const quote = anchors.map((a) => a.quote).join(" ");
-  const sourceParts = [
-    authors.length > 0 ? authors.join(", ") : null,
-    workTitle,
-    editionLabel,
-    sectionTitle,
-    pageLabel,
-  ].filter((item): item is string => item !== null && item.length > 0);
-  return `"${quote}" (${sourceParts.join(", ")})`;
-};
-
 const useLibraryReaderSectionSelection = ({
   editionId,
   organizationId,
@@ -1322,9 +1318,11 @@ const useReaderPassage = ({
     }
     switch (cited.type) {
       case "printed":
-        return t("common.page", { page: cited.range });
+        return t("common.page", { page: pageRangeText(cited.range) });
       case "pdf":
-        return t("internalLibrary.pdfPage", { page: cited.range });
+        return t("internalLibrary.pdfPage", {
+          page: pageRangeText(cited.range),
+        });
       default:
         cited.type satisfies never;
         return panic("Unhandled page numbering");
@@ -1348,15 +1346,13 @@ const useReaderPassage = ({
   return {
     target,
     pageLabel: formatPages(libraryPageRange(pages)),
-    selectionPageLabel:
+    selectionPages:
       selection && section
-        ? formatPages(
-            selectedLibraryPages({
-              pages,
-              blocks: section.blocks,
-              anchors: selection.anchors,
-            }),
-          )
+        ? selectedLibraryPages({
+            pages,
+            blocks: section.blocks,
+            anchors: selection.anchors,
+          })
         : null,
     notices: (
       <>
@@ -1381,56 +1377,19 @@ const useReaderPassage = ({
   };
 };
 
-const buildSelectionCitationHandlers = ({
-  selectionState,
-  authors,
-  workTitle,
-  editionLabel,
-  sectionTitle,
-  pageLabel,
-  copyControl,
-  dismissSelection,
-}: {
-  selectionState: FloatingSelectionState | null;
-  authors: readonly string[];
-  workTitle: string;
-  editionLabel: string | null;
-  sectionTitle: string | null;
-  pageLabel: string | null;
-  copyControl: ReturnType<typeof useCopyControl>;
-  dismissSelection: () => void;
-}) => {
-  const buildCitation = () =>
-    selectionState
-      ? formatSelectionCitation({
-          anchors: selectionState.anchors,
-          authors,
-          workTitle,
-          editionLabel,
-          sectionTitle,
-          pageLabel,
-        })
-      : null;
+const quoteOf = (selection: FloatingSelectionState): string =>
+  selection.anchors.map(({ quote }) => quote).join(" ");
 
-  return {
-    copySelectedCitation: () => {
-      const formatted = buildCitation();
-      if (formatted) {
-        detached(
-          copyControl.copy(formatted),
-          "library.copy-selection-citation",
-        );
-        dismissSelection();
-      }
-    },
-    askAiAboutSelection: () => {
-      const formatted = buildCitation();
-      if (formatted) {
-        openPublicLawChat({ label: workTitle, prompt: formatted });
-        dismissSelection();
-      }
-    },
-  };
+const askAiAbout = (passage: CopiedPassage, sectionTitle: string) => {
+  // The pages alone do not say which section the words come from.
+  const lines = [
+    bookCopyText(passage, "quoteWithCitation").plain,
+    sectionTitle,
+  ];
+  openPublicLawChat({
+    label: passage.book.work.title,
+    prompt: lines.filter((line) => line !== "").join("\n\n"),
+  });
 };
 
 const MemberLibraryReaderPage = () => {
@@ -1438,6 +1397,7 @@ const MemberLibraryReaderPage = () => {
   const copyControl = useCopyControl({ confirmation: "toast" });
   const user = useAuthenticatedUser();
   const organizationId = user.activeOrganizationId;
+  const citationStyle = useCitationStyle();
   const editionId = routeApi.useParams({
     select: (params) => params.editionId,
   });
@@ -1584,17 +1544,16 @@ const MemberLibraryReaderPage = () => {
   const clampedMatchIndex =
     totalMatches > 0 ? activeMatchIndex % totalMatches : 0;
 
-  const { copySelectedCitation, askAiAboutSelection } =
-    buildSelectionCitationHandlers({
-      selectionState,
-      authors: work.authors,
-      workTitle: work.title,
-      editionLabel: edition.editionLabel,
-      sectionTitle: sectionQuery.data?.title ?? null,
-      pageLabel: passage.selectionPageLabel,
-      copyControl,
-      dismissSelection,
-    });
+  const citedPassage: CopiedPassage = {
+    book: { edition, work },
+    pages: passage.selectionPages,
+    quote: selectionState === null ? "" : quoteOf(selectionState),
+    style: citationStyle,
+  };
+  const askAiAboutSelection = () => {
+    askAiAbout(citedPassage, sectionQuery.data?.title ?? "");
+    dismissSelection();
+  };
 
   const searchHits = optionalArray(searchQuery.data?.items);
   const showLeftRail = leftOpen && !focusMode;
@@ -1683,12 +1642,13 @@ const MemberLibraryReaderPage = () => {
         >
           {selectionState && activeSectionId ? (
             <FloatingSelectionToolbar
+              articleRef={readerArticleRef}
               copyControl={copyControl}
+              passage={citedPassage}
               sectionId={activeSectionId}
               annotations={sectionAnnotations}
               onAskAi={askAiAboutSelection}
               onCompose={compose}
-              onCopyCitation={copySelectedCitation}
               onDismiss={dismissSelection}
               selection={selectionState}
             />
@@ -1729,6 +1689,7 @@ const MemberLibraryReaderPage = () => {
         >
           <LibraryReaderInspector
             activeTab={inspectorTab}
+            citationStyle={citationStyle}
             annotations={sectionAnnotations.items}
             currentUserId={user.id}
             edition={edition}

@@ -1,6 +1,7 @@
 import { Result } from "better-result";
 
 import type { ChatLocalRunApprovalCeiling } from "@stll/api-contract/chat-run-target";
+import type { ReleasedCitationStyleId } from "@stll/api-contract/citation-styles";
 import type { DesktopAIActionPolicy } from "@stll/api-contract/desktop-ai-actions";
 import type { LocalRunNetworkMode } from "@stll/api-contract/local-run-network";
 import type { TimeZoneId } from "@stll/time";
@@ -64,7 +65,7 @@ const config = {
   description:
     "Read the organization's general settings: document processing mode, " +
     "matter-number pattern, padding, and whether titles show that number, practice jurisdictions, prompt " +
-    "caching, organization AI instructions, memory extraction, time policy, the time zone whose calendar " +
+    "caching, organization AI instructions, memory extraction, time policy, the citation style (null while the primary practice jurisdiction decides it), the time zone whose calendar " +
     "decides the organization's day, localRunMaxApprovalMode, the most a " +
     "chat turn run on a member's computer may do without asking, localRunNetwork, what the coding agents on members' " +
     "computers may reach on the internet (open, closed, an allowlist of domains, or ask before any domain not listed), and desktopAIActions, whether AI actions run on " +
@@ -96,6 +97,7 @@ type OrganizationSettingsRow = {
   matterNumberPadding: number;
   matterNumberPattern: string;
   documentNamePattern: string | null;
+  citationStyle: ReleasedCitationStyleId | null;
   practiceJurisdictions: PracticeJurisdiction[];
   promptCachingEnabled: boolean;
   aiInstructions: string;
@@ -182,6 +184,7 @@ export const projectOrganizationSettingsRow = (
     matterNumberingEnabled: row?.matterNumberingEnabled ?? false,
     notificationDetailsHidden: row?.notificationDetailsHidden ?? false,
     documentNamePattern: row?.documentNamePattern ?? null,
+    citationStyle: row?.citationStyle ?? null,
     practiceJurisdictions,
     promptCachingEnabled: row?.promptCachingEnabled ?? true,
     aiInstructions: row?.aiInstructions ?? "",
@@ -210,6 +213,7 @@ const readOrganizationSettings = createSafeRootHandler(
             matterNumberingEnabled: true,
             notificationDetailsHidden: true,
             documentNamePattern: true,
+            citationStyle: true,
             practiceJurisdictions: true,
             promptCachingEnabled: true,
             aiInstructions: true,

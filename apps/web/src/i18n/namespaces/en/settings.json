@@ -861,6 +861,16 @@
         "ledes": "Electronic billing (LEDES)",
         "title": "AI billing drafts"
       },
+      "citationStyle": {
+        "description": "The style in which book citations are copied.",
+        "example": "Example:",
+        "styles": {
+          "cz": "Czech style",
+          "eu": "EU style",
+          "oscola": "British style (OSCOLA)"
+        },
+        "title": "Citation style"
+      },
       "connections": {
         "noneOffered": "SharePoint and OneDrive are not set up for this installation. Ask whoever runs it to set them up."
       },

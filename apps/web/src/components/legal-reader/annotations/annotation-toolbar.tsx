@@ -4,6 +4,7 @@ import type { ReactNode, RefObject } from "react";
 import { panic } from "better-result";
 import { useTranslations } from "use-intl";
 
+import { inlineCitationText } from "@stll/citations/quoted-copy";
 import { READER_ANSWER_SELECTOR } from "@stll/decision-reader/annotation-anchors";
 import { isCitableDecisionIdentifier } from "@stll/legal-ast/decision-identifier";
 import { Button } from "@stll/ui/button";
@@ -538,14 +539,13 @@ export const AnnotationToolbar = ({
     locator: string | null,
   ) => {
     const quote = spans.map((span) => span.quote).join(" ");
+    const cited = readerTargetCitation({ locator, spans, target });
+    const uncitedName =
+      target.type === "decision" ? (target.name ?? target.court) : target.title;
     askAboutReaderPassage({
       locator,
       prompt: t("legalReader.annotations.askPassagePrompt", {
-        citation:
-          readerTargetCitation({ locator, spans, target })?.inline ??
-          (target.type === "decision"
-            ? (target.name ?? target.court)
-            : target.title),
+        citation: cited === null ? uncitedName : inlineCitationText(cited),
         quote,
       }),
       quote,

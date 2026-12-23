@@ -1,3 +1,4 @@
+import type { LocatorRange } from "@stll/citations/citation-source";
 import { readerAnchorPiecesOf } from "@stll/legal-ast/case-law-reader";
 import type { Block } from "@stll/legal-ast/document-ast";
 import { createReaderTextQuoteLocator } from "@stll/legal-ast/reader-text-quote";
@@ -6,11 +7,11 @@ import type { LibrarySection } from "./library-queries";
 
 type Page = LibrarySection["pageProvenance"][number];
 
-const rangeOf = (from: string, to: string): string =>
-  from === to ? from : `${from}–${to}`;
+export const pageRangeText = ({ first, last }: LocatorRange): string =>
+  first === last ? first : `${first}–${last}`;
 
 /** Pages by the number printed on them, or counted in the PDF file. */
-export type LibraryPages = { type: "pdf" | "printed"; range: string };
+export type LibraryPages = { type: "pdf" | "printed"; range: LocatorRange };
 
 // Ingestion stores the viewer's one-based page number. Only switch to printed
 // pagination when both ends can be expressed in that numbering system.
@@ -25,13 +26,13 @@ export const libraryPageRange = (
   const firstLabel = first.printedPage?.trim();
   const lastLabel = last.printedPage?.trim();
   if (firstLabel && lastLabel) {
-    return { type: "printed", range: rangeOf(firstLabel, lastLabel) };
+    return { type: "printed", range: { first: firstLabel, last: lastLabel } };
   }
   const from = first.pdfPageIndex;
   const to = last.pdfPageIndex;
   return from === undefined || to === undefined
     ? null
-    : { type: "pdf", range: rangeOf(String(from), String(to)) };
+    : { type: "pdf", range: { first: String(from), last: String(to) } };
 };
 
 export const selectedLibraryPages = ({

@@ -861,6 +861,16 @@
         "ledes": "Fatturazione elettronica (LEDES)",
         "title": "Bozze di fatturazione AI"
       },
+      "citationStyle": {
+        "description": "Lo stile in cui vengono copiate le citazioni dei libri.",
+        "example": "Esempio:",
+        "styles": {
+          "cz": "Stile ceco",
+          "eu": "Stile UE",
+          "oscola": "Stile britannico (OSCOLA)"
+        },
+        "title": "Stile di citazione"
+      },
       "connections": {
         "noneOffered": "SharePoint e OneDrive non sono configurati per questa installazione. Chiedi a chi la gestisce di configurarli."
       },

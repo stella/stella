@@ -547,6 +547,8 @@ type PendingTextMessageKey =
   | "settings.organization.anonymization.description"
   | "settings.organization.anonymization.importHint"
   | "settings.organization.anonymization.title"
+  | "settings.organization.citationStyle.description"
+  | "settings.organization.citationStyle.title"
   | "settings.organization.dictation.description"
   | "settings.organization.dictation.title"
   | "settings.organization.dictation.wordsTitle"
