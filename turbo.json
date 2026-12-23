@@ -1954,7 +1954,6 @@
         "$TURBO_ROOT$/packages/scripts/**",
         "$TURBO_ROOT$/packages/sha256/**",
         "$TURBO_ROOT$/packages/skills/**",
-        "$TURBO_ROOT$/packages/spreadsheet/**",
         "$TURBO_ROOT$/packages/stable-stringify/**",
         "$TURBO_ROOT$/packages/template-conditions/**",
         "$TURBO_ROOT$/packages/template-packs/**",

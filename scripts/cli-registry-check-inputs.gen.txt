@@ -205,7 +205,11 @@ packages/money/src/cents.ts
 packages/money/src/format.ts
 packages/money/src/index.ts
 packages/parameter-store/src/read-parameter.ts
+packages/pdf-engine/image-header.ts
+packages/pdf-engine/image-pdf.ts
 packages/pdf-engine/lines.ts
+packages/pdf-engine/page-editor.ts
+packages/pdf-engine/png-pixels.ts
 packages/permissions/src/index.ts
 packages/permissions/src/role-grants.ts
 packages/png-encode/src/index.ts
@@ -221,6 +225,12 @@ packages/skills/skills/skill-builder/references/skill-library.md
 packages/skills/skills/skill-builder/references/skill-sources.md
 packages/skills/skills/skill-builder/references/skill-structure.md
 packages/skills/skills/skill-builder/references/skill-verification.md
+packages/spreadsheet/src/csv.ts
+packages/spreadsheet/src/limits.ts
+packages/spreadsheet/src/styles.ts
+packages/spreadsheet/src/table.ts
+packages/spreadsheet/src/xlsx.ts
+packages/spreadsheet/src/xml-text.ts
 packages/stable-stringify/src/index.ts
 packages/stable-stringify/src/stable-stringify.ts
 packages/test-state/src/env-write-guard.ts
