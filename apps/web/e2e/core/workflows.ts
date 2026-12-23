@@ -1,5 +1,3 @@
-import { pushEach } from "@stll/collections";
-
 import {
   EVIDENCE_ANNOTATION,
   MOCK_ANNOTATION,
@@ -42,7 +40,7 @@ export const CORE_WORKFLOW = {
   sendAfterStop: "@core-chat-send-after-stop",
 } as const;
 
-type WorkflowTag = (typeof CORE_WORKFLOW)[keyof typeof CORE_WORKFLOW];
+export type WorkflowTag = (typeof CORE_WORKFLOW)[keyof typeof CORE_WORKFLOW];
 
 const published = ["finalize", "versions", "download", "navigation"] as const;
 const savedTemplate = [
@@ -220,6 +218,7 @@ const evidenceFailures = (
 };
 
 type WorkflowRun = {
+  title?: string | undefined;
   tags: readonly string[];
   expectedStatus: string;
   results: readonly {
@@ -228,24 +227,63 @@ type WorkflowRun = {
   }[];
 };
 
-export const workflowFailures = (runs: readonly WorkflowRun[]) => {
-  const failures: string[] = [];
-  for (const tag of Object.values(CORE_WORKFLOW)) {
-    const matches = runs.filter((run) => run.tags.includes(tag));
-    const run = matches.at(0);
-    const result = run?.results.at(0);
-    if (!run || matches.length !== 1) {
-      failures.push(`${tag} matched ${matches.length} tests, expected one`);
-    } else if (
-      run.expectedStatus !== "passed" ||
-      run.results.length !== 1 ||
-      result?.status !== "passed"
-    ) {
-      failures.push(`${tag} must pass on its first and only attempt`);
-    } else {
-      pushEach(failures, evidenceFailures(tag, result.annotations));
-    }
+export const WORKFLOW_OUTCOME = {
+  passed: "passed",
+  failed: "failed",
+  notRun: "not-run",
+} as const;
+
+type WorkflowOutcome = (typeof WORKFLOW_OUTCOME)[keyof typeof WORKFLOW_OUTCOME];
+
+export type WorkflowVerdict = {
+  tag: WorkflowTag;
+  outcome: WorkflowOutcome;
+  failures: string[];
+};
+
+const workflowVerdict = (
+  tag: WorkflowTag,
+  runs: readonly WorkflowRun[],
+): WorkflowVerdict => {
+  const matches = runs.filter((run) => run.tags.includes(tag));
+  const run = matches.at(0);
+  const result = run?.results.at(0);
+  if (!run || matches.length !== 1) {
+    return {
+      tag,
+      outcome: run ? WORKFLOW_OUTCOME.failed : WORKFLOW_OUTCOME.notRun,
+      failures: [`${tag} matched ${matches.length} tests, expected one`],
+    };
   }
+  if (
+    run.expectedStatus !== "passed" ||
+    run.results.length !== 1 ||
+    result?.status !== "passed"
+  ) {
+    return {
+      tag,
+      outcome:
+        result === undefined || result.status === "skipped"
+          ? WORKFLOW_OUTCOME.notRun
+          : WORKFLOW_OUTCOME.failed,
+      failures: [`${tag} must pass on its first and only attempt`],
+    };
+  }
+  const failures = evidenceFailures(tag, result.annotations);
+  return {
+    tag,
+    outcome:
+      failures.length === 0 ? WORKFLOW_OUTCOME.passed : WORKFLOW_OUTCOME.failed,
+    failures,
+  };
+};
+
+export const workflowVerdicts = (runs: readonly WorkflowRun[]) =>
+  Object.values(CORE_WORKFLOW).map((tag) => workflowVerdict(tag, runs));
+
+/** Tests that carry no registered workflow tag, or more than one. */
+export const unregisteredWorkflows = (runs: readonly WorkflowRun[]) => {
+  const failures: string[] = [];
   for (const run of runs) {
     const tags = run.tags.filter((tag) => tag.startsWith("@core-"));
     if (
@@ -253,9 +291,14 @@ export const workflowFailures = (runs: readonly WorkflowRun[]) => {
       !Object.values(CORE_WORKFLOW).some((tag) => tags.includes(tag))
     ) {
       failures.push(
-        `Expected one registered workflow per test, received ${tags.join(", ")}`,
+        `Expected one registered workflow for "${run.title ?? "an unnamed test"}", received ${tags.join(", ") || "none"}`,
       );
     }
   }
   return failures;
 };
+
+export const workflowFailures = (runs: readonly WorkflowRun[]) => [
+  ...workflowVerdicts(runs).flatMap(({ failures }) => failures),
+  ...unregisteredWorkflows(runs),
+];

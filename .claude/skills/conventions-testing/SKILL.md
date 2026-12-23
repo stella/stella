@@ -247,8 +247,9 @@ Until you have seen it go red against the known-bad behavior, it may be
 passing for an unrelated reason. When the test is the evidence for a fix,
 say in the PR that you ran the mutation and what it broke.
 
-For a recurring regression, keep the failing change in the nightly
-mutation matrix. Give the failing assertion a stable oracle ID. A compile
+For a recurring regression, keep the failing change in the mutation matrix.
+The matrix runs on demand; pull request checks validate its targets but do
+not run it, so run your own entry. Give the failing assertion a stable oracle ID. A compile
 error, a timeout or an unrelated failure does not demonstrate detection.
 Keep active entry IDs and oracle IDs when moving code or renaming tests.
 Keep either the mutation text or the test title stable in each change.

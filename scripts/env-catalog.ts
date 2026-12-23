@@ -1889,6 +1889,8 @@ export const TOOLING_ENV_KEYS = new Set([
   // Exact-base CI rehearsal: loopback URL for the separate disposable clean cluster.
   "CLEAN_DATABASE_URL",
   "CODEX_API_KEY",
+  // Core journeys verdict: where the merged report leaves it for the report step.
+  "CORE_VERDICT_FILE",
   "DEV_API_PROXY_TARGET",
   "DEV_LINKED_PACKAGE_ROOTS",
   // Nightly issue reporter: suppress writes while exercising failure reporting.

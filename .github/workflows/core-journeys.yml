@@ -1,0 +1,302 @@
+name: Core journeys
+
+defaults:
+  run:
+    shell: bash
+
+# Every registered user journey against the production build, once a night.
+# The verdict is the first run of each journey. A failed journey runs a second
+# time only so the report can name it flaky; the night stays red either way.
+on:
+  schedule:
+    # 03:27 UTC daily, before the nightly full test.
+    - cron: "27 3 * * *"
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  GIT_CONFIG_COUNT: "3"
+  GIT_CONFIG_KEY_0: maintenance.auto
+  GIT_CONFIG_VALUE_0: "false"
+  GIT_CONFIG_KEY_1: gc.auto
+  GIT_CONFIG_VALUE_1: "0"
+  GIT_CONFIG_KEY_2: gc.autoDetach
+  GIT_CONFIG_VALUE_2: "false"
+  # Disposable non-RDS databases: online index builds in migrate must not wait
+  # on EBS metrics or a wall-clock busy window.
+  DB_LOAD_GATE_EBS_SIGNAL: disabled
+  DB_LOAD_GATE_BUSY_WINDOWS: "[]"
+
+jobs:
+  journeys:
+    name: Journeys (part ${{ matrix.part }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 44
+    permissions:
+      contents: read
+      packages: read
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2]
+    env:
+      CI_IMAGE_MIRROR_ENABLED: ${{ github.event.pull_request.head.repo.fork != true && github.token != '' }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Setup Bun
+        uses: stella/.github/actions/setup-bun-cached@a4f213c17b1859653b66b5cecb061c02bc8ea656
+        with:
+          save: ${{ github.ref == 'refs/heads/main' }}
+          bun-version-file: "package.json"
+
+      - name: Install dependencies
+        timeout-minutes: 5
+        run: bash scripts/retry.sh bun ci --ignore-scripts
+        env:
+          NPM_TOKEN: ""
+
+      - name: Prepare environment
+        run: |
+          cp apps/api/.env.example apps/api/.env
+          cp apps/web/.env.example apps/web/.env
+
+      - name: Build production web
+        env:
+          VITE_FEATURE_INBOX: "true"
+          VITE_PUBLIC_LAW_ENABLED: "true"
+          VITE_PUBLIC_TOOLS_ENABLED: "true"
+          VITE_WORKFLOWS_ENABLED: "true"
+        run: bun --filter @stll/web build
+
+      - name: Start docker stack and API server
+        id: e2e-stack
+        uses: ./.github/actions/setup-e2e-stack
+
+      - name: Login to GitHub Container Registry for browser images
+        if: github.event.pull_request.head.repo.fork != true && github.token != ''
+        continue-on-error: true
+        uses: ./.github/actions/docker-login
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Install Playwright Chromium
+        timeout-minutes: 10
+        uses: ./.github/actions/setup-playwright
+
+      - name: Start production web server
+        run: |
+          cd apps/web
+          NODE_ENV=production PORT=3000 nohup bun dist/runtime.js > /tmp/web-core-journeys.log 2>&1 &
+
+      - name: Wait for production web server
+        run: |
+          for i in {1..60}; do
+            if curl --connect-timeout 2 --max-time 5 -sf http://localhost:3000/health > /dev/null 2>&1; then
+              echo "Production web up after ${i}s"
+              exit 0
+            fi
+            sleep 1
+          done
+          echo "::error::Production web never came up"
+          tail -200 /tmp/web-core-journeys.log || true
+          exit 1
+
+      # Its registry admits Bun tests only, so it cannot excuse a journey.
+      - name: Configure flaky-test quarantine
+        if: ${{ !cancelled() }}
+        uses: ./.github/actions/flaky-test-quarantine
+
+      - name: Run the journeys
+        id: first-run
+        timeout-minutes: 10
+        env:
+          E2E_EXPECT_DEV_ROUTES: "false"
+          PLAYWRIGHT_BLOB_OUTPUT_NAME: part-${{ matrix.part }}.zip
+        run: >-
+          bash "$GITHUB_WORKSPACE/.github/actions/setup-playwright/run-in-image.sh"
+          bun --filter @stll/web test:e2e:core --
+          --shard=${{ matrix.part }}/${{ strategy.job-total }}
+          --reporter=list,blob
+
+      # Uploaded before the second run, which clears the report directory.
+      - name: Upload the journey report
+        if: ${{ !cancelled() && steps.first-run.outcome != 'skipped' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: core-journeys-part-${{ matrix.part }}-attempt-${{ github.run_attempt }}
+          path: apps/web/blob-report/
+          if-no-files-found: error
+          retention-days: 14
+
+      # Without a record of what failed, Playwright would run every journey.
+      - name: Run the failed journeys a second time
+        id: second-run
+        if: >-
+          ${{ !cancelled()
+          && steps.first-run.outcome == 'failure'
+          && hashFiles('apps/web/e2e/test-results/core/.last-run.json') != '' }}
+        continue-on-error: true
+        timeout-minutes: 8
+        env:
+          E2E_EXPECT_DEV_ROUTES: "false"
+          PLAYWRIGHT_BLOB_OUTPUT_NAME: second-run-${{ matrix.part }}.zip
+        run: >-
+          bash "$GITHUB_WORKSPACE/.github/actions/setup-playwright/run-in-image.sh"
+          bun --filter @stll/web test:e2e:core --
+          --last-failed
+          --reporter=list,blob
+
+      - name: Upload the second run's report
+        if: ${{ !cancelled() && steps.second-run.outcome != 'skipped' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: core-journeys-second-run-part-${{ matrix.part }}-attempt-${{ github.run_attempt }}
+          path: apps/web/blob-report/second-run-${{ matrix.part }}.zip
+          if-no-files-found: warn
+          retention-days: 14
+
+      - name: Upload server logs
+        if: ${{ failure() && steps.e2e-stack.outcome != 'skipped' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: core-journeys-server-logs-${{ matrix.part }}-attempt-${{ github.run_attempt }}
+          path: |
+            /tmp/api.log
+            /tmp/web-core-journeys.log
+          if-no-files-found: warn
+          retention-days: 14
+
+  # scheduled-run-alerts.yml reads the journey names from this job's
+  # annotation, by the job's name.
+  verdict:
+    name: Verdict
+    needs: journeys
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    permissions:
+      contents: read
+      actions: read
+    env:
+      CORE_VERDICT_FILE: ${{ github.workspace }}/.cache/core-journeys/verdict.json
+      SECOND_RUN_FILE: ${{ github.workspace }}/.cache/core-journeys/second-run.json
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Setup Bun
+        uses: stella/.github/actions/setup-bun-cached@a4f213c17b1859653b66b5cecb061c02bc8ea656
+        with:
+          save: ${{ github.ref == 'refs/heads/main' }}
+          bun-version-file: "package.json"
+
+      - name: Install dependencies
+        timeout-minutes: 5
+        run: bash scripts/retry.sh bun ci --ignore-scripts
+        env:
+          NPM_TOKEN: ""
+
+      # The reports of every attempt, each under its own name.
+      - name: Download the journey reports
+        id: first-reports
+        timeout-minutes: 6
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: >-
+          bash scripts/download-run-artifact.sh
+          --pattern 'core-journeys-part-*'
+          --path .cache/core-journeys/artifacts
+
+      - name: List the jobs of every attempt
+        timeout-minutes: 5
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p .cache/core-journeys/jobs
+          for ((attempt = 1; attempt <= GITHUB_RUN_ATTEMPT; attempt++)); do
+            bash scripts/gh-retry.sh api \
+              "repos/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}/attempts/${attempt}/jobs?per_page=100" \
+              > ".cache/core-journeys/jobs/${attempt}.json"
+          done
+
+      - name: Take each part's newest attempt
+        run: >-
+          bun scripts/core-journeys-parts.ts
+          --jobs .cache/core-journeys/jobs
+          --artifacts .cache/core-journeys/artifacts
+          --out .cache/core-journeys/reports
+
+      # Playwright's merge exits 0 whatever the journeys did, so the verdict is
+      # the report step's alone.
+      - name: Merge the journey reports
+        working-directory: apps/web
+        run: bun run report:e2e:core "$GITHUB_WORKSPACE/.cache/core-journeys/reports/first-run"
+
+      # Only names a journey flaky: a lost download costs that label, no more.
+      - name: Download the second runs' reports
+        id: second-reports
+        continue-on-error: true
+        timeout-minutes: 6
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: >-
+          bash scripts/download-run-artifact.sh
+          --pattern 'core-journeys-second-run-*'
+          --path .cache/core-journeys/artifacts
+
+      - name: Merge the second runs' reports
+        if: steps.second-reports.outcome == 'success'
+        continue-on-error: true
+        env:
+          PLAYWRIGHT_JSON_OUTPUT_FILE: ${{ env.SECOND_RUN_FILE }}
+        run: |
+          bun scripts/core-journeys-parts.ts \
+            --jobs .cache/core-journeys/jobs \
+            --artifacts .cache/core-journeys/artifacts \
+            --out .cache/core-journeys/reports
+          reports="$GITHUB_WORKSPACE/.cache/core-journeys/reports/second-run"
+          if ! compgen -G "$reports/*.zip" > /dev/null; then
+            echo "No journey ran a second time."
+            exit 0
+          fi
+          # Unreadable, not absent, until the merge replaces it.
+          : > "$SECOND_RUN_FILE"
+          cd apps/web
+          bun run report:e2e:core:second-run "$reports"
+
+      - name: Report the verdict
+        id: verdict
+        if: ${{ !cancelled() && steps.first-reports.outcome == 'success' }}
+        env:
+          SECOND_DOWNLOAD: ${{ steps.second-reports.outcome }}
+        run: |
+          if [[ "$SECOND_DOWNLOAD" != success ]]; then
+            # Unreadable, not absent.
+            : > "$SECOND_RUN_FILE"
+          fi
+          bun scripts/core-journeys.ts \
+            --verdict "$CORE_VERDICT_FILE" \
+            --parts .cache/core-journeys/reports/parts.json \
+            --second-run "$SECOND_RUN_FILE"
+
+      - name: Upload the merged report
+        if: ${{ !cancelled() && steps.verdict.outcome == 'failure' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: core-journeys-report-attempt-${{ github.run_attempt }}
+          path: apps/web/playwright-report/
+          if-no-files-found: warn
+          retention-days: 14
