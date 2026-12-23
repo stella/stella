@@ -154,7 +154,7 @@ describe("the content revision of an invoice", () => {
         expect(
           revisionOf({
             ...content,
-            originalNumber: `${content.originalNumber}-changed`,
+            originalNumber: `${content.originalNumber ?? ""}-changed`,
           }),
         ).not.toBe(revision);
       }),
