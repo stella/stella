@@ -319,7 +319,11 @@ type BusinessRegistryHitDetails =
       company: PrhCompany;
       full?: { registrationHistory: RegistrationHistory };
     }
-  | { registry: "recherche-entreprises"; company: RechercheEntreprisesCompany }
+  | {
+      registry: "recherche-entreprises";
+      company: RechercheEntreprisesCompany;
+      full?: { registrationChanges: RegistrationChangesSection };
+    }
   | { registry: "rpo"; entity: RpoEntity; nbsLicences?: NbsLicenceSection }
   | { registry: "vies"; validation: ViesValidation };
 
@@ -2490,6 +2494,7 @@ const VIES_HANDLER: RegistryHandler<"vies"> = {
 // office (siège) for SIREN lookups.
 const rechercheEntreprisesCompanyToHit = (
   company: RechercheEntreprisesCompany,
+  registrationChanges?: RegistrationChangesSection,
 ): BusinessRegistryHit => {
   const source = company.matchedEstablishment ?? company.headOffice;
   return {
@@ -2512,7 +2517,11 @@ const rechercheEntreprisesCompanyToHit = (
     // Carry directors, head office, matched establishment, etc. — the
     // unified chat tool needs more than name+address to answer
     // questions about French entities.
-    details: { registry: "recherche-entreprises", company },
+    details: {
+      registry: "recherche-entreprises",
+      company,
+      ...(registrationChanges && { full: { registrationChanges } }),
+    },
   };
 };
 
@@ -2579,7 +2588,15 @@ const RECHERCHE_ENTREPRISES_HANDLER: RegistryHandler<"recherche-entreprises"> =
         normalized.length === 14
           ? await lookupBySiret(normalized, options)
           : await lookupBySiren(normalized, options);
-      return company ? rechercheEntreprisesCompanyToHit(company) : null;
+      if (!company) {
+        return null;
+      }
+      return rechercheEntreprisesCompanyToHit(
+        company,
+        options.detail === "full"
+          ? await readRegistrationChanges(company.siren, options)
+          : undefined,
+      );
     },
     search: async (input, options) => {
       const results = await searchRechercheEntreprisesByName(input, options);
