@@ -4750,6 +4750,7 @@
   "internalLibrary.citationCopied": "Citation copied",
   "internalLibrary.citeAction": "Cite",
   "internalLibrary.citedLawTab": "Cited law",
+  "internalLibrary.collectionLimitReached": "The collection limit has been reached. Delete a collection you no longer need, then try again.",
   "internalLibrary.collectionNameLabel": "Collection name",
   "internalLibrary.collectionNamePlaceholder": "e.g. Civil law, Corporate, Arbitration",
   "internalLibrary.collectionsEmptyHint": "Group books by practice area or topic. One book can belong to multiple collections.",

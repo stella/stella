@@ -47,6 +47,7 @@ import {
 } from "@stll/api-contract/error";
 import { HOSTED_CHECKOUT_REFUSAL_CODE } from "@stll/api-contract/hosted-checkout";
 import { LEGAL_HOLD_ACTIVE } from "@stll/api-contract/legal-holds";
+import { LIBRARY_COLLECTION_LIMIT_REACHED_CODE } from "@stll/api-contract/library";
 import {
   MATTER_STEWARD_HANDOVER_REQUIRED_CODE,
   MATTER_VISIBILITY_WIDENING_UNCONFIRMED_CODE,
@@ -621,6 +622,8 @@ const CODE_ERROR_KEYS = {
   [CLAUSE_DIRECTIVES_INVALID_CODE]: "errors.apiCodes.clauseDirectivesInvalid",
   [CLAUSE_LIMIT_ERROR_CODE]: "clauses.limitReached",
   [CATEGORY_LIMIT_REACHED_CODE]: "templates.categoryLimitReached",
+  [LIBRARY_COLLECTION_LIMIT_REACHED_CODE]:
+    "internalLibrary.collectionLimitReached",
   [CATEGORY_NOT_FOUND_ERROR_CODE]: "templates.categoryMissing",
   [CLAUSE_VERSION_LIMIT_ERROR_CODE]: "clauses.versionLimitReached",
   [MEMBER_REMOVAL_BUSY_CODE]: "errors.actionAdmission.concurrencyBusy",

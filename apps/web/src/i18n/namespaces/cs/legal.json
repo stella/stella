@@ -716,6 +716,7 @@
     "citationCopied": "Citace zkopírována",
     "citeAction": "Citovat",
     "citedLawTab": "Citované prameny",
+    "collectionLimitReached": "Dosáhli jste limitu kolekcí. Smažte kolekci, kterou už nepotřebujete, a zkuste to znovu.",
     "collectionNameLabel": "Název kolekce",
     "collectionNamePlaceholder": "např. Občanské právo, Obchodní právo, Arbitráž",
     "collectionsEmptyHint": "Seskupujte knihy podle oboru nebo tématu. Jedna kniha může patřit do více kolekcí.",

@@ -716,6 +716,7 @@
     "citationCopied": "Bibliografinė nuoroda nukopijuota",
     "citeAction": "Cituoti",
     "citedLawTab": "Cituojami šaltiniai",
+    "collectionLimitReached": "Pasiektas kolekcijų skaičiaus limitas. Ištrinkite nebereikalingą kolekciją ir bandykite dar kartą.",
     "collectionNameLabel": "Kolekcijos pavadinimas",
     "collectionNamePlaceholder": "pvz., Civilinė teisė, Įmonių teisė, Arbitražas",
     "collectionsEmptyHint": "Grupuokite knygas pagal praktikos sritį ar temą. Viena knyga gali priklausyti kelioms kolekcijoms.",

@@ -379,12 +379,12 @@ export const readEditionFiles = async ({
     .limit(1);
   const revisionId = activeRevisionId ?? latest?.id ?? first.revisionId;
   const scope = { tx, organizationId, editionId, revisionId };
-  const { rows, truncated } = await readListedFiles(scope);
-  if (
-    truncated ||
-    rows.length === 0 ||
-    (await hasSectionOutsideListedFiles(scope))
-  ) {
+  const listed = await readListedFiles(scope);
+  if (listed.type === "partial") {
+    return { type: "incomplete" };
+  }
+  const { rows } = listed;
+  if (rows.length === 0 || (await hasSectionOutsideListedFiles(scope))) {
     return { type: "incomplete" };
   }
   // No operation takes a file out of a book, so a file that could be read in

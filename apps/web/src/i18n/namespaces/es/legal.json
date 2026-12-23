@@ -716,6 +716,7 @@
     "citationCopied": "Cita copiada",
     "citeAction": "Citar",
     "citedLawTab": "Fuentes citadas",
+    "collectionLimitReached": "Se ha alcanzado el límite de colecciones. Elimine una colección que ya no necesite y vuelva a intentarlo.",
     "collectionNameLabel": "Nombre de la colección",
     "collectionNamePlaceholder": "p. ej., Derecho civil, Mercantil, Arbitraje",
     "collectionsEmptyHint": "Agrupa libros por área de práctica o tema. Un libro puede pertenecer a varias colecciones.",

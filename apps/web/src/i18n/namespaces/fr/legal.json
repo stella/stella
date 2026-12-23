@@ -716,6 +716,7 @@
     "citationCopied": "Référence copiée",
     "citeAction": "Citer",
     "citedLawTab": "Sources citées",
+    "collectionLimitReached": "Le nombre maximal de collections est atteint. Supprimez une collection dont vous n’avez plus besoin, puis réessayez.",
     "collectionNameLabel": "Nom de la collection",
     "collectionNamePlaceholder": "ex. Droit civil, Droit des sociétés, Arbitrage",
     "collectionsEmptyHint": "Regroupez les ouvrages par domaine ou thème. Un même ouvrage peut appartenir à plusieurs collections.",

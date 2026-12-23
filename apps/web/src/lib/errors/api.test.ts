@@ -11,6 +11,7 @@ import {
   CATEGORY_NOT_FOUND_ERROR_CODE,
   CLAUSE_LIMIT_ERROR_CODE,
 } from "@stll/api-contract/error";
+import { LIBRARY_COLLECTION_LIMIT_REACHED_CODE } from "@stll/api-contract/library";
 import { MODEL_RUN_CAP_CODES } from "@stll/api-contract/model-run-caps";
 import { LETTERHEAD_NOT_APPLIED_CODE } from "@stll/api-contract/organization-letterhead";
 
@@ -300,6 +301,11 @@ test("clause, category and memory refusals tell the user what to do next", () =>
   for (const [status, code, message] of [
     [400, CLAUSE_LIMIT_ERROR_CODE, messages.clauses.limitReached],
     [400, CATEGORY_LIMIT_REACHED_CODE, messages.templates.categoryLimitReached],
+    [
+      409,
+      LIBRARY_COLLECTION_LIMIT_REACHED_CODE,
+      messages.internalLibrary.collectionLimitReached,
+    ],
     [409, "memory_already_everywhere", messages.memory.everywhere.alreadySaved],
     [409, "memory_content_changed", messages.memory.everywhere.changed],
     [409, "memory_not_in_use", messages.memory.everywhere.changed],

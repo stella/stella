@@ -357,8 +357,11 @@ test("each language group reads its own capped versions, however large another g
         languageGroupKeys: [crowded, small, duplicated, mixed],
       },
     );
+    if (read.type !== "partial") {
+      return panic("Two groups hold more than the cap");
+    }
     const languagesOf = (groupKey: string) =>
-      read.rows
+      read.shown
         .filter((row) => row.languageGroupKey === groupKey)
         .map(({ language }) => language);
     // The small group's versions in the shard's own country, all of them.
@@ -373,7 +376,7 @@ test("each language group reads its own capped versions, however large another g
     expect([...read.overflowed]).toEqual([crowded, mixed]);
     // The duplicated group: one version per language segment, every
     // language listed, and the group not cut.
-    const duplicatedSegments = read.rows
+    const duplicatedSegments = read.shown
       .filter((row) => row.languageGroupKey === duplicated)
       .map(({ languageSegment }) => languageSegment);
     expect(duplicatedSegments).toHaveLength(ALTERNATES_PER_GROUP);
@@ -383,7 +386,7 @@ test("each language group reads its own capped versions, however large another g
     ).toBe(true);
     // The mixed group: its leading segments, the last one the cap left out.
     expect(
-      read.rows
+      read.shown
         .filter((row) => row.languageGroupKey === mixed)
         .map(({ languageSegment }) => languageSegment),
     ).toEqual(mixedSegments.slice(0, ALTERNATES_PER_GROUP));

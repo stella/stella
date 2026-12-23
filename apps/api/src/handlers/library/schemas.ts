@@ -219,7 +219,7 @@ export const setWorkCollectionsBodySchema = v.strictObject({
         description: "Library collection id",
       }),
     ),
-    v.maxLength(100),
+    v.maxLength(LIMITS.libraryCollectionsPerWork),
   ),
 });
 

@@ -225,6 +225,9 @@ export const LIMITS = {
   reformatRoleBlockIdMaxLength: 64,
   /** Role decisions one reformat call may carry. */
   reformatRoleDecisionsMax: 500,
+  /** Checked under the collection tree's lock when one is created or moved. */
+  libraryCollectionsPerOrganization: 500,
+  libraryCollectionsPerWork: 100,
   /** One export or import may carry an entire organization’s library. */
   clausesPerOrganization: 500,
   clausesPageSizeDefault: 50,

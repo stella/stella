@@ -33,7 +33,7 @@ import {
   lockSkillCitation,
   withAggregateTransaction,
 } from "@/api/lib/db/aggregate-lock";
-import { readCapped } from "@/api/lib/db/read-bounded";
+import { readCapped, readLeading } from "@/api/lib/db/read-bounded";
 import {
   legislationPublicReadDb,
   type LegislationReadDb,
@@ -75,7 +75,7 @@ export const watchSkillLawChanges = async (db: SchedulerDb) => {
     db,
     async (tx) => {
       // audit: skip - acknowledging uncited public work notifications is queue bookkeeping.
-      const { rows: page } = await readCapped(
+      const page = await readLeading(
         tx
           .select({
             work: changes,
@@ -115,7 +115,7 @@ export const processSkillLawChange = async (
   work: Work,
   legislationDb: LegislationReadDb,
 ) => {
-  const { rows: batch, truncated } = await readCapped(
+  const batchRead = await readCapped(
     db
       .select()
       .from(citations)
@@ -123,6 +123,8 @@ export const processSkillLawChange = async (
       .orderBy(asc(citations.id)),
     CITATION_PAGE,
   );
+  const batch =
+    batchRead.type === "complete" ? batchRead.rows : batchRead.shown;
   const observations = new Map<
     string,
     {
@@ -255,7 +257,7 @@ export const processSkillLawChange = async (
       return { acknowledged: 0, inserted, deferred: 1 };
     }
     const last = batch.at(-1);
-    if (!resume && truncated && last) {
+    if (!resume && batchRead.type === "partial" && last) {
       resume = { skillCursor: last.id, skillVersion: null };
     }
     if (resume) {

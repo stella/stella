@@ -716,6 +716,7 @@
     "citationCopied": "Skopiowano cytowanie",
     "citeAction": "Cytuj",
     "citedLawTab": "Cytowane źródła",
+    "collectionLimitReached": "Osiągnięto limit kolekcji. Usuń kolekcję, której już nie potrzebujesz, i spróbuj ponownie.",
     "collectionNameLabel": "Nazwa kolekcji",
     "collectionNamePlaceholder": "np. Prawo cywilne, Prawo spółek, Arbitraż",
     "collectionsEmptyHint": "Grupuj książki według dziedziny lub tematu. Jedna książka może należeć do wielu kolekcji.",

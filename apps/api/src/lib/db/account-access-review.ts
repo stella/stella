@@ -42,7 +42,7 @@ export const readAccessReview = async (
   if (!account) {
     return { status: "missing" } as const;
   }
-  const { rows: sample, truncated } = await readCapped(
+  const read = await readCapped(
     tx
       .select({
         performer: auditLogs.performerType,
@@ -59,6 +59,7 @@ export const readAccessReview = async (
       .orderBy(asc(auditLogs.createdAt), asc(auditLogs.id)),
     HISTORY_SAMPLE,
   );
+  const sample = read.type === "complete" ? read.rows : read.shown;
   const accountAgeHours = Math.max(
     0,
     Math.floor((observedAt - account.createdAt.getTime()) / HOUR_MS),
@@ -72,7 +73,7 @@ export const readAccessReview = async (
     account.pauseId === null &&
     account.createdAt.getTime() <= observedAt &&
     accountAgeHours < PROBATION_HOURS &&
-    !truncated &&
+    read.type === "complete" &&
     priorUserEntriesInSample < ESTABLISHED_USER_ENTRIES;
   return {
     status: account.pauseId === null ? "active" : "paused",
@@ -86,7 +87,7 @@ export const readAccessReview = async (
     ),
     priorEntriesSampled: sample.length,
     priorUserEntriesInSample,
-    historyTruncated: truncated,
+    historyTruncated: read.type === "partial",
     sampleLimit: HISTORY_SAMPLE,
   } as const;
 };

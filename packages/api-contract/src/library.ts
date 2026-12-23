@@ -185,6 +185,10 @@ export const LIBRARY_COLLECTION_CYCLE_CODE =
 export const LIBRARY_COLLECTION_DEPTH_EXCEEDED_CODE =
   "library_collection_depth_exceeded" as const;
 
+/** Refusal code returned when the organization holds no room for a collection. */
+export const LIBRARY_COLLECTION_LIMIT_REACHED_CODE =
+  "library_collection_limit_reached" as const;
+
 export const LIBRARY_COLLECTION_NAME_MAX_LENGTH = 120;
 export const LIBRARY_COLLECTION_MAX_DEPTH = 4;
 
