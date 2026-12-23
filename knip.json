@@ -111,6 +111,7 @@
         "contracts/**/*.ts",
         "src/**/*.type-test.ts",
         "src/scripts/*.ts",
+        "src/dev/register-local-microsoft.ts",
         "src/dev/register-mock-ai.ts",
         "src/lib/__fixtures__/*.ts",
         "src/handlers/case-law/seed-court-weights.ts",

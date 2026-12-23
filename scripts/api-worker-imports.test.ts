@@ -969,6 +969,39 @@ test("AWS request signing reaches no runtime configuration", () => {
   expect([...runtimeEnv].filter((file) => imports.has(file))).toEqual([]);
 });
 
+const LOCAL_MICROSOFT = "register-local-microsoft";
+const LOCAL_MICROSOFT_REFERENCES = new Set([
+  ".github/actions/setup-e2e-stack/action.yml",
+  ".oxlint-plugins/README.md",
+  ".oxlint-plugins/__tests__/public-read-transport-ownership.test.ts",
+  ".oxlint-plugins/public-law-read-boundary.ts",
+  `${api}dev/${LOCAL_MICROSOFT}.test.ts`,
+  "knip.json",
+  "scripts/api-worker-imports.test.ts",
+  "scripts/outbound-transport-census.ts",
+]);
+
+test("no entrypoint reaches the local Microsoft preload", () => {
+  const preload = `${api}dev/${LOCAL_MICROSOFT}.ts`;
+  expect(existsSync(path.join(root, preload))).toBe(true);
+  expect(graph.has(`${api}server.ts`)).toBe(true);
+  expect(importers.get(preload)).toBeUndefined();
+});
+
+test("only the test stack names the local Microsoft preload", () => {
+  // Every tracked text file, so image builds, workflows, package scripts and
+  // source outside the API count as well.
+  const search = Bun.spawnSync({
+    cmd: ["git", "grep", "-l", "--fixed-strings", LOCAL_MICROSOFT],
+    cwd: root,
+  });
+  expect(search.exitCode).toBe(0);
+  const named = search.stdout.toString().trim().split("\n").toSorted();
+  expect(named.filter((file) => !LOCAL_MICROSOFT_REFERENCES.has(file))).toEqual(
+    [],
+  );
+});
+
 test.each([
   [
     "default",

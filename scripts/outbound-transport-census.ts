@@ -167,6 +167,13 @@ export const OUTBOUND_TRANSPORT_CENSUS = [
     transports: ["global:fetch"],
   },
   {
+    path: "apps/api/src/dev/register-local-microsoft.ts",
+    class: "package-owned-client",
+    reason:
+      "Test stack preload that holds every request of the process to this computer.",
+    transports: ["global:fetch"],
+  },
+  {
     path: "apps/api/src/agent-auth/id-jag.ts",
     class: "third-party",
     reason:
