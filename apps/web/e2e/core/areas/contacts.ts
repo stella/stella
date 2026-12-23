@@ -18,6 +18,7 @@ export const contactsArea = {
       "matter",
       "update-contact",
       "update-contact",
+      "update-contact",
       "navigation",
       "contact",
       "create-invoice",

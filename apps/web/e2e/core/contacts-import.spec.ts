@@ -116,7 +116,10 @@ test(
     await expect(page.getByText("Petr Svoboda")).toHaveCount(0);
 
     const afterReload = await readContacts();
-    expect(afterReload.items).toHaveLength(2);
+    expect(
+      afterReload.items,
+      "retrying after a lost reply must not create duplicate contacts",
+    ).toHaveLength(2);
 
     // Export through the browser and verify the downloaded CSV matches the imported rows.
     const [browserDownload] = await Promise.all([

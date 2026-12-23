@@ -1055,6 +1055,7 @@ test("contact-to-matter binds created contact, matter, and invoice targets", asy
     write("POST", "/contacts/other");
     write("POST", "/contacts/c1");
     write("POST", "/contacts/c1");
+    write("POST", "/contacts/c1");
     workflow.navigation({ ok, url: () => "http://localhost/contacts/c1" });
     await read("/contacts/c1");
     write("PUT", "/invoices/m1", { id: "inv1" });

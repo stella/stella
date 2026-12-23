@@ -45,7 +45,7 @@ test(
     const [chooser] = await Promise.all([
       page.waitForEvent("filechooser", ready),
       page
-        .getByRole("button", { name: "Import books", exact: true })
+        .getByRole("button", { name: "Choose files", exact: true })
         .click(ready),
     ]);
     await chooser.setFiles({
@@ -78,9 +78,19 @@ test(
       name: "Import 1 file",
       exact: true,
     });
-    await commitButton.click(ready);
+    await Promise.all([
+      page.waitForRequest(
+        (req) =>
+          req.method() === "POST" &&
+          new URL(req.url()).pathname.replace(/\/$/u, "") ===
+            "/v1/library/imports/commit",
+        ready,
+      ),
+      commitButton.click(ready),
+    ]);
+    await expect.poll(() => interruptedOnce, ready).toBe(true);
+    await expect(commitButton).toBeEnabled(ready);
     await expect(stagingDialog).toBeVisible(ready);
-    expect(interruptedOnce).toBe(true);
 
     const [commitResponse] = await Promise.all([
       page.waitForResponse(
@@ -169,12 +179,17 @@ test(
     // Reload directly at the section URL and verify the section & note persist.
     await page.reload({ waitUntil: "commit" });
     await expect(passage).toBeVisible(ready);
+    await page.getByRole("button", { name: /^Notes\b/u }).click(ready);
+    await expect(page.getByText(ANNOTATION_NOTE, { exact: true })).toBeVisible(
+      ready,
+    );
     const annotations = await apiGet<SectionAnnotations>(
       request,
       `/library/editions/${committed.editionId}/sections/${targetSection.id}/annotations`,
     );
     expect(
       annotations.items.some((item) => item.body === ANNOTATION_NOTE),
+      "library section annotation must persist after reload",
     ).toBe(true);
     expect((await readEdition()).sections.length).toBeGreaterThanOrEqual(2);
   },

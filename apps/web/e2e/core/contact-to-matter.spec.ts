@@ -42,12 +42,9 @@ const editInlineRow = async ({
 }) => {
   const ready = { timeout: PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS };
   const row = page
-    .locator("div.flex")
-    .filter({
-      has: page.locator("span", { hasText: new RegExp(`^${label}$`, "u") }),
-    })
-    .filter({ has: page.getByRole("button") })
-    .first();
+    .locator("span", { hasText: new RegExp(`^${label}$`, "u") })
+    .first()
+    .locator("xpath=..");
   await row.getByRole("button").click(ready);
   const input = row.getByRole("textbox");
   await expect(input).toBeVisible(ready);
@@ -236,10 +233,13 @@ test(
       `/rates/${matterId}`,
       { name: "Standard rates", currency: BILLING_CURRENCY, isDefault: true },
     );
+    const effectiveFrom = Temporal.Now.plainDateISO("UTC")
+      .subtract({ years: 1 })
+      .toString();
     await apiPut(request, `/rates/${matterId}/${rateTable.id}/entries`, {
       currency: BILLING_CURRENCY,
       hourlyRate: HOURLY_RATE,
-      effectiveFrom: "2024-01-01",
+      effectiveFrom,
     });
     const dateWorked = Temporal.Now.plainDateISO("UTC").toString();
     const timeEntry = await apiPut<
@@ -259,6 +259,7 @@ test(
     await page
       .getByRole("button", { name: "Continue to details" })
       .click(ready);
+    await expect(page.getByText(UPDATED_DISPLAY_NAME)).toBeVisible(ready);
     await page.getByRole("button", { name: "Continue to issue" }).click(ready);
     const [createdInvoiceResponse] = await Promise.all([
       page.waitForResponse(
@@ -308,7 +309,10 @@ test(
       request,
       `/contacts/${contactId}`,
     );
-    expect(deleteAttempt.status).toBe(409);
+    expect(
+      deleteAttempt.status,
+      "deleting a contact assigned as matter client must be refused with 409",
+    ).toBe(409);
     expect(await readContact()).toMatchObject({
       id: contactId,
       displayName: UPDATED_DISPLAY_NAME,

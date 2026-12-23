@@ -4,6 +4,7 @@ import * as v from "valibot";
 
 import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
 import { ZipArchive } from "@stll/docx-core/zip";
+import { Temporal } from "@stll/time";
 
 import { CORE_WORKFLOW } from "../core/workflows";
 import {
@@ -53,8 +54,10 @@ const buildDocx = async (paragraph: string): Promise<Buffer> => {
   return Buffer.from(await zip.generate());
 };
 
-const FACT_STATEMENT =
-  "Kamenolom Morava paid 450,000 CZK under the quarry lease on 14 March 2025.";
+const FACT_DATE = Temporal.Now.plainDateISO("UTC")
+  .subtract({ months: 1 })
+  .toString();
+const FACT_STATEMENT = `Kamenolom Morava paid 450,000 CZK under the quarry lease on ${FACT_DATE}.`;
 const INITIAL_CLAIM =
   "Kamenolom Morava paid 450,000 CZK under the quarry lease.";
 const REPLACED_CLAIM =
@@ -157,7 +160,10 @@ test(
       await page
         .getByRole("option", { name: "Contradicted", exact: true })
         .click(ready);
-      const reasonInput = page.getByRole("textbox").last();
+      const reasonInput = page.getByRole("textbox", {
+        name: "Why is the verdict “Contradicted”?",
+        exact: true,
+      });
       await reasonInput.fill(OVERRIDE_REASON);
       const [reviewSaved] = await Promise.all([
         page.waitForResponse(
@@ -183,6 +189,7 @@ test(
         afterReload.claims.some(
           (claim) => claim.review?.override === "contradicted",
         ),
+        "overridden claim verdict must persist after reload",
       ).toBe(true);
 
       // Replace the source document with a new version and verify again.
@@ -206,7 +213,7 @@ test(
           ready,
         ),
         docRow
-          .getByRole("button", { name: "Verify again", exact: true })
+          .getByRole("button", { name: "Verify", exact: true })
           .click(ready),
       ]);
       expect(secondStart.ok()).toBe(true);
@@ -218,6 +225,9 @@ test(
 
       await expect(
         page.getByText(REPLACED_CLAIM, { exact: false }).first(),
+      ).toBeVisible(jobReady);
+      await expect(
+        page.getByText("Contradicted", { exact: true }).first(),
       ).toBeVisible(jobReady);
       const secondRun = await readRun(secondRunId);
       expect(secondRun.status).toBe("completed");
