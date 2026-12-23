@@ -22,6 +22,8 @@ import {
   DialogProvider,
   useDialogLabels,
 } from "./dialog-context";
+import { DialogFailureMessage, DialogFailureScope } from "./dialog-failure";
+import type { DialogFailureHandle } from "./dialog-failure-handle";
 import { DialogFormContext } from "./dialog-form-state";
 import type { DialogFormSource } from "./dialog-form-state";
 import { ScrollArea } from "./scroll-area";
@@ -232,6 +234,7 @@ const DialogPopup = ({
   backdropClassName,
   className,
   children,
+  failure,
   showCloseButton = true,
   mobileLayout = DIALOG_MOBILE_LAYOUT.bottomSheet,
   layer = "default",
@@ -239,6 +242,8 @@ const DialogPopup = ({
   viewportClassName,
   ...props
 }: DialogPrimitive.Popup.Props & {
+  /** From `useDialogFailure`: failures of this dialog's work show in it. */
+  failure?: DialogFailureHandle | undefined;
   size?: DialogSize | undefined;
   backdropClassName?: string;
   showCloseButton?: boolean;
@@ -282,7 +287,7 @@ const DialogPopup = ({
               </span>
             </div>
           )}
-          {children}
+          <DialogFailureScope handle={failure}>{children}</DialogFailureScope>
           {(showCloseButton || dismissal !== "idle") && (
             <DialogPrimitive.Close
               aria-label={labels.close}
@@ -316,17 +321,20 @@ const DialogFooter = ({
 }: React.ComponentProps<"div"> & {
   variant?: "default" | "bare";
 }) => (
-  <div
-    className={cn(
-      "flex flex-col-reverse gap-2 px-6 sm:flex-row sm:justify-end sm:rounded-b-[calc(var(--radius-2xl)-1px)]",
-      variant === "default" && "bg-muted/72 border-t py-4",
-      variant === "bare" &&
-        "pt-4 pb-6 in-[[data-slot=dialog-popup]:has([data-slot=dialog-panel])]:pt-3",
-      className,
-    )}
-    data-slot="dialog-footer"
-    {...props}
-  />
+  <>
+    <DialogFailureMessage place="above-footer" />
+    <div
+      className={cn(
+        "flex flex-col-reverse gap-2 px-6 sm:flex-row sm:justify-end sm:rounded-b-[calc(var(--radius-2xl)-1px)]",
+        variant === "default" && "bg-muted/72 border-t py-4",
+        variant === "bare" &&
+          "pt-4 pb-6 in-[[data-slot=dialog-popup]:has([data-slot=dialog-panel])]:pt-3",
+        className,
+      )}
+      data-slot="dialog-footer"
+      {...props}
+    />
+  </>
 );
 
 const DialogTitle = ({ className, ...props }: DialogPrimitive.Title.Props) => (

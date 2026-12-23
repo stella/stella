@@ -18,6 +18,7 @@ import { Temporal } from "@stll/time";
 import { Button } from "@stll/ui/button";
 import { DestructiveConfirm } from "@stll/ui/destructive-confirm-dialog";
 import { Dialog, DialogPopup } from "@stll/ui/dialog";
+import { useEnclosingDialogFailure } from "@stll/ui/dialog-failure";
 import { Field, FieldError, FieldLabel } from "@stll/ui/field";
 import { Form } from "@stll/ui/form";
 import {
@@ -184,10 +185,6 @@ const useDirtyLineTracker = () => {
     handleLineDirtyChange,
     hasUnsavedLineEdits: dirtyLineIds.size > 0,
   };
-};
-
-const showErrorToast = (error: unknown, title: string) => {
-  notifyUserError(error, title);
 };
 
 /** The page's sections, whose actions all wait while the status is unknown. */
@@ -1142,6 +1139,7 @@ const EditInvoiceForm = ({
 }) => {
   const t = useTranslations();
   const queryClient = useQueryClient();
+  const failure = useEnclosingDialogFailure();
   // Held for as long as the form is open: an edit is a difference from what the
   // form opened with, not from a newer invoice that arrived meanwhile.
   const [openingValues] = useState({
@@ -1190,9 +1188,10 @@ const EditInvoiceForm = ({
             })
             .patch(changes, request);
           if (response.error) {
-            showErrorToast(
+            notifyUserError(
               toAPIError(response.error),
               t("billing.failedToSave"),
+              { dialog: failure },
             );
             return;
           }

@@ -23,6 +23,7 @@ import {
   AlertDialogTrigger,
 } from "@stll/ui/alert-dialog";
 import { Button } from "@stll/ui/button";
+import { useEnclosingDialogFailure } from "@stll/ui/dialog-failure";
 import { Field, FieldError } from "@stll/ui/field";
 import { Form } from "@stll/ui/form";
 import { MailIcon, SendIcon } from "@stll/ui/icons";
@@ -106,6 +107,7 @@ export const SendInvoiceForm = ({
     { isEmpty: () => false },
   );
   useQueryViewError(sends, "SendInvoiceForm:query");
+  const failure = useEnclosingDialogFailure();
 
   const createSend = resourceMutation({
     mutation: "sendInvoice",
@@ -172,7 +174,7 @@ export const SendInvoiceForm = ({
         // The form keeps this answer in view until the next send.
         return null;
       }
-      notifyUserError(sent.error, t("failed"));
+      notifyUserError(sent.error, t("failed"), { dialog: failure });
       return null;
     }
     return sent.value;

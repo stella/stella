@@ -14,6 +14,7 @@ import {
   AlertDialogTitle,
 } from "@stll/ui/alert-dialog";
 import { Button } from "@stll/ui/button";
+import { useDialogFailure } from "@stll/ui/dialog-failure";
 import { Trash2Icon } from "@stll/ui/icons";
 import { stellaToast } from "@stll/ui/toast";
 
@@ -92,6 +93,7 @@ export function BulkDeleteContacts({
   const queryClient = useQueryClient();
   const [open, setOpen] = useState(false);
   const [pending, setPending] = useState(false);
+  const failure = useDialogFailure();
   const exceedsLimit = contactIds.length > CONTACT_BULK_DELETE_LIMIT;
 
   const handleDelete = async () => {
@@ -189,7 +191,7 @@ export function BulkDeleteContacts({
         ) : null}
       </div>
       <AlertDialog onOpenChange={setOpen} open={open}>
-        <AlertDialogPopup>
+        <AlertDialogPopup failure={failure}>
           <AlertDialogHeader>
             <AlertDialogTitle>{copy.title(contactIds.length)}</AlertDialogTitle>
             <AlertDialogDescription>
@@ -210,7 +212,9 @@ export function BulkDeleteContacts({
                 detached(
                   handleDelete().catch((error: unknown) => {
                     setPending(false);
-                    notifyUserError(error, t("errors.actionFailed"));
+                    notifyUserError(error, t("errors.actionFailed"), {
+                      dialog: failure,
+                    });
                   }),
                   "contacts.bulk-delete",
                 );

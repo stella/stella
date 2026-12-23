@@ -2,6 +2,7 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useTranslations } from "use-intl";
 
 import type { ContactType } from "@stll/api-contract";
+import type { DialogFailureTarget } from "@stll/ui/dialog-failure";
 
 import { useAnalytics } from "@/lib/analytics/provider";
 import { api } from "@/lib/api";
@@ -106,7 +107,12 @@ type CreateContactVars = {
   nationalityCodes?: string[];
 };
 
-export const useCreateContact = () => {
+type CreateContactOptions = {
+  /** The dialog the contact is created from; it shows the failure. */
+  dialog?: DialogFailureTarget | undefined;
+};
+
+export const useCreateContact = ({ dialog }: CreateContactOptions = {}) => {
   const analytics = useAnalytics();
   const t = useTranslations();
   const queryClient = useQueryClient();
@@ -124,7 +130,7 @@ export const useCreateContact = () => {
         fingerprintKey: "useCreateContact:failure",
         scope: { type: "handler", handlerId: "useCreateContact:failure" },
       });
-      notifyUserError(error, t("errors.actionFailed"));
+      notifyUserError(error, t("errors.actionFailed"), { dialog });
     },
   });
 };
