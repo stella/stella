@@ -2,11 +2,9 @@ import { panic, Result } from "better-result";
 import * as v from "valibot";
 
 import { IMPORT_SOURCE_KEYS } from "@stll/case-law-ingestion-core/ingestion-constants";
-import type { IngestionResult } from "@stll/case-law-ingestion-core/ingestion-types";
 import type { HealthConfig } from "@stll/db-load-gate/health";
 import { sha256Hex } from "@stll/sha256/bun";
 
-import type { ScopedDb } from "@/api/db/safe-db-types";
 import { CASE_LAW_CORPUS_MIRROR_STATUS } from "@/api/db/schema";
 import { joinSkCourtIndex } from "@/api/handlers/case-law/ingestion/adapters/sk-court-index";
 import { buildSkNssIndexDecision } from "@/api/handlers/case-law/ingestion/adapters/sk-nss-index";
@@ -18,17 +16,11 @@ import {
   measuredMs,
   sleepUnlessStopped,
 } from "@/api/handlers/case-law/ingestion/bulk-load/chunk-governor";
-import { processDecision } from "@/api/handlers/case-law/ingestion/pipeline/decision";
-import { PROCESS_DECISION_STATUS } from "@/api/handlers/case-law/ingestion/pipeline/outcomes";
-import { allocateSourceObservationOrder } from "@/api/handlers/case-law/ingestion/pipeline/source-observation";
-import type { SafeId } from "@/api/lib/branded-types";
-import { ConcurrentModificationError } from "@/api/lib/errors/tagged-errors";
+import type {
+  UnderSourceLease,
+  WriteRecord,
+} from "@/api/handlers/case-law/ingestion/source-record-writer";
 import { errorTag } from "@/api/lib/errors/utils";
-import {
-  type RenewingCaseLawSourceIngestionLease,
-  type WaitForSourceLeaseTimer,
-  withRenewingCaseLawSourceIngestionLease,
-} from "@/api/lib/legal-search/case-law-source-ingestion-lease";
 import type {
   SkCollectionIssueError,
   SkCourtIndexHeldDecision,
@@ -185,106 +177,6 @@ type LoadHeld = {
   status: "held";
   verdict: ChunkGovernorHold["verdict"];
 };
-
-type WriteOutcome =
-  { status: "written" } | { status: "failed"; reason: string };
-
-type WriteRecord = (record: IngestionResult) => Promise<WriteOutcome>;
-
-/**
- * Runs one phase under its own source's lease, taken when the phase starts and
- * released when it ends. Null when another run holds the source.
- */
-type UnderSourceLease = <T>(
-  phase: (lease: {
-    write: WriteRecord;
-    /** Marks the lease before a record; rejects once it is lost. */
-    renew: () => Promise<void>;
-    /** Aborted once the lease is lost or the run is stopped. */
-    signal: AbortSignal;
-  }) => Promise<T>,
-) => Promise<T | null>;
-
-type WriterOptions = {
-  lease: RenewingCaseLawSourceIngestionLease;
-  sourceId: SafeId<"caseLawSource">;
-  signal: AbortSignal;
-};
-
-/**
- * Writes one record through the pipeline. Every transaction of it checks the
- * lease: another run may own the source by the time a later one opens.
- */
-const writerFor =
-  ({ lease, signal, sourceId }: WriterOptions): WriteRecord =>
-  async (input) => {
-    await lease.beforeDatabaseMark();
-    const observationOrder = await allocateSourceObservationOrder({
-      leaseToken: lease.leaseToken,
-      scopedDb: lease.fencedDb,
-      sourceId,
-    });
-    const written = await processDecision({
-      input,
-      sourceId,
-      scopedDb: lease.fencedDb,
-      observedAt: new Date(),
-      observationOrder,
-      signal,
-    });
-    if (written.isErr()) {
-      // A stopped run or a lost lease is no failure of the record.
-      signal.throwIfAborted();
-      return { status: "failed", reason: errorTag(written.error) };
-    }
-    if (written.value.status === PROCESS_DECISION_STATUS.RETRYABLE) {
-      signal.throwIfAborted();
-      return { status: "failed", reason: written.value.reason };
-    }
-    return { status: "written" };
-  };
-
-/**
- * One phase's lease, renewed on its own timer as well as before each record:
- * a hold of the load governor can outlast a lease.
- */
-export const underRenewingSourceLease =
-  ({
-    scopedDb,
-    sourceId,
-    signal: stopSignal,
-    waitForTimer,
-  }: {
-    scopedDb: ScopedDb;
-    sourceId: SafeId<"caseLawSource">;
-    signal: AbortSignal;
-    waitForTimer?: WaitForSourceLeaseTimer;
-  }): UnderSourceLease =>
-  async (phase) => {
-    const owned = await withRenewingCaseLawSourceIngestionLease(
-      { scopedDb, sourceId, signal: stopSignal, waitForTimer },
-      async ({ lease, signal }) =>
-        await phase({
-          write: writerFor({ lease, signal, sourceId }),
-          renew: lease.beforeDatabaseMark,
-          signal,
-        }),
-    );
-    if (owned === null) {
-      return null;
-    }
-    switch (owned.type) {
-      case "finished":
-        return owned.value;
-      case "failed":
-        throw owned.error;
-      case "lease-lost":
-        throw new ConcurrentModificationError({ message: owned.message });
-      default:
-        owned satisfies never;
-        return panic("Unhandled end of a source lease");
-    }
-  };
 
 export type SkCourtIndexLoadPorts = {
   readDecisionPdf: (
@@ -534,22 +426,18 @@ const loadPhase = async (
 ): Promise<LoadPhase> => {
   const outcomes: SkCourtIndexLoadOutcome[] = [];
   // Collected outside the lease: one lost at the end still leaves its outcomes.
-  const leased = await Result.tryPromise({
-    try: async () =>
-      await underLease(async ({ renew, signal, write }) => {
-        const lease = {
-          governed: governRecords(ports, signal),
-          renew,
-          signal,
-          write,
-        };
-        return await loadEach(
-          records,
-          async (entry) => await load(entry, lease),
-          outcomes,
-        );
-      }),
-    catch: (cause) => cause,
+  const leased = await underLease(async ({ renew, signal, write }) => {
+    const lease = {
+      governed: governRecords(ports, signal),
+      renew,
+      signal,
+      write,
+    };
+    return await loadEach(
+      records,
+      async (entry) => await load(entry, lease),
+      outcomes,
+    );
   });
   return {
     end: leased.isErr()

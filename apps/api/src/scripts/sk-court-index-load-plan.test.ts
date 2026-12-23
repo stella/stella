@@ -163,7 +163,7 @@ const ports = (
     ): SkCourtIndexLoadPorts["underTextLease"] =>
     async (phase) => {
       if (fakes.busy === source) {
-        return null;
+        return Result.ok(null);
       }
       log.push(`${source} lease taken`);
       const result = await phase({
@@ -178,7 +178,7 @@ const ports = (
         signal: fakes.signal,
       });
       log.push(`${source} lease released`);
-      return result;
+      return Result.ok(result);
     };
   return {
     written,

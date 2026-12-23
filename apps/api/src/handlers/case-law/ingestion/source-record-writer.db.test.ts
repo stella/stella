@@ -22,13 +22,13 @@ import {
   caseLawSources,
   relations,
 } from "@/api/db/schema";
+import { underRenewingSourceLease } from "@/api/handlers/case-law/ingestion/source-record-writer";
 import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
 import { SOURCE_LEASE_LOSS_MESSAGE } from "@/api/lib/legal-search/case-law-source-ingestion-lease";
 import {
   loadSkCourtIndex,
   type SkCourtIndexLoadPorts,
-  underRenewingSourceLease,
 } from "@/api/scripts/sk-court-index-load-plan";
 import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
 import type { FakeS3 } from "@/api/tests/helpers/fake-s3";

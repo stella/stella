@@ -45,6 +45,7 @@ import { caseLawSources } from "@/api/db/schema";
 import { createSkCollectionConnector } from "@/api/handlers/case-law/ingestion/adapters/sk-collections";
 import { governedRunExitCode } from "@/api/handlers/case-law/ingestion/bulk-load/chunk-governor";
 import { recordImportSnapshot } from "@/api/handlers/case-law/ingestion/import-snapshot";
+import { underRenewingSourceLease } from "@/api/handlers/case-law/ingestion/source-record-writer";
 import type { SafeId } from "@/api/lib/branded-types";
 import {
   enterCaseLawMaintenanceLane,
@@ -75,7 +76,6 @@ import {
   type SkCourtIndexLoadResult,
   summarizeSkCourtIndexTexts,
   textsToAskFor,
-  underRenewingSourceLease,
 } from "@/api/scripts/sk-court-index-load-plan";
 import {
   loadSkCourtIndexRun,
