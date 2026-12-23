@@ -24,6 +24,7 @@ import {
 } from "@stll/api-contract/case-law-browse-hubs";
 import {
   CASE_LAW_RESULT_DEPTH_MAX,
+  MCP_GATEWAY_CONNECTORS_MAX,
   MULTIPART_DOCUMENT_MAX_BYTES,
   READER_PAGE_MAX_CHARS,
   READER_PROVISION_ANCHOR_MAX_CHARS,
@@ -279,7 +280,7 @@ export const LIMITS = {
   /** Revisions and proposals returned for one skill, newest first. */
   agentSkillRevisionsPageSizeMax: 100,
   agentSkillProposalsPageSizeMax: 100,
-  mcpGatewayConnectorsMax: 20,
+  mcpGatewayConnectorsMax: MCP_GATEWAY_CONNECTORS_MAX,
   /** Max connector rows returned by the connector catalogue listing
    *  (`GET /mcp/connectors` and the custom-MCP slice of `/catalogue`). */
   mcpConnectorsPageSizeMax: 100,

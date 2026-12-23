@@ -815,6 +815,8 @@ const LIST_TASKS_DETAIL_PROJECTION = v.strictObject({
       }),
     }),
   ),
+  // Above links.length when the task has more links than one read lists.
+  linksTotal: v.number(),
 });
 
 /**

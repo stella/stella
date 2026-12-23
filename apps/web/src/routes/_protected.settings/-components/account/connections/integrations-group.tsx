@@ -9,6 +9,7 @@ import { useLinkProps } from "@tanstack/react-router";
 import { panic } from "better-result";
 import { useTranslations } from "use-intl";
 
+import { MCP_GATEWAY_CONNECTORS_MAX } from "@stll/api-contract/limits";
 import { stripDirectionalControls } from "@stll/ui/bidi-text";
 import { Button } from "@stll/ui/button";
 import {
@@ -81,6 +82,14 @@ const useToolsLink = (search: { kind: "mcp" } | { slug: string }) => {
   const { href, onClick } = useLinkProps({ to: "/knowledge/tools", search });
   return { href: href ?? panic("Missing tools route"), onClick };
 };
+
+/** The connections the AI's tool set is read from. */
+const suppliesTools = ({
+  enabled,
+  responseDisposition,
+  status,
+}: IntegrationConnection) =>
+  enabled && status === "connected" && responseDisposition === "normal";
 
 export type IntegrationsData = {
   /** Every integration the organization added. */
@@ -167,10 +176,20 @@ export const IntegrationsGroup = ({
   });
 
   const link = useToolsLink({ kind: "mcp" });
+  const connectedCount = connectionBySlug
+    .values()
+    .filter(suppliesTools)
+    .toArray().length;
   return (
     <RowsSection
       title={t("settings.connections.integrationsTitle")}
-      description={t("settings.connections.integrationsDescription")}
+      description={
+        connectedCount > MCP_GATEWAY_CONNECTORS_MAX
+          ? t("settings.connections.integrationsOverLimit", {
+              max: format.number(MCP_GATEWAY_CONNECTORS_MAX),
+            })
+          : t("settings.connections.integrationsDescription")
+      }
       count={installed.length > 0 ? format.number(visible.length) : undefined}
       action={{
         kind: "link",

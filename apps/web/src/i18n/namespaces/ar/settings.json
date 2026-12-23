@@ -635,6 +635,7 @@
       "disconnectSuccess": "تم قطع الاتصال بـ {clientName}",
       "integrationsDescription": "خدمات خارجية يمكن للذكاء الاصطناعي استخدامها نيابةً عنك، مثل مستودع مستنداتك.",
       "integrationsEmpty": "أضف أول خدمة",
+      "integrationsOverLimit": "هناك خدمات متصلة أكثر من اللازم. يستخدم الذكاء الاصطناعي أدوات أول {max} منها فقط؛ افصل خدمة لا تحتاج إليها لإفساح المجال لأخرى.",
       "integrationsTitle": "الخدمات المتصلة",
       "mcpAnonymizedLabel": "نقطة نهاية مجهولة الهوية",
       "mcpAnonymizedShortNote": "الأدوات نفسها مع إخفاء البيانات الشخصية.",

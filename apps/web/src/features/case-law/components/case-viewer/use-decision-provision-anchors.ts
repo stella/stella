@@ -37,11 +37,11 @@ import {
   decisionProvisionsForLinkingOptions,
   statuteByCitedWork,
   statutesResolveOptions,
-  statuteVersionsOptions,
 } from "@/features/case-law/queries/provisions";
 import type { ResolvedCitedStatute } from "@/features/case-law/queries/provisions";
 import { useProvisionPartRenderer } from "@/features/case-law/use-provision-part-renderer";
 import { useProvisionPlacementTelemetry } from "@/features/case-law/use-provision-placement-telemetry";
+import { statuteVersionsOptions } from "@/features/statutes/queries/statutes";
 import { getAnalytics } from "@/lib/analytics/provider";
 import { optionalArray } from "@/lib/arrays";
 import { decisionDateToIso } from "@/lib/decision-date";

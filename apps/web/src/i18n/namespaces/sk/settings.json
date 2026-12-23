@@ -635,6 +635,7 @@
       "disconnectSuccess": "Aplikácia {clientName} bola odpojená",
       "integrationsDescription": "Externé služby, ktoré za vás AI môže používať, napríklad úložisko dokumentov.",
       "integrationsEmpty": "Pridajte prvú službu",
+      "integrationsOverLimit": "Je pripojených príliš veľa služieb. AI používa nástroje len prvých {max}; odpojte službu, ktorú nepotrebujete, a uvoľnite miesto inej.",
       "integrationsTitle": "Pripojené služby",
       "mcpAnonymizedLabel": "Anonymizovaný koncový bod",
       "mcpAnonymizedShortNote": "Rovnaké nástroje, osobné údaje sú skryté.",

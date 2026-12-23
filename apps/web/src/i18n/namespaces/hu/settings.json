@@ -635,6 +635,7 @@
       "disconnectSuccess": "A(z) {clientName} leválasztva",
       "integrationsDescription": "Külső szolgáltatások, amelyeket az AI a nevedben használhat, például a dokumentumtárad.",
       "integrationsEmpty": "Add hozzá az első szolgáltatást",
+      "integrationsOverLimit": "Túl sok szolgáltatás van csatlakoztatva. Az AI csak az első {max} eszközeit használja; válasszon le egyet, amelyre nincs szüksége, hogy helyet adjon egy másiknak.",
       "integrationsTitle": "Csatlakoztatott szolgáltatások",
       "mcpAnonymizedLabel": "Anonimizált végpont",
       "mcpAnonymizedShortNote": "Ugyanazok az eszközök, maszkolt személyes adatokkal.",
