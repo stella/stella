@@ -68,6 +68,33 @@ const formatExportBody = async (
   }
 };
 
+const incompleteExportError = ({
+  windowRows,
+  entities,
+}: {
+  windowRows: readonly unknown[];
+  entities: readonly unknown[];
+}): HandlerError | null => {
+  // Check the selected window first. A document can disappear between
+  // selecting matching IDs and loading their fields.
+  if (windowRows.length > LIMITS.exportRowLimit) {
+    return new HandlerError({
+      status: 413,
+      code: "too_many_entries",
+      message: `The export exceeds ${LIMITS.exportRowLimit} rows. Narrow the filters and try again.`,
+    });
+  }
+  if (entities.length !== windowRows.length) {
+    return new HandlerError({
+      status: 409,
+      code: "source_changed",
+      message:
+        "The rows changed during export. Refresh the view and try again.",
+    });
+  }
+  return null;
+};
+
 const config = {
   effect: "write",
   contract: "patch",
@@ -225,12 +252,18 @@ const exportTableView = createSafeHandler(
         currentOrganizationId: session.activeOrganizationId,
         filters: layout.filters,
         sorts: layout.sorts,
-        limit: LIMITS.exportRowLimit,
+        // One extra match distinguishes an exact fit from an incomplete file.
+        limit: LIMITS.exportRowLimit + 1,
         fieldMode: "visible",
         fieldIds,
         excludedKinds: excludedEntityKindsForView(layout.filters),
       }),
     );
+
+    const refusal = incompleteExportError(queryResult);
+    if (refusal) {
+      return Result.err(refusal);
+    }
 
     // Each annotated cell takes its note from one property's field
     // justification: the verdict's rationale for a merged position, otherwise

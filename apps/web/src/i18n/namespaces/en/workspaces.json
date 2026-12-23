@@ -1505,6 +1505,7 @@
       "exportDocxPlain": "Export DOCX (plain table)",
       "exportDocxTemplate": "Export DOCX from template…",
       "exportFailed": "Export failed",
+      "exportRowsChanged": "The rows changed during export. Refresh the view and try again.",
       "exportTable": "Export table",
       "exportXlsx": "Export XLSX",
       "filter": "Filter",

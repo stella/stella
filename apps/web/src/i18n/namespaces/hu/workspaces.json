@@ -1505,6 +1505,7 @@
       "exportDocxPlain": "DOCX exportálása (egyszerű táblázat)",
       "exportDocxTemplate": "DOCX exportálása sablonból…",
       "exportFailed": "Az exportálás sikertelen",
+      "exportRowsChanged": "A sorok exportálás közben megváltoztak. Frissítse a nézetet, és próbálja újra.",
       "exportTable": "Táblázat exportálása",
       "exportXlsx": "XLSX exportálása",
       "filter": "Szűrés",

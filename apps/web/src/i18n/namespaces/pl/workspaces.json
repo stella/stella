@@ -1505,6 +1505,7 @@
       "exportDocxPlain": "Eksportuj DOCX (prosta tabela)",
       "exportDocxTemplate": "Eksportuj DOCX z szablonu…",
       "exportFailed": "Eksport nie powiódł się",
+      "exportRowsChanged": "Wiersze zmieniły się podczas eksportu. Odśwież widok i spróbuj ponownie.",
       "exportTable": "Eksportuj tabelę",
       "exportXlsx": "Eksportuj XLSX",
       "filter": "Filtruj",
