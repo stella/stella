@@ -404,4 +404,10 @@ test("Slovak persistence converges when the seed is replayed", async () => {
   ]);
   // Both tests use the seed's fixed ids, in either order.
   await deleteOrganizationsForTest(testDb, [fixture.organizationId]);
+  await testDb.delete(user).where(
+    inArray(
+      user.id,
+      SLOVAK_SEED_PEOPLE.map(({ id }) => id),
+    ),
+  );
 }, 120_000); // timeout: measured PGlite schema setup and billing transitions take up to 9 seconds per test.
