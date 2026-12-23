@@ -22,4 +22,4 @@ export const accessArea = {
   reads: {
     acceptance: { pattern: /^GET \/v1\/me\/professional-use$/u },
   },
-} as const satisfies WorkflowArea;
+} as const satisfies WorkflowArea<typeof tags>;
