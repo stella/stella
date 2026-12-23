@@ -36,8 +36,8 @@ import {
   timeEntryActionLabel,
   timeEntryNarrativeExcerpt,
 } from "@/components/billing/time-entry-copy.logic";
-import { isTimeEntryRateRequired } from "@/components/billing/time-entry-rate-error.logic";
 import type { RecordedDay } from "@/components/billing/use-time-entry-dates";
+import { useMissingRateMessage } from "@/components/billing/use-time-entry-rate";
 import { quickEntryRefusalKey } from "@/components/quick-entry.logic";
 import { usePermissions } from "@/hooks/use-permissions";
 import { useSingleFlight } from "@/hooks/use-single-flight";
@@ -45,7 +45,7 @@ import type { ExceptionFingerprintKey } from "@/lib/analytics/exception-fingerpr
 import { getAnalytics } from "@/lib/analytics/provider";
 import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
 import { detached } from "@/lib/detached";
-import { notifyUserError } from "@/lib/errors/user-toast";
+import { notifyUserError, notifyUserProblem } from "@/lib/errors/user-toast";
 import { formatMinutes } from "@/lib/workspaces/format-duration";
 import {
   useCreateTimeEntry,
@@ -58,6 +58,7 @@ import {
   timeEntrySuggestionsOptions,
   timeEntrySummaryOptions,
 } from "@/lib/workspaces/queries/time-entries";
+import { isTimeEntryRateRequired } from "@/lib/workspaces/time-entry-rate-error.logic";
 import { TimeSuggestionsLane } from "@/routes/_protected.workspaces/$workspaceId/-components/billing/time-suggestions-lane";
 
 import {
@@ -133,10 +134,15 @@ export const PersonalTimesheetDay = ({
   const deleteEntry = useDeleteTimeEntry();
   const decideSuggestion = useDecideTimeSuggestion();
 
+  const missingRateMessage = useMissingRateMessage();
   const reportFailure = (
     error: unknown,
     fingerprintKey: ExceptionFingerprintKey,
   ) => {
+    if (isTimeEntryRateRequired(error)) {
+      notifyUserProblem("expected", missingRateMessage);
+      return;
+    }
     getAnalytics().captureError(error, {
       fingerprintKey,
       scope: { type: "handler", handlerId: fingerprintKey },

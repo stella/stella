@@ -452,6 +452,7 @@
     },
     "rates": {
       "addRate": "Pridėti įkainį",
+      "askForRate": "Šiai bylai, asmeniui ir datai nenustatytas įkainis. Paprašykite administratoriaus jį nustatyti arba registruokite laiką kaip neapmokestinamą.",
       "createRateCard": "Sukurti įkainių sąrašą",
       "createRateTable": "Sukurti įkainių lentelę",
       "defaultRate": "Numatytasis įkainis",
