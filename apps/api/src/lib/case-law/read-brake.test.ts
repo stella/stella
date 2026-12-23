@@ -8,6 +8,7 @@ import {
 } from "@stll/db-load-gate/health";
 import { rejectionOf } from "@stll/property-testing/rejection";
 
+import { runInProcessScope } from "@/api/lib/async-context/context-stores";
 import {
   CASE_LAW_TURN_MAX_HELD_MS,
   type CaseLawReadHold,
@@ -246,6 +247,32 @@ test("a transaction inside another is refused instead of waiting for its parent"
   });
   // The session goes on after it.
   await read();
+  // Another session's transaction does not hide this one's.
+  const other = harness("paged", () => "normal");
+  const through = brake(
+    async () => await other.brake(async () => await read()),
+  );
+  expect(await rejectionOf(through)).toMatchObject({
+    message: expect.stringContaining("one transaction at a time"),
+  });
+});
+
+test("work of the process started inside a transaction waits its turn", async () => {
+  const { brake } = harness("interactive", () => "normal");
+  const order: string[] = [];
+  const later = await brake(async () => {
+    const started = runInProcessScope(async () => {
+      await brake(async () => {
+        order.push("started inside");
+        await Promise.resolve();
+      });
+    });
+    await nextMacrotask();
+    order.push("transaction ends");
+    return { started };
+  });
+  await later.started;
+  expect(order).toEqual(["transaction ends", "started inside"]);
 });
 
 test("a stopped wait ends the read and asks for no further verdict", async () => {

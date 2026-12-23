@@ -1,5 +1,4 @@
 import { panic, TaggedError } from "better-result";
-import { AsyncLocalStorage } from "node:async_hooks";
 
 import { backoffDelay } from "@stll/concurrency/backoff-delay";
 import type {
@@ -8,8 +7,12 @@ import type {
   VerdictKind,
 } from "@stll/db-load-gate/health";
 
+import { contextStore } from "@/api/lib/async-context/context-stores";
 import { CASE_LAW_MAINTENANCE_LANE } from "@/api/lib/db/case-law-maintenance-lane-key";
-import { refusePayloadDeadlineWait } from "@/api/lib/legal-search/payload-deadline";
+import {
+  type PayloadDeadlineWaitError,
+  refusePayloadDeadlineWait,
+} from "@/api/lib/legal-search/payload-deadline";
 
 /**
  * How a script reads the case-law tables. Its transactions wait for the
@@ -103,6 +106,10 @@ export class CaseLawReadHeldError extends TaggedError("CaseLawReadHeldError")<{
   verdict: Verdict;
 }> {}
 
+/** Why a session answers nothing more. */
+export type CaseLawReadRefusal =
+  CaseLawReadHeldError | PayloadDeadlineWaitError;
+
 export type CaseLawReadHold = {
   reads: BrakedReadKind;
   heldMs: number;
@@ -134,8 +141,13 @@ type CaseLawReadBrakeOptions = {
   sleep: (milliseconds: number) => Promise<void>;
   onHold: (hold: CaseLawReadHold) => void;
   /** Told once, with the failure the session gives to every later read. */
-  onEnded: (refusal: Error) => void;
+  onEnded: (refusal: CaseLawReadRefusal) => void;
 };
+
+/** The brakes whose transaction the current work runs in, by their identity. */
+const openTransactions = contextStore<ReadonlySet<symbol>>(
+  "case-law.read-transaction",
+);
 
 const holdReasons = ({ signals }: Verdict): string =>
   signals
@@ -165,7 +177,7 @@ export const createCaseLawReadBrake = ({
 }: CaseLawReadBrakeOptions) => {
   const { maxHeldMs, runsWhen, pauses, keepsLane } = BRAKES[reads];
   const longestHoldMs = maxHeldMs === "config" ? config.maxHeldMs : maxHeldMs;
-  const inTransaction = new AsyncLocalStorage<true>();
+  const brake = Symbol("case-law-read-brake");
   /** Transactions that wait for the running one, in the order they came. */
   const waiting: (() => void)[] = [];
   let isTaken = false;
@@ -173,8 +185,8 @@ export const createCaseLawReadBrake = ({
   let pauseMs = 0;
   /** By the reads of this turn before the current one. */
   let turnHeldMs = 0;
-  let ended: Error | null = null;
-  const end = (refusal: Error): void => {
+  let ended: CaseLawReadRefusal | null = null;
+  const end = (refusal: CaseLawReadRefusal): void => {
     if (ended === null) {
       ended = refusal;
       onEnded(refusal);
@@ -215,7 +227,6 @@ export const createCaseLawReadBrake = ({
     }
     const since = clock();
     for (let holds = 0; ; holds += 1) {
-      // db-await-in-loop: one verdict per hold, each after its wait
       const verdict = await currentVerdict();
       if (runsWhen.some((kind) => kind === verdict.kind)) {
         if (reads === "turn" && holds > 0) {
@@ -262,7 +273,10 @@ export const createCaseLawReadBrake = ({
     await admit();
     const startedAt = clock();
     try {
-      return await inTransaction.run(true, transaction);
+      return await openTransactions.run(
+        new Set(openTransactions.getStore()).add(brake),
+        transaction,
+      );
     } finally {
       if (pauses) {
         // As long as the page took: a walk takes half of the time at most.
@@ -275,7 +289,7 @@ export const createCaseLawReadBrake = ({
   };
 
   return async <T>(transaction: () => Promise<T>): Promise<T> => {
-    if (inTransaction.getStore() !== undefined) {
+    if (openTransactions.getStore()?.has(brake) === true) {
       return panic(
         "A read-only case-law session runs one transaction at a time: read through the open one instead of opening another inside it",
       );

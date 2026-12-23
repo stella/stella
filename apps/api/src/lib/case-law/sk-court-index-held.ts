@@ -87,7 +87,6 @@ export const readSkCourtIndexHeldDecisions = async (
   const held = new Map<string, SkCourtIndexHeldDecision>();
   for (let start = 0; start < eclis.length; start += ECLI_BATCH_SIZE) {
     const batch = eclis.slice(start, start + ECLI_BATCH_SIZE);
-    // db-await-in-loop: bounded batches of one read, one after the other
     const rows = await read(
       async (tx) =>
         await selectDecisions(tx).where(

@@ -437,8 +437,7 @@ export const corpusAstCensus = async ({
       const rowTombstones =
         astS3Key === null
           ? batchTombstones
-          : // db-await-in-loop: answered from the batch until that answer is too old
-            await prefetchCorpusTombstones([astS3Key], batchTombstones);
+          : await prefetchCorpusTombstones([astS3Key], batchTombstones);
       const payload = await Result.tryPromise({
         try: async () =>
           astS3Key === null
@@ -595,7 +594,6 @@ export const readCorpusNoteCallRefreshCandidates = async (
     signal.throwIfAborted();
     // Asked out here: a refused question ends the run, and must not count the
     // payload as unreadable.
-    // db-await-in-loop: answered from the page until that answer is too old
     const readTombstones = await prefetchCorpusTombstones(
       [astS3Key],
       pageTombstones,

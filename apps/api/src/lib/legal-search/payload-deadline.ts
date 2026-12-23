@@ -1,6 +1,6 @@
 import { Result, TaggedError } from "better-result";
-import { AsyncLocalStorage } from "node:async_hooks";
 
+import { contextStore } from "@/api/lib/async-context/context-stores";
 import type { CorpusTombstoneReader } from "@/api/lib/legal-search/corpus-tombstones";
 import { withTimeout } from "@/api/lib/with-timeout";
 
@@ -15,7 +15,7 @@ type RunningDeadline = {
   refused: PayloadDeadlineWaitError | null;
 };
 
-const running = new AsyncLocalStorage<RunningDeadline>();
+const running = contextStore<RunningDeadline>("corpus.payload-deadline");
 
 /**
  * The deadline of a payload read. What waits for the database load must not
@@ -61,6 +61,18 @@ export const refusePayloadDeadlineWait =
     return deadline.refused;
   };
 
+/** `askAhead` for a reader that rejects: the refusal ends the run, not one read. */
+export const askTombstonesAhead = async (
+  askAhead: NonNullable<CorpusTombstoneReader["askAhead"]>,
+  locations: readonly string[],
+): Promise<CorpusTombstoneReader> => {
+  const ahead = await askAhead(locations);
+  if (ahead.isErr()) {
+    throw ahead.error;
+  }
+  return ahead.value;
+};
+
 type TombstonesBeforeDeadlineOptions = {
   readTombstones: CorpusTombstoneReader;
   storedKey: string;
@@ -80,5 +92,5 @@ export const tombstonesBeforeDeadline = async ({
   signal?.throwIfAborted();
   return readTombstones.askAhead === undefined
     ? readTombstones
-    : await readTombstones.askAhead([storedKey]);
+    : await askTombstonesAhead(readTombstones.askAhead, [storedKey]);
 };

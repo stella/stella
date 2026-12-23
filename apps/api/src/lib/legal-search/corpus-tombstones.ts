@@ -1,4 +1,4 @@
-import { TaggedError } from "better-result";
+import { Result, TaggedError } from "better-result";
 import { and, eq, inArray, isNull } from "drizzle-orm";
 
 import type { ScopedDb } from "@/api/db/safe-db-types";
@@ -25,6 +25,7 @@ import {
   heldAnswerMayBeReused,
   tombstoneAnswer,
 } from "@/api/lib/legal-search/corpus-tombstone-answer";
+import { askTombstonesAhead } from "@/api/lib/legal-search/payload-deadline";
 
 /**
  * Reader denial for erased payloads that live inside a shared pack.
@@ -58,7 +59,9 @@ export type CorpusTombstoneReader = {
    * Set where an answer may wait for the database load. A payload read asks
    * this before its deadline starts and reads with the reader it returns.
    */
-  askAhead?: (locations: readonly string[]) => Promise<CorpusTombstoneReader>;
+  askAhead?: (
+    locations: readonly string[],
+  ) => Promise<Result<CorpusTombstoneReader, CorpusTombstoneAnswerTooOldError>>;
 };
 
 /**
@@ -198,7 +201,7 @@ export const prefetchCorpusTombstones = async (
 ): Promise<CorpusTombstoneReader> => {
   const packed = [...new Set(packedAddresses(locations))];
   if (read.askAhead !== undefined) {
-    return await read.askAhead(packed);
+    return await askTombstonesAhead(read.askAhead, packed);
   }
   // A prime over no packed address has no question to ask, so it asks none:
   // a caller with nothing to read must not depend on the table being up.
@@ -364,33 +367,33 @@ const waitingTombstoneReader = ({
   reader.askAhead = async (locations) => {
     const packed = packedAddresses(locations);
     if (packed.length === 0) {
-      return waitingTombstoneReader({ read, first: held, timing });
+      return Result.ok(waitingTombstoneReader({ read, first: held, timing }));
     }
     if (held !== null && covers(held, packed) && isFresh(held)) {
-      return waitingTombstoneReader({ read, first: held, timing });
+      return Result.ok(waitingTombstoneReader({ read, first: held, timing }));
     }
     // The whole page again, so its next member does not ask once more.
     const asked = [...new Set([...(held?.locations ?? []), ...packed])];
     for (let attempt = 0; attempt < ASK_AHEAD_ATTEMPTS; attempt += 1) {
       if (attempt > 0) {
-        // db-await-in-loop: a bounded wait, outside any transaction
         await sleep(ASK_AHEAD_RETRY_MS);
       }
       const next: PrimedAnswer = {
         locations: new Set(asked),
-        // db-await-in-loop: again only while the answer is too old on arrival
         denied: await askWithTime(read, asked, now),
       };
       if (isFresh(next)) {
         if (held !== null && held.denied.askedAtMs <= next.denied.askedAtMs) {
           held = next;
         }
-        return waitingTombstoneReader({ read, first: next, timing });
+        return Result.ok(waitingTombstoneReader({ read, first: next, timing }));
       }
     }
-    throw new CorpusTombstoneAnswerTooOldError({
-      message: `The query for refused corpus members took over ${String(ASK_AHEAD_MAX_AGE_MS)} ms ${String(ASK_AHEAD_ATTEMPTS)} times; no payload is read on an answer that old`,
-    });
+    return Result.err(
+      new CorpusTombstoneAnswerTooOldError({
+        message: `The query for refused corpus members took over ${String(ASK_AHEAD_MAX_AGE_MS)} ms ${String(ASK_AHEAD_ATTEMPTS)} times; no payload is read on an answer that old`,
+      }),
+    );
   };
   return reader;
 };

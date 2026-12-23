@@ -77,6 +77,7 @@ import {
   CASE_LAW_TURN_STATEMENT_TIMEOUT_MS,
   type CaseLawReadBrake,
   type CaseLawReadKind,
+  type CaseLawReadRefusal,
   createCaseLawReadBrake,
 } from "@/api/lib/case-law/read-brake";
 import {
@@ -1295,7 +1296,7 @@ type ReadBrakeOptions = {
   handles: CaseLawScriptHandles;
   signal: AbortSignal | undefined;
   /** Told once, with the failure every later read of the session gets. */
-  onEnded: (refusal: Error) => void;
+  onEnded: (refusal: CaseLawReadRefusal) => void;
 };
 
 /**
@@ -1366,23 +1367,25 @@ type ReadTurnOptions = {
   /** Handle override for tests. */
   handles?: CaseLawScriptHandles;
   /** Brake override for tests. */
-  openBrake?: (onEnded: (refusal: Error) => void) => CaseLawReadBrake;
+  openBrake?: (
+    onEnded: (refusal: CaseLawReadRefusal) => void,
+  ) => CaseLawReadBrake;
 };
 
 /**
  * One turn of reading in a process that lives on: a census of a worker's loop.
  * Its reads together wait at most `CASE_LAW_TURN_MAX_HELD_MS`. A turn that was
- * refused a read throws that refusal, also when `work` swallowed it, and leaves
- * the process alone; `CaseLawReadHeldError` says the turn was only held, and
- * the next one may try again.
+ * refused a read answers with that refusal, also when `work` swallowed it, and
+ * leaves the process alone; `CaseLawReadHeldError` says the turn was only held,
+ * and the next one may try again. Any other failure of `work` rejects.
  */
 export const withCaseLawReadTurn = async <T>(
   { signal, handles, openBrake }: ReadTurnOptions,
   work: (session: CaseLawScriptHandles) => Promise<T>,
-): Promise<T> => {
+): Promise<Result<T, CaseLawReadRefusal>> => {
   const opened = handles ?? (await loadWriteHandles());
-  const turn: { refusal: Error | null } = { refusal: null };
-  const onEnded = (refusal: Error): void => {
+  const turn: { refusal: CaseLawReadRefusal | null } = { refusal: null };
+  const onEnded = (refusal: CaseLawReadRefusal): void => {
     turn.refusal = refusal;
   };
   const brake =
@@ -1393,21 +1396,15 @@ export const withCaseLawReadTurn = async <T>(
       signal,
       onEnded,
     }));
-  const done = await Result.tryPromise({
-    try: async () =>
-      await work(
-        readOnlyHandles(opened, {
-          brake,
-          statementTimeoutMs: CASE_LAW_TURN_STATEMENT_TIMEOUT_MS,
-        }),
-      ),
-    catch: (cause) => cause,
-  });
+  const working = work(
+    readOnlyHandles(opened, {
+      brake,
+      statementTimeoutMs: CASE_LAW_TURN_STATEMENT_TIMEOUT_MS,
+    }),
+  );
+  await Promise.allSettled([working]);
   if (turn.refusal !== null) {
-    throw turn.refusal;
+    return Result.err(turn.refusal);
   }
-  if (done.isErr()) {
-    throw done.error;
-  }
-  return done.value;
+  return Result.ok(await working);
 };

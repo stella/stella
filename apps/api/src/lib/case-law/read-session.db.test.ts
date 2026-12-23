@@ -264,48 +264,50 @@ test("a managed database without metrics holds the read and says why", async () 
   ]);
 });
 
-test("a turn throws the refusal its work swallowed, and the next turn reads again", async () => {
+test("a turn answers with the refusal its work swallowed, and the next turn reads again", async () => {
   signalSource("local");
   const { handles, state } = oneConnection();
   const exitHandlers = process.listenerCount("exit");
   let nowMs = 0;
-  const held = await rejectionOf(
-    withCaseLawReadTurn(
-      {
-        handles,
-        openBrake: (onEnded) =>
-          createCaseLawReadBrake({
-            reads: "turn",
-            config: defaultConfig,
-            clock: () => nowMs,
-            readVerdict: async () =>
-              await Promise.resolve({ kind: "stop", signals: [] }),
-            sleep: async (milliseconds) => {
-              nowMs += milliseconds;
-              await Promise.resolve();
-            },
-            onHold: () => undefined,
-            onEnded,
-          }),
-      },
-      async ({ rootDb }) => {
-        await Promise.allSettled([rootDb.execute(sql`SELECT 1`)]);
-        return "complete";
-      },
-    ),
+  const held = await withCaseLawReadTurn(
+    {
+      handles,
+      openBrake: (onEnded) =>
+        createCaseLawReadBrake({
+          reads: "turn",
+          config: defaultConfig,
+          clock: () => nowMs,
+          readVerdict: async () =>
+            await Promise.resolve({ kind: "stop", signals: [] }),
+          sleep: async (milliseconds) => {
+            nowMs += milliseconds;
+            await Promise.resolve();
+          },
+          onHold: () => undefined,
+          onEnded,
+        }),
+    },
+    async ({ rootDb }) => {
+      await Promise.allSettled([rootDb.execute(sql`SELECT 1`)]);
+      return "complete";
+    },
   );
-  expect(held).toMatchObject({ _tag: "CaseLawReadHeldError" });
+  expect(held.isErr() && held.error).toMatchObject({
+    _tag: "CaseLawReadHeldError",
+  });
   expect(state.transactions).toBe(0);
   // The process lives on: nothing waits for its exit.
   expect(process.listenerCount("exit")).toBe(exitHandlers);
 
-  expect(
-    await withCaseLawReadTurn({ handles }, async ({ rootDb, ingestionDb }) => {
+  const next = await withCaseLawReadTurn(
+    { handles },
+    async ({ rootDb, ingestionDb }) => {
       await rootDb.execute(sql`SELECT 1`);
       await ingestionDb(async (tx) => await tx.execute(sql`SELECT 1`));
       return "complete";
-    }),
-  ).toBe("complete");
+    },
+  );
+  expect(next.isOk() && next.value).toBe("complete");
   expect(state.transactions).toBe(2);
 });
 

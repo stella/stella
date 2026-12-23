@@ -1,9 +1,11 @@
+import { Result } from "better-result";
 import { expect, spyOn, test } from "bun:test";
 
 import { defaultConfig } from "@stll/db-load-gate/health";
 import { rejectionOf } from "@stll/property-testing/rejection";
 import { Temporal } from "@stll/time";
 
+import { runInProcessScope } from "@/api/lib/async-context/context-stores";
 import { createCaseLawReadBrake } from "@/api/lib/case-law/read-brake";
 import { zstdCompress } from "@/api/lib/compression";
 import { formatCorpusLocation } from "@/api/lib/legal-search/corpus-location";
@@ -154,6 +156,14 @@ test("work left behind by an ended deadline may wait again", async () => {
   );
   ended.resolve(undefined);
   expect(await late).toBeNull();
+  // Work of the process that a payload read happens to start is not in it.
+  await withPayloadDeadline(
+    async () => {
+      expect(runInProcessScope(refusePayloadDeadlineWait)).toBeNull();
+      await Promise.resolve();
+    },
+    { label: "process work", timeoutMs: 1000 },
+  );
 });
 
 test("a read whose signal is aborted already asks nothing", async () => {
@@ -196,7 +206,7 @@ test("a pass's own time limit starts after its question, and only shortens the r
       askAhead: async () => {
         askedAfter.push(delays.length);
         return await Promise.resolve(
-          async () => await Promise.resolve(new Set([key])),
+          Result.ok(async () => await Promise.resolve(new Set([key]))),
         );
       },
     }),
