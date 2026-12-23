@@ -198,10 +198,10 @@
   },
   {
     "file": "apps/api/src/handlers/chat/chat-prompt.ts",
-    "function": "module/readPromptAnnotations",
+    "function": "module/readPromptMarks",
     "kind": "partial-read",
     "count": 1,
-    "reason": "The heading says that older marks exist.",
+    "reason": "The list says how many older marks it leaves out, counted apart when the read is cut.",
     "class": "partial-shown"
   },
   {
