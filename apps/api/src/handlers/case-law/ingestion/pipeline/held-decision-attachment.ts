@@ -1373,6 +1373,7 @@ const writeAttachmentTx = async (
     (companion || added.length > 0 || withdrawn.length > 0)
   ) {
     for (const { id } of [host, ...leaves]) {
+      // db-await-in-loop: at most two decisions, the host and the one the record leaves, each under its own source's policy
       await synchronizeLockedCorpusProjectionDesiredStateTx(tx, {
         lock: projectionLock,
         subject: { family: "case_law", entityId: id },
@@ -1985,6 +1986,7 @@ export const removeHeldAttachmentAtPublisher = async ({
         projected.id,
         host?.id ?? projected.id,
       ])) {
+        // db-await-in-loop: at most two decisions, the host and the one it was retired into, each under its own source's policy
         await synchronizeLockedCorpusProjectionDesiredStateTx(tx, {
           lock: projectionLock,
           subject: { family: "case_law", entityId },

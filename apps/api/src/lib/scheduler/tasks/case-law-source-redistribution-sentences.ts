@@ -76,12 +76,19 @@ const deriveSentenceHostsTx = async (
     strength: "share",
   });
   await lockCaseLawDecisionRows({ tx, decisionIds: hosts.map(({ id }) => id) });
-  for (const hostSourceId of sourceIds) {
-    const lock = await lockActiveCorpusProjectionSourceByIdTx(tx, {
-      family: "case_law",
-      sourceId: hostSourceId,
-    });
-    if (lock !== null) {
+  const firstSourceId = sourceIds.at(0);
+  // Every source is locked above; whether the family takes content is asked
+  // once.
+  const lock =
+    firstSourceId === undefined
+      ? null
+      : await lockActiveCorpusProjectionSourceByIdTx(tx, {
+          family: "case_law",
+          sourceId: firstSourceId,
+        });
+  if (lock !== null) {
+    for (const hostSourceId of sourceIds) {
+      // db-await-in-loop: a batch is derived under one source's policy, and a transaction runs one at a time
       await synchronizeLockedCaseLawProjectionBatchTx(tx, {
         lock,
         sourceId: hostSourceId,
