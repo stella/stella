@@ -2323,8 +2323,8 @@ pub fn dictation_set_destination(
   if destination == Destination::Cloud && !cloud_available(&app) {
     return Err("stella AI transcription is not available".to_string());
   }
-  let stored = state
-    .update(|inner| (inner.destination_chosen && inner.destination == destination));
+  let stored =
+    state.update(|inner| inner.destination_chosen && inner.destination == destination);
   if !stored {
     change_preference(
       &app,
@@ -2892,6 +2892,7 @@ mod tests {
       learn_from_edits: LearnFromEdits::Off,
       language: Choice::Automatic,
       destination: Destination::parse(None),
+      destination_chosen: false,
       cloud_model: None,
       cloud_model_unreadable: false,
       cloud_model_class: None,
