@@ -198,6 +198,8 @@
       "externalMcpQuestion": "stella può inviare questa richiesta a {provider}?",
       "externalMcpToolQuestion": "stella può eseguire «{tool}» in {provider}?",
       "memory": {
+        "noMatter": "Non verrà salvato: questa chat non ha una pratica",
+        "onlyYou": "Le mie note, visibili solo a te",
         "replaces": "Sostituisce",
         "savedIn": "Salvato in"
       },

@@ -126,7 +126,7 @@ export const seedChatRun = async (
   return { runId, threadId, userMessageId };
 };
 
-/** The member approves a card that showed this call of the run. */
+/** The member approves a card that showed this call; the request it was. */
 export const approveRunCall = async (
   testDb: TestDatabase,
   {
@@ -145,4 +145,5 @@ export const approveRunCall = async (
     call: { toolName, shownArguments },
   });
   await approveToolGrant(db, { runId, requestId });
+  return requestId;
 };

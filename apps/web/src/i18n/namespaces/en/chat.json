@@ -198,6 +198,8 @@
       "externalMcpQuestion": "Can stella send this request to {provider}?",
       "externalMcpToolQuestion": "Can stella run “{tool}” in {provider}?",
       "memory": {
+        "noMatter": "Not saved: this chat has no matter",
+        "onlyYou": "My notes, visible only to you",
         "replaces": "Replaces",
         "savedIn": "Saved in"
       },

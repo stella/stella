@@ -198,6 +198,8 @@
       "externalMcpQuestion": "Kas stella tohib selle päringu saata teenusepakkujale {provider}?",
       "externalMcpToolQuestion": "Kas stella tohib käivitada tööriista „{tool}“ teenuses {provider}?",
       "memory": {
+        "noMatter": "Ei salvestata: sellel vestlusel pole toimikut",
+        "onlyYou": "Minu märkused, nähtavad ainult teile",
         "replaces": "Asendab",
         "savedIn": "Salvestuskoht"
       },

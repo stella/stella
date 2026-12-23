@@ -482,7 +482,7 @@ const readRememberOrigin = async (context: McpRequestResources) => {
   }
   if (
     memoryOrigin.reads === "unknown" &&
-    context.runCall?.approval === "unasked"
+    context.runCall?.approval.type === "unasked"
   ) {
     return Result.err(
       structuredErrorResult({

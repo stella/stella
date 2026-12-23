@@ -198,6 +198,8 @@
       "externalMcpQuestion": "stella peut-elle envoyer cette requête à {provider} ?",
       "externalMcpToolQuestion": "stella peut-elle exécuter « {tool} » dans {provider} ?",
       "memory": {
+        "noMatter": "Non enregistré : cette conversation n’est liée à aucun dossier",
+        "onlyYou": "Mes notes, visibles uniquement par vous",
         "replaces": "Remplace",
         "savedIn": "Enregistré dans"
       },

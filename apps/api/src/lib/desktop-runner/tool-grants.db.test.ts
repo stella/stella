@@ -3,9 +3,14 @@ import { panic } from "better-result";
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { and, eq } from "drizzle-orm";
 import fc from "fast-check";
+import * as v from "valibot";
 
 import { harnessSessionId } from "@stll/agent-engine";
-import type { HarnessEvent } from "@stll/agent-engine";
+import type { HarnessEvent, HarnessToolCall } from "@stll/agent-engine";
+import {
+  CHAT_LOCAL_RUN_REQUESTS_METADATA_KEY,
+  chatLocalRunRequestSchema,
+} from "@stll/api-contract/chat-local-run-request";
 import { DESKTOP_RUNNER_PROTOCOL } from "@stll/api-contract/desktop-runner";
 import type { DesktopRunnerApprovalMode } from "@stll/api-contract/desktop-runner";
 import { assertProperty } from "@stll/property-testing";
@@ -20,13 +25,17 @@ import {
   desktopRunnerToolGrants,
 } from "@/api/db/schema";
 import { createSafeId } from "@/api/lib/branded-types";
+import type { PublicStreamChunk } from "@/api/lib/chat/tanstack-chat-runtime";
 import { createDesktopRunnerControl } from "@/api/lib/desktop-runner/control";
 import { createLocalDoorbell } from "@/api/lib/desktop-runner/doorbell";
 import type { DesktopRunnerDb, RunOwner } from "@/api/lib/desktop-runner/store";
+import { admitRunCall } from "@/api/lib/desktop-runner/tool-grants";
 import type { ShownCall } from "@/api/lib/desktop-runner/tool-grants";
 import {
+  adoptedSource,
   createComputer,
   harnessChunks,
+  isAsk,
   localSource,
 } from "@/api/tests/helpers/fake-local-computer";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
@@ -119,8 +128,11 @@ const seedRun = async ({
 let eventSeq = 0;
 
 /** Show the member a card for `call` and have the computer name the request. */
-const ask = async (runId: string, call: ShownCall | null = SHOWN) => {
-  const requestId = Bun.randomUUIDv7();
+const ask = async (
+  runId: string,
+  call: ShownCall | null = SHOWN,
+  requestId: string = Bun.randomUUIDv7(),
+) => {
   if (call !== null) {
     (await control.recordAskedCall({ runId, requestId, call })).unwrap();
   }
@@ -250,6 +262,40 @@ describe("the member's approval of a stella call", () => {
     expect(run?.state).toBe("running");
   });
 
+  test("is not used up by a call the run is told to stop during", async () => {
+    const runId = await approvedRun();
+    let stopped: Promise<unknown> | undefined;
+    // SAFETY: the test database exposes the same Drizzle query APIs as the
+    // owner connection the runner runs on.
+    const runnerDb = asTestRaw<DesktopRunnerDb>(db);
+    const admission = await admitRunCall(
+      {
+        select: runnerDb.select.bind(runnerDb),
+        update: (table) => {
+          // Queued on the one connection ahead of the update itself.
+          stopped ??= db
+            .insert(desktopRunnerCommands)
+            .values({
+              runId,
+              kind: "run.interrupt",
+              commandKey: Bun.randomUUIDv7(),
+              payload: {},
+            })
+            .execute();
+          return runnerDb.update(table);
+        },
+      },
+      { owner, runId, toolName: TOOL, args: ARGS },
+    );
+    await stopped;
+    expect(admission).toEqual({ type: "run_unavailable" });
+    const [grant] = await db
+      .select({ usedAt: desktopRunnerToolGrants.usedAt })
+      .from(desktopRunnerToolGrants)
+      .where(eq(desktopRunnerToolGrants.runId, runId));
+    expect(grant?.usedAt).toBeNull();
+  });
+
   test("ends with the run", async () => {
     const runId = await approvedRun();
     await db
@@ -292,15 +338,21 @@ describe("the member's approval of a stella call", () => {
   });
 });
 
-/** What the turn records when a harness asks about `toolCall`. */
-const askedCalls = async (
+type AskOptions = { kind?: "mcp_tool" | "command"; opened?: boolean };
+
+/**
+ * A computer whose harness asks about `toolCall`, offering every answer, and
+ * the position its question has among the run's events.
+ */
+const askingComputer = async (
   toolCall: { name: string; input: unknown },
-  {
-    kind = "mcp_tool",
-    opened = true,
-  }: { kind?: "mcp_tool" | "command"; opened?: boolean } = {},
+  { kind = "mcp_tool", opened = true }: AskOptions = {},
 ) => {
-  const asked = { id: "call-1", ...toolCall };
+  const asked: HarnessToolCall = {
+    id: "call-1",
+    ...toolCall,
+    ...(toolCall.name.startsWith("mcp__other__") ? {} : { servedBy: "stella" }),
+  };
   const events: HarnessEvent[] = [
     {
       type: "session.started",
@@ -320,22 +372,66 @@ const askedCalls = async (
         lasting: null,
         toolNamedBy: "harness",
         reason: null,
-        options: [{ id: "accept", decision: "approve" }],
+        options: [
+          { id: "accept", decision: "approve" },
+          { id: "acceptForSession", decision: "approve_for_session" },
+          { id: "decline", decision: "deny" },
+        ],
       },
     },
     { type: "turn.completed", usage: null, boundary: null },
   ];
   const computer = createComputer();
-  computer.events(
-    (await harnessChunks(events)).filter(
-      ({ type }) => opened || type !== EventType.TOOL_CALL_START,
-    ),
+  const chunks = (await harnessChunks(events)).filter(
+    ({ type }) => opened || type !== EventType.TOOL_CALL_START,
   );
+  computer.events(chunks);
   computer.finish();
-  for await (const _ of localSource(computer)(new AbortController().signal)) {
-    // Only what the turn records is read here.
+  return { computer, askedAt: chunks.findIndex(isAsk) + 1 };
+};
+
+const readTurn = async (source: AsyncIterable<PublicStreamChunk>) => {
+  const chunks: PublicStreamChunk[] = [];
+  for await (const chunk of source) {
+    chunks.push(chunk);
   }
+  return chunks;
+};
+
+/** What the turn records when a harness asks about `toolCall`. */
+const askedCalls = async (
+  toolCall: { name: string; input: unknown },
+  options?: AskOptions,
+) => {
+  const { computer } = await askingComputer(toolCall, options);
+  await readTurn(localSource(computer)(new AbortController().signal));
   return computer.askedCalls.map((recorded) => recorded.call);
+};
+
+/** The answers a run takes to its question about `toolCall`, as cards read them. */
+const answersOffered = async (name: string) => {
+  const { computer } = await askingComputer({ name, input: ARGS });
+  const chunks = await readTurn(
+    localSource(computer)(new AbortController().signal),
+  );
+  return chunks.flatMap((chunk) => {
+    const requests =
+      chunk.type === EventType.TEXT_MESSAGE_START
+        ? v.safeParse(
+            v.array(chatLocalRunRequestSchema),
+            chunk.metadata?.[CHAT_LOCAL_RUN_REQUESTS_METADATA_KEY],
+          )
+        : null;
+    return requests?.success
+      ? requests.output.flatMap(({ ask: asked, status }) =>
+          status === "pending" &&
+          asked.kind === "approval" &&
+          "decisions" in asked
+            ? [asked.decisions]
+            : [],
+        )
+      : [];
+  });
 };
 
 const reordered = (value: unknown): unknown => {
@@ -369,8 +465,43 @@ describe("the call a card shows", () => {
     ).toEqual([]);
   });
 
+  test("is recorded by the task that adopts the turn, so its approval holds", async () => {
+    const runId = await seedRun();
+    const requestId = Bun.randomUUIDv7();
+    const { askedAt, computer } = await askingComputer({
+      name: "mcp__stella__remember",
+      input: { content: "Prefers short memos." },
+    });
+    // The first task read past the question and could not record it.
+    expect(askedAt).toBeGreaterThan(0);
+    computer.releaseAt(askedAt);
+    computer.context.control = {
+      ...computer.context.control,
+      recordAskedCall: async (asked) =>
+        await control.recordAskedCall({ ...asked, runId, requestId }),
+    };
+    await readTurn(adoptedSource(computer)(new AbortController().signal));
+
+    await answer(runId, await ask(runId, null, requestId));
+    const remembered = {
+      args: { content: "Prefers short memos." },
+      toolName: "remember",
+    };
+    expect(await call(runId, remembered)).toBe("approved");
+    expect(await call(runId, remembered)).toBe("not_approved");
+  });
+
+  test("is answered for that one call, whatever the harness would take", async () => {
+    for (const name of ["remember", "mcp__stella__remember"]) {
+      expect(await answersOffered(name)).toEqual([["approve", "deny"]]);
+    }
+    expect(await answersOffered("mcp__other__remember")).toEqual([
+      ["approve", "approve_for_session", "deny"],
+    ]);
+  });
+
   // timeout: every generated call goes through the turn reader and the database
-  test("admits the same call whatever its input, and no other", async () => {
+  test("desktop-runner.tool-grant-matches-shown-input", async () => {
     const runId = await seedRun();
     const text = fc.oneof(
       fc.string({ unit: "binary" }),
@@ -402,18 +533,26 @@ describe("the call a card shows", () => {
       "desktop-runner.tool-grant-matches-shown-input",
       fc.asyncProperty(
         fc.dictionary(text, json, { minKeys: 1, maxKeys: 4 }),
-        async (input) => {
-          const [shown] = await askedCalls({ name: TOOL, input });
+        // The second is a desktop app that does not know the tool yet.
+        fc.constantFrom(
+          { name: TOOL, toolName: TOOL },
+          { name: "mcp__stella__remember", toolName: "remember" },
+        ),
+        async (input, { name, toolName }) => {
+          const [shown] = await askedCalls({ name, input });
           await answer(
             runId,
             await ask(runId, shown ?? panic("The card shows no stella call")),
           );
           const [first] = Object.keys(input);
           const changed = { ...input, [first ?? ""]: ["changed", input] };
-          expect(await call(runId, { args: changed })).toBe("not_approved");
+          expect(await call(runId, { args: changed, toolName })).toBe(
+            "not_approved",
+          );
           const received = reordered(input);
           expect(
             await call(runId, {
+              toolName,
               // SAFETY: the reordered copy of a generated record is a record
               args: asTestRaw<Record<string, unknown>>(received),
             }),

@@ -52,7 +52,7 @@ export const memoryAttributionOptions = (userId: string, memoryId: string) =>
     },
   );
 
-export const SCOPE_TAB_KEY = {
+const SCOPE_TAB_KEY = {
   organization: "tabs.firm",
   user: "tabs.mine",
   workspace: "tabs.matter",

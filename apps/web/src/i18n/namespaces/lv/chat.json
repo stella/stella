@@ -198,6 +198,8 @@
       "externalMcpQuestion": "Vai stella drīkst nosūtīt šo pieprasījumu uz {provider}?",
       "externalMcpToolQuestion": "Vai stella drīkst palaist rīku “{tool}” pakalpojumā {provider}?",
       "memory": {
+        "noMatter": "Netiks saglabāts: šai tērzēšanai nav lietas",
+        "onlyYou": "Manas piezīmes, redzamas tikai jums",
         "replaces": "Aizstāj",
         "savedIn": "Saglabāšanas vieta"
       },

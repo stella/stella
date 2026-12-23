@@ -198,6 +198,8 @@
       "externalMcpQuestion": "Ar stella gali siųsti šią užklausą teikėjui {provider}?",
       "externalMcpToolQuestion": "Ar stella gali paleisti įrankį „{tool}“ teikėjo {provider} sistemoje?",
       "memory": {
+        "noMatter": "Nebus išsaugota: šis pokalbis neturi bylos",
+        "onlyYou": "Mano pastabos, matomos tik jums",
         "replaces": "Pakeičia",
         "savedIn": "Išsaugoma skiltyje"
       },

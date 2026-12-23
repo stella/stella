@@ -114,7 +114,7 @@ type Asked = {
   /** The tool asked about, for a harness that asks about any. */
   tool?: { name: string; input: Record<string, unknown> };
 };
-const STELLA_TOOL = "save_document";
+const STELLA_TOOL = "remember";
 
 type Drive = (call: Asked) => {
   turn: HarnessTurn;
@@ -292,7 +292,7 @@ const codex =
     };
   };
 
-const acp: Drive = ({ opened, asked, cwd }) => {
+const acp: Drive = ({ opened, asked, cwd, tool }) => {
   const answers: unknown[] = [];
   const session = new AcpTurnSession({
     gracePeriodMs: 10,
@@ -327,8 +327,9 @@ const acp: Drive = ({ opened, asked, cwd }) => {
   update("main", { sessionUpdate: "subagent_update", sessionId: CHILD, cwd });
   const call = {
     toolCallId: "call-1",
-    title: "Change files",
-    kind: "edit",
+    ...(tool === undefined
+      ? { title: "Change files", kind: "edit" }
+      : { title: tool.name, kind: "other", rawInput: tool.input }),
   };
   const locations = (files: readonly string[]) =>
     files.map((file) => ({ path: file }));
@@ -343,6 +344,9 @@ const acp: Drive = ({ opened, asked, cwd }) => {
     toolCall: { ...call, locations: locations(asked) },
     options: [
       { optionId: "yes", kind: "allow_once" },
+      ...(tool === undefined
+        ? []
+        : [{ optionId: "always", kind: "allow_always" }]),
       { optionId: "no", kind: "reject_once" },
     ],
   });
@@ -744,6 +748,46 @@ describe("an answer to an approval of a stella tool", () => {
     });
     expect(asked.answers).toEqual([{ behavior: "allow", updatedInput: input }]);
   });
+});
+
+test("no harness offers an answer that outlasts one call of a stella tool", async () => {
+  const input = { content: "Prefers short memos." };
+  const call = { opened: [], asked: [], cwd: WORKSPACE };
+  // Known to this build by its name, and not known yet.
+  for (const tool of ["remember", "later_tool"]) {
+    const name = `mcp__stella__${tool}`;
+    const rules = [{ toolName: name }];
+    const asks = [
+      claude({
+        ...call,
+        tool: { name, input },
+        suggestions: [
+          {
+            type: "addRules",
+            behavior: "allow",
+            destination: "session",
+            rules,
+          },
+        ],
+      }),
+      acp({ ...call, tool: { name, input } }),
+      acp({ ...call, tool: { name: `${tool} (stella MCP Server)`, input } }),
+      acp({ ...call, tool: { name: tool, input } }),
+      codex("stella_tool")(call),
+    ];
+    for (const { stop, turn } of asks) {
+      const last = (await untilAsked(turn)).at(-1);
+      stop();
+      expect(last).toMatchObject({
+        type: "approval.requested",
+        request: {
+          grants: [],
+          lasting: null,
+          options: [{ decision: "approve" }, { decision: "deny" }],
+        },
+      });
+    }
+  }
 });
 
 describe("what an approval allows beyond its one action", () => {

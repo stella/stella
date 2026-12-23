@@ -6,6 +6,7 @@ import type {
   RunCallAdmission,
 } from "@/api/lib/desktop-runner/tool-grants";
 import type { DatabaseError } from "@/api/lib/errors/tagged-errors";
+import { bindAdmittedRunCall } from "@/api/mcp/context";
 import type {
   InternalToolErrorResult,
   McpToolDefinition,
@@ -24,7 +25,7 @@ export type AdmitAgentRunCall = (call: {
 }) => Promise<Result<RunCallAdmission, DatabaseError>>;
 
 export type AdmittedAgentRunCall = AdmittedRunCall & {
-  approval: "approved" | "unasked";
+  approval: { type: "approved"; requestId: string } | { type: "unasked" };
 };
 
 type AdmitAgentRunCallOptions = {
@@ -74,10 +75,10 @@ export const admitAgentRunCall = async ({
   switch (admission.value.type) {
     case "approved":
     case "unasked": {
-      const { run, type: approval } = admission.value;
+      const { run, ...approval } = admission.value;
       return {
         type: "admitted",
-        context: { ...context, runCall: { ...run, approval } },
+        context: bindAdmittedRunCall(context, { ...run, approval }),
       };
     }
     case "not_approved":

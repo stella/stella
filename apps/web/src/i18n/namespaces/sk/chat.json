@@ -198,6 +198,8 @@
       "externalMcpQuestion": "Môže stella odoslať tento dotaz do {provider}?",
       "externalMcpToolQuestion": "Môže stella spustiť nástroj „{tool}“ v {provider}?",
       "memory": {
+        "noMatter": "Neuloží sa: tento chat nemá spis",
+        "onlyYou": "Moje poznámky, vidíte ich len vy",
         "replaces": "Nahrádza",
         "savedIn": "Uloží sa do"
       },

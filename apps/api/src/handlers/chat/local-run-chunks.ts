@@ -1051,6 +1051,28 @@ const shownStellaCall = (
     : null;
 };
 
+/**
+ * `request` with the answers its card may offer: a stella call is approved
+ * one at a time, whatever the harness would take.
+ */
+const withStellaAnswers = (
+  request: ChatLocalRunRequest,
+  serverName: string,
+): ChatLocalRunRequest =>
+  request.status === "pending" &&
+  request.ask.kind === "approval" &&
+  shownStellaCall(request, serverName) !== null
+    ? {
+        ...request,
+        ask: {
+          ...request.ask,
+          decisions: request.ask.decisions.filter(
+            (decision) => decision !== "approve_for_session",
+          ),
+        },
+      }
+    : request;
+
 const ASKED_CALL_SINK = failureSink({
   event: "chat.local_run_asked_call_failed",
   expected: [],
@@ -1089,7 +1111,10 @@ const recordAskedCalls = async (
  * the member. Each change restates the whole list on the answer's metadata
  * (`CHAT_LOCAL_RUN_REQUESTS_METADATA_KEY`), which the stored answer keeps.
  */
-const createRunRequests = (rewrite: RewriteContext) => {
+const createRunRequests = (
+  context: LocalRunContext,
+  rewrite: RewriteContext,
+) => {
   const requests = new Map<string, ChatLocalRunRequest>();
   /** The approvals the run asked that the answer cannot show. */
   const unshown = new Set<string>();
@@ -1134,7 +1159,7 @@ const createRunRequests = (rewrite: RewriteContext) => {
       });
       return null;
     }
-    return parsed.output;
+    return withStellaAnswers(parsed.output, context.mcp.serverName);
   };
   /** A question is checked when its event is stored: only an approval can fail. */
   const leaveUnshown = (interrupt: ChatInterrupt) => {
@@ -1148,8 +1173,11 @@ const createRunRequests = (rewrite: RewriteContext) => {
   const tracker = {
     /** Whether the run asked `requestId` and no card can show it. */
     isUnshown: (requestId: string): boolean => unshown.has(requestId),
-    /** Open what a pause's interrupts ask; the requests that are new. */
-    open: (interrupts: readonly ChatInterrupt[]): ChatLocalRunRequest[] => {
+    /**
+     * Open what a pause's interrupts ask, with the stella calls their cards
+     * show recorded; whether any is new.
+     */
+    open: async (interrupts: readonly ChatInterrupt[]): Promise<boolean> => {
       const opened: ChatLocalRunRequest[] = [];
       for (const interrupt of interrupts) {
         const request = requestOf(interrupt);
@@ -1180,21 +1208,18 @@ const createRunRequests = (rewrite: RewriteContext) => {
         requests.set(request.requestId, request);
         opened.push(request);
       }
-      return opened;
+      await recordAskedCalls(context, rewrite.runnerRunId, opened);
+      return opened.length > 0;
     },
     /**
-     * Open what a pause's interrupts ask and show it, once the stella calls
-     * the cards show are recorded.
+     * Open what a pause's interrupts ask and show it.
      *
      * @yields The restated list when a request is new.
      */
     async *show(
-      context: LocalRunContext,
       interrupts: readonly ChatInterrupt[],
     ): AsyncGenerator<PublicStreamChunk> {
-      const opened = tracker.open(interrupts);
-      if (opened.length > 0) {
-        await recordAskedCalls(context, rewrite.runnerRunId, opened);
+      if (await tracker.open(interrupts)) {
         yield* restated();
       }
     },
@@ -1991,7 +2016,7 @@ const foldAdoptedRead = async ({
     harnessError: null,
     runReports: createRunReports(context, rewrite),
     runApps: createRunApps(context, runnerRunId),
-    runRequests: createRunRequests(rewrite),
+    runRequests: createRunRequests(context, rewrite),
     runNotices: createRunNotices(rewrite),
   };
   let after = 0;
@@ -2050,7 +2075,7 @@ const foldAdoptedRead = async ({
         continue;
       }
       if (chunk.outcome?.type === "interrupt") {
-        read.runRequests.open(chunk.outcome.interrupts);
+        await read.runRequests.open(chunk.outcome.interrupts);
         if (unshownOf(read.runRequests, chunk.outcome.interrupts).length > 0) {
           read.runNotices.add(APPROVAL_NOT_SHOWN);
         }
@@ -2164,7 +2189,7 @@ const readStartOf = (
         harnessError: null,
         runReports: createRunReports(context, rewrite),
         runApps: createRunApps(context, rewrite.runnerRunId),
-        runRequests: createRunRequests(rewrite),
+        runRequests: createRunRequests(context, rewrite),
         runNotices: createRunNotices(rewrite),
         told: "connected",
       }
@@ -2591,7 +2616,7 @@ async function* readRunChunks({
               // its final answer reach the member while the request waits.
               // The answer comes beside the turn (`answer-request.ts`).
               gate.asked(chunk.outcome.interrupts);
-              yield* runRequests.show(context, chunk.outcome.interrupts);
+              yield* runRequests.show(chunk.outcome.interrupts);
               yield* unshown.decline(chunk.outcome.interrupts);
               continue;
             }

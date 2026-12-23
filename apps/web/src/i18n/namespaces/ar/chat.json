@@ -198,6 +198,8 @@
       "externalMcpQuestion": "هل يمكن أن ترسل stella هذا الطلب إلى {provider}؟",
       "externalMcpToolQuestion": "هل يمكن أن تشغّل stella الأداة «{tool}» في {provider}؟",
       "memory": {
+        "noMatter": "لن يُحفظ: لا يوجد ملف لهذه الدردشة",
+        "onlyYou": "ملاحظاتي، تراها أنت وحدك",
         "replaces": "يحل محل",
         "savedIn": "يُحفظ في"
       },

@@ -83,10 +83,7 @@ import { cn } from "@stll/ui/utils";
 import { MessageResponse } from "@/components/ai-elements/message";
 import { AuthorNameRequiredDialog } from "@/components/chat/author-name-required-dialog";
 import { useChatApproval } from "@/components/chat/chat-approval-context";
-import {
-  memoryAttributionOptions,
-  SCOPE_TAB_KEY,
-} from "@/components/chat/chat-memory-attribution";
+import { memoryAttributionOptions } from "@/components/chat/chat-memory-attribution";
 import {
   getApprovalToolName,
   getChatToolIcon,
@@ -2080,14 +2077,41 @@ const RememberSummary = ({
         <DetailsItem label={t("common.kind")}>
           {t(MEMORY_KIND_KEYS[kind])}
         </DetailsItem>
-        <DetailsItem label={t("chat.approval.memory.savedIn")}>
-          {t(
-            `memory.${SCOPE_TAB_KEY[scope === "matter" ? "workspace" : scope]}`,
-          )}
-        </DetailsItem>
+        <MemoryPlace scope={scope} />
         {replaces !== undefined && <ReplacedMemory memoryId={replaces} />}
       </DetailsGrid>
     </div>
+  );
+};
+
+/** Where the memory is kept: with the member alone, or in the chat's matter. */
+const MemoryPlace = ({
+  scope,
+}: Pick<v.InferOutput<typeof rememberInputSchema>, "scope">) => {
+  const t = useTranslations();
+  const { threadRef } = useChatApproval();
+  const mattersById = useMattersById();
+  const label = t("chat.approval.memory.savedIn");
+  if (scope === "user") {
+    return (
+      <DetailsItem label={label}>
+        {t("chat.approval.memory.onlyYou")}
+      </DetailsItem>
+    );
+  }
+  if (threadRef.scope === "global") {
+    return (
+      <DetailsItem label={label}>
+        {t("chat.approval.memory.noMatter")}
+      </DetailsItem>
+    );
+  }
+  return (
+    <RegistryWriteSummaryRow
+      label={label}
+      matter={mattersById.get(threadRef.workspaceId)}
+      value={t("memory.tabs.matter")}
+    />
   );
 };
 

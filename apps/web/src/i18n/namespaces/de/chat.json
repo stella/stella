@@ -198,6 +198,8 @@
       "externalMcpQuestion": "Darf stella diese Anfrage an {provider} senden?",
       "externalMcpToolQuestion": "Darf stella das Tool „{tool}“ in {provider} ausführen?",
       "memory": {
+        "noMatter": "Wird nicht gespeichert: Dieser Chat gehört zu keiner Akte",
+        "onlyYou": "Meine Notizen, nur für Sie sichtbar",
         "replaces": "Ersetzt",
         "savedIn": "Gespeichert unter"
       },

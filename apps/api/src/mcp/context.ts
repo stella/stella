@@ -476,12 +476,13 @@ export type McpRequestResources = McpRequestContext & {
 };
 
 /**
- * Bind a confirmed MCP call to the authenticated user's approval. Transport
- * contexts carry the request needed to rebuild the recorder; chat contexts
- * already receive a recorder whose approval was resolved by the chat gate.
+ * Bind how an MCP call was approved to what it records. Transport contexts
+ * carry the request needed to rebuild the recorder; chat contexts already
+ * receive a recorder whose approval was resolved by the chat gate.
  */
-export const bindApprovedMcpAuditContext = <TContext extends McpRequestContext>(
+const bindMcpAuditApproval = <TContext extends McpRequestContext>(
   context: TContext,
+  approval: NonNullable<AuditExecutionContext["approval"]>,
 ): TContext => {
   if (context.request === undefined) {
     return context;
@@ -497,10 +498,7 @@ export const bindApprovedMcpAuditContext = <TContext extends McpRequestContext>(
     ...(currentExecution?.runId !== undefined
       ? { runId: currentExecution.runId }
       : {}),
-    approval: {
-      status: "approved",
-      userId: context.userId,
-    },
+    approval,
   };
 
   return {
@@ -516,6 +514,33 @@ export const bindApprovedMcpAuditContext = <TContext extends McpRequestContext>(
     }),
   };
 };
+
+/** Bind a confirmed MCP call to the authenticated user's approval. */
+export const bindApprovedMcpAuditContext = <TContext extends McpRequestContext>(
+  context: TContext,
+): TContext =>
+  bindMcpAuditApproval(context, { status: "approved", userId: context.userId });
+
+/**
+ * Let a run's call through: what it records says that the member approved it,
+ * and in which request, or that the run's level asked for no approval.
+ */
+export const bindAdmittedRunCall = <TContext extends McpRequestContext>(
+  context: TContext,
+  runCall: AdmittedAgentRunCall,
+): TContext => ({
+  ...bindMcpAuditApproval(
+    context,
+    runCall.approval.type === "approved"
+      ? {
+          status: "approved",
+          userId: context.userId,
+          requestId: runCall.approval.requestId,
+        }
+      : { status: "not_required", reason: "full_auto" },
+  ),
+  runCall,
+});
 
 type LoadAccessibleMcpWorkspacesOptions = {
   organizationId: SafeId<"organization">;

@@ -198,6 +198,8 @@
       "externalMcpQuestion": "Czy stella może wysłać to żądanie do {provider}?",
       "externalMcpToolQuestion": "Czy stella może uruchomić narzędzie „{tool}” w {provider}?",
       "memory": {
+        "noMatter": "Bez zapisu: ten czat nie ma sprawy",
+        "onlyYou": "Moje notatki, widoczne tylko dla Ciebie",
         "replaces": "Zastępuje",
         "savedIn": "Zapis w"
       },

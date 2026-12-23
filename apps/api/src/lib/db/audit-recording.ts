@@ -102,10 +102,17 @@ export type AuditExecutionContext = {
     | { type: "system"; source?: string; sourceId?: string };
   runId?: string;
   approval?:
-    | { status: "not_required" | "pending" }
+    | {
+        status: "not_required";
+        /** Why a call its member decides on ran unasked. */
+        reason?: "full_auto";
+      }
+    | { status: "pending" }
     | {
         status: "approved" | "rejected";
         userId: SafeId<"user">;
+        /** The request the member answered, in the run `runId`. */
+        requestId?: string;
       };
 };
 
@@ -280,6 +287,29 @@ const executionColumns = (
         ? approval.userId
         : null,
   };
+};
+
+/** What the row's own columns do not say of how the call was approved. */
+const approvalMetadata = ({
+  approval,
+}: AuditExecutionContext): AuditMetadata | null => {
+  switch (approval?.status) {
+    case "approved":
+    case "rejected":
+      return approval.requestId === undefined
+        ? null
+        : { approval: { requestId: approval.requestId } };
+    case "not_required":
+      return approval.reason === undefined
+        ? null
+        : { approval: { reason: approval.reason } };
+    case "pending":
+    case undefined:
+      return null;
+    default:
+      approval satisfies never;
+      return panic("Unhandled audit approval");
+  }
 };
 
 /** An event's change payload read as plain field diffs, whatever its resource. */
@@ -491,16 +521,18 @@ const auditRowsOf = ({ groups, requestMetadata }: AuditRowsOptions) =>
   groups.flatMap(({ bindings, events }) => {
     const groupId = Bun.randomUUIDv7();
     const execution = executionColumns(bindings.execution, bindings.userId);
+    const approval = approvalMetadata(bindings.execution);
     return events.map((event) => ({
       action: event.action,
       changes: auditChangesForResource(event.resourceType, event.changes),
       metadata:
-        requestMetadata === undefined
+        requestMetadata === undefined && approval === null
           ? (auditMetadataForResource(event.resourceType, event.metadata) ??
             null)
           : {
               ...requestMetadata,
               ...auditMetadataForResource(event.resourceType, event.metadata),
+              ...approval,
             },
       organizationId: bindings.organizationId,
       resourceId: event.resourceId,

@@ -28,6 +28,7 @@ import { safeDbFromScoped } from "@/api/db/safe-db";
 import type { ScopedDb } from "@/api/db/safe-db";
 import {
   aiMemories,
+  auditLogs,
   chatThreads,
   chatThreadShares,
   chatTurns,
@@ -44,6 +45,7 @@ import { PAST_CHAT_SCOPE_TYPE } from "@/api/handlers/chat/tools/past-chat-tools"
 import deleteMemory from "@/api/handlers/memories/delete";
 import listMemories from "@/api/handlers/memories/list";
 import widenMemory from "@/api/handlers/memories/use-everywhere";
+import { resolveAgentAuditExecution } from "@/api/lib/agent-audit-principal";
 import type { AccessibleWorkspace } from "@/api/lib/auth/accessible-workspace";
 import { createSafeId, toSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
@@ -804,7 +806,21 @@ describe("memory from a coding agent and from outside clients", () => {
       ),
       userId: toSafeId<"user">(session.userId),
     });
-    return { context, scopes: session.scopes };
+    const auditExecution = resolveAgentAuditExecution({
+      credential:
+        session.credential?.type === "agent_run"
+          ? session.credential
+          : undefined,
+      userId: context.userId,
+    });
+    return {
+      context: {
+        ...context,
+        ...(auditExecution === undefined ? {} : { auditExecution }),
+        request: new Request("https://stella.test/mcp"),
+      },
+      scopes: session.scopes,
+    };
   };
 
   const search = async (claims: Claims, mode: McpMode = "default") => {
@@ -1013,13 +1029,12 @@ describe("memory from a coding agent and from outside clients", () => {
       : asTestRaw<{ status: string }>(result.structuredContent).status;
   };
   /** The member approves a card that showed this call. */
-  const approve = async ({ run_id: runId }: RunClaims, shown: Note = NOTE) => {
+  const approve = async ({ run_id: runId }: RunClaims, shown: Note = NOTE) =>
     await approveRunCall(testDb, {
       runId,
       shownArguments: shown,
       toolName: REMEMBER_TOOL_NAME,
     });
-  };
   const saved = async () => {
     const rows = await testDb
       .select()
@@ -1066,6 +1081,56 @@ describe("memory from a coding agent and from outside clients", () => {
       sourceMessageId: turn?.messageId,
       userId: ids.userA1,
     });
+  });
+
+  test("a memory's audit entry says who let the run save it", async () => {
+    const recorded = async () => {
+      const rows = await testDb
+        .select({
+          approvalStatus: auditLogs.approvalStatus,
+          approvedByUserId: auditLogs.approvedByUserId,
+          metadata: auditLogs.metadata,
+          performerType: auditLogs.performerType,
+          runId: auditLogs.runId,
+        })
+        .from(auditLogs)
+        .where(
+          inArray(
+            auditLogs.resourceId,
+            (await saved()).map(({ id }) => id),
+          ),
+        );
+      return rows;
+    };
+    const asked = await runClaims({ matterId: ids.wsA1 });
+    const requestId = await approve(asked);
+    expect(await save(asked)).toBe("saved");
+    expect(await recorded()).toMatchObject([
+      {
+        approvalStatus: "approved",
+        approvedByUserId: ids.userA1,
+        metadata: { approval: { requestId } },
+        performerType: "agent",
+        runId: asked.run_id,
+      },
+    ]);
+    await testDb.delete(aiMemories).where(inArray(aiMemories.id, memoryIds));
+
+    const unasked = await runClaims({
+      approvals: "full_auto",
+      contextMatterIds: [ids.wsA1],
+      tokenMatterIds: [ids.wsA1],
+    });
+    expect(await save(unasked)).toBe("saved");
+    expect(await recorded()).toMatchObject([
+      {
+        approvalStatus: "not_required",
+        approvedByUserId: null,
+        metadata: { approval: { reason: "full_auto" } },
+        performerType: "agent",
+        runId: unasked.run_id,
+      },
+    ]);
   });
 
   test("another member cannot use a run's approval", async () => {
