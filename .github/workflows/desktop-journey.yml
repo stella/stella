@@ -100,6 +100,15 @@ jobs:
           bun --bun tauri build --target "$TARGET" --no-bundle \
             --config "$RUNNER_TEMP/no-updates.json"
 
+      # The runner is an administrator, and there the web view takes extra
+      # arguments only from the machine's policy, not from the environment.
+      - name: Let the journey reach the app's windows
+        shell: pwsh
+        run: |
+          $policy = "HKLM:\Software\Policies\Microsoft\Edge\WebView2\AdditionalBrowserArguments"
+          New-Item -Path $policy -Force | Out-Null
+          Set-ItemProperty -Path $policy -Name "stella-desktop.exe" -Value "--remote-debugging-port=9333"
+
       - name: Run the desktop journey
         timeout-minutes: 8
         working-directory: apps/desktop
