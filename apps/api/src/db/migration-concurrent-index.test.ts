@@ -194,6 +194,9 @@ const APPROVED_PROCEDURAL_STATEMENTS = new Set([
   // Creates the constrained non-login maintenance role only when absent, then
   // verifies its attributes, memberships, and ownership boundaries.
   `${ENTITY_FEATURE_GATE_MIGRATION}:c8f82c7c02b0c29a54777add6909f0c2f546b41f26f44c648d5e23a2330ceb3c`,
+  // Refuses to start while a team skill lacks its default grants: a static read
+  // under the migration's bounded timeouts that changes no rows or settings.
+  "20261223221208_skill_access/migration.sql:19113a98b722efe893e923024d2a3cfd40703ece3399f2a610f835f5fb4ecfe0",
 ]);
 
 // These exact fingerprints cover the 94 generated catalog lookups plus their
