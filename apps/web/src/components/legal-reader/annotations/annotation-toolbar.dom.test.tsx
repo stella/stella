@@ -76,6 +76,8 @@ const openCopyMenu = async (top: number) => {
             country: "CZ",
             eli: "https://example.test/statute",
             provisionByAnchorId: new Map(),
+            documentType: null,
+            officialTitle: "Statute",
             title: "Statute",
             versionValidFrom: null,
           }}
@@ -198,6 +200,8 @@ test("the bar acts on the document's text, not on words selected in the reader's
             country: "CZ",
             eli: "https://example.test/statute",
             provisionByAnchorId: new Map(),
+            documentType: null,
+            officialTitle: "Statute",
             title: "Statute",
             versionValidFrom: null,
           }}

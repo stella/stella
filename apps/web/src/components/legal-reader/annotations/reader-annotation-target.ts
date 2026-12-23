@@ -58,7 +58,12 @@ export type ReaderAnnotationTarget =
        * an anchor can only ever mean the wording it was placed on. */
       id: string;
       country: string;
+      /** The publisher's kind of act, in its own language. */
+      documentType: string | null;
       eli: string;
+      /** The title as the publisher prints it, which a citation declines;
+       * `title` is how the reader names the act. */
+      officialTitle: string;
       /** The provision each block sits under, so a citation carries a
        * locator rather than pointing at the whole act. */
       provisionByAnchorId: ReadonlyMap<string, string>;
