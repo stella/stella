@@ -7,7 +7,12 @@ import { countChangedLines } from "@stll/skills/compare-text";
 
 import { agentSkillDraftFiles, agentSkillResources } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
+import {
+  allFileRows,
+  SKILL_DRAFT_FILE_ROWS,
+} from "@/api/lib/agent-skills/skill-folder";
 import type { SafeId } from "@/api/lib/branded-types";
+import { readBounded } from "@/api/lib/db/read-bounded";
 import { LIMITS } from "@/api/lib/limits";
 
 /** A longer text is compared by the reader who opens it, not in the list. */
@@ -59,29 +64,32 @@ const readChangedFiles = async (
   tx: Transaction,
   { skillId }: SkillFilesOptions,
 ) => {
-  const rows = await tx
-    .select({
-      id: agentSkillDraftFiles.id,
-      path: agentSkillDraftFiles.path,
-      publishedPath: agentSkillResources.path,
-      resourceId: agentSkillDraftFiles.resourceId,
-      textChanged: sql<boolean>`${agentSkillDraftFiles.content} IS NOT NULL`,
-      draft: sideColumns(agentSkillDraftFiles),
-      published: sideColumns(agentSkillResources),
-    })
-    .from(agentSkillDraftFiles)
-    .leftJoin(
-      agentSkillResources,
-      eq(agentSkillResources.id, agentSkillDraftFiles.resourceId),
-    )
-    .where(eq(agentSkillDraftFiles.skillId, skillId))
-    // A deleted file has no draft path and stands where it was published.
-    .orderBy(
-      sql`COALESCE(${agentSkillDraftFiles.path}, ${agentSkillResources.path})`,
-      asc(agentSkillDraftFiles.id),
-    )
-    // Per file at most one row for its published file and one of its own.
-    .limit(LIMITS.agentSkillResourcesPerSkill * 2);
+  const rows = allFileRows(
+    await readBounded(
+      tx
+        .select({
+          id: agentSkillDraftFiles.id,
+          path: agentSkillDraftFiles.path,
+          publishedPath: agentSkillResources.path,
+          resourceId: agentSkillDraftFiles.resourceId,
+          textChanged: sql<boolean>`${agentSkillDraftFiles.content} IS NOT NULL`,
+          draft: sideColumns(agentSkillDraftFiles),
+          published: sideColumns(agentSkillResources),
+        })
+        .from(agentSkillDraftFiles)
+        .leftJoin(
+          agentSkillResources,
+          eq(agentSkillResources.id, agentSkillDraftFiles.resourceId),
+        )
+        .where(eq(agentSkillDraftFiles.skillId, skillId))
+        // A deleted file has no draft path and stands where it was published.
+        .orderBy(
+          sql`COALESCE(${agentSkillDraftFiles.path}, ${agentSkillResources.path})`,
+          asc(agentSkillDraftFiles.id),
+        ),
+      SKILL_DRAFT_FILE_ROWS,
+    ),
+  );
   const named = new Set(rows.map(({ resourceId }) => resourceId));
   const addedPaths = rows.flatMap(({ path, resourceId }) =>
     resourceId === null && path !== null ? [path] : [],
@@ -89,20 +97,24 @@ const readChangedFiles = async (
   const replaced =
     addedPaths.length === 0
       ? []
-      : await tx
-          .select({
-            id: agentSkillResources.id,
-            path: agentSkillResources.path,
-            published: sideColumns(agentSkillResources),
-          })
-          .from(agentSkillResources)
-          .where(
-            and(
-              eq(agentSkillResources.skillId, skillId),
-              inArray(agentSkillResources.path, addedPaths),
-            ),
-          )
-          .limit(LIMITS.agentSkillResourcesPerSkill);
+      : allFileRows(
+          await readBounded(
+            tx
+              .select({
+                id: agentSkillResources.id,
+                path: agentSkillResources.path,
+                published: sideColumns(agentSkillResources),
+              })
+              .from(agentSkillResources)
+              .where(
+                and(
+                  eq(agentSkillResources.skillId, skillId),
+                  inArray(agentSkillResources.path, addedPaths),
+                ),
+              ),
+            LIMITS.agentSkillResourcesPerSkill,
+          ),
+        );
   const replacedByPath = new Map(
     replaced
       .filter(({ id }) => !named.has(id))

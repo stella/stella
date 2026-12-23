@@ -24,9 +24,11 @@ import { auditedSkillBody } from "@/api/lib/agent-skills/audited-body";
 import type { prepareSkillCitations } from "@/api/lib/agent-skills/citations";
 import { workingCopyVersion } from "@/api/lib/agent-skills/copy-version";
 import type { DraftFile } from "@/api/lib/agent-skills/draft-files";
-import type {
-  SkillDraftRow,
-  SkillFolder,
+import {
+  allFileRows,
+  SKILL_DRAFT_FILE_ROWS,
+  type SkillDraftRow,
+  type SkillFolder,
 } from "@/api/lib/agent-skills/skill-folder";
 import {
   hasPendingChanges,
@@ -40,8 +42,8 @@ import {
   type AuditRecorder,
 } from "@/api/lib/audit-log";
 import { createSafeId, type SafeId } from "@/api/lib/branded-types";
+import { readBounded } from "@/api/lib/db/read-bounded";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
-import { LIMITS } from "@/api/lib/limits";
 
 /**
  * What to do with instructions that were also published by someone else (an
@@ -306,24 +308,27 @@ export const readSkillDraftSummary = async (
   if (draft === null) {
     return null;
   }
-  const rows = await tx
-    .select({
-      billing: sql<boolean>`EXISTS (SELECT 1 FROM ${billingGuidelineFiles} WHERE ${billingGuidelineFiles.resourceId} = ${agentSkillDraftFiles.resourceId})`,
-      content: sql<boolean>`${agentSkillDraftFiles.content} IS NOT NULL`,
-      id: agentSkillDraftFiles.id,
-      path: agentSkillDraftFiles.path,
-      publishedPath: agentSkillResources.path,
-      updatedBy: agentSkillDraftFiles.updatedBy,
-    })
-    .from(agentSkillDraftFiles)
-    .leftJoin(
-      agentSkillResources,
-      eq(agentSkillResources.id, agentSkillDraftFiles.resourceId),
-    )
-    .where(eq(agentSkillDraftFiles.skillId, published.id))
-    .orderBy(asc(agentSkillDraftFiles.path), asc(agentSkillDraftFiles.id))
-    // Per file at most one row for its published file and one of its own.
-    .limit(LIMITS.agentSkillResourcesPerSkill * 2);
+  const rows = allFileRows(
+    await readBounded(
+      tx
+        .select({
+          billing: sql<boolean>`EXISTS (SELECT 1 FROM ${billingGuidelineFiles} WHERE ${billingGuidelineFiles.resourceId} = ${agentSkillDraftFiles.resourceId})`,
+          content: sql<boolean>`${agentSkillDraftFiles.content} IS NOT NULL`,
+          id: agentSkillDraftFiles.id,
+          path: agentSkillDraftFiles.path,
+          publishedPath: agentSkillResources.path,
+          updatedBy: agentSkillDraftFiles.updatedBy,
+        })
+        .from(agentSkillDraftFiles)
+        .leftJoin(
+          agentSkillResources,
+          eq(agentSkillResources.id, agentSkillDraftFiles.resourceId),
+        )
+        .where(eq(agentSkillDraftFiles.skillId, published.id))
+        .orderBy(asc(agentSkillDraftFiles.path), asc(agentSkillDraftFiles.id)),
+      SKILL_DRAFT_FILE_ROWS,
+    ),
+  );
   const files = rows.flatMap(
     ({
       billing,

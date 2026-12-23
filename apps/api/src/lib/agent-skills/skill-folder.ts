@@ -33,7 +33,7 @@ import {
   workingCopyVersion,
 } from "@/api/lib/agent-skills/copy-version";
 import type { SafeId } from "@/api/lib/branded-types";
-import { readBounded } from "@/api/lib/db/read-bounded";
+import { type BoundedReadResult, readBounded } from "@/api/lib/db/read-bounded";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { LIMITS } from "@/api/lib/limits";
 import { VERSION_CONFLICT_ERROR_CODE } from "@/api/lib/optimistic-concurrency";
@@ -439,6 +439,17 @@ export const readSkillFolderFiles = async (
   );
 };
 
+/** At most one row for each published file and one for each added one. */
+export const SKILL_DRAFT_FILE_ROWS = LIMITS.agentSkillResourcesPerSkill * 2;
+
+/** All rows of a skill's files. Every write keeps a skill within its limit. */
+export const allFileRows = <TRow>(read: BoundedReadResult<TRow>): TRow[] =>
+  read.type === "complete"
+    ? read.rows
+    : panic("A skill holds more files than its writes allow", {
+        cap: read.cap,
+      });
+
 /** The paths `readSkillFolderFiles` serves, without the texts. */
 export const readSkillFolderPaths = async (
   tx: Transaction,
@@ -446,34 +457,46 @@ export const readSkillFolderPaths = async (
 ): Promise<string[]> => {
   const limit = LIMITS.agentSkillResourcesPerSkill;
   if (state === "published") {
-    const rows = await tx
-      .select({ path: agentSkillResources.path })
-      .from(agentSkillResources)
-      .where(eq(agentSkillResources.skillId, skillId))
-      .orderBy(asc(agentSkillResources.path))
-      .limit(limit);
+    const rows = allFileRows(
+      await readBounded(
+        tx
+          .select({ path: agentSkillResources.path })
+          .from(agentSkillResources)
+          .where(eq(agentSkillResources.skillId, skillId))
+          .orderBy(asc(agentSkillResources.path)),
+        limit,
+      ),
+    );
     return rows.map(({ path }) => path);
   }
-  const kept = await tx
-    .select({ path: agentSkillResources.path })
-    .from(agentSkillResources)
-    .leftJoin(
-      agentSkillDraftFiles,
-      eq(agentSkillDraftFiles.resourceId, agentSkillResources.id),
-    )
-    .where(
-      and(
-        eq(agentSkillResources.skillId, skillId),
-        isNull(agentSkillDraftFiles.id),
-        isPathFree(),
-      ),
-    )
-    .limit(limit);
-  const changed = await tx
-    .select({ path: agentSkillDraftFiles.path })
-    .from(agentSkillDraftFiles)
-    .where(eq(agentSkillDraftFiles.skillId, skillId))
-    .limit(limit * 2);
+  const kept = allFileRows(
+    await readBounded(
+      tx
+        .select({ path: agentSkillResources.path })
+        .from(agentSkillResources)
+        .leftJoin(
+          agentSkillDraftFiles,
+          eq(agentSkillDraftFiles.resourceId, agentSkillResources.id),
+        )
+        .where(
+          and(
+            eq(agentSkillResources.skillId, skillId),
+            isNull(agentSkillDraftFiles.id),
+            isPathFree(),
+          ),
+        ),
+      limit,
+    ),
+  );
+  const changed = allFileRows(
+    await readBounded(
+      tx
+        .select({ path: agentSkillDraftFiles.path })
+        .from(agentSkillDraftFiles)
+        .where(eq(agentSkillDraftFiles.skillId, skillId)),
+      SKILL_DRAFT_FILE_ROWS,
+    ),
+  );
   return [...kept, ...changed]
     .flatMap(({ path }) => (path === null ? [] : [path]))
     .toSorted()
