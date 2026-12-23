@@ -295,6 +295,7 @@
     "questionDismiss": "Descartar y detener",
     "questionOwnWords": "Escribir la tuya",
     "questionPlaceholder": "Tu respuesta",
+    "questionReplyPlaceholder": "Responde o elige una opción arriba",
     "questionSecretPlaceholder": "Tu respuesta permanece oculta",
     "questionSelectAll": "Seleccionar todo",
     "questionShowOptions": "Mostrar opciones",
@@ -328,6 +329,14 @@
     "reasoning": "Razonamiento",
     "refreshChat": "Actualizar chat",
     "removeAttachment": "Quitar {name}",
+    "replyKept": {
+      "answerUnconfirmed": "Es posible que tu respuesta haya llegado. Revisa la conversación antes de volver a enviarla.",
+      "notSent": "Tu respuesta no se envió. Inténtalo de nuevo.",
+      "partialNotTaken": "Esta versión de stella desktop solo acepta respuestas a todas las preguntas a la vez. Actualiza stella desktop o responde a cada pregunta de la tarjeta.",
+      "questionClosed": "Esta pregunta ya no está abierta, así que tu respuesta no se envió.",
+      "secretInCard": "Una tarjeta pide un dato secreto. Introdúcelo en la tarjeta; tu mensaje no se envió.",
+      "tooLong": "Tu mensaje es demasiado largo para responder a esta pregunta. Acórtalo y vuelve a enviarlo."
+    },
     "resend": "Reenviar",
     "retry": "Reintentar",
     "runBanner": {
@@ -338,6 +347,7 @@
     "runsLoadFailed": "No se pudo comprobar qué conversaciones esperan su respuesta.",
     "scanDocument": "Escanear un documento",
     "search": "Buscar chats",
+    "secretAnswer": "Respuesta oculta",
     "sections": {
       "earlier": "Anteriores",
       "needsYou": "Esperan su respuesta",
@@ -426,7 +436,8 @@
       "notTaken": "El agente no pudo aceptar tu mensaje en este momento.",
       "queuedMessageChanged": "El mensaje cambió o ya no está en la cola, así que el agente no lo recibió.",
       "runFull": "El agente no puede aceptar más mensajes ahora.",
-      "turnNotRunning": "El agente no está trabajando ahora."
+      "turnNotRunning": "El agente no está trabajando ahora.",
+      "unconfirmed": "Es posible que el agente no haya recibido tu mensaje. Revisa su respuesta antes de volver a enviarlo."
     },
     "stepCount": "{count, plural, one {# paso} other {# pasos} many {# pasos}}",
     "stop": "Detener",

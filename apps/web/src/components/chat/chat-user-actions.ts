@@ -117,15 +117,15 @@ export const CHAT_USER_ACTIONS = {
   "pause-queue": { handler: "pauseQueue", via: "session" },
   /** Holds a message until the turn ends, where a plain send would steer
    *  it (Cmd/Ctrl+Enter, the queue button). */
-  queue: { handler: "queueMessage", via: "session" },
+  queue: { handler: "sendMessage", via: "session" },
   /** Reloads the canonical answer after an accepted edit or revision conflict. */
   "refresh-edited-answer": { handler: "refreshAnswers", via: "session" },
   "remove-queued-message": { handler: "removeQueuedMessage", via: "session" },
   "rename-thread": { via: "request" },
-  /** Reads where a message sent now goes (`chatSendIntent`), inside the
-   *  member's gesture, so only a send that starts a turn may open stella
-   *  desktop. */
-  "route-send": { handler: "sendIntentOf", via: "session" },
+  /** Reads where a message sent now goes, inside the member's gesture: which
+   *  question it answers, and whether it starts a turn, which alone may open
+   *  stella desktop. */
+  "route-send": { handler: "sendDestinationOf", via: "session" },
   /** Send now over a turn that waits on the member, once confirmed: it
    *  ends what the turn waits on. */
   "replace-with-queued-message": {

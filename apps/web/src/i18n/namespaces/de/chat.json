@@ -210,6 +210,7 @@
       "noAnswer": "Keine Antwort",
       "noOptionsSelected": "Es sind keine Optionen ausgewählt, deren Auswahl aufgehoben werden kann.",
       "placeholder": "Ihre Antwort",
+      "replyPlaceholder": "Antworten Sie oder wählen Sie oben eine Option",
       "rerun": "Ab hier neu ausführen",
       "submit": "Antworten absenden",
       "waitsForOthers": "Wartet auf Ihre weiteren Antworten"
@@ -789,6 +790,16 @@
     "removeSuggestion": "(entfernen)",
     "renameThread": "Konversation umbenennen",
     "renameUnavailableEmptyThread": "Zuerst eine Nachricht senden, dann kann die Konversation umbenannt werden.",
+    "replyKept": {
+      "answerUnconfirmed": "Ihre Antwort ist möglicherweise angekommen. Prüfen Sie die Unterhaltung, bevor Sie sie erneut senden.",
+      "messageRefused": "Ihre Auswahl wurde gesendet, Ihre Nachricht aber nicht",
+      "messageUnconfirmed": "Der Agent hat Ihre Nachricht möglicherweise nicht erhalten. Prüfen Sie seine Antwort, bevor Sie sie erneut senden.",
+      "notSent": "Ihre Antwort wurde nicht gesendet. Versuchen Sie es erneut.",
+      "partialNotTaken": "Diese Version von stella desktop nimmt nur vollständige Antworten an. Aktualisieren Sie stella desktop oder beantworten Sie jede Frage auf der Karte.",
+      "questionClosed": "Diese Frage ist nicht mehr offen, daher wurde Ihre Antwort nicht gesendet.",
+      "secretInCard": "Eine Karte fragt nach einer vertraulichen Angabe. Geben Sie sie auf der Karte ein; Ihre Nachricht wurde nicht gesendet.",
+      "tooLong": "Ihre Nachricht ist zu lang, um diese Frage zu beantworten. Kürzen Sie sie und senden Sie sie erneut."
+    },
     "requestSecret": {
       "checkingTarget": "Connector-Details werden überprüft …",
       "confirmReceiptOnly": "Bestätigen Sie, dass der Connector nur eine Bestätigung erhalten soll.",

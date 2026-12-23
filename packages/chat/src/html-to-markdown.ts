@@ -465,3 +465,10 @@ export const htmlToMarkdown = (html: string): string => {
   const body = renderChildren($.root().contents().toArray());
   return body ? `${body}\n` : "";
 };
+
+/**
+ * A member's message as the API reads it from the composer's HTML. The API
+ * reads sanitized HTML, which never reads longer than what was sent.
+ */
+export const readMessageHtml = (html: string): string =>
+  htmlToMarkdown(html).trim();

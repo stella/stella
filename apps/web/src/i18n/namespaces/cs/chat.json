@@ -210,6 +210,7 @@
       "noAnswer": "Bez odpovědi",
       "noOptionsSelected": "Nejsou vybrané žádné možnosti, které lze zrušit.",
       "placeholder": "Vaše odpověď",
+      "replyPlaceholder": "Odpovězte, nebo vyberte možnost výše",
       "rerun": "Spustit znovu odsud",
       "submit": "Odeslat odpovědi",
       "waitsForOthers": "Čeká na vaše další odpovědi"
@@ -789,6 +790,16 @@
     "removeSuggestion": "(odebrat)",
     "renameThread": "Přejmenovat konverzaci",
     "renameUnavailableEmptyThread": "Nejprve odešlete zprávu, poté bude možné konverzaci přejmenovat.",
+    "replyKept": {
+      "answerUnconfirmed": "Odpověď možná dorazila. Než ji pošlete znovu, podívejte se do konverzace.",
+      "messageRefused": "Vaše volby se odeslaly, zpráva ale ne",
+      "messageUnconfirmed": "Agent možná vaši zprávu nedostal. Než ji pošlete znovu, podívejte se na jeho odpověď.",
+      "notSent": "Odpověď se neodeslala. Zkuste to znovu.",
+      "partialNotTaken": "Tato verze stella desktop přijímá jen odpovědi na všechny otázky najednou. Aktualizujte stella desktop, nebo odpovězte na každou otázku na kartě.",
+      "questionClosed": "Tato otázka už není otevřená, proto se odpověď neodeslala.",
+      "secretInCard": "Karta žádá o tajný údaj. Zadejte ho na kartě; vaše zpráva se neodeslala.",
+      "tooLong": "Zpráva je na odpověď na tuto otázku příliš dlouhá. Zkraťte ji a odešlete znovu."
+    },
     "requestSecret": {
       "checkingTarget": "Ověřují se podrobnosti konektoru…",
       "confirmReceiptOnly": "Potvrďte, že má konektor obdržet pouze potvrzení.",

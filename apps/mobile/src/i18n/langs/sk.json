@@ -295,6 +295,7 @@
     "questionDismiss": "Zamietnuť a zastaviť",
     "questionOwnWords": "Napísať vlastnú",
     "questionPlaceholder": "Vaša odpoveď",
+    "questionReplyPlaceholder": "Odpovedzte alebo vyberte možnosť vyššie",
     "questionSecretPlaceholder": "Vaša odpoveď zostane skrytá",
     "questionSelectAll": "Vybrať všetko",
     "questionShowOptions": "Zobraziť možnosti",
@@ -328,6 +329,14 @@
     "reasoning": "Uvažovanie",
     "refreshChat": "Obnoviť chat",
     "removeAttachment": "Odstrániť {name}",
+    "replyKept": {
+      "answerUnconfirmed": "Odpoveď možno dorazila. Skôr než ju pošlete znova, pozrite si konverzáciu.",
+      "notSent": "Odpoveď sa neodoslala. Skúste to znova.",
+      "partialNotTaken": "Táto verzia stella desktop prijíma len odpovede na všetky otázky naraz. Aktualizujte stella desktop alebo odpovedzte na každú otázku na karte.",
+      "questionClosed": "Táto otázka už nie je otvorená, preto sa odpoveď neodoslala.",
+      "secretInCard": "Karta žiada o tajný údaj. Zadajte ho na karte; vaša správa sa neodoslala.",
+      "tooLong": "Správa je na odpoveď na túto otázku príliš dlhá. Skráťte ju a odošlite znova."
+    },
     "resend": "Odoslať znova",
     "retry": "Skúsiť znova",
     "runBanner": {
@@ -338,6 +347,7 @@
     "runsLoadFailed": "Nepodarilo sa zistiť, ktoré konverzácie na vás čakajú.",
     "scanDocument": "Naskenovať dokument",
     "search": "Hľadať konverzácie",
+    "secretAnswer": "Odpoveď je skrytá",
     "sections": {
       "earlier": "Skôr",
       "needsYou": "Čaká na vás",
@@ -426,7 +436,8 @@
       "notTaken": "Agent teraz vašu správu nemohol prijať.",
       "queuedMessageChanged": "Správa sa medzičasom zmenila alebo už nie je v poradí, preto ju agent nedostal.",
       "runFull": "Agent teraz ďalšie správy neprijme.",
-      "turnNotRunning": "Agent práve nepracuje."
+      "turnNotRunning": "Agent práve nepracuje.",
+      "unconfirmed": "Agent možno vašu správu nedostal. Skôr než ju pošlete znova, pozrite si jeho odpoveď."
     },
     "stepCount": "{count, plural, one {# krok} few {# kroky} many {# kroku} other {# krokov}}",
     "stop": "Zastaviť",

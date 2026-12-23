@@ -169,6 +169,7 @@ export const scopeLockedFor = (
 ): boolean =>
   seat.type === "cowork" &&
   typeof refusal === "object" &&
+  refusal.type === "shared-chat" &&
   refusal.code === CHAT_THREAD_SHARE_REFUSAL_CODE.scopeLocked;
 
 type ThreadScope = {

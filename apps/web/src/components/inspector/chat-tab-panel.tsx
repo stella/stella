@@ -76,6 +76,7 @@ import {
 } from "@/components/chat/docked-composer";
 import { PromptSuggestions } from "@/components/chat/prompt-suggestions";
 import { useChatComposerModels } from "@/components/chat/use-chat-composer-models";
+import { useQuestionPlaceholder } from "@/components/chat/use-question-placeholder";
 import { useUserMessageEditActions } from "@/components/chat/user-message-edit";
 import {
   boundLegalDocumentLabel,
@@ -101,6 +102,10 @@ import {
 } from "@/components/require-ai-key";
 import { StellaMark } from "@/components/stella-mark";
 import Tooltip from "@/components/tooltip";
+import {
+  type ChatSendDestination,
+  THREAD_MESSAGE,
+} from "@/features/chat/chat-question-reply";
 import { useChatThreadAnonymization } from "@/features/chat/chat-runtime-registry";
 import { chatToolGrantsOptions } from "@/features/chat/chat-tool-grants";
 import { ChatActiveSkillIntro } from "@/features/chat/components/chat-active-skill-intro";
@@ -328,7 +333,7 @@ export const ChatTabPanel = ({
     continuePausedTurn,
     resendLatestMessage,
     sendMessage,
-    sendIntentOf,
+    sendDestinationOf,
     queue,
     stop,
     stopPending,
@@ -350,6 +355,7 @@ export const ChatTabPanel = ({
     resolveSecretTarget,
     secretAvailabilityKey,
     handleAskUserSubmit,
+    messageAnswers,
     handleAskUserEditAndRerun,
     startUserMessageEdit,
     holdQueueForMessageEdit,
@@ -385,9 +391,11 @@ export const ChatTabPanel = ({
   });
   const handlePromptSubmit = useLatestCallback(
     async ({
+      destination,
       prompt,
       files,
     }: {
+      destination: ChatSendDestination;
       prompt: string;
       files: ChatDraftAttachment[];
     }): Promise<ChatSendOutcome> => {
@@ -408,7 +416,7 @@ export const ChatTabPanel = ({
           notifyUserError(message.error, t("chat.sendErrorMessageEmpty"));
           return CHAT_SEND_KEPT;
         }
-        return await sendMessage(message.value);
+        return await sendMessage(message.value, destination);
       } catch (submitError) {
         // Reported here, so the composer only takes the draft back.
         capturePromptSubmitError(submitError);
@@ -431,8 +439,13 @@ export const ChatTabPanel = ({
   // attachments come from the same provider as the right-panel
   // chat. Thread ref is shared with `chatThreadOptions` above so
   // drafts persist across tab close/open.
+  const { placeholder } = useQuestionPlaceholder(
+    threadRef,
+    messageAnswers,
+    composerPlaceholder,
+  );
   const editorController = useChatEditor({
-    placeholder: composerPlaceholder,
+    placeholder,
     threadRef,
   });
   useDockedComposerFocus({
@@ -625,6 +638,7 @@ export const ChatTabPanel = ({
         return;
       }
       const outcome = await handlePromptSubmit({
+        destination: THREAD_MESSAGE,
         prompt: queuedHtml,
         files: [],
       });
@@ -699,10 +713,9 @@ export const ChatTabPanel = ({
       // their computer opens stella desktop when none is connected. A queued
       // question sent on mount is no gesture, so it never opens it.
       if (!handledReserved) {
-        composerModels.openDesktopForSend(
-          sendIntentOf(CHAT_MEMBER_SEND_ACTION.send),
-        );
-        return await handlePromptSubmit({ prompt, files });
+        const destination = sendDestinationOf(CHAT_MEMBER_SEND_ACTION.send);
+        composerModels.openDesktopForSend(destination.intent);
+        return await handlePromptSubmit({ destination, prompt, files });
       }
 
       const newThreadMessage = newThreadMessages.at(0);
@@ -867,9 +880,10 @@ export const ChatTabPanel = ({
                       );
                       detached(
                         editorController.submit(async (draft) => {
-                          composerModels.openDesktopForSend(
-                            sendIntentOf(CHAT_MEMBER_SEND_ACTION.send),
+                          const destination = sendDestinationOf(
+                            CHAT_MEMBER_SEND_ACTION.send,
                           );
+                          composerModels.openDesktopForSend(destination.intent);
                           if (!(await ensureAIAvailable())) {
                             return CHAT_SEND_KEPT;
                           }
@@ -881,7 +895,7 @@ export const ChatTabPanel = ({
                             );
                             return CHAT_SEND_KEPT;
                           }
-                          return await sendMessage(message.value);
+                          return await sendMessage(message.value, destination);
                         }),
                         "chat-tab-panel.submit",
                       );
@@ -946,7 +960,7 @@ export const ChatTabPanel = ({
             editorController={editorController}
             emptyPlaceholder={
               <PromptBarPlaceholderContent>
-                {composerPlaceholder}
+                {placeholder}
               </PromptBarPlaceholderContent>
             }
             layout="standalone"

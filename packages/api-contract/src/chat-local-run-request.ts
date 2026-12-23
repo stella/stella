@@ -3,8 +3,11 @@ import * as v from "valibot";
 
 import { chatLocalRunApprovalScopeSchema } from "./chat-local-run-approval-paths";
 import {
+  asksForSecret,
   chatLocalRunQuestionReplySchema,
   chatLocalRunQuestionsSchema,
+  type LocalRunAnsweredQuestion,
+  localRunAnsweredQuestionsOf,
   type LocalRunQuestionPause,
 } from "./chat-local-run-question";
 import { DESKTOP_RUNNER_APPROVAL_DECISIONS } from "./desktop-runner-answers";
@@ -214,6 +217,21 @@ export const chatLocalRunRequestsOf = (
 };
 
 /**
+ * The questions the run asked with call `toolCallId` and what the member
+ * answered, once the call ended with `result`; `null` for any other call and
+ * for a question still open.
+ */
+export const answeredLocalRunQuestions = (
+  requests: readonly ChatLocalRunRequest[],
+  { result, toolCallId }: { result: unknown; toolCallId: string },
+): readonly LocalRunAnsweredQuestion[] | null => {
+  const request = requests.findLast((asked) => asked.toolCallId === toolCallId);
+  return request?.ask.kind === "question"
+    ? localRunAnsweredQuestionsOf(request.ask.questions, result)
+    : null;
+};
+
+/**
  * The request each call asks its card about: the latest one the run waits
  * on, else its latest. A call may ask again before its first request closes.
  */
@@ -285,7 +303,8 @@ export const chatLocalRunRequestAnswerRequestSchema = v.object({
  *   was sent.
  * - `cancelled`: the member stopped the run's turn before; nothing was sent.
  * - `refused`: the answer cannot be sent (`reason`): it does not answer the
- *   request, or the run holds as many commands as it may.
+ *   request, it leaves questions open and the run's computer takes only a
+ *   whole set, or the run holds as many commands as it may.
  */
 export const chatLocalRunRequestAnswerOutcomeSchema = v.variant("type", [
   v.object({ type: v.literal("answered") }),
@@ -297,7 +316,11 @@ export const chatLocalRunRequestAnswerOutcomeSchema = v.variant("type", [
   v.object({ type: v.literal("cancelled") }),
   v.object({
     type: v.literal("refused"),
-    reason: v.picklist(["invalid_answer", "run_full"]),
+    reason: v.picklist([
+      "invalid_answer",
+      "partial_answer_not_taken",
+      "run_full",
+    ]),
   }),
 ]);
 export type ChatLocalRunRequestAnswerOutcome = v.InferOutput<
@@ -347,6 +370,21 @@ export const pendingLocalRunQuestionOf = (
     }
   }
   return null;
+};
+
+/**
+ * The open request a message typed now concerns: one that asks for a secret
+ * before any other, since the words may be that secret, else the one shown.
+ */
+export const openLocalRunRequestForMessage = (
+  requests: readonly ChatLocalRunRequest[],
+): ChatLocalRunRequest | null => {
+  const open = requests.filter(isChatLocalRunRequestAnswerable);
+  return (
+    open.find(
+      ({ ask }) => ask.kind === "question" && asksForSecret(ask.questions),
+    ) ?? firstLocalRunRequest(requests)
+  );
 };
 
 /** The approval `requestId` of a message's run, while the run waits on it. */

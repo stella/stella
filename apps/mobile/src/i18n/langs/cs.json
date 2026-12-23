@@ -295,6 +295,7 @@
     "questionDismiss": "Zamítnout a zastavit",
     "questionOwnWords": "Napsat vlastní",
     "questionPlaceholder": "Vaše odpověď",
+    "questionReplyPlaceholder": "Odpovězte, nebo vyberte možnost výše",
     "questionSecretPlaceholder": "Vaše odpověď zůstane skrytá",
     "questionSelectAll": "Vybrat vše",
     "questionShowOptions": "Zobrazit možnosti",
@@ -328,6 +329,14 @@
     "reasoning": "Uvažování",
     "refreshChat": "Obnovit chat",
     "removeAttachment": "Odebrat {name}",
+    "replyKept": {
+      "answerUnconfirmed": "Odpověď možná dorazila. Než ji pošlete znovu, podívejte se do konverzace.",
+      "notSent": "Odpověď se neodeslala. Zkuste to znovu.",
+      "partialNotTaken": "Tato verze stella desktop přijímá jen odpovědi na všechny otázky najednou. Aktualizujte stella desktop, nebo odpovězte na každou otázku na kartě.",
+      "questionClosed": "Tato otázka už není otevřená, proto se odpověď neodeslala.",
+      "secretInCard": "Karta žádá o tajný údaj. Zadejte ho na kartě; vaše zpráva se neodeslala.",
+      "tooLong": "Zpráva je na odpověď na tuto otázku příliš dlouhá. Zkraťte ji a odešlete znovu."
+    },
     "resend": "Odeslat znovu",
     "retry": "Zkusit znovu",
     "runBanner": {
@@ -338,6 +347,7 @@
     "runsLoadFailed": "Nepodařilo se zjistit, které konverzace na vás čekají.",
     "scanDocument": "Naskenovat dokument",
     "search": "Hledat konverzace",
+    "secretAnswer": "Odpověď je skrytá",
     "sections": {
       "earlier": "Dříve",
       "needsYou": "Čeká na vás",
@@ -426,7 +436,8 @@
       "notTaken": "Agent teď vaši zprávu nemohl přijmout.",
       "queuedMessageChanged": "Zpráva se mezitím změnila nebo už není ve frontě, proto ji agent nedostal.",
       "runFull": "Agent teď další zprávy nepřijme.",
-      "turnNotRunning": "Agent právě nepracuje."
+      "turnNotRunning": "Agent právě nepracuje.",
+      "unconfirmed": "Agent možná vaši zprávu nedostal. Než ji pošlete znovu, podívejte se na jeho odpověď."
     },
     "stepCount": "{count, plural, one {# krok} few {# kroky} many {# kroku} other {# kroků}}",
     "stop": "Zastavit",

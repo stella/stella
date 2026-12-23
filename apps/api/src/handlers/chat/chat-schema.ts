@@ -34,8 +34,8 @@ import {
   isServerChatToolCall,
 } from "@stll/api-contract/chat";
 import {
-  askUserAnswersRefusal,
   askUserInputSchema,
+  askUserOutputRefusal,
   askUserOutputSchema,
 } from "@stll/api-contract/chat-ask-user";
 import { chatConsultRequestSchema } from "@stll/api-contract/chat-consult";
@@ -2369,7 +2369,7 @@ const validateAskUserAnswers = ({
       "ask-user payload passed its tool schema but not its contract",
     );
   }
-  const refusal = askUserAnswersRefusal(input.questions, output.answers);
+  const refusal = askUserOutputRefusal(input.questions, output);
   if (refusal === null) {
     return Result.ok();
   }

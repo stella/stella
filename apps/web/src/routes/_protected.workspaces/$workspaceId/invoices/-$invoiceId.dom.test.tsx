@@ -17,6 +17,7 @@ const WORKSPACE_ID = "019a0000-0000-7000-8000-000000000001";
 const INVOICE_ID = "019a0000-0000-7000-8000-000000000002";
 const ORIGINAL_FETCH = globalThis.fetch;
 const requests: string[] = [];
+const invoiceUpdates: unknown[] = [];
 const bootstrapFetch = Object.assign(async () => Response.json(null), {
   preconnect: () => undefined,
 });
@@ -124,6 +125,7 @@ afterEach(() => {
   cleanup();
   globalThis.fetch = bootstrapFetch;
   requests.length = 0;
+  invoiceUpdates.length = 0;
 });
 
 afterAll(async () => {
@@ -136,6 +138,7 @@ const mountInvoice = async (
   deploymentEnabled = true,
   grantEnabled = true,
   existingSends: InvoiceSends["items"] = [],
+  shownInvoice: Invoice = invoice,
 ) => {
   globalThis.fetch = Object.assign(
     async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -155,6 +158,10 @@ const mountInvoice = async (
       }
       if (pathname.startsWith("/api/auth/")) {
         return Response.json(null);
+      }
+      if (request.method === "PATCH" && pathname.endsWith(INVOICE_ID)) {
+        invoiceUpdates.push(await request.json());
+        return Response.json({ id: INVOICE_ID });
       }
       return Response.json(
         {
@@ -210,7 +217,7 @@ const mountInvoice = async (
   );
   client.setQueryData(
     invoiceByIdOptions(WORKSPACE_ID, INVOICE_ID).queryKey,
-    invoice,
+    shownInvoice,
   );
 
   const component = invoiceRoute.options.component;
@@ -287,6 +294,110 @@ test("a member with invoice update permission loads send history", async () => {
   expect(
     view.queryByText(messages.billing.invoices.sending.historyEmpty),
   ).toBeDefined();
+  view.unmount();
+  client.clear();
+});
+
+const draftInvoice = {
+  ...invoice,
+  status: "draft",
+  notes: "Opening notes",
+  sentAt: null,
+  finalizedAt: null,
+} satisfies Invoice;
+
+const openEditForm = async () => {
+  const mounted = await mountInvoice("member", true, true, [], draftInvoice);
+  const edit = await mounted.view.findByRole("button", {
+    name: messages.billing.invoices.editInvoice,
+  });
+  await act(async () => {
+    fireEvent.click(edit);
+  });
+  await mounted.view.findByLabelText(messages.common.reference);
+  return mounted;
+};
+
+test("editing an invoice saves only the edited fields and keeps a colleague's newer ones", async () => {
+  const { client, view } = await openEditForm();
+  fireEvent.change(view.getByLabelText(messages.common.reference), {
+    target: { value: "PO-42" },
+  });
+  // A colleague's change arrives while the form is open.
+  await act(async () => {
+    client.setQueryData(invoiceByIdOptions(WORKSPACE_ID, INVOICE_ID).queryKey, {
+      ...draftInvoice,
+      dueDate: "2026-03-01",
+      notes: "Newer notes",
+    });
+  });
+  await act(async () => {
+    fireEvent.click(view.getByRole("button", { name: messages.common.save }));
+  });
+
+  await waitFor(() => {
+    expect(invoiceUpdates).toEqual([{ reference: "PO-42" }]);
+  });
+  view.unmount();
+  client.clear();
+});
+
+test("a field put back to its opening value keeps a colleague's newer one", async () => {
+  const { client, view } = await openEditForm();
+  const notes = view.getByLabelText(messages.common.notes);
+  fireEvent.change(notes, { target: { value: "Typed by mistake" } });
+  await act(async () => {
+    client.setQueryData(invoiceByIdOptions(WORKSPACE_ID, INVOICE_ID).queryKey, {
+      ...draftInvoice,
+      notes: "Newer notes",
+    });
+  });
+  fireEvent.change(notes, { target: { value: draftInvoice.notes } });
+  fireEvent.change(view.getByLabelText(messages.common.reference), {
+    target: { value: "PO-42" },
+  });
+  await act(async () => {
+    fireEvent.click(view.getByRole("button", { name: messages.common.save }));
+  });
+
+  await waitFor(() => {
+    expect(invoiceUpdates).toEqual([{ reference: "PO-42" }]);
+  });
+  view.unmount();
+  client.clear();
+});
+
+test("spaces added around an invoice field are not an edit", async () => {
+  const { client, view } = await openEditForm();
+  fireEvent.change(view.getByLabelText(messages.common.notes), {
+    target: { value: `${draftInvoice.notes}  ` },
+  });
+  fireEvent.change(view.getByLabelText(messages.common.reference), {
+    target: { value: "PO-42" },
+  });
+  await act(async () => {
+    fireEvent.click(view.getByRole("button", { name: messages.common.save }));
+  });
+
+  await waitFor(() => {
+    expect(invoiceUpdates).toEqual([{ reference: "PO-42" }]);
+  });
+  view.unmount();
+  client.clear();
+});
+
+test("clearing an invoice field sends null for that field alone", async () => {
+  const { client, view } = await openEditForm();
+  fireEvent.change(view.getByLabelText(messages.common.notes), {
+    target: { value: "" },
+  });
+  await act(async () => {
+    fireEvent.click(view.getByRole("button", { name: messages.common.save }));
+  });
+
+  await waitFor(() => {
+    expect(invoiceUpdates).toEqual([{ notes: null }]);
+  });
   view.unmount();
   client.clear();
 });

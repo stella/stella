@@ -8,7 +8,7 @@ import { useTranslations } from "use-intl";
 import { BROWSER_CONTROL_TOOL_NAME } from "@stll/api-contract/browser-control";
 import {
   ASK_USER_SELECTION,
-  type AskUserAnswer,
+  type AskUserOutput,
   type AskUserQuestion,
   askUserSelectionOf,
 } from "@stll/api-contract/chat-ask-user";
@@ -29,6 +29,7 @@ import {
   EMPTY_LOCAL_RUN_QUESTION_DRAFT,
   localRunAnswersOf,
   localRunOptionLayout,
+  localRunPickedOptionsOf,
   type LocalRunQuestionDraft,
   type LocalRunQuestionPause,
   toggleLocalRunOption,
@@ -61,9 +62,11 @@ import type { AccessTokenSource } from "@/connection/session";
 import { compileDraftDocument } from "@/state/chat-documents";
 import {
   allowedWithGrant,
+  askCardDrafts,
   draftsOfAsk,
   grantableApproval,
   pendingInputKey,
+  questionCardPicks,
   unsentStepWords,
 } from "@/state/chat-pending-input";
 import type {
@@ -153,7 +156,9 @@ export const ChatInputCard = ({
         ) : null}
         <Text>{t(ELSEWHERE_NOTES[pending.reason])}</Text>
         <View className="flex-row flex-wrap gap-2">
-          {pending.reason === "review" || pending.reason === "other" ? (
+          {pending.reason === "review" ||
+          pending.reason === "secret-question" ||
+          pending.reason === "other" ? (
             <Button
               disabled={busy || refreshing}
               onPress={() => {
@@ -212,6 +217,7 @@ export const ChatInputCard = ({
 const ELSEWHERE_NOTES = {
   browser: "elsewhereBrowser",
   secret: "elsewhereSecret",
+  "secret-question": "elsewhereUnreadable",
   connector: "elsewhereConnector",
   other: "elsewhereUnreadable",
   review: "elsewhereReview",
@@ -255,7 +261,7 @@ const StepsCard = ({
       questions,
       draftsOfAsk(drafts, interruptId),
     );
-    return answers === null ? [] : [[interruptId, answers] as const];
+    return answers === null ? [] : [[interruptId, { answers }] as const];
   });
   const decided = approvals.every(({ interruptId }) =>
     Object.hasOwn(allowed, interruptId),
@@ -263,13 +269,24 @@ const StepsCard = ({
   const complete = decided && asked.length === asks.length;
   const loneApproval = approvals.length === 1 && asks.length === 0;
   const markSent = useKeepUnsentWords(unsentStepWords(asks, drafts));
+  // A message that answers the questions takes the options picked here too.
+  useExternalSyncEffect(() => {
+    const unshare = asks.map(({ interruptId }) =>
+      askCardDrafts.share(interruptId, draftsOfAsk(drafts, interruptId)),
+    );
+    return () => {
+      for (const stop of unshare) {
+        stop();
+      }
+    };
+  }, [asks, drafts]);
 
   const send = (decisions: Readonly<Record<string, boolean>>) => {
     onAnswer(
       {
         type: "steps",
         allowed: decisions,
-        asked: Object.fromEntries<readonly AskUserAnswer[]>(asked),
+        asked: Object.fromEntries<AskUserOutput>(asked),
         documents: compiledDocuments(documents, t("documentFailed")),
       },
       markSent(),
@@ -381,7 +398,7 @@ const StepsCard = ({
 };
 
 /** Each draft compiled as the web compiles it, by its interrupt. */
-const compiledDocuments = (
+export const compiledDocuments = (
   documents: readonly PendingDocument[],
   failedMessage: string,
 ): Record<string, unknown> =>
@@ -677,6 +694,15 @@ export const QuestionCard = ({
   >({});
   const { questions } = pause;
   const markSent = useKeepUnsentWords(unsentOwnWords(questions, drafts));
+  // A message that answers the question takes the options picked here too.
+  useExternalSyncEffect(
+    () =>
+      questionCardPicks.share(
+        pause.interruptId,
+        localRunPickedOptionsOf(questions, drafts),
+      ),
+    [drafts, pause.interruptId, questions],
+  );
   const send = (answers: Record<string, string[]> | null) => {
     onAnswer({ type: "question", answers }, markSent());
   };

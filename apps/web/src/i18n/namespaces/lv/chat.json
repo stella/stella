@@ -210,6 +210,7 @@
       "noAnswer": "Nav atbildes",
       "noOptionsSelected": "Nav atlasītu opciju, kuru atlasi varētu atcelt.",
       "placeholder": "Jūsu atbilde",
+      "replyPlaceholder": "Atbildiet vai izvēlieties variantu augstāk",
       "rerun": "Palaist no šejienes vēlreiz",
       "submit": "Iesniegt atbildes",
       "waitsForOthers": "Gaida pārējās jūsu atbildes"
@@ -789,6 +790,16 @@
     "removeSuggestion": "(noņemt)",
     "renameThread": "Pārdēvēt sarunu",
     "renameUnavailableEmptyThread": "Vispirms nosūtiet ziņu, pēc tam sarunu varēs pārdēvēt.",
+    "replyKept": {
+      "answerUnconfirmed": "Jūsu atbilde, iespējams, ir saņemta. Pirms sūtāt vēlreiz, pārbaudiet sarunu.",
+      "messageRefused": "Jūsu izvēles tika nosūtītas, bet ziņa ne",
+      "messageUnconfirmed": "Aģents, iespējams, nesaņēma jūsu ziņu. Pirms sūtāt vēlreiz, pārbaudiet tā atbildi.",
+      "notSent": "Jūsu atbilde netika nosūtīta. Mēģiniet vēlreiz.",
+      "partialNotTaken": "Šī stella desktop versija pieņem tikai atbildes uz visiem jautājumiem uzreiz. Atjauniniet stella desktop vai atbildiet uz katru kartītes jautājumu.",
+      "questionClosed": "Šis jautājums vairs nav atvērts, tāpēc jūsu atbilde netika nosūtīta.",
+      "secretInCard": "Kartīte prasa slepenu informāciju. Ievadiet to kartītē; jūsu ziņa netika nosūtīta.",
+      "tooLong": "Jūsu ziņa ir pārāk gara, lai atbildētu uz šo jautājumu. Saīsiniet to un nosūtiet vēlreiz."
+    },
     "requestSecret": {
       "checkingTarget": "Tiek pārbaudīta savienotāja informācija…",
       "confirmReceiptOnly": "Apstipriniet, ka savienotājam jāsaņem tikai apliecinājums.",

@@ -14,6 +14,7 @@ import { assertProperty } from "@stll/property-testing";
 
 import { answerBlocks } from "./chat-answer";
 import type { AnswerBlock, AnswerStep } from "./chat-answer";
+import { answerEntry, continuedAnswer } from "./chat-stream";
 
 type CallState = "approval-requested" | "complete" | "error" | "input-complete";
 
@@ -438,6 +439,7 @@ describe("a coding agent's steps in an answer on the phone", () => {
             return block.steps.flatMap(markerOf);
           case "subagent":
             return block.description === null ? [] : [block.description];
+          case "asked":
           case "steered":
             return [];
           default:
@@ -477,6 +479,87 @@ describe("a coding agent's steps in an answer on the phone", () => {
         },
       ),
     );
+  });
+});
+
+describe("questions the person answered", () => {
+  const input = {
+    analysis: "The draft depends on it.",
+    questions: [
+      {
+        question: "Which side?",
+        reason: "It decides the draft.",
+        options: ["Buyer", "Seller"],
+      },
+      { question: "Which term?", reason: "It sets the end date." },
+    ],
+  };
+  const asked = (output?: unknown) =>
+    call({
+      id: "ask",
+      name: "ask-user",
+      input,
+      ...(output === undefined ? { state: "input-complete" } : { output }),
+    });
+  const replied = {
+    answers: [{ index: 0, question: "Which side?", selected: ["Buyer"] }],
+    reply: "Two years, and keep it short",
+  };
+
+  test("stay in the answer with the options picked and the words sent, once", () => {
+    const blocks = answerBlocks([
+      { type: "text", content: "Two things first." },
+      asked(replied),
+      { type: "text", content: "Drafted." },
+    ]);
+    expect(blocks).toEqual([
+      { type: "text", key: "0", markdown: "Two things first." },
+      {
+        type: "asked",
+        key: "ask",
+        questions: [
+          { key: "0", question: "Which side?", answers: ["Buyer"] },
+          // The reply may cover it: nothing says it was answered or not.
+          { key: "1", question: "Which term?", answers: [] },
+        ],
+        reply: replied.reply,
+      },
+      { type: "text", key: "2", markdown: "Drafted." },
+    ]);
+  });
+
+  test("show each question's own answer when there is no reply", () => {
+    expect(
+      answerBlocks([
+        asked({
+          answers: [
+            { question: "Which side?", answer: "Buyer" },
+            { question: "Which term?", answer: "Two years" },
+          ],
+        }),
+      ]),
+    ).toMatchObject([
+      {
+        questions: [{ answers: ["Buyer"] }, { answers: ["Two years"] }],
+        reply: null,
+      },
+    ]);
+  });
+
+  test("open the live answer that continues them as the stored one shows them", () => {
+    const stored = asked(replied);
+    const live = continuedAnswer([
+      stored,
+      { type: "tool-result", toolCallId: "ask", content: "{}" },
+      call({ id: "draft", name: "create-document", input: {}, output: {} }),
+    ]);
+    expect(answerEntry(live, "2026-01-01T00:00:00.000Z").blocks).toEqual(
+      answerBlocks([stored]),
+    );
+  });
+
+  test("still open draw nothing: the card under the thread asks them", () => {
+    expect(answerBlocks([asked()])).toEqual([]);
   });
 });
 

@@ -115,7 +115,7 @@ const AnsweringChat = ({
       content: id,
       deliver: async () => await Promise.resolve("sent"),
       questionId: id,
-      reply: "answers",
+      given: { type: "approval" },
     });
   };
   return (
