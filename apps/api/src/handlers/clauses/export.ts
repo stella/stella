@@ -15,6 +15,7 @@ import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
 import type { SafeId } from "@/api/lib/branded-types";
 import { escapeCSV } from "@/api/lib/csv";
 import { resourceIdSchema, uniqueItems } from "@/api/lib/custom-schema";
+import { boundedAll } from "@/api/lib/db/bounded-all";
 import { LIMITS } from "@/api/lib/limits";
 import { sanitizeFilename } from "@/api/lib/sanitize-filename";
 import { secureDocumentResponse } from "@/api/lib/secure-document-response";
@@ -68,21 +69,28 @@ export const exportHandler = async function* ({
   }
 
   const rows = yield* Result.await(
-    safeDb((tx) =>
-      tx
-        .select({
-          id: clauses.id,
-          title: clauses.title,
-          description: clauses.description,
-          usageNotes: clauses.usageNotes,
-          language: clauses.language,
-          body: clauses.body,
-          metadata: clauses.metadata,
-          categoryId: clauses.categoryId,
-        })
-        .from(clauses)
-        .where(allOf(conditions))
-        .limit(LIMITS.clausesPerOrganization),
+    safeDb(async (tx) =>
+      boundedAll({
+        invariant:
+          "LIMITS.clausesPerOrganization (handlers/clauses/capacity.ts)",
+        max: LIMITS.clausesPerOrganization,
+        table: "clauses",
+        query: (limit) =>
+          tx
+            .select({
+              id: clauses.id,
+              title: clauses.title,
+              description: clauses.description,
+              usageNotes: clauses.usageNotes,
+              language: clauses.language,
+              body: clauses.body,
+              metadata: clauses.metadata,
+              categoryId: clauses.categoryId,
+            })
+            .from(clauses)
+            .where(allOf(conditions))
+            .limit(limit),
+      }),
     ),
   );
 
@@ -142,11 +150,17 @@ export const exportHandler = async function* ({
 
   // Original JSON export format
   const allCategories = yield* Result.await(
-    safeDb((tx) =>
-      tx.query.clauseCategories.findMany({
-        where: { organizationId: { eq: organizationId } },
-        columns: { id: true, name: true, parentId: true },
-        limit: LIMITS.clauseCategoriesCount,
+    safeDb(async (tx) =>
+      boundedAll({
+        invariant: "LIMITS.clauseCategoriesCount (lib/db/category-creation.ts)",
+        max: LIMITS.clauseCategoriesCount,
+        table: "clause_categories",
+        query: (limit) =>
+          tx.query.clauseCategories.findMany({
+            where: { organizationId: { eq: organizationId } },
+            columns: { id: true, name: true, parentId: true },
+            limit,
+          }),
       }),
     ),
   );

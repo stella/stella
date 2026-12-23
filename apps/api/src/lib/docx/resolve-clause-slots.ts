@@ -14,9 +14,11 @@ import type { ClauseProvenance } from "@stll/docx-engine/types";
 import { anyOf } from "@/api/db/predicates";
 import type { ScopedDb } from "@/api/db/safe-db-types";
 import { clauseVersions } from "@/api/db/schema";
+import type { Transaction } from "@/api/db/types";
 import type { SafeId } from "@/api/lib/branded-types";
 import { clauseBodyToPlainText } from "@/api/lib/clauses/clause-to-patch";
 import type { ClauseBody } from "@/api/lib/clauses/types";
+import { boundedAll } from "@/api/lib/db/bounded-all";
 import { LIMITS } from "@/api/lib/limits";
 import { isVariantDeleted } from "@/api/lib/template-clause-links";
 
@@ -208,6 +210,49 @@ const targetBody = (
   }
 };
 
+type SlotLinksOptions = {
+  tx: Transaction;
+  templateId: SafeId<"template">;
+  organizationId: SafeId<"organization">;
+  slotNames: string[];
+};
+
+/** Every link of the slots: a template holds at most this many. */
+const readSlotLinks = async ({
+  tx,
+  templateId,
+  organizationId,
+  slotNames,
+}: SlotLinksOptions) =>
+  await boundedAll({
+    invariant:
+      "LIMITS.templateClausesPerTemplate (lib/template-clause-links.ts)",
+    max: LIMITS.templateClausesPerTemplate,
+    table: "template_clauses",
+    query: (limit) =>
+      tx.query.templateClauses.findMany({
+        where: {
+          templateId: { eq: templateId },
+          organizationId: { eq: organizationId },
+          slotName: { in: slotNames },
+        },
+        columns: {
+          slotName: true,
+          clauseId: true,
+          clauseVariantId: true,
+          clauseVariantLabel: true,
+          clauseVersionId: true,
+        },
+        with: {
+          clause: {
+            columns: { id: true, title: true },
+            where: { organizationId: { eq: organizationId } },
+          },
+        },
+        limit,
+      }),
+  });
+
 /**
  * Resolve every slot's clause body in a fixed number of reads, whatever the
  * slot count: one `templateClauses` read for the whole slot set, one `clauses`
@@ -233,28 +278,11 @@ export const resolveClauseSlotSources = async (
   const slotNames = [...new Set(slots.map((slot) => slot.name))];
 
   return scopedDb(async (tx) => {
-    const links = await tx.query.templateClauses.findMany({
-      where: {
-        templateId: { eq: templateId },
-        organizationId: { eq: organizationId },
-        slotName: { in: slotNames },
-      },
-      columns: {
-        slotName: true,
-        clauseId: true,
-        clauseVariantId: true,
-        clauseVariantLabel: true,
-        clauseVersionId: true,
-      },
-      with: {
-        clause: {
-          columns: { id: true, title: true },
-          where: { organizationId: { eq: organizationId } },
-        },
-      },
-      // A template holds at most this many links, so the bound never truncates
-      // a slot set the markers could legitimately match.
-      limit: LIMITS.templateClausesPerTemplate,
+    const links = await readSlotLinks({
+      tx,
+      templateId,
+      organizationId,
+      slotNames,
     });
 
     const linkBySlotName = new Map(links.map((link) => [link.slotName, link]));

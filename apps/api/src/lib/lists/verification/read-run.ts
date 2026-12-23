@@ -24,6 +24,7 @@ import {
 } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
 import type { SafeId } from "@/api/lib/branded-types";
+import { boundedAll } from "@/api/lib/db/bounded-all";
 import { readBounded } from "@/api/lib/db/read-bounded";
 import { readFactTiers, readSourceKinds } from "@/api/lib/lists/fact-tiers";
 import { factTier } from "@/api/lib/lists/source-kind";
@@ -157,33 +158,39 @@ export const readClaimReviewsOfRuns = async ({
   // claim.
   const claimCount =
     claimIds?.length ?? runIds.length * VERIFICATION_LIMITS.CLAIMS_PER_RUN_MAX;
-  const events = await tx
-    .select({
-      claimId: legalListClaimReviewEvents.claimId,
-      payload: legalListClaimReviewEvents.payload,
-      actorId: legalListClaimReviewEvents.actorId,
-      createdAt: legalListClaimReviewEvents.createdAt,
-    })
-    .from(legalListClaimReviewEvents)
-    .where(
-      and(
-        eq(legalListClaimReviewEvents.workspaceId, workspaceId),
-        runIds.length === 1
-          ? eq(
-              legalListClaimReviewEvents.runId,
-              runIds[0] ?? panic("A review read names no run"),
-            )
-          : inArray(legalListClaimReviewEvents.runId, [...runIds]),
-        claimIds === undefined
-          ? undefined
-          : inArray(legalListClaimReviewEvents.claimId, [...claimIds]),
-      ),
-    )
-    .orderBy(
-      asc(legalListClaimReviewEvents.createdAt),
-      asc(legalListClaimReviewEvents.id),
-    )
-    .limit(claimCount * VERIFICATION_LIMITS.REVIEW_EVENTS_PER_CLAIM_MAX);
+  const events = await boundedAll({
+    invariant: "VERIFICATION_LIMITS.REVIEW_EVENTS_PER_CLAIM_MAX per claim",
+    max: claimCount * VERIFICATION_LIMITS.REVIEW_EVENTS_PER_CLAIM_MAX,
+    table: "legal_list_claim_review_events",
+    query: (limit) =>
+      tx
+        .select({
+          claimId: legalListClaimReviewEvents.claimId,
+          payload: legalListClaimReviewEvents.payload,
+          actorId: legalListClaimReviewEvents.actorId,
+          createdAt: legalListClaimReviewEvents.createdAt,
+        })
+        .from(legalListClaimReviewEvents)
+        .where(
+          and(
+            eq(legalListClaimReviewEvents.workspaceId, workspaceId),
+            runIds.length === 1
+              ? eq(
+                  legalListClaimReviewEvents.runId,
+                  runIds[0] ?? panic("A review read names no run"),
+                )
+              : inArray(legalListClaimReviewEvents.runId, [...runIds]),
+            claimIds === undefined
+              ? undefined
+              : inArray(legalListClaimReviewEvents.claimId, [...claimIds]),
+          ),
+        )
+        .orderBy(
+          asc(legalListClaimReviewEvents.createdAt),
+          asc(legalListClaimReviewEvents.id),
+        )
+        .limit(limit),
+  });
 
   const byClaim = new Map<
     SafeId<"legalListClaim">,

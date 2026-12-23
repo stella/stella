@@ -24,7 +24,7 @@ import {
 } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
 import type { SafeId } from "@/api/lib/branded-types";
-import { readBounded } from "@/api/lib/db/read-bounded";
+import { boundedAll } from "@/api/lib/db/bounded-all";
 import { withDataBoxDirection } from "@/api/lib/email/correspondence/data-box/direction";
 import { dataBoxDocumentText } from "@/api/lib/email/correspondence/data-box/document-text";
 import { readOrganizationDataBoxIds } from "@/api/lib/email/correspondence/data-box/organization-boxes";
@@ -71,9 +71,6 @@ type FiledAttachmentOptions = {
   >;
 };
 
-/** One source files one record of at most this many members, each normally with one file. */
-const FILED_ATTACHMENT_ROW_CAP = 2 * CORRESPONDENCE_MAX_ATTACHMENTS;
-
 const readFiledAttachments = async ({
   tx,
   sourceEntityId,
@@ -83,75 +80,81 @@ const readFiledAttachments = async ({
   // An entity link opens its current file. Multiple candidates or an edited file
   // cannot identify the bytes this envelope contained.
   // Registration is per entity. The payload hash binds these ordinals to the selected version.
-  const query = tx
-    .select({
-      ordinal: correspondenceAttachments.ordinal,
-      entityId: correspondenceAttachments.entityId,
-      hash: sql<string | null>`${fields.content}->>'sha256Hex'`,
-      encrypted: sql<boolean>`(${fields.content}->>'encrypted')::boolean`,
-    })
-    .from(correspondenceSources)
-    .innerJoin(
-      correspondence,
-      and(
-        eq(correspondence.id, correspondenceSources.correspondenceId),
-        eq(correspondence.workspaceId, workspaceId),
-      ),
-    )
-    .innerJoin(
-      correspondenceAttachments,
-      and(
-        eq(correspondenceAttachments.correspondenceId, correspondence.id),
-        eq(correspondenceAttachments.workspaceId, workspaceId),
-      ),
-    )
-    .innerJoin(
-      entities,
-      and(
-        eq(entities.id, correspondenceAttachments.entityId),
-        eq(entities.workspaceId, workspaceId),
-      ),
-    )
-    .innerJoin(
-      entityVersions,
-      and(
-        eq(entityVersions.id, entities.currentVersionId),
-        eq(entityVersions.entityId, entities.id),
-        isNull(entityVersions.deletedAt),
-      ),
-    )
-    .innerJoin(
-      fields,
-      and(
-        eq(fields.workspaceId, workspaceId),
-        eq(fields.entityVersionId, entityVersions.id),
-        sql`${fields.content}->>'type' = 'file'`,
-      ),
-    )
-    .where(
-      and(
-        eq(correspondenceSources.entityId, sourceEntityId),
-        eq(correspondenceSources.workspaceId, workspaceId),
-        eq(correspondence.channel, "data_box"),
-        eq(correspondence.contentHash, message.contentHash),
-      ),
-    );
-  const links = await readBounded(query, FILED_ATTACHMENT_ROW_CAP);
-  // More rows than two files per member cannot name one file per ordinal.
-  if (links.type === "overflow") {
-    return new Map<number, SafeId<"entity">>();
-  }
-  const unique = new Map<number, SafeId<"entity">>();
-  const seen = new Set<number>();
-  for (const { ordinal, entityId, hash, encrypted } of links.rows) {
-    if (seen.has(ordinal)) {
-      unique.delete(ordinal);
-    } else if (!encrypted && hash === message.files.at(ordinal)?.sha256Hex) {
-      unique.set(ordinal, entityId);
-    }
-    seen.add(ordinal);
-  }
-  return unique;
+  const files = await boundedAll({
+    invariant:
+      "ordinals stay below CORRESPONDENCE_MAX_ATTACHMENTS (lib/email/correspondence/create.ts)",
+    max: CORRESPONDENCE_MAX_ATTACHMENTS,
+    table: "correspondence_attachments",
+    query: (limit) =>
+      tx
+        .select({
+          ordinal: correspondenceAttachments.ordinal,
+          // The group holds one row, so each array holds one value.
+          entityId: sql<
+            SafeId<"entity">
+          >`(array_agg(${correspondenceAttachments.entityId}))[1]`,
+          hash: sql<
+            string | null
+          >`(array_agg(${fields.content}->>'sha256Hex'))[1]`,
+          encrypted: sql<boolean>`bool_or((${fields.content}->>'encrypted')::boolean)`,
+        })
+        .from(correspondenceSources)
+        .innerJoin(
+          correspondence,
+          and(
+            eq(correspondence.id, correspondenceSources.correspondenceId),
+            eq(correspondence.workspaceId, workspaceId),
+          ),
+        )
+        .innerJoin(
+          correspondenceAttachments,
+          and(
+            eq(correspondenceAttachments.correspondenceId, correspondence.id),
+            eq(correspondenceAttachments.workspaceId, workspaceId),
+          ),
+        )
+        .innerJoin(
+          entities,
+          and(
+            eq(entities.id, correspondenceAttachments.entityId),
+            eq(entities.workspaceId, workspaceId),
+          ),
+        )
+        .innerJoin(
+          entityVersions,
+          and(
+            eq(entityVersions.id, entities.currentVersionId),
+            eq(entityVersions.entityId, entities.id),
+            isNull(entityVersions.deletedAt),
+          ),
+        )
+        .innerJoin(
+          fields,
+          and(
+            eq(fields.workspaceId, workspaceId),
+            eq(fields.entityVersionId, entityVersions.id),
+            sql`${fields.content}->>'type' = 'file'`,
+          ),
+        )
+        .where(
+          and(
+            eq(correspondenceSources.entityId, sourceEntityId),
+            eq(correspondenceSources.workspaceId, workspaceId),
+            eq(correspondence.channel, "data_box"),
+            eq(correspondence.contentHash, message.contentHash),
+          ),
+        )
+        .groupBy(correspondenceAttachments.ordinal)
+        .having(sql`count(*) = 1`)
+        .limit(limit),
+  });
+  return new Map(
+    files.flatMap(({ ordinal, entityId, hash, encrypted }) =>
+      !encrypted && hash === message.files.at(ordinal)?.sha256Hex
+        ? [[ordinal, entityId] as const]
+        : [],
+    ),
+  );
 };
 
 export const readDataBoxFile = async (

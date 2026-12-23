@@ -10,12 +10,11 @@
  * filter rows out of `SELECT ... FOR UPDATE` for the app role.
  */
 
-import { asc, eq, inArray, sql } from "drizzle-orm";
+import { and, asc, eq, notInArray, sql } from "drizzle-orm";
 
 import { usageSeatAssignments } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
 import type { SafeId } from "@/api/lib/branded-types";
-import { LIMITS } from "@/api/lib/limits";
 
 /**
  * Namespace for the per-organization roster lock. `pg_advisory_xact_lock`
@@ -44,24 +43,23 @@ export const trimAssignmentsToCapacity = async (
   organizationId: SafeId<"organization">,
   capacity: number,
 ): Promise<number> => {
-  const excess = await tx
+  // One statement over the whole excess: a limited read of it would leave rows.
+  const kept = tx
     .select({ id: usageSeatAssignments.id })
     .from(usageSeatAssignments)
     .where(eq(usageSeatAssignments.organizationId, organizationId))
     .orderBy(asc(usageSeatAssignments.createdAt), asc(usageSeatAssignments.id))
-    .offset(capacity)
-    .limit(LIMITS.usageAssignmentsMax);
-  if (excess.length === 0) {
-    return 0;
-  }
-
-  await tx.delete(usageSeatAssignments).where(
-    inArray(
-      usageSeatAssignments.id,
-      excess.map((row) => row.id),
-    ),
-  );
-  return excess.length;
+    .limit(capacity);
+  const removed = await tx
+    .delete(usageSeatAssignments)
+    .where(
+      and(
+        eq(usageSeatAssignments.organizationId, organizationId),
+        notInArray(usageSeatAssignments.id, kept),
+      ),
+    )
+    .returning({ id: usageSeatAssignments.id });
+  return removed.length;
 };
 
 /** Lock a batch in stable organization order before reading roster capacity. */

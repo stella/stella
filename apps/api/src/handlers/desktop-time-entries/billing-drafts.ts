@@ -563,6 +563,7 @@ const canonicalBillingDraftReview = ({
       .filter(({ matterId, type, code }) =>
         used.has(`${matterId}\n${type}\n${code}`),
       )
+      .slice(0, DESKTOP_BILLING_DRAFT_LIMITS.codeNames)
       .map(({ matterId, type, code, name }) => ({
         matterId: String(matterId),
         type,

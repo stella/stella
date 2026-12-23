@@ -1,5 +1,8 @@
 import { panic } from "better-result";
 
+import { isCompleteWithin } from "@/api/lib/db/complete-rows";
+import type { CompleteRows } from "@/api/lib/db/complete-rows";
+
 /**
  * Complete read of a set whose cardinality is capped somewhere else.
  *
@@ -70,10 +73,10 @@ export const boundedAll = async <TRow>({
   max,
   table,
   query,
-}: BoundedAllOptions<TRow>): Promise<TRow[]> => {
+}: BoundedAllOptions<TRow>): Promise<CompleteRows<TRow>> => {
   const rows = await query(max + 1);
 
-  if (rows.length > max) {
+  if (!isCompleteWithin(rows, max)) {
     return panic(
       `Bounded read of ${table} exceeded its ${max}-row bound; ${invariant} no longer holds`,
       { invariant, table, max, observed: rows.length },

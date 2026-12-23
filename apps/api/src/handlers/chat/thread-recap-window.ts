@@ -7,6 +7,7 @@ import {
   THREAD_STORED_CONTENT_SEND_MODE,
 } from "@/api/lib/chat/thread-stored-content-send-mode";
 import { readChatCopyProjection } from "@/api/lib/chat/withdrawn-copies";
+import { readLeading } from "@/api/lib/db/read-bounded";
 
 const RECAP_RECENT_MESSAGE_LIMIT = 24;
 
@@ -74,20 +75,24 @@ export const loadRecapMessageWindow = async ({
         orderBy: { createdAt: "asc" },
         limit: 1,
       }),
-      tx.query.chatMessages.findMany({
-        where: {
-          threadId: { eq: threadId },
-          userId: { eq: userId },
-        },
-        columns: {
-          id: true,
-          role: true,
-          content: true,
-          createdAt: true,
-        },
-        orderBy: { createdAt: "desc" },
-        limit: RECAP_RECENT_MESSAGE_LIMIT,
-      }),
+      readLeading(
+        (limit) =>
+          tx.query.chatMessages.findMany({
+            where: {
+              threadId: { eq: threadId },
+              userId: { eq: userId },
+            },
+            columns: {
+              id: true,
+              role: true,
+              content: true,
+              createdAt: true,
+            },
+            orderBy: { createdAt: "desc" },
+            limit,
+          }),
+        RECAP_RECENT_MESSAGE_LIMIT,
+      ),
     ]);
 
     const sendMode = await readThreadStoredContentSendModeOnTx({

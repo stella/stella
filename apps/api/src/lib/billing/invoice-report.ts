@@ -41,7 +41,7 @@ export const loadInvoiceReport = async (
     workspaceIds,
     period: { first, last, basis },
   });
-  if (loaded.invoices.length > MAX_EXPORT_INVOICES) {
+  if (loaded.invoiceRead === "overflow") {
     return Result.err(
       new HandlerError({
         status: 409,

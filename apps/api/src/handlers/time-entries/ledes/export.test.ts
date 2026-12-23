@@ -8,6 +8,7 @@ import type { TimeEntryExportRow } from "@/api/handlers/time-entries/export-quer
 import { toSafeId } from "@/api/lib/branded-types";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { cents } from "@/api/lib/money";
+import { completeRows } from "@/api/tests/helpers/complete-rows";
 
 import { escapeLedesField, renderLedes } from "./export";
 
@@ -39,7 +40,7 @@ const timeEntryRow = (
 // export's SQL conditions would never hand it.
 const runExportResult = (rows: TimeEntryExportRow[], userName = "Alice") =>
   renderLedes({
-    rows,
+    rows: completeRows(rows),
     userMap: new Map([["user_1", userName]]),
     timeZone: UTC,
     workspaceId: toSafeId<"workspace">("ws_1"),
@@ -48,6 +49,20 @@ const runExportResult = (rows: TimeEntryExportRow[], userName = "Alice") =>
 
 const runExport = (rows: TimeEntryExportRow[], userName?: string) =>
   runExportResult(rows, userName).unwrap().body;
+
+test("the renderer takes a complete set, never the rows of a limited read", () => {
+  const limited = [timeEntryRow({})];
+  const render = () =>
+    renderLedes({
+      // @ts-expect-error -- a plain array does not say that it is every row
+      rows: limited,
+      userMap: new Map(),
+      timeZone: UTC,
+      workspaceId: toSafeId<"workspace">("ws_1"),
+      at: Temporal.Instant.from("2026-06-30T12:00:00Z"),
+    });
+  expect(render().isOk()).toBe(true);
+});
 
 describe("renderLedes billing integrity", () => {
   test("excludes non-billable, no-charge, and written-off entries from the LEDES file", () => {

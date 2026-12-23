@@ -6,6 +6,7 @@ import { parseTimeZoneId, Temporal } from "@stll/time";
 import type { TimeEntryExportRow } from "@/api/handlers/time-entries/export-query";
 import { toSafeId } from "@/api/lib/branded-types";
 import { cents } from "@/api/lib/money";
+import { completeRows } from "@/api/tests/helpers/complete-rows";
 
 import { renderTimesheetPdf } from "./export";
 
@@ -36,7 +37,7 @@ const timeEntryRow = (
 const renderText = (rows: TimeEntryExportRow[]) =>
   new TextDecoder().decode(
     renderTimesheetPdf({
-      rows,
+      rows: completeRows(rows),
       userMap: new Map([["user_1", "Alice"]]),
       timeZone: UTC,
       query: {},

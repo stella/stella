@@ -421,18 +421,22 @@ export default {
           findManyNoLimit:
             "Drizzle `findMany` must pass a `limit` so the result set " +
             "stays bounded. Add `limit: LIMITS.x` (see apps/api/src/lib/" +
-            "limits.ts) or paginate. If the set is already capped on the " +
+            "limits.ts), then say what a full read means: `boundedAll` when " +
+            "a write cap bounds the set, `readAllPages` for every row, " +
+            "`readCapped` to say the rest exists. If the set is capped on the " +
             "write path, disable with a `// SAFETY:` note citing the cap.",
           orderByNoLimit:
             "A sorted Drizzle query (`.orderBy(...)`) must also " +
             "`.limit(...)` so it cannot return an unbounded ordered list. " +
-            "Add `.limit(LIMITS.x)` / cursor pagination, or disable with a " +
+            "Read it through `boundedAll`, `readAllPages`, `readCursorPage` " +
+            "or `readCapped`, or disable with a " +
             "`// SAFETY:` note when the set is provably bounded.",
           withRelationNoLimit:
             "An eager-loaded Drizzle relation (`with: { rel: { orderBy: " +
             "... } }`) must also set a `limit` so a bounded parent row " +
             "cannot pull an unbounded ordered child list. Add `limit: " +
-            "LIMITS.x` / paginate, or disable with a `// SAFETY:` note " +
+            "LIMITS.x` and say when the list is cut, or page it as its own " +
+            "query, or disable with a `// SAFETY:` note " +
             "when the relation is provably bounded.",
         },
       },

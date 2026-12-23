@@ -519,8 +519,10 @@ const RETIRE_PAGE_LIMIT = CORPUS_INDEX_RETIRED_HISTORY_PAGE_SIZE;
 /** How often the cleanup prints its progress, in pages. */
 const RETIRE_PROGRESS_EVERY_PAGES = 100;
 
-/** Rows `status` and the planners read; the registry holds a handful per family. */
-const REGISTRY_READ_LIMIT = 200;
+/** The most rows the registry holds; it has a handful per family. */
+const REGISTRY_ROWS_MAX = 200;
+/** One more row than that shows that a read is not the whole registry. */
+const REGISTRY_READ_LIMIT = REGISTRY_ROWS_MAX + 1;
 /** Budget for the write beyond its lane wait: re-check, flip, audit. */
 const APPLY_TIMEOUT_MS = 60_000;
 /** How long an operator write queues for the lane: past a scheduled tick, short of a long pass. */
@@ -1416,6 +1418,14 @@ const parseCoverageCursor = (
 
 type RowLock = "none" | "update";
 
+/** A plan made from part of the registry could retire or serve the wrong index. */
+const wholeRegistry = <TRow>(rows: TRow[]): TRow[] =>
+  rows.length > REGISTRY_ROWS_MAX
+    ? panic("The corpus index registry holds more rows than one read takes", {
+        cap: REGISTRY_ROWS_MAX,
+      })
+    : rows;
+
 const readFamilyRowsTx = async (
   tx: Transaction,
   family: CorpusFamily,
@@ -1436,9 +1446,9 @@ const readFamilyRowsTx = async (
     .limit(REGISTRY_READ_LIMIT);
   switch (lock) {
     case "none":
-      return await query;
+      return wholeRegistry(await query);
     case "update":
-      return await query.for("update");
+      return wholeRegistry(await query.for("update"));
     default:
       lock satisfies never;
       return panic(`Unhandled row lock: ${String(lock)}`);
@@ -1756,14 +1766,13 @@ const runStatus = async ({
       "updated_at",
     ].join(" "),
   );
-  for (const row of rows.value) {
+  const registry = wholeRegistry(rows.value);
+  for (const row of registry) {
     write(describeRow(row));
   }
   for (const family of CORPUS_FAMILIES) {
     if (
-      !rows.value.some(
-        (row) => row.family === family && row.status === "serving",
-      )
+      !registry.some((row) => row.family === family && row.status === "serving")
     ) {
       write(`${family}: no generation serves`);
     }

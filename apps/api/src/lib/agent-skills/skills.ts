@@ -40,6 +40,7 @@ import {
   skillNotPublished,
 } from "@/api/lib/agent-skills/skill-folder";
 import type { SafeId } from "@/api/lib/branded-types";
+import { boundedAll } from "@/api/lib/db/bounded-all";
 import { readBounded } from "@/api/lib/db/read-bounded";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { LIMITS } from "@/api/lib/limits";
@@ -698,6 +699,9 @@ const readBuiltInSkillResource = ({
  */
 const ANY_READABLE_BINDING = Symbol("any readable binding");
 
+/** A slug names at most the team's skill and the caller's own. */
+const SKILL_SCOPES_PER_SLUG = 2;
+
 /**
  * The row each name resolves to for the caller, keyed by slug. A row outside
  * `bindingScope` is not a candidate, so a bound skill can neither be served
@@ -733,28 +737,36 @@ const findInstalledSkills = async ({
           ),
         );
 
+  const names = [...new Set(skillNames)];
   const rows = await safeDb((tx) =>
-    tx
-      .select({
-        contentHash: agentSkills.contentHash,
-        id: agentSkills.id,
-        origin: agentSkills.origin,
-        scope: agentSkills.scope,
-        slug: agentSkills.slug,
-      })
-      .from(agentSkills)
-      .where(
-        and(
-          eq(agentSkills.organizationId, organizationId),
-          enabledOrActive,
-          inArray(agentSkills.slug, [...skillNames]),
-          or(eq(agentSkills.scope, "team"), eq(agentSkills.userId, userId)),
-          bindingScope === ANY_READABLE_BINDING
-            ? undefined
-            : skillBindingCondition(bindingScope),
-        ),
-      )
-      .limit(LIMITS.agentSkillsPerUser),
+    boundedAll({
+      invariant:
+        "one team and one private skill per slug (agent_skills_org_team_slug_uidx, agent_skills_user_private_slug_uidx)",
+      max: names.length * SKILL_SCOPES_PER_SLUG,
+      table: "agent_skills",
+      query: (limit) =>
+        tx
+          .select({
+            contentHash: agentSkills.contentHash,
+            id: agentSkills.id,
+            origin: agentSkills.origin,
+            scope: agentSkills.scope,
+            slug: agentSkills.slug,
+          })
+          .from(agentSkills)
+          .where(
+            and(
+              eq(agentSkills.organizationId, organizationId),
+              enabledOrActive,
+              inArray(agentSkills.slug, names),
+              or(eq(agentSkills.scope, "team"), eq(agentSkills.userId, userId)),
+              bindingScope === ANY_READABLE_BINDING
+                ? undefined
+                : skillBindingCondition(bindingScope),
+            ),
+          )
+          .limit(limit),
+    }),
   );
   if (Result.isError(rows)) {
     return Result.err(rows.error);

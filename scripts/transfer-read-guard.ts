@@ -1,5 +1,5 @@
 import { panic } from "better-result";
-import { readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 
 import { pushEach } from "@stll/collections";
@@ -23,12 +23,21 @@ import {
   walk,
 } from "../packages/scripts/src/syntax-tree";
 import { BASELINE_PATHS } from "./baseline-paths.ts";
+import {
+  completeRowsProofErrors,
+  exportReadErrors,
+  exportReadWaiverKeys,
+  findExportReads,
+  parseExportReadWaivers,
+  waiverHoldErrors,
+} from "./export-read-rule.ts";
 import { runLedgerMembershipGuard } from "./ledger-membership.ts";
 
 type Expression = OxcExpression | SpreadElement;
 
 const REPO_ROOT = path.resolve(import.meta.dir, "..");
 const LEDGER_REL = BASELINE_PATHS.transferRead;
+const WAIVERS_REL = BASELINE_PATHS.exportReadWaivers;
 const BOUNDED_OWNER = "apps/api/src/lib/db/read-bounded.ts";
 
 type FindingKind =
@@ -36,19 +45,40 @@ type FindingKind =
   | "total-timeout-body"
   | "headers-timeout-unbounded-body"
   | "constant-limit"
-  | "fixed-page-size";
+  | "fixed-page-size"
+  | "partial-read";
 export type ReadFinding = {
   file: string;
   function: string;
   kind: FindingKind;
   line: number;
 };
+/**
+ * What a listed row limit does to its result. Anything else is a wrong result
+ * and is repaired, not listed.
+ */
+const READ_CLASS = {
+  /** A write cap or a unique key keeps the set below the limit. */
+  safeByCap: "safe-by-cap",
+  /** A loop repeats the read until nothing is left. */
+  drained: "drained",
+  /** The result says it is partial, or its consumer is told. */
+  partialShown: "partial-shown",
+  /** The first rows are the answer; no total, count or list is made of them. */
+  leading: "leading",
+  /** Listed before entries carried a class; this group only shrinks. */
+  unjudged: "unjudged",
+} as const;
+type ReadClass = (typeof READ_CLASS)[keyof typeof READ_CLASS];
+
 type BaselineEntry = {
   file: string;
   function: string;
   kind: FindingKind;
   count: number;
   reason: string;
+  /** Row limits only; a timeout has no result to judge. */
+  class?: ReadClass | undefined;
 };
 
 /** Conservative syntax census: JSON/text may also carry user-sized content.
@@ -89,6 +119,13 @@ type LimitDispositionOptions = {
   root: Node;
 };
 
+/** Owner reads that may leave rows out: what becomes of the rest is judged. */
+const PARTIAL_OWNER_READS: ReadonlySet<string> = new Set([
+  "readCapped",
+  "readCappedByGroup",
+  "readLeading",
+]);
+const API_SOURCE_RE = /^apps\/api\/src\//u;
 const PAGINATION_INPUT =
   /^(?:cursor|page|offset|pageIndex|pageNumber|after|before)$/u;
 class TransferReadInspector {
@@ -847,6 +884,59 @@ class TransferReadInspector {
     return "constant-limit";
   };
 
+  /** A relational read's own limit and those of its eager-loaded relations. */
+  readonly relationalLimits = (
+    options: ObjectExpression,
+  ): { cap: Expression; where: Expression | undefined }[] => {
+    const cap = this.objectOption(options, "limit");
+    const limits =
+      cap === undefined
+        ? []
+        : [{ cap, where: this.objectOption(options, "where") }];
+    const relations = this.objectOption(options, "with");
+    if (relations?.type !== "ObjectExpression") {
+      return limits;
+    }
+    for (const relation of relations.properties) {
+      if (relation.type !== "Property") {
+        continue;
+      }
+      const config = this.unwrap(relation.value);
+      if (config.type === "ObjectExpression") {
+        pushEach(limits, this.relationalLimits(config));
+      }
+    }
+    return limits;
+  };
+
+  readonly relationalDispositions = (
+    node: CallExpression,
+    root: Node,
+  ): ("fixed-page-size" | "constant-limit")[] => {
+    const argument = node.arguments.at(0);
+    const options = argument === undefined ? undefined : this.unwrap(argument);
+    if (options?.type !== "ObjectExpression") {
+      return [];
+    }
+    const own = this.objectOption(options, "limit");
+    const inputs = this.paginationNames(root);
+    return this.relationalLimits(options).flatMap(({ cap, where }) => {
+      if (
+        !this.isConstant(cap) ||
+        (where !== undefined &&
+          this.referencesPagination({ node: where, inputs }))
+      ) {
+        return [];
+      }
+      // Only the parent rows reach the binding an overflow check reads.
+      if (cap !== own) {
+        return this.isOne(cap) ? [] : ["constant-limit" as const];
+      }
+      const disposition = this.limitDisposition({ node, cap, root });
+      return disposition === "exempt" ? [] : [disposition];
+    });
+  };
+
   readonly isPredicateSubquery = (
     node: CallExpression,
     predicates: ReadonlyMap<string, number>,
@@ -946,6 +1036,33 @@ class TransferReadInspector {
           kind,
           line: this.parsed.locate(node.start).line,
         });
+      const recordRowLimits = (
+        node: CallExpression,
+        called: string | undefined,
+      ) => {
+        if (called === undefined) {
+          return;
+        }
+        if (PARTIAL_OWNER_READS.has(called)) {
+          record("partial-read", node);
+        }
+        const cap = node.arguments.at(0);
+        if (called === "limit" && cap !== undefined && this.isConstant(cap)) {
+          // Predicate subqueries stay in Postgres; their limit does not
+          // truncate a collection transferred to the application.
+          const disposition = this.isPredicateSubquery(node, subqueryPredicates)
+            ? "exempt"
+            : this.limitDisposition({ node, cap, root });
+          if (disposition !== "exempt") {
+            record(disposition, node);
+          }
+        }
+        if (called === "findMany" || called === "findFirst") {
+          for (const disposition of this.relationalDispositions(node, root)) {
+            record(disposition, node);
+          }
+        }
+      };
       const visit = (node: Node): "skip-children" | undefined => {
         if (
           node !== root &&
@@ -1020,25 +1137,8 @@ class TransferReadInspector {
               }
             }
           }
-          const cap = node.arguments.at(0);
-          if (
-            this.file !== BOUNDED_OWNER &&
-            /^apps\/api\/src\/(?:handlers|lib)\//u.test(this.file) &&
-            called === "limit" &&
-            cap !== undefined &&
-            this.isConstant(cap)
-          ) {
-            // Predicate subqueries stay in Postgres; their limit does not
-            // truncate a collection transferred to the application.
-            const disposition = this.isPredicateSubquery(
-              node,
-              subqueryPredicates,
-            )
-              ? "exempt"
-              : this.limitDisposition({ node, cap, root });
-            if (disposition !== "exempt") {
-              record(disposition, node);
-            }
+          if (this.file !== BOUNDED_OWNER && API_SOURCE_RE.test(this.file)) {
+            recordRowLimits(node, called);
           }
         }
         return undefined;
@@ -1080,7 +1180,8 @@ const TRANSFER_SCAN_GLOBS = [
   new Bun.Glob("packages/**/src/**/*.{ts,tsx}"),
 ];
 
-const TRANSFER_CANDIDATE_RE = /\btimeout(?:Ms)?\b|AbortSignal|\blimit\b/u;
+const TRANSFER_CANDIDATE_RE =
+  /\btimeout(?:Ms)?\b|AbortSignal|\blimit\b|\bread(?:Capped|Leading)/u;
 
 export const findTransferReads = (
   file: string,
@@ -1111,14 +1212,82 @@ const isBaselineEntry = (value: unknown): value is BaselineEntry =>
     value.kind === "total-timeout-body" ||
     value.kind === "headers-timeout-unbounded-body" ||
     value.kind === "constant-limit" ||
-    value.kind === "fixed-page-size") &&
+    value.kind === "fixed-page-size" ||
+    value.kind === "partial-read") &&
   "count" in value &&
   typeof value.count === "number" &&
   Number.isSafeInteger(value.count) &&
   value.count > 0 &&
   "reason" in value &&
   typeof value.reason === "string" &&
-  value.reason.trim().length > 0;
+  value.reason.trim().length > 0 &&
+  (!("class" in value) || isReadClass(value.class));
+
+const isReadClass = (value: unknown): value is ReadClass =>
+  Object.values(READ_CLASS).some((known) => known === value);
+
+const isRowLimit = ({ kind }: Pick<BaselineEntry, "kind">): boolean =>
+  kind === "constant-limit" ||
+  kind === "fixed-page-size" ||
+  kind === "partial-read";
+
+const readClassOf = (entry: BaselineEntry): ReadClass =>
+  entry.class ?? READ_CLASS.unjudged;
+
+const CITES_SOURCE_RE = /[\w./-]+\.tsx?\b/u;
+const AUDITED_DELIVERY_RE = /\bcontentDelivery:\s*\{\s*type:\s*"audited"/u;
+
+type ClassificationOptions = {
+  entries: readonly BaselineEntry[];
+  sourceOf: (file: string) => string;
+};
+
+/** Listed row limits whose class, reason and file contradict each other. */
+export const classificationErrors = ({
+  entries,
+  sourceOf,
+}: ClassificationOptions): string[] =>
+  entries.flatMap((entry) => {
+    if (!isRowLimit(entry)) {
+      return entry.class === undefined
+        ? []
+        : [`${entryKey(entry)}: only a row limit has a class.`];
+    }
+    const readClass = readClassOf(entry);
+    const errors: string[] = [];
+    if (
+      entry.kind === "partial-read" &&
+      (readClass === READ_CLASS.unjudged || readClass === READ_CLASS.safeByCap)
+    ) {
+      errors.push(
+        `${entryKey(entry)}: ${REMEDY[entry.kind]}. A read that a cap keeps complete is boundedAll.`,
+      );
+    }
+    if (readClass !== READ_CLASS.unjudged && STOCK_REASONS.has(entry.reason)) {
+      errors.push(
+        `${entryKey(entry)}: say why this read is ${readClass}; the stock reason says nothing about it.`,
+      );
+    }
+    if (
+      readClass === READ_CLASS.safeByCap &&
+      !CITES_SOURCE_RE.test(entry.reason)
+    ) {
+      errors.push(
+        `${entryKey(entry)}: name the write cap or key and its file.`,
+      );
+    }
+    if (
+      (readClass === READ_CLASS.unjudged ||
+        readClass === READ_CLASS.partialShown ||
+        readClass === READ_CLASS.leading) &&
+      AUDITED_DELIVERY_RE.test(sourceOf(entry.file))
+    ) {
+      errors.push(
+        `${entryKey(entry)}: a download carries every row. Read it with readAllPages; it cannot be ${readClass}.`,
+      );
+    }
+    return errors;
+  });
 
 export const parseTransferBaseline = (
   text: string,
@@ -1170,6 +1339,33 @@ export const transferMembership = (text: string, label: string): string[] => {
   );
 };
 
+/** Listed row limits with a judged class and their own reason. */
+export const judgedMembership = (
+  entries: readonly BaselineEntry[],
+): { id: string; reason: string }[] =>
+  entries.flatMap((entry) =>
+    isRowLimit(entry) &&
+    readClassOf(entry) !== READ_CLASS.unjudged &&
+    !STOCK_REASONS.has(entry.reason)
+      ? transferMembership(JSON.stringify([entry]), LEDGER_REL).map((id) => ({
+          id,
+          reason: entry.reason,
+        }))
+      : [],
+  );
+
+/** The unjudged entries as their own shrink-only set. */
+export const unjudgedMembership = (text: string, label: string): string[] =>
+  transferMembership(
+    JSON.stringify(
+      parseTransferBaseline(text, label).filter(
+        (entry) =>
+          isRowLimit(entry) && readClassOf(entry) === READ_CLASS.unjudged,
+      ),
+    ),
+    label,
+  );
+
 export const compareTransferBaseline = (
   found: readonly ReadFinding[],
   baseline: readonly BaselineEntry[],
@@ -1192,14 +1388,22 @@ export const compareTransferBaseline = (
   };
 };
 
-export const scanTransferTree = async (): Promise<ReadFinding[]> => {
+type TransferScan = {
+  found: ReadFinding[];
+  /** The scanned text by repository path, for the rules that follow calls. */
+  sources: ReadonlyMap<string, string>;
+};
+
+export const scanTransferTree = async (): Promise<TransferScan> => {
   const found: ReadFinding[] = [];
+  const sources = new Map<string, string>();
   for (const glob of TRANSFER_SCAN_GLOBS) {
     for await (const file of glob.scan({ cwd: REPO_ROOT })) {
       if (isExcludedTransferPath(file)) {
         continue;
       }
       const source = await Bun.file(path.join(REPO_ROOT, file)).text();
+      sources.set(file, source);
       if (!TRANSFER_CANDIDATE_RE.test(source)) {
         continue;
       }
@@ -1207,7 +1411,7 @@ export const scanTransferTree = async (): Promise<ReadFinding[]> => {
     }
   }
   // Code-unit order: keys are repository paths and identifiers, not display text.
-  return found.toSorted((a, b) => {
+  const sorted = found.toSorted((a, b) => {
     const left = entryKey(a);
     const right = entryKey(b);
     if (left === right) {
@@ -1215,7 +1419,14 @@ export const scanTransferTree = async (): Promise<ReadFinding[]> => {
     }
     return left < right ? -1 : 1;
   });
+  return { found: sorted, sources };
 };
+
+const READ_REMEDY =
+  "a limited read is not the whole set. Read everything with readAllPages, " +
+  "refuse with readBounded, name the write cap with boundedAll, show a part " +
+  "and say so with readCapped, page with readCursorPage, or take the first " +
+  "rows on purpose with readLeading";
 
 const DEFAULT_REASON = {
   "numeric-timeout":
@@ -1226,8 +1437,25 @@ const DEFAULT_REASON = {
     "A headers-only fetch timeout cannot bound response body reads; consume the body with an idle-bounded reader.",
   "constant-limit":
     "Existing fixed read budget; migrate unbounded decisions and exports to readBounded or document the pagination/table-cap contract.",
+  "partial-read":
+    "Name what shows that rows were left out, or why the first ones are the answer.",
   "fixed-page-size":
     "Existing fixed page budget; prove the cursor/page input reaches this read before treating its rows as a complete result.",
+} as const satisfies Record<FindingKind, string>;
+
+const STOCK_REASONS: ReadonlySet<string> = new Set(
+  Object.values(DEFAULT_REASON),
+);
+
+const REMEDY = {
+  "numeric-timeout": "use an explicit transfer policy",
+  "total-timeout-body": "use an explicit transfer policy",
+  "headers-timeout-unbounded-body": "use an explicit transfer policy",
+  "constant-limit": READ_REMEDY,
+  "fixed-page-size": READ_REMEDY,
+  "partial-read":
+    "list it with the class partial-shown and what shows that rows were left out, " +
+    "or leading and why the first rows are the answer",
 } as const satisfies Record<FindingKind, string>;
 
 const writeBaseline = async () => {
@@ -1236,7 +1464,7 @@ const writeBaseline = async () => {
     ? parseTransferBaseline(await baselineFile.text(), LEDGER_REL)
     : undefined;
   const entries = new Map<string, BaselineEntry>();
-  for (const finding of await scanTransferTree()) {
+  for (const finding of (await scanTransferTree()).found) {
     const key = entryKey(finding);
     const existing = entries.get(key);
     if (existing !== undefined) {
@@ -1258,6 +1486,9 @@ const writeBaseline = async () => {
       kind: finding.kind,
       count: 1,
       reason,
+      ...(isRowLimit(finding) && {
+        class: previous?.class ?? READ_CLASS.unjudged,
+      }),
     });
   }
   if (baseline !== undefined) {
@@ -1283,13 +1514,11 @@ const check = async () => {
     readFileSync(path.join(REPO_ROOT, LEDGER_REL), "utf-8"),
     LEDGER_REL,
   );
-  const { unlisted, stale } = compareTransferBaseline(
-    await scanTransferTree(),
-    baseline,
-  );
+  const { found, sources } = await scanTransferTree();
+  const { unlisted, stale } = compareTransferBaseline(found, baseline);
   for (const item of unlisted) {
     console.error(
-      `${item.file}:${item.line}: ${item.kind} in ${item.function}; use an explicit transfer policy or readBounded.`,
+      `${item.file}:${item.line}: ${item.kind} in ${item.function}; ${REMEDY[item.kind]}.`,
     );
   }
   for (const item of stale) {
@@ -1303,13 +1532,67 @@ const check = async () => {
     ledgerRel: LEDGER_REL,
     repoRoot: REPO_ROOT,
     parseLedger: transferMembership,
+    // A read this guard newly sees enters once somebody has judged it.
+    reviewedEntryAdmission: {
+      type: "reasoned",
+      entries: judgedMembership(baseline),
+    },
     label: "transfer-read",
     remediation: "use the owning helper rather than increasing a budget",
   });
-  if (unlisted.length || stale.length) {
+  const unjudged = runLedgerMembershipGuard({
+    ledgerRel: LEDGER_REL,
+    repoRoot: REPO_ROOT,
+    parseLedger: unjudgedMembership,
+    label: "unjudged-read",
+    remediation: "judge the read and give it a class and its own reason",
+  });
+  const misclassified = classificationErrors({
+    entries: baseline,
+    sourceOf: (file) => readFileSync(path.join(REPO_ROOT, file), "utf-8"),
+  });
+  for (const error of misclassified) {
+    console.error(error);
+  }
+  const exportWaivers = parseExportReadWaivers(
+    readFileSync(path.join(REPO_ROOT, WAIVERS_REL), "utf-8"),
+    WAIVERS_REL,
+  );
+  const incompleteExports = [
+    ...completeRowsProofErrors(
+      new Map([...sources].filter(([file]) => API_SOURCE_RE.test(file))),
+    ),
+    ...exportReadErrors(
+      findExportReads({
+        files: [...sources.keys()].filter((file) => API_SOURCE_RE.test(file)),
+        read: (file) => sources.get(file),
+      }),
+      exportWaivers,
+    ),
+    ...waiverHoldErrors(exportWaivers, (file) => {
+      const absolute = path.join(REPO_ROOT, file);
+      return existsSync(absolute) ? readFileSync(absolute, "utf-8") : undefined;
+    }),
+  ];
+  for (const error of incompleteExports) {
+    console.error(error);
+  }
+  const waivers = runLedgerMembershipGuard({
+    ledgerRel: WAIVERS_REL,
+    repoRoot: REPO_ROOT,
+    parseLedger: exportReadWaiverKeys,
+    label: "export-read-waiver",
+    remediation: "read every row the file delivers",
+  });
+  if (
+    unlisted.length ||
+    stale.length ||
+    misclassified.length ||
+    incompleteExports.length
+  ) {
     return 1;
   }
-  return membership;
+  return membership || unjudged || waivers;
 };
 
 if (import.meta.main) {

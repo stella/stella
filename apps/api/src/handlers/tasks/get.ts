@@ -23,8 +23,8 @@ const readTaskById = createSafeHandler(
     contract: "patch",
     description:
       "Read one task in full: its own fields, its assignees with their " +
-      "users, its governed-work ownership with the most recent lifecycle " +
-      "events, its child tasks with their assignees, its links in both " +
+      "users, its governed-work ownership with its 100 most recent " +
+      "lifecycle events, its child tasks with their assignees, its links in both " +
       "directions, and who created it.",
     permissions: { workspace: ["read"] },
     accountAccess: ACCOUNT_ACCESS.sandbox,

@@ -5,6 +5,7 @@ import type { SafeDb } from "@/api/db/safe-db-types";
 import { entities } from "@/api/db/schema";
 import { readOverviewAgenda } from "@/api/handlers/workspaces/read-overview-agenda.query";
 import type { SafeId } from "@/api/lib/branded-types";
+import { readLeading } from "@/api/lib/db/read-bounded";
 import { LIMITS } from "@/api/lib/limits";
 
 type ReadOverviewHandlerProps = {
@@ -30,65 +31,46 @@ export const readOverviewHandler = async ({
             (rows) =>
               rows.at(0) ?? panic("Aggregate overview query returned no rows"),
           ),
-        tx.query.entities.findMany({
-          where: {
-            workspaceId: { eq: workspaceId },
-            kind: { ne: "folder" },
-          },
-          columns: {
-            id: true,
-            name: true,
-            kind: true,
-            status: true,
-            priority: true,
-            listItemType: true,
-            dueDate: true,
-            createdBy: true,
-            lastEditedBy: true,
-            createdAt: true,
-            updatedAt: true,
-          },
-          with: {
-            currentVersion: {
-              where: { workspaceId: { eq: workspaceId } },
-              columns: { id: true },
+        readLeading(
+          (limit) =>
+            tx.query.entities.findMany({
+              where: {
+                workspaceId: { eq: workspaceId },
+                kind: { ne: "folder" },
+              },
+              columns: {
+                id: true,
+                name: true,
+                kind: true,
+                status: true,
+                priority: true,
+                listItemType: true,
+                dueDate: true,
+                createdBy: true,
+                lastEditedBy: true,
+                createdAt: true,
+                updatedAt: true,
+              },
               with: {
-                // Select only the primary field (file first, lowest id tie-break)
-                // inside the lateral subquery so overview never hydrates every
-                // property field of each recent document.
-                fields: {
+                currentVersion: {
                   where: { workspaceId: { eq: workspaceId } },
-                  columns: { id: true, propertyId: true, content: true },
-                  orderBy: (field, { asc }) => [
-                    sql`(${field.content}->>'type' = 'file') IS TRUE DESC`,
-                    asc(field.id),
-                  ],
-                  limit: 1,
+                  columns: { id: true },
+                  with: {
+                    // Select only the primary field (file first, lowest id tie-break)
+                    // inside the lateral subquery so overview never hydrates every
+                    // property field of each recent document.
+                    fields: {
+                      where: { workspaceId: { eq: workspaceId } },
+                      columns: { id: true, propertyId: true, content: true },
+                      orderBy: (field, { asc }) => [
+                        sql`(${field.content}->>'type' = 'file') IS TRUE DESC`,
+                        asc(field.id),
+                      ],
+                      limit: 1,
+                    },
+                  },
                 },
-              },
-            },
-            createdByUser: {
-              columns: {
-                name: true,
-                email: true,
-                image: true,
-                deletedAt: true,
-              },
-            },
-            lastEditedByUser: {
-              columns: {
-                name: true,
-                email: true,
-                image: true,
-                deletedAt: true,
-              },
-            },
-            assignees: {
-              columns: {},
-              orderBy: { createdAt: "asc" },
-              limit: 1,
-              with: {
-                user: {
+                createdByUser: {
                   columns: {
                     name: true,
                     email: true,
@@ -96,12 +78,35 @@ export const readOverviewHandler = async ({
                     deletedAt: true,
                   },
                 },
+                lastEditedByUser: {
+                  columns: {
+                    name: true,
+                    email: true,
+                    image: true,
+                    deletedAt: true,
+                  },
+                },
+                assignees: {
+                  columns: {},
+                  orderBy: { createdAt: "asc" },
+                  limit: 1,
+                  with: {
+                    user: {
+                      columns: {
+                        name: true,
+                        email: true,
+                        image: true,
+                        deletedAt: true,
+                      },
+                    },
+                  },
+                },
               },
-            },
-          },
-          orderBy: { updatedAt: "desc" },
-          limit: LIMITS.overviewRecentEntities,
-        }),
+              orderBy: { updatedAt: "desc" },
+              limit,
+            }),
+          LIMITS.overviewRecentEntities,
+        ),
       ]),
       readOverviewAgenda({ tx, workspaceId }),
     ]);

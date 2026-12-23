@@ -18,6 +18,7 @@ import { toSafeId } from "@/api/lib/branded-types";
 import { cents } from "@/api/lib/money";
 import { daysUntilDate } from "@/api/lib/scouts/work-attention.logic";
 import { resolveWorkAsOf } from "@/api/lib/work-obligations/at-risk";
+import { completeRows } from "@/api/tests/helpers/complete-rows";
 import { transactionDouble } from "@/api/tests/helpers/test-transaction";
 
 // Every path that decides "which day is it" for an organization must answer
@@ -122,7 +123,7 @@ const timeEntryRow: TimeEntryExportData["rows"][number] = {
 };
 
 const exportData = (zone: TimeZoneId): TimeEntryExportData => ({
-  rows: [timeEntryRow],
+  rows: completeRows([timeEntryRow]),
   userMap: new Map([["user_1", "Alice"]]),
   timeZone: zone,
 });
