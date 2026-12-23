@@ -43,8 +43,6 @@ const { AuthenticatedUserProvider } =
   await import("@/lib/authenticated-user-context");
 const { invoiceByIdOptions } =
   await import("@/lib/workspaces/queries/invoices");
-const { transitionInvoice } =
-  await import("@/lib/workspaces/mutations/invoices");
 const { Route: invoiceRoute } =
   await import("@/routes/_protected.workspaces/$workspaceId/invoices/$invoiceId");
 
@@ -173,6 +171,8 @@ class InvoiceStatusServer {
   lostReply: LostReply | null = null;
   lostAs: LostAs = "connection";
   readable = true;
+  /** Whether opening the page first reads the invoice, as the route does. */
+  routeReads = false;
   status: InvoiceStatus;
 
   constructor(status: InvoiceStatus) {
@@ -215,6 +215,20 @@ class InvoiceStatusServer {
     return Response.json({ id: INVOICE_ID });
   }
 }
+
+/** Runs the route's own loader, which is typed for the whole app's router. */
+const loadInvoiceRoute = async (
+  queryClient: InstanceType<typeof QueryClient>,
+  params: { workspaceId: string; invoiceId: string },
+): Promise<void> => {
+  const loader: unknown = invoiceRoute.options.loader;
+  if (typeof loader !== "function") {
+    return panic("The invoice route declares a loader");
+  }
+  await Reflect.apply(loader, undefined, [
+    { context: { queryClient }, params },
+  ]);
+};
 
 const mountInvoice = async (
   role: "external" | "member",
@@ -320,6 +334,11 @@ const mountInvoice = async (
     getParentRoute: () => protectedRoute,
     path: "/workspaces/$workspaceId/invoices/$invoiceId",
     component,
+    loader: async ({ params }) => {
+      if (statusServer?.routeReads === true) {
+        await loadInvoiceRoute(client, params);
+      }
+    },
   });
   const elsewhere = router.createRoute({
     getParentRoute: () => protectedRoute,
@@ -990,6 +1009,7 @@ const FULL_PAGES = [
       removal: { type: "correct-only" },
     },
     offers: [
+      messages.clauses.export,
       messages.billing.invoices.send,
       messages.billing.invoices.sending.sendAgain,
       messages.billing.invoices.issueCreditNote,
@@ -1009,7 +1029,6 @@ const FULL_PAGES = [
 const STATUS_FREE_BUTTONS = new Set<string>([
   messages.common.refresh,
   messages.templates.downloadPdf,
-  messages.clauses.export,
   messages.billing.invoices.sending.revoke,
 ]);
 
@@ -1089,36 +1108,49 @@ test.each(
   },
 );
 
-test("a read that left before the change cannot settle after it", async () => {
+test("opening an invoice while its status changes shows it as out of date", async () => {
   const page = await mountStatusActions("draft");
-  const late = Promise.withResolvers<Response>();
   const { queryKey } = invoiceByIdOptions(WORKSPACE_ID, INVOICE_ID);
+  const change = Promise.withResolvers<undefined>();
+  const opening = Promise.withResolvers<Response>();
   const answer = page.server.answer.bind(page.server);
   const held = spyOn(page.server, "answer").mockImplementation(
-    async (request) =>
-      request.method === "GET" ? await late.promise : await answer(request),
+    async (request) => {
+      if (request.method !== "GET") {
+        await change.promise;
+      }
+      return await answer(request);
+    },
   );
   try {
-    const reading = page.client.refetchQueries({ queryKey, exact: true });
-    const outcome = await act(
-      async () =>
-        await transitionInvoice({
-          queryClient: page.client,
-          workspaceId: WORKSPACE_ID,
-          invoiceId: INVOICE_ID,
-          action: "finalize",
-          onFoundUndone: () => undefined,
-        }),
+    await page.press(messages.billing.invoices.finalize);
+    await act(async () => page.history.push("/elsewhere"));
+    await waitFor(() =>
+      expect(page.view.queryAllByRole("button").length).toBe(0),
     );
-    await act(async () => {
-      late.resolve(
-        Response.json({ ...invoice, status: "draft", reference: "late" }),
-      );
-      await reading;
-    });
+    page.client.removeQueries({ queryKey, exact: true });
 
-    expect(outcome.type).toBe("applied_unread");
-    expect(page.client.getQueryData(queryKey)?.reference).toBeNull();
+    // The page's read leaves before the change and answers after it.
+    page.server.readable = false;
+    page.server.routeReads = true;
+    held.mockImplementationOnce(async () => await opening.promise);
+    await act(async () => page.history.back());
+    await waitFor(() =>
+      expect(page.client.getQueryState(queryKey)?.fetchStatus).toBe("fetching"),
+    );
+    await act(async () => change.resolve(undefined));
+    await waitFor(() => expect(page.server.actions).toEqual(["finalize"]));
+    await act(async () =>
+      opening.resolve(Response.json({ ...invoice, status: "draft" })),
+    );
+
+    const notice = await page.view.findByRole("alert");
+    expect(notice.textContent).toContain(
+      messages.billing.invoices.statusOutOfDate,
+    );
+    await page.settled();
+    const finalize = await page.findButton(messages.billing.invoices.finalize);
+    expect(finalize.getAttribute("aria-disabled")).toBe("true");
   } finally {
     held.mockRestore();
     page.close();

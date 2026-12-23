@@ -21,6 +21,7 @@ import {
   reportUserVisibleError,
 } from "@/lib/errors/user-toast";
 import { useObservedMutationState } from "@/lib/idempotency/use-observed-mutation-state";
+import { subscribeQueryCacheKey } from "@/lib/react-query";
 import { expensesQueryRoot } from "@/lib/resource-query-roots.logic";
 import { toSafeId } from "@/lib/safe-id";
 import { resourceMutation } from "@/lib/workspace-realtime";
@@ -107,16 +108,36 @@ const hasReached = (
   return reached.includes(status);
 };
 
-/** Drops reads that may have left before a write and would answer its old status. */
-const cancelInvoiceReads = async (
+/**
+ * Waits out a read that may have left before a write and answer its old
+ * status. Never cancels it: a page opening the invoice may be waiting on it.
+ * A paused read has yet to leave, so it does not count.
+ */
+const settleInvoiceReads = async (
   queryClient: QueryClient,
   workspaceId: string,
   invoiceId: string,
-) =>
-  await queryClient.cancelQueries({
-    queryKey: invoicesKeys.byId(workspaceId, invoiceId),
+) => {
+  const queryKey = invoicesKeys.byId(workspaceId, invoiceId);
+  const isReading = () =>
+    queryClient.getQueryState(queryKey)?.fetchStatus === "fetching";
+  if (!isReading()) {
+    return;
+  }
+  const settled = Promise.withResolvers<undefined>();
+  const unsubscribe = subscribeQueryCacheKey({
+    queryClient,
+    queryKey,
     exact: true,
+    onStoreChange: () => {
+      if (!isReading()) {
+        settled.resolve(undefined);
+      }
+    },
   });
+  await settled.promise;
+  unsubscribe();
+};
 
 /** Reads the invoice as it is now, past the cache and any earlier read. */
 export const readCurrentInvoice = async (
@@ -124,7 +145,7 @@ export const readCurrentInvoice = async (
   workspaceId: string,
   invoiceId: string,
 ): Promise<InvoiceDetail> => {
-  await cancelInvoiceReads(queryClient, workspaceId, invoiceId);
+  await settleInvoiceReads(queryClient, workspaceId, invoiceId);
   return await queryClient.query({
     ...invoiceByIdOptions(workspaceId, invoiceId),
     staleTime: 0,
@@ -207,7 +228,7 @@ export const transitionInvoice = async ({
     isExpectedRefusal: leavesStatusOpen,
   });
   if (Result.isOk(reply)) {
-    await cancelInvoiceReads(queryClient, workspaceId, invoiceId);
+    await settleInvoiceReads(queryClient, workspaceId, invoiceId);
     return {
       type: "applied_unread",
       action,
