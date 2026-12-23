@@ -82,7 +82,7 @@ const createHarness = ({
     rowDeletes,
     selectLimits,
     sweep: async (limit?: number) => {
-      const cutoff = createTestClock().now();
+      const cutoff = new Date(createTestClock().now());
       const page = await readExpiredFileComparisonUploads({
         after: null,
         cutoff,
