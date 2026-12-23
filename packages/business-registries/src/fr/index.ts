@@ -9,3 +9,7 @@ export {
   BodaccRequestError,
   BodaccValidationError,
 } from "./errors.js";
+export {
+  readRegistrationChanges,
+  type RegistrationChangesSection,
+} from "./section.js";
