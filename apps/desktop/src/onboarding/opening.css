@@ -1,0 +1,130 @@
+/* The opening of setup. Without motion it is one still picture; with it the
+ * glass comes up first, then the logo, the sentence and the button, about
+ * four seconds in all. */
+[data-opening] {
+  transition: opacity 200ms ease-out;
+}
+[data-opening="leaving"] {
+  opacity: 0;
+}
+[data-opening-words] {
+  transition: opacity 180ms ease-out;
+}
+[data-opening="leaving"] [data-opening-words] {
+  opacity: 0;
+}
+
+/* Daylight behind the glass. */
+[data-opening-light] {
+  background: radial-gradient(
+    closest-side,
+    color-mix(in oklab, var(--info) 34%, transparent),
+    transparent
+  );
+  height: 150%;
+  inset-block-start: -25%;
+  inset-inline-start: 5%;
+  position: absolute;
+  width: 70%;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  [data-opening] {
+    transition:
+      transform 950ms cubic-bezier(0.65, 0, 0.35, 1),
+      opacity 320ms ease-out 720ms;
+  }
+  [data-opening="leaving"] {
+    transform: translateX(50%);
+  }
+  [dir="rtl"] [data-opening="leaving"] {
+    transform: translateX(-50%);
+  }
+
+  [data-opening-glass] {
+    animation: opening-glass 1500ms ease-out both;
+  }
+  [data-opening-light] {
+    animation: opening-light 11s ease-in-out infinite alternate;
+  }
+  [data-opening-mark] {
+    animation:
+      opening-focus 1700ms cubic-bezier(0.33, 0, 0.2, 1) 600ms both,
+      opening-rise 1000ms cubic-bezier(0.65, 0, 0.35, 1) 2100ms both;
+  }
+  [data-opening-rib] {
+    animation: opening-rib 1300ms cubic-bezier(0.65, 0, 0.2, 1) 1000ms both;
+  }
+  [data-opening-whole] {
+    animation: opening-appear 200ms linear 2150ms both;
+  }
+  [data-opening-sentence] {
+    animation: opening-line 900ms cubic-bezier(0.22, 1, 0.36, 1) 2600ms both;
+  }
+  [data-opening-action] {
+    animation: opening-line 700ms cubic-bezier(0.22, 1, 0.36, 1) 3400ms both;
+  }
+
+  /* The first step waits until the glass has passed it. */
+  [data-after-opening] main > :last-child {
+    animation-delay: 420ms;
+  }
+  [data-after-opening] [data-setup-scene] > * {
+    animation-delay: 820ms;
+  }
+  [data-after-opening] [data-setup-scene] > :nth-child(2) {
+    animation-delay: 930ms;
+  }
+  [data-after-opening] [data-setup-scene] > :nth-child(3) {
+    animation-delay: 1040ms;
+  }
+}
+
+@keyframes opening-glass {
+  from {
+    opacity: 0;
+    transform: scale(1.06);
+  }
+}
+@keyframes opening-light {
+  from {
+    transform: translate(-45%, 12%);
+  }
+  to {
+    transform: translate(45%, -8%);
+  }
+}
+@keyframes opening-focus {
+  from {
+    filter: blur(10px);
+    opacity: 0;
+  }
+  40% {
+    filter: blur(2.5px);
+    opacity: 0.7;
+  }
+}
+/* The logo starts alone in the middle and makes room for the sentence. */
+@keyframes opening-rise {
+  from {
+    transform: translateY(76px) scale(1.25);
+  }
+}
+/* The ribs hold their slices apart long enough to be seen, then let go. */
+@keyframes opening-rib {
+  to {
+    translate: 0;
+  }
+}
+@keyframes opening-appear {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes opening-line {
+  from {
+    filter: blur(8px);
+    opacity: 0;
+    transform: translateY(10px);
+  }
+}
