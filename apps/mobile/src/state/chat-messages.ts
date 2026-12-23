@@ -54,8 +54,8 @@ import { draftDocumentsOf } from "@/state/chat-documents";
 import type { ChatDraftDocument } from "@/state/chat-documents";
 import { storedTurnFailure } from "@/state/chat-failure";
 import { storedLimitResetsAt } from "@/state/chat-limit-reminder";
-import { localRunTargetOf, pendingInputOf } from "@/state/chat-pending-input";
-import type { LocalRunTarget, PendingInput } from "@/state/chat-pending-input";
+import { pendingInputOf } from "@/state/chat-pending-input";
+import type { PendingInput } from "@/state/chat-pending-input";
 import {
   chatThreadAccessSchema,
   chatThreadAuthorshipSchema,
@@ -245,15 +245,13 @@ export const contextNoticeIn = (
 
 /**
  * What answers the thread's latest message again once its answer failed:
- * that message as the thread stores it, and the computer target the thread's
- * turns run on, if they run on the person's computer.
+ * that message as the thread stores it.
  */
 export type ChatRetry = {
   /** The answer that failed, which the new one replaces. */
   readonly answerId: string;
   readonly messageId: string;
   readonly parts: readonly unknown[];
-  readonly runTarget: LocalRunTarget | undefined;
 };
 
 /**
@@ -274,11 +272,6 @@ export type ChatMessagesPage = {
   readonly retry: ChatRetry | null;
   /** Where the thread's turns run: on stella's model path, or a computer. */
   readonly runTargetKind: ChatRunTarget["kind"];
-  /**
-   * The computer target the thread's turns run on, when they run on the
-   * person's computer: what an edit names, as a regeneration does.
-   */
-  readonly localRunTarget: LocalRunTarget | undefined;
   /** How the reader reaches the thread: as its owner, or through a share. */
   readonly access: ChatThreadAccess;
   /**
@@ -385,10 +378,7 @@ export const toChatEntry = (message: StoredMessage): ChatEntry | undefined => {
  * failed, for the person's message it answered, which is then the thread's
  * latest.
  */
-const retryOf = (
-  messages: readonly StoredMessage[],
-  runTarget: unknown,
-): ChatRetry | null => {
+const retryOf = (messages: readonly StoredMessage[]): ChatRetry | null => {
   const last = messages.at(-1);
   if (
     last?.role !== "assistant" ||
@@ -403,7 +393,6 @@ const retryOf = (
         answerId: last.id,
         messageId: asked.id,
         parts: asked.parts,
-        runTarget: localRunTargetOf(runTarget),
       };
 };
 
@@ -472,12 +461,11 @@ const toPage = (
   runTargetKind: v.is(chatRunTargetSchema, page.runTarget)
     ? page.runTarget.kind
     : CHAT_RUN_TARGET_KIND.cloud,
-  localRunTarget: localRunTargetOf(page.runTarget),
   pendingInput: pendingInputOf({
     message: page.messages.at(-1),
     runTarget: page.runTarget,
   }),
-  retry: retryOf(page.messages, page.runTarget),
+  retry: retryOf(page.messages),
 });
 
 /**

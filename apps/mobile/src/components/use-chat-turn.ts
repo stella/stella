@@ -38,7 +38,6 @@ import { sentEntry, steeringAfterPageRead } from "@/state/chat-messages";
 import type { ChatEntry, ChatRetry } from "@/state/chat-messages";
 import { continuationOf } from "@/state/chat-pending-input";
 import type {
-  LocalRunTarget,
   PendingAnswer,
   PendingInput,
   RequestAnswerDelivery,
@@ -102,13 +101,11 @@ type StoredLink = {
 
 /**
  * An edit of a stored message: the message as the thread shows it while
- * the edit runs, the parts it is sent with, and the computer target of a
- * thread whose turns run on the person's computer.
+ * the edit runs, and the parts it is sent with.
  */
 type ChatEdit = {
   readonly question: ChatEntry;
   readonly parts: readonly unknown[];
-  readonly runTarget: LocalRunTarget | undefined;
 };
 
 /** What a paused turn waits for, when this phone can give it. */
@@ -825,7 +822,7 @@ function turnEdit({
   turn: ReturnType<typeof useLiveTurn>;
 }) {
   return (
-    { parts, question, runTarget }: ChatEdit,
+    { parts, question }: ChatEdit,
     {
       onAccepted,
       onRefused,
@@ -857,7 +854,6 @@ function turnEdit({
           },
           parts,
           runId: randomUUID(),
-          runTarget,
           signal: opened.controller.signal,
         }),
       onRefused,

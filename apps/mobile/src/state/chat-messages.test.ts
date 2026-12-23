@@ -763,7 +763,7 @@ describe("an answer whose turn failed", () => {
     ).toBeUndefined();
   });
 
-  test("the latest page offers to answer the person's message again, on the thread's computer", async () => {
+  test("the latest page offers to answer the person's message again", async () => {
     const page = await latestPage(
       [ASKED, failedAnswer("local_runner_no_computer")],
       LOCAL,
@@ -776,16 +776,7 @@ describe("an answer whose turn failed", () => {
       answerId: "a1",
       messageId: "u1",
       parts: ASKED.parts,
-      runTarget: LOCAL,
     });
-    // A thread on stella's own models names no target.
-    expect(
-      (
-        await latestPage([ASKED, failedAnswer("provider_unavailable")], {
-          kind: "cloud",
-        })
-      )?.retry?.runTarget,
-    ).toBeUndefined();
   });
 
   test("no retry is offered once a later answer did not fail", async () => {

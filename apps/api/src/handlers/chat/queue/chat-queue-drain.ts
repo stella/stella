@@ -27,6 +27,7 @@ import { createResponseSet } from "@/api/http/context";
 import { status, unwrapStatus } from "@/api/http/status";
 import type { SafeId } from "@/api/lib/branded-types";
 import { announceChatQueueChange } from "@/api/lib/chat/chat-queue-announcement";
+import { readLocalRunApprovalCeiling } from "@/api/lib/chat/local-run-approval-ceiling";
 import { chatRunTargetOf, turnRunTarget } from "@/api/lib/chat/run-target";
 import { resolveServerStartedMember } from "@/api/lib/chat/server-started-member";
 import { lockChatThreadForTurnOnTx } from "@/api/lib/db/aggregate-lock";
@@ -198,14 +199,21 @@ const sendNextQueuedChatMessage = async ({
   // A message queued without a target (the phone's, one queued before sends
   // named theirs) runs where the thread runs now: it waits for the thread's
   // computer below, and the send is told so rather than left to guess.
-  const send = {
-    ...queued,
-    runTarget: turnRunTarget({
-      agentSandboxRequested: queued.runMode === CHAT_RUN_MODE.agent,
-      requested: queued.runTarget,
-      thread: threadRunTarget,
-    }),
-  };
+  const target = await turnRunTarget({
+    agentSandboxRequested: queued.runMode === CHAT_RUN_MODE.agent,
+    readApprovalCeiling: async () =>
+      await readLocalRunApprovalCeiling(caller.safeDb, owner.organizationId),
+    requested: queued.runTarget,
+    thread: threadRunTarget,
+  });
+  if (target.isErr()) {
+    observeFailure(target.error, {
+      sink: queuedSendFailed,
+      ctx: { feature: "chat.queue", step: "run-target", threadId },
+    });
+    return { type: "retry-later" };
+  }
+  const send = { ...queued, runTarget: target.value };
   // Every refusal below was met outside the thread lock: it holds the queue
   // only while this message is still the due head, so a pause, an edit or a
   // turn since then stands.
@@ -239,8 +247,7 @@ const sendNextQueuedChatMessage = async ({
     return { type: "held", reason: write.reason };
   };
 
-  const { runTarget } = send;
-  if (runTarget.kind !== CHAT_RUN_TARGET_KIND.cloud) {
+  if (send.runTarget.kind !== CHAT_RUN_TARGET_KIND.cloud) {
     // A message for a computer that is away waits for it instead of being
     // sent and failing; the computer's next report releases the hold.
     const route = await dependencies.routeLocalRun({
@@ -248,7 +255,7 @@ const sendNextQueuedChatMessage = async ({
         organizationId: caller.session.activeOrganizationId,
         userId: caller.user.id,
       },
-      target: runTarget,
+      target: send.runTarget,
     });
     if (Result.isError(route)) {
       return { type: "retry-later" };

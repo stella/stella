@@ -109,7 +109,6 @@ const EMPTY_PAGE: ChatMessagesPage = {
   pendingInput: null,
   retry: null,
   runTargetKind: CHAT_RUN_TARGET_KIND.cloud,
-  localRunTarget: undefined,
   // A chat this phone just started is the person's own, shared with no one.
   access: OWN_PRIVATE_ACCESS,
   authorship: { type: "owner" },
@@ -398,9 +397,6 @@ const ThreadMessages = ({
       threadId,
     });
   const [anonymized, setAnonymized] = useState(firstPage.usedAnonymization);
-  const [localRunTarget, setLocalRunTarget] = useState(
-    firstPage.localRunTarget,
-  );
   const [pending, setPending] = useState(firstPage.pendingInput);
   const [retry, setRetry] = useState(firstPage.retry);
   const [inputNotice, setInputNotice] = useState<InputNotice>();
@@ -491,7 +487,6 @@ const ThreadMessages = ({
     }
     showLatest(latest.value);
     setAnonymized(latest.value.usedAnonymization);
-    setLocalRunTarget(latest.value.localRunTarget);
     setPending(latest.value.pendingInput);
     setRetry(latest.value.retry);
     turn.steeringFromPage(latest.value.activeTurnSteering);
@@ -578,7 +573,6 @@ const ThreadMessages = ({
   });
 
   const edits = useMessageEdit({
-    localRunTarget,
     onRefused: showStoredThread,
     setEntries,
     source,
