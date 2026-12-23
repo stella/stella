@@ -1,5 +1,7 @@
 import { type QueryKey, queryOptions } from "@tanstack/react-query";
 
+import { resourceQueryOptions } from "@/lib/workspaces/resource-query-options";
+
 import {
   compareFileInBackground,
   FileComparisonError,
@@ -23,23 +25,26 @@ export const fileComparisonOptions = (
   { comparisonKey, load, onOutdated }: FileTextSource,
   file: ReviewedFile,
 ) =>
-  queryOptions({
-    queryKey: comparisonKey(file),
-    queryFn: async ({ signal }) => {
-      const { after, before, version } = await load(file, signal);
-      if (version !== file.version) {
-        // Other texts than the key names: they belong to another comparison.
-        await onOutdated?.();
-        return await Promise.reject(
-          new FileComparisonError({
-            message: "The file changed after it was listed for review",
-          }),
-        );
-      }
-      return await compareFileInBackground({ after, before });
-    },
-    // The key names both contents, so an answer never goes out of date.
-    staleTime: Infinity,
-    // Comparing thousands of lines to the same lines gains nothing.
-    structuralSharing: false,
-  });
+  resourceQueryOptions(
+    queryOptions({
+      queryKey: comparisonKey(file),
+      queryFn: async ({ signal }) => {
+        const { after, before, version } = await load(file, signal);
+        if (version !== file.version) {
+          // Other texts than the key names: they belong to another comparison.
+          await onOutdated?.();
+          return await Promise.reject(
+            new FileComparisonError({
+              message: "The file changed after it was listed for review",
+            }),
+          );
+        }
+        return await compareFileInBackground({ after, before });
+      },
+      staleTime: Infinity,
+      // Comparing thousands of lines to the same lines gains nothing.
+      structuralSharing: false,
+    }),
+    // The key names both contents, so no write makes the comparison stale.
+    { type: "independent" },
+  );
