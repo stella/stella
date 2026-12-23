@@ -14,7 +14,7 @@ import type {
 import { getAnalytics } from "@/lib/analytics/provider";
 import { api } from "@/lib/api";
 import { useMaybeAuthenticatedUser } from "@/lib/authenticated-user-context";
-import { invokeCapability } from "@/lib/capabilities/capability-request";
+import { invokeAppOnlyWrite } from "@/lib/capabilities/capability-request";
 import { unwrapApiResponse } from "@/lib/errors/api";
 import { notifyUserError } from "@/lib/errors/user-toast";
 import { optionalOrganizationSettingsOptions } from "@/lib/organization/settings-queries";
@@ -54,14 +54,13 @@ export const useCitationStyles = (): OwnCitationStyles | null => {
     // Two quick picks are stored in the order they were made.
     scope: { id: `my-citation-style:${organizationId ?? ""}` },
     mutationFn: async (style: ReleasedCitationStyleId | null) =>
-      await invokeCapability(
+      await invokeAppOnlyWrite(
         "organization-settings.my-citation-style.update",
-        async (request) =>
+        async () =>
           unwrapApiResponse(
-            await api["organization-settings"]["my-citation-style"].post(
-              { style },
-              request,
-            ),
+            await api["organization-settings"]["my-citation-style"].post({
+              style,
+            }),
           ),
       ),
     onMutate: async (style) => {

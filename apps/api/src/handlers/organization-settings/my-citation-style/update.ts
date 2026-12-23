@@ -28,11 +28,7 @@ const config = {
     "Only the caller's own copies read it, and their settings query takes the answer",
   ),
   access: "write",
-  mcp: {
-    type: "capability",
-    reason: "personal_preference",
-    consumesServices: false,
-  },
+  mcp: { type: "internal", reason: "ui_navigation_state" },
   body: v.strictObject({
     style: v.nullable(v.picklist(RELEASED_CITATION_STYLE_IDS)),
   }),

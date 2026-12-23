@@ -100,6 +100,7 @@ export type AppOnlyWriteId =
   | "organization-settings.document-designs.upload"
   | "style-sets.preview-design"
   | "organization-settings.local-runs.update"
+  | "organization-settings.my-citation-style.update"
   | "organization-settings.verification-decision-model.update"
   | "organizations.audit-export.create"
   | "organizations.leave"

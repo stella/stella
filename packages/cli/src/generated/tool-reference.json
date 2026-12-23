@@ -3001,17 +3001,6 @@
     "command": [
       "capability",
       "organization-settings",
-      "my-citation-style-update"
-    ],
-    "description": "Choose the citation style your own copied citations use in this organization, or null to follow the organization's style again.",
-    "name": "capability:organization-settings.my-citation-style.update",
-    "title": "organization-settings.my-citation-style.update"
-  },
-  {
-    "access": "write",
-    "command": [
-      "capability",
-      "organization-settings",
       "practice-jurisdictions-update"
     ],
     "description": "Add practice jurisdictions to the user's stella organization, remove others, or choose the primary one; every country you do not name stays as it is. A country already listed is skipped, and removing one that is not listed succeeds, so the same change can be sent again. Exactly one listed country is primary: the first one, until another is chosen. The change is refused whole when it would take the list over its limit.",
