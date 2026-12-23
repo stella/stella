@@ -869,6 +869,9 @@ const fixtureRuleOverrides = [
   fixtureRuleOverride("due-rows-in-laps.fixture.ts", [
     "due-rows-in-laps/due-rows-in-laps",
   ]),
+  fixtureRuleOverride("stored-cursor-owner.fixture.ts", [
+    "stored-cursor-owner/stored-cursor-owner",
+  ]),
   fixtureRuleOverride("text-mark-not-in-button.fixture.tsx", [
     "text-mark-not-in-button/text-mark-not-in-button",
   ]),
@@ -2649,6 +2652,7 @@ const config = {
     "./.oxlint-plugins/no-dom-node-poll-assertion.ts",
     "./.oxlint-plugins/review-decision-map-owner.ts",
     "./.oxlint-plugins/due-rows-in-laps.ts",
+    "./.oxlint-plugins/stored-cursor-owner.ts",
     "./.oxlint-plugins/text-mark-not-in-button.ts",
     "./.oxlint-plugins/require-safe-window-open.ts",
     "./.oxlint-plugins/require-safe-outbound-target.ts",
@@ -5402,6 +5406,17 @@ const config = {
       excludeFiles: ["**/*.test.ts"],
       rules: {
         "due-rows-in-laps/due-rows-in-laps": "error",
+      },
+    },
+    {
+      // A job reads the cursor it stored through one owner.
+      files: ["apps/api/src/lib/scheduler/**/*.ts"],
+      excludeFiles: [
+        "apps/api/src/lib/scheduler/due-row-walk.ts",
+        "**/*.test.ts",
+      ],
+      rules: {
+        "stored-cursor-owner/stored-cursor-owner": "error",
       },
     },
     {

@@ -1,10 +1,15 @@
 import { panic } from "better-result";
 import { and, eq } from "drizzle-orm";
 
+import { isUuid } from "@stll/uuid-codec";
+
 import { schedulerJobs } from "@/api/db/schema";
 import { withAggregateTransaction } from "@/api/lib/db/aggregate-lock";
 import type { Page } from "@/api/lib/pagination";
-import type { SchedulerTaskContext } from "@/api/lib/scheduler/types";
+import type {
+  SchedulerJob,
+  SchedulerTaskContext,
+} from "@/api/lib/scheduler/types";
 import { recordSystemAudit } from "@/api/lib/system-audit/record";
 
 /** The key of a job's payload that holds where its next run starts. */
@@ -40,6 +45,11 @@ type WalkDueRowsOptions<Row, Cursor> = {
   work: (rows: Row[]) => Promise<void>;
 };
 
+type StoredCursorOwner = {
+  job: Pick<SchedulerJob, "id">;
+  logger: Pick<SchedulerTaskContext["logger"], "warn">;
+};
+
 type StoredCursorOptions<Cursor> = {
   stored: unknown;
   decode: (stored: unknown) => Cursor | null;
@@ -48,9 +58,10 @@ type StoredCursorOptions<Cursor> = {
 /**
  * Where the last run stopped. A stored value this version cannot read starts
  * a new lap: the job keeps its payload, so failing on it would fail every run.
+ * A job may use it only when meeting its rows again is harmless.
  */
 export const readStoredCursor = <Cursor>(
-  { job, logger }: Pick<DueRowWalkContext, "job" | "logger">,
+  { job, logger }: StoredCursorOwner,
   { stored, decode }: StoredCursorOptions<Cursor>,
 ): Cursor | null => {
   if (stored === null || stored === undefined) {
@@ -64,6 +75,12 @@ export const readStoredCursor = <Cursor>(
   }
   return cursor;
 };
+
+/** Reads a stored row id; null when the value is no id. */
+export const rowIdCursor =
+  <Id>(brand: (id: string) => Id) =>
+  (stored: unknown): Id | null =>
+    typeof stored === "string" && isUuid(stored) ? brand(stored) : null;
 
 /** False when another runner took the job over. */
 const storeCursor = async (
