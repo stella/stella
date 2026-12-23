@@ -55,6 +55,8 @@ export type InvoiceIssueDocument = {
   lines: readonly {
     vatTreatment: VatTreatment;
     exemptionReason: string | null;
+    /** `outdated` when the invoice's seller, buyer or date now decide another VAT. */
+    vatDecision: "current" | "outdated";
   }[];
 };
 
@@ -230,6 +232,15 @@ export const invoiceIssueBlockers = (
     blockers.push({
       code: "invoice_number_series_missing",
       ...INVOICE_ISSUE_BLOCKERS.invoice_number_series_missing,
+    });
+  }
+  if (
+    document.issuance === "first" &&
+    document.lines.some((line) => line.vatDecision === "outdated")
+  ) {
+    blockers.push({
+      code: "invoice_line_vat_outdated",
+      ...INVOICE_ISSUE_BLOCKERS.invoice_line_vat_outdated,
     });
   }
   const { seller } = document;

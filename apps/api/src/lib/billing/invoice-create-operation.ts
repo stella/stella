@@ -28,6 +28,10 @@ import {
   validateInvoiceDocument,
 } from "@/api/lib/billing/invoice-document-type";
 import {
+  draftVatDate,
+  invoiceLineVat,
+} from "@/api/lib/billing/invoice-line-vat";
+import {
   attachedEntryLineDrafts,
   type AttachedEntryLineDraftsOptions,
   creditLineDraft,
@@ -37,11 +41,7 @@ import {
   manualLineDraft,
   recalculateInvoiceTotals,
 } from "@/api/lib/billing/invoice-lines";
-import {
-  draftVatDate,
-  invoiceLineVat,
-  resolveInvoicePrefill,
-} from "@/api/lib/billing/invoice-prefill";
+import { resolveInvoicePrefill } from "@/api/lib/billing/invoice-prefill";
 import {
   buyerSnapshotOf,
   type InvoiceBuyerSnapshot,

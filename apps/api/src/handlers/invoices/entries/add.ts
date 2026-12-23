@@ -20,6 +20,7 @@ import type { AuditEvent } from "@/api/lib/audit-log";
 import { UNPRICED_TIME_ENTRY_CURRENCY } from "@/api/lib/billing-constants";
 import { flatFeeInvoiceRefusal } from "@/api/lib/billing/invoice-arrangements";
 import { INVOICE_ENTRIES_MODIFIED_MESSAGE } from "@/api/lib/billing/invoice-concurrent-modification";
+import { resolveDraftLineVat } from "@/api/lib/billing/invoice-line-vat";
 import {
   attachedEntryLineDrafts,
   checkInvoiceLineCapacity,
@@ -27,7 +28,6 @@ import {
   recalculateInvoiceTotals,
   requireDraftInvoiceForEntryChanges,
 } from "@/api/lib/billing/invoice-lines";
-import { resolveDraftLineVat } from "@/api/lib/billing/invoice-prefill";
 import { invoiceTotalMoneyResponse } from "@/api/lib/billing/response-schemas";
 import { guardRunningTimeEntries } from "@/api/lib/billing/time-entry-running";
 import type { SafeId } from "@/api/lib/branded-types";

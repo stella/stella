@@ -21,7 +21,7 @@ import {
 import { invoiceRealtimeUpdates } from "@/api/handlers/realtime-resource-sets";
 import { ACCOUNT_ACCESS, createSafeHandler } from "@/api/lib/api-handlers";
 import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
-import type { FieldDiffs } from "@/api/lib/audit-log";
+import type { AuditRecorder, FieldDiffs } from "@/api/lib/audit-log";
 import {
   advanceDeductionsInputSchema,
   applyAdvanceDeductionChange,
@@ -33,6 +33,7 @@ import {
   tInvoiceDocumentType,
   validateInvoiceDocument,
 } from "@/api/lib/billing/invoice-document-type";
+import { redecideDraftLineVat } from "@/api/lib/billing/invoice-line-vat";
 import { recalculateInvoiceTotals } from "@/api/lib/billing/invoice-lines";
 import { invoiceInMatter } from "@/api/lib/billing/invoice-scope";
 import type { SafeId } from "@/api/lib/branded-types";
@@ -94,6 +95,16 @@ const BUYER_FIELDS = [
   "buyerCity",
   "buyerPostalCode",
   "buyerCountry",
+] as const;
+
+/** The fields that decide the VAT of a draft's lines. */
+const VAT_FIELDS = [
+  "sellerProfileId",
+  "buyerVatId",
+  "buyerCountry",
+  "invoiceDate",
+  "taxableSupplyDate",
+  "documentType",
 ] as const;
 
 const invoiceParamsSchema = workspaceParams({
@@ -357,6 +368,69 @@ const sellerProfileIsAvailable = async (
   return profile !== undefined;
 };
 
+type SettleDraftAmountsOptions = {
+  scope: { invoiceId: SafeId<"invoice">; workspaceId: SafeId<"workspace"> };
+  /** The draft before the update, with the document type after it. */
+  existing: NonNullable<Awaited<ReturnType<typeof lockInvoiceInStatus>>>;
+  vatChanges: Partial<
+    Pick<typeof invoices.$inferSelect, (typeof VAT_FIELDS)[number]>
+  >;
+  deductionChange: Parameters<typeof applyAdvanceDeductionChange>[1];
+  signChanged: boolean;
+  organizationId: SafeId<"organization">;
+  now: Date;
+  recordAuditEvent: AuditRecorder;
+};
+
+/**
+ * Brings the deductions, the lines' VAT and the totals in line with the
+ * updated draft. An invoice issued before keeps the VAT it was issued with.
+ */
+const settleDraftAmounts = async (
+  tx: Transaction,
+  {
+    scope,
+    existing,
+    vatChanges,
+    deductionChange,
+    signChanged,
+    organizationId,
+    now,
+    recordAuditEvent,
+  }: SettleDraftAmountsOptions,
+): Promise<Result<void, HandlerError>> => {
+  const written = await applyAdvanceDeductionChange(tx, deductionChange, {
+    ...scope,
+    now,
+    recordAuditEvent,
+  });
+  if (written.isErr()) {
+    return Result.err(written.error);
+  }
+  const lineVat =
+    existing.finalizedAt !== null || Object.keys(vatChanges).length === 0
+      ? Result.ok("unchanged" as const)
+      : await redecideDraftLineVat(tx, {
+          invoiceId: scope.invoiceId,
+          organizationId,
+          draft: { ...existing, ...vatChanges },
+          now,
+        });
+  if (lineVat.isErr()) {
+    return Result.err(lineVat.error);
+  }
+  if (
+    !signChanged &&
+    lineVat.value === "unchanged" &&
+    deductionChange.type === "unchanged"
+  ) {
+    return Result.ok(undefined);
+  }
+  return (await recalculateInvoiceTotals(tx, scope, now, recordAuditEvent)).map(
+    () => undefined,
+  );
+};
+
 const updateInvoice = createSafeHandler(
   {
     effect: "write",
@@ -379,6 +453,9 @@ const updateInvoice = createSafeHandler(
       "advance of the same seller, client, matter and currency; [] removes them. " +
       "Only a draft that was never finalized can set or clear them: a reverted " +
       "invoice keeps the deductions it was issued with. " +
+      "Sending the seller, buyer VAT ID, buyer country, invoice date or taxable " +
+      "supply date, also unchanged, decides the VAT of the lines again; a line " +
+      "whose VAT was set to something else keeps it. " +
       "invoices.get lists the eligible ones as deductibleAdvances. The deduction is " +
       "split across the advance's VAT rates and takes the VAT it stated, and the " +
       "invoice's totals and amount due are its lines minus the deductions; refusals " +
@@ -538,24 +615,18 @@ const updateInvoice = createSafeHandler(
 
           const scope = { invoiceId: params.invoiceId, workspaceId };
           const updated = await updateDraftRow(tx, { ...scope, set });
-          const written = await applyAdvanceDeductionChange(
-            tx,
-            deductionChange.value,
-            { ...scope, now: set.updatedAt, recordAuditEvent },
-          );
-          if (written.isErr()) {
-            return Result.err(written.error);
-          }
-          if (signChanged || deductionChange.value.type === "replace") {
-            const totals = await recalculateInvoiceTotals(
-              tx,
-              scope,
-              set.updatedAt,
-              recordAuditEvent,
-            );
-            if (totals.isErr()) {
-              return Result.err(totals.error);
-            }
+          const settled = await settleDraftAmounts(tx, {
+            scope,
+            existing: { ...existing, documentType },
+            vatChanges: pickDefined(body, VAT_FIELDS),
+            deductionChange: deductionChange.value,
+            signChanged,
+            organizationId: session.activeOrganizationId,
+            now: set.updatedAt,
+            recordAuditEvent,
+          });
+          if (settled.isErr()) {
+            return Result.err(settled.error);
           }
           const row = updated.at(0);
           if (!row) {

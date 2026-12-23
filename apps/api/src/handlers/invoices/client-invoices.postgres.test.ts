@@ -361,6 +361,7 @@ if (!databaseUrl || !runPostgres) {
         unitPrice: cents(100),
         vatRateBps: 2100,
         vatTreatment: "domestic_vat",
+        vatBasis: "decided",
         exemptionReason: null,
       });
       if (draft.isErr()) {

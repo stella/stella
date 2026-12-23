@@ -198,6 +198,9 @@ export const NUMBER_SERIES_DOCUMENT_TYPES = [
   "credit_note",
 ] as const;
 
+/** Parties of the blockers that no provision requires: what stella itself needs. */
+type InvoiceSetupBlockerParty = "settings" | "lines";
+
 /**
  * Why an invoice cannot be issued yet, keyed by the refusal `code` issuing
  * answers with. Each names the record that supplies what is missing and its
@@ -231,13 +234,17 @@ export const INVOICE_ISSUE_BLOCKERS = {
     field: "taxableSupplyDate",
   },
   invoice_original_missing: { party: "invoice", field: "originalInvoice" },
+  invoice_line_vat_outdated: { party: "lines", field: "vat" },
   invoice_exemption_reason_missing: {
     party: "invoice",
     field: "exemptionReason",
   },
 } as const satisfies Record<
   string,
-  { party: "settings" | "seller" | "buyer" | "invoice"; field: string }
+  {
+    party: InvoiceSetupBlockerParty | "seller" | "buyer" | "invoice";
+    field: string;
+  }
 >;
 
 export type InvoiceIssueBlockerCode = keyof typeof INVOICE_ISSUE_BLOCKERS;
@@ -265,10 +272,10 @@ export type InvoiceIssueRule = (typeof INVOICE_ISSUE_RULES)[number];
 type InvoiceIssueBlockerOf<TCode extends InvoiceIssueBlockerCode> =
   TCode extends InvoiceIssueBlockerCode
     ? (typeof INVOICE_ISSUE_BLOCKERS)[TCode] extends {
-        party: "settings";
+        party: infer TParty extends InvoiceSetupBlockerParty;
         field: infer TField;
       }
-      ? { code: TCode; party: "settings"; field: TField }
+      ? { code: TCode; party: TParty; field: TField }
       : (typeof INVOICE_ISSUE_BLOCKERS)[TCode] extends {
             party: infer TParty;
             field: infer TField;
@@ -290,7 +297,7 @@ export type InvoiceIssueBlocker =
 /** A particular the law requires on the document that it does not carry. */
 export type InvoiceParticularBlocker = Exclude<
   InvoiceIssueBlocker,
-  { party: "settings" }
+  { party: InvoiceSetupBlockerParty }
 >;
 
 export type InvoiceParticularCode = InvoiceParticularBlocker["code"];
@@ -333,6 +340,15 @@ export const INVOICE_LINE_SOURCES = [
 ] as const;
 
 export type InvoiceLineSource = (typeof INVOICE_LINE_SOURCES)[number];
+
+/**
+ * Where a line's VAT comes from: `decided` follows the invoice's seller, buyer
+ * and date; `stated` was set by a person, or repeats the line a credit note
+ * credits, and stays as it is.
+ */
+export const INVOICE_LINE_VAT_BASES = ["decided", "stated"] as const;
+
+export type InvoiceLineVatBasis = (typeof INVOICE_LINE_VAT_BASES)[number];
 
 export const INVOICE_LINE_SOURCE = {
   MANUAL: "manual",
