@@ -1,4 +1,4 @@
-import type { Locator, Page } from "@playwright/test";
+import type { Locator, Page, Route } from "@playwright/test";
 import { panic } from "better-result";
 
 import {
@@ -119,11 +119,16 @@ const assertRenameKeepsHeight = async ({
 }) => {
   const reached = Promise.withResolvers<undefined>();
   const release = Promise.withResolvers<undefined>();
-  await page.route(renameUrl, async (route) => {
+  const continued = Promise.withResolvers<undefined>();
+  let intercepted = false;
+  const holdRename = async (route: Route) => {
+    intercepted = true;
     reached.resolve(undefined);
     await release.promise;
     await route.continue();
-  });
+    continued.resolve(undefined);
+  };
+  await page.route(renameUrl, holdRename, { times: 1 });
   try {
     const row = nestedRow(page);
     await expect(row).toBeVisible(ready);
@@ -141,7 +146,11 @@ const assertRenameKeepsHeight = async ({
     ).toBe(heightBefore);
   } finally {
     release.resolve(undefined);
-    await page.unroute(renameUrl);
+    if (intercepted) {
+      await continued.promise;
+    } else {
+      await page.unroute(renameUrl, holdRename);
+    }
   }
   await expect(treeRow(page, "renamed.md")).toBeVisible(ready);
   expect(

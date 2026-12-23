@@ -2274,12 +2274,12 @@ const moveSkillNodesToFolder = ({
   onProblem,
 }: {
   clearSelection: () => void;
-  finishMove: (folders: { from: string; to: string }[]) => void;
+  finishMove: (folders: SkillPathMove[]) => void;
   folder: string | null;
   ids: string[];
   mutate: (payload: {
-    moves: { from: string; to: string }[];
-    folders: { from: string; to: string }[];
+    moves: SkillPathMove[];
+    folders: SkillPathMove[];
   }) => void;
   nodes: FileTreeNode[];
   onProblem: (problem: SkillTreePlanProblem) => void;
