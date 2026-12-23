@@ -10,6 +10,8 @@ import {
 import { tmpdir } from "node:os";
 import path from "node:path";
 
+import marketingConfig from "../packages/playwright-tools/src/marketing-config";
+
 const ROOT = path.resolve(import.meta.dir, "..");
 const ARTIFACT = "e2e-web-build";
 
@@ -143,4 +145,28 @@ test("the wait ends early once every web build job ended without success", () =>
     "Every web build job ended (skipped failure)",
   );
   expect(result.exitCode).toBe(1);
+});
+
+test("a capture that waits for a missing control ends inside its job", () => {
+  const workflow: unknown = Bun.YAML.parse(
+    readFileSync(
+      path.join(ROOT, ".github/workflows/marketing-screenshots.yml"),
+      "utf-8",
+    ),
+  );
+  const jobs = isRecord(workflow) ? workflow["jobs"] : undefined;
+  const check = isRecord(jobs) ? jobs["check"] : undefined;
+  const jobMinutes = isRecord(check) ? Number(check["timeout-minutes"]) : 0;
+  // Setup, seeding and the diagnostics upload share the job with the capture.
+  const setupMinutes = 6;
+
+  const { globalTimeout = 0, timeout = 0, use } = marketingConfig;
+  expect(globalTimeout).toBeGreaterThan(0);
+  expect(globalTimeout).toBeLessThanOrEqual(
+    (jobMinutes - setupMinutes) * 60_000,
+  );
+  // Playwright reads 0 as "no limit".
+  expect(use?.actionTimeout ?? 0).toBeGreaterThan(0);
+  expect(use?.navigationTimeout ?? 0).toBeGreaterThan(0);
+  expect(use?.actionTimeout ?? 0).toBeLessThan(timeout);
 });
