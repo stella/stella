@@ -4411,7 +4411,7 @@
   {
     "access": "read",
     "command": ["capability", "time-entries", "csv-export"],
-    "description": "Export a matter's client time entries as CSV text, one row per entry with date, timekeeper name, activity group, work item, minutes, rate, amount, billable flag, status, task and activity codes, and narratives. Filter by date-worked range, status, and work item. Unlike the LEDES export this includes non-billable and written-off entries; the row count is capped.",
+    "description": "Export all of a matter's client time entries as CSV text, one row per entry with date, timekeeper name, activity group, work item, minutes, rate, amount, billable flag, status, task and activity codes, and narratives. Filter by date-worked range, status, and work item. Unlike the LEDES export this includes non-billable and written-off entries.",
     "name": "capability:time-entries.csv.export",
     "title": "time-entries.csv.export"
   },
@@ -4439,7 +4439,7 @@
   {
     "access": "read",
     "command": ["capability", "time-entries", "ledes-export"],
-    "description": "Export a matter's client time entries as a LEDES 1998B e-billing file. Only billable, charged, not-written-off entries are included, so the selection is narrower than the CSV export of the same filters. Refused when an included entry has no effective rate, or when the selection spans more than one currency, which the format cannot represent.",
+    "description": "Export all of a matter's client time entries as one LEDES 1998B e-billing file. Only billable, charged, not-written-off entries are included, so the selection is narrower than the CSV export of the same filters. Refused when an included entry has no effective rate, or when the selection spans more than one currency, which the format cannot represent.",
     "name": "capability:time-entries.ledes.export",
     "title": "time-entries.ledes.export"
   },
