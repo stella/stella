@@ -14,7 +14,7 @@ import { expect, test as base } from "./test";
 const MEMBER_EMAIL = "alice@stella.dev";
 
 const sessionSchema = v.object({
-  user: v.object({ id: v.string() }),
+  user: v.object({ id: v.string(), name: v.string(), email: v.string() }),
   session: v.object({ activeOrganizationId: v.string() }),
 });
 

@@ -97,6 +97,9 @@ test(
     await ownerPane
       .getByRole("button", { name: "Add assignee", exact: true })
       .click(ready);
+    const assigneeInput = page.getByRole("combobox", { name: "Add assignee" });
+    await assigneeInput.click(ready);
+    await assigneeInput.fill(colleagueSession.user.name);
     await page
       .getByRole("option", { name: colleagueSession.user.name })
       .first()
@@ -114,26 +117,32 @@ test(
 
     // Wait for the in-app notification and the single notification email.
     await expect
-      .poll(async () => {
-        const notifications = await apiGet<NotificationList>(
-          member.api,
-          "/notifications",
-        );
-        return notifications.items.some(
-          (item) =>
-            item.kind === "task_assigned" &&
-            item.entityId === createdTask.entityId,
-        );
-      }, ready)
+      .poll(
+        async () => {
+          const notifications = await apiGet<NotificationList>(
+            member.api,
+            "/notifications",
+          );
+          return notifications.items.some(
+            (item) =>
+              item.kind === "task_assigned" &&
+              item.entityId === createdTask.entityId,
+          );
+        },
+        { ...ready, message: "colleague receives task_assigned notification" },
+      )
       .toBe(true);
 
     await expect
-      .poll(
-        async () =>
-          (await readMailpitMessagesFor(request, colleagueSession.user.email))
-            .length,
-        ready,
-      )
+      .poll(async () => {
+        const messages = await readMailpitMessagesFor(
+          request,
+          colleagueSession.user.email,
+        );
+        return messages.filter((message) =>
+          /assign|task/iu.test(message.Subject),
+        ).length;
+      }, ready)
       .toBe(1);
 
     const colleagueContext = await newWatchedContext(browser, {

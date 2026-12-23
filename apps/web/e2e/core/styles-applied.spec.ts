@@ -270,7 +270,10 @@ test(
     const downloadedStyles =
       (await downloadedZip.entry("word/styles.xml")?.text()) ??
       panic("Downloaded DOCX is missing word/styles.xml");
-    expect(downloadedStyles).toContain(CUSTOM_STYLE_ID);
+    expect(
+      downloadedStyles,
+      "downloaded DOCX includes the imported custom style",
+    ).toContain(CUSTOM_STYLE_ID);
     expect(downloadedStyles).toContain(CUSTOM_STYLE_FONT);
 
     const headerEntries = downloadedZip

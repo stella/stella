@@ -149,6 +149,10 @@ test(
       ready,
     );
     const restoredStored = await readMatter();
+    expect(
+      restoredStored.status,
+      "unarchived matter returns to active status",
+    ).toBe("active");
     expect(restoredStored).toMatchObject({
       id: matter.id,
       name: EDITED_NAME,
@@ -156,6 +160,16 @@ test(
       status: "active",
       client: { id: client.id, displayName: client.displayName },
     });
+
+    // Establish that the matter is indexed in search before deleting it.
+    await expect
+      .poll(async () => {
+        const searched = await apiPost<SearchResult>(request, "/search", {
+          query: EDITED_NAME,
+        });
+        return searched.hits.some((hit) => hit.workspaceId === matter.id);
+      }, ready)
+      .toBe(true);
 
     // Delete the matter and confirm it is gone from lists and search while the contact stays.
     await page.getByRole("button", { name: "Matter info" }).click(ready);

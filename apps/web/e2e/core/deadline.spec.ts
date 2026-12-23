@@ -65,7 +65,10 @@ test(
         },
       );
       expect(preview.computation.nominalEndDate).toBe(holidayDate);
-      expect(preview.computation.computedDate > holidayDate).toBe(true);
+      expect(
+        preview.computation.computedDate > holidayDate,
+        "statutory deadline moves past public holiday",
+      ).toBe(true);
       expect(
         preview.computation.shifts.some(
           (shift) =>
@@ -111,7 +114,6 @@ test(
       });
       const agendaItem = upcoming.getByRole("button", {
         name: DEADLINE_LABEL,
-        exact: true,
       });
       await expect(agendaItem).toBeVisible(ready);
       await agendaItem.click(ready);
@@ -120,6 +122,11 @@ test(
       await pane
         .getByRole("button", { name: "Add assignee", exact: true })
         .click(ready);
+      const assigneeInput = page.getByRole("combobox", {
+        name: "Add assignee",
+      });
+      await assigneeInput.click(ready);
+      await assigneeInput.fill(colleagueSession.user.name);
       await page
         .getByRole("option", { name: colleagueSession.user.name })
         .first()

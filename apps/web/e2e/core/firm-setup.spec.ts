@@ -192,17 +192,24 @@ test(
 
     // 5. Verify the next matter and invoice use the configured numbering, VAT and seller.
     const client = await createBilledClient(request);
+    const beforeCreate = Temporal.Now.plainDateISO("UTC");
     const matter = await createBilledMatter(request, {
       label: "corporate-advisory",
       clientId: client.id,
     });
+    const afterCreate = Temporal.Now.plainDateISO("UTC");
     const storedMatter = await apiGet<WorkspaceDetail>(
       request,
       `/workspaces/${matter.id}`,
     );
-    const today = Temporal.Now.plainDateISO("UTC");
-    const expectedPrefix = `${today.year}-${String(today.month).padStart(2, "0")}/`;
-    expect(storedMatter.reference.startsWith(expectedPrefix)).toBe(true);
+    const validPrefixes = [beforeCreate, afterCreate].map(
+      (date) => `${date.year}-${String(date.month).padStart(2, "0")}/`,
+    );
+    expect(
+      validPrefixes.some((prefix) => storedMatter.reference.startsWith(prefix)),
+      "next matter reference uses the configured year-month pattern",
+    ).toBe(true);
+    const today = afterCreate;
 
     const entry = await apiPut<ApiOk<"v1/time-entries/:workspaceId", "put">>(
       request,

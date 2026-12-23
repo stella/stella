@@ -71,6 +71,10 @@ test(
       createdViewSchema,
       await createdViewResponse.json(),
     );
+    await page.waitForURL(
+      new RegExp(`/workspaces/${matter.id}/${viewId}(?:\\?|$)`, "u"),
+      ready,
+    );
 
     // Colleague sees the shared view on the matter.
     const colleagueViews = await apiGet<ViewList>(
@@ -132,7 +136,9 @@ test(
       return response;
     });
     const text = plainDocumentText(await readDocumentXml(docxBytes));
-    expect(text).toContain(ROW_ONE);
+    expect(text, "exported report DOCX contains the first view row").toContain(
+      ROW_ONE,
+    );
     expect(text).toContain(ROW_TWO);
 
     // Interruption: start a second export and delete the view while it runs.
