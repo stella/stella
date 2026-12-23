@@ -898,6 +898,41 @@ const SOURCES = [
 const UNDATED = "(Sbírka vzorů, s. 40)";
 
 describe("a name with the number of its act", () => {
+  test("a number that may open the next act of an enumeration links nothing", async () => {
+    const found = await extract({
+      locale: CZECH,
+      text: "Podle § 52 občanského zákoníku, zákona č. 90/2012 Sb. a zvyku platí.",
+    });
+    expect(
+      found.map(({ rawText, targetEli, targetProvisionAnchor }) => [
+        rawText,
+        targetEli,
+        targetProvisionAnchor,
+      ]),
+    ).toEqual([
+      ["č. 90/2012 Sb.", "eli/cz/sb/2012/90", null],
+      ["§ 52", null, null],
+    ]);
+  });
+
+  test("a changing act's number is not the changed act's", async () => {
+    for (const change of [
+      "změněného občanského zákoníku zákonem č. 460/2016 Sb.",
+      "změněného občanského zákoníku zák. č. 460/2016 Sb.",
+      "občanského zákoníku změněného zákonem č. 460/2016 Sb.",
+      "občanského zákoníku, ve znění zákona č. 460/2016 Sb.",
+      "občanského zákoníku (novela č. 460/2016 Sb.)",
+    ]) {
+      const found = await extract({
+        locale: CZECH,
+        text: `Podle § 52 ${change} platí.`,
+      });
+      expect(found.find(({ rawText }) => rawText === "§ 52")?.targetEli).toBe(
+        CZECH.eli,
+      );
+    }
+  });
+
   test("library link by a numbered name goes to that number", async () => {
     await assertProperty(
       "library link by a numbered name goes to that number",
@@ -932,12 +967,25 @@ describe("a name with the number of its act", () => {
             }),
           ),
         fc.constantFrom("§ 52", "§ 51 a § 52", "§ 51 a 52"),
-        async ({ act, changed, name, adjectives }, references) => {
+        fc.constantFrom(
+          [" ", ""],
+          [", ", ""],
+          [" (", ")"],
+          [", zákon ", ""],
+          [", zákona ", ""],
+          [", zák. ", ""],
+          [" (zákon ", ")"],
+        ),
+        async (
+          { act, changed, name, adjectives },
+          references,
+          [before, behind],
+        ) => {
           // An abbreviation takes no adjectives.
           const words = name === "OZ" ? [name] : [changed, ...adjectives, name];
           const found = await extract({
             locale: act.locale,
-            text: `Podle ${references} ${words.filter(Boolean).join(" ")} ${act.number} platí.`,
+            text: `Podle ${references} ${words.filter(Boolean).join(" ")}${before}${act.number}${behind} platí.`,
           });
           const targets = found.map(({ targetEli }) => targetEli);
           expect(targets).not.toContain(act.locale.eli);

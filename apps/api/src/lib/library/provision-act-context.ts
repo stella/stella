@@ -269,6 +269,23 @@ const compile = (profile: AdmittedProfile): ActNameReader => {
   const gazette = String.raw`${GAZETTE_NUMBER}\s*${collections}`;
   const lead = String.raw`\s*,?\s*(?:${WORD}\s+){0,2}?`;
   const adjective = adjectiveSource(profile, spellings);
+  // What may stand between a name and its number: `OSŘ (č. …`, `OSŘ, zákon
+  // č. …`. The head agrees with the name or stands in the nominative; in any
+  // other case (`změněného zákonem č. …`) the number is another act's.
+  const abbreviatedHeads = anyOf(
+    profile.titleHeads
+      .flatMap(({ forms }) => forms.filter((form) => form.endsWith(".")))
+      .map(regExpEscape),
+  );
+  const apposedHeads = anyOf(
+    profile.titleHeads
+      .flatMap(({ nominative, forms }) => [
+        nominative,
+        forms.at(1) ?? nominative,
+      ])
+      .map(regExpEscape),
+  );
+  const nameToNumber = String.raw`\s*(?:[,([]\s*)*(?:(?:${apposedHeads}${WORD_END}|${abbreviatedHeads})\s*)?`;
   const changedHead = String.raw`${adjective}\s+${heads}${WORD_END}`;
   // `OSŘ v § 12`, `OSŘ (§ 12`, `OSŘ, § 12`.
   const joined = String.raw`[\s,(]*(?:\p{L}{1,2}\s+)?$`;
@@ -302,7 +319,7 @@ const compile = (profile: AdmittedProfile): ActNameReader => {
     laterHead: new RegExp(`,|${WORD_START}${heads}${WORD_END}`, "iu"),
     gazette: new RegExp(gazette, "iu"),
     numberOfName: new RegExp(
-      String.raw`^\s*\(?\s*(?:${heads}\s*)?${NUMBER_SIGN}${gazette}`,
+      String.raw`^${nameToNumber}${NUMBER_SIGN}${gazette}`,
       "iu",
     ),
     unknownAbbreviation: new RegExp(
@@ -319,10 +336,10 @@ const compile = (profile: AdmittedProfile): ActNameReader => {
     ),
     // `novelizovaného zákona č. …` is the changed act itself. With more of
     // its name between (`novelizovaného občanského zákoníku č. …`) it is so
-    // where no other act's head precedes the number, or the end of a text cut
-    // before it.
+    // where nothing but its head precedes the number, or the end of a text
+    // cut before it. A `zák.` set apart by nothing may be the changing act.
     amendingWord: new RegExp(
-      String.raw`${WORD_START}(?!${changedHead}|(?:${adjective}\s+)+${changedHead}(?:\s+(?!${heads}${WORD_END})\p{L}+)*?\s*(?:$|${WORD_START}${NUMBER_SIGN}\d))${anyOf(profile.versionGrammar.amendmentStems.map(regExpEscape))}[\p{L}\p{M}]*`,
+      String.raw`${WORD_START}(?!${changedHead}|(?:${adjective}\s+)+${changedHead}(?:\s+(?!${heads}${WORD_END})\p{L}+)*?(?!\s*${abbreviatedHeads})${nameToNumber}(?:$|${WORD_START}${NUMBER_SIGN}\d))${anyOf(profile.versionGrammar.amendmentStems.map(regExpEscape))}[\p{L}\p{M}]*`,
       "iu",
     ),
     beforeKnownExact: new RegExp(
