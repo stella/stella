@@ -3,6 +3,7 @@ import type { Browser, Page } from "@playwright/test";
 import { panic } from "better-result";
 import { execFileSync, spawn } from "node:child_process";
 import type { ChildProcess } from "node:child_process";
+import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 
 export type DesktopAppOptions = {
@@ -12,7 +13,9 @@ export type DesktopAppOptions = {
   environment: NodeJS.ProcessEnv;
 };
 
+// desktop-journey.yml names the same port in the machine's web view policy.
 const DEBUG_PORT = 9333;
+const LOG_FILE = "legal.stella.desktop/logs/desktop.log";
 
 /** This computer outside the app: its clipboard, keyboard and screen. */
 class Computer {
@@ -87,6 +90,8 @@ class DesktopApp {
   /**
    * Starts the app and returns its Clips window. The app has no hook for
    * tests: Microsoft's web view itself listens when this process asks it to.
+   * In an app that runs as administrator the web view ignores the variable and
+   * reads only the machine's policy, which the workflow sets.
    */
   async start(): Promise<Page> {
     const child = spawn(path.resolve(this.#options.executable), [], {
@@ -102,7 +107,14 @@ class DesktopApp {
     let browser: Browser | undefined;
     await expect(async () => {
       browser = await connect();
-    }).toPass({ timeout: 60_000 });
+    })
+      .toPass({ timeout: 60_000 })
+      .catch((error: unknown) =>
+        panic(
+          `No web view listened on port ${String(DEBUG_PORT)}. ${this.#describe(child)}`,
+          error,
+        ),
+      );
     if (browser === undefined) {
       panic("The app's windows could not be reached");
     }
@@ -121,6 +133,21 @@ class DesktopApp {
       panic("The Clips window did not open");
     }
     return clips;
+  }
+
+  /** Whether the app still runs, and what it wrote about itself. */
+  #describe({ exitCode, pid, signalCode }: ChildProcess) {
+    const state =
+      exitCode === null && signalCode === null
+        ? `The app still runs as process ${String(pid)}.`
+        : `The app ended with ${String(exitCode ?? signalCode)}.`;
+    const log = path.join(
+      this.#options.environment["APPDATA"] ?? panic("APPDATA is not set"),
+      LOG_FILE,
+    );
+    return existsSync(log)
+      ? `${state} Its log:\n${readFileSync(log, "utf-8")}`
+      : `${state} It wrote no log.`;
   }
 
   /** Ends the app at once, as a crash or a power cut does. */
