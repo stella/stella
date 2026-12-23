@@ -11,7 +11,10 @@ const tags = {
   inviteAccept: "@core-invite-accept",
   memberRemoved: "@core-member-removed",
   signUp: "@core-sign-up",
+  twoFactor: "@core-two-factor",
 } as const;
+
+const listedDevices = v.array(v.object({ id: v.string() }));
 
 const listedMatters = v.object({
   workspaces: v.array(v.object({ id: v.string() })),
@@ -51,6 +54,14 @@ export const accessArea = {
       "matter",
       "navigation",
     ],
+    // The code that finishes setup, then the one that signs in.
+    [tags.twoFactor]: [
+      "enable-two-factor",
+      "verify-authenticator",
+      "verify-authenticator",
+      "end-device",
+      "devices",
+    ],
     // A refused deletion is no evidence; only the two that went through count.
     [tags.legalHold]: [
       "delete-file",
@@ -86,6 +97,22 @@ export const accessArea = {
         id: responseId("id" satisfies keyof ApiOk<"v1/workspaces", "put">),
       },
     },
+    "enable-two-factor": {
+      pattern: /^POST \/api\/auth\/two-factor\/enable$/u,
+      domain: null,
+    },
+    "verify-authenticator": {
+      pattern: /^POST \/api\/auth\/two-factor\/verify-totp$/u,
+      domain: null,
+    },
+    "end-device": {
+      pattern: /^POST \/api\/auth\/revoke-session-by-id$/u,
+      domain: null,
+      body: v.pipe(
+        v.object({ sessionId: identifier }),
+        v.transform(({ sessionId }) => ({ deviceId: sessionId })),
+      ),
+    },
     "end-membership": {
       pattern: /^POST \/api\/auth\/organization\/remove-member$/u,
       domain: null,
@@ -115,6 +142,19 @@ export const accessArea = {
   },
   reads: {
     acceptance: { pattern: /^GET \/v1\/me\/professional-use$/u },
+    // Counts only when the device that was signed out is no longer listed.
+    devices: {
+      pattern: /^GET \/api\/auth\/list-sessions$/u,
+      accepts: ({ value, targets }) => {
+        const devices = v.safeParse(listedDevices, value);
+        const ended = targets.get("deviceId");
+        return (
+          devices.success &&
+          ended !== undefined &&
+          !devices.output.some(({ id }) => id === ended)
+        );
+      },
+    },
     // Counts only when the deleted matter is no longer listed.
     matters: {
       pattern: /^GET \/v1\/workspaces$/u,

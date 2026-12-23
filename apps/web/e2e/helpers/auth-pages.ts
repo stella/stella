@@ -32,7 +32,7 @@ const readMailedCode = async (api: APIRequestContext, email: string) => {
   return v.parse(mailedCode, await response.json()).otp;
 };
 
-/** The one-time code input, which draws its own digits and has no name. */
+/** The one-time code input. Each page names it after the code it wants. */
 export const codeInput = (page: Page) =>
   page.locator('input[autocomplete="one-time-code"]');
 
