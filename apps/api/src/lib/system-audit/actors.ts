@@ -85,6 +85,7 @@ export const SYSTEM_RUN_ACTOR_COUNTS = {
     "failed",
     "terminalFailures",
   ],
+  "system:contact-extraction-upload-sweep": ["sweptUploads"],
   "system:file-comparison-sweep": ["sweptUploads"],
   "system:corpus-index-job-detail-backfill": ["movedJobs"],
   "system:case-law-parsed-input-state-backfill": ["updatedDecisions"],

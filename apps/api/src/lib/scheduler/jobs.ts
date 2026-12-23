@@ -79,6 +79,7 @@ import { PURGE_CHAT_SECRETS_TASK } from "@/api/lib/scheduler/tasks/chat-secret-r
 import { SWEEP_CHAT_SUBAGENT_RUNS_TASK } from "@/api/lib/scheduler/tasks/chat-subagent-run-retention";
 import { CHAT_THREAD_COMPACTOR_TASK } from "@/api/lib/scheduler/tasks/chat-thread-compactor";
 import { REAP_OWNERLESS_CHAT_TURNS_TASK } from "@/api/lib/scheduler/tasks/chat-turn-reaper";
+import { SWEEP_CONTACT_EXTRACTION_UPLOADS_TASK } from "@/api/lib/scheduler/tasks/contact-extraction-upload-sweep";
 import { PRUNE_CORPUS_CHANGE_LOG_TASK } from "@/api/lib/scheduler/tasks/corpus-change-log-prune";
 import { BACKFILL_CORPUS_INDEX_JOB_DETAIL_TASK } from "@/api/lib/scheduler/tasks/corpus-index-job-detail-backfill";
 import { RETAIN_CORPUS_PROJECTION_INTENTS_TASK } from "@/api/lib/scheduler/tasks/corpus-projection-intent-retention";
@@ -470,6 +471,14 @@ export const DECLARED_SCHEDULER_JOBS = [
     schedule: { type: "interval", everyMs: 5 * 60 * 1000 },
     task: RECEIVE_EMAIL_DELIVERABILITY_TASK,
     reads: "unmeasured",
+  },
+  {
+    description: "Delete expired contact extraction uploads and their rows",
+    id: "contacts.sweepExtractionUploads.hourly",
+    mode: "recurring",
+    schedule: { type: "interval", everyMs: 60 * 60 * 1000 },
+    task: SWEEP_CONTACT_EXTRACTION_UPLOADS_TASK,
+    reads: { budget: "scheduled.contacts.sweepExtractionUploads" },
   },
   {
     description: "Delete expired comparison staging objects and their rows",

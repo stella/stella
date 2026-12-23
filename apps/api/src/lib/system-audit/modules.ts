@@ -65,6 +65,8 @@ export const SYSTEM_AUDIT_MODULES = {
     "system:library-usage-recount",
   "apps/api/src/lib/scheduler/tasks/hosted-customer-erasure.ts":
     "system:hosted-customer-erasure",
+  "apps/api/src/lib/scheduler/tasks/contact-extraction-upload-sweep.ts":
+    "system:contact-extraction-upload-sweep",
   "apps/api/src/lib/uploads/file-comparison/sweep.ts":
     "system:file-comparison-sweep",
   "apps/api/src/lib/scheduler/tasks/corpus-index-job-detail-backfill.ts":

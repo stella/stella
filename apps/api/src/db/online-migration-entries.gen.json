@@ -1563,6 +1563,19 @@
     ]
   },
   {
+    "id": "indexes-contact-extraction-uploads-expiry-idx",
+    "lifecycle": "pending",
+    "type": "indexes",
+    "indexes": [
+      {
+        "name": "contact_extraction_uploads_expiry_idx",
+        "tableName": "contact_extraction_uploads",
+        "isUnique": false,
+        "definitionBody": "ON public.contact_extraction_uploads USING btree (expires_at, id)"
+      }
+    ]
+  },
+  {
     "id": "indexes-contacts-data-box-ids-idx",
     "lifecycle": "finalized",
     "type": "indexes",
