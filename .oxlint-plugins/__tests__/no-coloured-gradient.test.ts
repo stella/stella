@@ -28,11 +28,13 @@ describe.serial(RULE_NAME, () => {
       `export const _a = () => <linearGradient id="rays" />;`,
       `export const _b = () => <radialGradient id="glow" />;`,
       `export const _c = () => <LinearGradient colors={["red"]} />;`,
-      `export const _d = () => <GradientLegend />;`,
+      `export const _d = () => <Svg.RadialGradient id="glow" />;`,
+      `export const _e = '<svg><linearGradient id="rays"/></svg>';`,
+      `export const _f = () => <GradientLegend />;`,
       "",
     ].join("\n");
 
-    expect(await lint(source)).toEqual([1, 2, 3]);
+    expect(await lint(source)).toEqual([1, 2, 3, 4, 5]);
   });
 
   test("accepts fades into the surface, masks and coloured text", async () => {

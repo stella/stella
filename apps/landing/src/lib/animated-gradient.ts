@@ -60,7 +60,7 @@ const initializeGradient = (
   }
 
   // safe-html: the shared artwork is a constant of this repository.
-  container.innerHTML = flutedGlassSvg();
+  container.innerHTML = flutedGlassSvg(container.id);
 
   const svg = container.querySelector("svg");
   if (svg !== null) {

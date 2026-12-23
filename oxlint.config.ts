@@ -5390,6 +5390,7 @@ const config = {
         "apps/mobile/src/components/auth-backdrop-view.tsx",
         // Third-party logos keep their owners' colours.
         "packages/ui/src/components/brand-icons.tsx",
+        "packages/ui/src/components/fluted-glass.shared.ts",
         "packages/ui/src/components/fluted-glass.tsx",
         "packages/ui/src/components/color-picker.tsx",
         "packages/ui/src/components/hex-color-picker.tsx",

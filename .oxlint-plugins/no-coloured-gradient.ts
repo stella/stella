@@ -3,9 +3,10 @@
 // Setup and previews sit on the brand's fluted glass (`@stll/ui/fluted-glass`,
 // `calm` or `heavy`), which takes no artwork, so there is one glass. A
 // gradient of a screen's own, in CSS or drawn as an SVG, reads as another
-// product, and is the first thing a generated screen reaches for. A gradient that only fades a
-// surface into itself (a scroll edge, a mask, a skeleton's shine) carries no
-// colour and stays free.
+// product, and is the first thing a generated screen reaches for. A CSS
+// gradient that only fades a surface into itself (a scroll edge, a mask, a
+// skeleton's shine) carries no colour and stays free; a drawn one is always
+// flagged, since CSS already does the fades.
 //
 // Flagged:
 //   <div className="bg-linear-to-b from-blue-100 to-white" />
@@ -23,7 +24,7 @@
 // itself and are excluded in the config. There is no autofix: the
 // repair replaces the element.
 
-import type { Plugin } from "@oxlint/plugins";
+import type { ESTree, Plugin } from "@oxlint/plugins";
 
 import { classBaseName } from "./utils.ts";
 
@@ -67,6 +68,21 @@ const gradientFunctions = (value: string): string[] =>
 
 /** An SVG's gradients, and the native view of the same name. */
 const GRADIENT_ELEMENT = /^(?:linear|radial)gradient$/iu;
+const GRADIENT_MARKUP = /<(?:linear|radial)gradient\b/iu;
+
+/** `LinearGradient` for both `<LinearGradient>` and `<Svg.LinearGradient>`. */
+const elementName = (name: ESTree.JSXElementName): string => {
+  switch (name.type) {
+    case "JSXIdentifier":
+      return name.name;
+    case "JSXMemberExpression":
+      return name.property.name;
+    case "JSXNamespacedName":
+      return name.name.name;
+    default:
+      return "";
+  }
+};
 
 const paintsColour = (value: string): boolean => {
   if (gradientFunctions(value).some((text) => COLOURED_VALUE.test(text))) {
@@ -92,27 +108,33 @@ export default {
             "(`@stll/ui/fluted-glass`): `calm` behind steps, `heavy` to open " +
             "or close a flow. A fade may only use the surface it fades " +
             "into (`from-background`, a mask).",
+          drawnGradient:
+            "A drawn gradient is a backdrop of its own. Colour behind the " +
+            "product comes from `FlutedGlass` (`@stll/ui/fluted-glass`); " +
+            "fade a surface with a CSS mask or `from-background`.",
         },
       },
       createOnce(context) {
+        const check = (node: ESTree.Node, value: string) => {
+          if (GRADIENT_MARKUP.test(value)) {
+            context.report({ node, messageId: "drawnGradient" });
+          } else if (paintsColour(value)) {
+            context.report({ node, messageId: "colouredGradient" });
+          }
+        };
         return {
           JSXOpeningElement(node) {
-            if (
-              node.name.type === "JSXIdentifier" &&
-              GRADIENT_ELEMENT.test(node.name.name)
-            ) {
-              context.report({ node, messageId: "colouredGradient" });
+            if (GRADIENT_ELEMENT.test(elementName(node.name))) {
+              context.report({ node, messageId: "drawnGradient" });
             }
           },
           Literal(node) {
-            if (typeof node.value === "string" && paintsColour(node.value)) {
-              context.report({ node, messageId: "colouredGradient" });
+            if (typeof node.value === "string") {
+              check(node, node.value);
             }
           },
           TemplateElement(node) {
-            if (paintsColour(node.value.raw)) {
-              context.report({ node, messageId: "colouredGradient" });
-            }
+            check(node, node.value.raw);
           },
         };
       },

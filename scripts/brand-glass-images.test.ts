@@ -10,9 +10,9 @@ const REPOSITORY = path.resolve(import.meta.dir, "..");
 /** The designer's pictures the glass was drawn from, for the press to load. */
 const ORIGINAL_ARTWORK = ["stella", "gradient"].join("-");
 
-/** An icon shades a shape or two; a drawing made of this many gradients is a
+/** A logo shades a few shapes; a drawing made of this many gradients is a
  *  backdrop of its own. */
-const BACKDROP_GRADIENTS = 4;
+const BACKDROP_GRADIENTS = 8;
 
 test("every picture of the glass is rendered from the one drawing", async () => {
   expect(await readGlassRecord()).toEqual(record);
@@ -33,7 +33,7 @@ test("the original artwork is only offered on the press page", async () => {
 
 test("no app keeps a drawing of the glass of its own", async () => {
   const drawings = trackedPaths(REPOSITORY).filter((file) =>
-    file.endsWith(".svg"),
+    /\.(?:astro|css|html|svg)$/u.test(file),
   );
   const backdrops = await Promise.all(
     drawings.map(async (file) => {

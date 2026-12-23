@@ -200,20 +200,27 @@ const RAYS = [
   },
 ] as const satisfies readonly GlassRay[];
 
-const rayGradient = ({ colour, opacities }: GlassRay, index: number) => {
+const rayGradient = (
+  { colour, opacities }: GlassRay,
+  index: number,
+  scope: string,
+) => {
   const stops = OPACITY_STOPS.map(
     (offset, stop) =>
       `<stop offset="${offset}%" stop-color="${colour}" stop-opacity="${opacities[stop]}"/>`,
   );
-  return `<linearGradient id="glass-ray-${index}" x1="0" y1="0" x2="0" y2="1">${stops.join("")}</linearGradient>`;
+  return `<linearGradient id="${scope}-ray-${index}" x1="0" y1="0" x2="0" y2="1">${stops.join("")}</linearGradient>`;
 };
 
-const rayRect = ({ x }: GlassRay, index: number) =>
-  `<rect x="${x}" y="0" width="${RAY_WIDTH}" height="${HEIGHT}" fill="url(#glass-ray-${index})"/>`;
+const rayRect = ({ x }: GlassRay, index: number, scope: string) =>
+  `<rect x="${x}" y="0" width="${RAY_WIDTH}" height="${HEIGHT}" fill="url(#${scope}-ray-${index})"/>`;
 
-/** The rays as a standalone SVG document without a ground. */
-export const flutedGlassSvg = () =>
-  `<svg viewBox="0 0 ${WIDTH} ${HEIGHT}" preserveAspectRatio="none" xmlns="http://www.w3.org/2000/svg"><defs><filter id="glass-blur" x="-8%" y="-2%" width="116%" height="104%"><feGaussianBlur stdDeviation="7 2"/></filter>${RAYS.map(rayGradient).join("")}</defs><g filter="url(#glass-blur)">${RAYS.map(rayRect).join("")}</g></svg>`;
+/**
+ * The rays as an SVG without a ground. A page that inlines it more than once
+ * gives each its own `scope`, since the ids inside are the page's.
+ */
+export const flutedGlassSvg = (scope = "glass") =>
+  `<svg viewBox="0 0 ${WIDTH} ${HEIGHT}" preserveAspectRatio="none" xmlns="http://www.w3.org/2000/svg"><defs><filter id="${scope}-blur" x="-8%" y="-2%" width="116%" height="104%"><feGaussianBlur stdDeviation="7 2"/></filter>${RAYS.map((ray, index) => rayGradient(ray, index, scope)).join("")}</defs><g filter="url(#${scope}-blur)">${RAYS.map((ray, index) => rayRect(ray, index, scope)).join("")}</g></svg>`;
 
 /** The rays as an image address, for an `<img>`. */
 export const flutedGlassImageUrl = () =>
