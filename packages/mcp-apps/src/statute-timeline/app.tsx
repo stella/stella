@@ -18,6 +18,7 @@ import {
   isCurrentVersion,
   mergeHistory,
   versionWording,
+  windowEndLabel,
 } from "./model";
 import { parseStatuteTimelineHistory } from "./parse";
 import type { ProvisionVersion, StatuteTimelineHistory } from "./parse";
@@ -73,7 +74,7 @@ const Timeline = ({
         day: "numeric",
         timeZone: "UTC",
       });
-    return `${version.versionValidFrom === null ? t("timelineOpenStart") : date(version.versionValidFrom)} – ${version.versionValidTo === null ? t("timelineOpenEnd") : date(version.versionValidTo)}`;
+    return `${version.versionValidFrom === null ? t("timelineOpenStart") : date(version.versionValidFrom)} – ${windowEndLabel(version, { date, t })}`;
   };
   const select = (documentId: string) => {
     setSelectedId(documentId);

@@ -66,8 +66,10 @@ import {
   applicableKind,
   eligibleExpression,
   inForceOn,
+  isInconsistentWindowGapAt,
   legalDayAt,
   legislationVersionRefAt,
+  legislationVersionRowAt,
   notWithdrawn,
   opensBefore,
   opensOnOrBefore,
@@ -378,6 +380,18 @@ const workNeverInForce = sql`coalesce((
 ), false)`;
 
 /**
+ * Whether the latest version of the listed row's Work that opened by `asOf`
+ * has an inconsistent window: the reads by date answer that day with the gap,
+ * so an earlier wording's end does not say that the Work ended. An aggregate
+ * for the reason `workNeverInForce` gives.
+ */
+const workHasWindowGapAt = (asOf: SQLWrapper): SQL => sql`coalesce((
+  SELECT bool_or(${isInconsistentWindowGapAt(legislationVersionRowAt("work"), asOf)})
+  FROM legislation_documents AS work
+  WHERE ${sameWork}
+), false)`;
+
+/**
  * Whether the listed wording still applies on `asOf`; see
  * `LEGISLATION_LIST_VALIDITIES`. Without a day nothing is known to apply or to
  * have ended. A wording whose window covers the day but whose publisher
@@ -389,7 +403,10 @@ export const listValidity = (asOf: SQLWrapper): SQL<LegislationListValidity> =>
     WHEN ${asOf} IS NULL THEN 'unknown'
     WHEN ${inForceOn(listedRef, asOf)} THEN 'in-force'
     WHEN ${windowAppliesOn(listedRef, asOf)} THEN 'unknown'
-    WHEN ${eligibleExpression(listedRef)} THEN 'ended'
+    WHEN ${eligibleExpression(listedRef)} THEN CASE
+      WHEN ${workHasWindowGapAt(asOf)} THEN 'unknown'
+      ELSE 'ended'
+    END
     WHEN ${workNeverInForce} THEN 'never-in-force'
     ELSE 'unknown'
   END)`;

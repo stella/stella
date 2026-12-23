@@ -1978,6 +1978,7 @@
     "leadingDecision": "Juhtiv lahend",
     "leadingDecisionsExplanation": "Iga lahendi esimene viide, järjestatud viite kaalukuse järgi: kaalutud saabuvad viited, arvestades kohtu taset, viite polaarsust ja vanust.",
     "noVersionInForce": "Valitud kuupäeval ei kehtinud ükski selle õigusakti redaktsioon.",
+    "endNotStated": "lõppkuupäev märkimata",
     "openEnded": "praeguseni",
     "outline": "Sisukord",
     "outlineJumpLabel": "Liigu sättele",

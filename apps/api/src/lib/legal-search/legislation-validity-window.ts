@@ -358,6 +358,17 @@ export const legislationVersionRow = (
   language: table.language,
 });
 
+/** `legislationVersionRow` for a row bound to an alias in hand-written SQL. */
+export const legislationVersionRowAt = (
+  tableAlias: string,
+): LegislationVersionRow => ({
+  ...legislationVersionRefAt(tableAlias),
+  id: sql.raw(`${tableAlias}.id`),
+  sourceId: sql.raw(`${tableAlias}.source_id`),
+  eli: sql.raw(`${tableAlias}.eli`),
+  language: sql.raw(`${tableAlias}.language`),
+});
+
 const newerRef = legislationVersionRefAt("newer");
 
 /**

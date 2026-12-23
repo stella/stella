@@ -1978,6 +1978,7 @@
     "leadingDecision": "Pagrindinis sprendimas",
     "leadingDecisionsExplanation": "Pirmasis paminėjimas kiekviename sprendime, surikiuotas pagal citavimo autoritetą: įvertintos gaunamos citatos, atsižvelgiant į teismo rangą, citatos pobūdį ir senumą.",
     "noVersionInForce": "Pasirinktą dieną negaliojo nė viena šio akto redakcija.",
+    "endNotStated": "pabaigos data nenurodyta",
     "openEnded": "dabar",
     "outline": "Turinys",
     "outlineJumpLabel": "Pereiti prie nuostatos",

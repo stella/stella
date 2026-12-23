@@ -23,6 +23,7 @@ import { toSafeId } from "@/api/lib/branded-types";
 import { stripDangerousChars } from "@/api/lib/legal-search/corpus-sanitize";
 import { createTestPglite } from "@/api/tests/pglite-test-db";
 
+import { LEGISLATION_WINDOW_MISSING_END_CONSTRAINTS } from "./legislation-window-missing-end-constraint-validation";
 import { LEGISLATION_WORDING_PUBLICATION_CONSTRAINTS } from "./legislation-wording-publication-constraint-validation";
 
 /**
@@ -44,6 +45,15 @@ const MIGRATION_SQL = readFileSync(
 const WORDING_PUBLICATION_MIGRATION_SQL = readFileSync(
   new URL(
     "../../drizzle/20261216185608_legislation_wording_publication/migration.sql",
+    import.meta.url,
+  ),
+  "utf-8",
+);
+
+/** Widens the pairing by one basis. */
+const MISSING_END_MIGRATION_SQL = readFileSync(
+  new URL(
+    "../../drizzle/20261224122012_legislation_window_missing_end/migration.sql",
     import.meta.url,
   ),
   "utf-8",
@@ -235,11 +245,17 @@ describe("legislation expression identity columns", () => {
     );
     expect(identity).toHaveLength(4 * 3);
     expect(publication).toHaveLength(3);
+    const missingEnd = constraintStatementsOf(MISSING_END_MIGRATION_SQL);
+    expect(missingEnd).toHaveLength(1);
     for (const statement of [
       ...identity,
       'ALTER TABLE "legislation_documents" DROP CONSTRAINT "legislation_documents_wording_publication_shape"',
       ...publication,
-      ...LEGISLATION_WORDING_PUBLICATION_CONSTRAINTS.map(
+      ...missingEnd,
+      ...[
+        ...LEGISLATION_WINDOW_MISSING_END_CONSTRAINTS,
+        ...LEGISLATION_WORDING_PUBLICATION_CONSTRAINTS,
+      ].map(
         ({ tableName, constraintName }) =>
           `ALTER TABLE "${tableName}" VALIDATE CONSTRAINT "${constraintName}"`,
       ),
@@ -251,6 +267,63 @@ describe("legislation expression identity columns", () => {
       constraintNames.toSorted(),
     );
     expect(await definitions()).toEqual(fromSchema);
+  });
+
+  test("the wider pairing takes every row the former one holds, unchanged", async () => {
+    const PAIRING = "legislation_documents_window_disposition_basis_pairing";
+    const former = constraintStatementsOf(MIGRATION_SQL).filter((statement) =>
+      statement.includes(PAIRING),
+    );
+    expect(former).toHaveLength(3);
+    const pairs = Object.entries(LEGISLATION_WINDOW_DISPOSITION_BASES).flatMap(
+      ([disposition, bases]) =>
+        bases
+          .filter((basis) => basis !== "missing-end")
+          .map((basis) => ({ disposition, basis })),
+    );
+    const rolledBack = await rejectionOf(
+      db.transaction(async (tx) => {
+        for (const statement of former) {
+          await tx.execute(sql.raw(statement));
+        }
+        for (const [index, { disposition, basis }] of pairs.entries()) {
+          await tx
+            .insert(legislationDocuments)
+            .values({ ...baseRow, eli: `pair-${index}` });
+          await tx.execute(sql`
+            UPDATE legislation_documents
+               SET window_disposition = ${disposition},
+                   window_disposition_basis = ${basis}
+             WHERE eli = ${`pair-${index}`}
+          `);
+        }
+        const read = async () =>
+          (
+            await tx.execute(sql`
+              SELECT to_jsonb(d) AS row, xmin::text AS written
+                FROM legislation_documents AS d
+               ORDER BY id
+            `)
+          ).rows;
+        // The inserts leave trigger events pending, which ALTER TABLE refuses.
+        await tx.execute(sql`SET CONSTRAINTS ALL IMMEDIATE`);
+        const before = await read();
+        expect(before).toHaveLength(pairs.length + 1);
+        for (const statement of constraintStatementsOf(
+          MISSING_END_MIGRATION_SQL,
+        )) {
+          await tx.execute(sql.raw(statement));
+        }
+        await tx.execute(
+          sql.raw(
+            `ALTER TABLE "legislation_documents" VALIDATE CONSTRAINT "${PAIRING}"`,
+          ),
+        );
+        expect(await read()).toEqual(before);
+        tx.rollback();
+      }),
+    );
+    expect(rolledBack).toBeInstanceOf(TransactionRollbackError);
   });
 
   test("the lock acquisition waits at most a second per attempt, a bounded number of times", () => {

@@ -1978,6 +1978,7 @@
     "leadingDecision": "Vadošais nolēmums",
     "leadingDecisionsExplanation": "Pirmā pieminēšana katrā nolēmumā, sarindota pēc citēšanas autoritātes: svērti ienākošie citējumi, ņemot vērā tiesas līmeni, citējuma polaritāti un vecumu.",
     "noVersionInForce": "Izvēlētajā dienā neviena šā akta redakcija nebija spēkā.",
+    "endNotStated": "beigu datums nav norādīts",
     "openEnded": "šobrīd",
     "outline": "Saturs",
     "outlineJumpLabel": "Pāriet uz normu",

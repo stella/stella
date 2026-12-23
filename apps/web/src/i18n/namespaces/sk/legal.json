@@ -1978,6 +1978,7 @@
     "leadingDecision": "Kľúčové rozhodnutie",
     "leadingDecisionsExplanation": "Prvá zmienka v každom rozhodnutí, zoradená podľa citačnej autority: vážené prichádzajúce citácie so zohľadnením úrovne súdu, polarity citácie a jej veku.",
     "noVersionInForce": "K vybranému dňu nebolo účinné žiadne znenie tohto predpisu.",
+    "endNotStated": "dátum konca neuvedený",
     "openEnded": "súčasnosť",
     "outline": "Obsah",
     "outlineJumpLabel": "Prejsť na ustanovenie",
