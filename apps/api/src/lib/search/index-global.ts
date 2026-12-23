@@ -51,7 +51,6 @@ import {
   searchDocumentsAccessSql,
   workspaceSearchDocumentsAccessSql,
 } from "@/api/lib/search/contact-workspace-access-sql";
-import type { WorkspaceScopeArgs } from "@/api/lib/search/contact-workspace-access-sql";
 import {
   mapEntityHit,
   searchRankingTier,
@@ -691,13 +690,17 @@ type AggregationRow = {
 };
 
 type AggregationsSqlOptions = {
-  scope: WorkspaceScopeArgs & { organizationId: SafeId<"organization"> };
   entities: {
-    /** The filters every aggregate shares; none that a facet leaves out. */
-    candidateFilter: SQL;
+    /**
+     * `FROM … WHERE …` of the readable documents some aggregate counts: it
+     * applies no filter a facet leaves out, the matter selection included.
+     */
+    candidates: SQL;
     editorFilter: SQL;
     mimeFilter: SQL;
     typeFilter: SQL;
+    /** Narrows to the selected matters; the workspace facet leaves it out. */
+    workspaceFilter: SQL;
   } | null;
   /** `FROM … WHERE …` of the matters the workspace facet also counts. */
   matters: SQL | null;
@@ -712,7 +715,6 @@ type AggregationsSqlOptions = {
  * unchanged.
  */
 const aggregationsSql = ({
-  scope: { accessibleWorkspaceIds, organizationId, selectedWorkspaceIds },
   entities,
   matters,
 }: AggregationsSqlOptions): SQL => {
@@ -747,12 +749,8 @@ const aggregationsSql = ({
   if (entities === null) {
     return sql`SELECT * FROM ${workspaceFacet} facet ${ordered}`;
   }
-  const { candidateFilter, editorFilter, mimeFilter, typeFilter } = entities;
-  // The workspace facet ignores the selection, so every readable matter stays
-  // a candidate and the other aggregates narrow to the selected ones.
-  const workspaceFilter = sqlWhen(selectedWorkspaceIds.length > 0, () =>
-    searchDocumentsAccessSql({ accessibleWorkspaceIds, selectedWorkspaceIds }),
-  );
+  const { candidates, editorFilter, mimeFilter, typeFilter, workspaceFilter } =
+    entities;
   return sql`
     WITH matched AS MATERIALIZED (
       SELECT
@@ -761,14 +759,7 @@ const aggregationsSql = ({
         e.last_edited_by,
         document_files.mime_types,
         count(*)::int AS documents
-      FROM search_documents sd
-      LEFT JOIN entities e
-        ON e.id = sd.entity_id
-        AND e.workspace_id = sd.workspace_id
-      ${fileMimeTypesJoin}
-      WHERE sd.organization_id = ${organizationId}
-        ${candidateFilter}
-        ${searchDocumentsAccessSql({ accessibleWorkspaceIds, selectedWorkspaceIds: [] })}
+      ${candidates}
       GROUP BY sd.kind, sd.workspace_id, e.last_edited_by, document_files.mime_types
     )
     SELECT ${AGGREGATION.total}::text AS aggregate, NULL::text AS value, NULL::text AS label, coalesce(sum(sd.documents), 0)::int AS count
@@ -911,6 +902,10 @@ const readGlobalSearch = async (
   const entityWorkspaceFilter = searchDocumentsAccessSql({
     accessibleWorkspaceIds,
     selectedWorkspaceIds,
+  });
+  const entityWorkspaceFacetFilter = searchDocumentsAccessSql({
+    accessibleWorkspaceIds,
+    selectedWorkspaceIds: [],
   });
   const selectedFileFieldJoin = fileFieldJoin(mimeTypes);
   const matterWorkspaceFilter = workspaceSearchDocumentsAccessSql({
@@ -1272,17 +1267,19 @@ const readGlobalSearch = async (
     () =>
       database.execute<AggregationRow>(
         aggregationsSql({
-          scope: {
-            accessibleWorkspaceIds,
-            organizationId,
-            selectedWorkspaceIds,
-          },
           entities: aggregatesEntities
             ? {
-                candidateFilter: sql`
+                candidates: sql`
+        FROM search_documents sd
+        LEFT JOIN entities e
+          ON e.id = sd.entity_id
+          AND e.workspace_id = sd.workspace_id
+        ${fileMimeTypesJoin}
+        WHERE sd.organization_id = ${organizationId}
           ${entityTypeFacetFilter}
           ${entityUpdatedFilter}
           ${entityTextSearchFilter}
+          ${entityWorkspaceFacetFilter}
       `,
                 editorFilter: sqlWhen(
                   editedByUserIds.length > 0,
@@ -1295,6 +1292,10 @@ const readGlobalSearch = async (
                     sql`AND sd.mime_types && ${typedPgArray(mimeTypes, "text")}`,
                 ),
                 typeFilter: entityTypeFilter,
+                workspaceFilter: sqlWhen(
+                  selectedWorkspaceIds.length > 0,
+                  () => entityWorkspaceFilter,
+                ),
               }
             : null,
           matters: aggregatesMatters
@@ -1358,9 +1359,9 @@ const readGlobalSearch = async (
     limit: pageLimit,
     seen,
   });
-  const aggregated = Map.groupBy(facetRows, ({ aggregate }) => aggregate);
-  const aggregatedRows = (aggregate: Aggregation) =>
-    aggregated.get(aggregate) ?? [];
+  // One statement answers every aggregate, so one without rows counts nothing.
+  const aggregatedRows = (wanted: Aggregation) =>
+    facetRows.filter(({ aggregate }) => aggregate === wanted);
   const totalEntities = aggregatedRows(AGGREGATION.total).at(0)?.count ?? 0;
   const totalMatters = totalFrom(matterCount);
   const totalContacts = totalFrom(contactCount);
