@@ -14,10 +14,14 @@ const OPACITY_STOPS = [
   0, 3, 8, 14, 20, 27, 34, 41, 48, 55, 62, 70, 78, 86, 93, 100,
 ] as const;
 
+/** One opacity for each stop; a ray with one missing does not compile. */
+type OpacityPerStop<Stops extends readonly number[]> = {
+  readonly [Stop in keyof Stops]: number;
+};
+
 type GlassRay = {
   colour: string;
-  /** One for each of `OPACITY_STOPS`. */
-  opacities: { readonly [Stop in keyof typeof OPACITY_STOPS]: number };
+  opacities: OpacityPerStop<typeof OPACITY_STOPS>;
   x: number;
 };
 
