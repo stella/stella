@@ -441,6 +441,7 @@
     },
     "rates": {
       "addRate": "Přidat sazbu",
+      "askForRate": "Pro tento spis, osobu a datum není nastavena sazba. Požádejte správce o její nastavení, nebo zaznamenejte čas jako nefakturovatelný.",
       "createRateCard": "Vytvořit sazebník",
       "createRateTable": "Vytvořit tabulku sazeb",
       "defaultRate": "Výchozí sazba",

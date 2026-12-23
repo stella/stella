@@ -1004,6 +1004,7 @@
   "billing.quickEntry.saveAndNew": "Save and add another",
   "billing.quickEntry.viewDay": "View day",
   "billing.rates.addRate": "Add rate",
+  "billing.rates.askForRate": "No rate is set for this matter, person and date. Ask an administrator to set one, or log this time as non-billable.",
   "billing.rates.createRateCard": "Create rate card",
   "billing.rates.createRateTable": "Create rate table",
   "billing.rates.defaultRate": "Default rate",

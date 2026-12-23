@@ -441,6 +441,7 @@
     },
     "rates": {
       "addRate": "Ajouter un tarif",
+      "askForRate": "Aucun taux n’est défini pour ce dossier, cette personne et cette date. Demandez à un administrateur d’en définir un ou enregistrez ce temps comme non facturable.",
       "createRateCard": "Créer une grille tarifaire",
       "createRateTable": "Créer un barème",
       "defaultRate": "Tarif par défaut",
