@@ -3,8 +3,14 @@ import { panic, Result } from "better-result";
 import { ClientOperationError } from "@/lib/errors/client";
 import { finalizeFailureKeepsUpload } from "@/lib/workspaces/mutations/file-entity-upload.logic";
 
-/** Waits between attempts to finalize the same stored bytes. */
-export const FINALIZE_RETRY_DELAYS_MS = [1000, 2000, 4000, 8000] as const;
+/**
+ * Waits between attempts to finalize the same stored bytes. Together they
+ * outlast `FINALIZE_CLAIM_TIMEOUT_MS`: until then the server refuses to take
+ * over an attempt that was cut off.
+ */
+export const FINALIZE_RETRY_DELAYS_MS = [
+  1000, 2000, 4000, 8000, 16_000, 32_000,
+] as const;
 
 type CompleteEntityVersionUploadOptions<TResult> = {
   abort: () => Promise<void>;

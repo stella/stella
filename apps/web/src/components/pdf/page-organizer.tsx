@@ -6,7 +6,7 @@ import { extractClosestEdge } from "@atlaskit/pragmatic-drag-and-drop-hitbox/clo
 import { combine } from "@atlaskit/pragmatic-drag-and-drop/utils/combine";
 import { preserveOffsetOnSource } from "@atlaskit/pragmatic-drag-and-drop/utils/preserve-offset-on-source";
 import { setCustomNativeDragPreview } from "@atlaskit/pragmatic-drag-and-drop/utils/set-custom-native-drag-preview";
-import { useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
+import { useSuspenseQuery } from "@tanstack/react-query";
 import { panic, Result } from "better-result";
 import { useTranslations } from "use-intl";
 
@@ -76,11 +76,12 @@ import { unwrapApiResponse } from "@/lib/errors/api";
 import { ClientOperationError } from "@/lib/errors/client";
 import { readQueryResult } from "@/lib/errors/query-result";
 import { notifyUserError, notifyUserProblem } from "@/lib/errors/user-toast";
-import { fileOptions, filesKeys } from "@/lib/files/queries";
+import { fileOptions } from "@/lib/files/queries";
 import {
   ENTITY_VERSION_UPLOAD_RESULT,
   uploadEntityVersion,
 } from "@/lib/files/upload-entity-version";
+import { useRefreshEntityVersions } from "@/lib/files/use-entity-version-upload";
 import { usePDFDocument } from "@/lib/pdf/hooks/use-pdf-document";
 import { pdfDocumentKey } from "@/lib/pdf/manual-redaction.logic";
 import { drawCleanScanPage } from "@/lib/pdf/page-editor/clean-scan-canvas";
@@ -106,7 +107,6 @@ import { getCanvasSize, getDevicePixelRatio } from "@/lib/pdf/utils";
 import { downloadFile } from "@/lib/utils";
 import { createUuid } from "@/lib/uuid";
 import { workspaceOptions } from "@/lib/workspaces/queries";
-import { entityVersionsKeys } from "@/lib/workspaces/queries/entity-versions";
 
 import {
   isKnownUnrecognizedReason,
@@ -833,7 +833,7 @@ const LoadedPDFPageOrganizer = ({
   const format = useFormatter();
   const hotkeyPlatform = useHydrationSafeHotkeyPlatform();
   const analytics = useAnalytics();
-  const queryClient = useQueryClient();
+  const refreshVersions = useRefreshEntityVersions({ workspaceId, entityId });
   const savedRef = useRef(false);
   const abortRef = useRef<AbortController | null>(null);
   const uploadOwnerRef = useRef(createPageOrganizerUploadOwner());
@@ -1077,6 +1077,7 @@ const LoadedPDFPageOrganizer = ({
             uploadOwnerRef.current.cancel(pendingUpload);
             return { type: "cancelled" } as const;
           case ENTITY_VERSION_UPLOAD_RESULT.failed:
+            await refreshVersions();
             // The operation runner owns the report; it also tells an abort
             // from a refusal.
             throw uploadResult.error;
@@ -1097,12 +1098,7 @@ const LoadedPDFPageOrganizer = ({
           uploadOwnerRef.current.cancelCurrent();
           return { type: "cancelled" } as const;
         }
-        await Promise.all([
-          queryClient.invalidateQueries({
-            queryKey: entityVersionsKeys.all({ workspaceId, entityId }),
-          }),
-          queryClient.invalidateQueries({ queryKey: filesKeys.all() }),
-        ]);
+        await refreshVersions();
         if (!operationOwner.isCurrent(request)) {
           uploadOwnerRef.current.cancelCurrent();
           return { type: "cancelled" } as const;

@@ -1,17 +1,26 @@
 import { panic } from "better-result";
 import { describe, expect, test } from "bun:test";
 
+import { FINALIZE_CLAIM_TIMEOUT_MS } from "@stll/api-contract";
 import { rejectionOf } from "@stll/property-testing/rejection";
 
-import { APIError } from "@/lib/errors/api";
+import { toAPIError } from "@/lib/errors/api";
 
 import {
   completeEntityVersionUpload,
   FINALIZE_RETRY_DELAYS_MS,
 } from "./upload-entity-version.logic";
 
+// What the API client answers when the connection breaks.
 const lostReply = () =>
-  new APIError({ status: 503, transportKind: "network", message: "lost" });
+  toAPIError({
+    kind: "network",
+    status: 0,
+    value: null,
+    cause: new TypeError("lost"),
+  });
+const refusal = (status: number, message: string) =>
+  toAPIError({ status, value: { message } });
 
 /** Stores the file once, then answers finalize with each given failure. */
 const finalizeAfter = (failures: readonly Error[]) => {
@@ -119,7 +128,7 @@ describe("entity version upload completion", () => {
   });
 
   test("an unanswered finalize repeats on the stored bytes and is never aborted", async () => {
-    const inProgress = new APIError({ status: 409, message: "in progress" });
+    const inProgress = refusal(409, "in progress");
     for (const count of FINALIZE_RETRY_DELAYS_MS.keys()) {
       const failures = Array.from({ length: count + 1 }, (_, index) =>
         index === 0 ? lostReply() : inProgress,
@@ -135,15 +144,17 @@ describe("entity version upload completion", () => {
     }
   });
 
+  test("the last attempt comes after an abandoned claim can be taken over", () => {
+    expect(
+      FINALIZE_RETRY_DELAYS_MS.reduce((total, delay) => total + delay, 0),
+    ).toBeGreaterThan(FINALIZE_CLAIM_TIMEOUT_MS);
+  });
+
   test("finalize attempts end, and the last failure is reported", async () => {
     const attempts = FINALIZE_RETRY_DELAYS_MS.length + 1;
-    const { events, saved } = finalizeAfter(
-      Array.from({ length: attempts }, lostReply),
-    );
-    expect(await rejectionOf(saved)).toHaveProperty(
-      "message",
-      expect.stringContaining("lost"),
-    );
+    const failures = Array.from({ length: attempts }, lostReply);
+    const { events, saved } = finalizeAfter(failures);
+    expect(await rejectionOf(saved)).toBe(failures.at(-1));
     expect(events).toEqual([
       "put",
       ...Array.from({ length: attempts }, () => "finalize"),
@@ -151,13 +162,9 @@ describe("entity version upload completion", () => {
   });
 
   test("a refused finalize is not repeated", async () => {
-    const { events, saved, waits } = finalizeAfter([
-      new APIError({ status: 422, message: "refused" }),
-    ]);
-    expect(await rejectionOf(saved)).toHaveProperty(
-      "message",
-      expect.stringContaining("refused"),
-    );
+    const refused = refusal(422, "refused");
+    const { events, saved, waits } = finalizeAfter([refused]);
+    expect(await rejectionOf(saved)).toBe(refused);
     expect(events).toEqual(["put", "finalize"]);
     expect(waits).toEqual([]);
   });

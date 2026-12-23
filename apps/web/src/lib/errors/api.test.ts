@@ -18,6 +18,7 @@ import messages from "@/i18n/langs/en.json";
 import { userErrorFromThrown, userErrorMessage } from "@/lib/errors/user-safe";
 
 import {
+  APIError,
   isDisplayableAPIError,
   isPreviewUnavailableError,
   isUnconfirmedWriteError,
@@ -149,6 +150,17 @@ describe("transport failures", () => {
     const error = toAPIError({ status: 0, value: null, kind });
 
     expect(error.message).toBe(expectedMessage);
+  });
+
+  test("a request without an answer cannot carry a status", () => {
+    expect(
+      () =>
+        new APIError({
+          status: 503,
+          transportKind: "network",
+          message: "Lost",
+        }),
+    ).toThrow("has no status");
   });
 
   test("keeps an aborted request distinct from a network failure", () => {

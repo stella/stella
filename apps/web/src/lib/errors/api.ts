@@ -103,16 +103,34 @@ import {
 } from "@/lib/errors/localization";
 import { uploadFileTooLargeMessage } from "@/lib/files/upload-file-validation";
 
-export class APIError extends TaggedError(API_ERROR_TAG)<{
+type APIErrorFields = {
   code?: string | undefined;
   status: number;
   message: string;
   rawMessage?: string | undefined;
   details?: Record<string, unknown> | undefined;
   providerDiagnostic?: ProviderDiagnostic | undefined;
+  /**
+   * Set when no usable answer arrived. The status is then 0, except that a
+   * `protocol` failure keeps the status a proxy refused with.
+   */
   transportKind?: ApiTransportError["kind"] | undefined;
   cause?: unknown;
-}> {}
+};
+
+export class APIError extends TaggedError(API_ERROR_TAG)<APIErrorFields> {
+  constructor(fields: APIErrorFields) {
+    super(fields);
+    const { status, transportKind } = fields;
+    if (
+      transportKind !== undefined &&
+      transportKind !== "protocol" &&
+      status !== 0
+    ) {
+      panic(`A request without an answer has no status, got ${String(status)}`);
+    }
+  }
+}
 
 /** The server may have applied the write before its reply was lost. */
 export const isUnconfirmedWriteError = (
