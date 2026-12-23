@@ -366,6 +366,44 @@ const IDENTITY_EXTRAS = {
 };
 
 /**
+ * The row identity resolution matched was removed, or its identity changed,
+ * between the read that matched it and a later one.
+ */
+export const EXISTING_ROW_CHANGED = "existing-row-changed";
+
+const sameStoredValue = (left: unknown, right: unknown): boolean =>
+  left instanceof Date && right instanceof Date
+    ? left.getTime() === right.getTime()
+    : left === right;
+
+/** Every field of `values` holds the same value in `row`. */
+const holdsStoredValues = (row: object, values: object): boolean =>
+  Object.entries(values).every(([key, value]) => {
+    const held: unknown = Reflect.get(row, key);
+    return sameStoredValue(held, value);
+  });
+
+/** The fields a match reads to prove a row is the observation's. */
+const MATCHED_ROW_COLUMNS = {
+  id: caseLawDecisions.id,
+  sourceDocumentId: caseLawDecisions.sourceDocumentId,
+  ecli: caseLawDecisions.ecli,
+  sourceUrl: caseLawDecisions.sourceUrl,
+} as const;
+
+type MatchedRowRead = Pick<
+  typeof caseLawDecisions.$inferSelect,
+  keyof typeof MATCHED_ROW_COLUMNS
+>;
+
+/** How the row was picked, which is what the full read still has to prove. */
+type IdentityRowCandidate =
+  /** The id is the whole match: a registry or the caller names the row. */
+  | { matchedBy: "id"; id: SafeId<"caseLawDecision"> }
+  /** An earlier read matched these fields; another writer may have moved them. */
+  | { matchedBy: "fields"; read: MatchedRowRead };
+
+/**
  * What the source's stated ECLI said about an observation no publisher id
  * resolved. `adopted` names the id the matched row was stored under.
  */
@@ -381,7 +419,7 @@ type EcliIdentityMatch =
 
 type EcliIdentityCandidates =
   | { type: "none" }
-  | { type: "one"; decisionId: SafeId<"caseLawDecision"> }
+  | { type: "one"; read: MatchedRowRead }
   | { type: "several" };
 
 type FindEcliIdentityCandidatesOptions = Pick<
@@ -415,7 +453,7 @@ const findEcliIdentityCandidatesTx = async (
   const matching = async () =>
     await readBounded(
       tx
-        .select({ id: caseLawDecisions.id })
+        .select(MATCHED_ROW_COLUMNS)
         .from(caseLawDecisions)
         .where(
           and(
@@ -457,22 +495,46 @@ const findEcliIdentityCandidatesTx = async (
     return { type: "several" };
   }
   const row = rows.at(0);
-  return row === undefined
-    ? { type: "none" }
-    : { type: "one", decisionId: row.id };
+  return row === undefined ? { type: "none" } : { type: "one", read: row };
 };
 
+/**
+ * The full row of a decision already picked. Each statement has a snapshot of
+ * its own, so a row picked by its fields must still hold them here: the row
+ * lock is later compared with this read, and would not see that they moved
+ * before it.
+ */
 export const findIdentityRowTx = async (
   tx: Transaction,
-  decisionId: SafeId<"caseLawDecision">,
-) =>
-  await tx.query.caseLawDecisions.findFirst({
-    where: { id: { eq: decisionId } },
+  candidate: IdentityRowCandidate,
+) => {
+  const id = candidate.matchedBy === "id" ? candidate.id : candidate.read.id;
+  const row = await tx.query.caseLawDecisions.findFirst({
+    where: { id: { eq: id } },
     columns: IDENTITY_COLUMNS,
     extras: IDENTITY_EXTRAS,
   });
+  if (
+    row === undefined ||
+    (candidate.matchedBy === "fields" &&
+      !holdsStoredValues(row, candidate.read))
+  ) {
+    return { type: EXISTING_ROW_CHANGED } as const;
+  }
+  return { type: "found", row } as const;
+};
 
-type IdentityRow = NonNullable<Awaited<ReturnType<typeof findIdentityRowTx>>>;
+export type IdentityRow = Extract<
+  Awaited<ReturnType<typeof findIdentityRowTx>>,
+  { type: "found" }
+>["row"];
+
+type SettledRowMatch = { type: "none" } | { type: "found"; row: IdentityRow };
+
+type IdentityRowMatch = SettledRowMatch | { type: typeof EXISTING_ROW_CHANGED };
+
+const matchedRow = (match: SettledRowMatch): IdentityRow | undefined =>
+  match.type === "found" ? match.row : undefined;
 
 type SettleEcliIdentityOptions = FindEcliIdentityCandidatesOptions & {
   /** The row a publisher id resolved, if any. */
@@ -507,6 +569,7 @@ const settleEcliIdentityTx = async (
     statedEcliIdentity !== STATED_ECLI_IDENTITY.DECISION
   ) {
     return {
+      type: "settled" as const,
       existing: resolved,
       ecliIdentity: { type: "not-applicable" } satisfies EcliIdentityMatch,
     };
@@ -515,11 +578,13 @@ const settleEcliIdentityTx = async (
   switch (candidates.type) {
     case "none":
       return {
+        type: "settled" as const,
         existing: undefined,
         ecliIdentity: { type: "unmatched" } satisfies EcliIdentityMatch,
       };
     case "several":
       return {
+        type: "settled" as const,
         existing: undefined,
         ecliIdentity: {
           type: "ambiguous",
@@ -532,15 +597,21 @@ const settleEcliIdentityTx = async (
       candidates satisfies never;
       return panic(`Unhandled ECLI candidates: ${String(candidates)}`);
   }
-  const adopted = await findIdentityRowTx(tx, candidates.decisionId);
-  const previousSourceDocumentId = adopted?.sourceDocumentId ?? undefined;
-  if (adopted === undefined || previousSourceDocumentId === undefined) {
-    // The candidate read above is locked and keyed; losing either is not a
-    // state this transaction can reach.
-    return panic("ECLI identity candidate lost its publisher id");
+  const adopted = await findIdentityRowTx(tx, {
+    matchedBy: "fields",
+    read: candidates.read,
+  });
+  if (adopted.type === EXISTING_ROW_CHANGED) {
+    return adopted;
+  }
+  const previousSourceDocumentId = adopted.row.sourceDocumentId;
+  if (previousSourceDocumentId === null) {
+    // The match selects keyed rows only, and the row still holds its fields.
+    return panic("ECLI identity candidate has no publisher id");
   }
   return {
-    existing: adopted,
+    type: "settled" as const,
+    existing: adopted.row,
     ecliIdentity: {
       type: "adopted",
       sourceDocumentId,
@@ -575,7 +646,7 @@ type StrongFallbackOptions = {
 const findStrongFallbackDecisionTx = async (
   tx: Transaction,
   { sourceId, storageIdentity }: StrongFallbackOptions,
-) => {
+): Promise<IdentityRowMatch> => {
   const keys = storageIdentity.aliases.map(({ key }) => key);
   const aliases = await tx
     .select({
@@ -634,8 +705,14 @@ const findStrongFallbackDecisionTx = async (
   if (ids.length > 1) {
     return panic("Exact fallback identities have conflicting decision owners");
   }
+  const row = keyed.at(0) ?? normalized.at(0);
+  if (row !== undefined) {
+    return { type: "found", row };
+  }
   const id = ids.at(0);
-  return id === undefined ? undefined : await findIdentityRowTx(tx, id);
+  return id === undefined
+    ? { type: "none" }
+    : await findIdentityRowTx(tx, { matchedBy: "id", id });
 };
 
 type FindFallbackDecisionOptions = Pick<
@@ -646,15 +723,19 @@ type FindFallbackDecisionOptions = Pick<
 export const findFallbackDecisionTx = async (
   tx: Transaction,
   { sourceId, storageIdentity }: FindFallbackDecisionOptions,
-) => {
+): Promise<IdentityRowMatch> => {
   let exact: IdentityRow | undefined;
   switch (storageIdentity.type) {
-    case "strong":
-      exact = await findStrongFallbackDecisionTx(tx, {
+    case "strong": {
+      const strong = await findStrongFallbackDecisionTx(tx, {
         sourceId,
         storageIdentity,
       });
+      if (strong.type !== "none") {
+        return strong;
+      }
       break;
+    }
     case "content": {
       const rows = await tx.query.caseLawDecisions.findMany({
         where: {
@@ -691,29 +772,17 @@ export const findFallbackDecisionTx = async (
       return panic("Unhandled exact fallback identity");
   }
   if (exact !== undefined) {
-    return exact;
+    return { type: "found", row: exact };
   }
   const enrichmentMatch = decisionStorageEnrichmentMatch(storageIdentity);
   if (enrichmentMatch === null) {
-    return undefined;
+    return { type: "none" };
   }
   const publications = await tx.query.caseLawDecisions.findMany({
     where: { sourceId: { eq: sourceId }, ...enrichmentMatch },
-    columns: {
-      id: true,
-      fulltext: true,
-      sections: true,
-      documentAst: true,
-      contentHash: true,
-      fallbackDocumentHash: true,
-      decisionDate: true,
-      ecli: true,
-      sheetNumber: true,
-      decisionType: true,
-      sourceUrl: true,
-      documentUrl: true,
-      metadata: true,
-    },
+    // The whole identity row: the one that matches is returned as read, so
+    // the row lock is compared with what the match was decided on.
+    columns: { ...IDENTITY_COLUMNS, documentUrl: true },
     extras: {
       ...IDENTITY_EXTRAS,
       judges: (table) =>
@@ -725,7 +794,7 @@ export const findFallbackDecisionTx = async (
   });
   // Overflow and multiple compatible publications cannot establish a unique owner.
   if (publications.length > MAX_LEGACY_DOCKET_CANDIDATES) {
-    return undefined;
+    return { type: "none" };
   }
   const compatible = publications.filter((row) =>
     (storageIdentity.type === "strong" ||
@@ -738,8 +807,8 @@ export const findFallbackDecisionTx = async (
   );
   const candidate = compatible.length === 1 ? compatible.at(0) : undefined;
   return candidate === undefined
-    ? undefined
-    : await findIdentityRowTx(tx, candidate.id);
+    ? { type: "none" }
+    : { type: "found", row: candidate };
 };
 
 /** What an observation can be matched by: an ECLI, an address, or both. */
@@ -791,11 +860,7 @@ export const legacyDocketRowsQuery = (
   }: LegacyDocketRowsOptions,
 ) =>
   tx
-    .select({
-      id: caseLawDecisions.id,
-      ecli: caseLawDecisions.ecli,
-      sourceUrl: caseLawDecisions.sourceUrl,
-    })
+    .select(MATCHED_ROW_COLUMNS)
     .from(caseLawDecisions)
     .where(
       and(
@@ -812,7 +877,7 @@ export const legacyDocketRowsQuery = (
       ),
     )
     // SAFETY: the rows of one docket that an older release stored without a
-    // publisher id, three short columns each; a limit could leave out the
+    // publisher id, four short columns each; a limit could leave out the
     // match, which would then be stored as a second decision.
     // oxlint-disable-next-line require-query-limit/require-query-limit -- bounded by one docket, and every row is compared; see SAFETY above
     .orderBy(caseLawDecisions.id);
@@ -839,7 +904,7 @@ const findLegacyDecisionTx = async (
     sourceDocumentId,
     sourceId,
   }: FindLegacyDecisionOptions,
-) => {
+): Promise<IdentityRowMatch> => {
   // ECLIs compare as identifiers do, case and separators aside. Each legacy
   // candidate is proved alone: siblings share the docket that found them, and
   // only a URL holding the document id overrides a contradicting ECLI.
@@ -852,7 +917,7 @@ const findLegacyDecisionTx = async (
   const { legacySourceUrls } = observed;
   const comparison = legacyDocketComparison(incomingEcliKeys, legacySourceUrls);
   if (comparison === null) {
-    return undefined;
+    return { type: "none" };
   }
   const rows = await legacyDocketRowsQuery(tx, {
     ...comparison,
@@ -875,8 +940,61 @@ const findLegacyDecisionTx = async (
     return ecliMatches || sourceUrlMatches;
   });
   return match === undefined
-    ? undefined
-    : await findIdentityRowTx(tx, match.id);
+    ? { type: "none" }
+    : await findIdentityRowTx(tx, { matchedBy: "fields", read: match });
+};
+
+type FindClaimedOrFallbackDecisionOptions = FindFallbackDecisionOptions & {
+  claimedDecisionId: SafeId<"caseLawDecision"> | undefined;
+};
+
+/** The claimed row, or without a claim the one the stored content matches. */
+const findClaimedOrFallbackDecisionTx = async (
+  tx: Transaction,
+  {
+    claimedDecisionId,
+    sourceId,
+    storageIdentity,
+  }: FindClaimedOrFallbackDecisionOptions,
+): Promise<IdentityRowMatch> => {
+  if (claimedDecisionId === undefined) {
+    return await findFallbackDecisionTx(tx, { sourceId, storageIdentity });
+  }
+  const claimed = await findIdentityRowTx(tx, {
+    matchedBy: "id",
+    id: claimedDecisionId,
+  });
+  // A reservation can precede its row, so an absent row is no change.
+  return claimed.type === "found" ? claimed : { type: "none" };
+};
+
+/**
+ * Older rows predate identity reservations. A repair digest may adopt only
+ * one row still stored under that digest, never a retained audit mapping.
+ */
+const findRepairDecisionTx = async (
+  tx: Transaction,
+  {
+    repairSourceIdentityCandidates,
+    sourceId,
+  }: Pick<
+    FindExistingDecisionOptions,
+    "repairSourceIdentityCandidates" | "sourceId"
+  >,
+): Promise<IdentityRow | undefined> => {
+  if (repairSourceIdentityCandidates.length === 0) {
+    return undefined;
+  }
+  const candidates = await tx.query.caseLawDecisions.findMany({
+    where: {
+      sourceId: { eq: sourceId },
+      sourceDocumentId: { in: repairSourceIdentityCandidates },
+    },
+    columns: IDENTITY_COLUMNS,
+    extras: IDENTITY_EXTRAS,
+    limit: MAX_SOURCE_IDENTITY_CANDIDATES,
+  });
+  return candidates.length === 1 ? candidates.at(0) : undefined;
 };
 
 /**
@@ -902,14 +1020,15 @@ const findExistingDecisionTx = async (
   // A re-parse names its row: a document it restructures cannot move it.
   let provisionalClaimedDecisionId =
     exactClaimedDecisionId ?? repairClaimedDecisionId ?? storedDecisionId;
-  let provisionalIdentified =
-    provisionalClaimedDecisionId === undefined
-      ? await findFallbackDecisionTx(tx, { sourceId, storageIdentity })
-      : await tx.query.caseLawDecisions.findFirst({
-          where: { id: { eq: provisionalClaimedDecisionId } },
-          columns: IDENTITY_COLUMNS,
-          extras: IDENTITY_EXTRAS,
-        });
+  const provisional = await findClaimedOrFallbackDecisionTx(tx, {
+    claimedDecisionId: provisionalClaimedDecisionId,
+    sourceId,
+    storageIdentity,
+  });
+  if (provisional.type === EXISTING_ROW_CHANGED) {
+    return provisional;
+  }
+  let provisionalIdentified = matchedRow(provisional);
   if (
     exactClaimedDecisionId !== undefined &&
     provisionalIdentified === undefined
@@ -984,10 +1103,17 @@ const findExistingDecisionTx = async (
   const claimedDecisionId = repairClaimIsCurrent
     ? provisionalClaimedDecisionId
     : undefined;
-  const exactIdentified =
-    claimedDecisionId === provisionalClaimedDecisionId
-      ? provisionalIdentified
-      : await findFallbackDecisionTx(tx, { sourceId, storageIdentity });
+  let exactIdentified = provisionalIdentified;
+  if (claimedDecisionId !== provisionalClaimedDecisionId) {
+    const fallback = await findFallbackDecisionTx(tx, {
+      sourceId,
+      storageIdentity,
+    });
+    if (fallback.type === EXISTING_ROW_CHANGED) {
+      return fallback;
+    }
+    exactIdentified = matchedRow(fallback);
+  }
   const identified =
     exactIdentified ??
     (claimedDecisionId === undefined && exactSourceIdentityCandidates.length > 1
@@ -1005,46 +1131,40 @@ const findExistingDecisionTx = async (
         })
       : undefined);
 
-  // Older rows predate identity reservations. A repair digest may adopt only
-  // one row still stored under that digest, never a retained audit mapping.
-  const repairCandidates =
-    identified ||
-    claimedDecisionId !== undefined ||
-    repairSourceIdentityCandidates.length === 0
-      ? []
-      : await tx.query.caseLawDecisions.findMany({
-          where: {
-            sourceId: { eq: sourceId },
-            sourceDocumentId: { in: repairSourceIdentityCandidates },
-          },
-          columns: IDENTITY_COLUMNS,
-          extras: IDENTITY_EXTRAS,
-          limit: MAX_SOURCE_IDENTITY_CANDIDATES,
-        });
   const repairIdentified =
-    repairCandidates.length === 1 ? repairCandidates.at(0) : undefined;
+    identified || claimedDecisionId !== undefined
+      ? undefined
+      : await findRepairDecisionTx(tx, {
+          repairSourceIdentityCandidates,
+          sourceId,
+        });
 
-  const legacy =
+  const legacy: IdentityRowMatch =
     identified ||
     repairIdentified ||
     !observed.sourceDocumentId ||
     claimedDecisionId !== undefined
-      ? undefined
+      ? { type: "none" }
       : await findLegacyDecisionTx(tx, {
           legacyCaseNumbers,
           observed,
           sourceDocumentId: observed.sourceDocumentId,
           sourceId,
         });
-  const { existing, ecliIdentity } = await settleEcliIdentityTx(tx, {
-    resolved: identified ?? repairIdentified ?? legacy,
+  if (legacy.type === EXISTING_ROW_CHANGED) {
+    return legacy;
+  }
+  const settled = await settleEcliIdentityTx(tx, {
+    resolved: identified ?? repairIdentified ?? matchedRow(legacy),
     claimedDecisionId,
     exactSourceIdentityCandidates,
     observed,
     sourceId,
     statedEcliIdentity,
   });
-  return { claimedDecisionId, existing, ecliIdentity };
+  return settled.type === EXISTING_ROW_CHANGED
+    ? settled
+    : { ...settled, claimedDecisionId };
 };
 
 /**
@@ -1192,12 +1312,6 @@ type ResolveDecisionIdentityOptions = ObservedDecision & {
 };
 
 /**
- * The row identity resolution matched was removed, or its identity changed,
- * between the unlocked read and the row lock.
- */
-const EXISTING_ROW_CHANGED = "existing-row-changed";
-
-/**
  * The fields of a matched row that decide what an observation binds and
  * reserves, or whether its row is closed to it, re-read under the row lock.
  */
@@ -1219,11 +1333,6 @@ const LOCKED_IDENTITY_COLUMNS = {
   fallbackDocumentHash: true,
 } as const;
 
-const sameStoredValue = (locked: unknown, read: unknown): boolean =>
-  locked instanceof Date && read instanceof Date
-    ? locked.getTime() === read.getTime()
-    : locked === read;
-
 /**
  * Every field the locked re-read returned holds what the first read saw. The
  * `Pick` keeps the re-read inside what the first read selects.
@@ -1234,11 +1343,24 @@ const lockedRowMatchesRead = (
     keyof typeof LOCKED_IDENTITY_COLUMNS | "textWithdrawnToken"
   >,
   read: IdentityRow,
-): boolean =>
-  Object.entries(locked).every(([key, value]) => {
-    const readValue: unknown = Reflect.get(read, key);
-    return sameStoredValue(value, readValue);
-  });
+): boolean => holdsStoredValues(read, locked);
+
+type SourceIdentityClaim = {
+  decisionId: SafeId<"caseLawDecision">;
+  sourceDocumentId: string;
+};
+
+/** The decisions `identities` are reserved for, each once. */
+const claimedDecisionIdsOf = (
+  claims: readonly SourceIdentityClaim[],
+  identities: readonly string[],
+) => [
+  ...new Set(
+    claims
+      .filter(({ sourceDocumentId }) => identities.includes(sourceDocumentId))
+      .map(({ decisionId }) => decisionId),
+  ),
+];
 
 /**
  * Decide which decision this observation writes, and reserve its publisher
@@ -1252,7 +1374,7 @@ const lockedRowMatchesRead = (
  * A decision another source owns is answered as `FOREIGN_OWNER` before
  * anything is bound or reserved: an observation never writes it.
  *
- * A row removed or changed between reading and locking it is answered as
+ * A row removed or changed after the read that matched it is answered as
  * `EXISTING_ROW_CHANGED`; `resolveDecisionIdentityTx` then resolves again.
  */
 const resolveDecisionIdentityOnceTx = async (
@@ -1302,45 +1424,38 @@ const resolveDecisionIdentityOnceTx = async (
     return panic("Publisher identity claims exceed their candidate cap");
   }
   const claims = claimsRead.rows;
-  const exactClaimedDecisionIds = [
-    ...new Set(
-      claims
-        .filter(({ sourceDocumentId }) =>
-          exactSourceIdentityCandidates.includes(sourceDocumentId),
-        )
-        .map(({ decisionId }) => decisionId),
-    ),
-  ];
+  const exactClaimedDecisionIds = claimedDecisionIdsOf(
+    claims,
+    exactSourceIdentityCandidates,
+  );
   if (exactClaimedDecisionIds.length > 1) {
     panic("Publisher identities have conflicting decision owners");
   }
   const exactClaimedDecisionId = exactClaimedDecisionIds.at(0);
-  const repairClaimedDecisionIds = [
-    ...new Set(
-      claims
-        .filter(({ sourceDocumentId }) =>
-          repairSourceIdentityCandidates.includes(sourceDocumentId),
-        )
-        .map(({ decisionId }) => decisionId),
-    ),
-  ];
+  const repairClaimedDecisionIds = claimedDecisionIdsOf(
+    claims,
+    repairSourceIdentityCandidates,
+  );
   const repairClaimedDecisionId =
     repairClaimedDecisionIds.length === 1
       ? repairClaimedDecisionIds.at(0)
       : undefined;
-  const { claimedDecisionId, existing, ecliIdentity } =
-    await findExistingDecisionTx(tx, {
-      exactSourceIdentityCandidates,
-      legacyCaseNumbers,
-      observed,
-      storageIdentity,
-      repairSourceIdentityCandidates,
-      sourceId,
-      statedEcliIdentity,
-      exactClaimedDecisionId,
-      repairClaimedDecisionId,
-      storedDecisionId,
-    });
+  const found = await findExistingDecisionTx(tx, {
+    exactSourceIdentityCandidates,
+    legacyCaseNumbers,
+    observed,
+    storageIdentity,
+    repairSourceIdentityCandidates,
+    sourceId,
+    statedEcliIdentity,
+    exactClaimedDecisionId,
+    repairClaimedDecisionId,
+    storedDecisionId,
+  });
+  if (found.type === EXISTING_ROW_CHANGED) {
+    return found;
+  }
+  const { claimedDecisionId, existing, ecliIdentity } = found;
   const foreignOwned = foreignOwnedDecision(existing, sourceId);
   if (foreignOwned !== null) {
     // A republication link can point this source's publisher identity at a
