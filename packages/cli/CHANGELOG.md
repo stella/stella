@@ -1,5 +1,21 @@
 # @stll/cli
 
+## 9.17.0
+
+### Minor Changes
+
+- [#12323](https://github.com/stella/stella/pull/12323) [`64dc56b`](https://github.com/stella/stella/commit/64dc56b7b60edffc5f915024190ba3120cdd949e) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Library commands take the people of a book with their names and roles, and its place of publication.
+
+- [#12324](https://github.com/stella/stella/pull/12324) [`11c76ed`](https://github.com/stella/stella/commit/11c76ed5c76cbb0c7ffa3d378a7adb3d72cf713e) Thanks [@jan-kubica](https://github.com/jan-kubica)! - `stella capability time-entries csv-export` and `ledes-export` return every
+  entry of the selection.
+
+### Patch Changes
+
+- [#12325](https://github.com/stella/stella/pull/12325) [`b9a57aa`](https://github.com/stella/stella/commit/b9a57aa758fcc2ea757363bd49af378b3664c810) Thanks [@jan-kubica](https://github.com/jan-kubica)! - The tool registry snapshot lists `remember`, which saves a memory from a chat
+  after the member approves the call. No command runs it.
+
+- [#12329](https://github.com/stella/stella/pull/12329) [`b606ecf`](https://github.com/stella/stella/commit/b606ecf7cd1fe7706e8eab94efb9e53bcbe59b78) Thanks [@carlomarmo](https://github.com/carlomarmo)! - Correspondence detail now reports the original attachment count for newly filed Data Box messages. Compare it with the linked attachments to spot an incomplete filing.
+
 ## 9.16.0
 
 ### Minor Changes

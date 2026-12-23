@@ -1,5 +1,11 @@
 # @stll/ui
 
+## 0.128.0
+
+### Minor Changes
+
+- [#12323](https://github.com/stella/stella/pull/12323) [`64dc56b`](https://github.com/stella/stella/commit/64dc56b7b60edffc5f915024190ba3120cdd949e) Thanks [@jan-kubica](https://github.com/jan-kubica)! - `SplitButton` takes `surface="hosted"` for a menu its caller places and closes, and `primaryTooltip` for an action whose visible text alone would surprise. `variant="ghost"` draws it as one of the ghost buttons of a bar, without an outline of its own.
+
 ## 0.127.0
 
 ### Minor Changes
