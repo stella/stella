@@ -49,6 +49,10 @@ import type { AuditLogWalk } from "@/api/lib/db/read-all-pages";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import type { FeatureAccessSnapshot } from "@/api/lib/feature-access/policy";
 import { LIMITS } from "@/api/lib/limits";
+import type {
+  LogExportError,
+  LogExportReader,
+} from "@/api/lib/log-export/deliver";
 import { readLogExportStart } from "@/api/lib/log-export/start";
 import { createCursorPage } from "@/api/lib/pagination";
 import { normalizeTenantPageLimit } from "@/api/lib/rate-limit/action-size-limits";
@@ -1230,10 +1234,10 @@ export const readOverviewActivityPage = async ({
 type WalkOverviewActivityOptions = OverviewActivityScope & {
   /** Where the export starts, or the file before this one ended. */
   cursor: string;
-  safeDb: ActivityReader;
+  safeDb: LogExportReader;
   onPage: (
     items: readonly MatterActivityItem[],
-  ) => Promise<Result<void, HandlerError | SafeDbError>>;
+  ) => Promise<Result<void, LogExportError>>;
   mayContinue: () => boolean;
 };
 
@@ -1245,14 +1249,14 @@ export const walkOverviewActivity = async ({
   mayContinue,
   ...scope
 }: WalkOverviewActivityOptions): Promise<
-  Result<AuditLogWalk, HandlerError | SafeDbError>
+  Result<AuditLogWalk, LogExportError>
 > =>
   await Result.gen(async function* () {
     const selection = yield* activitySelection(scope);
     const walked = yield* Result.await(
       walkAuditLogPages<
         { cursor: string; item: MatterActivityItem },
-        HandlerError | SafeDbError
+        LogExportError
       >({
         pageRows: LIMITS.logExportPageRows,
         after: cursor,

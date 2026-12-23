@@ -4,25 +4,37 @@ import { classifyFailure } from "@stll/errors";
 
 import type { SafeDb, SafeDbError } from "@/api/db/safe-db-types";
 import type { Transaction } from "@/api/db/types";
+import type { SafeHandlerGenerator } from "@/api/lib/api-handlers";
 import { AUDIT_ACTION } from "@/api/lib/audit-log";
 import type { AUDIT_RESOURCE_TYPE, AuditRecorder } from "@/api/lib/audit-log";
 import { auditedPresignDownload } from "@/api/lib/audited-download";
 import { ownerSyntheticSessionAuthorityReader } from "@/api/lib/auth";
 import type { SafeId } from "@/api/lib/branded-types";
 import type { AuditLogWalk } from "@/api/lib/db/read-all-pages";
+import { ActionAdmissionError } from "@/api/lib/errors/action-admission-error";
+import { callerAbortRefusal } from "@/api/lib/errors/request-abort";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { LIMITS } from "@/api/lib/limits";
 import { DOCUMENT_BYTES_ADMISSION } from "@/api/lib/load/document-bytes-admission";
+import { withLogExportTurn } from "@/api/lib/log-export/turn";
 import { openS3StreamingUpload } from "@/api/lib/s3";
 import type { S3StreamingUpload } from "@/api/lib/s3";
 import { callerDownloadSource } from "@/api/lib/s3-presign";
 import { STREAMING_UPLOAD_PART_BYTES } from "@/api/lib/s3/multipart-sink";
 
-const LOG_EXPORT_URL_TTL_SECONDS = 300;
+/** The person may save each file of a long export again once the last is there. */
+const LOG_EXPORT_URL_TTL_SECONDS = 15 * 60;
 
-export type LogExportError = HandlerError | SafeDbError;
+export type LogExportError = ActionAdmissionError | HandlerError | SafeDbError;
 
-/** What a test puts in place of storage and the clock. */
+type LogExportFile = {
+  downloadUrl: string;
+  fileName: string;
+  rowCount: number;
+  nextCursor: string | null;
+};
+
+/** What a test puts in place of storage, the shared turn and the clock. */
 export type LogExportDependencies = {
   openUpload?: typeof openS3StreamingUpload;
   signDownload?: NonNullable<
@@ -30,9 +42,17 @@ export type LogExportDependencies = {
   >;
   /** Milliseconds of a clock that never goes back. */
   monotonic?: () => number;
+  withTurn?: typeof withLogExportTurn;
 };
 
+/** Runs one read in a transaction of its own. */
+export type LogExportReader = <T>(
+  read: (tx: Transaction) => Promise<T>,
+) => Promise<Result<T, LogExportError>>;
+
 type LogExportPages<TRow> = {
+  /** Refuses the read once the person may no longer read this log. */
+  safeDb: LogExportReader;
   onPage: (rows: readonly TRow[]) => Promise<Result<void, LogExportError>>;
   mayContinue: () => boolean;
 };
@@ -66,8 +86,13 @@ type DeliverLogExportOptions<TRow> = {
   walk: (
     pages: LogExportPages<TRow>,
   ) => Promise<Result<AuditLogWalk, LogExportError>>;
-  /** Whether the person may still read this log, asked as the link is given. */
+  /** Whether the person may still read this log, asked with every page. */
+  mayRead: (tx: Transaction) => Promise<boolean>;
+  /** Whether the person may still read all the file holds, asked before the
+   *  file is stored and again as its link is given. */
   mayReceive: (tx: Transaction) => Promise<boolean>;
+  /** Aborted when nobody waits for the file any more. */
+  signal: AbortSignal;
   dependencies: LogExportDependencies;
 };
 
@@ -97,19 +122,56 @@ const storing = async (
       ),
   });
 
-const writeFile = async <TRow>(
-  upload: S3StreamingUpload,
-  {
-    file,
-    monotonic,
-    walk,
-  }: Pick<DeliverLogExportOptions<TRow>, "file" | "walk"> & {
-    monotonic: () => number;
-  },
-): Promise<Result<AuditLogWalk, LogExportError>> => {
+/** The same answer for a log that is not there and one the person may not read. */
+const unavailable = () =>
+  new HandlerError({
+    status: 404,
+    code: "not_found",
+    message: "Export unavailable",
+  });
+
+type WriteFileOptions<TRow> = Pick<
+  DeliverLogExportOptions<TRow>,
+  "file" | "mayRead" | "mayReceive" | "safeDb" | "signal" | "walk"
+> & {
+  upload: S3StreamingUpload;
+  monotonic: () => number;
+  /** Aborted when another export may have begun. */
+  turn: AbortSignal;
+};
+
+const writeFile = async <TRow>({
+  file,
+  mayRead,
+  mayReceive,
+  monotonic,
+  safeDb,
+  signal,
+  turn,
+  upload,
+  walk,
+}: WriteFileOptions<TRow>): Promise<Result<AuditLogWalk, LogExportError>> => {
   const encoder = new TextEncoder();
   const write = async (text: string) =>
     await storing(async () => await upload.write(encoder.encode(text)));
+  const readWhile =
+    (allowed: (tx: Transaction) => Promise<boolean>): LogExportReader =>
+    async (read) => {
+      if (signal.aborted) {
+        return Result.err(callerAbortRefusal(signal.reason));
+      }
+      const outcome = await safeDb(async (tx) =>
+        (await allowed(tx))
+          ? ({ type: "read", value: await read(tx) } as const)
+          : ({ type: "refused" } as const),
+      );
+      if (Result.isError(outcome)) {
+        return Result.err(outcome.error);
+      }
+      return outcome.value.type === "read"
+        ? Result.ok(outcome.value.value)
+        : Result.err(unavailable());
+    };
   const opened = await write(file.opening);
   if (Result.isError(opened)) {
     return Result.err(opened.error);
@@ -117,12 +179,14 @@ const writeFile = async <TRow>(
   const startedAt = monotonic();
   let offset = 0;
   const walked = await walk({
+    safeDb: readWhile(mayRead),
     onPage: async (rows) => {
       const text = file.page(rows, offset);
       offset += rows.length;
       return await write(text);
     },
-    mayContinue: () => monotonic() - startedAt < LIMITS.logExportReadBudgetMs,
+    mayContinue: () =>
+      !turn.aborted && monotonic() - startedAt < LIMITS.logExportReadBudgetMs,
   });
   if (Result.isError(walked)) {
     return walked;
@@ -131,52 +195,78 @@ const writeFile = async <TRow>(
   if (Result.isError(closed)) {
     return Result.err(closed.error);
   }
-  // The object exists only from here on: a walk that failed leaves none, and
-  // the bucket lifecycle removes the parts it uploaded.
+  // The object exists only once the upload ends: a walk that failed or a
+  // person who lost access leaves none, and the bucket lifecycle removes the
+  // parts. An object already stored could not be deleted here.
+  const admitted = await readWhile(mayReceive)(
+    async () => await Promise.resolve(),
+  );
+  if (Result.isError(admitted)) {
+    return Result.err(admitted.error);
+  }
   const stored = await storing(async () => await upload.end());
   return stored.map(() => walked.value);
 };
 
-/**
- * Writes one file of a log export to temporary storage page by page, and
- * answers with a short-lived link to it, the entries it holds and where the
- * next file goes on. The start and the delivery are separate audit events; the
- * second carries the count and is recorded only for a file that was stored.
- */
-export async function* deliverLogExport<TRow>({
-  safeDb,
-  recordAuditEvent,
-  organizationId,
-  workspaceId,
-  userId,
-  session,
-  resource,
-  content,
-  format,
-  part,
-  file,
-  walk,
-  mayReceive,
-  dependencies: {
-    openUpload,
-    monotonic = () => performance.now(),
-    signDownload,
-  },
-}: DeliverLogExportOptions<TRow>) {
+const busy = (message: string, retryAfterMs: number) =>
+  new HandlerError({
+    status: 429,
+    code: "rate_limited",
+    message,
+    hint: "Repeat the export in a moment.",
+    retryAfterMs,
+    retryable: true,
+  });
+
+const turnFailure = (cause: unknown): LogExportError => {
+  if (!ActionAdmissionError.is(cause)) {
+    return classifyFailure(
+      new HandlerError({
+        status: 500,
+        code: "internal_error",
+        message: "The export could not be written.",
+        cause,
+      }),
+      "tagged_failure",
+    );
+  }
+  return cause.retryAfterMs === undefined
+    ? cause
+    : busy("Another export is still running.", cause.retryAfterMs);
+};
+
+async function* writeAndSign<TRow>(
+  {
+    safeDb,
+    recordAuditEvent,
+    organizationId,
+    workspaceId,
+    userId,
+    session,
+    resource,
+    content,
+    format,
+    part,
+    file,
+    walk,
+    mayRead,
+    mayReceive,
+    signal,
+    dependencies: {
+      openUpload,
+      monotonic = () => performance.now(),
+      signDownload,
+    },
+  }: DeliverLogExportOptions<TRow>,
+  turn: AbortSignal,
+): SafeHandlerGenerator<LogExportFile> {
   const release = await DOCUMENT_BYTES_ADMISSION.acquire(
     LIMITS.logExportBytesInFlight,
     LIMITS.documentBytesAdmissionWaitMs,
   );
   if (release === null) {
     return Result.err(
-      new HandlerError({
-        status: 429,
-        code: "rate_limited",
-        message: "Exports are busy.",
-        hint: "Repeat the export in a moment.",
-        retryAfterMs: LIMITS.documentBytesAdmissionWaitMs,
-        retryable: true,
-      }),
+      busy("Exports are busy.", LIMITS.documentBytesAdmissionWaitMs),
     );
   }
   try {
@@ -202,7 +292,17 @@ export async function* deliverLogExport<TRow>({
     } as const;
     const upload = openUpload?.(object) ?? openS3StreamingUpload(object);
     const { rowCount, nextCursor } = yield* Result.await(
-      writeFile(upload, { file, monotonic, walk }),
+      writeFile({
+        file,
+        mayRead,
+        mayReceive,
+        monotonic,
+        safeDb,
+        signal,
+        turn,
+        upload,
+        walk,
+      }),
     );
     const fileName =
       part === 1 && nextCursor === null
@@ -231,16 +331,33 @@ export async function* deliverLogExport<TRow>({
       ),
     );
     if (downloadUrl === null) {
-      return Result.err(
-        new HandlerError({
-          status: 404,
-          code: "not_found",
-          message: "Export unavailable",
-        }),
-      );
+      return Result.err(unavailable());
     }
     return Result.ok({ downloadUrl, fileName, rowCount, nextCursor });
   } finally {
     release();
   }
+}
+
+/**
+ * Writes one file of a log export to temporary storage page by page, and
+ * answers with a short-lived link to it, the entries it holds and where the
+ * next file goes on. The start and the delivery are separate audit events; the
+ * second carries the count and is recorded only for a file that was stored.
+ */
+export async function* deliverLogExport<TRow>(
+  options: DeliverLogExportOptions<TRow>,
+): SafeHandlerGenerator<LogExportFile> {
+  const {
+    organizationId,
+    userId,
+    dependencies: { withTurn = withLogExportTurn },
+  } = options;
+  const outcome = await withTurn({
+    organizationId,
+    userId,
+    run: async (turn) => await Result.gen(() => writeAndSign(options, turn)),
+  });
+  const written = yield* outcome.mapError(turnFailure);
+  return Result.ok(yield* written);
 }

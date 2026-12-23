@@ -23,6 +23,9 @@ export default {
     "`walkAuditLogPages` hands on the audit log page by page without holding " +
     "it; the log only grows at its newest end, so it needs no snapshot, and names are as of the read of " +
     "their page. " +
+    "An entry whose transaction was still open at the count, or commits " +
+    "behind the page being read, may be in the export and not in the count, " +
+    "or in neither; this is accepted. " +
     "This owner handles expected export ceilings; `boundedAll` instead " +
     "panics when a write-path cardinality invariant is violated. " +
     "Both `readAllPages` and `boundedAll` answer `CompleteRows`, the only " +

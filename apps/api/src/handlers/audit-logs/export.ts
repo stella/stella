@@ -3,8 +3,8 @@ import { desc } from "drizzle-orm";
 import * as v from "valibot";
 
 import { allOf } from "@/api/db/predicates";
-import type { SafeDb, SafeDbError } from "@/api/db/safe-db-types";
 import { auditLogs } from "@/api/db/schema";
+import type { Transaction } from "@/api/db/types";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
 import {
@@ -21,15 +21,21 @@ import type { SafeId } from "@/api/lib/branded-types";
 import { hasCurrentOrganizationMemberPermission } from "@/api/lib/db/member-authority";
 import { walkAuditLogPages } from "@/api/lib/db/read-all-pages";
 import type { AuditLogWalk } from "@/api/lib/db/read-all-pages";
+import { abortTransaction } from "@/api/lib/db/transaction-abort";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import type { FeatureAccessSnapshot } from "@/api/lib/feature-access/policy";
 import { LIMITS } from "@/api/lib/limits";
 import { deliverLogExport } from "@/api/lib/log-export/deliver";
-import type { LogExportDependencies } from "@/api/lib/log-export/deliver";
+import type {
+  LogExportDependencies,
+  LogExportError,
+  LogExportReader,
+} from "@/api/lib/log-export/deliver";
 import {
   logExportCursorSchema,
   logExportPartSchema,
 } from "@/api/lib/log-export/part";
+import { readAuthorizedWorkspaces } from "@/api/lib/workspaces/authorized-workspace-ids";
 
 import {
   auditLogCursor,
@@ -47,23 +53,25 @@ const config = {
   permissions: { auditLog: ["read"] },
   mcp: { type: "internal", reason: "ui_navigation_state" },
   query: v.object({
-    ...readAuditLogsQuerySchema.entries,
+    ...v.omit(readAuditLogsQuerySchema, ["cursor", "limit"]).entries,
     cursor: logExportCursorSchema,
     part: logExportPartSchema,
   }),
 } satisfies HandlerConfig;
 
 type WalkAuditLogLinesOptions = {
-  safeDb: SafeDb;
+  safeDb: LogExportReader;
   organizationId: SafeId<"organization">;
   userId: SafeId<"user">;
   featureAccessSnapshot: FeatureAccessSnapshot | undefined;
   filter: Omit<AuditLogFilter, "cursor">;
   /** Where the export starts, or the file before this one ended. */
   cursor: string;
+  /** Takes the lines of one page, and the matters they belong to. */
   onPage: (
     lines: readonly string[],
-  ) => Promise<Result<void, HandlerError | SafeDbError>>;
+    matters: readonly SafeId<"workspace">[],
+  ) => Promise<Result<void, LogExportError>>;
   mayContinue: () => boolean;
 };
 
@@ -77,16 +85,14 @@ export const walkAuditLogLines = async ({
   cursor,
   onPage,
   mayContinue,
-}: WalkAuditLogLinesOptions): Promise<
-  Result<AuditLogWalk, HandlerError | SafeDbError>
-> => {
+}: WalkAuditLogLinesOptions): Promise<Result<AuditLogWalk, LogExportError>> => {
   const readContext = {
     featureAccessSnapshot,
     principal: { organizationId, userId },
   };
   return await walkAuditLogPages<
-    { cursor: string; line: string },
-    HandlerError | SafeDbError
+    { cursor: string; line: string; matter: SafeId<"workspace"> | null },
+    LogExportError
   >({
     pageRows: LIMITS.logExportPageRows,
     after: cursor,
@@ -96,6 +102,7 @@ export const walkAuditLogLines = async ({
           .select({
             ...auditLogExportColumns(readContext),
             id: auditLogs.id,
+            matter: auditLogs.workspaceId,
             createdAtCursor: auditLogCursor.cursorValue.as("created_at_cursor"),
           })
           .from(auditLogs)
@@ -114,19 +121,47 @@ export const walkAuditLogLines = async ({
           organizationId,
           rows.map((row) => row.userId),
         );
-        return rows.map(({ id, createdAtCursor, ...row }) => ({
+        return rows.map(({ id, createdAtCursor, matter, ...row }) => ({
           cursor: auditLogCursor.encode(createdAtCursor, id),
           line: auditLogExportCsvLine({
             row,
             actor: actors.get(row.userId),
             ...readContext,
           }),
+          matter,
         }));
       }),
     cursorForRow: (row) => row.cursor,
-    onPage: async (rows) => await onPage(rows.map(({ line }) => line)),
+    onPage: async (rows) =>
+      await onPage(
+        rows.map(({ line }) => line),
+        rows.flatMap(({ matter }) => matter ?? []),
+      ),
     mayContinue,
   });
+};
+
+type ReachesEveryMatterOptions = {
+  tx: Transaction;
+  organizationId: SafeId<"organization">;
+  matters: ReadonlySet<SafeId<"workspace">>;
+};
+
+/** By the rule each page is read with: the matters the row policies admit. */
+const reachesEveryMatter = async ({
+  tx,
+  organizationId,
+  matters,
+}: ReachesEveryMatterOptions): Promise<boolean> => {
+  if (matters.size === 0) {
+    return true;
+  }
+  const authorized = await readAuthorizedWorkspaces(tx, { organizationId });
+  if (Result.isError(authorized)) {
+    return abortTransaction(authorized.error);
+  }
+  const reachable = new Set(authorized.value.workspaces.map(({ id }) => id));
+  return [...matters].every((matter) => reachable.has(matter));
 };
 
 export const createExportAuditLogs = (
@@ -140,6 +175,7 @@ export const createExportAuditLogs = (
       user: actor,
       featureAccessSnapshot,
       recordAuditEvent,
+      request,
       query: { cursor, part = 1, ...filter },
     }) {
       const invalid = validateAuditLogFilter({ ...filter, cursor });
@@ -154,6 +190,14 @@ export const createExportAuditLogs = (
       }
 
       const organizationId = session.activeOrganizationId;
+      const mayRead = async (tx: Transaction) =>
+        await hasCurrentOrganizationMemberPermission({
+          db: tx,
+          organizationId,
+          userId: actor.id,
+          permissions: config.permissions,
+        });
+      const exportedMatters = new Set<SafeId<"workspace">>();
       return yield* deliverLogExport<string>({
         safeDb,
         recordAuditEvent,
@@ -174,23 +218,30 @@ export const createExportAuditLogs = (
           page: (lines) => lines.map((line) => `\n${line}`).join(""),
           closing: "",
         },
-        walk: async (pages) =>
+        walk: async ({ onPage, ...pages }) =>
           await walkAuditLogLines({
             ...pages,
             cursor,
             featureAccessSnapshot,
             filter,
+            onPage: async (lines, matters) => {
+              for (const matter of matters) {
+                exportedMatters.add(matter);
+              }
+              return await onPage(lines);
+            },
             organizationId,
-            safeDb,
             userId: actor.id,
           }),
+        mayRead,
         mayReceive: async (tx) =>
-          await hasCurrentOrganizationMemberPermission({
-            db: tx,
+          (await mayRead(tx)) &&
+          (await reachesEveryMatter({
+            tx,
             organizationId,
-            userId: actor.id,
-            permissions: config.permissions,
-          }),
+            matters: exportedMatters,
+          })),
+        signal: request.signal,
         dependencies,
       });
     },

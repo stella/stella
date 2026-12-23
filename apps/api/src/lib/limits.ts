@@ -441,6 +441,11 @@ export const LIMITS = {
    *  closes and the next request goes on, so a request ends well before the
    *  60 seconds a proxy commonly waits for an answer. */
   logExportReadBudgetMs: 20_000,
+  /** Log export files one person writes at a time. */
+  logExportsPerUser: 1,
+  /** Log export files one organization writes at a time: less than
+   *  `documentBytesInFlight` holds, so the others still get a turn. */
+  logExportsPerOrganization: 2,
   /** One reader's highlights and comments on one decision or statute
    *  version, read whole when the reader opens the document. */
   readerAnnotationsPageSizeDefault: 100,

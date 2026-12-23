@@ -5,10 +5,14 @@ import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
 import type { AuditEvent } from "@/api/lib/audit-log";
 import { toSafeId } from "@/api/lib/branded-types";
 import { walkAuditLogPages } from "@/api/lib/db/read-all-pages";
+import { ActionAdmissionError } from "@/api/lib/errors/action-admission-error";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { LIMITS } from "@/api/lib/limits";
 import { deliverLogExport } from "@/api/lib/log-export/deliver";
-import type { LogExportError } from "@/api/lib/log-export/deliver";
+import type {
+  LogExportDependencies,
+  LogExportError,
+} from "@/api/lib/log-export/deliver";
 import { auditRecorderDouble } from "@/api/tests/helpers/audit-recorder-double";
 import { createLogExportStorage } from "@/api/tests/helpers/log-export-storage";
 import { createScopedDbMock } from "@/api/tests/scoped-db-mock";
@@ -23,13 +27,28 @@ const ENTRIES = ["5", "4", "3", "2", "1"];
 type ExportOptions = {
   after?: string;
   part?: number;
-  allowed?: boolean;
+  /** Whether the person may read the page asked for, counted from 0. */
+  mayRead?: (page: number) => boolean;
+  /** The same for all the file holds: 0 before it is stored, 1 for its link. */
+  mayReceive?: (check: number) => boolean;
+  signal?: AbortSignal;
   /** Milliseconds the clock moves on with each look at it. */
   tick?: number;
   readRows?: (
     cursor: string,
     limit: number,
   ) => Promise<Result<string[], LogExportError>>;
+  withTurn?: LogExportDependencies["withTurn"];
+};
+
+/** A permission as the checks find it, one answer after the other. */
+const inTurn = (allowed: (index: number) => boolean) => {
+  let index = 0;
+  return async () => {
+    const answer = allowed(index);
+    index += 1;
+    return await Promise.resolve(answer);
+  };
 };
 
 const readEntries: NonNullable<ExportOptions["readRows"]> = async (
@@ -43,9 +62,12 @@ const readEntries: NonNullable<ExportOptions["readRows"]> = async (
 const runExport = async ({
   after = START,
   part = 1,
-  allowed = true,
+  mayRead = () => true,
+  mayReceive = () => true,
+  signal = new AbortController().signal,
   tick = 0,
   readRows = readEntries,
+  withTurn,
 }: ExportOptions = {}) => {
   let now = 0;
   const storage = createLogExportStorage({
@@ -84,11 +106,19 @@ const runExport = async ({
           ...pages,
           pageRows: PAGE_ROWS,
           after,
-          readRows,
+          readRows: async (cursor, limit) =>
+            (
+              await pages.safeDb(async () => await readRows(cursor, limit))
+            ).andThen((rows) => rows),
           cursorForRow: (row) => row,
         }),
-      mayReceive: async () => await Promise.resolve(allowed),
-      dependencies: storage.dependencies,
+      mayRead: inTurn(mayRead),
+      mayReceive: inTurn(mayReceive),
+      signal,
+      dependencies: {
+        ...storage.dependencies,
+        ...(withTurn === undefined ? {} : { withTurn }),
+      },
     }),
   );
   return { result, events, files: storage.files };
@@ -166,10 +196,90 @@ describe("delivering a log export", () => {
     expect(delivered(events)).toEqual([]);
   });
 
-  test("a person who may no longer read the log gets no link", async () => {
-    const { result, events } = await runExport({ allowed: false });
+  test("a person who loses the log between two pages gets no file", async () => {
+    const read: string[] = [];
+    const { result, events, files } = await runExport({
+      mayRead: (page) => page === 0,
+      readRows: async (cursor, limit) => {
+        read.push(cursor);
+        return await readEntries(cursor, limit);
+      },
+    });
+
+    expect(result.isErr() && result.error).toMatchObject({ status: 404 });
+    expect(read).toEqual([START]);
+    expect(files).toEqual([]);
+    expect(delivered(events)).toEqual([]);
+  });
+
+  test("a file that holds what the person may no longer read is not stored", async () => {
+    const { result, events, files } = await runExport({
+      mayReceive: () => false,
+    });
+
+    expect(result.isErr() && result.error).toMatchObject({ status: 404 });
+    expect(files).toEqual([]);
+    expect(delivered(events)).toEqual([]);
+  });
+
+  test("a person who loses the log as the file is stored gets no link", async () => {
+    const { result, events } = await runExport({
+      mayReceive: (check) => check === 0,
+    });
 
     expect(result.isErr() && result.error).toMatchObject({ status: 404 });
     expect(delivered(events)).toEqual([]);
+  });
+
+  test("an export nobody waits for reads no further and stores no file", async () => {
+    const controller = new AbortController();
+    const read: string[] = [];
+    const { result, files } = await runExport({
+      signal: controller.signal,
+      readRows: async (cursor, limit) => {
+        read.push(cursor);
+        controller.abort();
+        return await readEntries(cursor, limit);
+      },
+    });
+
+    expect(result.isErr() && result.error).toMatchObject({
+      code: "request_aborted",
+    });
+    expect(read).toEqual([START]);
+    expect(files).toEqual([]);
+  });
+
+  test("a second export of the same person is refused before it starts", async () => {
+    const { result, events, files } = await runExport({
+      withTurn: async () =>
+        await Promise.resolve(
+          Result.err(
+            new ActionAdmissionError({
+              message: "Busy",
+              reason: "busy",
+              retryAfterMs: 5000,
+            }),
+          ),
+        ),
+    });
+
+    expect(result.isErr() && result.error).toMatchObject({
+      status: 429,
+      code: "rate_limited",
+      retryAfterMs: 5000,
+    });
+    expect(events).toEqual([]);
+    expect(files).toEqual([]);
+  });
+
+  test("a file whose turn is lost closes whole and the next one goes on", async () => {
+    const { result, files } = await runExport({
+      withTurn: async ({ run }) =>
+        Result.ok(await run(AbortSignal.abort("lost"))),
+    });
+
+    expect(files.map(({ text }) => text)).toEqual(["head|0:5,4|end"]);
+    expect(result.unwrap()).toMatchObject({ rowCount: 2, nextCursor: "4" });
   });
 });

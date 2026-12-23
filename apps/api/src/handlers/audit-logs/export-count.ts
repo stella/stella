@@ -1,4 +1,5 @@
 import { Result } from "better-result";
+import * as v from "valibot";
 
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
@@ -18,7 +19,8 @@ const config = {
   accountAccess: ACCOUNT_ACCESS.sandbox,
   permissions: { auditLog: ["read"] },
   mcp: { type: "internal", reason: "ui_navigation_state" },
-  query: readAuditLogsQuerySchema,
+  // No page to ask for: the export starts where this count was taken.
+  query: v.omit(readAuditLogsQuerySchema, ["cursor", "limit"]),
 } satisfies HandlerConfig;
 
 /** How many entries an export with this filter holds, and where it starts. */

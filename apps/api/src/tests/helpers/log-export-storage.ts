@@ -1,4 +1,4 @@
-import { panic } from "better-result";
+import { panic, Result } from "better-result";
 
 import { Temporal } from "@stll/time";
 
@@ -9,6 +9,7 @@ type StoredExport = { key: string; contentType: string; text: string };
 /**
  * Storage for the files of a log export: an object is there only once its
  * upload ended, as in the real one, and a link names the object it opens.
+ * Every export has its turn at once; `turn.valkey.test.ts` covers the real one.
  */
 export const createLogExportStorage = ({
   monotonic,
@@ -34,6 +35,8 @@ export const createLogExportStorage = ({
         url: `https://storage.example.test/${key}`,
         expiresAt: Temporal.Instant.fromEpochMilliseconds(0),
       }),
+    withTurn: async ({ run }) =>
+      Result.ok(await run(new AbortController().signal)),
     ...(monotonic === undefined ? {} : { monotonic }),
   };
   return {

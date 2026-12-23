@@ -3,6 +3,7 @@ import * as v from "valibot";
 import type { MatterActivityFilters } from "@stll/api-contract/matter-activity";
 import { Temporal } from "@stll/time";
 
+import type { Transaction } from "@/api/db/types";
 import { ACCOUNT_ACCESS, createSafeHandler } from "@/api/lib/api-handlers";
 import type { WorkspaceHandlerConfig } from "@/api/lib/api-handlers";
 import { AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
@@ -114,6 +115,7 @@ export const createExportOverviewActivity = (
     async function* ({
       query: { cursor, format, part = 1, ...filterQuery },
       recordAuditEvent,
+      request,
       safeDb,
       session,
       workspaceId,
@@ -122,6 +124,16 @@ export const createExportOverviewActivity = (
     }) {
       const organizationId = session.activeOrganizationId;
       const filters = toMatterActivityFilters(filterQuery);
+      const mayRead = async (tx: Transaction) =>
+        (
+          await readableMattersOfMember({
+            db: tx,
+            organizationId,
+            userId: user.id,
+            permissions: config.permissions,
+            workspaceIds: [workspaceId],
+          })
+        ).has(workspaceId);
       return yield* deliverLogExport<MatterActivityItem>({
         safeDb,
         recordAuditEvent,
@@ -144,20 +156,12 @@ export const createExportOverviewActivity = (
             featureAccessSnapshot,
             filters,
             organizationId,
-            safeDb,
             userId: user.id,
             workspaceId,
           }),
-        mayReceive: async (tx) =>
-          (
-            await readableMattersOfMember({
-              db: tx,
-              organizationId,
-              userId: user.id,
-              permissions: config.permissions,
-              workspaceIds: [workspaceId],
-            })
-          ).has(workspaceId),
+        mayRead,
+        mayReceive: mayRead,
+        signal: request.signal,
         dependencies,
       });
     },
