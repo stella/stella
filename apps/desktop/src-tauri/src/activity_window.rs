@@ -30,7 +30,7 @@ pub fn show(app: &AppHandle) {
     "index.html",
     crate::app_window::WindowKind::App,
   )
-  .title("Stella")
+  .title("stella")
   .inner_size(ACTIVITY_WINDOW_WIDTH, ACTIVITY_WINDOW_HEIGHT)
   .min_inner_size(560.0, 460.0)
   .resizable(true);

@@ -971,7 +971,7 @@ for (const {
       await expect(page.locator("[data-clipboard-scope]")).toBeFocused();
       await page.keyboard.press(tabBack);
       await expect(
-        page.getByRole("link", { name: "Stella", exact: true }),
+        page.getByRole("link", { name: "stella", exact: true }),
       ).toBeFocused();
       await page.keyboard.press(groupKey);
       await expect(page.getByRole("searchbox")).toBeFocused();

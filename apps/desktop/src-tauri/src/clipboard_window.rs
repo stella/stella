@@ -1354,7 +1354,7 @@ fn build_editor(app: &AppHandle, content: EditorContent) -> Result<(), String> {
     "index.html",
     crate::app_window::WindowKind::Panel,
   )
-  .title("Stella")
+  .title("stella")
   .inner_size(size.width, size.height)
   .min_inner_size(MIN_EDITOR_SIZE.width, MIN_EDITOR_SIZE.height)
   .always_on_top(true)

@@ -471,7 +471,7 @@
       "codeExpired": "Sisselogimine aegus enne lõppu. Proovige uuesti.",
       "declined": "Sisselogimisest keelduti brauseris.",
       "differentAccount": "Logisite sisse teise ChatGPT kontoga. Salvestatud ühendus jäi muutmata.",
-      "planUsageNotGranted": "Stella ei saanud luba teie ChatGPT paketti kasutada. Logige uuesti sisse ja andke luba.",
+      "planUsageNotGranted": "stella ei saanud luba teie ChatGPT paketti kasutada. Logige uuesti sisse ja andke luba.",
       "registrationIncomplete": "ChatGPT ei lõpetanud stella ühendamist. Proovige uuesti.",
       "stateMismatch": "Sisselogimist ei õnnestunud kontrollida. Proovige uuesti.",
       "storage": "Ühendust ei õnnestunud selles arvutis lugeda ega salvestada.",
@@ -500,7 +500,7 @@
     "notice": {
       "actionFailed": "See ei õnnestunud. Proovige uuesti.",
       "pasteRejected": "See aadress ei kuulu praeguse sisselogimise juurde. Kopeerige kogu aadress avanenud brauseri vahekaardilt.",
-      "revocationUnconfirmed": "Ühendus selles arvutis katkestati, kuid ChatGPT ei kinnitanud seda. Stella saate eemaldada ka ChatGPT seadetes."
+      "revocationUnconfirmed": "Ühendus selles arvutis katkestati, kuid ChatGPT ei kinnitanud seda. stella saate eemaldada ka ChatGPT seadetes."
     },
     "pasteDescription": "Kui brauser näitab pärast sisselogimist vealehte, kopeerige selle aadress ja kleepige see siia.",
     "pasteSubmit": "Lõpeta sisselogimine",
@@ -716,7 +716,7 @@
     "welcomeCaptureDescription": "Igas rakenduses kopeeritud tekst ja pildid ilmuvad siia automaatselt.",
     "welcomeCaptureDescriptionTextOnly": "Igas rakenduses kopeeritud tekst ilmub siia automaatselt.",
     "welcomeCaptureTitle": "Kopeeri nagu tavaliselt.",
-    "welcomeDescription": "Stella hoiab kopeeritud sisu käepärast ega sega teie tööd.",
+    "welcomeDescription": "stella hoiab kopeeritud sisu käepärast ega sega teie tööd.",
     "welcomeHelp": "Kuidas lõikelaud töötab",
     "welcomeLocalDescription": "Lõikelaua ajalugu jääb sellesse arvutisse.",
     "welcomeLocalTitle": "Säilitatakse selles seadmes.",
