@@ -363,6 +363,7 @@ const MatterMetadataForm = ({
             <Input
               aria-describedby={nameError !== null ? nameErrorId : undefined}
               aria-invalid={nameError !== null}
+              aria-label={t("common.name")}
               className="rounded-md shadow-none"
               disabled={updateWorkspace.isPending}
               maxLength={DEFAULT_VARCHAR_MAX_LENGTH}
@@ -409,6 +410,7 @@ const MatterMetadataForm = ({
                 referenceError !== null ? referenceErrorId : undefined
               }
               aria-invalid={referenceError !== null}
+              aria-label={t("workspaces.reference")}
               className="rounded-md shadow-none"
               // Held closed until the save settles: the mutation only resolves
               // after the matter refetch, so the field cannot blur again while
