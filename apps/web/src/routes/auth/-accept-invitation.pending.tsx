@@ -1,6 +1,5 @@
 import { ButtonFace } from "@stll/ui/control-face";
 import { SETUP_FOOTER_CLASS_NAME, SetupHeading } from "@stll/ui/setup-frame";
-import { cn } from "@stll/ui/utils";
 
 import { PendingTextBar } from "@/components/pending-text";
 import { SetupPageShell } from "@/components/setup/onboarding-layout.pending";
@@ -18,7 +17,7 @@ export const InvitationPending = framePendingView(() => (
       reason={<PendingTextBar className="w-52" />}
       title={<PendingTextBar className="w-48" />}
     />
-    <div className={cn(SETUP_FOOTER_CLASS_NAME, "justify-end")}>
+    <div className={SETUP_FOOTER_CLASS_NAME}>
       <ButtonFace size="default" variant="default">
         <PendingTextBar className="w-11" />
       </ButtonFace>

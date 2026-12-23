@@ -7,7 +7,6 @@ import {
   LabelFace,
 } from "@stll/ui/control-face";
 import { SETUP_FOOTER_CLASS_NAME, SetupHeading } from "@stll/ui/setup-frame";
-import { cn } from "@stll/ui/utils";
 
 import { PendingText } from "@/components/pending-text";
 
@@ -29,7 +28,7 @@ export const OrganizationStepPending = () => (
           <PendingText id="onboarding.orgSubtitle" barClassName="w-64" />
         </FieldDescriptionFace>
       </FieldFace>
-      <div className={cn(SETUP_FOOTER_CLASS_NAME, "justify-end")}>
+      <div className={SETUP_FOOTER_CLASS_NAME}>
         <ButtonFace size="default" variant="default">
           <PendingText id="onboarding.continue" barClassName="w-16" />
         </ButtonFace>

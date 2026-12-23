@@ -40,9 +40,11 @@ export const SetupFooter = ({
     {back === undefined ? null : (
       <SetupActionButton action={back} className="-ms-3" kind="back" />
     )}
-    <div className="flex flex-1 items-center justify-center gap-1.5">
-      {children}
-    </div>
+    {back === undefined && (children ?? null) === null ? null : (
+      <div className="flex flex-1 items-center justify-center gap-1.5">
+        {children}
+      </div>
+    )}
     {secondary ? (
       <SetupActionButton action={secondary} kind="secondary" />
     ) : null}

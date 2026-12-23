@@ -26,15 +26,15 @@ const LIMITS = {
 } as const;
 
 /**
- * Everything about a setup screen that breaks a rule every setup screen
- * keeps, each as a sentence: a title read at a glance, one line that says
- * why, a picture of the product on the glass, exactly one main action in
- * view, one kind of row, choices of a title and one line, cards that run from where the title starts to where
- * the main action ends, nothing under the row of actions, controls composed
- * with their text, no text on see-through glass, the steps first, a stage
- * with nothing but its picture, no line of text cut by the stage's edge, no
- * words in the edge of their card, and a title that breaks where its sentence
- * does.
+ * Everything about a setup screen that breaks a rule every setup screen keeps,
+ * each as a sentence: a title read at a glance, one line that says why, a
+ * picture of the product on the glass, exactly one main action in view and
+ * inside its row, one kind of row, choices of a title and one line, cards that
+ * run from where the title starts to where the main action ends, nothing under
+ * the row of actions, controls composed with their text, no text on see-
+ * through glass, the steps first, a stage with nothing but its picture, no
+ * line of text cut by the stage's edge, no words in the edge of their card,
+ * and a title that breaks where its sentence does.
  * `screen` holds the text and the stage.
  */
 export const findSetupFaults = async (screen: Locator): Promise<string[]> => [
@@ -347,9 +347,15 @@ function measureScreen(root: Element, limits: typeof LIMITS): string[] {
     faults.push(`it has ${String(actions.length)} main actions`);
   }
   for (const action of actions) {
-    const { bottom, top } = action.getBoundingClientRect();
+    const { bottom, left, right, top } = action.getBoundingClientRect();
     if (top < 0 || Math.floor(bottom) > window.innerHeight) {
       faults.push("its main action is out of view");
+    }
+    const row = action
+      .closest("[data-slot=setup-footer]")
+      ?.getBoundingClientRect();
+    if (row && (left < row.left - 1 || right > row.right + 1)) {
+      faults.push("its main action runs past its row");
     }
   }
   return faults;

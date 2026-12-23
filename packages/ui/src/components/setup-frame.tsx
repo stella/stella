@@ -82,4 +82,4 @@ const Clauses = ({ text }: { text: string }) =>
  *  scrolls under it, so what comes next, and the way around it, stay in view.
  *  `--setup-foot` is the space a frame leaves under it, at its scroll edge. */
 export const SETUP_FOOTER_CLASS_NAME =
-  "bg-background sticky bottom-0 z-10 mt-auto flex items-center gap-2 pt-5 pb-[var(--setup-foot,0px)]";
+  "bg-background sticky bottom-0 z-10 mt-auto flex items-center justify-end gap-2 pt-5 pb-[var(--setup-foot,0px)]";

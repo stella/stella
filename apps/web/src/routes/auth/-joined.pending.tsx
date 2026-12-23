@@ -1,6 +1,5 @@
 import { ButtonFace } from "@stll/ui/control-face";
 import { SETUP_FOOTER_CLASS_NAME, SetupHeading } from "@stll/ui/setup-frame";
-import { cn } from "@stll/ui/utils";
 
 import { PendingText, PendingTextBar } from "@/components/pending-text";
 import { SetupPageShell } from "@/components/setup/onboarding-layout.pending";
@@ -17,7 +16,7 @@ export const JoinedPending = framePendingView(() => (
       reason={<PendingText id="onboarding.appsSubtitle" barClassName="w-64" />}
       title={<PendingText id="onboarding.appsTitle" barClassName="w-48" />}
     />
-    <div className={cn(SETUP_FOOTER_CLASS_NAME, "justify-end")}>
+    <div className={SETUP_FOOTER_CLASS_NAME}>
       {/* What leads depends on the device and on what it has already. */}
       <ButtonFace size="default" variant="default">
         <PendingTextBar className="w-36" />
