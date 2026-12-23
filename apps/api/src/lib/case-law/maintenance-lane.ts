@@ -260,6 +260,33 @@ type BoundedReadOptions = {
   lockTimeoutMs: number;
 };
 
+/**
+ * One snapshot for all reads of a transaction. The level is set as the
+ * transaction opens: the schema lane's own query comes next, and Postgres
+ * refuses to change the level after any query.
+ */
+type SnapshotIsolation = "repeatable read";
+
+type Pool = Pick<typeof rootDatabase, "transaction">;
+
+/**
+ * `never` for a pool whose `transaction` takes the work alone, or nothing: it is
+ * assignable to a `Pool`, and would drop the isolation level without a word.
+ */
+type TakesConfig<TPool extends Pool> =
+  Parameters<TPool["transaction"]> extends [unknown?] ? never : TPool;
+
+const poolAtIsolation = <TPool extends Pool>(
+  database: TPool & TakesConfig<TPool>,
+  isolationLevel: SnapshotIsolation | undefined,
+): Pick<CaseLawRootHandle, "transaction"> =>
+  isolationLevel === undefined
+    ? database
+    : {
+        transaction: async (work) =>
+          await database.transaction(work, { isolationLevel }),
+      };
+
 /** Guard setup precedes schema admission, so every held transaction is bounded. */
 const readGuardedPool = (
   database: Pick<CaseLawRootHandle, "transaction">,
@@ -284,6 +311,7 @@ type CaseLawSchemaLaneHandleOptions = {
   /** Test seam: how a refused try waits before the next. */
   sleep?: (ms: number) => Promise<void>;
   boundedRead?: BoundedReadOptions;
+  isolationLevel?: SnapshotIsolation;
 };
 
 /**
@@ -295,14 +323,15 @@ export const caseLawRootHandleUnderCorpusSchemaLane = (
   rootDb: typeof rootDatabase,
   options: CaseLawSchemaLaneHandleOptions = {},
 ): CaseLawRootHandle => {
+  const pool = poolAtIsolation(rootDb, options.isolationLevel);
   const transaction = async <T>(
     fn: (tx: Transaction) => Promise<T>,
   ): Promise<T> =>
     await runUnderCorpusSchemaLane({
       database:
         options.boundedRead === undefined
-          ? rootDb
-          : readGuardedPool(rootDb, options.boundedRead),
+          ? pool
+          : readGuardedPool(pool, options.boundedRead),
       work: fn,
       ...options,
     });
@@ -317,6 +346,7 @@ export const caseLawRootHandleUnderCorpusSchemaLane = (
 
 const loadWriteHandles = async (
   boundedRead?: BoundedReadOptions,
+  isolationLevel?: SnapshotIsolation,
 ): Promise<CaseLawWriteHandles> => {
   const { rlsDb, rootDb } = await import("@/api/db/root");
   const { assertDatabaseLoginPosture } =
@@ -338,10 +368,24 @@ const loadWriteHandles = async (
       rootDb: caseLawRootHandleUnderCorpusSchemaLane(rootDb, {
         ...boundedRead,
         boundedRead,
+        ...(isolationLevel === undefined ? {} : { isolationLevel }),
       }),
       ingestionDb: createIngestionDb(
-        markRlsDatabase(readGuardedPool(rlsDb, boundedRead)),
+        markRlsDatabase(
+          readGuardedPool(poolAtIsolation(rlsDb, isolationLevel), boundedRead),
+        ),
         boundedRead,
+      ),
+    };
+  }
+  if (isolationLevel !== undefined) {
+    const { markRlsDatabase } = await import("@/api/db/scoped");
+    return {
+      rootDb: caseLawRootHandleUnderCorpusSchemaLane(rootDb, {
+        isolationLevel,
+      }),
+      ingestionDb: createIngestionDb(
+        markRlsDatabase(poolAtIsolation(rlsDb, isolationLevel)),
       ),
     };
   }
@@ -1161,6 +1205,8 @@ type ReadOnlySessionOptions = {
    * Its statement timeout can only tighten the one of `reads`.
    */
   boundedRead?: BoundedReadOptions;
+  /** Makes each transaction one snapshot, for a pass that reads many pages of one state. */
+  isolationLevel?: SnapshotIsolation;
 };
 
 type ReadAdmission = {
@@ -1254,10 +1300,13 @@ export const openCaseLawReadOnlySession = async ({
   handles,
   brake,
   boundedRead,
+  isolationLevel,
 }: ReadOnlySessionOptions): Promise<CaseLawScriptHandles> => {
   const kind = CASE_LAW_READ_KINDS[reads];
   if (reads === "self-governed" || kind === null) {
-    return readOnlyHandles(handles ?? (await loadWriteHandles(boundedRead)));
+    return readOnlyHandles(
+      handles ?? (await loadWriteHandles(boundedRead, isolationLevel)),
+    );
   }
   const statementTimeoutMs = Math.min(
     kind.statementTimeoutMs,
@@ -1269,6 +1318,7 @@ export const openCaseLawReadOnlySession = async ({
       boundedRead === undefined
         ? undefined
         : { ...boundedRead, statementTimeoutMs },
+      isolationLevel,
     ));
   return readOnlyHandles(opened, {
     // The guards of a bounded read already carry it. They set the limit the

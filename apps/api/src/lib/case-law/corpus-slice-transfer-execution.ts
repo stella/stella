@@ -12,6 +12,7 @@ import {
 import type { CorpusSliceTransferStorage } from "@/api/lib/case-law/corpus-slice-transfer";
 import type { CaseLawRootHandle } from "@/api/lib/case-law/maintenance-lane";
 import { withAggregateTransaction } from "@/api/lib/db/aggregate-lock";
+import { executedRows } from "@/api/lib/db/executed-rows";
 
 const TABLES = {
   sources: "case_law_sources",
@@ -66,8 +67,12 @@ const slicePredicate = (asOf: Date, alias: string): string => {
   return `((${alias}.decision_date >= ${sqlString(start)} AND ${alias}.decision_date <= ${sqlString(end)}) OR ${alias}.id = ANY(${pinned}))`;
 };
 
-export const CORPUS_SLICE_SNAPSHOT_ISOLATION =
-  "SET TRANSACTION ISOLATION LEVEL REPEATABLE READ";
+/** The session sets the level as it opens the transaction; the export proves it. */
+export const CORPUS_SLICE_ISOLATION_QUESTION = "SHOW transaction_isolation";
+
+const isolationSchema = v.tuple([
+  v.object({ transaction_isolation: v.literal("repeatable read") }),
+]);
 
 type CorpusSliceExportResult = { manifestKey: string };
 
@@ -279,7 +284,14 @@ export const exportCorpusSliceFromDatabase = async (
   options: ExportExecutionOptions,
 ): Promise<CorpusSliceExportResult> =>
   await withAggregateTransaction(options.database, async (tx) => {
-    await tx.execute(CORPUS_SLICE_SNAPSHOT_ISOLATION);
+    const isolation = executedRows(
+      await tx.execute(CORPUS_SLICE_ISOLATION_QUESTION),
+    );
+    if (!v.is(isolationSchema, isolation)) {
+      return panic(
+        "The export reads all its pages from one snapshot: open its session with isolationLevel repeatable read",
+      );
+    }
     return await executeCorpusSliceExport({
       ...options,
       database: {
