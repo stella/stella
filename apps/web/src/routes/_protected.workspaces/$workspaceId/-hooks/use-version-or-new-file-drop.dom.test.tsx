@@ -569,9 +569,9 @@ describe("OS file drops in the Files view", () => {
     await waitFor(() =>
       expect(
         requests
-          .filter(({ pathname }) => pathname.endsWith("/upload-version"))
+          .filter(({ pathname }) => pathname.endsWith("/presign"))
           .map(({ body }) => body),
-      ).toEqual([{ entityId: fileEntityId }]),
+      ).toMatchObject([{ purpose: "entity_version", entityId: fileEntityId }]),
     );
     expect(uploadParentIds()).toEqual([]);
     client.clear();
