@@ -26,7 +26,7 @@ const TEMPLATE_PATHS = {
  * A layout's Typst source and the shared module it imports, which reaches
  * the compiler as an input file beside the logo.
  */
-export const loadInvoiceTemplate = async (layout: InvoiceLayout) => ({
+const loadInvoiceTemplate = async (layout: InvoiceLayout) => ({
   template: await Bun.file(TEMPLATE_PATHS[layout]).text(),
   files: {
     [TYPST_INPUT_FILE_PATHS.common]: await Bun.file(commonModulePath).bytes(),
