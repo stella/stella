@@ -42,6 +42,11 @@ import {
 } from "@/api/lib/billing/invoice-payments";
 import type { AmountDue } from "@/api/lib/billing/invoice-payments";
 import {
+  layOutInvoiceDocument,
+  loadedInvoiceLedger,
+  loadInvoiceDocument,
+} from "@/api/lib/billing/invoice-pdf/document";
+import {
   createInvoiceFormatters,
   requestsPayment,
 } from "@/api/lib/billing/invoice-pdf/render-helpers";
@@ -280,6 +285,14 @@ const lockSendCapacity = async (
   }
 };
 
+const invoiceChangedError = () =>
+  new HandlerError({
+    status: 409,
+    code: "invoice_changed",
+    message: "The invoice changed while it was being sent",
+    hint: "Reload the invoice and send it again.",
+  });
+
 /** Validation is repeated under the same locks after the external quota reservation. */
 const validateInvoiceSend = async (
   tx: Transaction,
@@ -297,18 +310,19 @@ const validateInvoiceSend = async (
     matterLocks: { type: "acquire" },
   });
   if (!locked || locked.invoiceNumber === null) {
-    return Result.err(
-      new HandlerError({
-        status: 409,
-        code: "invoice_changed",
-        message: "The invoice changed while it was being sent",
-        hint: "Reload the invoice and send it again.",
-      }),
-    );
+    return Result.err(invoiceChangedError());
   }
   const limit = await sendLimitReached(tx, options.invoiceId);
   if (limit !== null) {
     return Result.err(limit);
+  }
+  const document = await loadInvoiceDocument(tx, options);
+  if (document === null) {
+    return Result.err(invoiceChangedError());
+  }
+  const page = layOutInvoiceDocument(document, loadedInvoiceLedger(document));
+  if (page.isErr()) {
+    return Result.err(page.error);
   }
   const sender = await readInvoiceEmailSender(tx, {
     organizationId: options.organizationId,
