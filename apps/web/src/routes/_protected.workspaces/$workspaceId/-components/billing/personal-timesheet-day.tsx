@@ -37,6 +37,8 @@ import {
   timeEntryNarrativeExcerpt,
 } from "@/components/billing/time-entry-copy.logic";
 import { isTimeEntryRateRequired } from "@/components/billing/time-entry-rate-error.logic";
+import type { RecordedDay } from "@/components/billing/use-time-entry-dates";
+import { quickEntryRefusalKey } from "@/components/quick-entry.logic";
 import { usePermissions } from "@/hooks/use-permissions";
 import { useSingleFlight } from "@/hooks/use-single-flight";
 import type { ExceptionFingerprintKey } from "@/lib/analytics/exception-fingerprint";
@@ -75,7 +77,12 @@ type DayDialog =
   | { type: "closed" }
   | { type: "create" }
   /** The values the form opened with: a live update must not look edited. */
-  | { type: "edit"; id: string; opened: ManualTimeEntryValues }
+  | {
+      type: "edit";
+      id: string;
+      opened: ManualTimeEntryValues;
+      recorded: RecordedDay;
+    }
   | { type: "accept"; suggestion: TimeEntrySuggestion; narrative: string };
 
 export const PersonalTimesheetDay = ({
@@ -85,7 +92,7 @@ export const PersonalTimesheetDay = ({
 }: PersonalTimesheetDayProps) => {
   const tBilling = useTranslations("billing");
   const tCommon = useTranslations("common");
-  const tErrors = useTranslations("errors");
+  const t = useTranslations();
   const timezoneId = Temporal.Now.timeZoneId();
   const userId = useAuthenticatedUser().id;
   const [dialog, setDialog] = useState<DayDialog>({ type: "closed" });
@@ -134,7 +141,7 @@ export const PersonalTimesheetDay = ({
       fingerprintKey,
       scope: { type: "handler", handlerId: fingerprintKey },
     });
-    notifyUserError(error, tErrors("actionFailed"));
+    notifyUserError(error, t(quickEntryRefusalKey(error)));
   };
 
   // Each in-flight decision stays disabled until its own request settles, so
@@ -342,6 +349,10 @@ export const PersonalTimesheetDay = ({
                               narrativeLanguage: entry.narrativeLanguage,
                               billable: entry.billable,
                             },
+                            recorded: {
+                              dateWorked: entry.dateWorked,
+                              timezoneId: entry.timezoneId,
+                            },
                           })
                         }
                         size="icon"
@@ -443,6 +454,8 @@ export const PersonalTimesheetDay = ({
           <DialogPanel className="flex flex-col gap-4">
             <DialogTitle>{dialogTitle}</DialogTitle>
             <ManualTimeEntryForm
+              recordedDay={dialog.type === "edit" ? dialog.recorded : null}
+              timezoneId={timezoneId}
               dateLocked={dialog.type === "accept"}
               defaultValues={formDefaults}
               onCancel={() => setDialog({ type: "closed" })}

@@ -3,6 +3,7 @@ import { afterAll, afterEach, describe, expect, test } from "bun:test";
 
 import type { TimeEntry } from "@stll/api-contract/time-entry-types";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
+import { Temporal } from "@stll/time";
 
 import messages from "@/i18n/langs/en.json";
 
@@ -18,6 +19,8 @@ const {
   timeEntryFormsClient,
   TimeEntryFormsHost,
 } = await import("@/__fixtures__/time-entry-forms");
+const { citationCheckSettings } =
+  await import("@/__fixtures__/citation-check-settings");
 const { localISODate } = await import("@/lib/local-iso-date");
 const { PersonalTimesheetDay } = await import("./personal-timesheet-day");
 
@@ -116,4 +119,41 @@ describe("the billable flag on the matter's day", () => {
       durationMinutes: 45,
     });
   });
+});
+
+test("an entry on a closed day opens locked, with the reason", async () => {
+  const dateWorked = Temporal.PlainDate.from(localISODate())
+    .subtract({ days: 32 })
+    .toString();
+  const writes = serveTimeEntries({
+    entries: [draftTimeEntry({ dateWorked })],
+    settings: () => Response.json(citationCheckSettings("hidden")),
+  });
+  render(
+    <TimeEntryFormsHost
+      client={timeEntryFormsClient({ role: "member" })}
+      messages={messages}
+    >
+      <Suspense fallback={null}>
+        <PersonalTimesheetDay
+          date={dateWorked}
+          logTimeRefusal={null}
+          workspaceId={TIME_ENTRY_MATTER.id}
+        />
+      </Suspense>
+    </TimeEntryFormsHost>,
+  );
+  const form = await openDialog(
+    `${messages.common.edit}: Review lease schedule`,
+  );
+  expect((await form.findByRole("alert")).textContent).toContain(
+    "This entry is more than 30 days old",
+  );
+  expect(form.getByLabelText(messages.common.date).tagName).toBe("OUTPUT");
+  const button = form.getByRole("button", { name: messages.common.save });
+  expect(button.getAttribute("aria-disabled")).toBe("true");
+  await act(async () => {
+    fireEvent.click(button);
+  });
+  expect(writes).toEqual([]);
 });

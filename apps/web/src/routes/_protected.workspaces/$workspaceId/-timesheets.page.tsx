@@ -73,7 +73,10 @@ export function TimesheetsPage() {
       .toPlainDate(),
   );
   const dateValue = toISODate(date);
-  const logTimeRefusal = useTimeEntryDates().refusalOf(dateValue);
+  const logTimeRefusal = useTimeEntryDates({
+    timezoneId: Temporal.Now.timeZoneId(),
+    recordedDay: null,
+  }).refusalOf(dateValue);
 
   const moveDay = (days: number) => {
     setDate((current) => current.add({ days }));

@@ -9,6 +9,7 @@ import { useTranslations } from "use-intl";
 
 import type { ManualTimeEntryValues } from "@/components/billing/manual-time-entry-form";
 import { changedTimeEntryValues } from "@/components/billing/manual-time-entry.logic";
+import { quickEntryRefusalKey } from "@/components/quick-entry.logic";
 import type {
   MySuggestion,
   MySuggestionMatter,
@@ -66,7 +67,7 @@ export const useMyWeekActions = ({
   editedEntryId: string | null;
   timezoneId: string;
 }) => {
-  const tErrors = useTranslations("errors");
+  const t = useTranslations();
   const queryClient = useQueryClient();
   const decideSuggestion = useDecideTimeSuggestion();
   const updateEntry = useUpdateTimeEntry(editedEntryId);
@@ -214,7 +215,7 @@ export const useMyWeekActions = ({
   };
 
   const reportFailure = (error: unknown) => {
-    notifyUserError(error, tErrors("actionFailed"));
+    notifyUserError(error, t(quickEntryRefusalKey(error)));
   };
 
   /** Runs a write from a row and tells the person when it fails. */

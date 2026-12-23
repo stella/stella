@@ -76,6 +76,8 @@ for (const label of [messages.common.save, saveAndNew, saveAndAddExpense]) {
           <DialogPopup showCloseButton={false}>
             <DialogTitle>{messages.billing.addEntry}</DialogTitle>
             <ManualTimeEntryForm
+              recordedDay={null}
+              timezoneId="UTC"
               defaultValues={{
                 dateWorked: localISODate(),
                 durationMinutes: 30,

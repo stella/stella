@@ -11,28 +11,26 @@ import { Link } from "@tanstack/react-router";
 import { Result } from "better-result";
 import { useTranslations } from "use-intl";
 
-import { Temporal } from "@stll/time";
 import { Button } from "@stll/ui/button";
 import { Checkbox } from "@stll/ui/checkbox";
 import { Form } from "@stll/ui/form";
 import { Label } from "@stll/ui/label";
 
 import { DurationInput } from "@/components/billing/duration-input";
+import { TimeEntryDateField } from "@/components/billing/time-entry-date-field";
 import { TimeEntryNarrativeField } from "@/components/billing/time-entry-narrative-field";
 import { isTimeEntryRateRequired } from "@/components/billing/time-entry-rate-error.logic";
 import { useTimeEntryDates } from "@/components/billing/use-time-entry-dates";
+import type { RecordedDay } from "@/components/billing/use-time-entry-dates";
 import {
   BlockingFields,
   useBlockingSubmission,
 } from "@/components/blocking-form";
-import { DatePickerPopover } from "@/components/date-picker-popover";
 import { QueryViewFeedback } from "@/components/query-view-feedback";
 import { usePermissions } from "@/hooks/use-permissions";
-import { useFormatter } from "@/i18n/formatting-context";
 import { detached } from "@/lib/detached";
 import { notifyUserError } from "@/lib/errors/user-toast";
 import { queryView } from "@/lib/query-view.logic";
-import { MEDIUM_DATE_FORMAT } from "@/lib/relative-time";
 import { resolvedRateOptions } from "@/lib/workspaces/queries/rates";
 
 export type ManualTimeEntryValues = {
@@ -44,6 +42,10 @@ export type ManualTimeEntryValues = {
 };
 
 type ManualTimeEntryFormProps = {
+  /** Where the edited entry is stored now; null for time not yet recorded. */
+  recordedDay: RecordedDay | null;
+  /** The zone the caller sends with the day picked here. */
+  timezoneId: string;
   defaultValues: ManualTimeEntryValues;
   /** A matter picker outside the form must guard changes that remount it. */
   dirtyRef?: Ref<boolean>;
@@ -169,6 +171,8 @@ const timeEntrySaveDisabledReason = ({
 };
 
 export const ManualTimeEntryForm = ({
+  recordedDay,
+  timezoneId,
   defaultValues,
   dirtyRef,
   dateLocked = false,
@@ -188,8 +192,7 @@ export const ManualTimeEntryForm = ({
   const tBilling = useTranslations("billing");
   const tCommon = useTranslations("common");
   const tErrors = useTranslations("errors");
-  const format = useFormatter();
-  const dates = useTimeEntryDates();
+  const dates = useTimeEntryDates({ timezoneId, recordedDay });
   const [dateWorked, setDateWorked] = useState(defaultValues.dateWorked);
   const [durationMinutes, setDurationMinutes] = useState(
     defaultValues.durationMinutes,
@@ -279,48 +282,15 @@ export const ManualTimeEntryForm = ({
         <div className="flex min-w-0 flex-col gap-4">
           {leading}
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-            <div className="flex flex-col gap-1.5">
-              <Label id={`${fieldId}-date-label`} htmlFor={`${fieldId}-date`}>
-                {tCommon("date")}
-              </Label>
-              {dateLocked ? (
-                <output
-                  aria-labelledby={`${fieldId}-date-label`}
-                  className="bg-muted flex min-h-11 items-center rounded-md border px-3 text-sm"
-                  id={`${fieldId}-date`}
-                >
-                  {format.dateTime(
-                    Temporal.PlainDate.from(dateWorked).toZonedDateTime({
-                      plainTime: Temporal.PlainTime.from("00:00"),
-                      timeZone: "UTC",
-                    }).epochMilliseconds,
-                    { ...MEDIUM_DATE_FORMAT, timeZone: "UTC" },
-                  )}
-                </output>
-              ) : (
-                <DatePickerPopover
-                  {...submission.picker("dateWorked")}
-                  id={`${fieldId}-date`}
-                  labelledBy={`${fieldId}-date-label`}
-                  maxDate={dates.today}
-                  minDate={dates.earliestDate}
-                  onChange={(value) => setDateWorked(value ?? "")}
-                  value={dateWorked}
-                />
-              )}
-              {dateRefusal !== null && (
-                <p className="text-destructive text-xs" role="alert">
-                  {dateRefusal}
-                </p>
-              )}
-              {dateRefusal === null &&
-                !dateLocked &&
-                dates.limitNote !== null && (
-                  <p className="text-muted-foreground text-xs">
-                    {dates.limitNote}
-                  </p>
-                )}
-            </div>
+            <TimeEntryDateField
+              dates={dates}
+              id={`${fieldId}-date`}
+              locked={dateLocked || dates.editRefusal !== null}
+              onChange={setDateWorked}
+              picker={submission.picker("dateWorked")}
+              refusal={dateRefusal}
+              value={dateWorked}
+            />
             <div className="flex flex-col gap-1.5">
               <Label id={`${fieldId}-duration-label`}>
                 {tBilling("duration")}

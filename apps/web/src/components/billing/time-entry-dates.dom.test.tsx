@@ -1,5 +1,5 @@
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
-import { afterAll, afterEach, describe, expect, test } from "bun:test";
+import { afterAll, afterEach, describe, expect, spyOn, test } from "bun:test";
 
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 import { Temporal } from "@stll/time";
@@ -22,6 +22,7 @@ const { localISODate } = await import("@/lib/local-iso-date");
 const { roleOptions } = await import("@/lib/auth-queries");
 const { createFormatter } = await import("use-intl");
 const { MEDIUM_DATE, plainDateEpoch } = await import("./format-plain-date");
+const { todayIn } = await import("./work-week.logic");
 const { ManualTimeEntryForm } = await import("./manual-time-entry-form");
 
 const originalFetch = globalThis.fetch;
@@ -58,9 +59,18 @@ type MountFormOptions = {
   dateWorked: string;
   role: "owner" | "member" | "loading";
   settings: () => Response | Promise<Response>;
+  /** The zone of an edited entry; null for a new one. */
+  recordedIn?: string | null;
+  timezoneId?: string;
 };
 
-const mountForm = async ({ dateWorked, role, settings }: MountFormOptions) => {
+const mountForm = async ({
+  dateWorked,
+  role,
+  settings,
+  recordedIn = null,
+  timezoneId = Temporal.Now.timeZoneId(),
+}: MountFormOptions) => {
   serveTimeEntries({ entries: [], settings });
   const client = timeEntryFormsClient(role === "loading" ? {} : { role });
   if (role === "loading") {
@@ -70,6 +80,10 @@ const mountForm = async ({ dateWorked, role, settings }: MountFormOptions) => {
   render(
     <TimeEntryFormsHost client={client} messages={messages}>
       <ManualTimeEntryForm
+        recordedDay={
+          recordedIn === null ? null : { dateWorked, timezoneId: recordedIn }
+        }
+        timezoneId={timezoneId}
         defaultValues={{
           dateWorked,
           durationMinutes: 30,
@@ -185,6 +199,111 @@ describe("the days a time entry form allows", () => {
       await saveIt(save);
       await waitFor(() => expect(submitted).toEqual([dateWorked]));
       expect(screen.queryByRole("alert")).toBeNull();
+    });
+  }
+});
+
+const DATE_PICKER = messages.common.date;
+
+describe("editing an entry stored on a closed day", () => {
+  test("an entry past the window locks its date and says who can help", async () => {
+    const { save, submitted } = await mountForm({
+      dateWorked: daysAgo(31),
+      role: "member",
+      settings: policySettings({ timeEditWindowDays: 30 }),
+      recordedIn: Temporal.Now.timeZoneId(),
+    });
+    expect((await screen.findByRole("alert")).textContent).toBe(
+      "This entry is more than 30 days old, so you cannot change it or move it to another day. Ask an administrator to do it.",
+    );
+    expect(screen.getByLabelText(DATE_PICKER).tagName).toBe("OUTPUT");
+    expect(save.getAttribute("aria-disabled")).toBe("true");
+    await saveIt(save);
+    expect(submitted).toEqual([]);
+  });
+
+  test("an entry in a closed month is locked for an approver too", async () => {
+    const { save } = await mountForm({
+      dateWorked: daysAgo(10),
+      role: "owner",
+      settings: policySettings({
+        timeEditWindowDays: 30,
+        timeLockedThroughMonth: daysAgo(10),
+      }),
+      recordedIn: Temporal.Now.timeZoneId(),
+    });
+    expect((await screen.findByRole("alert")).textContent).toBe(
+      messages.billing.quickEntry.recordedInLockedPeriod,
+    );
+    expect(screen.getByLabelText(DATE_PICKER).tagName).toBe("OUTPUT");
+    expect(save.getAttribute("aria-disabled")).toBe("true");
+  });
+
+  test("an approver still edits an entry past the window", async () => {
+    const dateWorked = daysAgo(31);
+    const { save, submitted } = await mountForm({
+      dateWorked,
+      role: "owner",
+      settings: policySettings({ timeEditWindowDays: 30 }),
+      recordedIn: Temporal.Now.timeZoneId(),
+    });
+    expect(screen.getByLabelText(DATE_PICKER).tagName).not.toBe("OUTPUT");
+    await saveIt(save);
+    await waitFor(() => expect(submitted).toEqual([dateWorked]));
+  });
+});
+
+// 25 hours apart: the two are never on the same calendar day.
+const AHEAD = "Pacific/Kiritimati";
+const BEHIND = "Pacific/Pago_Pago";
+
+describe("a browser on another calendar day than the zone sent", () => {
+  for (const [browser, sent] of [
+    [AHEAD, BEHIND],
+    [BEHIND, AHEAD],
+  ] as const) {
+    test(`${sent} decides today and the window, not ${browser}`, async () => {
+      const zone = spyOn(Temporal.Now, "timeZoneId").mockReturnValue(browser);
+      try {
+        const today = Temporal.PlainDate.from(todayIn(sent));
+        expect(localISODate()).not.toBe(today.toString());
+        for (const { days, allowed } of [
+          { days: -1, allowed: false },
+          { days: 0, allowed: true },
+          { days: 30, allowed: true },
+          { days: 31, allowed: false },
+        ]) {
+          const { save } = await mountForm({
+            dateWorked: today.subtract({ days }).toString(),
+            role: "member",
+            settings: policySettings({ timeEditWindowDays: 30 }),
+            timezoneId: sent,
+          });
+          await screen.findAllByText(/30 days back|today or an earlier/u);
+          expect({
+            days,
+            allowed: save.getAttribute("aria-disabled") !== "true",
+          }).toEqual({ days, allowed });
+          await act(async () => {
+            cleanup();
+          });
+        }
+      } finally {
+        zone.mockRestore();
+      }
+    });
+
+    test(`an entry logged in ${sent} is judged there, not in ${browser}`, async () => {
+      const { save, submitted } = await mountForm({
+        dateWorked: todayIn(sent),
+        role: "member",
+        settings: policySettings({ timeEditWindowDays: 0 }),
+        recordedIn: sent,
+        timezoneId: browser,
+      });
+      await screen.findByText(/0 days back/u);
+      await saveIt(save);
+      await waitFor(() => expect(submitted).toEqual([todayIn(sent)]));
     });
   }
 });

@@ -426,10 +426,12 @@
       "lockedThroughLimit": "Time is locked through {date}. Choose a later date.",
       "minimumUnit": "Time is rounded up to the minimum billing unit.",
       "narrativeRequired": "Add a description before saving time.",
-      "outsideEditWindow": "This date is outside the editing window.",
+      "outsideEditWindow": "This date is outside the editing window. Ask an administrator to make the change.",
       "periodLocked": "This month is locked.",
       "positiveDurationRequired": "Enter a duration greater than zero.",
       "rateReadFailed": "Retry loading the billing rate before saving.",
+      "recordedInLockedPeriod": "This month is locked. Ask an administrator to unlock it.",
+      "recordedOutsideWindow": "This entry is more than {days, plural, one {# day} other {# days}} old, so you cannot change it or move it to another day. Ask an administrator to do it.",
       "saveAndAddExpense": "Save and add expense",
       "saveAndNew": "Save and add another",
       "viewDay": "View day"

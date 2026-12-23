@@ -426,10 +426,12 @@
       "lockedThroughLimit": "Aeg on lukustatud kuni {date} (kaasa arvatud). Valige hilisem kuupäev.",
       "minimumUnit": "Aeg ümardatakse üles väikseima arveldusühikuni.",
       "narrativeRequired": "Enne aja salvestamist lisage kirjeldus.",
-      "outsideEditWindow": "See kuupäev jääb muutmise tähtajast välja.",
+      "outsideEditWindow": "See kuupäev jääb muutmise tähtajast välja. Paluge muudatus teha administraatoril.",
       "periodLocked": "See kuu on lukustatud.",
       "positiveDurationRequired": "Sisestage nullist pikem kestus.",
       "rateReadFailed": "Proovige enne salvestamist arveldusmäär uuesti laadida.",
+      "recordedInLockedPeriod": "See kuu on lukustatud. Paluge administraatoril see avada.",
+      "recordedOutsideWindow": "See kanne on vanem kui {days, plural, one {# päev} other {# päeva}}, seega ei saa te seda muuta ega teisele päevale tõsta. Paluge seda teha administraatoril.",
       "saveAndAddExpense": "Salvesta ja lisa kulu",
       "saveAndNew": "Salvesta ja lisa järgmine",
       "viewDay": "Vaata päeva"

@@ -426,10 +426,12 @@
       "lockedThroughLimit": "Čas je uzamčený do {date} včetně. Vyberte pozdější datum.",
       "minimumUnit": "Čas se zaokrouhluje nahoru na minimální účtovací jednotku.",
       "narrativeRequired": "Před uložením času přidejte popis.",
-      "outsideEditWindow": "Toto datum je mimo lhůtu pro úpravy.",
+      "outsideEditWindow": "Toto datum je mimo lhůtu pro úpravy. O změnu požádejte správce.",
       "periodLocked": "Tento měsíc je uzamčený.",
       "positiveDurationRequired": "Zadejte délku větší než nula.",
       "rateReadFailed": "Před uložením zkuste fakturační sazbu načíst znovu.",
+      "recordedInLockedPeriod": "Tento měsíc je uzamčený. Požádejte správce o jeho odemčení.",
+      "recordedOutsideWindow": "Záznam je starší než {days, plural, one {# den} few {# dny} many {# dne} other {# dní}}, proto ho nemůžete upravit ani přesunout na jiný den. Požádejte o to správce.",
       "saveAndAddExpense": "Uložit a přidat výdaj",
       "saveAndNew": "Uložit a přidat další",
       "viewDay": "Zobrazit den"

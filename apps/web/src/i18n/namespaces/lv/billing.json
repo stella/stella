@@ -426,10 +426,12 @@
       "lockedThroughLimit": "Laiks ir bloķēts līdz {date} (ieskaitot). Izvēlieties vēlāku datumu.",
       "minimumUnit": "Laiks tiek noapaļots uz augšu līdz minimālajai norēķinu vienībai.",
       "narrativeRequired": "Pirms laika saglabāšanas pievienojiet aprakstu.",
-      "outsideEditWindow": "Šis datums ir ārpus rediģēšanas termiņa.",
+      "outsideEditWindow": "Šis datums ir ārpus rediģēšanas termiņa. Lūdziet administratoram veikt izmaiņas.",
       "periodLocked": "Šis mēnesis ir bloķēts.",
       "positiveDurationRequired": "Ievadiet ilgumu, kas ir lielāks par nulli.",
       "rateReadFailed": "Pirms saglabāšanas mēģiniet vēlreiz ielādēt norēķinu likmi.",
+      "recordedInLockedPeriod": "Šis mēnesis ir bloķēts. Lūdziet administratoram to atbloķēt.",
+      "recordedOutsideWindow": "Šis ieraksts ir vecāks par {days, plural, zero {# dienām} one {# dienu} other {# dienām}}, tāpēc jūs nevarat to mainīt vai pārvietot uz citu dienu. Lūdziet to izdarīt administratoram.",
       "saveAndAddExpense": "Saglabāt un pievienot izdevumu",
       "saveAndNew": "Saglabāt un pievienot vēl vienu",
       "viewDay": "Skatīt dienu"

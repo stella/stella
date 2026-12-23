@@ -197,6 +197,8 @@ type TimeEntryFormsHostProps = {
   client: QueryClient;
   messages: ComponentProps<typeof IntlProvider>["messages"];
   children: ReactElement;
+  /** The zone of the signed-in person's profile. */
+  timezoneId?: string;
 };
 
 /** The app context a time entry form reads, with a router for its links. */
@@ -204,6 +206,7 @@ export const TimeEntryFormsHost = ({
   client,
   messages,
   children,
+  timezoneId = "UTC",
 }: TimeEntryFormsHostProps) => {
   const router = createRouter({
     routeTree: createRootRoute({ component: () => children }),
@@ -221,7 +224,7 @@ export const TimeEntryFormsHost = ({
               image: null,
               name: "Timekeeper",
               preferredName: null,
-              timezoneId: "UTC",
+              timezoneId,
               wordEditShortcut: null,
             }}
           >

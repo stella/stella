@@ -34,6 +34,10 @@ const { sessionOptions } = await import("@/lib/auth-query-options");
 const { MEMBER_SESSION } =
   await import("@/lib/account/auth-session.test-fixtures");
 const { roleOptions } = await import("@/lib/auth-queries");
+const { organizationSettingsOptions } =
+  await import("@/lib/organization/settings-queries");
+const { citationCheckSettings } =
+  await import("@/__fixtures__/citation-check-settings");
 const { timeEntriesKeys, timeEntrySummaryOptions } =
   await import("@/lib/workspaces/queries/time-entries");
 const { invoicesKeys } = await import("@/lib/workspaces/queries/invoices");
@@ -92,6 +96,7 @@ const draftEntry = (overrides: Partial<ClientEntry> = {}): ClientEntry =>
     workspaceName: LEASE_MATTER.name,
     workspaceReference: LEASE_MATTER.reference,
     dateWorked: MONDAY,
+    timezoneId: "UTC",
     durationMinutes: 30,
     billedMinutes: 30,
     narrative: "Review lease schedule",
@@ -552,7 +557,11 @@ const Harness = ({ initialDate }: { initialDate: string }) => {
   );
 };
 
-const mount = (initialDate = MONDAY, role: "owner" | "member" = "owner") => {
+const mount = (
+  initialDate = MONDAY,
+  role: "owner" | "member" = "owner",
+  timeLockedThroughMonth: string | null = null,
+) => {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false, staleTime: Infinity } },
   });
@@ -566,6 +575,13 @@ const mount = (initialDate = MONDAY, role: "owner" | "member" = "owner") => {
     },
   });
   client.setQueryData(roleOptions.queryKey, role);
+  client.setQueryData(
+    organizationSettingsOptions({
+      organizationId: ORGANIZATION_ID,
+      userId: USER_ID,
+    }).queryKey,
+    { ...citationCheckSettings("hidden"), timeLockedThroughMonth },
+  );
   const root = createRootRoute({
     component: () => <Harness initialDate={initialDate} />,
   });
@@ -1060,6 +1076,41 @@ describe("my week", () => {
     });
 
     await waitFor(async () => expect(await openedDay()).toContain("12"));
+  });
+
+  test("a closed day takes no new time and says why", async () => {
+    const calls = serveWeek({
+      entries: [],
+      suggestions: [
+        { matter: SUPPLY_MATTER, date: MONDAY, items: [suggestion] },
+      ],
+    });
+    mount(MONDAY, "owner", MONDAY);
+    const accept = await screen.findByRole("button", { name: acceptLabel });
+    const logTime = screen.getByRole("button", {
+      name: messages.common.logTime,
+    });
+    const edit = screen.getByRole("button", {
+      name: `${messages.common.edit}: ${THREAD_TITLE}`,
+    });
+    for (const action of [accept, logTime, edit]) {
+      expect(action.getAttribute("aria-disabled")).toBe("true");
+      const reasonId = (action.getAttribute("aria-describedby") ?? "")
+        .split(" ")
+        .at(-1);
+      expect(
+        document.querySelector(`[id="${reasonId ?? ""}"]`)?.textContent,
+      ).toStartWith("Time is locked through ");
+      await act(async () => {
+        fireEvent.click(action);
+      });
+    }
+    expect(screen.queryByRole("dialog") === null).toBe(true);
+    expect(calls.filter(({ method }) => method !== "GET")).toEqual([]);
+    const dismiss = screen.getByRole("button", {
+      name: `${messages.common.dismiss}: ${THREAD_TITLE}`,
+    });
+    expect(dismiss.getAttribute("aria-disabled")).toBeNull();
   });
 
   test.each(replyCases)(

@@ -426,10 +426,12 @@
       "lockedThroughLimit": "O tempo está bloqueado até {date}, inclusive. Escolha uma data posterior.",
       "minimumUnit": "O tempo é arredondado para cima conforme a unidade mínima de faturamento.",
       "narrativeRequired": "Adicione uma descrição antes de salvar o tempo.",
-      "outsideEditWindow": "Esta data está fora do prazo de edição.",
+      "outsideEditWindow": "Esta data está fora do prazo de edição. Peça a um administrador para fazer a alteração.",
       "periodLocked": "Este mês está bloqueado.",
       "positiveDurationRequired": "Insira uma duração maior que zero.",
       "rateReadFailed": "Tente carregar a tarifa novamente antes de salvar.",
+      "recordedInLockedPeriod": "Este mês está bloqueado. Peça a um administrador para desbloqueá-lo.",
+      "recordedOutsideWindow": "Este registro tem mais de {days, plural, one {# dia} many {# dias} other {# dias}}, por isso você não pode alterá-lo nem movê-lo para outro dia. Peça a um administrador para fazer isso.",
       "saveAndAddExpense": "Salvar e adicionar despesa",
       "saveAndNew": "Salvar e adicionar outra entrada",
       "viewDay": "Ver dia"

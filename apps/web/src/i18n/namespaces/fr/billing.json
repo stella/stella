@@ -426,10 +426,12 @@
       "lockedThroughLimit": "Le temps est verrouillé jusqu’au {date} inclus. Choisissez une date ultérieure.",
       "minimumUnit": "Le temps est arrondi au supérieur selon l’unité minimale de facturation.",
       "narrativeRequired": "Ajoutez une description avant d’enregistrer le temps.",
-      "outsideEditWindow": "Cette date est hors du délai de modification.",
+      "outsideEditWindow": "Cette date est hors du délai de modification. Demandez à un administrateur de faire la modification.",
       "periodLocked": "Ce mois est verrouillé.",
       "positiveDurationRequired": "Saisissez une durée supérieure à zéro.",
       "rateReadFailed": "Réessayez de charger le tarif avant d’enregistrer.",
+      "recordedInLockedPeriod": "Ce mois est verrouillé. Demandez à un administrateur de le déverrouiller.",
+      "recordedOutsideWindow": "Cette saisie date de plus de {days, plural, one {# jour} many {# jours} other {# jours}} : vous ne pouvez ni la modifier ni la déplacer à un autre jour. Demandez à un administrateur de le faire.",
       "saveAndAddExpense": "Enregistrer et ajouter une dépense",
       "saveAndNew": "Enregistrer et ajouter une entrée",
       "viewDay": "Voir la journée"
