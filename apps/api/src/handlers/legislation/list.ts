@@ -383,15 +383,23 @@ const workNeverInForce = sql`coalesce((
 
 /**
  * Whether the listed row's Work holds a dated version with an inconsistent
- * window. The covering version index answers it without reading a version, as
- * long as it names no column outside that index.
+ * window. The covering version index answers it: the probe walks the entries
+ * of the Work's dated versions, so it grows with their number, but it reads
+ * no version as long as it names no column outside that index.
+ *
+ * Language and disposition are tested on the entries and do not bound the
+ * scan: they stand behind the opening day in that index, and bounds there are
+ * priced as a search per day, which can lose to an index that reads versions.
  */
 const workHasDatedInconsistentWindow = sql`coalesce((
-  SELECT bool_or(${hasInconsistentWindow(workRef)})
-  FROM legislation_documents AS work
-  WHERE ${sameWork}
-    AND ${isDated(workRef)}
+  SELECT bool_or(
+    work.language = ${legislationDocuments.language}
     AND ${hasInconsistentWindow(workRef)}
+  )
+  FROM legislation_documents AS work
+  WHERE work.source_id = ${legislationDocuments.sourceId}
+    AND work.eli = ${legislationDocuments.eli}
+    AND ${isDated(workRef)}
 ), false)`;
 
 /**
@@ -402,11 +410,11 @@ const workHasDatedInconsistentWindow = sql`coalesce((
  *
  * Nearly every Work is answered by the first branch, from the index. An
  * undated version sorts below every dated one, so once the listed wording
- * opened by `asOf` only a dated version can name the gap; without one the
- * Work's versions need no reading. Aggregates for the reason
+ * opened by `asOf` only a dated version can name the gap; without one none
+ * of the Work's versions is read. Aggregates for the reason
  * `workNeverInForce` gives.
  */
-export const workHasWindowGapAt = (asOf: SQLWrapper): SQL => sql`(CASE
+const workHasWindowGapAt = (asOf: SQLWrapper): SQL => sql`(CASE
   WHEN ${opensOnOrBefore(listedRef, asOf)}
     AND NOT ${workHasDatedInconsistentWindow} THEN false
   ELSE coalesce((
