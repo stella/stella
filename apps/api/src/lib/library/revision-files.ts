@@ -88,13 +88,16 @@ export const recordLibraryRevision = async ({
       ),
     );
 
-  await tx.insert(librarySourceFiles).values(
-    addedParts.map(({ source, sourceFileId }) => ({
-      ...source,
-      id: sourceFileId,
-      organizationId,
-    })),
-  );
+  // An edition read again brings no file of its own.
+  if (addedParts.length > 0) {
+    await tx.insert(librarySourceFiles).values(
+      addedParts.map(({ source, sourceFileId }) => ({
+        ...source,
+        id: sourceFileId,
+        organizationId,
+      })),
+    );
+  }
   const [revision] = await tx
     .insert(libraryRevisions)
     .values({

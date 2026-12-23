@@ -50,6 +50,7 @@ import {
   LibraryIcon,
   MoreHorizontalIcon,
   PlusIcon,
+  RefreshCwIcon,
   Trash2Icon,
   UploadIcon,
   XIcon,
@@ -503,6 +504,126 @@ const EditionLabel = ({ label }: { label: string | null }) =>
     </>
   );
 
+type LibraryWorkMenuProps = {
+  work: LibraryInspectorWork;
+  primaryEdition: LibraryInspectorWork["editions"][number] | null;
+  isBeingRead: boolean;
+  collections: readonly LibraryCollectionItem[];
+  activeCollection: LibraryCollectionItem | null;
+  canCreate: boolean;
+  canDelete: boolean;
+  onSelectInspect: () => void;
+  onReadAgain: (editionId: string) => void;
+  onUploadEdition: () => void;
+  onToggleCollection: (collectionId: string) => void;
+  onDeleteWork: () => void;
+};
+
+const LibraryWorkMenu = ({
+  work,
+  primaryEdition,
+  isBeingRead,
+  collections,
+  activeCollection,
+  canCreate,
+  canDelete,
+  onSelectInspect,
+  onReadAgain,
+  onUploadEdition,
+  onToggleCollection,
+  onDeleteWork,
+}: LibraryWorkMenuProps) => {
+  const t = useTranslations();
+  return (
+    <Menu>
+      <MenuTrigger
+        render={
+          <Button
+            aria-label={t("common.actions")}
+            size="icon-xs"
+            variant="ghost"
+          />
+        }
+      >
+        <MoreHorizontalIcon className="size-3.5" />
+      </MenuTrigger>
+      <MenuPopup align="end">
+        {primaryEdition !== null && primaryEdition.activeRevisionId !== null ? (
+          <MenuItem
+            render={
+              <Link
+                params={{ editionId: primaryEdition.id, workId: work.id }}
+                to="/knowledge/library/$workId/$editionId"
+              />
+            }
+          >
+            <LibraryIcon className="size-3.5" />
+            {t("internalLibrary.openReader")}
+          </MenuItem>
+        ) : null}
+        <MenuItem onClick={onSelectInspect}>
+          <BookTextIcon className="size-3.5" />
+          {t("internalLibrary.bookDetails")}
+        </MenuItem>
+        {canCreate ? (
+          <MenuItem onClick={onUploadEdition}>
+            <UploadIcon className="size-3.5" />
+            {t("internalLibrary.uploadNewEdition")}
+          </MenuItem>
+        ) : null}
+        {canCreate && primaryEdition !== null ? (
+          <MenuItem
+            disabled={isBeingRead}
+            onClick={() => onReadAgain(primaryEdition.id)}
+          >
+            <RefreshCwIcon className="size-3.5" />
+            {t("internalLibrary.readAgain")}
+          </MenuItem>
+        ) : null}
+        {canCreate && collections.length > 0 ? (
+          <MenuGroup>
+            <MenuGroupLabel>
+              {t("internalLibrary.collectionsHeading")}
+            </MenuGroupLabel>
+            {collections.slice(0, 12).map((col) => {
+              const assigned = work.collectionIds.includes(col.id);
+              return (
+                <MenuItem
+                  key={col.id}
+                  onClick={() => onToggleCollection(col.id)}
+                >
+                  {assigned ? (
+                    <CheckIcon className="size-3.5" />
+                  ) : (
+                    <LibraryCollectionFolderIcon color={col.color} />
+                  )}
+                  {col.name}
+                </MenuItem>
+              );
+            })}
+          </MenuGroup>
+        ) : null}
+        {canCreate &&
+        activeCollection !== null &&
+        work.collectionIds.includes(activeCollection.id) ? (
+          <MenuItem onClick={() => onToggleCollection(activeCollection.id)}>
+            <XIcon className="size-3.5" />
+            {t("internalLibrary.removeFromCollection", {
+              collection: activeCollection.name,
+            })}
+          </MenuItem>
+        ) : null}
+        {canDelete ? (
+          <MenuItem onClick={onDeleteWork} variant="destructive">
+            <Trash2Icon className="size-3.5" />
+            {t("common.delete")}
+          </MenuItem>
+        ) : null}
+      </MenuPopup>
+    </Menu>
+  );
+};
+
 const LibraryWorkRow = ({
   work,
   collections,
@@ -515,6 +636,8 @@ const LibraryWorkRow = ({
   onSelectInspect,
   onOpenReader,
   onKeyDown,
+  readingEditionIds,
+  onReadAgain,
   onUploadEdition,
   onToggleCollection,
   onDeleteWork,
@@ -530,6 +653,9 @@ const LibraryWorkRow = ({
   onSelectInspect: () => void;
   onOpenReader: () => void;
   onKeyDown: (event: React.KeyboardEvent<HTMLButtonElement>) => void;
+  /** Editions whose files are being read again from here. */
+  readingEditionIds: ReadonlySet<string>;
+  onReadAgain: (editionId: string) => void;
   onUploadEdition: () => void;
   onToggleCollection: (collectionId: string) => void;
   onDeleteWork: () => void;
@@ -543,7 +669,9 @@ const LibraryWorkRow = ({
   const status = primaryEdition?.latestRevision
     ? presentLibraryEditionStatus({
         activeRevisionId: primaryEdition.activeRevisionId,
-        latestRevision: primaryEdition.latestRevision,
+        latestRevision: readingEditionIds.has(primaryEdition.id)
+          ? { ...primaryEdition.latestRevision, parseStatus: "processing" }
+          : primaryEdition.latestRevision,
       })
     : null;
   const statuteChip = formatStatuteEliChip(work.primaryActEli);
@@ -678,83 +806,22 @@ const LibraryWorkRow = ({
         </span>
       </Button>
 
-      <Menu>
-        <MenuTrigger
-          render={
-            <Button
-              aria-label={t("common.actions")}
-              size="icon-xs"
-              variant="ghost"
-            />
-          }
-        >
-          <MoreHorizontalIcon className="size-3.5" />
-        </MenuTrigger>
-        <MenuPopup align="end">
-          {canOpenReader ? (
-            <MenuItem
-              render={
-                <Link
-                  params={{ editionId: primaryEdition.id, workId: work.id }}
-                  to="/knowledge/library/$workId/$editionId"
-                />
-              }
-            >
-              <LibraryIcon className="size-3.5" />
-              {t("internalLibrary.openReader")}
-            </MenuItem>
-          ) : null}
-          <MenuItem onClick={onSelectInspect}>
-            <BookTextIcon className="size-3.5" />
-            {t("internalLibrary.bookDetails")}
-          </MenuItem>
-          {canCreate ? (
-            <MenuItem onClick={onUploadEdition}>
-              <UploadIcon className="size-3.5" />
-              {t("internalLibrary.uploadNewEdition")}
-            </MenuItem>
-          ) : null}
-          {canCreate && collections.length > 0 ? (
-            <MenuGroup>
-              <MenuGroupLabel>
-                {t("internalLibrary.collectionsHeading")}
-              </MenuGroupLabel>
-              {collections.slice(0, 12).map((col) => {
-                const assigned = work.collectionIds.includes(col.id);
-                return (
-                  <MenuItem
-                    key={col.id}
-                    onClick={() => onToggleCollection(col.id)}
-                  >
-                    {assigned ? (
-                      <CheckIcon className="size-3.5" />
-                    ) : (
-                      <LibraryCollectionFolderIcon color={col.color} />
-                    )}
-                    {col.name}
-                  </MenuItem>
-                );
-              })}
-            </MenuGroup>
-          ) : null}
-          {canCreate &&
-          activeCollection !== null &&
-          work.collectionIds.includes(activeCollection.id) ? (
-            <MenuItem onClick={() => onToggleCollection(activeCollection.id)}>
-              <XIcon className="size-3.5" />
-              {t("internalLibrary.removeFromCollection", {
-                collection: activeCollection.name,
-              })}
-            </MenuItem>
-          ) : null}
-          {canDelete ? (
-            <MenuItem onClick={onDeleteWork} variant="destructive">
-              <Trash2Icon className="size-3.5" />
-              {t("common.delete")}
-            </MenuItem>
-          ) : null}
-        </MenuPopup>
-      </Menu>
+      <LibraryWorkMenu
+        activeCollection={activeCollection}
+        canCreate={canCreate}
+        canDelete={canDelete}
+        collections={collections}
+        isBeingRead={
+          status?.markStatus === "pending" || status?.markStatus === "running"
+        }
+        onDeleteWork={onDeleteWork}
+        onReadAgain={onReadAgain}
+        onSelectInspect={onSelectInspect}
+        onToggleCollection={onToggleCollection}
+        onUploadEdition={onUploadEdition}
+        primaryEdition={primaryEdition}
+        work={work}
+      />
     </li>
   );
 };
@@ -775,6 +842,8 @@ const LibraryCatalogueList = ({
   onSelectInspect,
   onOpenReader,
   onClearSelection,
+  readingEditionIds,
+  onReadAgain,
   onUploadEdition,
   onToggleCollection,
   onDeleteWork,
@@ -794,6 +863,9 @@ const LibraryCatalogueList = ({
   onSelectInspect: (workId: string) => void;
   onOpenReader: (work: LibraryInspectorWork) => void;
   onClearSelection: () => void;
+  /** Editions whose files are being read again from here. */
+  readingEditionIds: ReadonlySet<string>;
+  onReadAgain: (editionId: string) => void;
   onUploadEdition: (work: LibraryInspectorWork) => void;
   onToggleCollection: (
     work: LibraryInspectorWork,
@@ -911,6 +983,8 @@ const LibraryCatalogueList = ({
           onToggleCollection={(collectionId) =>
             onToggleCollection(work, collectionId)
           }
+          readingEditionIds={readingEditionIds}
+          onReadAgain={onReadAgain}
           onUploadEdition={() => onUploadEdition(work)}
           showJurisdiction={showJurisdiction}
           work={work}
@@ -1483,6 +1557,49 @@ const useLibraryCatalogMutations = ({
     },
   });
 
+  const [readingEditionIds, setReadingEditionIds] = useState<
+    ReadonlySet<string>
+  >(new Set());
+  const readAgainMutation = useResourceMutation({
+    resource: {
+      type: "none",
+      reason:
+        "Reads the stored files of an internal library edition again and invalidates organization-scoped libraryKeys in onSettled.",
+    },
+    mutationFn: async (editionId: string) =>
+      await invokeCapability(
+        "library.editions.readings.create",
+        async (request) =>
+          unwrapApiResponse(
+            await api.library
+              .editions({ editionId: toSafeId<"libraryEdition">(editionId) })
+              .readings.post(undefined, request),
+          ),
+      ),
+    onSuccess: ({ parseStatus }) => {
+      if (parseStatus === "ready") {
+        stellaToast.success(t("internalLibrary.readAgainDone"));
+        return;
+      }
+      notifyUserError(
+        new Error(t("internalLibrary.statusReadAgainFailed")),
+        t("internalLibrary.statusReadAgainFailed"),
+      );
+    },
+    onError: (error) => {
+      notifyUserError(error, t(importFailureMessage(error)));
+    },
+    onMutate: (editionId) => {
+      setReadingEditionIds((ids) => new Set(ids).add(editionId));
+    },
+    onSettled: async (_data, _error, editionId) => {
+      await invalidate();
+      setReadingEditionIds(
+        (ids) => new Set([...ids].filter((id) => id !== editionId)),
+      );
+    },
+  });
+
   const setWorkCollectionsMutation = useResourceMutation({
     resource: {
       type: "none",
@@ -1566,6 +1683,8 @@ const useLibraryCatalogMutations = ({
   return {
     inspectDropMutation,
     deleteWorkMutation,
+    readAgainMutation,
+    readingEditionIds,
     isUpdatingCollections: setWorkCollectionsMutation.isPending,
     handleToggleWorkCollection,
     handleAssignWorkToCollection,
@@ -1737,6 +1856,8 @@ const MemberLibraryPage = () => {
   const {
     inspectDropMutation,
     deleteWorkMutation,
+    readAgainMutation,
+    readingEditionIds,
     isUpdatingCollections,
     handleToggleWorkCollection,
     handleAssignWorkToCollection,
@@ -1906,6 +2027,8 @@ const MemberLibraryPage = () => {
               }}
               onSelectInspect={(workId) => setSelectedWorkId(workId)}
               onToggleCollection={handleToggleWorkCollection}
+              readingEditionIds={readingEditionIds}
+              onReadAgain={(editionId) => readAgainMutation.mutate(editionId)}
               onUploadEdition={editionUpload.open}
               selectedWorkId={selectedWorkId}
               showJurisdiction={jurisdictions.length > 1}
