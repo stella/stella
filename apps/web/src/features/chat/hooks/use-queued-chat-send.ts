@@ -46,28 +46,13 @@ export const useQueuedChatSend = ({
       return;
     }
     inFlight.current = true;
-    try {
-      if (!(await ensureAIAvailable())) {
-        return;
-      }
-      const prompt = claimQueuedChatSend(threadRef);
-      if (prompt === null) {
-        return;
-      }
-      const outcome = await submit({
-        destination: THREAD_MESSAGE,
-        files: [],
-        prompt,
-      });
-      // A question that was not sent waits again, so the next attempt sends
-      // it instead of losing it.
-      settleQueuedChatSend(
-        threadRef,
-        outcome.kind === "sent" ? "sent" : "not-sent",
-      );
-    } finally {
+    await sendQueuedQuestion({
+      ensureAIAvailable,
+      submit,
+      threadRef,
+    }).finally(() => {
       inFlight.current = false;
-    }
+    });
   });
   // The thread by its parts: the ref itself is a new object every render.
   const { threadId } = threadRef;
@@ -84,4 +69,29 @@ export const useQueuedChatSend = ({
       },
     );
   }, [sendQueued, threadId, workspaceId]);
+};
+
+const sendQueuedQuestion = async ({
+  ensureAIAvailable,
+  submit,
+  threadRef,
+}: QueuedChatSendOptions): Promise<void> => {
+  if (!(await ensureAIAvailable())) {
+    return;
+  }
+  const prompt = claimQueuedChatSend(threadRef);
+  if (prompt === null) {
+    return;
+  }
+  const outcome = await submit({
+    destination: THREAD_MESSAGE,
+    files: [],
+    prompt,
+  });
+  // A question that was not sent waits again, so the next attempt sends it
+  // instead of losing it.
+  settleQueuedChatSend(
+    threadRef,
+    outcome.kind === "sent" ? "sent" : "not-sent",
+  );
 };

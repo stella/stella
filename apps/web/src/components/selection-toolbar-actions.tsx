@@ -1,5 +1,5 @@
 import { useId, useRef, useState } from "react";
-import type { ReactNode, RefObject } from "react";
+import type { ComponentProps, ReactNode, RefObject } from "react";
 import { createPortal } from "react-dom";
 
 import { useTranslations } from "use-intl";
@@ -244,7 +244,49 @@ export const SelectionAIActions = ({
   explainRefusal,
   onAsk,
   onExplain,
-}: SelectionAIActionsProps) => {
+}: SelectionAIActionsProps) => (
+  <>
+    <CapabilityActionChrome action={{ capability: "ai" }}>
+      <span className="bg-border mx-1 h-4 w-px first:hidden" />
+    </CapabilityActionChrome>
+    <CapabilityAction action={{ capability: "ai" }} surface="control">
+      {(capabilityProps) => (
+        <SelectionAIButton
+          explainOptions={explainOptions}
+          explainRefusal={explainRefusal}
+          onAsk={onAsk}
+          onExplain={onExplain}
+          {...capabilityProps}
+        />
+      )}
+    </CapabilityAction>
+    {explainRefusal !== undefined && (
+      <CapabilityActionChrome action={{ capability: "ai" }}>
+        <span className="text-muted-foreground px-2 text-xs">
+          {explainRefusal}
+        </span>
+      </CapabilityActionChrome>
+    )}
+  </>
+);
+
+type CapabilityProps = Parameters<
+  ComponentProps<typeof CapabilityAction>["children"]
+>[0];
+
+/**
+ * The button itself, holding whatever the capability puts on its control.
+ * Without the capability it only says why, so it has no menu to offer, and
+ * the popover that says it anchors to this button: every prop it adds,
+ * its ref included, is passed on. With it, the same props go to both ways in.
+ */
+const SelectionAIButton = ({
+  explainOptions,
+  explainRefusal,
+  onAsk,
+  onExplain,
+  ...capabilityProps
+}: SelectionAIActionsProps & CapabilityProps) => {
   const t = useTranslations();
   const face = (
     <>
@@ -252,59 +294,48 @@ export const SelectionAIActions = ({
       {t("readerAnswers.explain")}
     </>
   );
-
+  if (
+    capabilityProps.disabled === true ||
+    capabilityProps["aria-disabled"] === true
+  ) {
+    return (
+      <Button size="sm" variant="ghost" {...capabilityProps}>
+        {face}
+      </Button>
+    );
+  }
+  const { "aria-describedby": descriptionId, onClick } = capabilityProps;
   return (
-    <>
-      <CapabilityActionChrome action={{ capability: "ai" }}>
-        <span className="bg-border mx-1 h-4 w-px first:hidden" />
-      </CapabilityActionChrome>
-      <CapabilityAction action={{ capability: "ai" }} surface="control">
-        {(capabilityProps) =>
-          // Without the AI capability the button only says why, and its menu
-          // has nothing to offer.
-          capabilityProps["aria-disabled"] === true ? (
-            <Button size="sm" variant="ghost" {...capabilityProps}>
-              {face}
-            </Button>
-          ) : (
-            <SplitButton
-              variant="ghost"
-              menu={
-                <MenuPopup
-                  align="start"
-                  // A press in the menu must not collapse the selected words.
-                  onMouseDown={(event) => event.preventDefault()}
-                >
-                  <MenuItem onClick={onAsk}>
-                    <MessageSquareTextIcon aria-hidden="true" />
-                    {t("common.askInChat")}
-                  </MenuItem>
-                  {explainOptions !== undefined && (
-                    <>
-                      <MenuSeparator />
-                      {explainOptions}
-                    </>
-                  )}
-                </MenuPopup>
-              }
-              menuLabel={t("common.showOptions")}
-              onPrimaryClick={onExplain}
-              primaryContent="text"
-              primaryDisabledReason={explainRefusal}
-              primaryLabel={t("readerAnswers.explain")}
-            >
-              {face}
-            </SplitButton>
-          )
-        }
-      </CapabilityAction>
-      {explainRefusal !== undefined && (
-        <CapabilityActionChrome action={{ capability: "ai" }}>
-          <span className="text-muted-foreground px-2 text-xs">
-            {explainRefusal}
-          </span>
-        </CapabilityActionChrome>
-      )}
-    </>
+    <SplitButton
+      variant="ghost"
+      menu={
+        <MenuPopup
+          align="start"
+          // A press in the menu must not collapse the selected words.
+          onMouseDown={(event) => event.preventDefault()}
+        >
+          <MenuItem onClick={onAsk} {...capabilityProps}>
+            <MessageSquareTextIcon aria-hidden="true" />
+            {t("common.askInChat")}
+          </MenuItem>
+          {explainOptions !== undefined && (
+            <>
+              <MenuSeparator />
+              {explainOptions}
+            </>
+          )}
+        </MenuPopup>
+      }
+      menuLabel={t("common.showOptions")}
+      onPrimaryClick={onClick ?? onExplain}
+      primaryContent="text"
+      {...(descriptionId === undefined
+        ? {}
+        : { primaryDescriptionId: descriptionId })}
+      primaryDisabledReason={explainRefusal}
+      primaryLabel={t("readerAnswers.explain")}
+    >
+      {face}
+    </SplitButton>
   );
 };

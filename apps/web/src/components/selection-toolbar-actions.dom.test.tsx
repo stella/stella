@@ -130,6 +130,11 @@ test("without the AI capability the button stays, refuses and has no menu", () =
   fireEvent.click(explain);
   expect(done).toEqual([]);
   expect(view.queryByRole("button", { name: MENU_LABEL })).toBeNull();
+  // The capability's own popover opens from this button and says why.
+  expect(explain.getAttribute("aria-expanded")).toBe("true");
+  expect(view.getByRole("dialog").textContent).toContain(
+    messages.capabilityActions.openSettings,
+  );
 });
 
 test("Escape in the open menu does not reach a page that listens on the window", async () => {
