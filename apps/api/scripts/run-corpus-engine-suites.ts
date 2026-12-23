@@ -584,6 +584,7 @@ const startCorpusMetastore = async ({
       await command([
         "docker",
         "run",
+        "--pull=never",
         "--detach",
         "--name",
         dockerContainerName(engine.metastoreContainerName),
@@ -645,6 +646,7 @@ const corpusEngineNodeCommand = (
       return [
         "docker",
         "run",
+        "--pull=never",
         "--detach",
         "--name",
         dockerContainerName(containerName),
@@ -661,6 +663,7 @@ const corpusEngineNodeCommand = (
         ? [
             "docker",
             "run",
+            "--pull=never",
             "--detach",
             "--name",
             dockerContainerName(containerName),
@@ -676,6 +679,7 @@ const corpusEngineNodeCommand = (
         : [
             "docker",
             "run",
+            "--pull=never",
             "--detach",
             "--name",
             dockerContainerName(containerName),

@@ -710,6 +710,7 @@ const run = async (withConnection: WithSharedTestConnection) => {
         "--host",
         target.host,
         "run",
+        "--pull=never",
         "-d",
         "--name",
         CONTAINER,

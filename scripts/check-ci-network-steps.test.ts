@@ -1576,3 +1576,43 @@ describe("allowlist", () => {
     ).toThrow("duplicate entry");
   });
 });
+
+describe("docker run pull policy", () => {
+  test("refuses a workflow docker run without --pull=never", () => {
+    const report = check({
+      [WORKFLOW]: workflow(`      - name: Start fixture
+        run: docker run --detach --name fixture "$IMAGE"
+`),
+    });
+
+    expect(report.errors).toEqual([
+      `${WORKFLOW}: build: Start fixture: docker run (${WORKFLOW}) must pass --pull=never; pull the image first with scripts/ci-service-images.ts`,
+    ]);
+  });
+
+  test("refuses docker run without --pull=never inside an invoked script", () => {
+    const report = check({
+      [WORKFLOW]: workflow(`      - name: Start fixture
+        run: bash scripts/start-fixture.sh
+`),
+      "scripts/start-fixture.sh":
+        '#!/usr/bin/env bash\ndocker run --rm "$IMAGE" true\n',
+    });
+
+    expect(report.errors).toEqual([
+      `${WORKFLOW}: build: Start fixture: docker run (scripts/start-fixture.sh) must pass --pull=never; pull the image first with scripts/ci-service-images.ts`,
+    ]);
+  });
+
+  test("accepts docker run with --pull=never or --pull never", () => {
+    const report = check({
+      [WORKFLOW]: workflow(`      - name: Start fixture
+        run: |
+          docker run --pull=never --detach --name a "$IMAGE"
+          docker run --pull never --rm "$IMAGE" true
+`),
+    });
+
+    expect(report.errors).toEqual([]);
+  });
+});

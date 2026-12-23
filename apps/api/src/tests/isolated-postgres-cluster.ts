@@ -171,6 +171,11 @@ export const withIsolatedPostgresCluster = async <T>(
         checked([
           "docker",
           "run",
+          "--pull",
+          process.env["CI"] !== undefined ||
+          process.env["STELLA_ISOLATED_POSTGRES_IMAGE"] !== undefined
+            ? "never"
+            : "missing",
           "--name",
           fixture.name,
           "-e",

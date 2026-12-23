@@ -109,6 +109,13 @@ test("suite execution mounts isolated daemon-owned data and passes isolated endp
         },
       });
       expect(result.exitCode).toBe(0);
+      const dockerRuns = commands.filter(
+        ({ command }) => command.at(0) === "docker" && command.at(1) === "run",
+      );
+      expect(dockerRuns.length).toBeGreaterThan(0);
+      for (const { command } of dockerRuns) {
+        expect(command).toContain("--pull=never");
+      }
       expect(
         commands.some(
           ({ command }) =>
