@@ -16,6 +16,7 @@ import {
   DialogTitle,
 } from "@stll/ui/dialog";
 
+import { OrganizationTodayGate } from "@/components/organization-today-gate";
 import { usePermissions } from "@/hooks/use-permissions";
 import { useTimeBillingPreviewEnabled } from "@/hooks/use-time-billing-preview";
 import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
@@ -237,10 +238,10 @@ const VatRatesCardBody = ({ organizationId }: { organizationId: string }) => {
                           <>
                             <BidiText>{rate.name}</BidiText>
                             <p className="text-muted-foreground text-xs">
-                              {today !== undefined &&
+                              {today.type === "items" &&
                                 t(
                                   statusLabels[
-                                    vatRateStatus({ rate, date: today })
+                                    vatRateStatus({ rate, date: today.items })
                                   ],
                                 )}
                             </p>
@@ -360,9 +361,8 @@ const VatRatesCardBody = ({ organizationId }: { organizationId: string }) => {
                 </DialogFooter>
               </>
             ) : (
-              <VatRateForm
-                key={dialog.type === "edit" ? dialog.rate.id : "new"}
-                {...(dialog.type === "edit" ? { rate: dialog.rate } : {})}
+              <VatRateEditor
+                dialog={dialog}
                 pending={mutation.isPending}
                 onCancel={close}
                 onSubmit={save}
@@ -374,3 +374,19 @@ const VatRatesCardBody = ({ organizationId }: { organizationId: string }) => {
     </VatRatesCardShell>
   );
 };
+
+type VatRateEditorProps = Omit<Parameters<typeof VatRateForm>[0], "initial"> & {
+  dialog: Extract<RateDialog, { type: "create" | "edit" }>;
+};
+
+/** A new rate starts on the organization's day. */
+const VatRateEditor = ({ dialog, ...form }: VatRateEditorProps) =>
+  dialog.type === "edit" ? (
+    <VatRateForm key={dialog.rate.id} {...form} initial={dialog} />
+  ) : (
+    <OrganizationTodayGate>
+      {(validFrom) => (
+        <VatRateForm {...form} initial={{ type: "create", validFrom }} />
+      )}
+    </OrganizationTodayGate>
+  );

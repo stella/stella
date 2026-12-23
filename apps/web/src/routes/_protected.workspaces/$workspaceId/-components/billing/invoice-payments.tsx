@@ -47,6 +47,7 @@ import {
   useBlockingSubmission,
 } from "@/components/blocking-form";
 import { DatePickerPopover } from "@/components/date-picker-popover";
+import { OrganizationTodayGate } from "@/components/organization-today-gate";
 import { ConfirmAction } from "@/features/billing/confirm-action";
 import { InvoiceActionButton } from "@/features/billing/invoice-transition";
 import { useFormatter, useFormattingLocale } from "@/i18n/formatting-context";
@@ -57,7 +58,6 @@ import { detached } from "@/lib/detached";
 import { toAPIError, unwrapApiResponse } from "@/lib/errors/api";
 import { notifyUserError } from "@/lib/errors/user-toast";
 import { useIdempotentSubmit } from "@/lib/idempotency/use-idempotent-submit";
-import { useOrganizationToday } from "@/lib/organization/organization-today";
 import { allInvoicesQueryRoot } from "@/lib/resource-query-roots.logic";
 import { toSafeId } from "@/lib/safe-id";
 import { schemaFormOptions, toFormErrors } from "@/lib/schema";
@@ -304,17 +304,22 @@ export const RecordPaymentDialog = ({
     <Dialog onOpenChange={onOpenChange} open={open}>
       <DialogPopup className="max-w-md">
         {open && (
-          <RecordPaymentForm
-            key={JSON.stringify([
-              id,
-              activeOrganizationId,
-              form.workspaceId,
-              form.invoiceId,
-            ])}
-            invoice={form}
-            submit={submit}
-            onClose={() => onOpenChange(false)}
-          />
+          <OrganizationTodayGate>
+            {(today) => (
+              <RecordPaymentForm
+                key={JSON.stringify([
+                  id,
+                  activeOrganizationId,
+                  form.workspaceId,
+                  form.invoiceId,
+                ])}
+                invoice={form}
+                submit={submit}
+                today={today}
+                onClose={() => onOpenChange(false)}
+              />
+            )}
+          </OrganizationTodayGate>
         )}
       </DialogPopup>
     </Dialog>
@@ -324,9 +329,11 @@ export const RecordPaymentDialog = ({
 const RecordPaymentForm = ({
   invoice: { workspaceId, invoiceId, currency, outstandingAmount, kind },
   submit,
+  today,
   onClose,
 }: {
   invoice: Omit<RecordPaymentDialogProps, "open" | "onOpenChange">;
+  today: string;
   submit: ReturnType<typeof useIdempotentSubmit>;
   onClose: () => void;
 }) => {
@@ -334,7 +341,6 @@ const RecordPaymentForm = ({
   const locale = useFormattingLocale();
   const invalidate = useInvalidateInvoices();
   const refund = kind === "refund";
-  const today = useOrganizationToday();
   const paidOnLabelId = useId();
   const isMounted = useIsMounted();
   // An unconfirmed request may already be recorded and counted in the refreshed
@@ -398,7 +404,7 @@ const RecordPaymentForm = ({
       submitValues: "schema-output",
       defaultValues: {
         amountInputValue: majorUnitInput(outstandingAmount, currency, locale),
-        paidOn: today ?? "",
+        paidOn: today,
         method: DEFAULT_PAYMENT_METHOD,
         reference: "",
       },

@@ -17,27 +17,28 @@ import { Input } from "@stll/ui/input";
 
 import { DatePickerPopover } from "@/components/date-picker-popover";
 import { detached } from "@/lib/detached";
-import { useOrganizationToday } from "@/lib/organization/organization-today";
 import type { VatRate, VatRateInput } from "@/lib/organization/vat-rates";
 import { schemaFormOptions, toFormErrors } from "@/lib/schema";
 
 import { vatRateFormSchema, vatRatePercentInput } from "./vat-rate-form.logic";
 
 type VatRateFormProps = {
-  rate?: VatRate;
+  /** The rate to edit, or the day a new one starts on. */
+  initial:
+    { type: "edit"; rate: VatRate } | { type: "create"; validFrom: string };
   pending: boolean;
   onCancel: () => void;
   onSubmit: (values: VatRateInput) => Promise<void>;
 };
 export const VatRateForm = ({
-  rate,
+  initial,
   pending,
   onCancel,
   onSubmit,
 }: VatRateFormProps) => {
   const t = useTranslations();
   const id = useId();
-  const today = useOrganizationToday();
+  const rate = initial.type === "edit" ? initial.rate : undefined;
   const form = useForm(
     schemaFormOptions({
       schema: vatRateFormSchema({
@@ -51,7 +52,8 @@ export const VatRateForm = ({
         code: rate?.code ?? "",
         name: rate?.name ?? "",
         ratePercent: vatRatePercentInput(rate?.rateBps ?? 0),
-        validFrom: rate?.validFrom ?? today ?? "",
+        validFrom:
+          initial.type === "edit" ? initial.rate.validFrom : initial.validFrom,
         validTo: rate?.validTo ?? "",
       },
       onSubmit: async ({ value }) => {

@@ -20,11 +20,11 @@ import { Label } from "@stll/ui/label";
 
 import { INVOICE_DOCUMENT_TYPE_LABELS } from "@/components/billing/invoice-document-type";
 import { DatePickerPopover } from "@/components/date-picker-popover";
+import { QueryViewFeedback } from "@/components/query-view-feedback";
 import { usePermissions } from "@/hooks/use-permissions";
 import { useTimeBillingPreviewEnabled } from "@/hooks/use-time-billing-preview";
 import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
 import { detached } from "@/lib/detached";
-import { localISODate } from "@/lib/local-iso-date";
 import {
   numberSeriesOptions,
   sendNumberSeriesCommand,
@@ -34,6 +34,7 @@ import type {
   NumberSeriesCommand,
   NumberSeriesInput,
 } from "@/lib/organization/number-series";
+import { useOrganizationToday } from "@/lib/organization/organization-today";
 import { resourceMutation } from "@/lib/workspace-realtime";
 import {
   NUMBER_SERIES_COLUMNS,
@@ -83,7 +84,10 @@ const NumberSeriesCardBody = ({
   const t = useTranslations();
   const query = useInfiniteQuery(numberSeriesOptions(organizationId));
   const [dialog, setDialog] = useState<SeriesDialog>({ type: "closed" });
-  const [date, setDate] = useState(localISODate);
+  const today = useOrganizationToday();
+  const [pickedDate, setPickedDate] = useState<string | null>(null);
+  // Follows the organization's day until another one is picked.
+  const date = pickedDate ?? (today.type === "items" ? today.items : null);
   const [preview, setPreview] = useState<
     { type: "closed" } | { type: "open"; id: string }
   >({ type: "closed" });
@@ -167,7 +171,7 @@ const NumberSeriesCardBody = ({
             value={date}
             onChange={(next) => {
               if (next !== null) {
-                setDate(next);
+                setPickedDate(next);
               }
             }}
           />
@@ -256,10 +260,11 @@ const NumberSeriesCardBody = ({
                             preview:
                               preview.type === "open" &&
                               preview.id === series.id ? (
-                                <NumberSeriesPreview
+                                <SeriesPreviewCell
                                   organizationId={organizationId}
                                   id={series.id}
                                   date={date}
+                                  today={today}
                                 />
                               ) : (
                                 <Button
@@ -363,3 +368,22 @@ const NumberSeriesCardBody = ({
     </NumberSeriesCardShell>
   );
 };
+
+type SeriesPreviewCellProps = {
+  organizationId: string;
+  id: string;
+  date: string | null;
+  today: ReturnType<typeof useOrganizationToday>;
+};
+
+/** Without a picked date, the preview waits for the organization's day. */
+const SeriesPreviewCell = ({
+  date,
+  today,
+  ...series
+}: SeriesPreviewCellProps) =>
+  date === null ? (
+    <QueryViewFeedback view={today} />
+  ) : (
+    <NumberSeriesPreview {...series} date={date} />
+  );
