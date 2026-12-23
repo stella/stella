@@ -87,6 +87,7 @@ import {
 } from "@/components/workspaces/table/workspace-table/row-window.logic";
 import { WorkspaceTableSkeletonRows } from "@/components/workspaces/table/workspace-table/skeleton-rows";
 import { TOOLBAR_ROW_HEIGHT_PX } from "@/lib/consts";
+import { isPageEscape } from "@/lib/page-escape";
 import type { TableContentMode } from "@/lib/workspaces/table-store";
 
 type WorkspaceTableProps<TRow extends TableRowData> = {
@@ -208,7 +209,7 @@ export const WorkspaceTable = <TRow extends TableRowData = TableTreeNode>({
       setExpandedTableCell(null);
     };
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key !== "Escape" || event.defaultPrevented) {
+      if (!isPageEscape(event) || event.defaultPrevented) {
         return;
       }
       setExpandedTableCell(null);

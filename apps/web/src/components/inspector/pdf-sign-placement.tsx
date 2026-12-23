@@ -39,6 +39,7 @@ import { type BoxDragAdjustment, useBoxDrag } from "@/hooks/use-box-drag";
 import { getLangDir, selectLoadedLang, useI18nStore } from "@/i18n/i18n-store";
 import { resolveAppTimeZone } from "@/i18n/time-zone";
 import type { TranslationKey } from "@/i18n/types";
+import { isPageEscape } from "@/lib/page-escape";
 
 const percent = (fraction: number) => `${String(fraction * 100)}%`;
 
@@ -330,7 +331,7 @@ export const PdfSignPlacementControls = ({
     document.addEventListener(
       "keydown",
       (event) => {
-        if (event.key === "Escape" && !event.defaultPrevented) {
+        if (isPageEscape(event) && !event.defaultPrevented) {
           endPdfSignPlacement();
         }
       },

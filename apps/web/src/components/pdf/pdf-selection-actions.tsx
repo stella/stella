@@ -36,6 +36,7 @@ import type { PdfSelectionMarking } from "@/components/pdf/pdf-selection-toolbar
 import { useFormatter } from "@/i18n/formatting-context";
 import { detached } from "@/lib/detached";
 import { useMatterNumberingEnabled } from "@/lib/organization/use-matter-numbering";
+import { isPageEscape } from "@/lib/page-escape";
 import { usePDFStore } from "@/lib/pdf/pdf-context";
 import { queryView } from "@/lib/query-view.logic";
 import { workspaceOptions } from "@/lib/workspaces/queries";
@@ -357,7 +358,7 @@ export const PdfSelectionActions = ({
       setHoveredId(null);
     };
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") {
+      if (isPageEscape(event, root)) {
         setActiveId(null);
       }
     };

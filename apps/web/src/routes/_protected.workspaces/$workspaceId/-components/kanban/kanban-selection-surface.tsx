@@ -17,6 +17,7 @@ import type {
   ViewportPoint,
   ViewportRect,
 } from "@/components/workspaces/kanban/kanban-selection.logic";
+import { isPageEscape } from "@/lib/page-escape";
 import { KANBAN_SELECTION_SURFACE_CLASS } from "@/routes/_protected.workspaces/$workspaceId/-components/kanban/kanban-view.pending";
 
 /**
@@ -88,7 +89,15 @@ export const KanbanSelectionSurface = ({
   const gestureRef = useRef<AbortController | null>(null);
   const [overlay, setOverlay] = useState<ViewportRect | null>(null);
 
-  useHotkey("Escape", selection.clear, { ignoreInputs: true });
+  useHotkey(
+    "Escape",
+    (event) => {
+      if (isPageEscape(event)) {
+        selection.clear();
+      }
+    },
+    { ignoreInputs: true },
+  );
 
   useMountEffect(() => () => gestureRef.current?.abort());
 

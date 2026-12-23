@@ -66,6 +66,7 @@ import type { TableTreeNode } from "@/components/workspaces/table/types";
 import { useFormatter, useFormattingLocale } from "@/i18n/formatting-context";
 import { detached } from "@/lib/detached";
 import { notifyUserError } from "@/lib/errors/user-toast";
+import { isPageEscape } from "@/lib/page-escape";
 import { UTC_CALENDAR_DATE_FORMAT } from "@/lib/relative-time";
 import { toSafeId } from "@/lib/safe-id";
 import type { WorkspaceEntity, WorkspaceView } from "@/lib/types";
@@ -488,7 +489,15 @@ export const FilesystemView = ({ workspaceId, view }: FilesystemViewProps) => {
   useHotkey(useEffectiveHotkey("selectAll"), () => selectAll(allVisibleIds), {
     ignoreInputs: true,
   });
-  useHotkey("Escape", clearSelection, { ignoreInputs: true });
+  useHotkey(
+    "Escape",
+    (event) => {
+      if (isPageEscape(event)) {
+        clearSelection();
+      }
+    },
+    { ignoreInputs: true },
+  );
 
   const rowsViewportRef = useRef<HTMLDivElement>(null);
   const rowVirtualizer = useVirtualizer({

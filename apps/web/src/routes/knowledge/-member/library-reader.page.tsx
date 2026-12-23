@@ -103,6 +103,7 @@ import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
 import { detached } from "@/lib/detached";
 import { useFindSurface } from "@/lib/find-owner";
 import { CapabilityAction } from "@/lib/organization/feature-access/capability-actions";
+import { isPageEscape } from "@/lib/page-escape";
 import { queryView } from "@/lib/query-view.logic";
 import { prefetchRouteQuery } from "@/lib/react-query";
 import { readStoredJson, writeStoredJson } from "@/lib/stored-json";
@@ -1006,7 +1007,9 @@ const useReaderKeyboardShortcuts = ({
 }) => {
   const handleKeyDown = useLatestCallback((event: KeyboardEvent) => {
     if (event.key === "Escape") {
-      onEscape();
+      if (isPageEscape(event)) {
+        onEscape();
+      }
       return;
     }
     if (isEditableKeyboardTarget(event.target)) {

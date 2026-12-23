@@ -61,6 +61,7 @@ import {
 import Tooltip from "@/components/tooltip";
 import { detached } from "@/lib/detached";
 import { CapabilityAction } from "@/lib/organization/feature-access/capability-actions";
+import { isPageEscape } from "@/lib/page-escape";
 
 type AnnotationToolbarProps = {
   /** A mark the reader clicked; the bar edits it instead of the selection. */
@@ -352,7 +353,7 @@ export const AnnotationToolbar = ({
       });
     };
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") {
+      if (isPageEscape(event, root)) {
         clearActive();
         ownerDoc.getSelection()?.removeAllRanges();
         return;

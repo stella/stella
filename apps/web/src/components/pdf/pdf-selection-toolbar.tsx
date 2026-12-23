@@ -40,6 +40,7 @@ import {
   selectionToolbarAnchor,
 } from "@/components/selection-toolbar.logic";
 import { useMessageLocale } from "@/i18n/message-locale";
+import { isPageEscape } from "@/lib/page-escape";
 
 /**
  * Whether the viewer floats the document's chat composer, the only place a
@@ -214,7 +215,7 @@ export const PdfSelectionToolbar = ({
       readSelection();
     };
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape" && selectionInside()) {
+      if (isPageEscape(event, root) && selectionInside()) {
         ownerDoc.getSelection()?.removeAllRanges();
       }
     };

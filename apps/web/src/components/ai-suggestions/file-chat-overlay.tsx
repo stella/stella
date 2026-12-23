@@ -212,6 +212,7 @@ import {
 } from "@/lib/chat-thread-ref";
 import { detached } from "@/lib/detached";
 import { notifyUserError, notifyUserProblem } from "@/lib/errors/user-toast";
+import { isPageEscape } from "@/lib/page-escape";
 import { fileOverlaySkillDocument } from "@/lib/prompts/chat-skill-availability.logic";
 import {
   matchReservedChatCommand,
@@ -2160,7 +2161,7 @@ const FileChatOverlayInner = ({
       return undefined;
     }
     const handler = (event: KeyboardEvent) => {
-      if (event.key === "Escape") {
+      if (isPageEscape(event)) {
         setPanelOpen(false);
       }
     };

@@ -37,6 +37,7 @@ import { getAnalytics } from "@/lib/analytics/provider";
 import { BoundedMap } from "@/lib/bounded-set";
 import { toAPIError } from "@/lib/errors/api";
 import { notifyUserError } from "@/lib/errors/user-toast";
+import { isPageEscape } from "@/lib/page-escape";
 import { inputTypeValueKind, VALUE_TYPE_META } from "@/lib/value-types";
 import { reusableConditions } from "@/routes/knowledge/-components/template-studio-condition-source";
 import {
@@ -569,7 +570,7 @@ export const useTemplateStudioSelectionGesture = ({
     }
     const host = overlayHostRef.current;
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") {
+      if (isPageEscape(event)) {
         hideGesture();
       }
     };

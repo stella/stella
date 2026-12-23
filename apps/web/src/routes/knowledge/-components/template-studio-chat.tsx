@@ -124,6 +124,7 @@ import type { ChatThreadId, ChatThreadRef } from "@/lib/chat-thread-ref";
 import { detached } from "@/lib/detached";
 import { unwrapApiResponse } from "@/lib/errors/api";
 import { notifyUserError } from "@/lib/errors/user-toast";
+import { isPageEscape } from "@/lib/page-escape";
 import { toSafeId } from "@/lib/safe-id";
 import { inputTypeValueKind } from "@/lib/value-types";
 import { suggestionChange } from "@/routes/knowledge/-components/template-studio-edits";
@@ -1294,7 +1295,7 @@ const TemplateStudioChatInner = ({
       return undefined;
     }
     const handler = (event: KeyboardEvent) => {
-      if (event.key === "Escape") {
+      if (isPageEscape(event)) {
         setPanelOpen(false);
       }
     };
