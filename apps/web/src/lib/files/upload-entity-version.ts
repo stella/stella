@@ -147,7 +147,10 @@ export const uploadEntityVersion = async (
     try: async () => await sendEntityVersion(options),
     catch: (cause) => cause,
   });
-  return Result.isError(sent)
-    ? { type: ENTITY_VERSION_UPLOAD_RESULT.failed, error: sent.error }
-    : sent.value;
+  if (Result.isOk(sent)) {
+    return sent.value;
+  }
+  return options.signal?.aborted === true
+    ? { type: ENTITY_VERSION_UPLOAD_RESULT.cancelled }
+    : { type: ENTITY_VERSION_UPLOAD_RESULT.failed, error: sent.error };
 };
