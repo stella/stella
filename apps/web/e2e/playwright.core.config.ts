@@ -15,6 +15,8 @@ export default defineConfig({
   timeout: 120_000,
   outputDir: "test-results/core",
   reporter: [["list"], ["./core/reporter.ts"]],
+  // The journeys read English texts and numbers, whatever the machine's locale.
+  use: { locale: "en-US" },
   projects: [
     {
       name: "chromium",

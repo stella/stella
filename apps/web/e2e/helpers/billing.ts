@@ -1,7 +1,7 @@
 import type { APIRequestContext } from "@playwright/test";
 import { randomUUID } from "node:crypto";
 
-import { apiGet, apiPost, apiPut } from "./api";
+import { apiPost, apiPut } from "./api";
 import type { ApiOk } from "./route-mock";
 
 export const BILLING_CURRENCY = "CZK";
@@ -46,42 +46,37 @@ export const archiveMatter = async (
   await apiPost(request, `/workspaces/${workspaceId}/archive`, {});
 };
 
-/** What issuing a Czech invoice needs, set up once for the organization. */
-export const ensureIssuingSetup = async (request: APIRequestContext) => {
-  const sellers = await apiGet<ApiOk<"v1/seller-profiles", "get">>(
+/** A Czech seller without its register entry, which issuing requires. */
+export const createIncompleteSeller = async (request: APIRequestContext) => {
+  const legalName = "Hartvich a partneři, advokátní kancelář, s.r.o.";
+  await apiPost(request, "/seller-profiles", {
+    legalName,
+    registrationId: "14710498",
+    vatId: "CZ14710498",
+    vatPayer: true,
+    addressLine1: "Vodičkova 700/30",
+    city: "Praha",
+    postalCode: "110 00",
+    country: "CZ",
+    defaultCurrency: BILLING_CURRENCY,
+  });
+  return { legalName };
+};
+
+/** Turns billing on in an organization that has none of its settings yet. */
+export const setUpBilling = async (request: APIRequestContext) => {
+  await apiPut(
     request,
-    "/seller-profiles",
+    "/organization-settings/feature-enrolments/time-billing",
+    {},
   );
-  if (!sellers.items.some(({ isDefault }) => isDefault)) {
-    await apiPost(request, "/seller-profiles", {
-      legalName: "Hartvich a partneři, advokátní kancelář, s.r.o.",
-      registrationId: "14710498",
-      vatId: "CZ14710498",
-      vatPayer: true,
-      registerEntry: "C 371204 vedená u Městského soudu v Praze",
-      addressLine1: "Vodičkova 700/30",
-      city: "Praha",
-      postalCode: "110 00",
-      country: "CZ",
-      defaultCurrency: BILLING_CURRENCY,
-    });
-  }
   await apiPost(request, "/vat-rates/apply-preset", { country: "CZ" });
-  const series = await apiGet<ApiOk<"v1/number-series", "get">>(
-    request,
-    "/number-series",
-  );
-  const numbered = series.items.some(
-    ({ documentType, isDefault }) => documentType === "invoice" && isDefault,
-  );
-  if (!numbered) {
-    await apiPost(request, "/number-series", {
-      documentType: "invoice",
-      name: "Invoices",
-      pattern: "{YYYY}-{SEQ}",
-      padding: 4,
-    });
-  }
+  await apiPost(request, "/number-series", {
+    documentType: "invoice",
+    name: "Invoices",
+    pattern: "{YYYY}-{SEQ}",
+    padding: 4,
+  });
 };
 
 /** A Czech company, so its invoices carry the domestic VAT rate. */

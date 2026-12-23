@@ -5,12 +5,14 @@ import { Temporal } from "@stll/time";
 import { CORE_WORKFLOW } from "../core/workflows";
 import { apiGet, apiPost, apiPut } from "../helpers/api";
 import {
-  archiveMatter,
   BILLING_CURRENCY,
   createBilledClient,
   createBilledMatter,
-  ensureIssuingSetup,
+  createIncompleteSeller,
+  setUpBilling,
 } from "../helpers/billing";
+import { e2eEnv } from "../helpers/env";
+import { createProfileTestSession } from "../helpers/profile-session";
 import type { ApiOk } from "../helpers/route-mock";
 import { expect, test } from "../helpers/test";
 import { PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS } from "../helpers/wait-budgets";
@@ -24,17 +26,26 @@ const VAT = 113_400;
 const TOTAL = 653_400;
 
 test(
-  "approved time becomes one issued invoice when the issuing reply is lost",
+  "approved time becomes one issued invoice after a refusal and a lost reply",
   { tag: CORE_WORKFLOW.invoiceIssue },
-  async ({ page, request }) => {
+  async ({ page }) => {
     const ready = { timeout: PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS };
-    await ensureIssuingSetup(request);
-    const client = await createBilledClient(request);
-    const matter = await createBilledMatter(request, {
-      label: "supply-agreement",
-      clientId: client.id,
+    // An organization of its own: no seller, number series or client is left
+    // over from another run, and all of them are deleted with it.
+    const session = await createProfileTestSession({
+      page,
+      label: "invoice-issue",
+      webUrl: e2eEnv.webOrigin,
     });
     try {
+      const { request } = page;
+      await setUpBilling(request);
+      const seller = await createIncompleteSeller(request);
+      const client = await createBilledClient(request);
+      const matter = await createBilledMatter(request, {
+        label: "supply-agreement",
+        clientId: client.id,
+      });
       // The whole day has passed in every time zone the servers may use.
       const dateWorked = Temporal.Now.plainDateISO("UTC")
         .subtract({ days: 1 })
@@ -51,16 +62,55 @@ test(
       );
       await apiPost(request, "/time-entries/approve", { ids: [entry.id] });
 
-      await page.goto(`/workspaces/${matter.id}/invoices/new`, {
-        waitUntil: "commit",
+      const compose = async () => {
+        await page.goto(`/workspaces/${matter.id}/invoices/new`, {
+          waitUntil: "commit",
+        });
+        await expect(page.getByText(NARRATIVE)).toBeVisible(ready);
+        await page
+          .getByRole("button", { name: "Continue to details" })
+          .click(ready);
+        await page
+          .getByRole("button", { name: "Continue to issue" })
+          .click(ready);
+      };
+      const issue = page.getByRole("button", {
+        name: "Issue invoice",
+        exact: true,
       });
-      await expect(page.getByText(NARRATIVE)).toBeVisible(ready);
-      await page
-        .getByRole("button", { name: "Continue to details" })
+      const invoices = async () =>
+        await apiGet<ApiOk<"v1/invoices/:workspaceId", "get">>(
+          request,
+          `/invoices/${matter.id}`,
+        );
+
+      // Issuing is refused with the reason and the way to its cure.
+      await compose();
+      const reason = page.getByRole("listitem").filter({
+        hasText:
+          "The seller profile has no register entry or bar registration.",
+      });
+      await expect(reason).toBeVisible(ready);
+      await expect(issue).toBeDisabled();
+      expect((await invoices()).items).toEqual([]);
+      await reason
+        .getByRole("link", { name: "Edit seller profile", exact: true })
         .click(ready);
       await page
-        .getByRole("button", { name: "Continue to issue" })
+        .getByRole("row")
+        .filter({ hasText: seller.legalName })
+        .getByRole("button", { name: "Edit", exact: true })
         .click(ready);
+      const profile = page.getByRole("dialog", { name: "Edit seller profile" });
+      await profile
+        .getByRole("textbox", { name: "Register entry", exact: true })
+        .fill("C 371204 vedená u Městského soudu v Praze");
+      await profile
+        .getByRole("button", { name: "Save", exact: true })
+        .click(ready);
+      await expect(profile).toBeHidden(ready);
+
+      await compose();
       await expect(
         page.getByText(
           /^Excl\. VAT \D*5,400\.00\D* · VAT \D*1,134\.00\D* · Total \D*6,534\.00/u,
@@ -88,9 +138,8 @@ test(
         },
         { times: 1 },
       );
-      await page
-        .getByRole("button", { name: "Issue invoice", exact: true })
-        .click(ready);
+      await expect(reason).toHaveCount(0);
+      await issue.click(ready);
       await expect(
         page.getByRole("heading", { name: /^Invoice \S+ issued$/u }),
       ).toBeVisible(ready);
@@ -100,10 +149,7 @@ test(
       ).toHaveCount(0);
       expect(sent.filter((method) => method === "POST")).toHaveLength(1);
 
-      const { items } = await apiGet<ApiOk<"v1/invoices/:workspaceId", "get">>(
-        request,
-        `/invoices/${matter.id}`,
-      );
+      const { items } = await invoices();
       expect(items).toHaveLength(1);
       const { id } = items.at(0) ?? panic("The invoice was not saved");
       const read = async () =>
@@ -138,7 +184,7 @@ test(
       >(request, `/time-entries/${matter.id}/${entry.id}`);
       expect(billed.status).toBe("billed");
     } finally {
-      await archiveMatter(request, matter.id);
+      await session.cleanup();
     }
   },
 );
