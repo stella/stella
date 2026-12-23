@@ -1,5 +1,25 @@
 # @stll/ui
 
+## 0.128.0
+
+### Minor Changes
+
+- [#12323](https://github.com/stella/stella/pull/12323) [`64dc56b`](https://github.com/stella/stella/commit/64dc56b7b60edffc5f915024190ba3120cdd949e) Thanks [@jan-kubica](https://github.com/jan-kubica)! - `SplitButton` takes `surface="hosted"` for a menu its caller places and closes, and `primaryTooltip` for an action whose visible text alone would surprise. `variant="ghost"` draws it as one of the ghost buttons of a bar, without an outline of its own.
+
+## 0.127.0
+
+### Minor Changes
+
+- [#12249](https://github.com/stella/stella/pull/12249) [`bd8d142`](https://github.com/stella/stella/commit/bd8d14230014c493bda889e1cc14e64ca302fdb1) Thanks [@jan-kubica](https://github.com/jan-kubica)! - A closing menu leaves the focus in a field that took it meanwhile, also when its `finalFocus` names another element. Add `isEditableEventTarget` at `@stll/ui/editable-target`.
+
+- [#12248](https://github.com/stella/stella/pull/12248) [`52d036a`](https://github.com/stella/stella/commit/52d036a09d300a1ba37ead58343f24fa71af5a90) Thanks [@jan-kubica](https://github.com/jan-kubica)! - `Button` takes `focusRing="container"` for a target whose container shows its focus.
+
+- [#12263](https://github.com/stella/stella/pull/12263) [`1a00bd9`](https://github.com/stella/stella/commit/1a00bd9f963a2ecb489b656e6c3a796d82a14654) Thanks [@jan-kubica](https://github.com/jan-kubica)! - `ReviewOutOfDateNotice` takes a `secondaryAction` that stands before its main action.
+
+- [#12263](https://github.com/stella/stella/pull/12263) [`1a00bd9`](https://github.com/stella/stella/commit/1a00bd9f963a2ecb489b656e6c3a796d82a14654) Thanks [@jan-kubica](https://github.com/jan-kubica)! - `EntityActionsButton` takes `size="sm"` to stand as high as the small buttons beside it.
+
+- [#12244](https://github.com/stella/stella/pull/12244) [`0d72184`](https://github.com/stella/stella/commit/0d7218489cd404e6399923203bbecc5bed27071d) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Mark the chosen `choice-card` label with a two-pixel blue border from the new `--choice-border` token, and ring the card while its control has keyboard focus.
+
 ## 0.126.0
 
 ### Minor Changes
