@@ -1,0 +1,30 @@
+[
+  {
+    "tag": "@core-member-removed",
+    "file": "apps/api/src/lib/member-assignment-offboarding.ts",
+    "search": "  await clearMemberTaskAssignments(options);\n",
+    "replace": "",
+    "expect": "assigneeIds"
+  },
+  {
+    "tag": "@core-permissions-two-people",
+    "file": "apps/web/src/lib/workspaces/delete-matter-queries.ts",
+    "search": "for (const query of cache.getAll()) {",
+    "replace": "for (const query of cache.getAll().slice(0, 0)) {",
+    "expect": "Kestrel acquisition"
+  },
+  {
+    "tag": "@core-two-factor",
+    "file": "apps/api/src/lib/auth/session-lifetime.ts",
+    "search": "sessionId: ctx.body.sessionId,",
+    "replace": "sessionId: `${ctx.body.sessionId}-`,",
+    "expect": "Device signed out"
+  },
+  {
+    "tag": "@core-legal-hold",
+    "file": "apps/api/src/handlers/entities/delete.ts",
+    "search": "      if (entityHolds.isErr()) {",
+    "replace": "      if (entityHolds.isErr() && body.entityIds.length > 1) {",
+    "expect": "409"
+  }
+]

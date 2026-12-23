@@ -78,6 +78,7 @@ export const mattersArea = {
       body: v.object({ taskId: identifier }),
     },
   },
+  asks: {},
   reads: {
     matter: { pattern: /^GET \/v1\/workspaces\/(?<workspaceId>[^/]+)$/u },
     task: {
@@ -102,4 +103,4 @@ export const mattersArea = {
         showsOnlyTask(value, targets.get("taskId")) && targets.has("listId"),
     },
   },
-} as const satisfies WorkflowArea;
+} as const satisfies WorkflowArea<typeof tags>;
