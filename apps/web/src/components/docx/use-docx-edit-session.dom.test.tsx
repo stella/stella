@@ -1,6 +1,5 @@
 import { type Ref, useImperativeHandle, useRef } from "react";
 
-import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { panic } from "better-result";
 import { afterAll, afterEach, expect, mock, test } from "bun:test";
 
@@ -11,11 +10,14 @@ import {
   SHAREPOINT_SYNC_AVAILABILITY,
 } from "@stll/api-contract/sharepoint";
 import { SHAREPOINT_ACCESS_POLICY } from "@stll/api-contract/sharepoint-access";
-import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
+import {
+  registerDomEnvironment,
+  unregisterDomEnvironment,
+} from "@stll/property-testing/dom-environment";
 
 import messages from "@/i18n/langs/en.json" with { type: "json" };
 
-GlobalRegistrator.register({
+registerDomEnvironment({
   url: "http://localhost:3000/workspaces/matter-fixture",
 });
 

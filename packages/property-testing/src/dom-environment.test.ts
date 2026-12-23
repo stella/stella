@@ -4,6 +4,7 @@ import { expect, test } from "bun:test";
 import {
   drainReactScheduler,
   loadReactScheduler,
+  registerDomEnvironment,
   unregisterDomEnvironment,
 } from "./dom-environment";
 
@@ -103,4 +104,19 @@ test("the drain waits for idle work enqueued several microtask hops later, and t
   await drainReactScheduler();
 
   expect(ran).toEqual(["effects", "idle follow-up", "second idle follow-up"]);
+});
+
+test("a microtask function taken under one window still runs after that window closed", async () => {
+  registerDomEnvironment();
+  const taken = globalThis.queueMicrotask;
+  await unregisterDomEnvironment();
+
+  registerDomEnvironment();
+  const ran: string[] = [];
+  taken(() => {
+    ran.push(domGlobals());
+  });
+  await Promise.resolve();
+  expect(ran).toEqual(["true:true"]);
+  await unregisterDomEnvironment();
 });
