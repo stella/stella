@@ -704,6 +704,35 @@ describe("fetchWithResolvedAddress", () => {
     );
   });
 
+  test.each([300, 304, 305, 306])(
+    "a %i is a failed answer to a caller that refuses redirects",
+    async (status) => {
+      await withHttpServer(
+        (_request, response) => {
+          response.writeHead(status, { Location: "/elsewhere" });
+          response.end(status === 304 ? undefined : '{"access_token":"x"}');
+        },
+        async (port) => {
+          const options = {
+            permit: grantThirdPartyOutboundPermit(),
+            addresses: [{ address: "127.0.0.1", family: 4 }],
+            maxBytes: 1024,
+            redirect: "error",
+            timeoutMs: HAPPY_PATH_TIMEOUT_MS,
+            url: new URL(`http://example.test:${port}/item`),
+          } as const;
+          const streamed = (
+            await fetchStreamWithResolvedAddress(options)
+          ).unwrap();
+          expect(streamed).toMatchObject({ ok: false, status });
+          await streamed.body.cancel();
+          const read = (await fetchWithResolvedAddress(options)).unwrap();
+          expect(read).toMatchObject({ ok: false, status });
+        },
+      );
+    },
+  );
+
   test("a streamed request sends a PUT's bytes whole", async () => {
     const sent = new Uint8Array(200_000).map((_, index) => index % 251);
     const received: Uint8Array[] = [];
