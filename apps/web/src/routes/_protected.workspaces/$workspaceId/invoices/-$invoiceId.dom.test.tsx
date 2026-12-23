@@ -1200,6 +1200,7 @@ test("a draft refused for its VAT shows the new total after a recalculation and 
   });
   const pageFetch = globalThis.fetch;
   const writes: unknown[] = [];
+  const newTotal = Promise.withResolvers<undefined>();
   globalThis.fetch = Object.assign(
     async (input: RequestInfo | URL, init?: RequestInit) => {
       const request = new Request(input, init);
@@ -1216,6 +1217,7 @@ test("a draft refused for its VAT shows the new total after a recalculation and 
         return Response.json({ id: INVOICE_ID });
       }
       if (request.method === "GET" && pathname.endsWith(INVOICE_ID)) {
+        await newTotal.promise;
         return Response.json({
           ...invoice,
           status: "draft",
@@ -1235,6 +1237,10 @@ test("a draft refused for its VAT shows the new total after a recalculation and 
     expect(page.toast).not.toHaveBeenCalled();
 
     await page.press(messages.billing.invoices.recalculateVat);
+    const waiting = await page.findButton(messages.billing.invoices.finalize);
+    expect(waiting.getAttribute("aria-disabled")).toBe("true");
+    await page.press(messages.billing.invoices.finalize);
+    await act(async () => newTotal.resolve(undefined));
     await waitFor(() =>
       expect(page.view.queryAllByRole("alert").length).toBe(0),
     );
