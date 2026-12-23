@@ -421,13 +421,13 @@ const POLICIES_WITHOUT_TIER: Readonly<Record<string, string>> = {
   library_usage_items_organization_insert: "counts under an id, no name",
   library_usage_items_organization_update: "counts under an id, no name",
   skill_grant_select: "names who has access, for every member",
-  skill_build_select: "the author's own record of a build",
-  skill_build_update: "the author's own record, kept without edit access",
-  skill_build_delete: "the author's own record of a build",
-  skill_blind_test_select: "the author's own test on their matter",
+  skill_build_select: "reads the skill under its own select policy",
+  skill_build_update: "reads the skill under its own select policy",
+  skill_build_delete: "reads the skill under its own select policy",
+  skill_blind_test_select: "reads the skill under its own select policy",
   skill_blind_test_insert: "reads the skill under its own select policy",
-  skill_blind_test_update: "the author's own test on their matter",
-  skill_blind_test_delete: "the author's own test on their matter",
+  skill_blind_test_update: "reads the skill under its own select policy",
+  skill_blind_test_delete: "reads the skill under its own select policy",
 };
 
 test("every policy on a skill or its rows asks for a tier, or says why not", async () => {
