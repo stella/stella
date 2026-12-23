@@ -63,7 +63,11 @@ const refreshSessionSnapshot = async (ctx: GenericEndpointContext) => {
     sessionToken.name,
     ctx.context.secret,
   );
-  if (!token || ctx.context.newSession) {
+  // `null` without the cookie, `false` when its signature does not hold.
+  if (token === null || token === false || token === "") {
+    return;
+  }
+  if (ctx.context.newSession !== null) {
     return;
   }
   const current = await ctx.context.internalAdapter.findSession(token);

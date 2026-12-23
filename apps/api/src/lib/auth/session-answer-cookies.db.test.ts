@@ -163,7 +163,7 @@ const mountedEndpoints = () => {
       continue;
     }
     for (const method of [options.method].flat()) {
-      endpoints.push({ path, method: method === "*" ? "GET" : method });
+      endpoints.push({ path, method });
     }
   }
   return endpoints;
