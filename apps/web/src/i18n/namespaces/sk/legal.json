@@ -702,7 +702,6 @@
     "allBooks": "Všetky knihy",
     "allJurisdictions": "Všetky jurisdikcie",
     "annotationsEmpty": "Označte ľubovoľný text v tejto sekcii na zvýraznenie alebo pridanie poznámky.",
-    "askAiAction": "Opýtať sa AI",
     "backlinkMatchCommentary": "Komentár",
     "bibliographicMetadata": "Bibliografické údaje",
     "bookDetails": "Podrobnosti o knihe",
@@ -1685,6 +1684,7 @@
       "deleteFailed": "Komentár alebo zvýraznenie sa neodstránilo a je späť na svojom mieste. Skúste to znova.",
       "editComment": "Upraviť komentár",
       "editedAt": "Upravené {time}",
+      "explainPassagePrompt": "Vysvetli túto pasáž z {citation}:\n\n„{quote}“",
       "guestAuthor": "Vy",
       "guestLimitReached": "Táto karta môže obsahovať najviac {count, plural, one {# zvýraznenie alebo poznámku} few {# zvýraznenia a poznámky} many {# zvýraznení a poznámok} other {# zvýraznení a poznámok}}. Ak chcete uložiť viac, vytvorte si účet.",
       "guestMigrationComplete": "Zvýraznenia a poznámky boli uložené.",
@@ -1880,7 +1880,6 @@
   "readerAnswers": {
     "answerIn": "Odpovedať v jazyku",
     "answerInLanguage": "Jazyk odpovede: {language}",
-    "answerLanguage": "Jazyk odpovede",
     "budgetError": "Rozpočet na odpovede je vyčerpaný.",
     "delete": "Vymazať odpoveď",
     "deleteConsequence": "Vymažú sa aj prípadné doplňujúce otázky a odpovede na ne. Túto akciu nie je možné vrátiť.",

@@ -702,7 +702,6 @@
     "allBooks": "Tous les ouvrages",
     "allJurisdictions": "Toutes les juridictions",
     "annotationsEmpty": "Sélectionnez du texte dans cette section pour surligner ou ajouter une note.",
-    "askAiAction": "Demander à l’IA",
     "backlinkMatchCommentary": "Commentaire",
     "bibliographicMetadata": "Données bibliographiques",
     "bookDetails": "Détails de l’ouvrage",
@@ -1685,6 +1684,7 @@
       "deleteFailed": "Le commentaire ou le surlignage n’a pas été supprimé et a repris sa place. Réessayez.",
       "editComment": "Modifier le commentaire",
       "editedAt": "Modifié {time}",
+      "explainPassagePrompt": "Explique ce passage de {citation} :\n\n« {quote} »",
       "guestAuthor": "Vous",
       "guestLimitReached": "Cet onglet peut contenir jusqu’à {count, plural, one {# surlignage ou note} many {# surlignages et notes} other {# surlignages et notes}}. Créez un compte pour en enregistrer davantage.",
       "guestMigrationComplete": "Surlignages et notes enregistrés.",
@@ -1880,7 +1880,6 @@
   "readerAnswers": {
     "answerIn": "Répondre en",
     "answerInLanguage": "Langue de réponse : {language}",
-    "answerLanguage": "Langue de réponse",
     "budgetError": "Le budget consacré aux réponses est épuisé.",
     "delete": "Supprimer la réponse",
     "deleteConsequence": "Les éventuelles questions de suivi et leurs réponses seront également supprimées. Cette action est irréversible.",

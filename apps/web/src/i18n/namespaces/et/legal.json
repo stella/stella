@@ -702,7 +702,6 @@
     "allBooks": "Kõik raamatud",
     "allJurisdictions": "Kõik jurisdiktsioonid",
     "annotationsEmpty": "Valige selles jaotises tekst esiletõstmiseks või märkuse lisamiseks.",
-    "askAiAction": "Küsi AI-lt",
     "backlinkMatchCommentary": "Kommentaar",
     "bibliographicMetadata": "Bibliograafilised andmed",
     "bookDetails": "Raamatu üksikasjad",
@@ -1685,6 +1684,7 @@
       "deleteFailed": "Kommentaari või esiletõstu ei kustutatud ja see on oma kohal tagasi. Proovige uuesti.",
       "editComment": "Muuda kommentaari",
       "editedAt": "Muudetud {time}",
+      "explainPassagePrompt": "Selgita seda {citation} lõiku:\n\n„{quote}“",
       "guestAuthor": "Teie",
       "guestLimitReached": "See vahekaart mahutab kuni {count, plural, one {# esiletõstmise või märkuse} other {# esiletõstmist ja märkust}}. Rohkema salvestamiseks looge konto.",
       "guestMigrationComplete": "Esiletõstmised ja märkused salvestati.",
@@ -1880,7 +1880,6 @@
   "readerAnswers": {
     "answerIn": "Vasta keeles",
     "answerInLanguage": "Vastuse keel: {language}",
-    "answerLanguage": "Vastuse keel",
     "budgetError": "Vastuste eelarve on ammendatud.",
     "delete": "Kustuta vastus",
     "deleteConsequence": "Koos sellega kustutatakse ka jätkuküsimused ja nende vastused. Seda toimingut ei saa tagasi võtta.",

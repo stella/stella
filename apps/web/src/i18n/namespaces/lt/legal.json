@@ -702,7 +702,6 @@
     "allBooks": "Visos knygos",
     "allJurisdictions": "Visos jurisdikcijos",
     "annotationsEmpty": "Pažymėkite tekstą šiame skyriuje, kad paryškintumėte arba pridėtumėte pastabą.",
-    "askAiAction": "Klausti DI",
     "backlinkMatchCommentary": "Komentaras",
     "bibliographicMetadata": "Bibliografiniai duomenys",
     "bookDetails": "Knygos informacija",
@@ -1685,6 +1684,7 @@
       "deleteFailed": "Komentaras arba paryškinimas neištrintas ir grąžintas į savo vietą. Bandykite dar kartą.",
       "editComment": "Redaguoti komentarą",
       "editedAt": "Redaguota {time}",
+      "explainPassagePrompt": "Paaiškink šią {citation} ištrauką:\n\n„{quote}“",
       "guestAuthor": "Jūs",
       "guestLimitReached": "Šiame skirtuke galima laikyti iki {count, plural, one {# paryškinimo ar pastabos} few {# paryškinimų ir pastabų} many {# paryškinimo ir pastabos} other {# paryškinimų ir pastabų}}. Norėdami išsaugoti daugiau, sukurkite paskyrą.",
       "guestMigrationComplete": "Paryškinimai ir pastabos išsaugoti.",
@@ -1880,7 +1880,6 @@
   "readerAnswers": {
     "answerIn": "Atsakyti kalba",
     "answerInLanguage": "Atsakymo kalba: {language}",
-    "answerLanguage": "Atsakymo kalba",
     "budgetError": "Atsakymams skirtas biudžetas išnaudotas.",
     "delete": "Ištrinti atsakymą",
     "deleteConsequence": "Kartu bus ištrinti ir papildomi klausimai bei atsakymai į juos. Šio veiksmo negalima atšaukti.",

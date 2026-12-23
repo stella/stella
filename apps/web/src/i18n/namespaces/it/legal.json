@@ -702,7 +702,6 @@
     "allBooks": "Tutti i libri",
     "allJurisdictions": "Tutte le giurisdizioni",
     "annotationsEmpty": "Seleziona un testo in questa sezione per evidenziarlo o aggiungere una nota.",
-    "askAiAction": "Chiedi all’AI",
     "backlinkMatchCommentary": "Commentario",
     "bibliographicMetadata": "Metadati bibliografici",
     "bookDetails": "Dettagli del libro",
@@ -1685,6 +1684,7 @@
       "deleteFailed": "Il commento o l’evidenziazione non è stato eliminato ed è di nuovo al suo posto. Riprovi.",
       "editComment": "Modifica commento",
       "editedAt": "Modificato {time}",
+      "explainPassagePrompt": "Spiega questo passaggio di {citation}:\n\n«{quote}»",
       "guestAuthor": "Tu",
       "guestLimitReached": "Questa scheda può contenere fino a {count, plural, one {# evidenziazione o nota} many {# evidenziazioni e note} other {# evidenziazioni e note}}. Crea un account per salvarne altre.",
       "guestMigrationComplete": "Evidenziazioni e note salvate.",
@@ -1880,7 +1880,6 @@
   "readerAnswers": {
     "answerIn": "Rispondi in",
     "answerInLanguage": "Rispondi in {language}",
-    "answerLanguage": "Lingua della risposta",
     "budgetError": "Il budget per le risposte è esaurito.",
     "delete": "Elimina risposta",
     "deleteConsequence": "Verranno eliminate anche le eventuali domande successive e le relative risposte. Questa azione non può essere annullata.",

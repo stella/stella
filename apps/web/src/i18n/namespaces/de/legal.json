@@ -702,7 +702,6 @@
     "allBooks": "Alle Bücher",
     "allJurisdictions": "Alle Jurisdiktionen",
     "annotationsEmpty": "Markieren Sie beliebigen Text in diesem Abschnitt für Hervorhebungen oder Notizen.",
-    "askAiAction": "KI fragen",
     "backlinkMatchCommentary": "Kommentar",
     "bibliographicMetadata": "Bibliografische Angaben",
     "bookDetails": "Buchdetails",
@@ -1685,6 +1684,7 @@
       "deleteFailed": "Der Kommentar oder die Markierung wurde nicht gelöscht und ist wieder an seinem Platz. Versuchen Sie es erneut.",
       "editComment": "Kommentar bearbeiten",
       "editedAt": "Bearbeitet {time}",
+      "explainPassagePrompt": "Erkläre diese Passage aus {citation}:\n\n„{quote}“",
       "guestAuthor": "Sie",
       "guestLimitReached": "Dieser Tab kann bis zu {count, plural, one {# Hervorhebung oder Notiz} other {# Hervorhebungen und Notizen}} speichern. Erstellen Sie ein Konto, um mehr zu speichern.",
       "guestMigrationComplete": "Hervorhebungen und Notizen gespeichert.",
@@ -1880,7 +1880,6 @@
   "readerAnswers": {
     "answerIn": "Antworten auf",
     "answerInLanguage": "Antwortsprache: {language}",
-    "answerLanguage": "Antwortsprache",
     "budgetError": "Das Budget für Antworten ist aufgebraucht.",
     "delete": "Antwort löschen",
     "deleteConsequence": "Etwaige Folgefragen und deren Antworten werden ebenfalls gelöscht. Diese Aktion kann nicht rückgängig gemacht werden.",
