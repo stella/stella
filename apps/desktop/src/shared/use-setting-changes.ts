@@ -65,6 +65,8 @@ const valuesShown = <Values, Control>({
   return values;
 };
 
+const ownQueue = (control: string) => control;
+
 /**
  * The one owner of saving settings controls to the native side.
  *
@@ -96,10 +98,7 @@ const valuesShown = <Values, Control>({
  */
 export const useSettingChanges = <Values, Control extends string>(
   stored: Values,
-  {
-    queueOf = (control) => control,
-    version = stored,
-  }: SettingChangesOptions<Control> = {},
+  { queueOf = ownQueue, version = stored }: SettingChangesOptions<Control> = {},
 ) => {
   const [shown, setShown] = useState<ReadonlyMap<Control, ShownChange<Values>>>(
     () => new Map(),
@@ -214,9 +213,9 @@ export const useSettingChanges = <Values, Control extends string>(
       return false;
     }
     setFailed(null);
-    const { promise, resolve } = Promise.withResolvers<boolean>();
-    enqueue({ type: "action", action, answer: resolve, control });
-    return await promise;
+    return await new Promise<boolean>((resolve) => {
+      enqueue({ type: "action", action, answer: resolve, control });
+    });
   };
 
   /** Whether `control` has a change or an action still being saved. */
