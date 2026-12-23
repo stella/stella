@@ -8,8 +8,8 @@ import { BRAND_CLAIM } from "@stll/brand/claim";
 import { BrandOpening } from "@stll/ui/brand-opening";
 import { Button } from "@stll/ui/button";
 import { useExternalSyncEffect } from "@stll/ui/effects";
-import { FlutedGlass } from "@stll/ui/fluted-glass";
 import type { FlutedGlassVariant } from "@stll/ui/fluted-glass";
+import { SetupStage } from "@stll/ui/setup-frame";
 import { cn } from "@stll/ui/utils";
 
 import { useDesktopLanguage } from "../i18n";
@@ -217,14 +217,12 @@ const OnboardingFlow = ({ onRetry }: { onRetry: () => void }) => {
         >
           {flowContent()}
         </main>
-        <div
-          aria-hidden="true"
-          className="bg-muted relative w-1/2 overflow-hidden"
-          data-slot="setup-stage"
+        <SetupStage
+          className="w-1/2"
+          {...glassOf(flow)}
         >
-          <FlutedGlass {...glassOf(flow)} />
           <div className="absolute inset-0" ref={setStage} />
-        </div>
+        </SetupStage>
       </div>
     </SetupStageProvider>
   );

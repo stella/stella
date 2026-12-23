@@ -3,6 +3,11 @@ import type { Page } from "@playwright/test";
 import { panic } from "better-result";
 
 import { UI_LOCALES } from "@stll/locales";
+import {
+  findLooseParts,
+  findSetupFaults,
+  readMainActionPlace,
+} from "@stll/ui/setup-screen-checks";
 
 import en from "../../src/i18n/langs/en.json" with { type: "json" };
 import { longestMessage, messageIn } from "../catalog-messages";
@@ -20,8 +25,8 @@ import {
 import { emitTauriEvent } from "./tauri-ipc";
 
 // What `conventions-ux` asks of every setup screen, measured on the rendered
-// window: a title read at a glance, one line that says why, a picture of the
-// product, and one main action that never moves.
+// window by the checks every surface shares, and what only this app's setup
+// has.
 
 /** The screens of the tour; the others open on their own. */
 const TOUR_SCREENS = ONBOARDING_SCREENS.filter(({ snapshot }) => {
@@ -34,208 +39,10 @@ const EVERY_LANGUAGE = UI_LOCALES.flatMap((language) =>
   (["mac", "windows"] as const).map((platform) => ({ language, platform })),
 );
 
-/** How much larger the title is than the text under it. */
-const TITLE_STEP = 1.8;
-const MAX_TITLE_LINES = 2;
-const MAX_REASON_LINES = 2;
-/** The least of the stage a picture covers; less reads as empty. */
-const MIN_PICTURE_SHARE = 0.2;
 /** The film says its words one by one before it cleans them. */
 const FILM_TIMEOUT_MS = 10_000;
 /** Shorter than any frame of the film. */
 const FILM_STEP_MS = 200;
-
-const measure = async (page: Page) =>
-  await page.evaluate(() => {
-    const lines = (element: Element) => {
-      const range = document.createRange();
-      range.selectNodeContents(element);
-      return new Set(
-        [...range.getClientRects()].map(({ bottom }) => Math.round(bottom)),
-      ).size;
-    };
-    const title = document.querySelector("h1");
-    const reason = title?.nextElementSibling;
-    const stage = document.querySelector("[data-slot=setup-stage]");
-    if (!title || !reason || !stage) {
-      return null;
-    }
-    const field = stage.getBoundingClientRect();
-    // The part of each piece inside the stage: a piece may run off its edge.
-    const pictures = [...stage.querySelectorAll("[data-setup-scene] > *")].map(
-      (piece) => {
-        const box = piece.getBoundingClientRect();
-        const width =
-          Math.min(box.right, field.right) - Math.max(box.left, field.left);
-        const height =
-          Math.min(box.bottom, field.bottom) - Math.max(box.top, field.top);
-        return (
-          (Math.max(0, width) * Math.max(0, height)) /
-          (field.width * field.height)
-        );
-      },
-    );
-    const size = (element: Element) =>
-      Number.parseFloat(getComputedStyle(element).fontSize);
-    return {
-      actions: [...document.querySelectorAll("[data-step-action=primary]")].map(
-        (action) => {
-          const { bottom, right } = action.getBoundingClientRect();
-          return { bottom: Math.round(bottom), right: Math.round(right) };
-        },
-      ),
-      picture: Math.max(0, ...pictures),
-      reasonLines: lines(reason),
-      titleLines: lines(title),
-      titleStep: size(title) / size(reason),
-    };
-  });
-
-/** Parts of a card that were put in it but not composed with it: a button
- *  with nothing beside it on its line, and a value cut off by its own field.
- *  A card is a rounded, bordered box that holds text and a control. */
-const looseParts = async (page: Page) =>
-  await page.evaluate(() => {
-    const isBox = (element: Element) => {
-      const style = getComputedStyle(element);
-      return (
-        Number.parseFloat(style.borderTopWidth) > 0 &&
-        Number.parseFloat(style.borderTopLeftRadius) > 0
-      );
-    };
-    const cardOf = (control: Element) => {
-      let element = control.parentElement;
-      while (element && !isBox(element)) {
-        element = element.parentElement;
-      }
-      return element;
-    };
-    const loose: string[] = [];
-    for (const control of document.querySelectorAll(
-      "main button, main [role=combobox]",
-    )) {
-      const card = cardOf(control);
-      if (!card) {
-        continue;
-      }
-      const name = control.textContent.trim();
-      const { bottom, top } = control.getBoundingClientRect();
-      const middle = (top + bottom) / 2;
-      const texts = document.createTreeWalker(card, NodeFilter.SHOW_TEXT);
-      let accompanied = false;
-      for (let node = texts.nextNode(); node; node = texts.nextNode()) {
-        if (control.contains(node) || !node.textContent?.trim()) {
-          continue;
-        }
-        const range = document.createRange();
-        range.selectNodeContents(node);
-        accompanied ||= [...range.getClientRects()].some(
-          (line) => line.top < bottom && line.bottom > top,
-        );
-      }
-      if (!accompanied && middle > 0) {
-        loose.push(`alone on its line: ${name}`);
-      }
-      const cut = [control, ...control.querySelectorAll("*")].some(
-        (part) =>
-          part.scrollWidth > part.clientWidth + 1 &&
-          getComputedStyle(part).textOverflow === "ellipsis",
-      );
-      if (cut) {
-        loose.push(`cut off: ${name}`);
-      }
-    }
-    return loose;
-  });
-
-/** How each row with an icon tile is drawn: its tile, its edge and the size
- *  of its title. Rows on one screen are drawn one way. */
-const rowLooks = async (page: Page) =>
-  await page.evaluate(() => {
-    const isTile = (element: Element) => {
-      const { height, width } = element.getBoundingClientRect();
-      return (
-        width >= 24 &&
-        width <= 48 &&
-        Math.abs(width - height) < 1 &&
-        !element.textContent.trim() &&
-        element.closest("button, kbd, label, svg") === null &&
-        (element.matches("img") || element.querySelector("img, svg") !== null)
-      );
-    };
-    const tiles = [...document.querySelectorAll("main *")].filter(
-      (element) =>
-        isTile(element) &&
-        element.nextElementSibling !== null &&
-        !(element.parentElement && isTile(element.parentElement)),
-    );
-    return [
-      ...new Set(
-        tiles.map((tile) => {
-          // The row's title is the first text beside its tile.
-          const title = [
-            ...(tile.nextElementSibling?.querySelectorAll("*") ?? []),
-          ].find(
-            ({ children, textContent }) =>
-              children.length === 0 && textContent.trim() !== "",
-          );
-          const size = title ? getComputedStyle(title).fontSize : "no text";
-          const { left, width } = tile.getBoundingClientRect();
-          const kind = tile.matches("img") ? "picture" : "tile";
-          return `${kind} ${Math.round(width)} at ${Math.round(left)}, title ${size}`;
-        }),
-      ),
-    ];
-  });
-
-/** Cards whose edges are not the title's and the main action's. A card is a
- *  filled box with a solid border, outside the picture and the controls. */
-const cardsOffTheEdge = async (page: Page) =>
-  await page.evaluate(() => {
-    const action = document.querySelector("[data-step-action=primary]");
-    const title = document.querySelector("h1");
-    if (!action || !title) {
-      return ["no title or main action"];
-    }
-    const rtl = getComputedStyle(document.documentElement).direction === "rtl";
-    const edges = (element: Element) => {
-      const { left, right } = element.getBoundingClientRect();
-      return rtl ? { end: left, start: right } : { end: right, start: left };
-    };
-    const isCard = (element: Element) => {
-      const {
-        backgroundColor,
-        borderLeftStyle,
-        borderLeftWidth,
-        borderRightWidth,
-      } = getComputedStyle(element);
-      return (
-        borderLeftStyle === "solid" &&
-        Number.parseFloat(borderLeftWidth) > 0 &&
-        Number.parseFloat(borderRightWidth) > 0 &&
-        backgroundColor !== "rgba(0, 0, 0, 0)" &&
-        element.getBoundingClientRect().width > 0 &&
-        element.closest("a, button, input, kbd, [data-setup-scene]") === null
-      );
-    };
-    const cards = [...document.querySelectorAll("main *")].filter(isCard);
-    const { start } = edges(title);
-    const { end } = edges(action);
-    return cards
-      .filter(
-        (card) =>
-          !cards.some((other) => other !== card && other.contains(card)),
-      )
-      .map(edges)
-      .filter(
-        (card) =>
-          Math.abs(card.start - start) >= 1 || Math.abs(card.end - end) >= 1,
-      )
-      .map(
-        (card) =>
-          `a card from ${card.start} to ${card.end}, the column from ${start} to ${end}`,
-      );
-  });
 
 /** What of the picture leaves the stage or is cut short. */
 const pictureFaults = async (page: Page) =>
@@ -264,47 +71,7 @@ const pictureFaults = async (page: Page) =>
     });
   });
 
-/** Text on a see-through panel that has only the glass behind it. */
-const seeThroughText = async (page: Page) =>
-  await page.evaluate(() => {
-    const stage = document.querySelector("[data-slot=setup-stage]");
-    if (!stage) {
-      return ["no stage"];
-    }
-    const probe = document.createElement("canvas").getContext("2d", {
-      willReadFrequently: true,
-    });
-    const opacityOf = (element: Element) => {
-      if (!probe) {
-        return 0;
-      }
-      probe.clearRect(0, 0, 1, 1);
-      probe.fillStyle = getComputedStyle(element).backgroundColor;
-      probe.fillRect(0, 0, 1, 1);
-      return (probe.getImageData(0, 0, 1, 1).data[3] ?? 0) / 255;
-    };
-    const found: string[] = [];
-    const texts = document.createTreeWalker(stage, NodeFilter.SHOW_TEXT);
-    for (let node = texts.nextNode(); node; node = texts.nextNode()) {
-      const text = node.textContent?.trim();
-      if (!text) {
-        continue;
-      }
-      let seeThrough = false;
-      let solid = false;
-      let element = node.parentElement;
-      while (element && element !== stage && !solid) {
-        const opacity = opacityOf(element);
-        solid = opacity >= 0.95;
-        seeThrough ||= opacity > 0 && !solid;
-        element = element.parentElement;
-      }
-      if (seeThrough && !solid) {
-        found.push(text);
-      }
-    }
-    return found;
-  });
+const screenIn = (page: Page) => page.locator("body");
 
 for (const [platform, language] of [
   ["mac", "en"],
@@ -325,31 +92,9 @@ for (const [platform, language] of [
           platform,
           scheme: "light",
         });
-        await expect(page.locator("[data-step-action=primary]")).toHaveCount(1);
         await expect(page.locator("[data-setup-scene]")).toHaveCount(1);
-        expect.soft(await looseParts(page), name).toEqual([]);
-        expect.soft(await seeThroughText(page), name).toEqual([]);
-        expect.soft(await cardsOffTheEdge(page), name).toEqual([]);
-        const looks = await rowLooks(page);
-        expect.soft(looks, looks.join("; ")).toHaveLength(looks.length && 1);
-        const screen = await measure(page);
-        expect.soft(screen, name).not.toBeNull();
-        if (screen === null) {
-          return;
-        }
-        expect
-          .soft(screen.titleLines, name)
-          .toBeLessThanOrEqual(MAX_TITLE_LINES);
-        expect
-          .soft(screen.reasonLines, name)
-          .toBeLessThanOrEqual(MAX_REASON_LINES);
-        expect.soft(screen.titleStep, name).toBeGreaterThanOrEqual(TITLE_STEP);
-        expect
-          .soft(screen.picture, name)
-          .toBeGreaterThanOrEqual(MIN_PICTURE_SHARE);
-        for (const place of screen.actions) {
-          places.add(JSON.stringify(place));
-        }
+        expect.soft(await findSetupFaults(screenIn(page)), name).toEqual([]);
+        places.add(await readMainActionPlace(screenIn(page)));
         await page.close();
       });
     }
@@ -622,7 +367,7 @@ test("the microphone's row stays one row while it is chosen and tried", async ({
   const asked = await height();
   await row.getByRole("button", { name: en.settings.permissionAllow }).click();
   await expect(row.getByRole("combobox")).toBeVisible();
-  expect(await looseParts(page)).toEqual([]);
+  expect(await findLooseParts(screenIn(page))).toEqual([]);
   await row.getByRole("button", { name: en.dictation.microphone.test }).click();
   await emitTauriEvent(page, "dictation-microphone-level", {
     device: "AirPods Pro 3",
@@ -632,7 +377,7 @@ test("the microphone's row stays one row while it is chosen and tried", async ({
     status: "hearing",
   });
   await expect(row.getByText(en.dictation.microphone.hearing)).toBeVisible();
-  expect(await looseParts(page)).toEqual([]);
+  expect(await findLooseParts(screenIn(page))).toEqual([]);
   expect(Math.abs((await height()) - asked)).toBeLessThanOrEqual(2);
 });
 
