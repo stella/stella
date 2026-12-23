@@ -135,7 +135,7 @@ const testState = createTestState({ file: import.meta.path, config: env });
 //   the product and the provider's protocol can produce is enumerated, and
 //   every exclusion names its predicate (`turn-outcome-matrix.ts`). Pull
 //   requests run a cover that takes every shape, position and provider at
-//   least once; every night runs every combination in shards
+//   least once; a manual run takes every combination in shards
 //   (`nightly-property-test.yml`, `TURN_OUTCOME_COMBINATIONS=all` and
 //   `TURN_OUTCOME_SHARD`). With three dimensions, the all-triples cover is
 //   every combination.

@@ -30,7 +30,7 @@ env:
 
 jobs:
   # The chat-turn combinations' all-triples cover: every combination of the
-  # values of any three dimensions, every night, split into SHARDS jobs.
+  # values of any three dimensions, on every run, split into SHARDS jobs.
   provider-request-three-wise:
     runs-on: ubuntu-24.04
     timeout-minutes: 45
@@ -76,11 +76,11 @@ jobs:
           PROVIDER_REQUEST_SHARD: ${{ matrix.shard }}/2
 
   # Every chat-turn combination the provider request test enumerates, not
-  # only its all-pairs cover: too many for one night (each is a two-turn
+  # only its all-pairs cover: too many for one run (each is a two-turn
   # conversation), so the product is split into ROUNDS x SLOTS shards and
-  # each night runs one round's SLOTS in parallel. The rounds rotate by day,
-  # so every combination runs once every ROUNDS nights; a dispatch can pick
-  # a round.
+  # each run takes one round's SLOTS in parallel. The round follows the day
+  # unless the dispatch picks one, so covering every combination takes a run
+  # of each round.
   provider-request-combinations:
     runs-on: ubuntu-24.04
     timeout-minutes: 45
@@ -139,7 +139,7 @@ jobs:
   # Every settled chat turn against what it showed, for every response
   # shape, turn position and provider combination, split into SHARDS jobs.
   # The matrices have three dimensions, so their all-triples cover is every
-  # combination: each night runs all of them, a few seconds each.
+  # combination: each run takes all of them, a few seconds each.
   turn-outcome-combinations:
     runs-on: ubuntu-24.04
     timeout-minutes: 45

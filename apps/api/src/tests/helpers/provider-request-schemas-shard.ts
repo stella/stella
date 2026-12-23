@@ -151,9 +151,9 @@ import { API_TEST_TIMEOUT_MS } from "@/api/tests/test-timeouts";
 //   turn or an agent run (whose request the sandbox's harness builds, so it
 //   is excluded by that predicate). Pull requests run an all-pairs cover of
 //   them, plus each provider's own model continuing the reasoning it
-//   returned, whatever the cover picks from the catalog; every night runs
-//   the all-triples cover, and a rotation of rounds runs every combination
-//   (`nightly-property-test.yml`).
+//   returned, whatever the cover picks from the catalog; each manual run of
+//   `nightly-property-test.yml` takes the all-triples cover and one round of
+//   every combination.
 // - Every request those conversations send (the chat turns, the thread
 //   compactor's summary and the side calls) holds to the request schema the
 //   provider publishes (`scripts/provider-request-schemas.ts`) and to the
