@@ -19,9 +19,11 @@ export default class LocalRunReporter implements Reporter {
     this.tests = suite.allTests();
   }
 
-  onEnd(result: FullResult): Promise<Pick<FullResult, "status">> {
+  async onEnd(result: FullResult): Promise<Pick<FullResult, "status">> {
     const { passed, lines } = localRunReport(this.tests);
     process.stdout.write(`\nLocal run scenarios\n${lines.join("\n")}\n`);
-    return Promise.resolve({ status: passed ? result.status : "failed" });
+    return await Promise.resolve({
+      status: passed ? result.status : "failed",
+    });
   }
 }

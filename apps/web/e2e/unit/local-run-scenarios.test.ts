@@ -226,10 +226,9 @@ const specsOf = ({ specs, suites = [] }: ListedSuite): ListedSuite["specs"] => [
   ...suites.flatMap(specsOf),
 ];
 
-// timeout: starts Playwright once to list the tests; it only catches a hang.
-test("the suite holds exactly the tests the list expects", () => {
-  const web = path.resolve(import.meta.dir, "../..");
-  const { exitCode, stdout, stderr } = Bun.spawnSync(
+/** Loads the suite's real files and starts none of their tests. */
+const listSuite = (reporter: string) =>
+  Bun.spawnSync(
     [
       process.execPath,
       "--bun",
@@ -238,10 +237,14 @@ test("the suite holds exactly the tests the list expects", () => {
       "--config",
       "e2e/playwright.local-run.config.ts",
       "--list",
-      "--reporter=json",
+      `--reporter=${reporter}`,
     ],
-    { cwd: web },
+    { cwd: path.resolve(import.meta.dir, "../..") },
   );
+
+// timeout: starts Playwright once to list the tests; it only catches a hang.
+test("the suite holds exactly the tests the list expects", () => {
+  const { exitCode, stdout, stderr } = listSuite("json");
   expect({ exitCode, stderr: stderr.toString() }).toMatchObject({
     exitCode: 0,
   });
@@ -260,4 +263,14 @@ test("the suite holds exactly the tests the list expects", () => {
       ({ result }) => result !== FIRST_ATTEMPT.passed,
     ),
   ).toEqual([]);
+}, 60_000);
+
+// timeout: starts Playwright once to list the tests; it only catches a hang.
+test("the reporter fails a run that started no test, and names each scenario", () => {
+  const { exitCode, stdout } = listSuite("./e2e/local-run/reporter.ts");
+  expect(exitCode).toBe(1);
+  const lines = stdout.toString().split("\n");
+  for (const { tag, harness } of expectedTests()) {
+    expect(lines).toContain(`missing · ${tag} · ${harness}`);
+  }
 }, 60_000);
