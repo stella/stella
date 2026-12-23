@@ -143,6 +143,12 @@ export type HarnessToolCall = {
   name: string;
   input: unknown;
   /**
+   * Set where the stella server serves the call, whatever its name: decided
+   * by the server the harness named (`mcpToolCall`), so it holds for a tool
+   * this build does not know. Absent for a connector's tool and a native step.
+   */
+  servedBy?: "stella";
+  /**
    * What the harness asked of a native tool whose record leaves it out, such
    * as the file a read opened. It stays in this process: only the skill filter
    * reads it, and it is not part of what a turn reports.
