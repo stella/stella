@@ -322,7 +322,7 @@ const ASK_AHEAD_ATTEMPTS = 3;
 export const ASK_AHEAD_RETRY_MS = 5000;
 
 /** Each denial query took longer than its answer may be used. */
-export class CorpusTombstoneAnswerTooOldError extends TaggedError(
+class CorpusTombstoneAnswerTooOldError extends TaggedError(
   "CorpusTombstoneAnswerTooOldError",
 )<{ message: string }> {}
 
@@ -373,7 +373,9 @@ const waitingTombstoneReader = ({
       return Result.ok(waitingTombstoneReader({ read, first: held, timing }));
     }
     // The whole page again, so its next member does not ask once more.
-    const asked = [...new Set([...(held?.locations ?? []), ...packed])];
+    const asked = [
+      ...(held === null ? packed : held.locations.union(new Set(packed))),
+    ];
     for (let attempt = 0; attempt < ASK_AHEAD_ATTEMPTS; attempt += 1) {
       if (attempt > 0) {
         await sleep(ASK_AHEAD_RETRY_MS);

@@ -100,7 +100,7 @@ export type CaseLawReadKind = keyof typeof CASE_LAW_READ_KINDS;
 export type BrakedReadKind = Exclude<keyof typeof BRAKES, "self-governed">;
 
 /** A read the load verdict held for as long as its kind may wait. */
-export class CaseLawReadHeldError extends TaggedError("CaseLawReadHeldError")<{
+class CaseLawReadHeldError extends TaggedError("CaseLawReadHeldError")<{
   message: string;
   heldMs: number;
   verdict: Verdict;
