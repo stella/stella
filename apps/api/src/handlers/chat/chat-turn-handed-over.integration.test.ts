@@ -194,14 +194,17 @@ const seedHandedOverTurn = async ({
 const LAPSED = sql<Date>`now() - interval '1 second'`;
 
 /** One run of the scheduled reaper over every lapsed turn. */
-const runReaper = async () =>
-  await createReapOwnerlessChatTurnsTask(reapOwnerlessChatTurnOnTx)(
-    asTestRaw<SchedulerTaskContext>({
-      db: testDb,
-      logger: { info: () => undefined },
-      signal: new AbortController().signal,
-    }),
-  );
+const runReaper = async () => {
+  expect(
+    await createReapOwnerlessChatTurnsTask(reapOwnerlessChatTurnOnTx)(
+      asTestRaw<SchedulerTaskContext>({
+        db: testDb,
+        logger: { info: () => undefined },
+        signal: new AbortController().signal,
+      }),
+    ),
+  ).toEqual(Result.ok(undefined));
+};
 
 const readTurn = async (turnId: SafeId<"chatTurn">) =>
   (await testDb.query.chatTurns.findFirst({ where: { id: { eq: turnId } } })) ??
@@ -337,6 +340,30 @@ describe("a handed-over chat turn", () => {
       }),
     ).toEqual([]);
     expect((await readTurn(due.turnId)).status).toBe("handed-over");
+  });
+
+  test("a turn that cannot be ended fails the run, not the turns beside it", async () => {
+    const stuck = await seedHandedOverTurn({ adoptBy: LAPSED });
+    const lapsed = await seedHandedOverTurn({ adoptBy: LAPSED });
+
+    const outcome = await createReapOwnerlessChatTurnsTask(async (args) => {
+      if (args.threadId === stuck.threadId) {
+        throw new TypeError("the turn cannot be settled");
+      }
+      await reapOwnerlessChatTurnOnTx(args);
+    })(
+      asTestRaw<SchedulerTaskContext>({
+        db: testDb,
+        logger: { info: () => undefined },
+        signal: new AbortController().signal,
+      }),
+    );
+
+    expect(outcome !== undefined && Result.isError(outcome)).toBe(true);
+    expect((await readTurn(stuck.turnId)).status).toBe("handed-over");
+    expect((await readTurn(lapsed.turnId)).status).toBe("interrupted");
+    await runReaper();
+    expect((await readTurn(stuck.turnId)).status).toBe("interrupted");
   });
 
   test("a steer is refused as the turn is not running", async () => {

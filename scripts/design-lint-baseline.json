@@ -469,7 +469,7 @@
     "apps/api/src/lib/properties/property-status.ts": 1,
     "apps/api/src/lib/report-export-enqueue.ts": 1,
     "apps/api/src/lib/report-export-notification-recovery.ts": 1,
-    "apps/api/src/lib/report-export-recovery.ts": 2,
+    "apps/api/src/lib/report-export-recovery.ts": 1,
     "apps/api/src/lib/scheduler/runner.ts": 1,
     "apps/api/src/lib/scheduler/tasks/case-law-redaction-tombstone-backfill.ts": 1,
     "apps/api/src/lib/scheduler/tasks/desktop-edit-session-expiry.ts": 1,

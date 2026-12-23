@@ -29,16 +29,23 @@
  * the workflow orphan reconciler.
  */
 
-import { panic, Result, TaggedError } from "better-result";
+import { Result, TaggedError } from "better-result";
 import { and, asc, eq, inArray, lt } from "drizzle-orm";
+import type { SQL } from "drizzle-orm";
 
 import { DAY_IN_MS } from "@stll/time";
 
-import type { rootDb } from "@/api/db/root";
 import type { ReportExportStatus } from "@/api/db/schema";
 import { reportExports } from "@/api/db/schema";
+import type { SafeId } from "@/api/lib/branded-types";
 import { createBullMqJobId } from "@/api/lib/bullmq-job-id";
+import { createTimestampIdCursorCodec } from "@/api/lib/db-pagination";
+import type { TimestampIdCursor } from "@/api/lib/db-pagination";
+import { readCursorPage } from "@/api/lib/db/read-bounded";
 import { logger } from "@/api/lib/observability/logger";
+import { brandPersistedReportExportId } from "@/api/lib/safe-id-boundaries";
+import { walkDueRows } from "@/api/lib/scheduler/due-row-walk";
+import type { DueRowWalkContext } from "@/api/lib/scheduler/due-row-walk";
 import { withTimeout } from "@/api/lib/with-timeout";
 
 /** A `running` row this old lost its worker to a hard death. */
@@ -54,9 +61,57 @@ const STUCK_EXPORT_ERROR =
 /**
  * Rows the janitor inspects per tick. A `running` export past its cutoff is an
  * exceptional population, and each one costs a queue lookup, so the sweep
- * takes a bounded batch and leaves any remainder for the next tick.
+ * takes a bounded batch and starts the next tick behind it: a live fill stays
+ * a candidate and must not keep the rows behind it waiting.
  */
 const STUCK_RUNNING_SCAN_MAX = 25;
+
+const updatedCursor = createTimestampIdCursorCodec({
+  column: reportExports.updatedAt,
+  brandId: brandPersistedReportExportId,
+});
+
+type RunningCandidatesOptions = {
+  after: TimestampIdCursor<SafeId<"reportExport">> | null;
+  cutoff: Date;
+};
+
+const readRunningCandidates = async (
+  db: DueRowWalkContext["db"],
+  { after, cutoff }: RunningCandidatesOptions,
+) =>
+  await readCursorPage(
+    db
+      .select({
+        id: reportExports.id,
+        updatedAt: updatedCursor.cursorValue.as("updated_at_cursor"),
+        workspaceId: reportExports.workspaceId,
+      })
+      .from(reportExports)
+      .where(
+        and(
+          eq(reportExports.status, "running"),
+          // oxlint-disable-next-line no-truncated-timestamp-comparison/no-truncated-timestamp-comparison -- cutoff read from the caller's clock, never round-tripped through the database
+          lt(reportExports.updatedAt, cutoff),
+          after === null
+            ? undefined
+            : updatedCursor.keysetAfter({
+                cursor: after,
+                idColumn: reportExports.id,
+                direction: "ascending",
+              }),
+        ),
+      )
+      .orderBy(asc(reportExports.updatedAt), asc(reportExports.id)),
+    {
+      limit: STUCK_RUNNING_SCAN_MAX,
+      cursorForItem: ({ id, updatedAt }) => updatedCursor.encode(updatedAt, id),
+    },
+  );
+
+type RunningCandidate = Awaited<
+  ReturnType<typeof readRunningCandidates>
+>["items"][number];
 
 /** Deadline on one queue command, matching the bound the handoffs use: an
  *  unanswered lookup must not hold the whole tick. */
@@ -92,7 +147,7 @@ export type StuckExportJobQueue = {
 };
 
 type RecoverStuckReportExportsOptions = {
-  db: Pick<typeof rootDb, "select" | "update">;
+  context: DueRowWalkContext;
   now?: Date;
   queue: StuckExportJobQueue;
 };
@@ -150,6 +205,21 @@ const hasLostItsJob = async (
   );
 };
 
+const failExports = async (
+  db: DueRowWalkContext["db"],
+  abandoned: SQL | undefined,
+): Promise<number> => {
+  // audit: skip — janitor bookkeeping on already-audited export rows; flips
+  // abandoned exports to failed so the status endpoint can surface them
+  // instead of polling a stuck row forever.
+  const failed = await db
+    .update(reportExports)
+    .set({ status: "failed", error: STUCK_EXPORT_ERROR })
+    .where(abandoned)
+    .returning({ id: reportExports.id });
+  return failed.length;
+};
+
 /**
  * Janitor: mark every abandoned export failed. Runs cross-workspace on the
  * scheduler's owner connection (RLS-exempt internal infrastructure, like the
@@ -157,98 +227,84 @@ const hasLostItsJob = async (
  * it recovered, or a typed partial failure retaining that count.
  */
 export const recoverStuckReportExports = async ({
-  db,
+  context,
   now = new Date(),
   queue,
 }: RecoverStuckReportExportsOptions): Promise<
   Result<RecoverStuckReportExportsResult, ReportExportInspectionError>
 > => {
+  const { db } = context;
   const runningCutoff = new Date(now.getTime() - STUCK_RUNNING_MS);
   const queuedCutoff = new Date(now.getTime() - STUCK_QUEUED_MS);
 
-  // audit: skip — janitor bookkeeping on already-audited export rows; flips
-  // abandoned exports to failed so the status endpoint can surface them
-  // instead of polling a stuck row forever.
-  const recoveredQueued = await db
-    .update(reportExports)
-    .set({ status: "failed", error: STUCK_EXPORT_ERROR })
-    .where(
-      and(
-        eq(reportExports.status, "queued"),
-        // oxlint-disable-next-line no-truncated-timestamp-comparison/no-truncated-timestamp-comparison -- cutoff read from the caller's clock, never round-tripped through the database
-        lt(reportExports.updatedAt, queuedCutoff),
-      ),
-    )
-    .returning({ id: reportExports.id });
-
-  const runningCandidates = await db
-    .select({
-      id: reportExports.id,
-      workspaceId: reportExports.workspaceId,
-    })
-    .from(reportExports)
-    .where(
-      and(
-        eq(reportExports.status, "running"),
-        // oxlint-disable-next-line no-truncated-timestamp-comparison/no-truncated-timestamp-comparison -- cutoff read from the caller's clock, never round-tripped through the database
-        lt(reportExports.updatedAt, runningCutoff),
-      ),
-    )
-    .orderBy(asc(reportExports.updatedAt), asc(reportExports.id))
-    .limit(STUCK_RUNNING_SCAN_MAX);
-
-  const verdicts = await Promise.all(
-    runningCandidates.map(
-      async (row) =>
-        await hasLostItsJob(queue, createBullMqJobId(row.workspaceId, row.id)),
+  const recoveredQueued = await failExports(
+    db,
+    and(
+      eq(reportExports.status, "queued"),
+      // oxlint-disable-next-line no-truncated-timestamp-comparison/no-truncated-timestamp-comparison -- cutoff read from the caller's clock, never round-tripped through the database
+      lt(reportExports.updatedAt, queuedCutoff),
     ),
   );
-  const abandoned: (typeof runningCandidates)[number]["id"][] = [];
-  let failure: { cause: unknown; count: number } | undefined;
-  for (const [index, row] of runningCandidates.entries()) {
-    const verdict = verdicts.at(index) ?? panic("Missing queue inspection");
-    if (Result.isError(verdict)) {
-      failure = {
-        cause: failure === undefined ? verdict.error : failure.cause,
-        count: (failure?.count ?? 0) + 1,
-      };
-      // The scheduler runner captures the aggregate failure once per tick.
-      logger.warn("report_export.inspection_failed", {
-        exportId: row.id,
-        stage: "inspect",
-        workspaceId: row.workspaceId,
-      });
-      continue;
-    }
-    if (verdict.value) {
-      abandoned.push(row.id);
-    }
-  }
 
-  // Still guarded on `running`: the queue lookups above are the window in
-  // which the worker can finish and write its own terminal state.
-  const recoveredRunning =
-    abandoned.length === 0
-      ? []
-      : await db
-          .update(reportExports)
-          .set({ status: "failed", error: STUCK_EXPORT_ERROR })
-          .where(
-            and(
-              inArray(reportExports.id, abandoned),
-              eq(reportExports.status, "running"),
-            ),
-          )
-          .returning({ id: reportExports.id });
+  let recoveredRunning = 0;
+  const failures: unknown[] = [];
+  const settleCandidates = async (candidates: RunningCandidate[]) => {
+    const verdicts = await Promise.all(
+      candidates.map(async (row) => ({
+        row,
+        verdict: await hasLostItsJob(
+          queue,
+          createBullMqJobId(row.workspaceId, row.id),
+        ),
+      })),
+    );
+    const abandoned: RunningCandidate["id"][] = [];
+    for (const { row, verdict } of verdicts) {
+      if (Result.isError(verdict)) {
+        failures.push(verdict.error);
+        // The scheduler runner captures the aggregate failure once per tick.
+        logger.warn("report_export.inspection_failed", {
+          exportId: row.id,
+          stage: "inspect",
+          workspaceId: row.workspaceId,
+        });
+        continue;
+      }
+      if (verdict.value) {
+        abandoned.push(row.id);
+      }
+    }
+    if (abandoned.length === 0) {
+      return;
+    }
+    // Still guarded on `running`: the queue lookups above are the window in
+    // which the worker can finish and write its own terminal state.
+    const recovered = await failExports(
+      db,
+      and(
+        inArray(reportExports.id, abandoned),
+        eq(reportExports.status, "running"),
+      ),
+    );
+    recoveredRunning += recovered;
+  };
+  await walkDueRows({
+    context,
+    decodeCursor: updatedCursor.decode,
+    readPage: async (after) =>
+      await readRunningCandidates(db, { after, cutoff: runningCutoff }),
+    maxPages: 1,
+    work: settleCandidates,
+  });
 
   const summary = {
-    failed: failure?.count ?? 0,
-    recovered: recoveredQueued.length + recoveredRunning.length,
+    failed: failures.length,
+    recovered: recoveredQueued + recoveredRunning,
   };
-  if (failure !== undefined) {
+  if (failures.length > 0) {
     return Result.err(
       new ReportExportInspectionError({
-        cause: failure.cause,
+        cause: failures.at(0),
         message: "Inspecting report export ownership did not complete",
         summary,
       }),

@@ -23,11 +23,15 @@ import {
   enqueueDataExport,
 } from "@/api/lib/data-export/queue";
 import {
+  createTimestampIdCursorCodec,
   parsePgTimestampCursorValue,
   pgTimestampCursorBoundary,
   pgTimestampCursorValue,
 } from "@/api/lib/db-pagination";
-import type { ParsedPgTimestampCursor } from "@/api/lib/db-pagination";
+import type {
+  ParsedPgTimestampCursor,
+  TimestampIdCursor,
+} from "@/api/lib/db-pagination";
 import {
   lockStaleDataExportRun,
   withAggregateTransaction,
@@ -40,6 +44,7 @@ import {
   brandPersistedOrganizationId,
   brandPersistedUserId,
 } from "@/api/lib/safe-id-boundaries";
+import { readStoredCursor } from "@/api/lib/scheduler/due-row-walk";
 import type { SchedulerDb, SchedulerTask } from "@/api/lib/scheduler/types";
 import {
   schedulerFailureCause,
@@ -104,41 +109,70 @@ type DatabasePrecisionTimestamp = ParsedPgTimestampCursor & {
 };
 type QueuedCursor = { createdAt: DatabasePrecisionTimestamp; id: string };
 
-const databasePrecisionTimestamp = (
+const parseDatabasePrecisionTimestamp = (
   value: unknown,
-): DatabasePrecisionTimestamp => {
+): DatabasePrecisionTimestamp | null => {
   const timestamp = parsePgTimestampCursorValue(value);
-  if (timestamp?.precision !== "microseconds") {
-    return panic("Data-export maintenance cursor timestamp is invalid");
-  }
-  return {
-    type: "pgTimestampCursor",
-    value: timestamp.value,
-    precision: "microseconds",
-  };
+  return timestamp?.precision === "microseconds"
+    ? {
+        type: "pgTimestampCursor",
+        value: timestamp.value,
+        precision: "microseconds",
+      }
+    : null;
 };
 
-const queuedCursor = (
-  payload: Record<string, unknown> | null,
-): QueuedCursor | null => {
-  const cursor = payload?.["queuedCursor"];
-  if (cursor === undefined || cursor === null) {
+const databasePrecisionTimestamp = (
+  value: unknown,
+): DatabasePrecisionTimestamp =>
+  parseDatabasePrecisionTimestamp(value) ??
+  panic("Data-export maintenance cursor timestamp is invalid");
+
+const decodeQueuedCursor = (stored: unknown): QueuedCursor | null => {
+  if (
+    typeof stored !== "object" ||
+    stored === null ||
+    !("createdAt" in stored) ||
+    !("id" in stored) ||
+    typeof stored.id !== "string" ||
+    !isUuid(stored.id)
+  ) {
     return null;
   }
-  if (typeof cursor !== "object" || Array.isArray(cursor)) {
-    return panic("Data-export maintenance cursor must be an object");
-  }
-  const cursorCreatedAt = "createdAt" in cursor ? cursor.createdAt : undefined;
-  const createdAt = databasePrecisionTimestamp(cursorCreatedAt);
-  if (
-    !("id" in cursor) ||
-    typeof cursor.id !== "string" ||
-    !isUuid(cursor.id)
-  ) {
-    return panic("Data-export maintenance cursor is invalid");
-  }
-  return { createdAt, id: cursor.id };
+  const createdAt = parseDatabasePrecisionTimestamp(stored.createdAt);
+  return createdAt === null ? null : { createdAt, id: stored.id };
 };
+
+// The two status probes go through their due rows in laps, like
+// `walkDueRows`, so a row whose move fails every time does not keep the ones
+// behind it. Their cursors go into this job's one checkpoint.
+const expiryCursor = createTimestampIdCursorCodec({
+  column: organizationDataExports.expiresAt,
+  brandId: brandPersistedDataExportId,
+});
+const heartbeatCursor = createTimestampIdCursorCodec({
+  column: organizationDataExports.heartbeatAt,
+  brandId: brandPersistedDataExportId,
+});
+
+type LapCursor = TimestampIdCursor<SafeId<"dataExport">>;
+
+const decodeLapCursor =
+  ({ decode }: typeof expiryCursor) =>
+  (stored: unknown): LapCursor | null =>
+    typeof stored === "string" ? decode(stored) : null;
+
+const afterLapCursor = (
+  { keysetAfter }: typeof expiryCursor,
+  cursor: LapCursor | null,
+): SQL | undefined =>
+  cursor === null
+    ? undefined
+    : keysetAfter({
+        cursor,
+        idColumn: organizationDataExports.id,
+        direction: "ascending",
+      });
 
 // Keyset position after `cursor` in (createdAt, id) order.
 const afterQueued = (cursor: QueuedCursor | null) =>
@@ -225,7 +259,10 @@ const moveEach = async (
 // no object of the export predates, so a row turns `expired` no later than
 // the lifecycle could remove its files and no link is ever signed for a
 // removed object.
-const expireReady = async ({ db, summary, now }: StepArgs) => {
+const expireReady = async (
+  { db, summary, now }: StepArgs,
+  after: LapCursor | null,
+): Promise<string | null> => {
   const duePage = await withAggregateTransaction(db, async (tx) => {
     await setSharedStatementTimeout(
       tx,
@@ -233,19 +270,26 @@ const expireReady = async ({ db, summary, now }: StepArgs) => {
     );
     return await readCursorPage(
       tx
-        .select(sweepColumns)
+        .select({
+          ...sweepColumns,
+          cursor: expiryCursor.cursorValue.as("expires_at_cursor"),
+        })
         .from(organizationDataExports)
         .where(
           and(
             eq(organizationDataExports.status, "ready"),
             atOrBefore(organizationDataExports.expiresAt, now),
+            afterLapCursor(expiryCursor, after),
           ),
         )
         .orderBy(
           asc(organizationDataExports.expiresAt),
           asc(organizationDataExports.id),
         ),
-      { limit: BATCH_SIZE, cursorForItem: (row) => row.id },
+      {
+        limit: BATCH_SIZE,
+        cursorForItem: (row) => expiryCursor.encode(row.cursor, row.id),
+      },
     );
   });
 
@@ -264,9 +308,13 @@ const expireReady = async ({ db, summary, now }: StepArgs) => {
       }),
     summary,
   );
+  return duePage.nextCursor;
 };
 
-const resumeStaleRuns = async ({ db, summary, now }: StepArgs) => {
+const resumeStaleRuns = async (
+  { db, summary, now }: StepArgs,
+  after: LapCursor | null,
+): Promise<string | null> => {
   const staleBefore = new Date(now.getTime() - DATA_EXPORT_HEARTBEAT_STALE_MS);
   const stalePage = await withAggregateTransaction(db, async (tx) => {
     await setSharedStatementTimeout(
@@ -275,19 +323,27 @@ const resumeStaleRuns = async ({ db, summary, now }: StepArgs) => {
     );
     return await readCursorPage(
       tx
-        .select({ ...sweepColumns, failures: organizationDataExports.failures })
+        .select({
+          ...sweepColumns,
+          cursor: heartbeatCursor.cursorValue.as("heartbeat_at_cursor"),
+          failures: organizationDataExports.failures,
+        })
         .from(organizationDataExports)
         .where(
           and(
             eq(organizationDataExports.status, "running"),
             before(organizationDataExports.heartbeatAt, staleBefore),
+            afterLapCursor(heartbeatCursor, after),
           ),
         )
         .orderBy(
           asc(organizationDataExports.heartbeatAt),
           asc(organizationDataExports.id),
         ),
-      { limit: BATCH_SIZE, cursorForItem: (row) => row.id },
+      {
+        limit: BATCH_SIZE,
+        cursorForItem: (row) => heartbeatCursor.encode(row.cursor, row.id),
+      },
     );
   });
 
@@ -366,6 +422,7 @@ const resumeStaleRuns = async ({ db, summary, now }: StepArgs) => {
     },
     summary,
   );
+  return stalePage.nextCursor;
 };
 
 type ReadQueuedPageOptions = {
@@ -579,11 +636,27 @@ export const createMaintainDataExportsTask =
       errors: [],
     };
     const step = { db, deps, summary, now: dueAt.toDate() };
-    await expireReady(step);
-    await resumeStaleRuns(step);
+    const owner = { job, logger };
+    const nextExpiryCursor = await expireReady(
+      step,
+      readStoredCursor(owner, {
+        stored: job.payload?.["expiryCursor"],
+        decode: decodeLapCursor(expiryCursor),
+      }),
+    );
+    const nextHeartbeatCursor = await resumeStaleRuns(
+      step,
+      readStoredCursor(owner, {
+        stored: job.payload?.["heartbeatCursor"],
+        decode: decodeLapCursor(heartbeatCursor),
+      }),
+    );
     const nextQueuedCursor = await requeueQueued(
       step,
-      queuedCursor(job.payload),
+      readStoredCursor(owner, {
+        stored: job.payload?.["queuedCursor"],
+        decode: decodeQueuedCursor,
+      }),
     );
     const leaseToken =
       job.lockedBy ??
@@ -597,6 +670,8 @@ export const createMaintainDataExportsTask =
         .update(schedulerJobs)
         .set({
           payload: {
+            expiryCursor: nextExpiryCursor,
+            heartbeatCursor: nextHeartbeatCursor,
             queuedCursor:
               nextQueuedCursor === null
                 ? null
