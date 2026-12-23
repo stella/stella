@@ -14,6 +14,9 @@ const ICON_SIZE: f64 = 64.0;
 /// Points; the menu bar draws its symbols at about half of it.
 const SYMBOL_SIZE: f64 = 32.0;
 
+/// The type of any data at all, which has no icon of its own.
+const BLANK_DOCUMENT_TYPE: &str = "public.data";
+
 /// Where an icon comes from.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SystemIcon<'a> {
@@ -33,15 +36,21 @@ pub fn system_icon_png(icon: SystemIcon<'_>) -> Option<Vec<u8>> {
     return None;
   }
   objc2::rc::autoreleasepool(|_| {
+    let icon_size = NSSize::new(ICON_SIZE, ICON_SIZE);
     let image = image(icon)?;
-    let size = match icon {
-      SystemIcon::Symbol(_) => image.size(),
-      SystemIcon::ContentType(_) | SystemIcon::Bundle(_) => {
-        NSSize::new(ICON_SIZE, ICON_SIZE)
-      }
-    };
-    png(&image, size)
+    match icon {
+      SystemIcon::Symbol(_) => png(&image, image.size()),
+      SystemIcon::Bundle(_) => png(&image, icon_size),
+      // AppKit answers a type without an icon of its own with the blank
+      // document every unknown file gets, which says nothing.
+      SystemIcon::ContentType(_) => png(&image, icon_size)
+        .filter(|drawn| blank_document_png(icon_size).as_ref() != Some(drawn)),
+    }
   })
+}
+
+fn blank_document_png(size: NSSize) -> Option<Vec<u8>> {
+  png(&image(SystemIcon::ContentType(BLANK_DOCUMENT_TYPE))?, size)
 }
 
 fn image(icon: SystemIcon<'_>) -> Option<Retained<NSImage>> {
@@ -107,6 +116,16 @@ mod tests {
       system_icon_png(SystemIcon::ContentType("app.stll.no-such-type")),
       None
     );
+  }
+
+  #[test]
+  fn a_type_without_an_icon_of_its_own_has_none() {
+    assert_eq!(
+      system_icon_png(SystemIcon::ContentType(super::BLANK_DOCUMENT_TYPE)),
+      None
+    );
+    let folder = system_icon_png(SystemIcon::ContentType("public.folder")).unwrap();
+    assert!(folder.starts_with(PNG_SIGNATURE));
   }
 
   #[test]
