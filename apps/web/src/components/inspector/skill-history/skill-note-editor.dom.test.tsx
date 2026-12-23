@@ -179,7 +179,8 @@ test.each([
   "a passage that %s says why it takes no note",
   (_case, published, reason) => {
     const { save } = setup({ published, selected: "quote" });
-    expect(screen.getByText(reason)).toBeTruthy();
+    // The disabled button also describes itself with the reason, hidden.
+    expect(screen.getByText(reason, { ignore: "[hidden]" })).toBeTruthy();
     fireEvent.click(noteButton() ?? document.body);
     expect(screen.queryByRole("textbox")).toBeNull();
     expect(save).not.toHaveBeenCalled();
