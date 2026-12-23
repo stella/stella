@@ -102,7 +102,6 @@ import {
   organizationFileUsage,
   organizationSettings,
   pdfSigningSessions,
-  pendingUploads,
   properties,
   requestIdempotencyReceipts,
   sellerProfiles,
@@ -152,7 +151,6 @@ import {
   brandPersistedWorkspaceId,
 } from "@/api/lib/safe-id-boundaries";
 import { isRecord } from "@/api/lib/type-guards";
-import { outsideRetainedMatters } from "@/api/lib/workspaces/legal-holds/retained-matters";
 
 import aggregateChains from "./aggregate-chain-entries/registry.gen";
 import type { AggregateIdentities } from "./aggregate-lock-entries/identities.gen";
@@ -7111,39 +7109,6 @@ export const lockFileChatThreadLinks = async ({
     ? links.rows
     : panic("More file chat links than unique keys they could share");
 };
-
-/** In-flight upload cancellation keeps content belonging to held matters. */
-export const lockAccountDeletionPendingUploads = async ({
-  tx,
-  currentUserId,
-  retainedWorkspaceIds,
-}: {
-  tx: Transaction;
-  currentUserId: string;
-  retainedWorkspaceIds: readonly SafeId<"workspace">[];
-}) =>
-  await tx
-    .select({
-      declaredMime: pendingUploads.declaredMime,
-      id: pendingUploads.id,
-      organizationId: pendingUploads.organizationId,
-      purpose: pendingUploads.purpose,
-      purposeData: pendingUploads.purposeData,
-      status: pendingUploads.status,
-      workspaceId: pendingUploads.workspaceId,
-    })
-    .from(pendingUploads)
-    .where(
-      and(
-        eq(pendingUploads.userId, currentUserId),
-        outsideRetainedMatters(
-          pendingUploads.workspaceId,
-          retainedWorkspaceIds,
-        ),
-        sql`${pendingUploads.status} <> 'finalized'`,
-      ),
-    )
-    .for("update");
 
 const caseLawProjectionCanonicalColumns = (
   decisions: typeof caseLawDecisions,
