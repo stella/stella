@@ -15,7 +15,7 @@ inputs:
     required: false
     default: ""
   journey-services:
-    description: Space-separated parts of the stack that only some journeys need (pdf, mail, features)
+    description: Space-separated parts of the stack that only some journeys need (pdf, ocr, mail, collab, features, legal)
     required: false
     default: ""
 
@@ -162,13 +162,14 @@ runs:
         STELLA_LOCAL_DEV: "1"
       run: bun run --cwd apps/api scripts/seed-e2e-feature-access.ts
 
-    - name: Configure the journey services
+    - name: Prepare the journey services
       if: steps.stack.outcome == 'success' && inputs.journey-services != ''
       shell: bash
       env:
         JOURNEY_SERVICES: ${{ inputs.journey-services }}
       run: |
         read -ra journey_services <<< "$JOURNEY_SERVICES"
+        bash .github/actions/setup-e2e-stack/journey-services.sh prepare "${journey_services[@]}"
         bash .github/actions/setup-e2e-stack/journey-services.sh environment "${journey_services[@]}" > "$RUNNER_TEMP/journey-environment"
         cat "$RUNNER_TEMP/journey-environment"
         cat "$RUNNER_TEMP/journey-environment" >> "$GITHUB_ENV"

@@ -3,6 +3,7 @@
 # its journeys use; nothing here starts by default.
 #
 #   journey-services.sh compose <service>...      Compose services to start
+#   journey-services.sh prepare <service>...      data and models, before the API
 #   journey-services.sh environment <service>...  settings for the API and workers
 #   journey-services.sh start <service>...        processes beside the API
 set -euo pipefail
@@ -10,6 +11,12 @@ set -euo pipefail
 command=${1:?A command is required}
 shift
 workspace=$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)
+
+ocr_models=/tmp/ocr-models
+
+api_script() {
+  (cd "$workspace/apps/api" && NODE_ENV=development STELLA_LOCAL_DEV=1 bun "$@")
+}
 
 # The log line proves the worker took its queue; a live process alone does not.
 start_worker() {
@@ -38,22 +45,55 @@ for service in "$@"; do
   case "$command:$service" in
     # PDF copies and thumbnails of uploaded and saved documents.
     compose:pdf) echo gotenberg ;;
-    environment:pdf) ;;
+    prepare:pdf | environment:pdf) ;;
     start:pdf) start_worker file-derivative-worker file_derivative.worker_started ;;
+
+    # Text of scanned documents. Requests wait for the next batch; five minutes
+    # is the shortest interval the API accepts.
+    compose:ocr) ;;
+    prepare:ocr) api_script src/scripts/fetch-ocr-models.ts "$ocr_models" ;;
+    environment:ocr)
+      echo "DOCUMENT_OCR_BATCH_INTERVAL_MINUTES=5"
+      echo "DOCUMENT_OCR_MODEL_DIR=$ocr_models"
+      ;;
+    start:ocr) start_worker document-processing-worker document_processing.worker_started ;;
+
+    # Several people in one document. The web build also needs
+    # VITE_FEATURE_FOLIO_COLLAB=true and VITE_COLLAB_URL=ws://localhost:3002.
+    compose:collab | prepare:collab) ;;
+    environment:collab)
+      echo "STELLA_COLLAB_SERVICE_TOKEN=local-collab-service-token-at-least-32-chars"
+      ;;
+    start:collab)
+      (
+        cd "$workspace"
+        NODE_ENV=development STELLA_LOCAL_DEV=1 \
+          STELLA_API_URL=http://localhost:3001 \
+          STELLA_COLLAB_MODE=single-process STELLA_COLLAB_PORT=3002 \
+          nohup bun apps/collab/src/index.ts > /tmp/collab.log 2>&1 &
+        echo $! > /tmp/collab.pid
+      )
+      bash "$workspace/scripts/ci/wait-for-collab-server.sh"
+      ;;
+
+    # Decisions and statutes, searchable through Postgres. The seeds also write
+    # the search rows, so nothing has to be indexed afterwards.
+    compose:legal) ;;
+    prepare:legal)
+      api_script scripts/seed-legislation.ts
+      api_script scripts/seed-case-law.ts
+      ;;
+    environment:legal) echo "FEATURE_PUBLIC_LAW=true" ;;
+    start:legal) ;;
 
     # Outgoing mail, readable at http://127.0.0.1:8025/api/v1/messages.
     compose:mail) echo mailpit ;;
-    environment:mail | start:mail) ;;
+    prepare:mail | environment:mail | start:mail) ;;
 
     # Every feature a deployment can turn on. The API also grants them to the
     # seeded organization; see the action's API step.
-    compose:features) ;;
-    environment:features)
-      (
-        cd "$workspace/apps/api"
-        NODE_ENV=development STELLA_LOCAL_DEV=1 bun scripts/journey-feature-flags.ts
-      )
-      ;;
+    compose:features | prepare:features) ;;
+    environment:features) api_script scripts/journey-feature-flags.ts ;;
     start:features) ;;
 
     *)
