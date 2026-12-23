@@ -367,6 +367,8 @@ describe("a skill without a test", () => {
   );
   const button = (name: string) => screen.queryAllByRole("button", { name });
   const startButtons = () => button(TEXTS.start);
+  const isWaiting = (label: string) =>
+    screen.getByLabelText(label).getAttribute("aria-disabled") === "true";
 
   test("opens on the form, with nothing to go back to", () => {
     renderWithFiles(view);
@@ -378,17 +380,36 @@ describe("a skill without a test", () => {
 
   test("shows every step before a matter is chosen, and why it cannot start", () => {
     renderWithFiles(view);
-    const isDisabled = (label: string) =>
-      screen.getByLabelText(label).matches(":disabled");
-    expect(isDisabled(englishMessages.common.matter)).toBe(false);
-    expect(isDisabled(TEXTS.outcome)).toBe(true);
-    expect(isDisabled(TEXTS.documents)).toBe(true);
+    expect(isWaiting(englishMessages.common.matter)).toBe(false);
+    expect(isWaiting(TEXTS.outcome)).toBe(true);
+    expect(isWaiting(TEXTS.documents)).toBe(true);
     expect(screen.queryAllByRole("listitem")).toHaveLength(3);
     const start = screen.getByRole("button", {
       description: TEXTS.startNeeds,
       name: TEXTS.start,
     });
     expect(start.getAttribute("aria-disabled")).toBe("true");
+  });
+
+  test.each([
+    { hint: TEXTS.outcomeHint, label: TEXTS.outcome },
+    {
+      hint: TEXTS.documentsHint.replace("{count, number}", () =>
+        String(SKILL_BLIND_TEST_LIMITS.documents),
+      ),
+      label: TEXTS.documents,
+    },
+  ])("the waiting step $label can be reached and says why", (step) => {
+    renderWithFiles(view);
+    const field = screen.getByRole("textbox", {
+      description: `${englishMessages.common.selectAMatter} ${step.hint}`,
+      name: step.label,
+    });
+    act(() => {
+      field.focus();
+    });
+    expect(document.activeElement === field).toBe(true);
+    expect(field.hasAttribute("readonly")).toBe(true);
   });
 
   test("while the list is read there is no form yet", () => {
@@ -430,9 +451,7 @@ describe("a skill without a test", () => {
       expect(button(englishMessages.common.cancel).length).toBe(1);
     });
     expect(startButtons()).toHaveLength(1);
-    expect(screen.getByLabelText(TEXTS.outcome).matches(":disabled")).toBe(
-      false,
-    );
+    expect(isWaiting(TEXTS.outcome)).toBe(false);
   });
 
   test("with a test the list stands under its heading, beside New test", () => {

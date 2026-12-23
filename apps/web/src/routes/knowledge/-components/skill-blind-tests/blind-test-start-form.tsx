@@ -15,6 +15,7 @@ import { Input } from "@stll/ui/input";
 import { Label } from "@stll/ui/label";
 import { Prose } from "@stll/ui/prose";
 import { Step, Steps } from "@stll/ui/steps";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@stll/ui/tooltip";
 
 import { BlockingForm } from "@/components/blocking-form";
 import { RunSizeConfirmDialog } from "@/components/usage/run-size-confirm-dialog";
@@ -80,6 +81,8 @@ export const BlindTestStartForm = ({
   const formattingLocale = useFormattingLocale();
   const markerStyle = useStepsMarkerStyle();
   const matterFieldId = useId();
+  const outcomeHintId = useId();
+  const documentsHintId = useId();
   const queryClient = useQueryClient();
   const [matter, setMatter] = useState<MatterOption | null>(null);
   const [outcomeId, setOutcomeId] = useState<string | null>(null);
@@ -201,7 +204,10 @@ export const BlindTestStartForm = ({
           <Step>
             <div className="flex flex-col gap-1.5">
               {matter === null ? (
-                <WaitingField label={tTests("outcome")} />
+                <WaitingField
+                  hintId={outcomeHintId}
+                  label={tTests("outcome")}
+                />
               ) : (
                 <MatterDocumentPicker
                   key={`outcome:${matter.id}`}
@@ -226,7 +232,7 @@ export const BlindTestStartForm = ({
                   workspaceId={matter.id}
                 />
               )}
-              <p className="text-muted-foreground text-xs">
+              <p className="text-muted-foreground text-xs" id={outcomeHintId}>
                 {tTests("outcomeHint")}
               </p>
             </div>
@@ -234,7 +240,10 @@ export const BlindTestStartForm = ({
           <Step>
             <div className="flex flex-col gap-1.5">
               {matter === null ? (
-                <WaitingField label={tTests("documents")} />
+                <WaitingField
+                  hintId={documentsHintId}
+                  label={tTests("documents")}
+                />
               ) : (
                 <MatterDocumentPicker
                   excludedEntityId={outcomeId}
@@ -250,7 +259,7 @@ export const BlindTestStartForm = ({
                   workspaceId={matter.id}
                 />
               )}
-              <p className="text-muted-foreground text-xs">
+              <p className="text-muted-foreground text-xs" id={documentsHintId}>
                 {tTests("documentsHint", {
                   count: SKILL_BLIND_TEST_LIMITS.documents,
                 })}
@@ -294,15 +303,43 @@ export const BlindTestStartForm = ({
   );
 };
 
-/** A step that waits for the matter: its name, and a field nobody can use yet. */
-const WaitingField = ({ label }: { label: string }) => {
+type WaitingFieldProps = {
+  /** The line below the field that explains the step. */
+  hintId: string;
+  label: string;
+};
+
+/**
+ * A step that waits for the matter: its name, and a field nobody can use yet.
+ * Like a Button with a `disabledReason` it can still be reached, and says what
+ * it waits for.
+ */
+const WaitingField = ({ hintId, label }: WaitingFieldProps) => {
   const t = useTranslations();
   const id = useId();
+  const reasonId = useId();
+  const reason = t("common.selectAMatter");
   return (
-    <>
+    <div className="flex flex-col gap-1.5 opacity-64">
       <Label htmlFor={id}>{label}</Label>
-      <Input disabled id={id} placeholder={t("common.search")} />
-    </>
+      <Tooltip>
+        <TooltipTrigger
+          render={
+            <Input
+              aria-describedby={`${reasonId} ${hintId}`}
+              aria-disabled
+              id={id}
+              placeholder={t("common.search")}
+              readOnly
+            />
+          }
+        />
+        <TooltipContent>{reason}</TooltipContent>
+      </Tooltip>
+      <span className="sr-only" id={reasonId}>
+        {reason}
+      </span>
+    </div>
   );
 };
 
