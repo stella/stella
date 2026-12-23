@@ -234,7 +234,7 @@
     "scripts/codemod-icons.test.ts": ["packages/ui/**"],
     "scripts/contract-domain-ledger.test.ts": ["**"],
     "scripts/core-journeys-playwright.test.ts": [
-      "apps/web/e2e/core/**",
+      "apps/web/e2e/core/reporter.ts",
       "apps/web/e2e/playwright.config.ts",
       "apps/web/e2e/playwright.core.config.ts",
       "apps/web/package.json",

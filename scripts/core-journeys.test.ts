@@ -52,21 +52,26 @@ const onePart: JourneyPart[] = [{ part: 1, attempt: 1, report: "present" }];
 
 type FixtureRun = Parameters<typeof workflowVerdicts>[0][number];
 
-/** One journey as Playwright reports it: passed with its evidence, or failed. */
+type FixtureOutcome = "passed" | "failed" | "passed without evidence";
+
+/** One journey as Playwright reports it. */
 const journeyRun = (
   tag: WorkflowTag,
-  status: "passed" | "failed" = "passed",
+  outcome: FixtureOutcome = "passed",
 ): FixtureRun => ({
   title: `journey ${tag}`,
   tags: [tag],
   expectedStatus: "passed",
   results: [
     {
-      status,
-      annotations: REQUIRED_EVIDENCE[tag].map((description) => ({
-        type: EVIDENCE_ANNOTATION,
-        description,
-      })),
+      status: outcome === "failed" ? "failed" : "passed",
+      annotations:
+        outcome === "passed without evidence"
+          ? []
+          : REQUIRED_EVIDENCE[tag].map((description) => ({
+              type: EVIDENCE_ANNOTATION,
+              description,
+            })),
     },
   ],
 });
@@ -74,23 +79,30 @@ const journeyRun = (
 const half = Math.ceil(tags.length / 2);
 const partTags = { 1: tags.slice(0, half), 2: tags.slice(half) } as const;
 
-/** The report of a part in which `failed` failed and the rest passed. */
-const partRuns = (part: 1 | 2, failed: readonly WorkflowTag[] = []) =>
-  partTags[part].map((tag) =>
-    journeyRun(tag, failed.includes(tag) ? "failed" : "passed"),
-  );
+/** The report of a part in which every journey passed but the named ones. */
+const partRuns = (
+  part: 1 | 2,
+  others: ReadonlyMap<WorkflowTag, FixtureOutcome> = new Map(),
+) => partTags[part].map((tag) => journeyRun(tag, others.get(tag)));
 
-/** Playwright's JSON report of a second run in which `passed` passed. */
-const secondRunOf = (passed: readonly WorkflowTag[]) => ({
-  suites: [
-    { specs: passed.map((tag) => ({ ok: true, tags: [tag.slice(1)] })) },
-  ],
-});
+type SecondRunResults = {
+  passed: readonly WorkflowTag[];
+  failed?: readonly WorkflowTag[];
+};
+
+/** The suite of one file in Playwright's JSON report, with a nested group. */
+const secondRunSuite = ({ passed, failed = [] }: SecondRunResults) => {
+  const specs = (journeys: readonly WorkflowTag[], ok: boolean) =>
+    journeys.map((tag) => ({ ok, tags: [tag.slice(1)] }));
+  return {
+    specs: specs(failed, false),
+    suites: [{ specs: specs(passed, true) }],
+  };
+};
 
 type PartReports = {
   first?: readonly FixtureRun[];
-  /** The journeys that passed the second time. */
-  second?: readonly WorkflowTag[];
+  second?: SecondRunResults;
 };
 
 /** The parts that ran in one attempt, with the reports they uploaded. */
@@ -99,7 +111,6 @@ type Attempt = Record<number, PartReports>;
 const runsSchema = v.array(
   v.custom<FixtureRun>((run) => typeof run === "object"),
 );
-const tagsSchema = v.array(v.picklist(tags));
 
 /**
  * Judges the attempts as the workflow does, with data in place of Playwright's
@@ -129,7 +140,7 @@ const judge = (attempts: readonly Attempt[]) => {
         listed.set(`Journeys (part ${part})`, `start ${String(attempt)}`);
         const artifact = `core-journeys-part-${part}-attempt-${String(attempt)}`;
         upload(artifact, first);
-        upload(`${artifact}-second-run`, second);
+        upload(`${artifact}-second-run`, second && secondRunSuite(second));
       }
       return {
         attempt,
@@ -154,20 +165,27 @@ const judge = (attempts: readonly Attempt[]) => {
         : [];
     };
     const runs = v.parse(runsSchema, selected("first-run"));
-    const passedAgain = v.parse(tagsSchema, selected("second-run"));
+    const secondSuites = selected("second-run");
     return journeyReport({
-      firstRun: parseFirstRun({
-        status: runs.every(({ results }) => results[0]?.status === "passed")
-          ? "passed"
-          : "failed",
-        verdicts: workflowVerdicts(runs),
-        unregistered: unregisteredWorkflows(runs),
-      }),
+      // The merge of no reports leaves no verdict file.
+      firstRun:
+        runs.length === 0
+          ? undefined
+          : parseFirstRun({
+              status: runs.every(
+                ({ results }) => results[0]?.status === "passed",
+              )
+                ? "passed"
+                : "failed",
+              verdicts: workflowVerdicts(runs),
+              unregistered: unregisteredWorkflows(runs),
+            }),
       parts,
-      secondRun: parseSecondRun({
-        status: "read",
-        value: secondRunOf(passedAgain),
-      }),
+      secondRun: parseSecondRun(
+        secondSuites.length === 0
+          ? { status: "missing" }
+          : { status: "read", value: { suites: secondSuites } },
+      ),
       writes,
     });
   } finally {
@@ -181,6 +199,11 @@ if (!broken || !flaky) {
   panic("The first part needs two journeys");
 }
 const green = { first: partRuns(2) };
+const oneFailed = new Map([[broken, "failed"]] as const);
+const bothFailed = new Map([
+  [broken, "failed"],
+  [flaky, "failed"],
+] as const);
 
 test("two green parts pass, and a part without a report fails the night", () => {
   const complete = judge([{ 1: { first: partRuns(1) }, 2: green }]);
@@ -193,18 +216,32 @@ test("two green parts pass, and a part without a report fails the night", () => 
   expect(partial.headline).toBe(
     `Not run: ${partTags[1].map(nameOf).join(", ")}. Part 1 left no report in attempt 1`,
   );
-  expect(judge([{ 1: {}, 2: {} }]).passed).toBe(false);
+
+  const none = judge([{ 1: {}, 2: {} }]);
+  expect(none.passed).toBe(false);
+  expect(none.headline).toBe("No complete result: no journey is proven");
+});
+
+test("a journey that passed without its evidence fails the night", () => {
+  const first = partRuns(1, new Map([[broken, "passed without evidence"]]));
+  const unproven = judge([{ 1: { first }, 2: green }]);
+  expect(unproven.passed).toBe(false);
+  expect(unproven.headline).toBe(`Failed: ${nameOf(broken)}`);
 });
 
 test("a second run names a journey flaky and never makes the night green", () => {
-  const first = partRuns(1, [broken, flaky]);
-  const one = judge([{ 1: { first, second: [flaky] }, 2: green }]);
+  const first = partRuns(1, bothFailed);
+  const one = judge([
+    { 1: { first, second: { passed: [flaky], failed: [broken] } }, 2: green },
+  ]);
   expect(one.passed).toBe(false);
   expect(one.headline).toBe(
     `Failed: ${nameOf(broken)}. Flaky: ${nameOf(flaky)}`,
   );
   // Even with every failure passing the second time, the night stays red.
-  const all = judge([{ 1: { first, second: [broken, flaky] }, 2: green }]);
+  const all = judge([
+    { 1: { first, second: { passed: [broken, flaky] } }, 2: green },
+  ]);
   expect(all.passed).toBe(false);
   expect(all.headline).toBe(`Flaky: ${nameOf(broken)}, ${nameOf(flaky)}`);
 });
@@ -212,10 +249,7 @@ test("a second run names a journey flaky and never makes the night green", () =>
 test("a second run that cannot be read costs only the flaky label", () => {
   const firstRun = parseFirstRun({
     status: "failed",
-    verdicts: workflowVerdicts([
-      ...partRuns(1, [broken, flaky]),
-      ...partRuns(2),
-    ]),
+    verdicts: workflowVerdicts([...partRuns(1, bothFailed), ...partRuns(2)]),
     unregistered: [],
   });
   for (const secondRun of [
@@ -235,7 +269,7 @@ test("a second run that cannot be read costs only the flaky label", () => {
 });
 
 test("each part counts with the newest attempt it ran in", () => {
-  const red = { first: partRuns(1, [broken]), second: [broken] };
+  const red = { first: partRuns(1, oneFailed), second: { passed: [broken] } };
 
   // Only the failed part ran again; the green one stays at attempt 1.
   const fixed = judge([{ 1: red, 2: green }, { 1: { first: partRuns(1) } }]);
@@ -247,7 +281,7 @@ test("each part counts with the newest attempt it ran in", () => {
   // A second run belongs to its own attempt only.
   const stillRed = judge([
     { 1: red, 2: green },
-    { 1: { first: partRuns(1, [broken]) } },
+    { 1: { first: partRuns(1, oneFailed) } },
   ]);
   expect(stillRed.passed).toBe(false);
   expect(stillRed.headline).toBe(`Failed: ${nameOf(broken)}`);
@@ -255,7 +289,7 @@ test("each part counts with the newest attempt it ran in", () => {
   // An earlier green report never stands in for a newer attempt.
   const silent = judge([
     { 1: { first: partRuns(1) }, 2: green },
-    { 1: { second: [broken] } },
+    { 1: { second: { passed: [broken] } } },
   ]);
   expect(silent.passed).toBe(false);
   expect(silent.headline).toContain("Part 1 left no report in attempt 2");
