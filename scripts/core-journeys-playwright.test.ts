@@ -202,6 +202,24 @@ for (const [tag, kinds] of Object.entries(evidence)) {
         { PLAYWRIGHT_JSON_OUTPUT_FILE: secondRun },
       );
     }
+    const commit = "a".repeat(40);
+    const localRuns = path.join(base, "local-runs.json");
+    writeFileSync(
+      localRuns,
+      JSON.stringify({
+        workflow_runs: [
+          {
+            run_number: 1,
+            event: "push",
+            head_branch: "main",
+            head_sha: commit,
+            status: "completed",
+            conclusion: "success",
+            html_url: "https://example.test/runs/1",
+          },
+        ],
+      }),
+    );
     const reportNow = () =>
       run(
         [
@@ -213,6 +231,12 @@ for (const [tag, kinds] of Object.entries(evidence)) {
           path.join(reports, "parts.json"),
           "--second-run",
           secondRun,
+          "--local-runs",
+          localRuns,
+          "--commit",
+          commit,
+          "--ref",
+          "refs/heads/main",
         ],
         root,
         {},

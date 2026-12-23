@@ -424,6 +424,7 @@ const NOT_MATCHED = [
   // An opening mark may be empty: a closer the value must carry. Its blank
   // form is legal; spaces alone are a load problem of their own.
   /^levelValues\.[^.]+\.wrappers\.\d+\.0$/u,
+  /^sharedNameGrammar\.ofOneAct\.\d+\.kind$/u,
 ];
 
 /**
@@ -465,6 +466,7 @@ const FIELD_NAMES = new Set([
   "identifier",
   "inLegalWriting",
   "jurisdiction",
+  "kind",
   "language",
   "letter",
   "level",
@@ -472,6 +474,8 @@ const FIELD_NAMES = new Set([
   "monthNames",
   "nominative",
   "number",
+  "ofOneAct",
+  "olderLawStems",
   "openers",
   "ordinalWords",
   "pageTerms",
@@ -482,7 +486,9 @@ const FIELD_NAMES = new Set([
   "section",
   "sectionTerms",
   "sentenceAbbreviations",
+  "spelling",
   "spellings",
+  "stateGenitives",
   "subdivisionOrder",
   "subdivisionTerms",
   "subsection",

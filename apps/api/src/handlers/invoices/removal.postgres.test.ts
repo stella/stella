@@ -1316,6 +1316,15 @@ if (!databaseUrl || !runPostgres) {
       const advance = await issue(scenario, scenario.plainSeller, "advance");
       const finalInvoice = await seedDraft(scenario, scenario.plainSeller);
       await scoped(scenario)(async (tx) => {
+        await tx.insert(invoicePayments).values({
+          organizationId: scenario.orgId,
+          invoiceId: advance,
+          amount: cents(1210),
+          paidOn: "2026-12-02",
+          method: "bank_transfer",
+          origin: INVOICE_PAYMENT_ORIGIN.RECORDED,
+          recordedBy: scenario.userId,
+        });
         await tx.insert(invoiceAdvanceDeductions).values({
           organizationId: scenario.orgId,
           invoiceId: finalInvoice,

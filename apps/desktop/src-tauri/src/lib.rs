@@ -168,6 +168,7 @@ mod transcribe_save;
 mod transcribe_window;
 mod tray;
 mod types;
+mod unanswered_upload;
 mod updater;
 mod window_placement;
 
