@@ -1,3 +1,4 @@
+// parser-output-unchanged: [case-law-citations] shared SQL sheet and decision-type fragments moved to citation-resolution-sql.ts without changing any SQL predicate or extracted citation output.
 // parser-output-unchanged: [case-law-citations] moved keys reopen through the governed key drain; extracted citations are unchanged.
 // parser-output-unchanged: [case-law-citations] a link prefers the published version of the judgment it resolves to; extracted citations are unchanged.
 // parser-output-unchanged: [case-law-citations] a retired copy's keys resolve to its canonical decision; extracted citations are unchanged.

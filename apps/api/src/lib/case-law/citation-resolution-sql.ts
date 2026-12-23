@@ -1,3 +1,4 @@
+// parser-output-unchanged: [case-law-citations] pure code move of SQL sheet and decision-type helpers from citation-resolution.ts; emitted SQL and extracted citations are unchanged.
 import { sql } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
 
