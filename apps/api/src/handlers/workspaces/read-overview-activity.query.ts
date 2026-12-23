@@ -274,47 +274,72 @@ const createEntitySnapshotExpressions = (context: AuditReadContext) => {
   limit 1
 )`;
 
-  const siblingDeletedEntityKind = () => sql<string | null>`(
-  select ${projectedEntityChanges} -> 'deleted' -> 'old' ->> 'kind'
-  from ${auditLogs} as "entity_snapshot_audit_logs"
-  where ${entitySnapshotAuditLogs.organizationId} = ${auditLogs.organizationId}
-    and ${entitySnapshotAuditLogs.workspaceId} = ${auditLogs.workspaceId}
-    and ${entitySnapshotAuditLogs.resourceType} = ${AUDIT_RESOURCE_TYPE.ENTITY}
-    and ${entitySnapshotAuditLogs.resourceId} = ${resolvedAuditEntityIdSnapshot()}
-    and ${projectedEntityChanges} -> 'deleted' -> 'old' ->> 'kind' is not null
-  order by ${entitySnapshotAuditLogs.createdAt} desc, ${entitySnapshotAuditLogs.id} desc
-  limit 1
+  /**
+   * The newest value a deletion of the row's entity recorded. The entity id is
+   * resolved in a subquery of its own, which `offset 0` keeps apart: an
+   * equality that itself holds a subquery is not leakproof, so under row-level
+   * security PostgreSQL would not use it to enter the resource index and would
+   * read the whole matter for every row.
+   */
+  const deletedEntitySnapshot = (
+    entityId: SQL<string | null>,
+    value: SQL<string | null>,
+  ) => sql<string | null>`(
+  select "deleted_entity"."value"
+  from (select ${entityId} as "id" offset 0) as "audited_entity"
+  cross join lateral (
+    select ${value} as "value"
+    from ${auditLogs} as "entity_snapshot_audit_logs"
+    where ${entitySnapshotAuditLogs.organizationId} = ${auditLogs.organizationId}
+      and ${entitySnapshotAuditLogs.workspaceId} = ${auditLogs.workspaceId}
+      and ${entitySnapshotAuditLogs.resourceType} = ${AUDIT_RESOURCE_TYPE.ENTITY}
+      and ${entitySnapshotAuditLogs.resourceId} = "audited_entity"."id"
+      and ${value} is not null
+    order by ${entitySnapshotAuditLogs.createdAt} desc, ${entitySnapshotAuditLogs.id} desc
+    limit 1
+  ) as "deleted_entity"
 )`;
 
-  const siblingDeletedEntityName = () => sql<string | null>`(
-  select coalesce(
-    ${projectedEntityChanges} -> 'deleted' -> 'old' ->> 'fileName',
-    ${projectedEntityChanges} -> 'deleted' -> 'old' ->> 'name'
+  /**
+   * The row's entity id, or null while the matter still holds that entity: its
+   * target is then named by the entity itself, and looking for a deletion
+   * would read the entity's whole history.
+   */
+  const missingEntityId = () => sql<string | null>`(
+  select "resolved_entity"."id"
+  from (select ${resolvedAuditEntityIdSnapshot()} as "id" offset 0) as "resolved_entity"
+  where not exists (
+    select 1
+    from ${entities}
+    where ${entities.workspaceId} = ${auditLogs.workspaceId}
+      and ${entities.id} = case
+        when "resolved_entity"."id" ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
+          then "resolved_entity"."id"::uuid
+        else null
+      end
   )
-  from ${auditLogs} as "entity_snapshot_audit_logs"
-  where ${entitySnapshotAuditLogs.organizationId} = ${auditLogs.organizationId}
-    and ${entitySnapshotAuditLogs.workspaceId} = ${auditLogs.workspaceId}
-    and ${entitySnapshotAuditLogs.resourceType} = ${AUDIT_RESOURCE_TYPE.ENTITY}
-    and ${entitySnapshotAuditLogs.resourceId} = ${resolvedAuditEntityIdSnapshot()}
-    and coalesce(
+)`;
+
+  const siblingDeletedEntityKind = () =>
+    deletedEntitySnapshot(
+      resolvedAuditEntityIdSnapshot(),
+      sql`${projectedEntityChanges} -> 'deleted' -> 'old' ->> 'kind'`,
+    );
+
+  const siblingDeletedEntityName = () =>
+    deletedEntitySnapshot(
+      missingEntityId(),
+      sql`coalesce(
       ${projectedEntityChanges} -> 'deleted' -> 'old' ->> 'fileName',
       ${projectedEntityChanges} -> 'deleted' -> 'old' ->> 'name'
-    ) is not null
-  order by ${entitySnapshotAuditLogs.createdAt} desc, ${entitySnapshotAuditLogs.id} desc
-  limit 1
-)`;
+    )`,
+    );
 
-  const siblingDeletedEntityMimeType = () => sql<string | null>`(
-  select ${projectedEntityChanges} -> 'deleted' -> 'old' ->> 'mimeType'
-  from ${auditLogs} as "entity_snapshot_audit_logs"
-  where ${entitySnapshotAuditLogs.organizationId} = ${auditLogs.organizationId}
-    and ${entitySnapshotAuditLogs.workspaceId} = ${auditLogs.workspaceId}
-    and ${entitySnapshotAuditLogs.resourceType} = ${AUDIT_RESOURCE_TYPE.ENTITY}
-    and ${entitySnapshotAuditLogs.resourceId} = ${resolvedAuditEntityIdSnapshot()}
-    and ${projectedEntityChanges} -> 'deleted' -> 'old' ->> 'mimeType' is not null
-  order by ${entitySnapshotAuditLogs.createdAt} desc, ${entitySnapshotAuditLogs.id} desc
-  limit 1
-)`;
+  const siblingDeletedEntityMimeType = () =>
+    deletedEntitySnapshot(
+      missingEntityId(),
+      sql`${projectedEntityChanges} -> 'deleted' -> 'old' ->> 'mimeType'`,
+    );
 
   const legacyRelatedEntityKind = () => sql<string | null>`(
   select ${entities.kind}
@@ -348,8 +373,8 @@ const createEntitySnapshotExpressions = (context: AuditReadContext) => {
     sql<string>`coalesce(
     ${legacyEntityKind()},
     ${legacyDirectEntityKind()},
-    ${siblingDeletedEntityKind()},
-    ${legacyRelatedEntityKind()}
+    ${legacyRelatedEntityKind()},
+    ${siblingDeletedEntityKind()}
   )`;
 
   return {

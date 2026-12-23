@@ -200,6 +200,16 @@ describe("createTimestampIdCursorCodec keysetAfter", () => {
     expect(descending).toContain('"id" <');
   });
 
+  test("a page starts at its boundary, outside the tie-break's OR", () => {
+    const timestamp = "2026-07-10T08:15:30.123456Z";
+    expect(renderAfter(timestamp, "ascending")).toMatch(
+      /^\("invoices"\."created_at" >= \([^)]*\) and \(/u,
+    );
+    expect(renderAfter(timestamp, "descending")).toMatch(
+      /^\("invoices"\."created_at" <= \([^)]*\) and \(/u,
+    );
+  });
+
   test("legacy naive microsecond cursor keeps its UTC boundary", () => {
     const rendered = renderAfter("2026-07-10T08:15:30.123456", "ascending");
     expect(rendered).not.toContain("date_trunc");
