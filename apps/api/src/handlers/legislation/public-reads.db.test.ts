@@ -52,7 +52,9 @@ import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
 import { PAGINATION_CURSOR_MAX_CHARS } from "@/api/lib/custom-schema";
 import { refreshLegislationFacetCounts } from "@/api/lib/legal-search/legislation-facet-refresh";
+import { legislationPublicReadDb } from "@/api/lib/legislation-public-read-db";
 import type {
+  LegislationPublicReadDb,
   LegislationReadDb,
   LegislationReadTransaction,
 } from "@/api/lib/legislation-public-read-db";
@@ -80,7 +82,7 @@ const readLegislationFacets = async (
 // one that only opens in the future.
 
 let client: Awaited<ReturnType<typeof createTestPglite>> | undefined;
-let legislationDb: LegislationReadDb;
+let legislationDb: LegislationPublicReadDb;
 let shelfDb: LegislationReadDb;
 let shelfClient: Awaited<ReturnType<typeof createTestPglite>> | undefined;
 let historyDb: LegislationReadDb;
@@ -505,7 +507,7 @@ beforeAll(
             // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- embedded role transaction stands in for LegislationReadTransaction
             await read(tx as unknown as LegislationReadTransaction),
         );
-    legislationDb = readDb(db);
+    legislationDb = Object.assign(readDb(db), legislationPublicReadDb);
 
     // The shelf owns a separate fixture so both suites exercise an admitted
     // country without changing the listing's cursor ordering.
