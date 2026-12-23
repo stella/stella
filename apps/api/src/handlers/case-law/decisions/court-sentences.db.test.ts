@@ -49,7 +49,7 @@ import { mirrorSourceRedistributionStep } from "@/api/lib/scheduler/tasks/case-l
 import { refuseObjectWrites } from "@/api/tests/helpers/corpus-transfer";
 import {
   buildSkNssSentences,
-  skNssIndexRecord,
+  skNssIndexEntry,
 } from "@/api/tests/helpers/sk-nss-index-fixture";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import { testTransaction } from "@/api/tests/helpers/test-transaction";
@@ -60,7 +60,8 @@ import {
 } from "@/api/tests/pglite-test-db";
 
 const GENERATION = "case_law_v10";
-const RECORD = skNssIndexRecord();
+const ENTRY = skNssIndexEntry();
+const { record: RECORD } = ENTRY;
 const SENTENCES = RECORD.legalSentences.map(({ text }) => text);
 const SENTENCE_TERMS =
   SK_COURT_INDEX_DESCRIPTORS[IMPORT_SOURCE_KEYS.SK_NSS_SENTENCES];
@@ -155,7 +156,7 @@ const attachSentences = async () => {
   order += 1;
   (
     await processDecision({
-      input: buildSkNssSentences(RECORD),
+      input: buildSkNssSentences(ENTRY),
       sourceId: sentenceSource,
       scopedDb: createIngestionRoleScopedDb(db),
       observedAt: new Date(Date.UTC(2026, 11, 22, 10, 0, order)),
