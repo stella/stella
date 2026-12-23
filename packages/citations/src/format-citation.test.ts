@@ -224,7 +224,7 @@ describe("Czech style, ISO 690 as law faculties print it", () => {
         ),
       ),
     ).toBe(
-      "§ 2913 odst. 1 zákona č. 89/2012 Sb., občanský zákoník, ve znění účinném ke dni 1. 1. 2026",
+      "§ 2913 odst. 1 zákona č. 89/2012 Sb., občanský zákoník, ve znění účinném k 1. 1. 2026",
     );
   });
 });
