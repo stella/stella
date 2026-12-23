@@ -11,7 +11,7 @@ import {
 } from "@stll/api-contract/invoice-address";
 import type { BillingAddressField } from "@stll/api-contract/invoice-address";
 import { CONTACT_WRITE_LIMITS } from "@stll/api-contract/limits";
-import { Field, FieldLabel } from "@stll/ui/field";
+import { Field, FieldError, FieldLabel } from "@stll/ui/field";
 import { Input } from "@stll/ui/input";
 
 import type { TranslationKey } from "@/i18n/types";
@@ -120,6 +120,7 @@ export const BillingAddressFields = ({
               required={purpose === "issuing" && REQUIRED_FIELDS.has(field)}
               value={draft[field]}
             />
+            <FieldError />
           </Field>
         ))}
       </div>
