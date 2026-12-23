@@ -616,7 +616,7 @@
       "invoiceSellerVatIdMissing": "W profilu sprzedawcy brakuje numeru VAT.",
       "invoiceTaxableSupplyDateMissing": "Na fakturze brakuje daty dostawy lub wykonania usługi.",
       "invoiceTransitionUnavailable": "Obecny status faktury nie pozwala na tę czynność.",
-      "legalHoldActive": "Usunięcie jest zablokowane, ponieważ te dane muszą zostać zachowane.",
+      "legalHoldActive": "Usunięcie jest zablokowane, ponieważ te dane są objęte obowiązkiem zachowania. Najpierw musi go znieść właściciel lub administrator.",
       "legalSourceEntityLimitReached": "Ta sprawa osiągnęła limit elementów, dlatego nie można było utworzyć dokumentu.",
       "legalSourceFilePropertyMissing": "W tej sprawie brakuje właściwości pliku, dlatego nie można było utworzyć dokumentu.",
       "letterheadNotApplied": "Nie udało się dodać papieru firmowego. Sprawdź nagłówki i stopki lub wyłącz papier firmowy i spróbuj ponownie.",

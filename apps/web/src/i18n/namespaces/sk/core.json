@@ -616,7 +616,7 @@
       "invoiceSellerVatIdMissing": "Profil dodávateľa nemá uvedené IČ DPH.",
       "invoiceTaxableSupplyDateMissing": "Faktúra nemá uvedený dátum dodania.",
       "invoiceTransitionUnavailable": "Aktuálny stav faktúry túto akciu neumožňuje.",
-      "legalHoldActive": "Vymazanie je zablokované, pretože tieto záznamy musia byť zachované.",
+      "legalHoldActive": "Vymazanie je zablokované, pretože sa na tieto záznamy vzťahuje právne zadržanie. Najskôr ho musí uvoľniť vlastník alebo administrátor.",
       "legalSourceEntityLimitReached": "Tento spis dosiahol limit položiek, preto dokument nebolo možné vytvoriť.",
       "legalSourceFilePropertyMissing": "V tomto spise chýba vlastnosť súboru, preto dokument nebolo možné vytvoriť.",
       "letterheadNotApplied": "Hlavičkový papier sa nepodarilo pridať. Skontrolujte hlavičky a päty alebo vypnite hlavičkový papier a skúste to znova.",

@@ -616,7 +616,7 @@
       "invoiceSellerVatIdMissing": "Im Verkäuferprofil fehlt die USt-IdNr.",
       "invoiceTaxableSupplyDateMissing": "Auf der Rechnung fehlt das Leistungsdatum.",
       "invoiceTransitionUnavailable": "Der aktuelle Status der Rechnung lässt diese Aktion nicht zu.",
-      "legalHoldActive": "Das Löschen ist gesperrt, da diese Unterlagen aufbewahrt werden müssen.",
+      "legalHoldActive": "Das Löschen ist gesperrt, da für diese Unterlagen eine rechtliche Aufbewahrung gilt. Ein Eigentümer oder Administrator muss sie zuerst aufheben.",
       "legalSourceEntityLimitReached": "Diese Akte hat das Limit für Einträge erreicht, daher konnte das Dokument nicht erstellt werden.",
       "legalSourceFilePropertyMissing": "In dieser Akte fehlt eine Dateieigenschaft, daher konnte das Dokument nicht erstellt werden.",
       "letterheadNotApplied": "Das Briefpapier konnte nicht hinzugefügt werden. Prüfen Sie die Kopf- und Fußzeilen oder deaktivieren Sie das Briefpapier und versuchen Sie es erneut.",
