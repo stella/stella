@@ -1375,6 +1375,10 @@
     "suggestImprovements": "Ieteikt uzlabojumus",
     "summaryLabel": "Kopsavilkums",
     "summaryPlaceholder": "Kas mainās?",
+    "takeOver": "Pārņemt melnrakstā",
+    "takeOverDraftChanged": "Melnrakstā ir citas izmaiņas",
+    "takeOverDraftChangedDescription": "Vispirms publicējiet vai atmetiet tās. Priekšlikums tās pārrakstītu.",
+    "takenOver": "Pārņemts melnrakstā",
     "updateToCurrent": "Atjaunināt uz pašreizējo versiju"
   },
   "webSearch": {

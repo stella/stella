@@ -1375,6 +1375,10 @@
     "suggestImprovements": "Siūlyti patobulinimus",
     "summaryLabel": "Santrauka",
     "summaryPlaceholder": "Kas keičiasi?",
+    "takeOver": "Perkelti į juodraštį",
+    "takeOverDraftChanged": "Juodraštyje yra kitų pakeitimų",
+    "takeOverDraftChangedDescription": "Pirmiausia juos paskelbkite arba atmeskite. Pasiūlymas juos perrašytų.",
+    "takenOver": "Perkelta į juodraštį",
     "updateToCurrent": "Atnaujinti iki dabartinės versijos"
   },
   "webSearch": {

@@ -1375,6 +1375,10 @@
     "suggestImprovements": "Verbesserungen vorschlagen",
     "summaryLabel": "Zusammenfassung",
     "summaryPlaceholder": "Was ändert sich?",
+    "takeOver": "In den Entwurf übernehmen",
+    "takeOverDraftChanged": "Der Entwurf enthält andere Änderungen",
+    "takeOverDraftChangedDescription": "Veröffentlichen oder verwerfen Sie diese zuerst. Der Vorschlag würde sie überschreiben.",
+    "takenOver": "In den Entwurf übernommen",
     "updateToCurrent": "Auf aktuelle Fassung aktualisieren"
   },
   "webSearch": {

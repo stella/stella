@@ -1375,6 +1375,10 @@
     "suggestImprovements": "Zaproponuj ulepszenia",
     "summaryLabel": "Podsumowanie",
     "summaryPlaceholder": "Co się zmienia?",
+    "takeOver": "Przenieś do wersji roboczej",
+    "takeOverDraftChanged": "Wersja robocza zawiera inne zmiany",
+    "takeOverDraftChangedDescription": "Najpierw je opublikuj lub odrzuć. Propozycja by je nadpisała.",
+    "takenOver": "Przeniesiono do wersji roboczej",
     "updateToCurrent": "Zaktualizuj do bieżącej wersji"
   },
   "webSearch": {

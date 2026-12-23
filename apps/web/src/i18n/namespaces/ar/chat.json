@@ -1375,6 +1375,10 @@
     "suggestImprovements": "اقتراح تحسينات",
     "summaryLabel": "الملخص",
     "summaryPlaceholder": "ما الذي يتغيّر؟",
+    "takeOver": "نقل إلى المسودة",
+    "takeOverDraftChanged": "تحتوي المسودة على تعديلات أخرى",
+    "takeOverDraftChangedDescription": "انشرها أو تجاهلها أولًا، وإلا استبدلها الاقتراح.",
+    "takenOver": "نُقل إلى المسودة",
     "updateToCurrent": "التحديث إلى النسخة الحالية"
   },
   "webSearch": {

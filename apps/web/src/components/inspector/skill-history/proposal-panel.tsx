@@ -1,5 +1,6 @@
 import { useState } from "react";
 
+import { panic } from "better-result";
 import { useTranslations } from "use-intl";
 
 import { Button } from "@stll/ui/button";
@@ -122,6 +123,57 @@ const STATUS_TONE = {
   rejected: "neutral",
 } as const satisfies Record<SkillProposalStatus, ReviewStatusTone>;
 
+type ProposalTakeOverProps = {
+  onTakeOver: () => void;
+  state: SkillProposalDetail["takeOver"];
+  takingOver: boolean;
+};
+
+/** Puts the proposed text into the draft, or says why it cannot go there. */
+const ProposalTakeOver = ({
+  onTakeOver,
+  state,
+  takingOver,
+}: ProposalTakeOverProps) => {
+  const t = useTranslations();
+  switch (state) {
+    case "available":
+      return (
+        <Button
+          loading={takingOver}
+          onClick={onTakeOver}
+          size="xs"
+          variant="outline"
+        >
+          {t("skillHistory.takeOver")}
+        </Button>
+      );
+    case "taken":
+      return (
+        <span className="text-muted-foreground text-xs">
+          {t("skillHistory.takenOver")}
+        </span>
+      );
+    case "draft_changed":
+      return (
+        <p className="text-muted-foreground order-last w-full text-xs">
+          {t("skillHistory.takeOverDraftChanged")}.{" "}
+          {t("skillHistory.takeOverDraftChangedDescription")}
+        </p>
+      );
+    // The bar already offers to bring an outdated proposal up to date.
+    case "base_changed":
+    case "decided":
+    case "law_change":
+    case "unchanged":
+    case null:
+      return null;
+    default:
+      state satisfies never;
+      return panic("Unhandled proposal take-over state");
+  }
+};
+
 type ProposalActionBarProps = {
   proposal: Pick<
     SkillProposalDetail,
@@ -132,14 +184,17 @@ type ProposalActionBarProps = {
     | "publishAt"
     | "canSchedule"
     | "canReview"
+    | "takeOver"
   >;
   isAuthor: boolean;
   deciding: boolean;
   updatingBase?: boolean;
+  takingOver?: boolean;
   onSummaryChange: (summary: string) => void;
   onSubmitForReview: () => void;
   onDelete: () => Promise<DestructiveConfirmOutcome>;
   onUpdateToCurrent: () => void;
+  onTakeOver: () => void;
   onDecide: (decision: SkillProposalDecision) => void;
   onBack: () => void;
 };
@@ -153,10 +208,12 @@ export const ProposalActionBar = ({
   isAuthor,
   deciding,
   updatingBase = false,
+  takingOver = false,
   onSummaryChange,
   onSubmitForReview,
   onDelete,
   onUpdateToCurrent,
+  onTakeOver,
   onDecide,
   onBack,
 }: ProposalActionBarProps) => {
@@ -231,6 +288,11 @@ export const ProposalActionBar = ({
           {t("skillHistory.updateToCurrent")}
         </Button>
       ) : null}
+      <ProposalTakeOver
+        onTakeOver={onTakeOver}
+        state={proposal.takeOver}
+        takingOver={takingOver}
+      />
       {actions.reject ? (
         <>
           {scheduleDate !== null && (

@@ -1375,6 +1375,10 @@
     "suggestImprovements": "Navrhnúť vylepšenia",
     "summaryLabel": "Zhrnutie",
     "summaryPlaceholder": "Čo sa mení?",
+    "takeOver": "Prevziať do konceptu",
+    "takeOverDraftChanged": "Koncept obsahuje iné úpravy",
+    "takeOverDraftChangedDescription": "Najprv ich zverejnite alebo zahoďte. Návrh by ich prepísal.",
+    "takenOver": "Prevzaté do konceptu",
     "updateToCurrent": "Aktualizovať základ na aktuálnu revíziu"
   },
   "webSearch": {

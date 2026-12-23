@@ -1375,6 +1375,10 @@
     "suggestImprovements": "Sugerir mejoras",
     "summaryLabel": "Resumen",
     "summaryPlaceholder": "¿Qué cambia?",
+    "takeOver": "Pasar al borrador",
+    "takeOverDraftChanged": "El borrador contiene otros cambios",
+    "takeOverDraftChangedDescription": "Publíquelos o descártelos primero. La propuesta los sobrescribiría.",
+    "takenOver": "Pasada al borrador",
     "updateToCurrent": "Actualizar a la versión actual"
   },
   "webSearch": {

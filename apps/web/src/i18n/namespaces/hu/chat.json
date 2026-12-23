@@ -1375,6 +1375,10 @@
     "suggestImprovements": "Fejlesztések javaslása",
     "summaryLabel": "Összefoglaló",
     "summaryPlaceholder": "Mi változik?",
+    "takeOver": "Átvétel a piszkozatba",
+    "takeOverDraftChanged": "A piszkozat más módosításokat tartalmaz",
+    "takeOverDraftChangedDescription": "Előbb tegye közzé vagy vesse el őket. A javaslat felülírná őket.",
+    "takenOver": "Átvéve a piszkozatba",
     "updateToCurrent": "Frissítés az aktuális változatra"
   },
   "webSearch": {

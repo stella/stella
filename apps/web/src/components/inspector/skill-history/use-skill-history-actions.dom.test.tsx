@@ -342,3 +342,82 @@ test("a base update recovers after a version conflict using the refreshed timest
     fetch.mockRestore();
   }
 });
+
+test.each([
+  {
+    code: null,
+    taken: true,
+    notices: [],
+  },
+  {
+    code: SKILL_PROPOSAL_REVIEW_REFUSAL_CODE.draftChanged,
+    taken: false,
+    notices: [
+      {
+        title: messages.skillHistory.takeOverDraftChanged,
+        description: messages.skillHistory.takeOverDraftChangedDescription,
+        type: "info",
+      },
+    ],
+  },
+])(
+  "taking a proposal over names the proposal, not its text (refusal: $code)",
+  async ({ code, taken, notices }) => {
+    const updatedAt = "2026-01-01T00:00:00.000Z";
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+    clients.push(client);
+    const { result } = renderHook(
+      () =>
+        useSkillHistoryActions({
+          organizationId: "organization",
+          skillId: "skill",
+          userId: "user",
+          proposal: { id: "proposal", updatedAt },
+        }),
+      {
+        wrapper: ({ children }) => (
+          <QueryClientProvider client={client}>
+            <IntlProvider locale="en" messages={messages}>
+              {children}
+            </IntlProvider>
+          </QueryClientProvider>
+        ),
+      },
+    );
+    const fetch = spyOn(globalThis, "fetch").mockImplementation(
+      Object.assign(
+        async () =>
+          code === null
+            ? Response.json({ id: "skill", copyVersion: "next", updatedAt })
+            : Response.json({ code, message: "Refused" }, { status: 409 }),
+        { preconnect: globalThis.fetch.preconnect },
+      ),
+    );
+    const toast = spyOn(stellaToast, "add").mockReturnValue("notice");
+    try {
+      let answer: boolean | undefined;
+      await act(async () => {
+        answer = await result.current.takeOverProposal(
+          "proposal",
+          async (send) => await send("read"),
+        );
+      });
+      expect(answer).toBe(taken);
+      expect(toast.mock.calls.map(([options]) => options)).toEqual([
+        ...notices,
+      ]);
+      expect(fetch).toHaveBeenCalledTimes(1);
+      expect(await new Response(fetch.mock.calls[0]?.[1]?.body).json()).toEqual(
+        {
+          expectedCopyVersion: "read",
+          proposal: { expectedUpdatedAt: updatedAt, id: "proposal" },
+        },
+      );
+    } finally {
+      toast.mockRestore();
+      fetch.mockRestore();
+    }
+  },
+);

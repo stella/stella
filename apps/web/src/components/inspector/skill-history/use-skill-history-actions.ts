@@ -12,8 +12,8 @@ import { stellaToast } from "@stll/ui/toast";
 import { api } from "@/lib/api";
 import { invokeCapability } from "@/lib/capabilities/capability-request";
 import { detached } from "@/lib/detached";
-import { toAPIError, unwrapApiResponse } from "@/lib/errors/api";
-import { notifyUserError } from "@/lib/errors/user-toast";
+import { APIError, toAPIError, unwrapApiResponse } from "@/lib/errors/api";
+import { notifyUserError, notifyUserProblem } from "@/lib/errors/user-toast";
 import { useIdempotentSubmit } from "@/lib/idempotency/use-idempotent-submit";
 import { knowledgeKeys } from "@/lib/knowledge/queries";
 import { toSafeId } from "@/lib/safe-id";
@@ -49,6 +49,11 @@ type AddCommentInput = {
   end: number;
   body: string;
 };
+
+/** Sends one save of the skill with the version it starts from. */
+type WriteDraft = (
+  send: (expectedCopyVersion: string) => Promise<{ copyVersion: string }>,
+) => Promise<unknown>;
 
 type ReviewProposalInput = {
   proposalId: string;
@@ -236,18 +241,20 @@ export const useSkillHistoryActions = (options: SkillHistoryActionsOptions) => {
     string | null
   >(null);
 
+  const notifyRefusal: NotifyRefusal = (notice) => {
+    stellaToast.add({
+      title: t(notice.title),
+      description: t(notice.description),
+      type: "info",
+    });
+  };
+
   const { reviewProposal, updateProposalToCurrent } = proposalDecisionWrites({
     baseConflictProposalId,
     onBaseConflict: setBaseConflictProposalId,
     write,
     invalidate,
-    notifyRefusal: (notice) => {
-      stellaToast.add({
-        title: t(notice.title),
-        description: t(notice.description),
-        type: "info",
-      });
-    },
+    notifyRefusal,
     options,
     report,
     skill,
@@ -255,8 +262,9 @@ export const useSkillHistoryActions = (options: SkillHistoryActionsOptions) => {
 
   const writeProposalBody = useLatestCallback(
     async (proposalId: string, body: string) => {
-      if (!(await patchProposal(proposalId, { body }))) {
-        return;
+      const saved = await patchProposal(proposalId, { body });
+      if (saved === null) {
+        return false;
       }
       invalidate(
         knowledgeKeys.skills.proposal(
@@ -266,23 +274,36 @@ export const useSkillHistoryActions = (options: SkillHistoryActionsOptions) => {
           proposalId,
         ),
       );
+      return true;
     },
   );
   const writeProposalSummary = useLatestCallback(
     async (proposalId: string, summary: string) => {
       if (!(await patchProposal(proposalId, { summary }))) {
-        return;
+        return false;
       }
       invalidateProposals();
+      return true;
     },
   );
 
-  const [saveProposalBody] = useState(() =>
+  const [proposalBody] = useState(() =>
     createSerializedSaver(writeProposalBody),
   );
-  const [saveProposalSummary] = useState(() =>
+  const [proposalSummary] = useState(() =>
     createSerializedSaver(writeProposalSummary),
   );
+
+  const takeOverProposal = proposalTakeOverWrite({
+    invalidate,
+    isBodySaved: proposalBody.settled,
+    notifyRefusal,
+    failedMessage: t("common.unexpectedError"),
+    notSavedMessage: t("errors.apiCodes.versionConflict"),
+    options,
+    skill,
+    write,
+  });
 
   return {
     addComment,
@@ -293,13 +314,18 @@ export const useSkillHistoryActions = (options: SkillHistoryActionsOptions) => {
     deleteComment,
     deleteProposal,
     reviewProposal,
-    saveProposalBody,
-    saveProposalSummary,
+    saveProposalBody: proposalBody.save,
+    saveProposalSummary: proposalSummary.save,
     setCommentResolved,
     setProposalStatus,
+    takeOverProposal,
     updateProposalToCurrent,
   };
 };
+
+type NotifyRefusal = (
+  notice: NonNullable<ReturnType<typeof proposalReviewRefusalNotice>>,
+) => void;
 
 type ProposalDecisionWritesOptions = {
   baseConflictProposalId: string | null;
@@ -309,9 +335,7 @@ type ProposalDecisionWritesOptions = {
   options: SkillHistoryActionsOptions;
   report: (error: Parameters<typeof toAPIError>[0]) => void;
   skill: ReturnType<typeof api.skills>;
-  notifyRefusal: (
-    notice: NonNullable<ReturnType<typeof proposalReviewRefusalNotice>>,
-  ) => void;
+  notifyRefusal: NotifyRefusal;
 };
 
 /** Review decisions and base updates: the writes a lost race can refuse. */
@@ -404,6 +428,78 @@ const proposalDecisionWrites = ({
 
   return { reviewProposal, updateProposalToCurrent };
 };
+
+type ProposalTakeOverWriteOptions = Pick<
+  ProposalDecisionWritesOptions,
+  "invalidate" | "notifyRefusal" | "options" | "skill" | "write"
+> & {
+  /** Whether the proposal is stored as it is on screen. */
+  isBodySaved: (proposalId: string) => Promise<boolean>;
+  failedMessage: string;
+  notSavedMessage: string;
+};
+
+/**
+ * Saves the proposal's text as the skill's draft; the server takes it from
+ * the proposal and says whether it may. `writeDraft` puts the save in line
+ * with everything else this window writes to the skill.
+ */
+const proposalTakeOverWrite =
+  ({
+    invalidate,
+    isBodySaved,
+    notifyRefusal,
+    failedMessage,
+    notSavedMessage,
+    options,
+    skill,
+    write,
+  }: ProposalTakeOverWriteOptions) =>
+  async (proposalId: string, writeDraft: WriteDraft): Promise<boolean> => {
+    if (!(await isBodySaved(proposalId))) {
+      notifyUserProblem("expected", notSavedMessage);
+      return false;
+    }
+    const taken = await write(async (expectedUpdatedAt) => {
+      const saved = await Result.tryPromise({
+        try: async () =>
+          await writeDraft(async (expectedCopyVersion) =>
+            invokeCapability("skills.update", async (request) =>
+              unwrapApiResponse(
+                await skill.patch(
+                  {
+                    expectedCopyVersion,
+                    proposal: {
+                      expectedUpdatedAt,
+                      id: toSafeId<"agentSkillProposal">(proposalId),
+                    },
+                  },
+                  request,
+                ),
+              ),
+            ),
+          ),
+        catch: (cause) => cause,
+      });
+      for (const queryKey of reviewedProposalKeys(options, proposalId)) {
+        invalidate(queryKey);
+      }
+      if (saved.isOk()) {
+        // The proposal itself was not written, so its version stays.
+        return { updatedAt: expectedUpdatedAt };
+      }
+      const notice = proposalReviewRefusalNotice(
+        APIError.is(saved.error) ? saved.error.code : undefined,
+      );
+      if (notice === null) {
+        notifyUserError(saved.error, failedMessage);
+      } else {
+        notifyRefusal(notice);
+      }
+      return null;
+    });
+    return taken !== null;
+  };
 
 /** Which proposal stella is writing. */
 type Drafting = "improvements" | "notes";

@@ -1375,6 +1375,10 @@
     "suggestImprovements": "Suggérer des améliorations",
     "summaryLabel": "Résumé",
     "summaryPlaceholder": "Qu'est-ce qui change ?",
+    "takeOver": "Reprendre dans le brouillon",
+    "takeOverDraftChanged": "Le brouillon contient d’autres modifications",
+    "takeOverDraftChangedDescription": "Publiez-les ou abandonnez-les d’abord. La proposition les écraserait.",
+    "takenOver": "Reprise dans le brouillon",
     "updateToCurrent": "Mettre à jour vers la version actuelle"
   },
   "webSearch": {

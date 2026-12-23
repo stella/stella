@@ -1375,6 +1375,10 @@
     "suggestImprovements": "Soovita parandusi",
     "summaryLabel": "Kokkuvõte",
     "summaryPlaceholder": "Mis muutub?",
+    "takeOver": "Võta mustandisse",
+    "takeOverDraftChanged": "Mustandis on muid muudatusi",
+    "takeOverDraftChangedDescription": "Avaldage need või loobuge neist enne. Ettepanek kirjutaks need üle.",
+    "takenOver": "Mustandisse võetud",
     "updateToCurrent": "Uuenda praegusele versioonile"
   },
   "webSearch": {

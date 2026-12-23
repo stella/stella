@@ -1375,6 +1375,10 @@
     "suggestImprovements": "Suggest improvements",
     "summaryLabel": "Summary",
     "summaryPlaceholder": "What does this change?",
+    "takeOver": "Move into draft",
+    "takeOverDraftChanged": "The draft has other changes",
+    "takeOverDraftChangedDescription": "Publish or discard them first. The proposal would overwrite them.",
+    "takenOver": "Moved into draft",
     "updateToCurrent": "Update to current version"
   },
   "webSearch": {

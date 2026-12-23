@@ -1375,6 +1375,10 @@
     "suggestImprovements": "Suggerisci miglioramenti",
     "summaryLabel": "Sintesi",
     "summaryPlaceholder": "Che cosa cambia?",
+    "takeOver": "Riporta nella bozza",
+    "takeOverDraftChanged": "La bozza contiene altre modifiche",
+    "takeOverDraftChangedDescription": "Le pubblichi o le scarti prima. La proposta le sovrascriverebbe.",
+    "takenOver": "Riportata nella bozza",
     "updateToCurrent": "Aggiorna alla versione corrente"
   },
   "webSearch": {
