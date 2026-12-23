@@ -35,7 +35,10 @@ import {
   CORPUS_INDEX_MANIFESTS,
   corpusIndexConfigFromManifest,
 } from "@/api/lib/legal-search/corpus-index-manifest";
-import { corpusYearRanges } from "@/api/lib/legal-search/corpus-index-search-facets";
+import {
+  corpusYearRanges,
+  readCardinality,
+} from "@/api/lib/legal-search/corpus-index-search-facets";
 import { foldCorpusTerm } from "@/api/lib/legal-search/corpus-passage-highlight";
 import { quoteCorpusValue } from "@/api/lib/legal-search/corpus-query";
 import { LIMITS } from "@/api/lib/limits";
@@ -876,7 +879,7 @@ describe.skipIf(!RUN_ENGINE)("query features on the pinned engine", () => {
         .join(" ")}]`,
       `text:"${FAMILIES[0].terms[0]}"`,
     ];
-    const held: number[] = [];
+    const counted: number[] = [];
     // db-await-in-loop: each round compares two reads of the same queries.
     for (const filter of filters) {
       const batchedTally = emptyCorpusEngineTally();
@@ -914,15 +917,23 @@ describe.skipIf(!RUN_ENGINE)("query features on the pinned engine", () => {
           (single[index] ?? panic("Expected an answer")).unwrap(),
         ]),
       );
-      held.push(
-        batched.filter(({ answer }) =>
-          JSON.stringify(answer.unwrap()["holders"]).includes('doc_count":'),
-        ).length,
+      counted.push(
+        batched.reduce(
+          (sum, { answer }) =>
+            sum +
+            (readCardinality(answer.unwrap()["decisions"]) ??
+              panic("Expected a decision count")),
+          0,
+        ),
       );
     }
-    // The filters bite, and leave something to count.
-    expect(held.every((count) => count > 0)).toBe(true);
-    expect(Math.min(...held)).toBeLessThan(queries.length);
+    // Each filter leaves out some decisions, and leaves some to count.
+    const [unfiltered = 0, ...filtered] = counted;
+    expect(filtered).toHaveLength(filters.length - 1);
+    for (const count of filtered) {
+      expect(count).toBeGreaterThan(0);
+      expect(count).toBeLessThan(unfiltered);
+    }
   });
 
   test("an aggregation batch reports a refused search alone and answers the rest as aggregate does", async () => {
