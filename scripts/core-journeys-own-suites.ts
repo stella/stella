@@ -1,7 +1,8 @@
-import * as v from "valibot";
-
 // Browser suites that run in a workflow of their own and count in the night's
 // verdict. The night reads their result for its own commit and never runs them.
+
+import * as v from "valibot";
+
 import type { Temporal } from "@stll/time";
 
 import {

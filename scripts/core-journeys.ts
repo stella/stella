@@ -1,9 +1,3 @@
-import { panic, Result } from "better-result";
-import { appendFileSync, existsSync, readFileSync } from "node:fs";
-import nodePath from "node:path";
-import { parseArgs } from "node:util";
-import * as v from "valibot";
-
 // bun scripts/core-journeys.ts --verdict <file> --parts <file>
 //   --local-runs <file> --commit <sha> --ref <ref> --today <YYYY-MM-DD>
 //   [--second-run <file>]
@@ -12,6 +6,13 @@ import * as v from "valibot";
 // part. The second run of a failed journey only names it flaky: it never turns
 // a failure into a pass. A missing or incomplete verdict fails. Suites with a
 // workflow of their own count with their result for the same commit.
+
+import { panic, Result } from "better-result";
+import { appendFileSync, existsSync, readFileSync } from "node:fs";
+import nodePath from "node:path";
+import { parseArgs } from "node:util";
+import * as v from "valibot";
+
 import { Temporal } from "@stll/time";
 
 import { isBrowserWrite, writeDomain } from "../apps/web/e2e/core/evidence";
