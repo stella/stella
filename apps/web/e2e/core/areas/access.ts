@@ -4,6 +4,7 @@ const tags = {
   organizationLogin: "@core-organization-login",
   professionalUse: "@core-professional-use",
   inviteAccept: "@core-invite-accept",
+  memberRemoved: "@core-member-removed",
   signUp: "@core-sign-up",
   legalHold: "@core-legal-hold",
 } as const;
@@ -18,6 +19,13 @@ export const accessArea = {
       "join",
       "session",
       "organization-members",
+      "navigation",
+    ],
+    [tags.memberRemoved]: [
+      "end-membership",
+      "organization-members",
+      "assign-task",
+      "task",
       "navigation",
     ],
     [tags.signUp]: [
@@ -53,6 +61,10 @@ export const accessArea = {
     "create-organization": {
       pattern: /^POST \/v1\/organizations$/u,
       domain: "organizations",
+    },
+    "end-membership": {
+      pattern: /^POST \/api\/auth\/organization\/remove-member$/u,
+      domain: null,
     },
   },
   asks: {},
