@@ -1224,9 +1224,7 @@ const EditInvoiceForm = ({
         detached(form.handleSubmit(), "invoices.submit");
       }}
     >
-      <DialogTitle size="compact">
-        {t("billing.invoices.editInvoice")}
-      </DialogTitle>
+      <DialogTitle size="sm">{t("billing.invoices.editInvoice")}</DialogTitle>
       <form.Field name="invoiceNumber">
         {(field) => (
           <Field name={field.name}>

@@ -507,7 +507,7 @@ const RecordPaymentForm = ({
         aria-busy={submission.pending}
         onSubmit={submission.submit}
       >
-        <DialogTitle size="compact">
+        <DialogTitle size="sm">
           {t(
             refund
               ? "billing.refunds.record"

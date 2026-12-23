@@ -172,7 +172,7 @@ export const ExpenseListView = ({
       <Dialog onOpenChange={setFormOpen} open={formOpen}>
         <DialogPopup className="max-w-md">
           <div className="p-4">
-            <DialogTitle className="mb-4" size="compact">
+            <DialogTitle className="mb-4" size="sm">
               {t("billing.addEntry")}
             </DialogTitle>
             <ExpenseForm
@@ -196,7 +196,7 @@ export const ExpenseListView = ({
       >
         <DialogPopup className="max-w-md">
           <div className="p-4">
-            <DialogTitle className="mb-4" size="compact">
+            <DialogTitle className="mb-4" size="sm">
               {t("billing.editEntry")}
             </DialogTitle>
             {editingExpense && (

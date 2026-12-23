@@ -1,3 +1,4 @@
+import { Suspense, use } from "react";
 import type { ReactNode } from "react";
 
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
@@ -128,8 +129,8 @@ test("the sheet's close button carries the consumer's name", () => {
 const NAMED_POPUPS = [
   {
     popup: "dialog",
-    open: (title: ReactNode) => (
-      <Dialog open>
+    draw: (title: ReactNode, open = true) => (
+      <Dialog open={open}>
         <DialogPopup>{title}</DialogPopup>
       </Dialog>
     ),
@@ -138,8 +139,8 @@ const NAMED_POPUPS = [
   },
   {
     popup: "command dialog",
-    open: (title: ReactNode) => (
-      <CommandDialog open>
+    draw: (title: ReactNode, open = true) => (
+      <CommandDialog open={open}>
         <CommandDialogPopup>{title}</CommandDialogPopup>
       </CommandDialog>
     ),
@@ -148,8 +149,8 @@ const NAMED_POPUPS = [
   },
   {
     popup: "alert dialog",
-    open: (title: ReactNode) => (
-      <AlertDialog open>
+    draw: (title: ReactNode, open = true) => (
+      <AlertDialog open={open}>
         <AlertDialogPopup>{title}</AlertDialogPopup>
       </AlertDialog>
     ),
@@ -158,8 +159,8 @@ const NAMED_POPUPS = [
   },
   {
     popup: "sheet",
-    open: (title: ReactNode) => (
-      <Sheet open>
+    draw: (title: ReactNode, open = true) => (
+      <Sheet open={open}>
         <SheetPopup closeLabel="Zavřít">{title}</SheetPopup>
       </Sheet>
     ),
@@ -168,16 +169,25 @@ const NAMED_POPUPS = [
   },
 ];
 
+/** The check runs once React has finished the commit that shows a dialog. */
+const commit = async (run: () => void) => {
+  await act(async () => {
+    run();
+  });
+};
+
 test.each(NAMED_POPUPS)(
   "a $popup is named by its title and not by a plain heading",
-  ({ open, role, title }) => {
+  async ({ draw, role, title }) => {
     const reported = watchReports();
-    const view = render(open(title));
+    const view = render(null);
+    await commit(() => view.rerender(draw(title)));
     expect(view.getByRole(role, { name: "Podrobnosti" })).toBeDefined();
     expect(reported).not.toHaveBeenCalled();
     view.unmount();
 
-    render(open(<h2>Podrobnosti</h2>));
+    const unnamed = render(null);
+    await commit(() => unnamed.rerender(draw(<h2>Podrobnosti</h2>)));
     expect(reported).toHaveBeenCalledTimes(1);
     expect(reported.mock.calls.at(0)?.at(0)).toMatchObject({
       _tag: "UnnamedDialogError",
@@ -185,12 +195,50 @@ test.each(NAMED_POPUPS)(
   },
 );
 
-test("an aria-label names a dialog without a title", () => {
+const NEVER = Promise.withResolvers<never>().promise;
+const Suspending = () => use(NEVER);
+const page = (dialog: ReactNode, state: "shown" | "suspended") => (
+  <Suspense fallback={null}>
+    {dialog}
+    {state === "suspended" && <Suspending />}
+  </Suspense>
+);
+
+test.each(NAMED_POPUPS)(
+  "a $popup closed while its page is suspended is not checked",
+  async ({ draw, title }) => {
+    const reported = watchReports();
+    const view = render(null);
+    await commit(() => view.rerender(page(draw(title), "shown")));
+    const closed = draw(null, false);
+    await commit(() => view.rerender(page(closed, "suspended")));
+    await commit(() => view.rerender(page(closed, "shown")));
+    expect(reported).not.toHaveBeenCalled();
+  },
+);
+
+test.each(NAMED_POPUPS)(
+  "an unnamed $popup is reported again when its page is shown again",
+  async ({ draw }) => {
+    const reported = watchReports();
+    const view = render(null);
+    await commit(() => view.rerender(page(draw(null), "shown")));
+    expect(reported).toHaveBeenCalledTimes(1);
+    await commit(() => view.rerender(page(draw(null), "suspended")));
+    await commit(() => view.rerender(page(draw(null), "shown")));
+    expect(reported).toHaveBeenCalledTimes(2);
+  },
+);
+
+test("an aria-label names a dialog without a title", async () => {
   const reported = watchReports();
-  const view = render(
-    <Dialog open>
-      <DialogPopup aria-label="Hledat" />
-    </Dialog>,
+  const view = render(null);
+  await commit(() =>
+    view.rerender(
+      <Dialog open>
+        <DialogPopup aria-label="Hledat" />
+      </Dialog>,
+    ),
   );
   expect(view.getByRole("dialog", { name: "Hledat" })).toBeDefined();
   expect(reported).not.toHaveBeenCalled();

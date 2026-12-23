@@ -331,12 +331,12 @@ const DialogFooter = ({
   />
 );
 
-/** `compact` heads a dialog whose form starts right under its title. */
-type DialogTitleSize = "default" | "compact";
+/** `sm` heads a dialog whose form starts right under its title. */
+type DialogTitleSize = "default" | "sm";
 
 const DIALOG_TITLE_SIZE_CLASS_NAMES = {
   default: "text-xl leading-none",
-  compact: "text-sm",
+  sm: "text-sm",
 } as const satisfies Record<DialogTitleSize, string>;
 
 const DialogTitle = ({

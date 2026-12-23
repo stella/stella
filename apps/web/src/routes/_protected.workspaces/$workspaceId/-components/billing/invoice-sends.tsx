@@ -295,7 +295,7 @@ const SendInvoiceFields = ({
         }}
       >
         <div className="flex flex-col gap-1">
-          <DialogTitle size="compact">{title}</DialogTitle>
+          <DialogTitle size="sm">{title}</DialogTitle>
           <p className="text-muted-foreground text-xs">{t("linkInfo")}</p>
         </div>
         <form.Field name="recipients">

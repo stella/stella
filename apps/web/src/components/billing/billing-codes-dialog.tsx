@@ -263,7 +263,7 @@ const BillingCodesPanel = ({
         <BlockingSubmissionGroup>
           <div className="flex flex-col gap-4 p-4">
             <div className="flex items-center justify-between pe-6">
-              <DialogTitle size="compact">
+              <DialogTitle size="sm">
                 {t(CODE_DIALOG_HEADINGS[owner.scope])}
               </DialogTitle>
             </div>

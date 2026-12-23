@@ -694,7 +694,7 @@ const RateTablesView = ({
   return (
     <div className="flex flex-col gap-4">
       <div className="flex items-center justify-between pe-6">
-        <DialogTitle size="compact">{t(labels.heading)}</DialogTitle>
+        <DialogTitle size="sm">{t(labels.heading)}</DialogTitle>
         <Button
           onClick={() => setShowForm(!showForm)}
           size="sm"
@@ -1148,7 +1148,7 @@ const RateEntriesView = ({
         >
           <DirectionalIcon className="size-4" icon={ArrowLeftIcon} />
         </Button>
-        <DialogTitle size="compact">{table.name}</DialogTitle>
+        <DialogTitle size="sm">{table.name}</DialogTitle>
         <span className="text-muted-foreground text-xs">{`(${table.currency})`}</span>
       </div>
 
