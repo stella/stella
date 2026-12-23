@@ -16,6 +16,7 @@ import {
   stemLegalTerm,
 } from "@stll/legal-morphology/stem";
 
+import { corpusStorageMode } from "@/api/env-base";
 import { openCaseLawReadOnlySession } from "@/api/lib/case-law/maintenance-lane";
 import { zstdCompress } from "@/api/lib/compression";
 import {
@@ -59,6 +60,12 @@ const MAX_UNREAD_SHARE = 0.001;
 /** Corpus document frequency a token needs before it is worth bucketing. */
 const DEFAULT_MIN_DOCUMENT_FREQUENCY = 50;
 /**
+ * The dictionary is a file of its own, read without the decisions it came
+ * from, so a word only a few of them hold (a surname, a place, a typing
+ * error) never enters it, whatever the operator asks for.
+ */
+const LOWEST_MIN_DOCUMENT_FREQUENCY = 10;
+/**
  * Ceiling on distinct tokens retained during the scan. The frequency threshold
  * is a corpus-wide sum and cannot prune before the scan ends, so this is what
  * turns "grows with the corpus vocabulary" into a bounded, reportable failure.
@@ -79,7 +86,7 @@ const USAGE = `Usage: bun run src/scripts/build-expansion-dictionary.ts --langua
   --language <code>    Language to build. Required.
   --out <path>         Write the uncompressed dictionary here instead of uploading.
   --chunk <n>          Decisions of any language walked per page (default ${DEFAULT_CHUNK_SIZE}).
-  --min-df <n>         Minimum corpus document frequency (default ${DEFAULT_MIN_DOCUMENT_FREQUENCY}).
+  --min-df <n>         Minimum corpus document frequency (default ${DEFAULT_MIN_DOCUMENT_FREQUENCY}, at least ${LOWEST_MIN_DOCUMENT_FREQUENCY}).
   --max-vocabulary <n> Distinct tokens retained before the run aborts (default ${DEFAULT_MAX_VOCABULARY}).`;
 
 // Annotated on the binding, not just the return position: TypeScript only
@@ -146,6 +153,11 @@ const minDocumentFrequency = positiveInteger(
   DEFAULT_MIN_DOCUMENT_FREQUENCY,
   "min-df",
 );
+if (minDocumentFrequency < LOWEST_MIN_DOCUMENT_FREQUENCY) {
+  fail(
+    `--min-df must be at least ${LOWEST_MIN_DOCUMENT_FREQUENCY}, got: ${minDocumentFrequency}. A word fewer decisions hold can point to one of them.`,
+  );
+}
 const maxVocabulary = positiveInteger(
   flagValue("max-vocabulary"),
   DEFAULT_MAX_VOCABULARY,
@@ -356,6 +368,7 @@ const runExpansionDictionaryBuild = async (): Promise<void> => {
   const documentFrequency = new Map<string, number>();
   let countedDocuments = 0;
   let unreadDocuments = 0;
+  let documentsWithoutText = 0;
 
   /**
    * Walk the decisions one page at a time. Sequential by design: this may run
@@ -363,8 +376,11 @@ const runExpansionDictionaryBuild = async (): Promise<void> => {
    * cost for no wall-clock gain worth having.
    */
   const scanFrom = async (afterId: VocabularyPage["lastId"]): Promise<void> => {
-    // The scan outlives a storage credential, so each page renews it.
-    await refreshCorpusS3();
+    // The scan outlives a storage credential, so each page renews it. Without
+    // object storage there is none to renew.
+    if (corpusStorageMode() !== "off") {
+      await refreshCorpusS3();
+    }
     const page = await readVocabularyPage({
       readTransaction: ingestionDb,
       language,
@@ -373,6 +389,12 @@ const runExpansionDictionaryBuild = async (): Promise<void> => {
     });
     if (page.lastId === null) {
       return;
+    }
+    if (page.storageOff > 0) {
+      console.error(
+        `build-expansion-dictionary: CORPUS_STORAGE_MODE is "off", but ${page.storageOff} decisions of this page keep their text in object storage; refusing to continue. Set CORPUS_STORAGE_MODE to the mode the decisions were stored under ("dual-write" or "canonical"), with its bucket, and run the build again.`,
+      );
+      process.exit(1);
     }
     for (const [word, documents] of page.tokens) {
       documentFrequency.set(
@@ -396,9 +418,10 @@ const runExpansionDictionaryBuild = async (): Promise<void> => {
     }
     countedDocuments += page.counted;
     unreadDocuments += page.unread;
+    documentsWithoutText += page.withoutText;
     if (page.counted + page.unread > 0) {
       console.log(
-        `  counted ${countedDocuments} documents (${unreadDocuments} unread), ${documentFrequency.size} distinct tokens`,
+        `  counted ${countedDocuments} documents (${unreadDocuments} unread, ${documentsWithoutText} without text), ${documentFrequency.size} distinct tokens`,
       );
     }
     await scanFrom(page.lastId);
