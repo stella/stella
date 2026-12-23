@@ -30,7 +30,10 @@ export const stringField = (object: ObjectValue, key: string): string => {
   return value;
 };
 
-const deleteTemporaryUser = async (api: APIRequestContext, email: string) => {
+export const deleteTemporaryUser = async (
+  api: APIRequestContext,
+  email: string,
+) => {
   const sendOtp = await api.post(`${E2E_API_ORIGIN}/v1/me/delete/send-otp`);
   expect(
     sendOtp.ok(),
