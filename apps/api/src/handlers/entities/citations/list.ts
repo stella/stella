@@ -12,12 +12,14 @@ import {
   resourceIdSchema,
   workspaceParams,
 } from "@/api/lib/custom-schema";
+import { timestampCasToken } from "@/api/lib/db/timestamp-cas";
 import { attachDocumentCitationLinks } from "@/api/lib/document-citations/read-links";
 import {
   CITATION_PREVIEW_LIMIT,
   selectCurrentExtractedContent,
 } from "@/api/lib/document-content-provenance";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
+import { LIMITS } from "@/api/lib/limits";
 import {
   createCursorPage,
   decodePaginationCursor,
@@ -25,20 +27,44 @@ import {
 } from "@/api/lib/pagination";
 import { normalizeTenantPageLimit } from "@/api/lib/rate-limit/action-size-limits";
 
-export const encodeCitationCursor = (ordinal: number): string =>
-  encodePaginationCursor([ordinal]);
+export type CitationCursor = {
+  entityVersionId: string;
+  extractedAtToken: string;
+  ordinal: number;
+};
 
-export const decodeCitationCursor = (cursor: string): number | null => {
+const uuidStringSchema = v.pipe(v.string(), v.uuid());
+
+export const encodeCitationCursor = ({
+  entityVersionId,
+  extractedAtToken,
+  ordinal,
+}: CitationCursor): string =>
+  encodePaginationCursor([entityVersionId, extractedAtToken, ordinal]);
+
+export const decodeCitationCursor = (cursor: string): CitationCursor | null => {
   const parts = decodePaginationCursor(cursor);
-  if (parts === null || parts.length !== 1) {
+  if (parts === null || parts.length !== 3) {
     return null;
   }
-  const ordinal = parts.at(0);
-  return typeof ordinal === "number" &&
-    Number.isInteger(ordinal) &&
-    ordinal >= 0
-    ? ordinal
-    : null;
+  const [rawVersionId, rawExtractedAtToken, rawOrdinal] = parts;
+  const parsedVersionId = v.safeParse(uuidStringSchema, rawVersionId);
+  if (
+    !parsedVersionId.success ||
+    typeof rawExtractedAtToken !== "string" ||
+    rawExtractedAtToken.length === 0 ||
+    rawExtractedAtToken.length > 64 ||
+    typeof rawOrdinal !== "number" ||
+    !Number.isInteger(rawOrdinal) ||
+    rawOrdinal < 0
+  ) {
+    return null;
+  }
+  return {
+    entityVersionId: parsedVersionId.output,
+    extractedAtToken: rawExtractedAtToken,
+    ordinal: rawOrdinal,
+  };
 };
 
 const listEntityCitationsParamsSchema = workspaceParams({
@@ -66,6 +92,9 @@ type ListEntityCitationsHandlerProps = {
   limit?: number | undefined;
 };
 
+const STALE_CURSOR_MESSAGE =
+  "Citation cursor is stale because the document changed; restart pagination from the beginning.";
+
 export const listEntityCitationsHandler = async function* ({
   safeDb,
   workspaceId,
@@ -73,9 +102,9 @@ export const listEntityCitationsHandler = async function* ({
   cursor,
   limit = CITATION_PREVIEW_LIMIT,
 }: ListEntityCitationsHandlerProps) {
-  const afterOrdinal =
+  const decodedCursor =
     cursor === undefined ? null : decodeCitationCursor(cursor);
-  if (cursor !== undefined && afterOrdinal === null) {
+  if (cursor !== undefined && decodedCursor === null) {
     return Result.err(
       new HandlerError({
         status: 400,
@@ -123,19 +152,19 @@ export const listEntityCitationsHandler = async function* ({
                   content: true,
                 },
                 orderBy: { id: "asc" },
-                limit: 100,
+                limit: LIMITS.propertiesCount,
               },
             },
           },
           versions: {
             columns: { id: true },
-            orderBy: { id: "desc", versionNumber: "desc" },
+            orderBy: { versionNumber: "desc", id: "desc" },
             limit: 1,
           },
         },
       });
       if (!entity?.currentVersion) {
-        return null;
+        return { type: "not_found" as const };
       }
 
       const currentExtracted = selectCurrentExtractedContent({
@@ -150,10 +179,40 @@ export const listEntityCitationsHandler = async function* ({
           ? (currentExtracted?.citationsOutcome ?? "not_indexed")
           : undefined;
       if (!currentExtracted) {
+        if (decodedCursor !== null) {
+          return { type: "stale_cursor" as const };
+        }
         return {
+          type: "ok" as const,
+          entityVersionId: entity.currentVersion.id,
+          extractedAtToken: null,
           rows: [],
           citationsStatus,
         };
+      }
+
+      const tokenRow = (
+        await tx
+          .select({
+            extractedAtToken: timestampCasToken(extractedContent.extractedAt),
+          })
+          .from(extractedContent)
+          .where(
+            and(
+              eq(extractedContent.entityId, entityId),
+              eq(extractedContent.workspaceId, workspaceId),
+            ),
+          )
+          .limit(1)
+      ).at(0);
+      const extractedAtToken = tokenRow?.extractedAtToken ?? null;
+      if (
+        decodedCursor !== null &&
+        (decodedCursor.entityVersionId !== entity.currentVersion.id ||
+          extractedAtToken === null ||
+          decodedCursor.extractedAtToken !== extractedAtToken)
+      ) {
+        return { type: "stale_cursor" as const };
       }
 
       const rows = await tx
@@ -186,22 +245,25 @@ export const listEntityCitationsHandler = async function* ({
             eq(documentCitations.workspaceId, workspaceId),
             eq(documentCitations.entityId, entityId),
             eq(documentCitations.entityVersionId, entity.currentVersion.id),
-            afterOrdinal === null
+            decodedCursor === null
               ? undefined
-              : gt(documentCitations.ordinal, afterOrdinal),
+              : gt(documentCitations.ordinal, decodedCursor.ordinal),
           ),
         )
         .orderBy(asc(documentCitations.ordinal))
         .limit(pageSize + 1);
 
       return {
+        type: "ok" as const,
+        entityVersionId: entity.currentVersion.id,
+        extractedAtToken,
         rows,
         citationsStatus,
       };
     }),
   );
 
-  if (read === null) {
+  if (read.type === "not_found") {
     return Result.err(
       new HandlerError({
         status: 404,
@@ -210,11 +272,25 @@ export const listEntityCitationsHandler = async function* ({
       }),
     );
   }
+  if (read.type === "stale_cursor") {
+    return Result.err(
+      new HandlerError({
+        status: 400,
+        code: "invalid_cursor",
+        message: STALE_CURSOR_MESSAGE,
+      }),
+    );
+  }
 
   const page = createCursorPage({
     rows: read.rows,
     limit: pageSize,
-    cursorForItem: (row) => encodeCitationCursor(row.ordinal),
+    cursorForItem: (row) =>
+      encodeCitationCursor({
+        entityVersionId: read.entityVersionId,
+        extractedAtToken: read.extractedAtToken ?? "",
+        ordinal: row.ordinal,
+      }),
   });
   const items =
     page.items.length > 0 ? await attachDocumentCitationLinks(page.items) : [];

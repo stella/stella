@@ -1215,7 +1215,12 @@ const handleReadDocumentTool: TypedMcpToolHandler<
 
   // Default: current version metadata + field values.
   const currentResult = await Result.gen(() =>
-    readEntityByIdHandler({ safeDb: context.safeDb, workspaceId, entityId }),
+    readEntityByIdHandler({
+      safeDb: context.safeDb,
+      workspaceId,
+      entityId,
+      includeCitations: parsed.output.citations_cursor === undefined,
+    }),
   );
   if (Result.isError(currentResult)) {
     return internalFailureResult(
@@ -1250,6 +1255,7 @@ const handleReadDocumentTool: TypedMcpToolHandler<
         items: NonNullable<typeof current.citations>;
         hasMore: boolean;
         nextCursor: string | null;
+        citationsStatus: typeof current.citationsStatus;
       }
     | undefined;
   if (parsed.output.citations_cursor !== undefined) {
@@ -1258,23 +1264,31 @@ const handleReadDocumentTool: TypedMcpToolHandler<
     }
     const citationsPage = await Result.gen(() =>
       listEntityCitationsHandler({
-        safeDb: context.scopedDb,
+        safeDb: context.safeDb,
         workspaceId,
         entityId,
         cursor: parsed.output.citations_cursor,
       }),
     );
     if (Result.isError(citationsPage)) {
+      if (citationsPage.error.code === "invalid_cursor") {
+        return invalidCursorResult({ cursor: parsed.output.citations_cursor });
+      }
       return handlerErrorToMcpResult(citationsPage.error);
     }
     pagedCitations = {
       items: citationsPage.value.items,
       hasMore: citationsPage.value.hasMore,
       nextCursor: citationsPage.value.nextCursor,
+      citationsStatus: citationsPage.value.citationsStatus,
     };
   }
 
   const effectiveCitations = pagedCitations?.items ?? current.citations;
+  const effectiveCitationsStatus =
+    pagedCitations !== undefined
+      ? pagedCitations.citationsStatus
+      : current.citationsStatus;
   const effectiveHasMoreCitations =
     pagedCitations?.hasMore ?? current.hasMoreCitations;
   const effectiveNextCitationsCursor =
@@ -1285,9 +1299,9 @@ const handleReadDocumentTool: TypedMcpToolHandler<
     kind: current.kind,
     name: current.name,
     fields: current.fields,
-    ...(current.citationsStatus === undefined
+    ...(effectiveCitationsStatus === undefined
       ? {}
-      : { citationsStatus: current.citationsStatus }),
+      : { citationsStatus: effectiveCitationsStatus }),
     ...(effectiveCitations
       ? {
           citations: effectiveCitations.map(

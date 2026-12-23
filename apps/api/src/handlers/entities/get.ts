@@ -1,12 +1,15 @@
 import { Result } from "better-result";
+import { and, eq } from "drizzle-orm";
 
 import type { SafeDb } from "@/api/db/safe-db-types";
+import { extractedContent } from "@/api/db/schema";
 import { encodeCitationCursor } from "@/api/handlers/entities/citations/list";
 import { ACCOUNT_ACCESS, createSafeHandler } from "@/api/lib/api-handlers";
 import type { WorkspaceHandlerConfig } from "@/api/lib/api-handlers";
 import { arrayOrEmpty } from "@/api/lib/array";
 import type { SafeId } from "@/api/lib/branded-types";
 import { resourceIdSchema, workspaceParams } from "@/api/lib/custom-schema";
+import { timestampCasToken } from "@/api/lib/db/timestamp-cas";
 import { attachDocumentCitationLinks } from "@/api/lib/document-citations/read-links";
 import {
   CITATION_PREVIEW_LIMIT,
@@ -28,12 +31,14 @@ type ReadEntityByIdHandlerProps = {
   safeDb: SafeDb;
   workspaceId: SafeId<"workspace">;
   entityId: SafeId<"entity">;
+  includeCitations?: boolean;
 };
 
 export const readEntityByIdHandler = async function* ({
   safeDb,
   workspaceId,
   entityId,
+  includeCitations = true,
 }: ReadEntityByIdHandlerProps) {
   // Read the entity, its current version, and that version's fields in ONE
   // query via the `currentVersion` relation. Reading currentVersionId here and
@@ -103,10 +108,34 @@ export const readEntityByIdHandler = async function* ({
               orderBy: { createdAt: "desc", id: "desc" },
             })
           : null;
-      return { entity, pendingExtractionRun };
+      let extractedAtToken: string | null = null;
+      if (
+        includeCitations &&
+        entity !== undefined &&
+        entity.extractedContent !== null &&
+        arrayOrEmpty(entity.extractedContent.citations).length >
+          CITATION_PREVIEW_LIMIT
+      ) {
+        const tokenRow = (
+          await tx
+            .select({
+              extractedAtToken: timestampCasToken(extractedContent.extractedAt),
+            })
+            .from(extractedContent)
+            .where(
+              and(
+                eq(extractedContent.entityId, entityId),
+                eq(extractedContent.workspaceId, workspaceId),
+              ),
+            )
+            .limit(1)
+        ).at(0);
+        extractedAtToken = tokenRow?.extractedAtToken ?? null;
+      }
+      return { entity, pendingExtractionRun, extractedAtToken };
     }),
   );
-  const { entity, pendingExtractionRun } = read;
+  const { entity, pendingExtractionRun, extractedAtToken } = read;
 
   if (!entity) {
     return Result.err(
@@ -152,13 +181,21 @@ export const readEntityByIdHandler = async function* ({
   // The relation joins on the precise extraction timestamp. Legacy
   // projections also need the rollback and current-version checks above.
   const versionId = entity.currentVersion.id;
-  const rawCitations = arrayOrEmpty(currentExtracted?.citations).filter(
-    (citation) => citation.entityVersionId === versionId,
-  );
+  const rawCitations = includeCitations
+    ? arrayOrEmpty(currentExtracted?.citations).filter(
+        (citation) => citation.entityVersionId === versionId,
+      )
+    : [];
   const citationPage = createCursorPage({
     rows: rawCitations,
     limit: CITATION_PREVIEW_LIMIT,
-    cursorForItem: (citation) => encodeCitationCursor(citation.ordinal),
+    cursorForItem: (citation) =>
+      encodeCitationCursor({
+        entityVersionId: versionId,
+        extractedAtToken:
+          extractedAtToken ?? currentExtracted?.extractedAt.toISOString() ?? "",
+        ordinal: citation.ordinal,
+      }),
   });
   const linkedCitations =
     citationPage.items.length > 0

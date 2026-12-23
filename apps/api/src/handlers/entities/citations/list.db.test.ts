@@ -6,7 +6,6 @@ import type { SafeDb } from "@/api/db/safe-db-types";
 import { documentCitations, extractedContent } from "@/api/db/schema";
 import {
   decodeCitationCursor,
-  encodeCitationCursor,
   listEntityCitationsHandler,
 } from "@/api/handlers/entities/citations/list";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
@@ -28,7 +27,7 @@ afterAll(async () => {
   await releaseRlsFixture();
 });
 
-test("cursor pagination reads citations beyond the first 100 and rejects malformed cursors", async () => {
+test("cursor pagination reads citations beyond 100, rejects malformed cursors, and rejects stale cursors after re-extraction", async () => {
   const { ids, testDb, scopedQuery } = fixture;
   const timestamp = sql`(SELECT ${extractedContent.extractedAt} FROM ${extractedContent} WHERE ${extractedContent.entityId} = ${ids.entityA1})`;
 
@@ -74,8 +73,11 @@ test("cursor pagination reads citations beyond the first 100 and rejects malform
   }
   expect(page1.value.items).toHaveLength(100);
   expect(page1.value.hasMore).toBe(true);
-  expect(page1.value.nextCursor).toBe(encodeCitationCursor(99));
-  expect(decodeCitationCursor(page1.value.nextCursor ?? "")).toBe(99);
+  const decoded = decodeCitationCursor(page1.value.nextCursor ?? "");
+  expect(decoded).toMatchObject({
+    entityVersionId: ids.entityVersionA1,
+    ordinal: 99,
+  });
 
   const page2 = await Result.gen(() =>
     listEntityCitationsHandler({
@@ -95,6 +97,7 @@ test("cursor pagination reads citations beyond the first 100 and rejects malform
   expect(page2.value.hasMore).toBe(false);
   expect(page2.value.nextCursor).toBeNull();
 
+  // Malformed cursor fails with 400 invalid_cursor.
   const badCursor = await Result.gen(() =>
     listEntityCitationsHandler({
       safeDb,
@@ -106,5 +109,28 @@ test("cursor pagination reads citations beyond the first 100 and rejects malform
   expect(badCursor.isErr()).toBe(true);
   if (badCursor.isErr()) {
     expect(badCursor.error.status).toBe(400);
+    expect(badCursor.error.code).toBe("invalid_cursor");
+  }
+
+  // Re-extraction shifts extracted_at by 1 microsecond: the previous cursor must be rejected as stale.
+  await testDb
+    .update(extractedContent)
+    .set({
+      extractedAt: sql`${extractedContent.extractedAt} + interval '1 microsecond'`,
+    })
+    .where(eq(extractedContent.entityId, ids.entityA1));
+
+  const staleCursor = await Result.gen(() =>
+    listEntityCitationsHandler({
+      safeDb,
+      workspaceId: ids.wsA1,
+      entityId: ids.entityA1,
+      cursor: page1.value.nextCursor ?? undefined,
+    }),
+  );
+  expect(staleCursor.isErr()).toBe(true);
+  if (staleCursor.isErr()) {
+    expect(staleCursor.error.status).toBe(400);
+    expect(staleCursor.error.code).toBe("invalid_cursor");
   }
 });
