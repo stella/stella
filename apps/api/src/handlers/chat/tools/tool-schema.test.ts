@@ -2715,6 +2715,16 @@ describe("chat tool schemas", () => {
         );
       });
 
+      test("auto mode queues the edits of a draft or template, which has no file to write", () => {
+        expectQueueVariant(
+          getChatTools({
+            ...mutualExclusionArgs,
+            activeFile: undefined,
+            editApplyMode: "auto",
+          }),
+        );
+      });
+
       test("manual mode registers the queue variant", () => {
         expectQueueVariant(
           getChatTools({ ...mutualExclusionArgs, editApplyMode: "manual" }),
