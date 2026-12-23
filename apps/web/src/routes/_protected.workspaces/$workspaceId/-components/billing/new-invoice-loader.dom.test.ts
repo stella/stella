@@ -24,6 +24,7 @@ globalThis.fetch = Object.assign(
 
 const query = await import("@tanstack/react-query");
 const { rootKeys } = await import("@/lib/auth-queries");
+const { workspaceOptions } = await import("@/lib/workspaces/queries");
 const { timeEntriesOptions } =
   await import("@/lib/workspaces/queries/time-entries");
 const { prefetchPendingApprovals } = await import("./new-invoice-loader");
@@ -54,4 +55,48 @@ describe("prefetchPendingApprovals", () => {
     ).toBe("error");
     expect(requests.some((path) => path.includes("/time-entries/"))).toBe(true);
   });
+
+  for (const { name, lead, billingAccess, lists } of [
+    {
+      name: "the matter lead's prefetch reads the expenses and no time",
+      lead: USER,
+      billingAccess: true,
+      lists: [`/v1/expenses/${WORKSPACE}`],
+    },
+    {
+      name: "a lead without billing access prefetches nothing",
+      lead: USER,
+      billingAccess: false,
+      lists: [],
+    },
+    {
+      name: "a member who does not lead the matter prefetches nothing",
+      lead: "lead-1",
+      billingAccess: true,
+      lists: [],
+    },
+  ]) {
+    test(name, async () => {
+      requests.length = 0;
+      const queryClient = new query.QueryClient({
+        defaultOptions: { queries: { retry: false, staleTime: Infinity } },
+      });
+      queryClient.setQueryData(rootKeys.role, "member");
+      queryClient.setQueryData<unknown>(rootKeys.activeMember, {
+        role: "member",
+        billingAccess,
+      });
+      queryClient.setQueryData<unknown>(workspaceOptions(WORKSPACE).queryKey, {
+        leadUserId: lead,
+      });
+
+      await prefetchPendingApprovals({
+        queryClient,
+        userId: USER,
+        workspaceId: WORKSPACE,
+      });
+
+      expect([...new Set(requests)]).toEqual(lists);
+    });
+  }
 });
