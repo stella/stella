@@ -1,5 +1,5 @@
 import { panic } from "better-result";
-import { afterAll, beforeAll, expect, test } from "bun:test";
+import { expect, test } from "bun:test";
 import {
   copyFileSync,
   existsSync,
@@ -49,9 +49,30 @@ const workflow = readFileSync(
 const FAULT = { fails: "fails", noEvidence: "no-evidence" } as const;
 type Faults = Partial<Record<WorkflowTag, (typeof FAULT)[keyof typeof FAULT]>>;
 
-let directory = "";
-beforeAll(() => {
-  directory = mkdtempSync(path.join(tmpdir(), "core-journeys-"));
+const run = (command: string[], cwd: string, env: Record<string, string>) => {
+  const result = Bun.spawnSync(command, {
+    cwd,
+    env: { ...process.env, CI: "1", GITHUB_STEP_SUMMARY: "", ...env },
+  });
+  return {
+    exitCode: result.exitCode,
+    output: `${result.stdout.toString()}${result.stderr.toString()}`,
+  };
+};
+
+type PartOptions = { name: string; select: string; faults?: Faults };
+
+type PartReports = { first?: string; second?: string };
+
+/** The parts that ran in one attempt, with the reports they uploaded. */
+type Attempt = Record<number, PartReports>;
+
+/**
+ * A directory with the fixture suite, for one test case only: the reports,
+ * faults and spec files of a case never reach another one.
+ */
+const journeyCase = () => {
+  const directory = mkdtempSync(path.join(tmpdir(), "core-journeys-"));
   symlinkSync(
     path.join(web, "node_modules"),
     path.join(directory, "node_modules"),
@@ -79,156 +100,150 @@ for (const [tag, kinds] of Object.entries(evidence)) {
   });
 }`,
   );
-});
-afterAll(() => rmSync(directory, { force: true, recursive: true }));
 
-const run = (command: string[], cwd: string, env: Record<string, string>) => {
-  const result = Bun.spawnSync(command, {
-    cwd,
-    env: { ...process.env, CI: "1", GITHUB_STEP_SUMMARY: "", ...env },
-  });
-  return {
-    exitCode: result.exitCode,
-    output: `${result.stdout.toString()}${result.stderr.toString()}`,
-  };
-};
-
-type PartOptions = { name: string; select: string; faults?: Faults };
-
-/** One part, run by Playwright itself; returns its blob report. */
-const runPart = ({ name, select, faults = {} }: PartOptions) => {
-  writeFileSync(path.join(directory, "faults.json"), JSON.stringify(faults));
-  const result = run(
-    [
-      process.execPath,
-      "--bun",
-      path.join(web, "node_modules/.bin/playwright"),
-      "test",
-      select,
-      "--reporter=blob",
-    ],
-    directory,
-    {
-      PLAYWRIGHT_BLOB_OUTPUT_FILE: path.join(directory, "blobs", `${name}.zip`),
-    },
-  );
-  return {
-    exitCode: result.exitCode,
-    file: path.join(directory, "blobs", `${name}.zip`),
-    output: result.output,
-  };
-};
-
-type PartReports = { first?: string; second?: string };
-
-/** The parts that ran in one attempt, with the reports they uploaded. */
-type Attempt = Record<number, PartReports>;
-
-/**
- * Selects, merges and reports with the commands the workflow runs. Playwright's
- * merge exits 0 whatever its reporters say, so only the report carries the
- * verdict.
- */
-const judge = (name: string, attempts: readonly Attempt[]) => {
-  const base = path.join(directory, name);
-  const jobs = path.join(base, "jobs");
-  const artifacts = path.join(base, "artifacts");
-  const reports = path.join(base, "reports");
-  mkdirSync(jobs, { recursive: true });
-  mkdirSync(artifacts, { recursive: true });
-  const upload = (artifact: string, file: string | undefined) => {
-    if (file !== undefined) {
-      const target = path.join(artifacts, artifact);
-      mkdirSync(target);
-      copyFileSync(file, path.join(target, path.basename(file)));
-    }
-  };
-  // GitHub lists a job that did not run again with its original start time.
-  const listed = new Map<string, string>();
-  for (const [index, parts] of attempts.entries()) {
-    const attempt = index + 1;
-    for (const [part, { first, second }] of Object.entries(parts)) {
-      listed.set(
-        `Journeys (part ${part})`,
-        `2026-12-0${String(attempt)}T03:27:00Z`,
-      );
-      const artifact = `core-journeys-part-${part}-attempt-${String(attempt)}`;
-      upload(artifact, first);
-      upload(`${artifact}-second-run`, second);
-    }
-    writeFileSync(
-      path.join(jobs, `${String(attempt)}.json`),
-      JSON.stringify({
-        jobs: [
-          ...[...listed].map(([job, startedAt]) => ({
-            name: job,
-            started_at: startedAt,
-          })),
-          { name: "Verdict", started_at: null },
-        ],
-      }),
-    );
-  }
-  const selected = run(
-    [
-      process.execPath,
-      "scripts/core-journeys-parts.ts",
-      "--jobs",
-      jobs,
-      "--artifacts",
-      artifacts,
-      "--out",
-      reports,
-    ],
-    root,
-    {},
-  );
-  expect(selected.exitCode, selected.output).toBe(0);
-  const verdict = path.join(base, "verdict.json");
-  const secondRun = path.join(base, "second-run.json");
-  const merge = run(
-    [
-      process.execPath,
-      "run",
-      "report:e2e:core",
-      path.join(reports, "first-run"),
-    ],
-    web,
-    {
-      CORE_VERDICT_FILE: verdict,
-      PLAYWRIGHT_HTML_OUTPUT_DIR: path.join(base, "html"),
-    },
-  );
-  const secondReports = path.join(reports, "second-run");
-  if (existsSync(secondReports) && readdirSync(secondReports).length > 0) {
-    run(
-      [process.execPath, "run", "report:e2e:core:second-run", secondReports],
-      web,
-      { PLAYWRIGHT_JSON_OUTPUT_FILE: secondRun },
-    );
-  }
-  const reportNow = () =>
-    run(
+  /** One part, run by Playwright itself; returns its blob report. */
+  const runPart = ({ name, select, faults = {} }: PartOptions) => {
+    writeFileSync(path.join(directory, "faults.json"), JSON.stringify(faults));
+    const result = run(
       [
         process.execPath,
-        "scripts/core-journeys.ts",
-        "--verdict",
-        verdict,
-        "--parts",
-        path.join(reports, "parts.json"),
-        "--second-run",
-        secondRun,
+        "--bun",
+        path.join(web, "node_modules/.bin/playwright"),
+        "test",
+        select,
+        "--reporter=blob",
+      ],
+      directory,
+      {
+        PLAYWRIGHT_BLOB_OUTPUT_FILE: path.join(
+          directory,
+          "blobs",
+          `${name}.zip`,
+        ),
+      },
+    );
+    return {
+      exitCode: result.exitCode,
+      file: path.join(directory, "blobs", `${name}.zip`),
+      output: result.output,
+    };
+  };
+
+  /**
+   * Selects, merges and reports with the commands the workflow runs. Playwright's
+   * merge exits 0 whatever its reporters say, so only the report carries the
+   * verdict.
+   */
+  const judge = (name: string, attempts: readonly Attempt[]) => {
+    const base = path.join(directory, name);
+    const jobs = path.join(base, "jobs");
+    const artifacts = path.join(base, "artifacts");
+    const reports = path.join(base, "reports");
+    mkdirSync(jobs, { recursive: true });
+    mkdirSync(artifacts, { recursive: true });
+    const upload = (artifact: string, file: string | undefined) => {
+      if (file !== undefined) {
+        const target = path.join(artifacts, artifact);
+        mkdirSync(target);
+        copyFileSync(file, path.join(target, path.basename(file)));
+      }
+    };
+    // GitHub lists a job that did not run again with its original start time.
+    const listed = new Map<string, string>();
+    for (const [index, parts] of attempts.entries()) {
+      const attempt = index + 1;
+      for (const [part, { first, second }] of Object.entries(parts)) {
+        listed.set(
+          `Journeys (part ${part})`,
+          `2026-12-0${String(attempt)}T03:27:00Z`,
+        );
+        const artifact = `core-journeys-part-${part}-attempt-${String(attempt)}`;
+        upload(artifact, first);
+        upload(`${artifact}-second-run`, second);
+      }
+      writeFileSync(
+        path.join(jobs, `${String(attempt)}.json`),
+        JSON.stringify({
+          jobs: [
+            ...[...listed].map(([job, startedAt]) => ({
+              name: job,
+              started_at: startedAt,
+            })),
+            { name: "Verdict", started_at: null },
+          ],
+        }),
+      );
+    }
+    const selected = run(
+      [
+        process.execPath,
+        "scripts/core-journeys-parts.ts",
+        "--jobs",
+        jobs,
+        "--artifacts",
+        artifacts,
+        "--out",
+        reports,
       ],
       root,
       {},
     );
-  return { merge, report: reportNow(), reportNow, secondRun };
+    expect(selected.exitCode, selected.output).toBe(0);
+    const verdict = path.join(base, "verdict.json");
+    const secondRun = path.join(base, "second-run.json");
+    const merge = run(
+      [
+        process.execPath,
+        "run",
+        "report:e2e:core",
+        path.join(reports, "first-run"),
+      ],
+      web,
+      {
+        CORE_VERDICT_FILE: verdict,
+        PLAYWRIGHT_HTML_OUTPUT_DIR: path.join(base, "html"),
+      },
+    );
+    const secondReports = path.join(reports, "second-run");
+    if (existsSync(secondReports) && readdirSync(secondReports).length > 0) {
+      run(
+        [process.execPath, "run", "report:e2e:core:second-run", secondReports],
+        web,
+        { PLAYWRIGHT_JSON_OUTPUT_FILE: secondRun },
+      );
+    }
+    const reportNow = () =>
+      run(
+        [
+          process.execPath,
+          "scripts/core-journeys.ts",
+          "--verdict",
+          verdict,
+          "--parts",
+          path.join(reports, "parts.json"),
+          "--second-run",
+          secondRun,
+        ],
+        root,
+        {},
+      );
+    return { merge, report: reportNow(), reportNow, secondRun };
+  };
+
+  return {
+    directory,
+    runPart,
+    judge,
+    [Symbol.dispose]: () => rmSync(directory, { force: true, recursive: true }),
+  };
 };
 
 const nameOf = (tag: string) => tag.replace("@core-", "");
 
 // timeout: starts Playwright several times; the limit only catches a hang.
 test("evidence and completeness survive the merge of two parts, and a missing part is red", () => {
+  using fixture = journeyCase();
+  const { runPart, judge } = fixture;
   const one = runPart({ name: "part-1", select: "--shard=1/2" });
   const two = runPart({ name: "part-2", select: "--shard=2/2" });
   expect(one.exitCode, one.output).toBe(0);
@@ -259,6 +274,8 @@ test("evidence and completeness survive the merge of two parts, and a missing pa
 
 // timeout: starts Playwright several times; the limit only catches a hang.
 test("a second run names a journey flaky and never makes the night green", () => {
+  using fixture = journeyCase();
+  const { runPart, judge } = fixture;
   const flaky = CORE_WORKFLOW.close;
   const broken = CORE_WORKFLOW.rename;
   const unproven = CORE_WORKFLOW.chat;
@@ -310,6 +327,8 @@ test("a second run names a journey flaky and never makes the night green", () =>
 
 // timeout: starts Playwright several times; the limit only catches a hang.
 test("each part counts with the newest attempt it ran in", () => {
+  using fixture = journeyCase();
+  const { runPart, judge } = fixture;
   const broken = tags.at(0) ?? panic("No journeys");
   const one = runPart({
     name: "rerun-1",
@@ -369,6 +388,8 @@ test("a part that an attempt does not list stays at its earlier attempt", () => 
 
 // timeout: starts Playwright several times; the limit only catches a hang.
 test("a journey file without one registered tag is red under the real config", () => {
+  using fixture = journeyCase();
+  const { directory, judge } = fixture;
   const folder = path.join(directory, "real");
   mkdirSync(path.join(folder, "core"), { recursive: true });
   mkdirSync(path.join(folder, "specs"));
