@@ -1,3 +1,5 @@
+import { useId } from "react";
+
 import { useForm, useSelector } from "@tanstack/react-form";
 import { useTranslations } from "use-intl";
 import * as v from "valibot";
@@ -62,6 +64,39 @@ type ExpenseFormProps = {
   contextState?: "available" | "unavailable";
 };
 
+type NormalizeAmountOptions = {
+  amount: string;
+  currency: string;
+  locale: string;
+};
+
+/** A valid amount as the currency writes it, or null to leave it as typed. */
+const normalizeAmount = ({
+  amount,
+  currency,
+  locale,
+}: NormalizeAmountOptions) => {
+  const parsed = parseLocaleMinorUnits({ amount, currency, locale });
+  return parsed.isErr() || parsed.value <= 0
+    ? null
+    : formatLocaleMinorUnitsInput({
+        amountCents: parsed.value,
+        currency,
+        locale,
+      });
+};
+
+type AmountPlaceholderOptions = { currency: string; locale: string };
+
+const amountPlaceholder = ({ currency, locale }: AmountPlaceholderOptions) => {
+  const digits = currencyMinorUnitDigits(currency);
+  return new Intl.NumberFormat(locale, {
+    minimumFractionDigits: digits,
+    maximumFractionDigits: digits,
+    useGrouping: false,
+  }).format(350);
+};
+
 export const ExpenseForm = ({
   workspaceId,
   defaultValues,
@@ -72,9 +107,8 @@ export const ExpenseForm = ({
 }: ExpenseFormProps) => {
   const t = useTranslations();
   const locale = useFormattingLocale();
+  const fieldId = useId();
   const initialCurrency = defaultValues?.currency ?? DEFAULT_CURRENCY;
-
-  const today = localISODate();
 
   const schema = v.pipe(
     v.strictObject({
@@ -104,45 +138,38 @@ export const ExpenseForm = ({
     // decimal precision is preserved for minor-unit conversion.
     v.rawTransform(({ addIssue, dataset, NEVER }) => {
       const { amountInputValue, currency, ...rest } = dataset.value;
+      const refuseAmount = (message: string) => {
+        addIssue({
+          message,
+          path: [
+            {
+              type: "object",
+              origin: "value",
+              input: dataset.value,
+              key: "amountInputValue",
+              value: amountInputValue,
+            },
+          ],
+        });
+        return NEVER;
+      };
       const amountResult = parseLocaleMinorUnits({
         amount: amountInputValue,
         currency,
         locale,
       });
       if (amountResult.isErr()) {
-        addIssue({
-          message: t(
+        return refuseAmount(
+          t(
             amountResult.error.reason === "empty"
               ? "common.required"
               : "billing.invalidNumberFormat",
           ),
-          path: [
-            {
-              type: "object",
-              origin: "value",
-              input: dataset.value,
-              key: "amountInputValue",
-              value: amountInputValue,
-            },
-          ],
-        });
-        return NEVER;
+        );
       }
       const amount = amountResult.value;
       if (amount <= 0) {
-        addIssue({
-          message: t("billing.amountMustBePositive"),
-          path: [
-            {
-              type: "object",
-              origin: "value",
-              input: dataset.value,
-              key: "amountInputValue",
-              value: amountInputValue,
-            },
-          ],
-        });
-        return NEVER;
+        return refuseAmount(t("billing.amountMustBePositive"));
       }
       return { ...rest, currency, amount };
     }),
@@ -154,7 +181,7 @@ export const ExpenseForm = ({
       submitValues: "schema-output",
       defaultValues: {
         matterId: defaultValues?.matterId ?? "",
-        dateIncurred: defaultValues?.dateIncurred ?? today,
+        dateIncurred: defaultValues?.dateIncurred ?? localISODate(),
         currency: initialCurrency,
         category: defaultValues?.category ?? "other",
         description: defaultValues?.description ?? "",
@@ -214,11 +241,15 @@ export const ExpenseForm = ({
 
         <div className="flex gap-3">
           <div className="flex flex-1 flex-col gap-1.5">
-            <Label>{t("billing.expenses.dateIncurred")}</Label>
+            <Label htmlFor={`${fieldId}-date`} id={`${fieldId}-date-label`}>
+              {t("billing.expenses.dateIncurred")}
+            </Label>
             <form.Field name="dateIncurred">
               {(field) => (
                 <DatePickerPopover
                   {...submission.picker(field.name)}
+                  id={`${fieldId}-date`}
+                  labelledBy={`${fieldId}-date-label`}
                   onChange={(value) => field.handleChange(value ?? "")}
                   value={field.state.value}
                 />
@@ -227,7 +258,9 @@ export const ExpenseForm = ({
           </div>
 
           <div className="flex flex-1 flex-col gap-1.5">
-            <Label>{t("common.category")}</Label>
+            <Label htmlFor={`${fieldId}-category`}>
+              {t("common.category")}
+            </Label>
             <form.Field name="category">
               {(field) => (
                 <Select
@@ -239,7 +272,7 @@ export const ExpenseForm = ({
                   }}
                   value={field.state.value}
                 >
-                  <SelectTrigger>
+                  <SelectTrigger id={`${fieldId}-category`}>
                     <SelectValue />
                   </SelectTrigger>
                   <SelectPopup>
@@ -265,32 +298,22 @@ export const ExpenseForm = ({
                   inputMode="decimal"
                   onBlur={() => {
                     field.handleBlur();
-                    const amount = parseLocaleMinorUnits({
+                    const normalized = normalizeAmount({
                       amount: field.state.value,
                       currency: currentCurrency,
                       locale,
                     });
-                    if (amount.isErr() || amount.value <= 0) {
-                      return;
+                    if (normalized !== null) {
+                      field.handleChange(normalized);
                     }
-                    const normalized = formatLocaleMinorUnitsInput({
-                      amountCents: amount.value,
-                      currency: currentCurrency,
-                      locale,
-                    });
-                    field.handleChange(normalized);
                   }}
-                  onChange={(e) => {
-                    const nextValue = localeInputText(e.currentTarget);
-                    field.handleChange(nextValue);
-                  }}
-                  placeholder={new Intl.NumberFormat(locale, {
-                    minimumFractionDigits:
-                      currencyMinorUnitDigits(currentCurrency),
-                    maximumFractionDigits:
-                      currencyMinorUnitDigits(currentCurrency),
-                    useGrouping: false,
-                  }).format(350)}
+                  onChange={(e) =>
+                    field.handleChange(localeInputText(e.currentTarget))
+                  }
+                  placeholder={amountPlaceholder({
+                    currency: currentCurrency,
+                    locale,
+                  })}
                   value={field.state.value}
                 />
                 <FieldError />
@@ -316,10 +339,13 @@ export const ExpenseForm = ({
         </div>
 
         <div className="flex flex-col gap-1.5">
-          <Label>{t("common.description")}</Label>
+          <Label htmlFor={`${fieldId}-description`}>
+            {t("common.description")}
+          </Label>
           <form.Field name="description">
             {(field) => (
               <Textarea
+                id={`${fieldId}-description`}
                 onChange={(e) => field.handleChange(e.currentTarget.value)}
                 placeholder={t("billing.expenses.descriptionPlaceholder")}
                 rows={3}
@@ -335,19 +361,25 @@ export const ExpenseForm = ({
               <div className="flex items-center gap-2">
                 <Checkbox
                   checked={field.state.value}
+                  id={`${fieldId}-billable`}
                   onCheckedChange={(checked) => field.handleChange(checked)}
                 />
-                <Label>{t("billing.billable")}</Label>
+                <Label htmlFor={`${fieldId}-billable`}>
+                  {t("billing.billable")}
+                </Label>
               </div>
             )}
           </form.Field>
 
           <div className="flex items-center gap-2">
-            <Label>{t("billing.expenses.markup")}</Label>
+            <Label htmlFor={`${fieldId}-markup`}>
+              {t("billing.expenses.markup")}
+            </Label>
             <form.Field name="markup">
               {(field) => (
                 <NumberInput
                   className="w-16"
+                  id={`${fieldId}-markup`}
                   // A whole percentage, as the old integer parse kept it.
                   format={{ maximumFractionDigits: 0 }}
                   max={EXPENSE_MARKUP_PERCENT_MAX}
