@@ -110,7 +110,7 @@ mod tests {
   fn open(window: HWND) -> bool {
     (0..ATTEMPTS).any(|attempt| {
       if attempt > 0 {
-        thread::sleep(PAUSE);
+        thread::sleep(PAUSE); // kit-allow: polls the clipboard another program holds
       }
       // SAFETY: Windows checks the handle, which is this thread's or null.
       unsafe { OpenClipboard(window) != 0 }
@@ -174,7 +174,7 @@ mod tests {
     }
     close();
     eprintln!("{ANNOUNCED}");
-    thread::sleep(PAUSE * 3);
+    thread::sleep(PAUSE * 3); // kit-allow: the stand-in program is silent for longer than one attempt
     if open(window) {
       render_text();
       close();
