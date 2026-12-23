@@ -1,4 +1,4 @@
-import { Result } from "better-result";
+import { panic, Result } from "better-result";
 import * as v from "valibot";
 
 import type { OwnedResult } from "@stll/api-contract/ai-execution";
@@ -9,11 +9,16 @@ import { resolveCaching } from "@/api/lib/ai-config";
 import { ORG_AI_CONFIG_STATUS } from "@/api/lib/ai-config-loader-core";
 import { storedAIConfigUnreadableError } from "@/api/lib/ai-config-response";
 import {
+  type CustomerCompletionDeps,
+  customerCompletionDeps,
   type CustomerObjectDeps,
-  customerObjectDeps,
   generateCustomerObject,
   ranOnOf,
 } from "@/api/lib/ai-execution/customer-completion";
+import {
+  generateArtefact,
+  readUnsourcedArtefact,
+} from "@/api/lib/ai-generation/provenance";
 import { createTanStackAIAnalyticsCallbacks } from "@/api/lib/analytics/tanstack-ai";
 import {
   ACCOUNT_ACCESS,
@@ -30,11 +35,13 @@ import {
 } from "@/api/lib/library/source-upload";
 import { FILE_SIZE_LIMIT_BYTES } from "@/api/lib/limits";
 import { noResourceSetUpdates } from "@/api/lib/resource-set-realtime";
+import { generateTanStackObjectForTask } from "@/api/lib/tanstack-ai-generate";
 import { requireTanStackAIAvailableForTask } from "@/api/lib/tanstack-ai-models";
 
 import { statedOnTitlePage, titlePageOutputSchema } from "./stated-people";
 import type { TitlePageProposal } from "./stated-people";
 
+const GENERATOR = "apps/api/src/handlers/library/title-pages/extract.ts";
 const TITLE_PAGE_MAX_CHARS = 12_000;
 const EXTRACT_TIMEOUT_MS = 60_000;
 
@@ -76,13 +83,19 @@ const config = {
   requiresUsage: { actionType: "chat", modelTask: "short-text" },
 } satisfies HandlerConfig;
 
+/** Where the completion runs; the running service's own by default. */
+type TitlePageCompletionDeps = (
+  safeDb: SafeDb,
+) => CustomerCompletionDeps &
+  Partial<Pick<CustomerObjectDeps, "generateObject">>;
+
 /**
  * The people and the place of publication a book's opening pages state, for
  * the person to confirm. Nothing is stored. Where the completion runs is
  * supplied, so that a proof can pass a fake computer and a cloud it counts.
  */
 export const createExtractLibraryTitlePage = (
-  completionDeps: (safeDb: SafeDb) => CustomerObjectDeps = customerObjectDeps,
+  completionDeps: TitlePageCompletionDeps = customerCompletionDeps,
 ) =>
   createSafeRootHandler(
     config,
@@ -145,30 +158,40 @@ export const createExtractLibraryTitlePage = (
       const generated = yield* Result.await(
         Result.tryPromise({
           try: async () =>
-            await generateCustomerObject(
-              {
-                userId: user.id,
-                dataClass: "customer",
-                admission,
-                task: "short-text",
-                orgAIConfig,
-                managedAIResidency,
-                organizationId,
-                tenantWorkspaceIds: [],
-                analytics,
-                caching: resolveCaching({
-                  promptCachingEnabled: false,
-                  task: "short-text",
-                  scopeKey: organizationId,
-                }),
-                system: SYSTEM_PROMPT,
-                prompt: `Opening pages:\n---\n${openingText}\n---`,
-                outputSchema: titlePageOutputSchema,
-                deadlineMs: EXTRACT_TIMEOUT_MS,
-                serviceTier: "standard",
-              },
-              completionDeps(safeDb),
-            ),
+            await generateArtefact({
+              generator: GENERATOR,
+              // The pages are the caller's own file; no decision feeds them.
+              sources: { decisionIds: [], inputs: [] },
+              generate: async () =>
+                await generateCustomerObject(
+                  {
+                    userId: user.id,
+                    dataClass: "customer",
+                    admission,
+                    task: "short-text",
+                    orgAIConfig,
+                    managedAIResidency,
+                    organizationId,
+                    tenantWorkspaceIds: [],
+                    analytics,
+                    caching: resolveCaching({
+                      promptCachingEnabled: false,
+                      task: "short-text",
+                      scopeKey: organizationId,
+                    }),
+                    system: SYSTEM_PROMPT,
+                    prompt: `Opening pages:\n---\n${openingText}\n---`,
+                    outputSchema: titlePageOutputSchema,
+                    deadlineMs: EXTRACT_TIMEOUT_MS,
+                    serviceTier: "standard",
+                  },
+                  {
+                    generateObject: async (cloud) =>
+                      await generateTanStackObjectForTask(cloud),
+                    ...completionDeps(safeDb),
+                  },
+                ),
+            }),
           catch: (cause) => {
             analytics.captureError(cause);
             return new HandlerError({
@@ -181,9 +204,13 @@ export const createExtractLibraryTitlePage = (
           },
         }),
       );
+      if (Result.isError(generated)) {
+        return panic("A title page that cites no decision has no source limit");
+      }
+      const { execution, object } = readUnsourcedArtefact(generated.value);
       return Result.ok({
-        ...statedOnTitlePage(generated.object, openingText),
-        ranOn: ranOnOf(generated.execution),
+        ...statedOnTitlePage(object, openingText),
+        ranOn: ranOnOf(execution),
       } satisfies OwnedResult<TitlePageProposal>);
     },
   );

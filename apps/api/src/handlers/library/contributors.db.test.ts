@@ -224,7 +224,7 @@ test("plain author names replace the people stated before", async () => {
     }),
   );
   if (!("id" in created)) {
-    return panic("The work was not created");
+    panic("The work was not created");
   }
   createdWorkIds.push(created.id);
   expect(created).toMatchObject({

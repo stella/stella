@@ -13,7 +13,7 @@ import {
 const practice = (...codes: string[]) =>
   codes.map((countryCode, index) => ({ countryCode, isPrimary: index === 0 }));
 
-const LETTERS = [..."ABCDEFGHIJKLMNOPQRSTUVWXYZ"];
+const LETTERS = "ABCDEFGHIJKLMNOPQRSTUVWXYZ".split("");
 
 test("every two-letter country code resolves to a released style", () => {
   const released = new Set<string>(RELEASED_CITATION_STYLE_IDS);

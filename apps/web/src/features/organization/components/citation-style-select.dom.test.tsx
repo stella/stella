@@ -28,7 +28,9 @@ const show = (settings: Parameters<typeof organizationStyleChoices>[0]) => {
         {...organizationStyleChoices(settings)}
         disabled={false}
         disabledReason=""
-        onChange={(next) => stored.push(next)}
+        onChange={(next) => {
+          stored.push(next);
+        }}
       />
     </IntlProvider>,
   );

@@ -140,6 +140,11 @@ describe.skipIf(!enabled)("account deletion personal records", () => {
           userId: targetUserId,
           preference: "Personal billing preference",
         });
+        await tx.insert(citationStyleUserChoices).values({
+          organizationId,
+          userId: targetUserId,
+          style: "oscola",
+        });
       });
       await rootDb.insert(savedSearches).values({
         id: createSafeId<"savedSearch">(),
@@ -169,11 +174,6 @@ describe.skipIf(!enabled)("account deletion personal records", () => {
         organizationId,
         registry: "ares",
         formatId,
-      });
-      await rootDb.insert(citationStyleUserChoices).values({
-        userId: targetUserId,
-        organizationId,
-        style: "oscola",
       });
       await rootDb.insert(userProfessionalUseAcceptances).values({
         userId: targetUserId,
@@ -249,12 +249,17 @@ describe.skipIf(!enabled)("account deletion personal records", () => {
             .select({ userId: billingDraftUserSettings.userId })
             .from(billingDraftUserSettings)
             .where(eq(billingDraftUserSettings.userId, targetUserId)),
+          citationStyles: await tx
+            .select({ style: citationStyleUserChoices.style })
+            .from(citationStyleUserChoices)
+            .where(eq(citationStyleUserChoices.userId, targetUserId)),
         };
       });
       expect(remaining).toEqual({
         notes: [{ id: sharedNoteId, visibility: "shared" }],
         narratives: [],
         billingSettings: [],
+        citationStyles: [],
       });
       expect(
         await rootDb
@@ -267,12 +272,6 @@ describe.skipIf(!enabled)("account deletion personal records", () => {
           .select({ formatId: templateLookupFormatUserDefaults.formatId })
           .from(templateLookupFormatUserDefaults)
           .where(eq(templateLookupFormatUserDefaults.userId, targetUserId)),
-      ).toEqual([]);
-      expect(
-        await rootDb
-          .select({ style: citationStyleUserChoices.style })
-          .from(citationStyleUserChoices)
-          .where(eq(citationStyleUserChoices.userId, targetUserId)),
       ).toEqual([]);
       expect(
         await rootDb

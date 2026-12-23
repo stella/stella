@@ -20,6 +20,10 @@ const config = {
   // not a floor under a missing one.
   permissions: { workspace: ["read"] },
   accountAccess: ACCOUNT_ACCESS.sandbox,
+  aggregateMutation: {
+    type: "independent",
+    reason: "Upserts or deletes the caller's one preference row.",
+  },
   realtime: noResourceSetUpdates(
     "Only the caller's own copies read it, and their settings query takes the answer",
   ),

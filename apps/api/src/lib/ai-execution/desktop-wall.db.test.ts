@@ -522,10 +522,10 @@ const chartDecisions = (kind: "bar" | "line") => {
   };
 };
 
-/** What the cloud answers each structured kind with: the one its schema takes. */
 /** The one name the proof's book prints. */
 const TITLE_PAGE_NAME = "Institute of Fictional Law";
 
+/** What the cloud answers each structured kind with: the one its schema takes. */
 const CLOUD_OBJECTS: readonly unknown[] = [
   { people: [], placeOfPublication: null },
   CLOUD_DESCRIPTION,
