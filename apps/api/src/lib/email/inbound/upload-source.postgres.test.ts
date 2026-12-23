@@ -4,8 +4,10 @@ import { eq, sql } from "drizzle-orm";
 
 import { DATA_BOX_MESSAGE_MIME_TYPE } from "@stll/api-contract/data-box";
 import { EML_MIME_TYPE, MSG_MIME_TYPE } from "@stll/api-contract/mime-types";
+import { settledWithin } from "@stll/test-kit";
 
 import { member, organization, user } from "@/api/db/auth-schema";
+import type { ScopedDb } from "@/api/db/safe-db-types";
 import {
   correspondence,
   correspondenceAttachments,
@@ -38,10 +40,13 @@ import {
   mintAuthProviderId,
   mintAuthProviderIdValue,
 } from "@/api/tests/helpers/auth-provider-id";
+import { withContendingWriters } from "@/api/tests/helpers/contending-writers";
 import { deleteOrganizationsForTest } from "@/api/tests/helpers/organization-deletion";
 
 const databaseUrl = process.env["DATABASE_URL"];
 const runPostgresTests = process.env["STELLA_RUN_POSTGRES_TESTS"] === "true";
+
+const NOTICE_TIMEOUT_MS = 10_000;
 
 type FilingOptions = Parameters<typeof fileUploadedMail>[0];
 
@@ -767,6 +772,120 @@ if (!databaseUrl || !runPostgresTests) {
         reason: "not_email",
       });
       expect(await records()).toHaveLength(1);
+    });
+
+    test("a filing notice waits for a writer that holds the document", async () => {
+      await withContendingWriters(databaseUrl, async (writers) => {
+        const entityId = createSafeId<"entity">();
+        const versionId = createSafeId<"entityVersion">();
+        const sourceFileId = `source-${versionId}`;
+        await testDb.insert(entities).values({
+          id: entityId,
+          workspaceId: ids.wsA1,
+          name: "Letter without a sender",
+          createdBy: ids.userA1,
+        });
+        await testDb.insert(entityVersions).values({
+          id: versionId,
+          workspaceId: ids.wsA1,
+          entityId,
+          versionNumber: 1,
+          createdBy: ids.userA1,
+        });
+        await testDb.insert(fields).values({
+          id: createSafeId<"field">(),
+          workspaceId: ids.wsA1,
+          entityVersionId: versionId,
+          propertyId: ids.filePropertyA1,
+          content: {
+            type: "file",
+            id: sourceFileId,
+            mimeType: EML_MIME_TYPE,
+            fileName: "letter",
+            sizeBytes: 128,
+            pdfFileId: null,
+            sha256Hex: "a".repeat(64),
+            encrypted: false,
+            version: 1,
+          },
+        });
+        await testDb
+          .update(entities)
+          .set({ currentVersionId: versionId })
+          .where(eq(entities.id, entityId));
+
+        const file = async (scopedDbForSource: () => ScopedDb) =>
+          await fileUploadedMail({
+            database: testDb,
+            scope: {
+              organizationId: ids.orgA,
+              workspaceId: ids.wsA1,
+              entityId,
+            },
+            sourceFileId,
+            mimeType: EML_MIME_TYPE,
+            bytes: new TextEncoder().encode("Subject: Draft\r\n\r\nBody")
+              .buffer,
+            scopedDbForUploader: ({ userId }) =>
+              createScopedDb(testDb, [ids.wsA1], ids.orgA, userId),
+            scopedDbForSource,
+          });
+        const refused = { status: "skipped", reason: "no_sender" };
+
+        // The notice is the last transaction of a refused filing.
+        let transactions = 0;
+        const first = await file(() => {
+          transactions += 1;
+          return createScopedDb(testDb, [ids.wsA1], ids.orgA, null);
+        });
+        expect(first.isOk() && first.value).toEqual(refused);
+
+        const reached = Promise.withResolvers<undefined>();
+        const proceed = Promise.withResolvers<undefined>();
+        let opened = 0;
+        const second = async () =>
+          await file(() => {
+            opened += 1;
+            const run = createScopedDb(
+              markRlsDatabase(writers.waiter.db),
+              [ids.wsA1],
+              ids.orgA,
+              null,
+            );
+            if (opened !== transactions) {
+              return run;
+            }
+            return async (work) => {
+              reached.resolve(undefined);
+              await proceed.promise;
+              return await run(work);
+            };
+          });
+        await writers.race(async ({ block }) => {
+          const filing = second();
+          await settledWithin(reached.promise, {
+            description: "the filing to reach its notice",
+            timeoutMs: NOTICE_TIMEOUT_MS,
+          });
+          await writers.holder.db.transaction(async (tx) => {
+            await tx
+              .select({ id: entities.id })
+              .from(entities)
+              .where(eq(entities.id, entityId))
+              .for("update");
+            await block(async () => {
+              proceed.resolve(undefined);
+              const outcome = await filing;
+              expect(outcome.isOk() && outcome.value).toEqual(refused);
+            });
+          });
+        });
+        const [version] = await testDb
+          .select({ refusal: entityVersions.emailFilingRefusal })
+          .from(entityVersions)
+          .where(eq(entityVersions.id, versionId));
+        expect(version?.refusal).toEqual({ sourceFileId, reason: "no_sender" });
+      });
     });
   });
 }

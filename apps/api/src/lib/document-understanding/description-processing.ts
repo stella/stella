@@ -21,6 +21,7 @@ import {
   claimDocumentProcessingAttempt,
   deferDocumentProcessingAttempt,
   failDocumentProcessingAttempt,
+  lockRunDocument,
 } from "@/api/lib/document-processing-retry";
 import { descriptionRunBell } from "@/api/lib/document-understanding/description-bell";
 import { executeDescriptionRun } from "@/api/lib/document-understanding/description-run";
@@ -128,16 +129,16 @@ export const processDocumentDescriptionRun = async ({
   executeDescription?: typeof executeDescriptionRun;
 }): Promise<void> => {
   const claimToken = Bun.randomUUIDv7();
-  const run = await withAggregateTransaction(
-    database,
-    async (tx) =>
-      await claimDocumentProcessingAttempt({
-        database: tx,
-        runId,
-        claimToken,
-        now: new Date(),
-        kinds: DOCUMENT_DESCRIPTION_WORKER_KINDS,
-      }),
+  const run = await withAggregateTransaction(database, async (tx) =>
+    (await lockRunDocument(tx, runId)) === null
+      ? null
+      : await claimDocumentProcessingAttempt({
+          database: tx,
+          runId,
+          claimToken,
+          now: new Date(),
+          kinds: DOCUMENT_DESCRIPTION_WORKER_KINDS,
+        }),
   );
   if (!run) {
     return;
@@ -156,6 +157,7 @@ export const processDocumentDescriptionRun = async ({
     ).then((attempt) => attempt.andThen((outcome) => outcome));
     if (Result.isError(settled)) {
       await failDocumentProcessingAttempt({
+        document: "lock",
         database,
         runId,
         claimToken,

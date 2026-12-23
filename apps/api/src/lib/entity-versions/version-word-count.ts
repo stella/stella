@@ -4,11 +4,7 @@ import { and, asc, eq, inArray, isNull, lt, lte, or } from "drizzle-orm";
 import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
 
 import { rootDb } from "@/api/db/root";
-import {
-  documentProcessingRuns,
-  entities,
-  entityVersions,
-} from "@/api/db/schema";
+import { documentProcessingRuns, entityVersions } from "@/api/db/schema";
 import type { RootDatabase, Transaction } from "@/api/db/types";
 import { captureError, detached } from "@/api/lib/analytics/capture";
 import type { SafeId } from "@/api/lib/branded-types";
@@ -26,6 +22,7 @@ import {
   claimDocumentProcessingAttempt,
   DOCUMENT_PROCESSING_RETRY_TRANSITIONS,
   failDocumentProcessingAttempt,
+  lockRunDocument,
 } from "@/api/lib/document-processing-retry";
 import { withRunSource } from "@/api/lib/document-understanding/run-source";
 import {
@@ -92,26 +89,6 @@ const countWords = async ({
         include: COUNTED_SCOPES,
       }),
     );
-  });
-
-type LockCountedDocumentOptions = {
-  tx: Transaction;
-  run: Pick<WordCountRun, "entityId" | "workspaceId">;
-};
-
-/**
- * Every writer of a document takes its row before a version or a run of it.
- * The feature gate share-locks the document whenever a version or a run is
- * written, so a count that wrote either first would hold it while waiting for
- * the document, against a dispatch that holds the document and waits for it.
- */
-const lockCountedDocument = async ({ tx, run }: LockCountedDocumentOptions) =>
-  await withAggregateRowQuery({
-    tx,
-    aggregate: "entity",
-    id: { id: run.entityId, workspaceId: run.workspaceId },
-    mode: "share",
-    select: (lockTx) => lockTx.select({ id: entities.id }).from(entities),
   });
 
 type SettleOptions = {
@@ -218,25 +195,13 @@ const claimWordCount = async ({
   now,
 }: ClaimOptions) =>
   await withAggregateTransaction(database, async (tx) => {
-    const [context] = await tx
-      .select({
-        id: documentProcessingRuns.id,
-        entityId: documentProcessingRuns.entityId,
-        workspaceId: documentProcessingRuns.workspaceId,
-      })
-      .from(documentProcessingRuns)
-      .where(eq(documentProcessingRuns.id, runId))
-      .limit(1);
-    if (context === undefined) {
-      return null;
-    }
-    const document = await lockCountedDocument({ tx, run: context });
-    if (document.status !== "locked") {
+    const document = await lockRunDocument(tx, runId);
+    if (document === null) {
       return null;
     }
     await requeueDueRetry({
       tx,
-      run: { id: context.id, workspaceId: context.workspaceId },
+      run: { id: runId, workspaceId: document.workspaceId },
       now,
     });
     const run = await claimDocumentProcessingAttempt({
@@ -278,8 +243,7 @@ const storeCounts = async ({
   now,
 }: StoreCountsOptions): Promise<void> => {
   await withAggregateTransaction(database, async (tx) => {
-    const document = await lockCountedDocument({ tx, run });
-    if (document.status !== "locked") {
+    if ((await lockRunDocument(tx, run.id)) === null) {
       return;
     }
     const claim = await withAggregateRowQuery({
@@ -374,6 +338,7 @@ export const processVersionWordCount = async ({
   });
   if (Result.isError(counted)) {
     await markRunFailed({
+      document: "lock",
       claimToken,
       database,
       error: counted.error,
@@ -423,6 +388,7 @@ const releaseLostClaims = async ({
     }
     // db-await-in-loop: a bounded batch of claims lost to a stopped process
     await failDocumentProcessingAttempt({
+      document: "lock",
       database,
       runId: id,
       claimToken: claimedBy,

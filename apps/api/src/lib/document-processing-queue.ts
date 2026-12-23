@@ -124,6 +124,7 @@ import {
   failDocumentProcessingAttempt,
   failExhaustedQueuedRun,
 } from "@/api/lib/document-processing-retry";
+import type { RunDocumentAccess } from "@/api/lib/document-processing-retry";
 import {
   stageAssignedReading,
   takeAssignedReading,
@@ -1821,6 +1822,7 @@ export const processDocumentProcessingRun = async (
         markRunFailed({
           claimToken,
           database,
+          document: leased ? "out-of-reach" : "lock",
           error: processingResult.error,
           run,
         }),
@@ -1873,11 +1875,13 @@ const reportDocumentProcessingRunFailure = ({
 export const markRunFailed = async ({
   claimToken,
   database,
+  document,
   error,
   run,
   now = new Date(),
 }: {
   claimToken: string;
+  document: RunDocumentAccess;
   database: typeof rootDb;
   error: unknown;
   run: typeof documentProcessingRuns.$inferSelect;
@@ -1886,6 +1890,7 @@ export const markRunFailed = async ({
   const failureCode = documentProcessingFailureCode(error);
   const safeError = sanitizeErrorForOutput(error);
   const outcome = await failDocumentProcessingAttempt({
+    document,
     database,
     runId: run.id,
     claimToken,
@@ -2994,7 +2999,6 @@ const recoverRetryableOcrFailures = async (
       const outcome = await failExhaustedQueuedRun({
         database: dependencies.database,
         runId: run.id,
-        workspaceId: run.workspaceId,
         now,
       });
       if (outcome === null) {
@@ -3173,6 +3177,7 @@ const recoverFailedSearchIndex = async (
       );
       const safeError = sanitizeErrorForOutput(error);
       await failDocumentProcessingAttempt({
+        document: "lock",
         database: dependencies.database,
         runId: id,
         claimToken,
@@ -3445,6 +3450,7 @@ const recoverStaleDocumentProcessingRuns = async (
         return null;
       }
       return await failDocumentProcessingAttempt({
+        document: "lock",
         database: dependencies.database,
         runId: run.id,
         claimToken: run.claimedBy,
