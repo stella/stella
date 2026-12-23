@@ -131,12 +131,17 @@ test(
 
     // Open the archived matter, verify read-only banner and restore it.
     await page.goto(`/workspaces/${matter.id}`, { waitUntil: "commit" });
+    const archivedMain = page.getByRole("main");
     await expect(
-      page.getByText("This matter is archived and read-only.", { exact: true }),
+      archivedMain.getByText("This matter is archived and read-only.", {
+        exact: true,
+      }),
     ).toBeVisible(ready);
-    await expect(page.getByText(REFERENCE, { exact: true })).toBeVisible(ready);
     await expect(
-      page.getByText(client.displayName, { exact: true }),
+      archivedMain.getByText(REFERENCE, { exact: true }),
+    ).toBeVisible(ready);
+    await expect(
+      archivedMain.getByText(client.displayName, { exact: true }),
     ).toBeVisible(ready);
 
     const unarchiveButton = page.getByRole("button", {

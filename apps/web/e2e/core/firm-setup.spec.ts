@@ -179,8 +179,22 @@ test(
       ]);
 
       await page.reload({ waitUntil: "commit" });
-      await expect(page.getByDisplayValue(DOC_TYPE_OWNER)).toBeVisible(ready);
-      await expect(page.getByDisplayValue(DOC_TYPE_ADMIN)).toBeVisible(ready);
+      const typeNameInputs = page.getByRole("textbox", {
+        name: "Document type name",
+        exact: true,
+      });
+      await expect(typeNameInputs.first()).toBeVisible(ready);
+      await expect
+        .poll(
+          async () =>
+            await typeNameInputs.evaluateAll((elements) =>
+              elements.map((element) =>
+                element instanceof HTMLInputElement ? element.value : "",
+              ),
+            ),
+          ready,
+        )
+        .toEqual(expect.arrayContaining([DOC_TYPE_OWNER, DOC_TYPE_ADMIN]));
       await expect
         .poll(async () => {
           const types = await apiGet<DocumentTypes>(request, "/document-types");

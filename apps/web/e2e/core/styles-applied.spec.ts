@@ -147,7 +147,11 @@ test(
     await styleDialog
       .getByRole("textbox", { name: "Name", exact: true })
       .fill(STYLE_SET_NAME);
-    await styleDialog.locator('input[type="file"]').setInputFiles({
+    const [styleChooser] = await Promise.all([
+      page.waitForEvent("filechooser", ready),
+      styleDialog.getByRole("button", { name: /Choose file/u }).click(ready),
+    ]);
+    await styleChooser.setFiles({
       name: "chambers-serif.docx",
       mimeType: DOCX_MIME_TYPE,
       buffer: styleBuffer,
@@ -176,7 +180,13 @@ test(
     await letterheadDialog
       .getByRole("textbox", { name: "Letterhead name", exact: true })
       .fill(LETTERHEAD_NAME);
-    await letterheadDialog.locator('input[type="file"]').setInputFiles({
+    const [letterheadChooser] = await Promise.all([
+      page.waitForEvent("filechooser", ready),
+      letterheadDialog
+        .getByRole("button", { name: /Choose file/u })
+        .click(ready),
+    ]);
+    await letterheadChooser.setFiles({
       name: "chambers-letterhead.docx",
       mimeType: DOCX_MIME_TYPE,
       buffer: letterheadBuffer,

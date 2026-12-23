@@ -72,10 +72,12 @@ test(
     const matter = await createTestWorkspace(request, "litigation-prep", {
       memberUserIds: [member.userId, secondColleague.user.id],
     });
+    // Seeded by the colleague so they are the active accountable owner under
+    // governed workflow while still unassigned as a collaborator.
     const createdTask = await apiPut<ApiOk<"v1/tasks/:workspaceId", "put">>(
-      request,
+      member.api,
       `/tasks/${matter.id}`,
-      { name: TASK_NAME, ownerUserId: member.userId },
+      { name: TASK_NAME },
     );
 
     const readTask = async (api = request) =>
