@@ -882,24 +882,25 @@ const findExistingDecisionTx = async (
   // release may adopt a legacy null-id row, but only after proving which
   // publisher document produced it. A docket can publish siblings, so
   // encounter order is not identity.
-  const legacyCandidates =
-    identified ||
-    repairIdentified ||
-    !observed.sourceDocumentId ||
-    claimedDecisionId !== undefined
-      ? []
-      : await tx.query.caseLawDecisions.findMany({
-          where: {
-            sourceId: { eq: sourceId },
-            caseNumber: { in: legacyCaseNumbers },
-            language: observed.language,
-            sourceDocumentId: { isNull: true },
-          },
-          columns: IDENTITY_COLUMNS,
-          extras: IDENTITY_EXTRAS,
-          orderBy: { id: "asc" },
-          limit: MAX_LEGACY_DOCKET_CANDIDATES,
-        });
+  const readLegacyCandidates = async (
+    after: SafeId<"caseLawDecision"> | null,
+  ) =>
+    await tx.query.caseLawDecisions.findMany({
+      where: {
+        sourceId: { eq: sourceId },
+        caseNumber: { in: legacyCaseNumbers },
+        language: observed.language,
+        sourceDocumentId: { isNull: true },
+        ...(after === null ? {} : { id: { gt: after } }),
+      },
+      columns: IDENTITY_COLUMNS,
+      extras: IDENTITY_EXTRAS,
+      orderBy: { id: "asc" },
+      limit: MAX_LEGACY_DOCKET_CANDIDATES,
+    });
+  type LegacyCandidate = Awaited<
+    ReturnType<typeof readLegacyCandidates>
+  >[number];
   // ECLIs compare as identifiers do, case and separators aside. Each legacy
   // candidate is proved alone: siblings share the docket that found them, and
   // only a URL holding the document id overrides a contradicting ECLI.
@@ -909,7 +910,7 @@ const findExistingDecisionTx = async (
       return key === undefined ? [] : [key];
     },
   );
-  const legacyMatches = (legacy: (typeof legacyCandidates)[number]) => {
+  const legacyMatches = (legacy: LegacyCandidate) => {
     const legacyEcliKey =
       legacy.ecli === null ? undefined : ecliComparisonKey(legacy.ecli);
     const ecliMatches =
@@ -925,9 +926,30 @@ const findExistingDecisionTx = async (
       observed.legacySourceUrls?.includes(legacy.sourceUrl) === true;
     return ecliMatches || sourceUrlMatches;
   };
+  // A match missed here would be stored as a second decision, so the whole
+  // docket is read, a page at a time.
+  const findLegacyMatch = async (): Promise<LegacyCandidate | undefined> => {
+    let after: SafeId<"caseLawDecision"> | null = null;
+    while (true) {
+      // db-await-in-loop: keyset pages of one docket; the first is nearly always the last
+      const page: LegacyCandidate[] = await readLegacyCandidates(after);
+      const last = page.at(-1);
+      const match = page.find(legacyMatches);
+      if (match !== undefined || last === undefined) {
+        return match;
+      }
+      after = last.id;
+    }
+  };
+  const searchesLegacy =
+    observed.sourceDocumentId !== undefined &&
+    observed.sourceDocumentId !== "" &&
+    claimedDecisionId === undefined;
   const { existing, ecliIdentity } = await settleEcliIdentityTx(tx, {
     resolved:
-      identified ?? repairIdentified ?? legacyCandidates.find(legacyMatches),
+      identified ??
+      repairIdentified ??
+      (searchesLegacy ? await findLegacyMatch() : undefined),
     claimedDecisionId,
     exactSourceIdentityCandidates,
     observed,
