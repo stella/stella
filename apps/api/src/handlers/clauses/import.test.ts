@@ -26,6 +26,7 @@ import type { TestDatabase } from "@/api/tests/security/test-utils";
 
 import { exportHandler } from "./export";
 import { importHandler } from "./import";
+import { isClauseExportPayload } from "./import-export-schema";
 
 let testDb: TestDatabase;
 let ids: TestIds;
@@ -186,6 +187,144 @@ describe("JSON and CSV Export/Import Integration", () => {
       ).toBe(0);
     },
   );
+
+  test("restores nested paths without merging identically named categories across branches", async () => {
+    const paths = [
+      ["Procurement", "Domestic", "Notice"],
+      ["Procurement", "International", "Notice"],
+      ["Procurement", "Domestic", "Notice"],
+      ["Notice"],
+    ];
+    const items = paths.map((path, index) => ({
+      title: `Category roundtrip ${index}`,
+      body: [{ text: "Body" }],
+      categoryName: "Notice",
+      categoryPath: index === 3 ? undefined : path,
+    }));
+    const file = new File(
+      [
+        JSON.stringify({
+          version: 1,
+          exportedAt: "2026-01-01T00:00:00Z",
+          clauses: items,
+        }),
+      ],
+      "clauses.json",
+    );
+    const imported = await Result.gen(() =>
+      importHandler({
+        safeDb,
+        organizationId: ids.orgA,
+        userId: ids.userA1,
+        body: { file },
+        recordAuditEvent,
+      }),
+    );
+    expect(imported.unwrap().created).toBe(items.length);
+    const rows = await testDb
+      .select({ id: clauses.id })
+      .from(clauses)
+      .where(
+        and(
+          eq(clauses.organizationId, ids.orgA),
+          inArray(
+            clauses.title,
+            items.map((item) => item.title),
+          ),
+        ),
+      );
+    const exportedIds = rows.map((row) => row.id);
+    seededClauseIds.push(...exportedIds);
+    const categories = await testDb
+      .select({ id: clauseCategories.id })
+      .from(clauseCategories)
+      .where(
+        and(
+          eq(clauseCategories.organizationId, ids.orgA),
+          inArray(clauseCategories.name, paths.flat()),
+        ),
+      );
+    seededCategoryIds.push(...categories.map((row) => row.id));
+    expect(categories).toHaveLength(6);
+    const exported = await Result.gen(() =>
+      exportHandler({
+        safeDb,
+        recordAuditEvent,
+        organizationId: ids.orgA,
+        body: { ids: exportedIds, format: "json" },
+      }),
+    );
+    const payload = await exported.unwrap().json();
+    if (!isClauseExportPayload(payload)) {
+      throw new Error("Invalid clause export");
+    }
+    expect(payload.clauses).toHaveLength(items.length);
+    for (const [index, item] of items.entries()) {
+      expect(payload.clauses).toContainEqual(
+        expect.objectContaining({
+          title: item.title,
+          categoryPath: paths[index],
+        }),
+      );
+    }
+  });
+
+  test("does not guess between duplicate siblings or leave a partial branch at capacity", async () => {
+    const duplicates = Array.from({ length: 2 }, () => ({
+      id: toSafeId<"clauseCategory">(Bun.randomUUIDv7()),
+      organizationId: ids.orgA,
+      name: "Duplicate root",
+    }));
+    await testDb.insert(clauseCategories).values(duplicates);
+    seededCategoryIds.push(...duplicates.map((row) => row.id));
+    const scope = eq(clauseCategories.organizationId, ids.orgA);
+    const before = await testDb.$count(clauseCategories, scope);
+    const items = [
+      { title: "Ambiguous root", categoryPath: ["Duplicate root"] },
+      {
+        title: "Over capacity",
+        categoryPath: Array.from(
+          { length: LIMITS.clauseCategoriesCount },
+          (_, i) => `Level ${i}`,
+        ),
+      },
+    ].map((item) => ({ ...item, body: [{ text: "Body" }] }));
+    const file = new File(
+      [
+        JSON.stringify({
+          version: 1,
+          exportedAt: "2026-01-01T00:00:00Z",
+          clauses: items,
+        }),
+      ],
+      "clauses.json",
+    );
+    const result = await Result.gen(() =>
+      importHandler({
+        safeDb,
+        organizationId: ids.orgA,
+        userId: ids.userA1,
+        body: { file },
+        recordAuditEvent,
+      }),
+    );
+    expect(result.unwrap().errors).toHaveLength(2);
+    const rows = await testDb
+      .select({ id: clauses.id, categoryId: clauses.categoryId })
+      .from(clauses)
+      .where(
+        and(
+          eq(clauses.organizationId, ids.orgA),
+          inArray(
+            clauses.title,
+            items.map((item) => item.title),
+          ),
+        ),
+      );
+    seededClauseIds.push(...rows.map((row) => row.id));
+    expect(rows.map((row) => row.categoryId)).toEqual([null, null]);
+    expect(await testDb.$count(clauseCategories, scope)).toBe(before);
+  });
 
   test("exports existing clauses to CSV when requested", async () => {
     const clauseId = toSafeId<"clause">(Bun.randomUUIDv7());
@@ -392,7 +531,9 @@ describe("JSON and CSV Export/Import Integration", () => {
     const file = new File(
       [await exportResult.value.text()],
       "clauses-roundtrip.csv",
-      { type: "text/csv" },
+      {
+        type: "text/csv",
+      },
     );
     const importResult = await Result.gen(() =>
       importHandler({
