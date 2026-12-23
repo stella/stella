@@ -324,11 +324,19 @@ export const RecordPaymentDialog = ({
   onOpenChange,
   ...form
 }: RecordPaymentDialogProps) => {
+  const t = useTranslations();
   const { id, activeOrganizationId } = useAuthenticatedUser();
   const submit = useIdempotentSubmit();
   return (
     <Dialog onOpenChange={onOpenChange} open={open}>
-      <DialogPopup className="max-w-md">
+      <DialogPopup
+        aria-label={t(
+          form.kind === "refund"
+            ? "billing.refunds.record"
+            : "billing.invoices.payments.record",
+        )}
+        className="max-w-md"
+      >
         {open && (
           <RecordPaymentForm
             key={JSON.stringify([
