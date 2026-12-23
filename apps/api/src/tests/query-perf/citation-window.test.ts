@@ -85,10 +85,10 @@ const ONE_VERSION_INCOMING_CITATIONS = 50;
 const INSERT_BATCH_SIZE = 1000;
 
 /**
- * Shared-buffer ceilings per citation-page request (`readDecisionWork` plus
- * the citation-page statement) on the 24-version fixture (measured 1,388
- * outgoing and 1,255 incoming blocks), and on a single-version decision with
- * 50 incoming citations (measured 153 blocks).
+ * Shared-buffer ceilings on the 24-version fixture (`readDecisionWork` plus
+ * the citation-page statement: measured 1,388 outgoing and 1,255 incoming
+ * blocks), and on a single-version decision with 50 incoming citations
+ * (`ownTextScope`, citation-page statement only: measured 153 blocks).
  */
 const OUTGOING_SHARED_BLOCK_BUDGET = 1750;
 const INCOMING_SHARED_BLOCK_BUDGET = 1600;
