@@ -8,6 +8,8 @@ import {
   test,
 } from "bun:test";
 import { and, eq, inArray, sql } from "drizzle-orm";
+import { existsSync, readFileSync } from "node:fs";
+import path from "node:path";
 
 import { user as authUser } from "@/api/db/auth-schema";
 import { auditLogs, featureEnrolments, timeEntries } from "@/api/db/schema";
@@ -34,6 +36,7 @@ import {
 import type { TestIds } from "@/api/tests/security/rls-helpers";
 import type { TestDatabase } from "@/api/tests/security/test-utils";
 
+import { pagedExportRoutes } from "../../../../../scripts/export-read-rule";
 import exportCsv, { exportCsvHandler } from "./csv/export";
 import type { TimeEntryExportHandlerProps } from "./export-query";
 import exportLedes, { exportLedesHandler } from "./ledes/export";
@@ -179,6 +182,31 @@ const ledesLines = (text: string) => text.split("\n").slice(2);
 const narrativesIn = (text: string) =>
   [...text.matchAll(/Entry \d+\./gu)].map(([match]) => match);
 
+/** Every export that reads in pages, by its route file. */
+const PAGED_EXPORTS = {
+  "apps/api/src/handlers/time-entries/csv/export.ts": exportCsvHandler,
+  "apps/api/src/handlers/time-entries/ledes/export.ts": exportLedesHandler,
+  "apps/api/src/handlers/time-entries/pdf/export.ts": exportPdfHandler,
+};
+
+const bodyText = (body: string | Uint8Array) =>
+  typeof body === "string" ? body : new TextDecoder().decode(body);
+
+test("the exports checked across page borders are all exports that read in pages", () => {
+  const root = path.resolve(import.meta.dir, "../../../../..");
+  const read = (file: string) => {
+    const absolute = path.join(root, file);
+    return existsSync(absolute) ? readFileSync(absolute, "utf-8") : undefined;
+  };
+  const files = [
+    ...new Bun.Glob("apps/api/src/handlers/**/*.ts").scanSync({ cwd: root }),
+  ].filter((file) => !file.endsWith(".test.ts"));
+
+  expect(pagedExportRoutes({ files, read })).toEqual(
+    Object.keys(PAGED_EXPORTS),
+  );
+});
+
 test("every format carries each entry once across page borders inside one day", async () => {
   const seeded = [...DAYS, ...DAYS, "2031-03-03"].map((day, index) =>
     entry(day, `Entry ${String(index)}.`),
@@ -192,19 +220,16 @@ test("every format carries each entry once across page borders inside one day", 
 
   for (const pageRows of [1, 2, 4, seeded.length, seeded.length + 1]) {
     const limits = { pageRows, maxRows: seeded.length };
-    const csv = (await exportCsvHandler(props(limits))).unwrap();
+    for (const run of Object.values(PAGED_EXPORTS)) {
+      const { body, entryCount } = (await run(props(limits))).unwrap();
+      expect(narrativesIn(bodyText(body))).toEqual(expected);
+      expect(entryCount).toBe(seeded.length);
+    }
     const ledes = (await exportLedesHandler(props(limits))).unwrap();
     const pdf = (await exportPdfHandler(props(limits))).unwrap();
-
-    expect(narrativesIn(csv.body)).toEqual(expected);
-    expect(narrativesIn(ledes.body)).toEqual(expected);
-    const pdfText = new TextDecoder().decode(pdf.body);
-    expect(narrativesIn(pdfText)).toEqual(expected);
+    const pdfText = bodyText(pdf.body);
     expect(pdfText).toContain("Entries: 9");
     expect(pdfText).toContain("Total Amount: USD 90.00");
-    expect([csv, ledes, pdf].map(({ entryCount }) => entryCount)).toEqual([
-      9, 9, 9,
-    ]);
     for (const line of ledesLines(ledes.body)) {
       expect(line.split("|").slice(4, 7)).toEqual([
         "90.00",
@@ -307,7 +332,7 @@ test("a selection above what a matter holds is refused, never shortened", async 
     .insert(timeEntries)
     .values(DAYS.map((day, index) => entry(day, `Entry ${String(index)}.`)));
 
-  for (const run of [exportCsvHandler, exportLedesHandler, exportPdfHandler]) {
+  for (const run of Object.values(PAGED_EXPORTS)) {
     const result = await run(props({ pageRows: 2, maxRows: DAYS.length - 1 }));
     const error = result.isErr() ? result.error : panic("Expected a refusal");
     expect(error).toBeInstanceOf(HandlerError);
