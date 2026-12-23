@@ -424,10 +424,9 @@ export const createCreateProposalFromComments = (
         );
       }
 
-      const summary = buildSummary({
-        applied: source.comments.length,
-        generated: generation.value.object.summary,
-      });
+      const summary = generation.value.object.summary
+        .trim()
+        .slice(0, SUMMARY_MAX_CHARS);
       const commentIds = source.comments.map((comment) => comment.id);
 
       const created = yield* Result.await(
@@ -486,19 +485,6 @@ export const createCreateProposalFromComments = (
       } satisfies OwnedResult<{ id: typeof created.id; summary: string }>);
     },
   );
-
-const buildSummary = ({
-  applied,
-  generated,
-}: {
-  applied: number;
-  generated: string;
-}): string => {
-  const prefix = `Applied ${applied} ${applied === 1 ? "comment" : "comments"}: `;
-  const trimmed = generated.trim();
-  const room = Math.max(0, SUMMARY_MAX_CHARS - prefix.length);
-  return trimmed ? `${prefix}${trimmed.slice(0, room)}` : prefix.trimEnd();
-};
 
 const buildPrompt = ({
   comments,

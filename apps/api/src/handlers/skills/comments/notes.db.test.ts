@@ -282,10 +282,13 @@ test("a proposal takes up notes of every revision and leaves the draft and the p
   expect(await copies()).toEqual(before);
   expect(
     await testDb
-      .select({ body: agentSkillProposals.body })
+      .select({
+        body: agentSkillProposals.body,
+        summary: agentSkillProposals.summary,
+      })
       .from(agentSkillProposals)
       .where(eq(agentSkillProposals.skillId, skillId)),
-  ).toEqual([{ body: revised }]);
+  ).toEqual([{ body: revised, summary: "Names it." }]);
   // The notes stay open until someone settles them.
   expect(
     await testDb
