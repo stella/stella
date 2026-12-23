@@ -11,6 +11,7 @@
 // Flagged:
 //   <div className="bg-linear-to-b from-blue-100 to-white" />
 //   <div className="from-primary/20 bg-radial to-transparent" />
+//   cn("bg-linear-to-b", active && "from-blue-500"), "from-[#cae1fb]"
 //   <div className="bg-[linear-gradient(120deg,#cae1fb,transparent)]" />
 //   style={{ backgroundImage: "linear-gradient(var(--option-blue), white)" }}
 //   <linearGradient id="rays">, <LinearGradient colors={…} />
@@ -37,16 +38,64 @@ const HUE =
 /** Tokens that carry a colour, by the names the theme gives them. */
 const COLOURED_TOKEN = `option-[a-z]+|primary|accent|info|success|warning|destructive|brand|(?:${HUE})(?:-[\\d]+)?`;
 
-const GRADIENT_UTILITY = /^-?bg-(?:linear|radial|conic|gradient)(?:-|$|\/)/u;
+/** A gradient's stop needs no gradient beside it: `cn()` often holds the two
+ *  in separate strings, and nothing else takes a stop. */
 const COLOURED_STOP = new RegExp(
   `^(?:from|via|to)-(?:\\(--)?(?:color-)?(?:${COLOURED_TOKEN})(?:[\\/)]|$)`,
   "u",
 );
+const ARBITRARY_STOP = /^(?:[a-z-]+:)*(?:from|via|to)-\[(?<value>.+)\]/u;
 const GRADIENT_FUNCTION = /(?:linear|radial|conic)-gradient\(/gu;
-const COLOURED_VALUE = new RegExp(
-  `#(?![0]{3,8}\\b|[fF]{3,8}\\b)[\\da-fA-F]{3,8}\\b|--(?:color-)?(?:${COLOURED_TOKEN})\\b|\\b(?:${HUE})\\b`,
+const COLOURED_NAME = new RegExp(
+  `--(?:color-)?(?:${COLOURED_TOKEN})\\b|\\b(?:${HUE})\\b`,
   "u",
 );
+const HEX_COLOUR = /#([\da-f]{8}|[\da-f]{6}|[\da-f]{3,4})\b/giu;
+const COLOUR_FUNCTION =
+  /\b(rgba?|hsla?|hwb|lab|lch|oklab|oklch)\(([^()]*)\)/giu;
+
+/** Black, white and every grey between, at any alpha, carry no colour. */
+const hexHasHue = (digits: string): boolean => {
+  const size = digits.length > 4 ? 2 : 1;
+  const [red, green, blue] = [0, 1, 2].map((channel) =>
+    digits.slice(channel * size, (channel + 1) * size).toLowerCase(),
+  );
+  return red !== green || green !== blue;
+};
+
+/** Whether a colour function with plain numbers names a hue. One built from
+ *  variables is judged by their names. */
+const functionHasHue = (name: string, values: string): boolean => {
+  const [first = 0, second = 0, third = 0] = values
+    .split(/[\s,/_]+/u)
+    .filter((part) => part !== "")
+    .map((part) => Number.parseFloat(part));
+  if ([first, second, third].some((part) => Number.isNaN(part))) {
+    return false;
+  }
+  switch (name.toLowerCase()) {
+    case "rgb":
+    case "rgba":
+      return first !== second || second !== third;
+    case "hwb":
+      return second + third < 100;
+    case "lab":
+    case "oklab":
+      return second !== 0 || third !== 0;
+    // hsl's saturation and lch's chroma both stand second.
+    default:
+      return second !== 0;
+  }
+};
+
+const namesColour = (value: string): boolean =>
+  COLOURED_NAME.test(value) ||
+  [...value.matchAll(HEX_COLOUR)].some(([, digits = ""]) =>
+    hexHasHue(digits),
+  ) ||
+  [...value.matchAll(COLOUR_FUNCTION)].some(([, name = "", values = ""]) =>
+    functionHasHue(name, values),
+  );
 
 /** The text of each gradient function in `value`, to its closing bracket. */
 const gradientFunctions = (value: string): string[] =>
@@ -70,16 +119,16 @@ const gradientFunctions = (value: string): string[] =>
 const GRADIENT_ELEMENT = /^(?:linear|radial)gradient$/iu;
 const GRADIENT_MARKUP = /<(?:linear|radial)gradient\b/iu;
 
-const paintsColour = (value: string): boolean => {
-  if (gradientFunctions(value).some((text) => COLOURED_VALUE.test(text))) {
-    return true;
-  }
-  const utilities = value.split(SPLIT).map((token) => classBaseName(token));
-  return (
-    utilities.some((utility) => GRADIENT_UTILITY.test(utility)) &&
-    utilities.some((utility) => COLOURED_STOP.test(utility))
-  );
+const isColouredStop = (token: string): boolean => {
+  const arbitrary = ARBITRARY_STOP.exec(token)?.groups?.["value"];
+  return arbitrary === undefined
+    ? COLOURED_STOP.test(classBaseName(token))
+    : namesColour(arbitrary);
 };
+
+const paintsColour = (value: string): boolean =>
+  gradientFunctions(value).some((text) => namesColour(text)) ||
+  value.split(SPLIT).some((token) => isColouredStop(token));
 
 export default {
   meta: { name: "no-coloured-gradient" },

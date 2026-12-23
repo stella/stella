@@ -34,11 +34,10 @@ type OgCardOptions = {
 };
 
 /**
- * Truecolor PNG, ~540 kB at maximum zlib level. The card is mostly a soft
- * gradient, and palette quantization (Bun.Image, 128 or 256 colours)
- * posterizes it into visible contour bands; its dither option smears the
- * headline instead of hiding them. The size is the price of a smooth gradient
- * until a quantizer with a working error-diffusion pass is available.
+ * Truecolor PNG at maximum zlib level. The rays are soft gradients, and
+ * palette quantization (Bun.Image, 128 or 256 colours) posterizes them into
+ * visible contour bands; its dither option smears the headline instead of
+ * hiding them.
  */
 export const renderOgCard = async (options: OgCardOptions): Promise<Buffer> => {
   const face = CARD_FACES[options.direction ?? "ltr"];

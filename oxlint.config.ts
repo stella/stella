@@ -5388,6 +5388,8 @@ const config = {
       excludeFiles: [
         // The sign-in sky, whose colours the web's `data-sky` rules own.
         "apps/mobile/src/components/auth-backdrop-view.tsx",
+        // The product pages' scenes still stand on a faint wash of their own.
+        "apps/landing/src/components/react/previews/CliMcpPreview.tsx",
         // Third-party logos keep their owners' colours.
         "packages/ui/src/components/brand-icons.tsx",
         "packages/ui/src/components/fluted-glass.shared.ts",

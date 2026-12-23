@@ -2,8 +2,8 @@
 // phone's bundled image, the installers' backgrounds and the shared link card.
 //
 // `fluted-glass.shared.ts` is the only drawing of the glass. The record beside
-// this script says which drawing each picture was rendered from, and
-// `brand-glass-images.test.ts` fails once either side moves on alone.
+// this script says which drawing and which layout each picture was rendered
+// from, and `brand-glass-images.test.ts` fails once any of them moves on alone.
 //
 // Usage (needs `rsvg-convert` and `ffmpeg`):
 //   bun scripts/brand-glass-images.ts --write   render every picture
@@ -40,17 +40,34 @@ export const GLASS_IMAGES = [
   "apps/landing/public/images/og-card.png",
 ] as const;
 
-/** The drawing and the pictures as they are now. */
-export const readGlassRecord = async () => ({
-  artwork: sha256Hex(flutedGlassSvg()),
-  images: Object.fromEntries(
+/** Everything besides the drawing that decides how a picture looks. */
+const LAYOUTS = [
+  "apps/desktop/dmg/background.svg",
+  "apps/desktop/dmg/render-background.sh",
+  "apps/desktop/nsis/render-images.sh",
+  "apps/desktop/nsis/stella-wordmark.svg",
+  "apps/landing/public/brand/stella-wordmark.svg",
+  "apps/landing/scripts/render-og-card.ts",
+  "apps/landing/src/lib/og-card-text.ts",
+  "apps/landing/src/lib/og-card.ts",
+] as const;
+
+const hashes = async (files: readonly string[]) =>
+  Object.fromEntries(
     await Promise.all(
-      GLASS_IMAGES.map(async (image) => [
-        image,
-        sha256Hex(await Bun.file(path.join(REPOSITORY, image)).arrayBuffer()),
+      files.map(async (file) => [
+        file,
+        sha256Hex(await Bun.file(path.join(REPOSITORY, file)).arrayBuffer()),
       ]),
     ),
-  ),
+  );
+
+/** The drawing, the layouts and the pictures as they are now. */
+export const readGlassRecord = async () => ({
+  artwork: sha256Hex(flutedGlassSvg()),
+  images: await hashes(GLASS_IMAGES),
+  layouts: await hashes(LAYOUTS),
+  phone: PHONE_SIZE,
 });
 
 const run = (command: readonly string[], stdin?: string) => {

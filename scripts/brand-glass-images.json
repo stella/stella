@@ -6,5 +6,19 @@
     "apps/desktop/dmg/background@2x.png": "81046210a23e1e7991fcd9c188b76d15f6ec44f09633c7b8477c4b74e2caef5d",
     "apps/desktop/nsis/sidebar.bmp": "f27fb3742f710a6afc3efbe3b3682101b168d53b0fdd72d22ece9f5125797358",
     "apps/landing/public/images/og-card.png": "f07d27e44dd10d5e87d27879bfebad9aae87f0765bc7cd54ac2e76a694e71b28"
+  },
+  "layouts": {
+    "apps/desktop/dmg/background.svg": "aea95723f8140818df3dc773585b3970476fafcfe886038b11620a1d71847861",
+    "apps/desktop/dmg/render-background.sh": "4d34d3a4c2b7109aa507abcc4fda94ae6b130e6c6ef66d2a82983b71ed159e80",
+    "apps/desktop/nsis/render-images.sh": "525d2c9aafd1a42a52009876ad26dc00b8a9f5debf805cee94a9b26038d7d8d7",
+    "apps/desktop/nsis/stella-wordmark.svg": "88a166d78b584cca1dcb7d126e1c319409fbcc90f6c4c982c31f966caab59051",
+    "apps/landing/public/brand/stella-wordmark.svg": "88a166d78b584cca1dcb7d126e1c319409fbcc90f6c4c982c31f966caab59051",
+    "apps/landing/scripts/render-og-card.ts": "5b79c84566fad55d5532ac29c077f464bf5691f615d858203ac79d7c58497cb5",
+    "apps/landing/src/lib/og-card-text.ts": "8e12442da9afe8a759e8f62f73bb2be8a8541178fac58e4a8fb5b02fba327741",
+    "apps/landing/src/lib/og-card.ts": "12ceace53ae9517c4ef9c4d3eca049fe9d71209826185f30f9b716c43c4ede54"
+  },
+  "phone": {
+    "height": 1688,
+    "width": 780
   }
 }

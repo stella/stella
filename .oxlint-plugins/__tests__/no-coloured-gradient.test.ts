@@ -17,10 +17,50 @@ describe.serial(RULE_NAME, () => {
       `export const _e = { backgroundImage: "radial-gradient(circle, var(--option-blue) 1px, transparent)" };`,
       "export const _f = `linear-gradient(to right, sky, white)`;",
       `export const _g = () => <div className={cn("flex", "bg-conic from-violet-500")} />;`,
+      `export const _h = "bg-linear-to-b from-[#4f9bd1] to-transparent";`,
+      `export const _i = "bg-linear-to-b dark:from-[var(--option-blue)]";`,
+      `export const _j = (active: boolean) => cn("bg-linear-to-b", active && "from-blue-500");`,
       "",
     ].join("\n");
 
-    expect(await lint(source)).toEqual([1, 2, 3, 4, 5, 6, 7]);
+    expect(await lint(source)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
+  });
+
+  test("reports a hue in every way CSS writes a colour", async () => {
+    const hues = [
+      "#4f9bd1",
+      "#4f9bd180",
+      "#9cf",
+      "rgb(79, 155, 209)",
+      "rgb(79 155 209 / 0.4)",
+      "hsl(205 58% 56%)",
+      "hwb(205 31% 18%)",
+      "lab(61% -9 -34)",
+      "lch(61% 35 255)",
+      "oklab(0.66 -0.05 -0.1)",
+      "oklch(0.65 0.15 240)",
+      "color-mix(in srgb, #9ecfff 28%, transparent)",
+    ];
+    const greys = [
+      "#00000080",
+      "#ffffff80",
+      "#777",
+      "rgb(0 0 0 / 0.06)",
+      "rgba(255,255,255,0.4)",
+      "hsl(0 0% 50%)",
+      "hwb(0 60% 40%)",
+      "lab(50% 0 0)",
+      "oklch(0.5 0 0)",
+      "color-mix(in oklch, var(--background) 60%, transparent)",
+    ];
+    const source = [...hues, ...greys]
+      .map(
+        (colour, index) =>
+          `export const _${index} = "linear-gradient(to top, ${colour}, transparent)";`,
+      )
+      .join("\n");
+
+    expect(await lint(source)).toEqual(hues.map((_, index) => index + 1));
   });
 
   test("reports a gradient drawn as an element", async () => {
