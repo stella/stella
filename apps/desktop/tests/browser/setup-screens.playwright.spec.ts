@@ -271,6 +271,8 @@ for (const [platform, language] of [
   test(`setup screens lead with a short title, its reason and a picture, and keep one main action in place (${platform} ${language})`, async ({
     context,
   }) => {
+    // timeout: opens every setup screen in turn, each in a window of its own.
+    test.slow();
     const places = new Set<string>();
     for (const { name, snapshot } of TOUR_SCREENS) {
       await test.step(name, async () => {
@@ -329,6 +331,8 @@ const ASKED_ON: Partial<Record<string, readonly string[]>> = {
 test("a permission is asked only on the screen of the feature that uses it", async ({
   context,
 }) => {
+  // timeout: opens every setup screen in turn, each in a window of its own.
+  test.slow();
   for (const { snapshot } of TOUR_SCREENS) {
     const page = await context.newPage();
     await openOnboardingWindow(page, snapshot, ENGLISH);
