@@ -12,7 +12,7 @@ import { useExternalSyncEffect, useLatestCallback } from "@stll/ui/effects";
 import { MessageSquareTextIcon, SparklesIcon } from "@stll/ui/icons";
 import { MenuItem, MenuPopup, MenuSeparator } from "@stll/ui/menu";
 import { OVERLAY_LAYER_CLASS_NAMES } from "@stll/ui/overlay-layer";
-import { MenuPreviewLayout, PreviewPane } from "@stll/ui/preview-pane";
+import { MenuPreviewLayout } from "@stll/ui/preview-pane";
 import { SplitButton } from "@stll/ui/split-button";
 import { cn } from "@stll/ui/utils";
 
@@ -24,6 +24,7 @@ import {
 } from "@/components/copy-split-button";
 import { readerCopyMenuBox } from "@/components/legal-reader/annotations/reader-copy-menu.logic";
 import type { ReaderCopyMenuBox } from "@/components/legal-reader/annotations/reader-copy-menu.logic";
+import { CopiedTextPreview } from "@/components/legal-reader/copied-text-preview";
 import { previewQuotation } from "@/components/legal-reader/quotation-preview.logic";
 import { isPageEscape } from "@/components/page-escape";
 import { detached } from "@/lib/detached";
@@ -155,22 +156,9 @@ export const SelectionCopyMenu = ({
                 // gets what the options leave. A citation longer than the
                 // box scrolls inside it rather than losing its last lines.
                 <>
-                  <PreviewPane className="w-full" overflow="scroll">
-                    <p className="text-foreground text-2xs leading-snug whitespace-pre-wrap">
-                      {textFor(previewMode, previewQuote).segments.map(
-                        (segment) =>
-                          segment.emphasis ? (
-                            <em key={`emphasis:${segment.text}`}>
-                              {segment.text}
-                            </em>
-                          ) : (
-                            <span key={`plain:${segment.text}`}>
-                              {segment.text}
-                            </span>
-                          ),
-                      )}
-                    </p>
-                  </PreviewPane>
+                  <CopiedTextPreview
+                    segments={textFor(previewMode, previewQuote).segments}
+                  />
                   {styleLine}
                 </>
               }
