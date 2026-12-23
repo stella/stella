@@ -976,8 +976,7 @@ const saveTimeEntryArgsSchema = nullAsAbsent(
         v.pipe(
           v.boolean(),
           v.description(
-            "Whether the entry is billable to the client; defaults to " +
-              `${TIME_ENTRY_BILLABLE_DEFAULT} when creating`,
+            `Billable to the client; new entries: ${TIME_ENTRY_BILLABLE_DEFAULT}`,
           ),
         ),
       ),

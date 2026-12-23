@@ -7671,7 +7671,7 @@ exports[`MCP registry quality (advanced surface) tool surface snapshot (name, sc
         },
         "billable": {
           "type": "boolean",
-          "description": "Whether the entry is billable to the client; defaults to true when creating"
+          "description": "Billable to the client; new entries: true"
         },
         "no_charge": {
           "type": "boolean",
@@ -16490,7 +16490,7 @@ exports[`MCP registry quality (default surface) tool surface snapshot (name, sco
         },
         "billable": {
           "type": "boolean",
-          "description": "Whether the entry is billable to the client; defaults to true when creating"
+          "description": "Billable to the client; new entries: true"
         },
         "no_charge": {
           "type": "boolean",

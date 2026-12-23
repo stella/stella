@@ -2,8 +2,8 @@
   "name": "save_time_entry",
   "nameChars": 15,
   "descriptionChars": 484,
-  "inputSchemaChars": 2051,
-  "totalChars": 2550,
-  "estimatedTokens": 1021,
-  "modelVisibleTokens": 1073
+  "inputSchemaChars": 2017,
+  "totalChars": 2516,
+  "estimatedTokens": 1007,
+  "modelVisibleTokens": 1058
 }

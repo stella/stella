@@ -136,9 +136,10 @@ export const serveTimeEntries = ({
         typeof body["billable"] === "boolean"
           ? body["billable"]
           : current.billable,
-      durationMinutes: Number(
-        body["durationMinutes"] ?? current.durationMinutes,
-      ),
+      durationMinutes:
+        typeof body["durationMinutes"] === "number"
+          ? body["durationMinutes"]
+          : current.durationMinutes,
     };
     return Response.json({ id: current.id });
   };
