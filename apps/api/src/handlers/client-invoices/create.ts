@@ -15,12 +15,12 @@ import {
   invoiceCreationError,
   newDraftSupplyDate,
 } from "@/api/lib/billing/invoice-create-operation";
+import { draftVatDate } from "@/api/lib/billing/invoice-line-vat";
 import {
   matterInvoiceCounts,
   matterInvoiceLimitRefusal,
   recalculateInvoiceTotals,
 } from "@/api/lib/billing/invoice-lines";
-import { draftVatDate } from "@/api/lib/billing/invoice-prefill";
 import { invoiceTotalMoneyResponse } from "@/api/lib/billing/response-schemas";
 import { guardRunningTimeEntries } from "@/api/lib/billing/time-entry-running";
 import { resourceIdSchema } from "@/api/lib/custom-schema";

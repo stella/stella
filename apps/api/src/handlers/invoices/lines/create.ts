@@ -16,11 +16,13 @@ import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
 import type { AuditEvent } from "@/api/lib/audit-log";
 import { UNPRICED_TIME_ENTRY_CURRENCY } from "@/api/lib/billing-constants";
 import { flatFeeInvoiceRefusal } from "@/api/lib/billing/invoice-arrangements";
+import { statedLineVatBasis } from "@/api/lib/billing/invoice-line-vat";
 import {
   checkInvoiceLineCapacity,
   expenseLineDraft,
   insertInvoiceLines,
   type InvoiceLineDraft,
+  type LineVat,
   lockDraftInvoiceForLines,
   manualLineDraft,
   recalculateInvoiceTotals,
@@ -80,8 +82,9 @@ const prepareLineInput = ({
   const vat = {
     vatRateBps,
     vatTreatment,
+    vatBasis: "stated",
     exemptionReason: exemptionReason ?? null,
-  };
+  } as const satisfies LineVat;
   if (source.type !== "manual") {
     return Result.ok({ manualDraft: null, vat });
   }
@@ -110,10 +113,7 @@ const lineCreationError = (error: HandlerError | SafeDbError) =>
 
 type ReadInvoiceLineDraftOptions = {
   source: v.InferOutput<typeof createLineBodySchema>["source"];
-  vat: Pick<
-    InvoiceLineDraft,
-    "vatRateBps" | "vatTreatment" | "exemptionReason"
-  >;
+  vat: LineVat;
   manualDraft: InvoiceLineDraft | null;
   workspaceId: SafeId<"workspace">;
   currency: string;
@@ -308,7 +308,14 @@ const createInvoiceLine = createSafeHandler(
         if (prepared.isErr()) {
           return Result.err(prepared.error);
         }
-        const draft = prepared.value;
+        const draft = {
+          ...prepared.value,
+          vatBasis: await statedLineVatBasis(tx, {
+            organizationId: session.activeOrganizationId,
+            draft: invoice,
+            rate: vat,
+          }),
+        };
 
         // The locked entry is still eligible, so its claim cannot miss.
         const events: AuditEvent[] = [];

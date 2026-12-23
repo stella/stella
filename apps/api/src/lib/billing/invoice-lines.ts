@@ -121,6 +121,7 @@ export const tLineUnit = v.pipe(
 export type LineVat = {
   vatRateBps: number;
   vatTreatment: VatTreatment;
+  vatBasis: InvoiceLineVatBasis;
   exemptionReason: string | null;
 };
 
@@ -132,6 +133,7 @@ export type LineVat = {
 const LEGACY_INVOICE_LINE_VAT = {
   vatRateBps: 0,
   vatTreatment: "domestic_vat",
+  vatBasis: "decided",
   exemptionReason: null,
 } as const satisfies LineVat;
 
@@ -204,7 +206,8 @@ const creditColumns = (credit: InvoiceLineDraft["credit"]): CreditColumns => {
   }
 };
 
-type PricedLine = InvoiceLineDraft & {
+type LineAmounts = {
+  netAmount: CentsAmount;
   vatAmount: CentsAmount;
   grossAmount: CentsAmount;
 };
@@ -369,7 +372,7 @@ export const manualLineDraft = (
 };
 
 /** The stored original line a credit-note line is drafted from. */
-export type CreditableLine = LineVat & {
+export type CreditableLine = Omit<LineVat, "vatBasis"> & {
   id: SafeId<"invoiceLine">;
   description: string;
   quantity: string;
@@ -393,8 +396,9 @@ export const creditLineDraft = (
   const vat = {
     vatRateBps: original.vatRateBps,
     vatTreatment: original.vatTreatment,
+    vatBasis: "stated",
     exemptionReason: original.exemptionReason,
-  };
+  } as const satisfies LineVat;
   switch (credit.type) {
     case "full":
       return {
@@ -443,10 +447,10 @@ const toLineInput = (line: LineAmountInput): InvoiceLineInput => ({
 });
 
 /** VAT and gross of each line, from `calculateDocumentTotals`. */
-export const priceLines = (
-  drafts: readonly InvoiceLineDraft[],
+export const priceLines = <TLine extends LineAmountInput>(
+  drafts: readonly TLine[],
   documentType: InvoiceDocumentType = "invoice",
-): Result<PricedLine[], HandlerError> => {
+): Result<(TLine & LineAmounts)[], HandlerError> => {
   const calculated = calculateDocumentTotals({
     documentType,
     lines: drafts.map(toLineInput),
@@ -457,7 +461,7 @@ export const priceLines = (
       new HandlerError({ status: 400, message: calculated.error.message }),
     );
   }
-  const priced: PricedLine[] = [];
+  const priced: (TLine & LineAmounts)[] = [];
   for (const [index, draft] of drafts.entries()) {
     const line = calculated.value.lines[index];
     if (!line) {
@@ -648,6 +652,7 @@ export const insertInvoiceLines = async (
         unitPrice: line.unitPrice,
         vatRateBps: line.vatRateBps,
         vatTreatment: line.vatTreatment,
+        vatBasis: line.vatBasis,
         exemptionReason: line.exemptionReason,
         netAmount: line.netAmount,
         vatAmount: line.vatAmount,
@@ -1287,6 +1292,8 @@ const INVOICE_LINE_OMITTED_COLUMNS = [
   "creditedLineId",
   // Internal reservation for amount credits. Only full credits release work.
   "amountCreditedLineId",
+  // Decides whether the VAT follows the invoice; the VAT itself is shown.
+  "vatBasis",
   "createdAt",
   "updatedAt",
 ] as const satisfies readonly (keyof typeof invoiceLines.$inferSelect)[];

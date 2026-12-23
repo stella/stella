@@ -3,10 +3,8 @@ import { Result } from "better-result";
 import type { Transaction } from "@/api/db/types";
 import { AUDIT_ACTION } from "@/api/lib/audit-log";
 import { billCreatedDraft } from "@/api/lib/billing/invoice-create-operation";
-import {
-  invoiceLineVat,
-  resolveInvoicePrefill,
-} from "@/api/lib/billing/invoice-prefill";
+import { invoiceLineVat } from "@/api/lib/billing/invoice-line-vat";
+import { resolveInvoicePrefill } from "@/api/lib/billing/invoice-prefill";
 
 type AppendClientMatterOptions = Omit<
   Parameters<typeof billCreatedDraft>[1],

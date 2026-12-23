@@ -608,6 +608,7 @@
       "invoiceBuyerNameMissing": "Manca il nome del cliente.",
       "invoiceBuyerVatIdMissing": "Una fattura in inversione contabile richiede la partita IVA del cliente.",
       "invoiceExemptionReasonMissing": "Ogni riga esente deve indicare la base giuridica della sua esenzione.",
+      "invoiceLineVatOutdated": "L’IVA di alcune righe non corrisponde all’emittente, al cliente e alla data della fattura. Controlla l’aliquota IVA di ogni riga, poi emetti la fattura.",
       "invoiceNumberSeriesMissing": "Configura una serie di numerazione predefinita in Serie di numerazione, nelle impostazioni dell’organizzazione, poi emetti la fattura.",
       "invoiceOriginalMissing": "Una nota di credito deve fare riferimento alla fattura emessa che rettifica.",
       "invoiceSellerAddressMissing": "Il profilo emittente deve avere un indirizzo completo: via, città e paese.",

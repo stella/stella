@@ -98,7 +98,13 @@ const completeDocument = ({
     documentType === "credit_note"
       ? { number: "2026-0001", issueDate: "2026-09-01" }
       : null,
-  lines: [{ vatTreatment: treatment, exemptionReason: "art. 43 ust. 1" }],
+  lines: [
+    {
+      vatTreatment: treatment,
+      exemptionReason: "art. 43 ust. 1",
+      vatDecision: "current",
+    },
+  ],
 });
 
 /** The document without one particular, as its record would lack it. */
@@ -204,6 +210,33 @@ test("removing any one required particular reports exactly that blocker", () => 
   );
 });
 
+test("a line whose VAT is no longer decided stops the first issue only", () => {
+  assertProperty(
+    "an outdated line stops the first issue of any document",
+    fc.property(
+      kindArbitrary,
+      fc.constantFrom("first", "reissue"),
+      fc.nat({ max: 3 }),
+      (kind, issuance, currentLines) => {
+        const document = completeDocument(kind);
+        const [line] = document.lines;
+        const complete = line ?? panic("A complete document has a line");
+        const codes = invoiceIssueBlockers({
+          ...document,
+          issuance,
+          lines: [
+            ...Array.from({ length: currentLines }, () => complete),
+            { ...complete, vatDecision: "outdated" },
+          ],
+        }).map((blocker) => blocker.code);
+        expect(codes).toEqual(
+          issuance === "first" ? ["invoice_line_vat_outdated"] : [],
+        );
+      },
+    ),
+  );
+});
+
 /** Each particular present or absent, so the evaluator decides both ways. */
 const maybe = <T>(value: T) => fc.option(fc.constant(value), { nil: null });
 
@@ -269,7 +302,11 @@ const variedDocument = ({
       taxableSupplyDate: drawn.taxableSupplyDate,
       original: drawn.original,
       lines: [
-        { vatTreatment: drawn.treatment, exemptionReason: "§ 37 ods. 1" },
+        {
+          vatTreatment: drawn.treatment,
+          exemptionReason: "§ 37 ods. 1",
+          vatDecision: "current",
+        },
       ],
     }));
 
