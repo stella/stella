@@ -257,6 +257,17 @@ describe("the runtime a surface shows now", () => {
       },
     );
 
+    test("its browser steps take no level from the computer picked since", () => {
+      const queryClient = new QueryClient();
+      const reopened = acquireFor(
+        queryClient,
+        waiting({ ...localTarget, approvals: "full_auto" }, "reopened"),
+        localComposer,
+      );
+      expect(reopened.browserGate.levelFor(CALL_ID)).toBe("ask");
+      queryClient.clear();
+    });
+
     test.each([
       { state: "was never read", read: async () => await Promise.resolve() },
       {

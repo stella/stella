@@ -41,6 +41,7 @@ import {
   CHAT_LOCAL_RUN_COMPUTER_EVENT,
   CHAT_LOCAL_RUN_REFUSAL,
   CHAT_LOCAL_RUN_STEER_EVENT,
+  CHAT_RUN_TARGET_KIND,
   chatLocalRunComputerEventSchema,
   type ChatLocalRunQuestionReply,
   type ChatLocalRunSteerEvent,
@@ -908,8 +909,8 @@ export const createChatRuntime = ({
     turnSentAt: null,
     turnsStarted,
   };
-  // The level of the thread's turns as the server stored it: a turn this
-  // page did not send, or one sent naming no target, runs at it.
+  // The level of the thread's turns as the server stored it: a send naming no
+  // target runs at it.
   const storedApprovals =
     storedRunTarget?.approvals ?? DESKTOP_RUNNER_DEFAULT_APPROVAL_MODE;
   const browserGate: ChatBrowserGate = {
@@ -918,7 +919,11 @@ export const createChatRuntime = ({
       const turn = browserTurnId(snapshot.messages, toolCallId);
       return (
         (turn === null ? null : browserTurnLevel(key.threadId, turn)) ??
-        storedApprovals
+        // Not sent from this tab. The page's browser steps are stella's, and a
+        // computer's level says nothing about those.
+        (storedRunTarget?.kind === CHAT_RUN_TARGET_KIND.cloud
+          ? storedRunTarget.approvals
+          : DESKTOP_RUNNER_DEFAULT_APPROVAL_MODE)
       );
     },
   };

@@ -1,6 +1,7 @@
 import { useSyncExternalStore } from "react";
 
 import { panic } from "better-result";
+import * as v from "valibot";
 
 import {
   BROWSER_CONTROL_ERROR_CODE,
@@ -14,9 +15,17 @@ import {
   type BrowserStepDecision,
   decideBrowserStep,
 } from "@stll/api-contract/browser-step-gate";
-import type { DesktopRunnerApprovalMode } from "@stll/api-contract/desktop-runner";
+import {
+  DESKTOP_RUNNER_APPROVAL_MODES,
+  type DesktopRunnerApprovalMode,
+} from "@stll/api-contract/desktop-runner";
 
-import { onStorageOwnerChange } from "@/lib/account/user-scoped-storage";
+import { browserStateStorage } from "@/lib/account/browser-storage";
+import {
+  onStorageOwnerChange,
+  userScopedStateStorage,
+} from "@/lib/account/user-scoped-storage";
+import { readStoredJson, serializeStoredJson } from "@/lib/stored-json";
 
 /**
  * What the extension last reported about the controlled tab, which the
@@ -24,11 +33,20 @@ import { onStorageOwnerChange } from "@/lib/account/user-scoped-storage";
  * command by. Scoped to the web tab: one stella tab pairs with one
  * controlled Chrome tab, so the report lives and dies with that pairing
  * rather than with a thread. Beside it, per chat: the websites the chat has
- * been on, and the permission level each of its turns was sent with.
+ * been on, and the permission level each of its turns was sent with. The
+ * levels alone outlive a reload of the tab: a turn can still wait then, and
+ * its thread no longer says what level it was sent with once another is
+ * picked.
  */
 
 /** Turns whose permission level is kept, across every chat of the web tab. */
 const TRACKED_TURN_LEVELS = 256;
+
+const TURN_LEVELS_KEY = "stella.chat.browserTurnLevels";
+
+const storedTurnLevelsSchema = v.array(
+  v.tuple([v.string(), v.picklist(DESKTOP_RUNNER_APPROVAL_MODES)]),
+);
 
 const NO_VISITS: ReadonlySet<string> = new Set();
 
@@ -71,13 +89,29 @@ const signInAfter = (
   }
 };
 
-export const createBrowserApprovalState = () => {
+const tabStorage = userScopedStateStorage(browserStateStorage("session"));
+
+export const createBrowserApprovalState = (levelStorage = tabStorage) => {
   const listeners = new Set<() => void>();
   // The websites each chat has been on, by thread: the origins of pages the
   // extension reported for the chat's commands.
   const visited = new Map<string, Set<string>>();
   // The permission level each chat turn was sent with, by thread and turn.
   const turnLevels = new Map<string, DesktopRunnerApprovalMode>();
+  const restoreTurnLevels = () => {
+    turnLevels.clear();
+    const stored = readStoredJson(
+      levelStorage.getItem(TURN_LEVELS_KEY),
+      storedTurnLevelsSchema,
+    );
+    if (stored === null) {
+      return;
+    }
+    for (const [turn, level] of stored) {
+      turnLevels.set(turn, level);
+    }
+  };
+  restoreTurnLevels();
   // Bumped by every reset: an answer to a request sent under an earlier
   // pairing says nothing of the tab now controlled.
   let pairing = 0;
@@ -143,7 +177,7 @@ export const createBrowserApprovalState = () => {
       ownerEpoch += 1;
       pairing += 1;
       visited.clear();
-      turnLevels.clear();
+      restoreTurnLevels();
       commandsInFlight = 0;
       failureEpoch = 0;
       lastSuccessEpoch = null;
@@ -212,6 +246,7 @@ export const createBrowserApprovalState = () => {
     },
     forgetTurnLevels(): void {
       turnLevels.clear();
+      levelStorage.removeItem(TURN_LEVELS_KEY);
     },
     /** Keeps the permission level a chat turn was last sent with. */
     recordTurnLevel(
@@ -229,6 +264,10 @@ export const createBrowserApprovalState = () => {
           turnLevels.delete(oldest);
         }
       }
+      levelStorage.setItem(
+        TURN_LEVELS_KEY,
+        serializeStoredJson([...turnLevels]),
+      );
     },
     /** The level a chat turn was last sent with; null for one not sent here. */
     turnLevel(
