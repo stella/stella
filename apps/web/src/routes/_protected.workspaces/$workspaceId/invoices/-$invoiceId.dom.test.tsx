@@ -1439,6 +1439,84 @@ test.each(RECALCULATION_REPLIES)(
   },
 );
 
+test("a read already running when the VAT is recalculated does not open the draft for issuing", async () => {
+  const page = await mountStatusActions("draft", {
+    shown: { totalAmount: cents(10_000) },
+  });
+  const pageFetch = globalThis.fetch;
+  const recalculated = Promise.withResolvers<Response>();
+  const earlierRead = Promise.withResolvers<Response>();
+  const writes: string[] = [];
+  let reads = 0;
+  globalThis.fetch = Object.assign(
+    async (input: RequestInfo | URL, init?: RequestInit) => {
+      const request = new Request(input, init);
+      const { pathname } = new URL(request.url);
+      if (request.method === "POST" && pathname.endsWith("/transition")) {
+        writes.push("transition");
+        return Response.json(
+          { code: "invoice_line_vat_outdated", message: "Outdated VAT" },
+          { status: 409 },
+        );
+      }
+      if (request.method === "PATCH" && pathname.endsWith(INVOICE_ID)) {
+        writes.push("recalculate");
+        return await recalculated.promise;
+      }
+      if (request.method === "GET" && pathname.endsWith(INVOICE_ID)) {
+        if (!writes.includes("recalculate")) {
+          return Response.json({
+            ...invoice,
+            status: "draft",
+            totalAmount: cents(10_000),
+          });
+        }
+        reads += 1;
+        return reads === 1
+          ? await earlierRead.promise
+          : Response.json({ message: "Unreadable" }, { status: 503 });
+      }
+      return await pageFetch(request);
+    },
+    { preconnect: () => undefined },
+  );
+  try {
+    await page.press(messages.billing.invoices.finalize);
+    await page.press(messages.billing.invoices.recalculateVat);
+    await waitFor(() => expect(writes).toContain("recalculate"));
+    let refreshed: Promise<void> = Promise.resolve();
+    act(() => {
+      refreshed = page.client.invalidateQueries({
+        queryKey: invoiceByIdOptions(WORKSPACE_ID, INVOICE_ID).queryKey,
+      });
+    });
+    await waitFor(() => expect(reads).toBe(1));
+    await act(async () => {
+      recalculated.resolve(Response.json({ id: INVOICE_ID }));
+    });
+    await act(async () => {
+      earlierRead.resolve(
+        Response.json({
+          ...invoice,
+          status: "draft",
+          totalAmount: cents(10_000),
+        }),
+      );
+      await refreshed;
+    });
+    await page.view.findAllByText(messages.billing.invoices.statusOutOfDate);
+    await page.settled();
+
+    const finalize = await page.findButton(messages.billing.invoices.finalize);
+    expect(finalize.getAttribute("aria-disabled")).toBe("true");
+    await page.press(messages.billing.invoices.finalize);
+    expect(writes).toEqual(["transition", "recalculate"]);
+  } finally {
+    globalThis.fetch = pageFetch;
+    page.close();
+  }
+});
+
 test("a draft refused for its VAT shows the new total after a recalculation and is not issued by it", async () => {
   const page = await mountStatusActions("draft", {
     shown: { totalAmount: cents(10_000) },
