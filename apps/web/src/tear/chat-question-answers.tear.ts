@@ -158,6 +158,8 @@ type Snap = {
   /** The questions with an answer the page never heard back about. */
   unheard: readonly string[];
   openOnServer: string | null;
+  /** The question card currently shown on the page, if any. */
+  shownQuestion: string | null;
   preparing: number;
   viewing: boolean;
   asked: number;
@@ -724,6 +726,7 @@ const chat = host<Page, Act, Act["op"], Snap>({
     isIdle: !page.runtime.getSnapshot().isLoading,
     unheard: [...page.server.unheard],
     openOnServer: page.server.open()?.requestId ?? null,
+    shownQuestion: shownQuestion(page),
     preparing: page.preparing.length,
     viewing: page.leave !== null,
     asked: page.server.asked(),
@@ -749,9 +752,9 @@ export default test<Act, Record<string, never>, { chat: typeof chat }>({
       }
     } else {
       out.push(choice<Act>({ op: "close" }, 2));
-      if (snap.viewing) {
-        out.push(choice<Act>({ op: "submit" }, 3));
-      }
+    }
+    if (snap.viewing && snap.shownQuestion !== null) {
+      out.push(choice<Act>({ op: "submit" }, 3));
     }
     if (snap.viewing) {
       out.push(choice<Act>({ op: "send" }, snap.openOnServer === null ? 1 : 3));
