@@ -1,11 +1,29 @@
 import type { WorkflowArea } from "./area";
 
-const tags = {} as const;
+const tags = { emailFiling: "@core-email-filing" } as const;
 
 export const emailArea = {
   tags,
-  required: {},
+  required: {
+    [tags.emailFiling]: [
+      "upload",
+      "navigation",
+      "correspondence-list",
+      "correspondence",
+      "entity",
+      "download",
+      "navigation",
+    ],
+  },
   writes: {},
   asks: {},
-  reads: {},
+  reads: {
+    "correspondence-list": {
+      pattern: /^GET \/v1\/workspaces\/(?<workspaceId>[^/]+)\/correspondence$/u,
+    },
+    correspondence: {
+      pattern:
+        /^GET \/v1\/workspaces\/(?<workspaceId>[^/]+)\/correspondence\/(?!address$|drops$)(?<correspondenceId>[^/]+)$/u,
+    },
+  },
 } as const satisfies WorkflowArea<typeof tags>;

@@ -7030,9 +7030,9 @@ const config = {
               // e2e infra has no app env module to route through.
               "apps/web/e2e/agent/drive.ts",
               "apps/web/e2e/helpers/api.ts",
-              // Passes its own environment on to the correspondence seed,
-              // adding the local development opt-in seeds require.
-              "apps/web/e2e/helpers/correspondence.ts",
+              // Passes its own environment on to a program of the API, adding
+              // the local development opt-in those programs require.
+              "apps/web/e2e/helpers/api-script.ts",
               // Reads E2E_API_URL (same contract as helpers/api.ts) and the
               // E2E_NETWORK_BASELINE write/rewrite mode switch; e2e infra has
               // no app env module to route through.
