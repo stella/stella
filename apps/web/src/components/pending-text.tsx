@@ -337,6 +337,7 @@ type PendingTextMessageKey =
   | "flows.runs.history"
   | "flows.runs.launch"
   | "flows.runs.selectFlow"
+  | "flows.steps.instructions"
   | "folio.listsGroup"
   | "guidance.notCaseLaw"
   | "inspector.matterPicker.allMatters"

@@ -4,6 +4,7 @@ import type { ConnectableMcpConnectorCatalog } from "@stll/api-contract/chat-con
 
 import type { SafeDbError } from "@/api/db/safe-db-types";
 import type { RequestedSkillsPrompt } from "@/api/handlers/chat/requested-skills-prompt";
+import type { ChatSkillLoadError } from "@/api/lib/agent-skills/skills";
 import { failureSink } from "@/api/lib/observability/failure";
 import { observeFailure } from "@/api/lib/observability/observe-failure";
 
@@ -12,13 +13,17 @@ const OPTIONAL_PROMPT_SOURCE_FAILED = failureSink({
   expected: [],
 });
 
-type PromptSource<TRequirement, TValue> = {
+type PromptSource<TRequirement, TValue, TError = SafeDbError> = {
   type: TRequirement;
-  load: () => Promise<Result<TValue, SafeDbError>>;
+  load: () => Promise<Result<TValue, TError>>;
 };
 
 type TurnPromptSources = {
-  requestedSkills: PromptSource<"required", RequestedSkillsPrompt>;
+  requestedSkills: PromptSource<
+    "required",
+    RequestedSkillsPrompt,
+    ChatSkillLoadError
+  >;
   connectorCatalog: PromptSource<
     "optional",
     ConnectableMcpConnectorCatalog | undefined

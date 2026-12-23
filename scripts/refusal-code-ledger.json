@@ -2675,17 +2675,7 @@
     "reason": "Predates the rule: a client refusal without a code; give it a stable code and, when a person acts on it, a web message."
   },
   {
-    "id": "require-refusal-code::apps/api/src/handlers/skills/get.ts::<module>::status 404",
-    "count": 1,
-    "reason": "Predates the rule: a client refusal without a code; give it a stable code and, when a person acts on it, a web message."
-  },
-  {
     "id": "require-refusal-code::apps/api/src/handlers/skills/list.ts::<module>::status 400",
-    "count": 1,
-    "reason": "Predates the rule: a client refusal without a code; give it a stable code and, when a person acts on it, a web message."
-  },
-  {
-    "id": "require-refusal-code::apps/api/src/handlers/skills/managed-skill.ts::loadManagedSkill::status 404",
     "count": 1,
     "reason": "Predates the rule: a client refusal without a code; give it a stable code and, when a person acts on it, a web message."
   },
@@ -2696,31 +2686,6 @@
   },
   {
     "id": "require-refusal-code::apps/api/src/handlers/skills/proposals/update.ts::<module>::status 400",
-    "count": 1,
-    "reason": "Predates the rule: a client refusal without a code; give it a stable code and, when a person acts on it, a web message."
-  },
-  {
-    "id": "require-refusal-code::apps/api/src/handlers/skills/resources/create.ts::<module>::status 400",
-    "count": 1,
-    "reason": "Predates the rule: a client refusal without a code; give it a stable code and, when a person acts on it, a web message."
-  },
-  {
-    "id": "require-refusal-code::apps/api/src/handlers/skills/resources/delete.ts::<module>::status 404",
-    "count": 1,
-    "reason": "Predates the rule: a client refusal without a code; give it a stable code and, when a person acts on it, a web message."
-  },
-  {
-    "id": "require-refusal-code::apps/api/src/handlers/skills/resources/new-resource-skill.ts::loadSkillForNewResource::status 400",
-    "count": 1,
-    "reason": "Predates the rule: a client refusal without a code; give it a stable code and, when a person acts on it, a web message."
-  },
-  {
-    "id": "require-refusal-code::apps/api/src/handlers/skills/resources/new-resource-skill.ts::loadSkillForNewResource::status 409",
-    "count": 1,
-    "reason": "Predates the rule: a client refusal without a code; give it a stable code and, when a person acts on it, a web message."
-  },
-  {
-    "id": "require-refusal-code::apps/api/src/handlers/skills/resources/update.ts::<module>::status 404",
     "count": 1,
     "reason": "Predates the rule: a client refusal without a code; give it a stable code and, when a person acts on it, a web message."
   },
@@ -2741,16 +2706,6 @@
   },
   {
     "id": "require-refusal-code::apps/api/src/handlers/skills/update.ts::<module>::status 400",
-    "count": 1,
-    "reason": "Predates the rule: a client refusal without a code; give it a stable code and, when a person acts on it, a web message."
-  },
-  {
-    "id": "require-refusal-code::apps/api/src/handlers/skills/update.ts::<module>::status 404",
-    "count": 1,
-    "reason": "Predates the rule: a client refusal without a code; give it a stable code and, when a person acts on it, a web message."
-  },
-  {
-    "id": "require-refusal-code::apps/api/src/handlers/skills/update.ts::<module>::status 409",
     "count": 1,
     "reason": "Predates the rule: a client refusal without a code; give it a stable code and, when a person acts on it, a web message."
   },
@@ -3581,7 +3536,7 @@
   },
   {
     "id": "require-refusal-code::apps/api/src/lib/agent-skills/skills.ts::resolveInstalledActiveSkill::status 404",
-    "count": 2,
+    "count": 1,
     "reason": "Predates the rule: a client refusal without a code; give it a stable code and, when a person acts on it, a web message."
   },
   {

@@ -622,7 +622,7 @@
     },
     "makeSkill": {
       "command": "Crea una skill da questa conversazione",
-      "drafted": "Bozza della skill pronta. Controllala, poi attivala.",
+      "drafted": "Bozza della skill pronta. Controllala, poi pubblicala.",
       "drafting": "Creazione della bozza di una skill da questa conversazione…",
       "emptyThread": "Invia prima un messaggio: solo dopo si potrà creare una skill dalla conversazione.",
       "failed": "Non è stato possibile creare una skill da questa conversazione",
@@ -698,7 +698,7 @@
         "providerDefault": "Predefinito",
         "xhigh": "Molto alto"
       },
-      "newModel": "Nuovi",
+      "newModel": "Nuovo",
       "premiumCost": "Costo insolitamente alto",
       "recommendedHelpDescription": "Nessun altro modello utilizzabile è allo stesso tempo più economico e meglio valutato. I modelli troppo recenti per essere valutati sono contrassegnati come Nuovo. Qualità: <link>{benchmark} di LMArena</link> ({licence}); costo: prezzi di listino.",
       "recommendedHelpLabel": "Informazioni sui modelli consigliati",
@@ -1323,6 +1323,7 @@
     "commentFromEarlierRevision": "Scritto su una revisione precedente",
     "comments": "Commenti",
     "commentsEmpty": "Seleziona il testo nel corpo per commentarlo.",
+    "exitFullScreen": "Esci da schermo intero",
     "namesFound": "Nomi trovati: {names}",
     "noNames": "Verifica completata, nessun nome trovato",
     "noRevisions": "Nessuna revisione",

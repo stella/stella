@@ -1,6 +1,7 @@
 import { panic, Result } from "better-result";
 import { and, eq, inArray, or, sql } from "drizzle-orm";
 
+import { shownSkillCopy } from "@stll/api-contract";
 import type { SkillBlindTestRefusal } from "@stll/api-contract/skill-blind-test";
 import type { PermissionInput } from "@stll/permissions";
 
@@ -17,6 +18,7 @@ import {
   skillBindingAllows,
 } from "@/api/lib/agent-skills/binding";
 import { isSkillText } from "@/api/lib/agent-skills/file-changes";
+import { memberSkillEditAccess } from "@/api/lib/agent-skills/member-edit-access";
 import { readSkillSnapshot } from "@/api/lib/agent-skills/skill-snapshot";
 import { admitsWorkspaceStatus } from "@/api/lib/auth/accessible-workspace";
 import type { SafeId } from "@/api/lib/branded-types";
@@ -161,9 +163,19 @@ export const loadBlindTestSkill = async (
   if (Result.isError(scope)) {
     return Result.err(scope.error);
   }
+  const access = await safeDb(
+    async (tx) =>
+      await memberSkillEditAccess(tx, { organizationId, skillId, userId }),
+  );
+  if (Result.isError(access)) {
+    return Result.err(access.error);
+  }
   const snapshot = await readSkillSnapshot(safeDb, {
     organizationId,
     skillId,
+    // The copy on the person's own page. A reader has none of a skill never
+    // published, which the read answers as not found.
+    state: shownSkillCopy({ access: access.value, lookAtDraft: false }),
     userId,
   });
   if (Result.isError(snapshot)) {

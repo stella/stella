@@ -1,7 +1,7 @@
 import type { RegisteredRouter, RouteIds } from "@tanstack/react-router";
 import type { StoreApi } from "zustand";
 
-import type { TaskStatus } from "@stll/api-contract";
+import type { SkillState, TaskStatus } from "@stll/api-contract";
 
 import type { ComposerSource } from "@/components/chat-editor-source";
 import type { PastedTextAttrs } from "@/components/chat-pasted-text-extension";
@@ -81,6 +81,8 @@ export type ChatTab = {
         skillName: string;
         /** The title a person reads (`useSkillLabel`); absent on older tabs. */
         skillDisplayName?: string | undefined;
+        /** `draft` runs the skill with its unpublished changes. */
+        state?: SkillState | undefined;
       }
     | undefined;
 };
@@ -154,7 +156,8 @@ export const parseSkillResourceSource = (
 };
 
 type SkillResourceTabFields = {
-  updatedAt?: string | undefined;
+  /** Names the copy of the skill `content` was read from. */
+  copyVersion?: string | undefined;
   type: "skill-resource";
   id: SkillResourceTabId;
   label: string;
@@ -179,6 +182,8 @@ type SkillResourceTabSource =
       skillId: string;
       /** The title a person reads, when it was known. */
       skillDisplayName?: string | undefined;
+      /** `draft` when the tab shows an editor the unpublished changes. */
+      state?: SkillState | undefined;
     };
 
 export type SkillResourceTab = SkillResourceTabFields & SkillResourceTabSource;
@@ -446,7 +451,7 @@ type InspectorTabsActions = {
   updateSkillResourceTabContent: (
     tabId: SkillResourceTabId,
     content: string,
-    updatedAt?: string,
+    copyVersion?: string,
     replacement?: { skillId: string },
   ) => void;
   openChat: (args: {

@@ -23,7 +23,7 @@ import type {
   SkillProposalDecision,
   SkillProposalStatus,
 } from "./skill-history.logic";
-import { useSkillWrites } from "./use-skill-writes";
+import { useProposalWrites } from "./use-proposal-writes";
 
 // The comment endpoint stores the quoted source alongside the offsets so the
 // comment survives the text moving on; it is capped server-side.
@@ -69,7 +69,7 @@ const reviewedProposalKeys = (
 
 const proposalPatch = (
   skillId: string,
-  write: ReturnType<typeof useSkillWrites>,
+  write: ReturnType<typeof useProposalWrites>,
   report: (error: Parameters<typeof toAPIError>[0]) => void,
 ) => {
   const skill = api.skills({ skillId: toSafeId<"agentSkill">(skillId) });
@@ -195,7 +195,7 @@ export const useSkillHistoryActions = (options: SkillHistoryActionsOptions) => {
     return response.data.id;
   };
 
-  const write = useSkillWrites(
+  const write = useProposalWrites(
     options.proposal?.id ?? skillId,
     options.proposal?.updatedAt,
   );
@@ -302,7 +302,7 @@ export const useSkillHistoryActions = (options: SkillHistoryActionsOptions) => {
 type ProposalDecisionWritesOptions = {
   baseConflictProposalId: string | null;
   onBaseConflict: (proposalId: string) => void;
-  write: ReturnType<typeof useSkillWrites>;
+  write: ReturnType<typeof useProposalWrites>;
   invalidate: (queryKey: readonly unknown[]) => void;
   options: SkillHistoryActionsOptions;
   report: (error: Parameters<typeof toAPIError>[0]) => void;

@@ -1,0 +1,221 @@
+import { useState } from "react";
+
+import { useQuery } from "@tanstack/react-query";
+import { useTranslations } from "use-intl";
+
+import { useAIKeyGate } from "@/components/require-ai-key";
+import { toEditorMarkdown } from "@/components/skill-body-markdown";
+import { roleOptions } from "@/lib/auth-queries";
+import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
+import {
+  skillCommentsOptions,
+  skillDetailOptions,
+  skillProposalsOptions,
+  skillRevisionOptions,
+  skillRevisionsOptions,
+} from "@/lib/knowledge/queries";
+import { organizationOptions } from "@/lib/organization/queries";
+import { type QueryView, queryView } from "@/lib/query-view.logic";
+import { useQueryViewError } from "@/lib/use-query-view";
+
+import type { SkillProposalNavigation } from "./skill-history.logic";
+import {
+  createMemberNameLookup,
+  hasDraftInstructions,
+  isProposableOrigin,
+} from "./skill-history.logic";
+import { useSkillHistoryActions } from "./use-skill-history-actions";
+
+/**
+ * What the editor pane is showing. Comparing against a revision and commenting
+ * both apply to the live body; opening a proposal replaces it entirely.
+ */
+type BodyMode =
+  | { type: "live"; compareRevisionId: string | null; commenting: boolean }
+  | { type: "proposal"; proposalId: string };
+
+const LIVE_MODE: BodyMode = {
+  type: "live",
+  compareRevisionId: null,
+  commenting: false,
+};
+
+// Stable empty list while a query has no data yet: a fresh `[]` per render
+// would defeat memoized children.
+const NO_ROWS: readonly never[] = [];
+
+const rowsOf = <TRow>(
+  view: QueryView<{ items: readonly TRow[] }, unknown>,
+): readonly TRow[] => (view.type === "items" ? view.items.items : NO_ROWS);
+
+type UseSkillBodyReviewOptions = {
+  /** Brings on screen the text, or the proposal, the review turns to. */
+  onShow?: ((shown: BodyMode["type"]) => void) | undefined;
+  /** Puts the given text in place of the live body. */
+  onRestoreBody: (editorMarkdown: string) => void;
+  proposalNavigation?: SkillProposalNavigation | undefined;
+  skillId: string;
+};
+
+export type SkillBodyReview = ReturnType<typeof useSkillBodyReview>;
+
+/**
+ * The review of a skill's instructions: revisions, range comments and change
+ * proposals. The page holds it above the text, because its controls stand in
+ * the header while the text shows what they chose.
+ */
+export const useSkillBodyReview = ({
+  onShow,
+  onRestoreBody,
+  proposalNavigation,
+  skillId,
+}: UseSkillBodyReviewOptions) => {
+  const t = useTranslations();
+  const user = useAuthenticatedUser();
+  const organizationId = user.activeOrganizationId;
+  const { ensureAIAvailable } = useAIKeyGate();
+  // The full-page editor keeps the selection in the URL. Inspector tabs
+  // have no skill route and keep their selection local to the tab.
+  const [localMode, setLocalMode] = useState<BodyMode>(LIVE_MODE);
+  const mode: BodyMode =
+    proposalNavigation?.proposalId !== undefined
+      ? { type: "proposal", proposalId: proposalNavigation.proposalId }
+      : localMode;
+  const setMode = (next: BodyMode) => {
+    if (proposalNavigation !== undefined && next.type === "proposal") {
+      setLocalMode(LIVE_MODE);
+      proposalNavigation.select(next.proposalId);
+      return;
+    }
+    if (proposalNavigation?.proposalId !== undefined) {
+      proposalNavigation.select(undefined);
+    }
+    setLocalMode(next);
+  };
+  const show = (next: BodyMode) => {
+    onShow?.(next.type);
+    setMode(next);
+  };
+  const detail = useQuery(skillDetailOptions(organizationId, user.id, skillId));
+  const detailView = queryView(detail);
+  useQueryViewError(detailView, "useSkillBodyReview:query");
+  const role = useQuery(roleOptions);
+  const roleView = queryView(role);
+  useQueryViewError(roleView, "useSkillBodyReview:query-2");
+  const organization = useQuery(organizationOptions(organizationId));
+  const organizationView = queryView(organization);
+  useQueryViewError(organizationView, "useSkillBodyReview:query-3");
+  const revisions = useQuery(
+    skillRevisionsOptions(organizationId, user.id, skillId),
+  );
+  const revisionsView = queryView(revisions);
+  useQueryViewError(revisionsView, "useSkillBodyReview:query-4");
+  const proposals = useQuery(
+    skillProposalsOptions(organizationId, user.id, skillId),
+  );
+  const proposalsView = queryView(proposals);
+  useQueryViewError(proposalsView, "useSkillBodyReview:query-5");
+
+  const compareRevisionId =
+    mode.type === "live" ? mode.compareRevisionId : null;
+  const comparedRevision = useQuery(
+    skillRevisionOptions(organizationId, user.id, skillId, compareRevisionId),
+  );
+  const comparedRevisionView = queryView(comparedRevision);
+
+  const commenting = mode.type === "live" && mode.commenting;
+  const comments = useQuery({
+    ...skillCommentsOptions(organizationId, user.id, skillId),
+    enabled: commenting,
+  });
+  const commentsView = queryView(comments);
+  useQueryViewError(commentsView, "useSkillBodyReview:query-6");
+
+  const actions = useSkillHistoryActions({
+    organizationId,
+    skillId,
+    userId: user.id,
+  });
+
+  const isProposable =
+    detail.data !== undefined && isProposableOrigin(detail.data.origin);
+  const canManage =
+    detail.status === "success" && detail.data.editAccess !== "none";
+
+  return {
+    actions,
+    authorName: createMemberNameLookup({
+      members:
+        organizationView.type === "items"
+          ? organizationView.items.members
+          : undefined,
+      fallback: t("common.unknownUser"),
+    }),
+    canManage,
+    comments: rowsOf(commentsView).filter(
+      (comment) => comment.proposalId === null,
+    ),
+    commenting,
+    compareRevisionId,
+    comparedRevisionView,
+    /** The skill as last read, with its unpublished changes. */
+    detail: detail.data,
+    isPending: detail.isPending || role.isPending,
+    isProposable,
+    /** The published instructions differ from the ones in the draft. */
+    draftInstructions: hasDraftInstructions(detail.data),
+    // Every published body records a revision, so the newest one is what the
+    // live text corresponds to; comment mode is read-only, so the text cannot
+    // drift while a comment is being written.
+    latestRevisionId: rowsOf(revisionsView).at(0)?.id ?? null,
+    openProposalId: mode.type === "proposal" ? mode.proposalId : null,
+    proposals: rowsOf(proposalsView),
+    revisions: rowsOf(revisionsView),
+    revisionsPending: revisions.isPending,
+    role: roleView.type === "items" ? roleView.items : undefined,
+    views: {
+      comments: commentsView,
+      detail: detailView,
+      organization: organizationView,
+      proposals: proposalsView,
+      revisions: revisionsView,
+      role: roleView,
+    },
+    compare: (revisionId: string | null) =>
+      show({
+        type: "live",
+        compareRevisionId: revisionId,
+        commenting: false,
+      }),
+    openProposal: (proposalId: string) =>
+      show({ type: "proposal", proposalId }),
+    propose: async () => {
+      const proposalId = await actions.createProposal();
+      if (proposalId !== null) {
+        show({ type: "proposal", proposalId });
+      }
+    },
+    restore: (revisionId: string) => {
+      if (
+        comparedRevisionView.type !== "items" ||
+        comparedRevisionView.items.id !== revisionId
+      ) {
+        return;
+      }
+      onRestoreBody(toEditorMarkdown(comparedRevisionView.items.body));
+      setMode(LIVE_MODE);
+    },
+    returnToText: () => setMode(LIVE_MODE),
+    suggestImprovements: async () => {
+      if (!(await ensureAIAvailable())) {
+        return;
+      }
+      const proposalId = await actions.suggestImprovements();
+      if (proposalId !== null) {
+        show({ type: "proposal", proposalId });
+      }
+    },
+    toggleComments: () =>
+      show({ type: "live", compareRevisionId, commenting: !commenting }),
+  };
+};

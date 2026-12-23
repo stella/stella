@@ -15,6 +15,7 @@ import {
 } from "./file-viewer-with-ai-config";
 import type { FileChatOverlayActivation } from "./file-viewer-with-ai-config";
 import type { FileViewerWithAIProps } from "./file-viewer-with-ai.impl";
+import { SkillFileComposerLoading } from "./skill-file-composer-loading";
 
 // The actual implementation pulls in `host.tsx`, `file-chat-overlay.tsx`,
 // and ultimately `@stll/folio-react`'s AI-suggestion helpers
@@ -154,7 +155,13 @@ export const FileViewerWithAI = ({
               setLazyFileChatOverlayHost(() => createLazyFileChatOverlayHost());
             }}
             overlayKey={overlayKey}
-            pending={<DockedComposerPending surface="chat" />}
+            pending={
+              activeSkillFile === undefined ? (
+                <DockedComposerPending surface="chat" />
+              ) : (
+                <SkillFileComposerLoading path={activeSkillFile.path} />
+              )
+            }
           >
             <FileReviewBarEntity value={fileReviewBar?.props.entityId ?? null}>
               <LazyFileChatOverlayHost

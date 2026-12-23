@@ -29,6 +29,8 @@ export const publicRouteExceptions: ReadonlyMap<string, string> = new Map([
   ["/knowledge/tools:anonymous", "An organization's tools send a visitor to the published list (`/knowledge/tools/catalogue`, covered separately) before the page body mounts."],
   ["/knowledge/tools_/skills/$skillId:member", "The skill editor needs a browser editing surface (EditContext, execCommand) the DOM fixture lacks; agent-skills.spec.ts drives it in a browser."],
   ["/knowledge/tools_/skills/$skillId:anonymous", "A skill belongs to an organization: a visitor gets the not-found page, not the editor."],
+  ["/knowledge/tools_/skills/$skillId_/changes:member", "The review draws only the rows in view, which the DOM fixture has no layout for; agent-skills.spec.ts drives it in a browser."],
+  ["/knowledge/tools_/skills/$skillId_/changes:anonymous", "A skill belongs to an organization: a visitor gets the not-found page, not the review."],
   ["/knowledge/clauses:anonymous", "KnowledgeMemberOnly redirects anonymous visitors to the Knowledge landing before its page body mounts."],
   ["/knowledge/styles:anonymous", "KnowledgeMemberOnly redirects anonymous visitors to the Knowledge landing before its page body mounts."],
   ["/knowledge/workflows:anonymous", "KnowledgeMemberOnly redirects anonymous visitors to the Knowledge landing before its page body mounts."],

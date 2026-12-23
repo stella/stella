@@ -7,6 +7,7 @@ import { sha256Hex as hashSha256Hex } from "@stll/sha256/node";
 import type { SafeDb } from "@/api/db/safe-db";
 import { agentSkills } from "@/api/db/schema";
 import { createSafeDb } from "@/api/db/scoped";
+import { INSTALLED_SKILL_USE } from "@/api/lib/agent-skills/skill-publication";
 import type { safeOutboundFetchBytes } from "@/api/lib/auth/authorized-outbound-fetch";
 import { grantThirdPartyOutboundPermit } from "@/api/lib/auth/third-party-outbound-permit";
 import type { SafeId } from "@/api/lib/branded-types";
@@ -81,6 +82,7 @@ describe("installing a skill fetched from a URL", () => {
     );
     const install = async () =>
       await installSkill({
+        use: INSTALLED_SKILL_USE,
         memberRole: sessionMemberRole("owner"),
         origin: "url",
         parsed,
@@ -123,6 +125,7 @@ describe("installing a skill fetched from a URL", () => {
     );
     const install = async () =>
       await installSkill({
+        use: INSTALLED_SKILL_USE,
         memberRole: sessionMemberRole("owner"),
         origin: "url",
         parsed,

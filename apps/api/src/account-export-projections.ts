@@ -12,7 +12,7 @@ import { toSavedSearchResponse } from "@/api/handlers/saved-searches/response";
 import { toSavedTimeNarrativeItem } from "@/api/handlers/saved-time-narratives/schema";
 import { toSearchHistoryEntryResponse } from "@/api/handlers/search-history/entries";
 import {
-  toAgentSkillResponse,
+  toAgentSkillExport,
   toAgentSkillRevisionResponse,
 } from "@/api/handlers/skills/response";
 import { toUserDefaultAccountExport } from "@/api/handlers/templates/lookup-formats/projection";
@@ -51,7 +51,7 @@ export const ACCOUNT_EXPORT_PROJECTIONS = {
   chat_queued_messages: toPersonalQueuedChatMessageResponse,
   ai_memories: toMemoryResponse,
   chat_browser_site_notes: toBrowserSiteNoteAccountExport,
-  agent_skills: toAgentSkillResponse,
+  agent_skills: toAgentSkillExport,
   agent_skill_revisions: toAgentSkillRevisionResponse,
   saved_searches: toSavedSearchResponse,
   skill_builds: toSkillBuildResponse,

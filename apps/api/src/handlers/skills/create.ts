@@ -18,6 +18,7 @@ import {
   rewriteSkillCitations,
 } from "@/api/lib/agent-skills/citations";
 import { hashSkillContent } from "@/api/lib/agent-skills/content-hash";
+import { NEW_SKILL_USE } from "@/api/lib/agent-skills/skill-publication";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
 import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
@@ -63,7 +64,8 @@ const config = {
     "cannot change later. A command must be lowercase letters, digits, " +
     "hyphens, or underscores, must not be one of the reserved commands, and " +
     "must be free in the organization, as must the skill name. Refused once " +
-    "the per-user or per-organization skill limit is reached. Use " +
+    "the per-user or per-organization skill limit is reached. The skill " +
+    "starts unpublished and off; skills.publish puts it into use. Use " +
     "skills.upload or skills.from-url.import for a packaged skill instead.",
   permissions: { agentSkill: ["create"] },
   accountAccess: ACCOUNT_ACCESS.sandbox,
@@ -155,7 +157,7 @@ const createSkill = createSafeRootHandler(
           metadata: {},
           contentHash,
           body: body.body,
-          enabled: true,
+          ...NEW_SKILL_USE,
           invocation: body.invocation ?? "auto",
           ...binding,
           command: body.command ?? null,

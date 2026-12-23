@@ -49,6 +49,18 @@ export type WriteContractBaseline = v.InferOutput<
   typeof writeContractBaselineSchema
 >;
 type SourceLoader = (file: string) => string | undefined;
+/**
+ * Loaders that lock an aggregate row and answer a value read under that lock.
+ * `revisions` are the members of the answer that name its stored revision; the
+ * loader's own source must open with the canonical locked read.
+ */
+const LOCKED_LOADERS = [
+  {
+    module: "apps/api/src/lib/agent-skills/edit-skill.ts",
+    imported: "lockSkillFolder",
+    revisions: ["copyVersion"],
+  },
+] as const;
 type LockedProjection = "all" | ReadonlySet<string>;
 type LexicalScope = ReadonlyMap<string, Node | undefined>;
 type LocatedExpression = {
@@ -1358,15 +1370,18 @@ class WriteSourceResolver {
     body,
     before,
     rejectTry,
+    refusal,
   }: {
     file: string;
     body: BlockStatement;
     before: Node;
     rejectTry: boolean;
+    /** An exit already proven to pass a refusal on. */
+    refusal?: Node | undefined;
   }): boolean => {
     let propagates = true;
     const visit = (node: Node) => {
-      if (isFunctionLike(node)) {
+      if (isFunctionLike(node) || node === refusal) {
         return;
       }
       if (rejectTry && node.type === "TryStatement") {
@@ -1772,6 +1787,107 @@ class WriteSourceResolver {
       ? row.id
       : undefined;
   };
+  /** A registered loader still opens by locking its row for update. */
+  locksFirst = (loader: { module: string; imported: string }): boolean => {
+    const resolved = this.binding({
+      file: loader.module,
+      name: loader.imported,
+    });
+    const program = this.source(loader.module);
+    if (
+      resolved === undefined ||
+      program === undefined ||
+      !isWrapperFunction(resolved.node) ||
+      resolved.node.body?.type !== "BlockStatement"
+    ) {
+      return false;
+    }
+    const [tx, ...inputs] = resolved.node.params;
+    const acquisition = singleConst(resolved.node.body.body.at(0));
+    return (
+      tx?.type === "Identifier" &&
+      stableBinding(program, tx) &&
+      acquisition !== undefined &&
+      this.lockedReadCall({
+        file: resolved.file,
+        node: acquisition.init,
+        tx,
+        bindings: new Set(inputs.flatMap(patternBindings)),
+      }) !== undefined
+    );
+  };
+  /** `const locked = await loader(tx, data)`, its refusal returned, its value named. */
+  lockedLoaderPrefix = ({
+    file,
+    body,
+    tx,
+    bindings,
+  }: {
+    file: string;
+    body: BlockStatement;
+    tx: Node;
+    bindings: ReadonlySet<Node>;
+  }) => {
+    const locked = singleConst(body.body.at(0));
+    const loaded = singleConst(body.body.at(2));
+    const refusal = body.body.at(1);
+    const call =
+      locked?.init.type === "AwaitExpression"
+        ? locked.init.argument
+        : undefined;
+    const program = this.source(file);
+    if (
+      locked === undefined ||
+      loaded === undefined ||
+      program === undefined ||
+      call?.type !== "CallExpression" ||
+      call.optional ||
+      call.arguments.length !== 2 ||
+      refusal?.type !== "IfStatement" ||
+      refusal.alternate !== null ||
+      !this.resultCall(file, refusal.test, "isError") ||
+      refusal.test.arguments.length !== 1 ||
+      ![tx, locked.id, loaded.id].every((binding) =>
+        stableBinding(program, binding),
+      )
+    ) {
+      return undefined;
+    }
+    const names = (node: Node | undefined, binding: Node) =>
+      node?.type === "Identifier" &&
+      lexicalBinding(node, node.name) === binding;
+    const [transaction, input] = call.arguments;
+    const loader = LOCKED_LOADERS.find(
+      ({ imported, module }) =>
+        this.canonicalImportBinding({
+          file,
+          reference: call.callee,
+          module,
+          imported,
+        }) !== undefined,
+    );
+    if (
+      loader === undefined ||
+      input === undefined ||
+      !names(transaction, tx) ||
+      !this.pureReadData({ file, node: input, bindings }) ||
+      !names(refusal.test.arguments.at(0), locked.id) ||
+      !names(soleReturn(refusal.consequent), locked.id) ||
+      loaded.init.type !== "MemberExpression" ||
+      loaded.init.optional ||
+      memberName(loaded.init) !== "value" ||
+      !names(loaded.init.object, locked.id) ||
+      !this.locksFirst(loader)
+    ) {
+      return undefined;
+    }
+    return {
+      bindings: new Set([...bindings, loaded.id]),
+      row: loaded.id,
+      projection: new Set<string>(loader.revisions),
+      refusal,
+    };
+  };
   /** Recognize the canonical lock/read/missing prefix, never infer arbitrary helper effects. */
   lockedReadPrefix = ({
     file,
@@ -1804,7 +1920,12 @@ class WriteSourceResolver {
       bindings,
     });
     if (projection === undefined) {
-      return undefined;
+      return this.lockedLoaderPrefix({
+        file,
+        body: callback.body,
+        tx,
+        bindings,
+      });
     }
     const row = this.lockedRowBinding(callback.body.body.at(1), acquisition.id);
     const program = this.source(file);
@@ -1823,7 +1944,12 @@ class WriteSourceResolver {
     ) {
       return undefined;
     }
-    return { bindings: new Set([...bindings, row]), row, projection };
+    return {
+      bindings: new Set([...bindings, row]),
+      row,
+      projection,
+      refusal: undefined,
+    };
   };
   resultRefusalFields = ({
     file,
@@ -1853,7 +1979,7 @@ class WriteSourceResolver {
     if (locked === undefined) {
       return result;
     }
-    const { bindings, row, projection } = locked;
+    const { bindings, row, projection, refusal: passedOn } = locked;
     for (const [position, candidate] of body.body.entries()) {
       if (unconditionalExit(candidate)) {
         break;
@@ -1925,6 +2051,7 @@ class WriteSourceResolver {
           body,
           before: candidate,
           rejectTry: true,
+          refusal: passedOn,
         })
       ) {
         continue;

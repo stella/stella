@@ -622,7 +622,7 @@
     },
     "makeSkill": {
       "command": "Vytvoriť zručnosť z tejto konverzácie",
-      "drafted": "Návrh zručnosti je pripravený. Skontrolujte ho a potom ho zapnite.",
+      "drafted": "Návrh zručnosti je pripravený. Skontrolujte ho a potom ho zverejnite.",
       "drafting": "Pripravuje sa návrh zručnosti z tejto konverzácie…",
       "emptyThread": "Najprv odošlite správu, potom bude možné z konverzácie vytvoriť zručnosť.",
       "failed": "Z tejto konverzácie sa nepodarilo vytvoriť zručnosť",
@@ -1323,6 +1323,7 @@
     "commentFromEarlierRevision": "Napísané k staršej revízii",
     "comments": "Komentáre",
     "commentsEmpty": "Komentár pridáte označením textu.",
+    "exitFullScreen": "Ukončiť zobrazenie na celú obrazovku",
     "namesFound": "Nájdené mená a názvy: {names}",
     "noNames": "Kontrola mien a názvov nič nenašla",
     "noRevisions": "Zatiaľ žiadne revízie",

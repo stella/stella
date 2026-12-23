@@ -622,7 +622,7 @@
     },
     "makeSkill": {
       "command": "Loo sellest vestlusest oskus",
-      "drafted": "Oskuse mustand on valmis. Vaata see üle ja lülita siis sisse.",
+      "drafted": "Oskuse mustand on valmis. Vaata see üle ja avalda siis.",
       "drafting": "Koostan sellest vestlusest oskuse mustandit…",
       "emptyThread": "Saada esmalt sõnum, seejärel saab vestlusest oskuse luua.",
       "failed": "Sellest vestlusest ei õnnestunud oskust luua",
@@ -1323,6 +1323,7 @@
     "commentFromEarlierRevision": "Kirjutatud varasema versiooni kohta",
     "comments": "Kommentaarid",
     "commentsEmpty": "Kommenteerimiseks vali tekst.",
+    "exitFullScreen": "Välju täisekraanist",
     "namesFound": "Leitud nimed: {names}",
     "noNames": "Kontroll lõpetatud. Nimesid ei leitud.",
     "noRevisions": "Versioone veel pole",

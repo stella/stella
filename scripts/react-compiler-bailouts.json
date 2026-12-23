@@ -58,7 +58,7 @@
     "memos": 0,
     "reasons": ["(BuildHIR::lowerExpression) Handle Import expressions"]
   },
-  "apps/web/src/components/inspector/chat-tab-panel.tsx::ChatTabPanel": {
+  "apps/web/src/components/inspector/chat-tab-panel.tsx::LoadedChatTabPanel": {
     "memos": 3,
     "reasons": [
       "`try`/`finally` without `catch` is not supported by React Compiler"
@@ -86,6 +86,10 @@
   },
   "apps/web/src/components/search-dialog.tsx::SearchDialog": {
     "memos": 6,
+    "reasons": ["Use of incompatible library"]
+  },
+  "apps/web/src/components/skill-changes/virtual-review-rows.tsx::ReviewRows": {
+    "memos": 0,
     "reasons": ["Use of incompatible library"]
   },
   "apps/web/src/components/templates/template-form.tsx::TemplateForm": {

@@ -47,3 +47,17 @@ describe("markdown hybrid editor diff styles", () => {
     expect(listedButStyled).toEqual([]);
   });
 });
+
+test("the engine's own content padding holds unless a host sets the inset", () => {
+  const paddedContent = [
+    ...stylesheet.matchAll(/^(?<selector>[^{}\n]+)\{(?<body>[^{}]*)\}/gmu),
+  ].flatMap(({ groups }) =>
+    groups?.["selector"]?.trim().endsWith(".md-editor-content") &&
+    groups["body"]?.includes("padding")
+      ? [groups["selector"].trim()]
+      : [],
+  );
+  expect(paddedContent).toEqual([
+    ".markdown-host-inset .md-editor.md-theme-stella > .md-editor-content",
+  ]);
+});

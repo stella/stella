@@ -1,5 +1,4 @@
 import { Result } from "better-result";
-import { and, eq, or } from "drizzle-orm";
 import * as v from "valibot";
 
 import {
@@ -11,13 +10,17 @@ import {
   PLAIN_TEXT_MIME_TYPE,
 } from "@stll/api-contract/mime-types";
 
-import { agentSkillResources, agentSkills } from "@/api/db/schema";
 import { originalFromColumns } from "@/api/lib/agent-skills/resource-originals";
 import {
   exportedResourcePath,
   readStoredSkillOriginal,
   readVerifiedSkillOriginal,
 } from "@/api/lib/agent-skills/skill-export";
+import {
+  readSkillFolder,
+  readSkillFolderFiles,
+  skillStateQuery,
+} from "@/api/lib/agent-skills/skill-folder";
 import {
   ACCOUNT_ACCESS,
   createSafeRootHandler,
@@ -95,6 +98,7 @@ const config = {
   params: v.strictObject({ skillId: resourceIdSchema("agentSkill") }),
   query: v.strictObject({
     resourceId: resourceIdSchema("agentSkillResource"),
+    state: skillStateQuery(),
   }),
 } satisfies HandlerConfig;
 
@@ -103,7 +107,7 @@ export const createResourceDownload = (readObject = readStoredSkillOriginal) =>
     config,
     async function* ({
       params: { skillId },
-      query: { resourceId },
+      query: { resourceId, state },
       session,
       user,
       safeDb,
@@ -111,37 +115,27 @@ export const createResourceDownload = (readObject = readStoredSkillOriginal) =>
     }) {
       const organizationId = session.activeOrganizationId;
       // The skill row policy also enforces matter and client bindings.
-      const rows = yield* Result.await(
-        safeDb((tx) =>
-          tx
-            .select({
-              path: agentSkillResources.path,
-              content: agentSkillResources.content,
-              mediaType: agentSkillResources.originalMediaType,
-              s3Key: agentSkillResources.originalS3Key,
-              sha256: agentSkillResources.originalSha256,
-              sizeBytes: agentSkillResources.originalSizeBytes,
-            })
-            .from(agentSkillResources)
-            .innerJoin(
-              agentSkills,
-              eq(agentSkills.id, agentSkillResources.skillId),
-            )
-            .where(
-              and(
-                eq(agentSkills.organizationId, organizationId),
-                eq(agentSkills.id, skillId),
-                eq(agentSkillResources.id, resourceId),
-                or(
-                  eq(agentSkills.scope, "team"),
-                  eq(agentSkills.userId, user.id),
-                ),
-              ),
-            )
-            .limit(1),
-        ),
+      const read = yield* Result.await(
+        safeDb(async (tx) => {
+          const folder = await readSkillFolder(tx, {
+            organizationId,
+            skillId,
+            state,
+          });
+          if (Result.isError(folder)) {
+            return folder;
+          }
+          const { skill } = folder.value;
+          return skill.scope === "private" && skill.userId !== user.id
+            ? Result.ok([])
+            : await readSkillFolderFiles(tx, {
+                selection: { resourceIds: [resourceId] },
+                skillId,
+                state,
+              });
+        }),
       );
-      const row = rows.at(0);
+      const row = (yield* read).at(0);
       if (!row) {
         return Result.err(
           new HandlerError({
@@ -152,7 +146,12 @@ export const createResourceDownload = (readObject = readStoredSkillOriginal) =>
         );
       }
       const { path } = row;
-      const original = originalFromColumns(row);
+      const original = originalFromColumns({
+        mediaType: row.originalMediaType,
+        s3Key: row.originalS3Key,
+        sha256: row.originalSha256,
+        sizeBytes: row.originalSizeBytes,
+      });
       // Earlier uploads used a Markdown path for text extracted from a
       // stored original. Give those bytes their actual document extension.
       const name = original

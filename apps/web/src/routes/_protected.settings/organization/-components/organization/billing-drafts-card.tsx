@@ -23,15 +23,21 @@ import { CollectionEmpty } from "@/components/collection-empty";
 import { toSearchQuery } from "@/components/collection-empty.logic";
 import type { SearchQuery } from "@/components/collection-empty.logic";
 import { ContactPicker } from "@/components/contact-picker";
+import { useReadSkillAgain } from "@/components/inspector/skill-history/use-read-skill-again";
+import { useSkillText } from "@/components/inspector/skill-history/use-skill-text";
 import { isSafeMarkdownPreviewImageSrc } from "@/components/markdown-preview.logic";
 import { QueryViewFeedback } from "@/components/query-view-feedback";
+import { hasOpenSkillTabs } from "@/components/skill-publishing/sync-skill-tabs";
+import { UnsavedWorkDialog } from "@/components/unsaved-work-dialog";
 import { usePermissions } from "@/hooks/use-permissions";
 import { useSingleFlight } from "@/hooks/use-single-flight";
+import { useUnsavedWork } from "@/hooks/use-unsaved-work";
 import { api } from "@/lib/api";
 import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
 import { invokeCapability } from "@/lib/capabilities/capability-request";
 import { detached } from "@/lib/detached";
 import { unwrapApiResponse } from "@/lib/errors/api";
+import { knowledgeKeys } from "@/lib/knowledge/queries";
 import { openIsolatedWindow } from "@/lib/open-isolated-window";
 import { queryView } from "@/lib/query-view.logic";
 import { toSafeId } from "@/lib/safe-id";
@@ -43,6 +49,7 @@ import {
   BillingDraftsCardFrame,
   BillingDraftsControlsPending,
 } from "./billing-drafts-card.pending";
+import { BillingSkillPublishOffer } from "./billing-skill-publish-offer";
 import {
   useBillingDraftSession,
   useBillingDraftSnapshot,
@@ -76,7 +83,7 @@ type KnowledgeSave = {
   skillId: KnowledgeFile["skillId"];
   path: string;
   content: string;
-  expectedUpdatedAt: string;
+  expectedCopyVersion: string;
 };
 
 const useBillingDraftsQueries = ({
@@ -98,7 +105,12 @@ const useBillingDraftsQueries = ({
 }) => {
   const config = useResourceQuery({
     resourceReads: {
-      resources: [RESOURCE_TYPE.ORGANIZATION],
+      // Publishing a skill makes its chosen files count.
+      resources: [
+        RESOURCE_TYPE.ORGANIZATION,
+        RESOURCE_TYPE.AGENT_SKILL,
+        RESOURCE_TYPE.AGENT_SKILL_RESOURCE,
+      ],
       scope: {
         type: "organization",
         organizationId: activeOrganizationId,
@@ -194,6 +206,9 @@ export const BillingDraftsCard = () => {
     id: NonNullable<BillingConfigurationUpdate["clientId"]>;
     displayName: string;
   } | null>(null);
+  const [savedSkillId, setSavedSkillId] = useState<
+    KnowledgeFile["skillId"] | null
+  >(null);
   const [search, setSearch] = useState("");
   const searchFieldRef = useRef<HTMLInputElement>(null);
   const query = toSearchQuery(search);
@@ -212,6 +227,8 @@ export const BillingDraftsCard = () => {
     editingId: editing?.id,
     editingRevision,
   });
+  // Names the opening of the editor it is about, so the next one starts clean.
+  const [unsavedRevision, setUnsavedRevision] = useState<number | null>(null);
   const saveBillingDrafts = resourceMutation({
     mutation: "updateBillingDraftSettings",
     queryClient,
@@ -252,6 +269,27 @@ export const BillingDraftsCard = () => {
           initial={editor.data}
           file={editing}
           onClose={() => setEditing(null)}
+          onUnsaved={(isUnsaved) =>
+            setUnsavedRevision(isUnsaved ? editingRevision : null)
+          }
+          onSaved={() => {
+            detached(
+              queryClient.invalidateQueries({
+                queryKey: knowledgeKeys.skills.all(activeOrganizationId),
+              }),
+              "billing-drafts-card.invalidate-skill",
+            );
+            setSavedSkillId(editing.skillId);
+            setEditing(null);
+          }}
+        />
+      )}
+      {savedSkillId !== null && !editing && (
+        <BillingSkillPublishOffer
+          hasUnsavedText={false}
+          key={savedSkillId}
+          onClose={() => setSavedSkillId(null)}
+          skillId={savedSkillId}
         />
       )}
     </BillingDraftsCardFrame>
@@ -263,9 +301,28 @@ export const BillingDraftsCard = () => {
     return card(<BillingDraftsControlsPending />);
   }
   const updating = mutation.isPending || config.isFetching;
-  const attachedIds = config.data.files
-    .filter((file) => file.clientId === (client?.id ?? null))
-    .map((file) => file.fileId);
+  const isInScope = (file: { clientId: string | null }) =>
+    file.clientId === (client?.id ?? null);
+  const waitingFiles = config.data.unpublishedFiles.filter(isInScope);
+  const attachedIds = [
+    ...config.data.files.filter(isInScope),
+    ...waitingFiles,
+  ].map((file) => file.fileId);
+  const toggleFile = (id: KnowledgeFile["id"], attach: boolean) => {
+    let resourceIds = attachedIds.filter((attached) => attached !== id);
+    if (attach) {
+      resourceIds = client ? [...attachedIds, id] : [id];
+    }
+    mutation.mutate({
+      ...(client ? { clientId: client.id } : {}),
+      resourceIds,
+    });
+  };
+  const editFile = (file: KnowledgeFile) => {
+    if (!editor.data && editing?.id !== file.id) {
+      setEditing(file);
+    }
+  };
 
   const nextCursor = files.data?.nextCursor;
   const disabledReason = canEdit
@@ -337,6 +394,42 @@ export const BillingDraftsCard = () => {
       <Link to="/knowledge/tools" className="text-sm underline">
         {t("navigation.knowledge")}
       </Link>
+      {waitingFiles.length > 0 && (
+        <List>
+          {waitingFiles.map((waiting) => {
+            const file = {
+              id: waiting.fileId,
+              path: waiting.fileName,
+              skillId: waiting.skillId,
+              skillName: waiting.skillName,
+            };
+            return (
+              <BillingKnowledgeFileRow
+                key={file.id}
+                attached
+                canEdit={canEdit}
+                file={file}
+                mutationPending={updating}
+                editingPath={editor.data && editing?.path}
+                onEdit={() => editFile(file)}
+                onToggle={(attach) => toggleFile(file.id, attach)}
+              />
+            );
+          })}
+        </List>
+      )}
+      {[...new Set(waitingFiles.map(({ skillId }) => skillId))].map(
+        (skillId) => (
+          <BillingSkillPublishOffer
+            hasUnsavedText={
+              editing?.skillId === skillId &&
+              unsavedRevision === editingRevision
+            }
+            key={skillId}
+            skillId={skillId}
+          />
+        ),
+      )}
       <SearchField
         ref={searchFieldRef}
         value={search}
@@ -360,22 +453,8 @@ export const BillingDraftsCard = () => {
             file={file}
             mutationPending={updating}
             editingPath={editor.data && editing?.path}
-            onEdit={() => {
-              if (editor.data || editing?.id === file.id) {
-                return;
-              }
-              setEditing(file);
-            }}
-            onToggle={(attach) => {
-              let resourceIds = attachedIds.filter((id) => id !== file.id);
-              if (attach) {
-                resourceIds = client ? [...attachedIds, file.id] : [file.id];
-              }
-              mutation.mutate({
-                ...(client ? { clientId: client.id } : {}),
-                resourceIds,
-              });
-            }}
+            onEdit={() => editFile(file)}
+            onToggle={(attach) => toggleFile(file.id, attach)}
           />
         ))}
         {!files.isPending &&
@@ -482,9 +561,12 @@ const BillingKnowledgeFileRow = ({
 
 type BillingKnowledgeEditorProps = {
   canEdit: boolean;
-  initial: { path: string; content: string; updatedAt: string };
+  initial: { path: string; content: string; copyVersion: string };
   file: KnowledgeFile;
   onClose: () => void;
+  onSaved: () => void;
+  /** Told whether the text differs from the file that was opened. */
+  onUnsaved: (isUnsaved: boolean) => void;
 };
 
 const BillingKnowledgeEditor = ({
@@ -492,24 +574,52 @@ const BillingKnowledgeEditor = ({
   initial,
   file,
   onClose,
+  onSaved,
+  onUnsaved,
 }: BillingKnowledgeEditorProps) => {
   const snapshot = useBillingDraftSnapshot(initial);
   const [content, setContent] = useState(snapshot.content);
+  const blocker = useUnsavedWork({
+    guard: "confirm-navigation",
+    isDirty: content !== snapshot.content,
+    surface: "skill-editor",
+  });
   const editorHandle = useRef<MarkdownHybridEditorHandle>(null);
   const t = useTranslations();
   const flight = useSingleFlight();
   const [editorRevision, setEditorRevision] = useState(0);
   const queryClient = useQueryClient();
+  const { owner } = useSkillText(file.skillId);
+  const readAgain = useReadSkillAgain(file.skillId);
   const saveFile = resourceMutation({
     mutation: "updateSkillResource",
     queryClient,
     scope: { type: "organization" },
-    mutationFn: async ({ skillId, ...body }: KnowledgeSave) =>
-      await invokeCapability("skills.resources.update", async (request) =>
-        unwrapApiResponse(
-          await api.skills({ skillId }).resources.patch(body, request),
-        ),
-      ),
+    mutationFn: async ({
+      expectedCopyVersion: base,
+      skillId,
+      ...update
+    }: KnowledgeSave) => {
+      // Text of the skill typed elsewhere in this window goes first. This
+      // editor has not shown it, so its own save starts from what it opened
+      // and is refused when anything was written since.
+      await owner.settle();
+      const saved = await owner.write(
+        async (expectedCopyVersion) =>
+          await invokeCapability("skills.resources.update", async (request) =>
+            unwrapApiResponse(
+              await api
+                .skills({ skillId })
+                .resources.patch({ ...update, expectedCopyVersion }, request),
+            ),
+          ),
+        { base, exact: true, replaced: [update.path] },
+      );
+      if (hasOpenSkillTabs(skillId)) {
+        await readAgain();
+      }
+      return saved;
+    },
   });
   const save = useSettingsMutation({
     exceptionScope: {
@@ -519,7 +629,7 @@ const BillingKnowledgeEditor = ({
     mutationFn: saveFile,
     saveOrder: SETTINGS_SAVE_ORDER.billingDrafts,
     errorToast: { title: t("errors.actionFailed") },
-    onSuccess: onClose,
+    onSuccess: onSaved,
     onError: () => setEditorRevision((revision) => revision + 1),
   });
   const close = () => {
@@ -540,7 +650,7 @@ const BillingKnowledgeEditor = ({
             skillId: file.skillId,
             path: snapshot.path,
             content: source,
-            expectedUpdatedAt: snapshot.updatedAt,
+            expectedCopyVersion: snapshot.copyVersion,
           },
           { onSettled },
         );
@@ -550,6 +660,7 @@ const BillingKnowledgeEditor = ({
   };
   return (
     <BlockingFields pending={flight.pending}>
+      <UnsavedWorkDialog blocker={blocker} />
       <div className="flex flex-col gap-3 rounded-md border p-3">
         <div className="flex items-center justify-between gap-2">
           <span className="text-sm font-medium">
@@ -559,11 +670,24 @@ const BillingKnowledgeEditor = ({
             {t("common.close")}
           </Button>
         </div>
+        <p className="text-muted-foreground text-xs">
+          {t("knowledge.agentSkills.publishing.billingSaveNote")}{" "}
+          <Link
+            className="underline"
+            params={{ skillId: file.skillId }}
+            to="/knowledge/tools/skills/$skillId"
+          >
+            {t("inbox.lawChange.openSkill")}
+          </Link>
+        </p>
         <MarkdownHybridEditor
           ref={editorHandle}
           key={editorRevision}
           markdown={content}
-          onMarkdownChange={setContent}
+          onMarkdownChange={(next) => {
+            setContent(next);
+            onUnsaved(next !== snapshot.content);
+          }}
           changeEmission="immediate"
           readOnly={!canEdit || flight.pending}
           allowsImageSource={isSafeMarkdownPreviewImageSrc}

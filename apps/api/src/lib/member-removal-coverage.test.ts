@@ -74,6 +74,8 @@ const JSON_COLUMNS_WITHOUT_MEMBER_REFERENCES = [
   "corpus_index_route_proofs.pass_ranges",
   // A route's winning attempt per retried batch: sequence to attempt number.
   "corpus_generation_routes.winners",
+  // The skill's own columns by name: texts, invocation and metadata.
+  "agent_skill_drafts.fields",
   "agent_skills.metadata",
   "anonymization_blacklist_entries.variants",
   "bilingual_translation_rows.warnings",
@@ -445,6 +447,10 @@ const RETAINED_MEMBER_COLUMNS = {
     "Retained attribution or request history; this column grants no matter membership.",
   "case_law_matter_links.linked_by":
     "Retained attribution or request history; this column grants no matter membership.",
+  "agent_skill_draft_files.updated_by":
+    "Attribution of an unpublished change; this column grants no access.",
+  "agent_skill_drafts.text_updated_by":
+    "Attribution of an unpublished change; this column grants no access.",
   "agent_skill_grants.created_by": "Historical attribution for skill access.",
   "organization_groups.created_by":
     "Historical attribution for group creation.",

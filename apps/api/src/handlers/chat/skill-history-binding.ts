@@ -147,7 +147,7 @@ const isAllowed = (
   const binding = bindings.get(historical.skillId);
   return (
     binding !== undefined &&
-    binding.contentHash === historical.contentHash &&
+    binding.contentHashes.includes(historical.contentHash) &&
     skillBindingAllows(scope, binding)
   );
 };

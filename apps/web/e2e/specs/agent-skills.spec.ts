@@ -132,7 +132,7 @@ test(
 
     try {
       // 1. The owner starts a team skill from a blueprint, describes it, and
-      //    enables it with the editor's one enable control.
+      //    publishes it, which also switches it on.
       const createdTeamSkillId = await createSkillFromBlueprint({
         blueprint: "Check against rules",
         page,
@@ -144,19 +144,16 @@ test(
         name: "Description",
         exact: true,
       });
-      const enableSkill = page.getByRole("button", { name: "Enable skill" });
+      const publish = page.getByRole("button", {
+        name: "Publish",
+        exact: true,
+      });
       const disableSkill = page.getByRole("button", { name: "Disable skill" });
-      await expect(name).toBeEditable({
+      await expect(description).toBeEditable({
         timeout: PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS,
       });
       // The description sits in the instructions card, so it is committed
-      // before the settings view replaces that card.
-      await commitSkillField({
-        field: name,
-        page,
-        skillId: teamSkillId,
-        value: teamSkillName,
-      });
+      // before the settings view, which holds the name, replaces that card.
       await commitSkillField({
         field: description,
         page,
@@ -164,13 +161,16 @@ test(
         value: teamSkillDescription,
       });
       await openSkillSettings(page);
+      await commitSkillField({
+        field: name,
+        page,
+        skillId: teamSkillId,
+        value: teamSkillName,
+      });
+      await publish.click();
+      await expect(publish).toHaveCount(0);
       await expect(page.getByText("Everyone in the team")).toBeVisible();
-
-      const enabled = page.waitForResponse(isSkillPatch(teamSkillId));
-      await enableSkill.click();
-      expect((await enabled).ok()).toBe(true);
       await expect(disableSkill).toBeVisible();
-      await expect(enableSkill).toHaveCount(0);
 
       const expectedSkill = {
         id: createdTeamSkillId,
@@ -184,11 +184,11 @@ test(
       expect(saved).toMatchObject(expectedSkill);
 
       await page.reload({ waitUntil: "commit" });
-      await expect(name).toHaveValue(teamSkillName, {
+      await expect(description).toHaveValue(teamSkillDescription, {
         timeout: PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS,
       });
-      await expect(description).toHaveValue(teamSkillDescription);
       await openSkillSettings(page);
+      await expect(name).toHaveValue(teamSkillName);
       await expect(disableSkill).toBeVisible();
 
       // 2. The owner picks the skill from the composer's slash menu. The sent
@@ -291,20 +291,20 @@ test(
           name: "Name",
           exact: true,
         });
-        await expect(memberName).toHaveValue(teamSkillName, {
-          timeout: PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS,
-        });
-        await expect(memberName).not.toBeEditable();
         const memberDescription = memberPage.getByRole("textbox", {
           name: "Description",
           exact: true,
         });
-        await expect(memberDescription).toHaveValue(teamSkillDescription);
+        await expect(memberDescription).toHaveValue(teamSkillDescription, {
+          timeout: PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS,
+        });
         await expect(memberDescription).not.toBeEditable();
         expect(await apiGet<SkillPayload>(memberApi, skillPath)).toMatchObject(
           expectedSkill,
         );
         await openSkillSettings(memberPage);
+        await expect(memberName).toHaveValue(teamSkillName);
+        await expect(memberName).not.toBeEditable();
         await expect(
           memberPage.getByText("Everyone in the team"),
         ).toBeVisible();
@@ -332,10 +332,10 @@ test(
           name: "Name",
           exact: true,
         });
+        await openSkillSettings(memberPage);
         await expect(privateName).toBeEditable({
           timeout: PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS,
         });
-        await openSkillSettings(memberPage);
         // The visibility badge and the availability summary both say "Only me"
         // for a private, unbound skill; assert the summary itself.
         await expect(

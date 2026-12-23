@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useRef, useState } from "react";
+import { Suspense, useCallback, useMemo, useRef, useState } from "react";
 /**
  * Inspector chat tab — full-fat chat surface backed by the same
  * `/chat` endpoint, persistence layer, and `useChat` runtime as the
@@ -83,6 +83,7 @@ import {
   chatContextLabel,
   chatTabHeaderLabel,
 } from "@/components/inspector/chat-context-label.logic";
+import { ChatDraftSkillNote } from "@/components/inspector/chat-draft-skill-note";
 import { useDecisionChatPrompts } from "@/components/inspector/decision-chat-prompts";
 import { useInspectorCommandStore } from "@/components/inspector/inspector-command-store";
 import { INSPECTOR_FOCUS_INTENT } from "@/components/inspector/inspector-store-types";
@@ -172,6 +173,8 @@ type ChatTabPanelProps = {
   onLabelContextMenu: (details: ContextMenuSurfaceOpenEvent) => void;
 };
 
+type SuggestedSkillPrompts = ReturnType<typeof offeredSuggestedSkills>;
+
 const chatTabThreadRef = (tab: ChatTab): ChatThreadRef =>
   tab.workspaceId === undefined
     ? { scope: "global", threadId: tab.id }
@@ -181,11 +184,32 @@ const chatTabThreadRef = (tab: ChatTab): ChatThreadRef =>
         workspaceId: tab.workspaceId,
       };
 
-export const ChatTabPanel = ({
+/**
+ * A chat tab: its shell until the messages are in, then the whole chat. Both
+ * offer the same skills, read here: a read of the shell's own would stop with
+ * the shell and start again in the chat.
+ */
+export const ChatTabPanel = (props: ChatTabPanelProps) => {
+  const suggestedSkills = offeredSuggestedSkills(useSuggestedSkills());
+  return (
+    // A boundary of its own, so the thread read of a new tab does not reach
+    // the route's pending view.
+    <Suspense
+      fallback={
+        <ChatTabPanelShell suggestedSkills={suggestedSkills} tab={props.tab} />
+      }
+    >
+      <LoadedChatTabPanel {...props} suggestedSkills={suggestedSkills} />
+    </Suspense>
+  );
+};
+
+const LoadedChatTabPanel = ({
   tab,
   onClose,
   onLabelContextMenu,
-}: ChatTabPanelProps) => {
+  suggestedSkills,
+}: ChatTabPanelProps & { suggestedSkills: SuggestedSkillPrompts }) => {
   // The inspector pane mounts under a workspace route, but the
   // *thread* itself can be either workspace-scoped (chat lives
   // under a matter) or global (chat lives at /chat/$threadId).
@@ -464,7 +488,6 @@ export const ChatTabPanel = ({
     await resendLatestMessage({ sendMode: CHAT_SEND_MODE.rawOverride });
   });
 
-  const suggestedSkills = offeredSuggestedSkills(useSuggestedSkills());
   // A chat about a decision opens on the questions a judgment answers. The
   // suggested skills are the reader's own drafting and review skills, which are
   // about a document they are writing, not one a court handed down.
@@ -857,6 +880,7 @@ export const ChatTabPanel = ({
           }}
           tab={tab}
         >
+          <ChatDraftSkillNote skill={tabActiveSkill} />
           <Conversation className="min-h-0 flex-1">
             {/* Bottom padding keeps the last messages readable above the
                 floating composer block (veil + pill + status row). */}
@@ -1223,8 +1247,13 @@ const PromptBarPlaceholder = ({ tab }: { tab: ChatTab }) => {
  * interface immediately and the data hydrates a frame later, no
  * spinner flash, no layout shift.
  */
-export const ChatTabPanelShell = ({ tab }: { tab: ChatTab }) => {
-  const suggestedSkills = offeredSuggestedSkills(useSuggestedSkills());
+const ChatTabPanelShell = ({
+  suggestedSkills,
+  tab,
+}: {
+  suggestedSkills: SuggestedSkillPrompts;
+  tab: ChatTab;
+}) => {
   const decisionPrompts = useDecisionChatPrompts(tab.activeLegalKey);
   const threadRef = chatTabThreadRef(tab);
   return (

@@ -1,0 +1,5 @@
+{
+  "metric": "direct-third-party-declarations",
+  "delta": 1,
+  "reason": "packages/skills compares the lines of a skill's files once for the API and the web app, with the diff library the web app already declares for clause comparison. The version comes from the shared catalog, so no new package is installed."
+}

@@ -1,9 +1,13 @@
+import type { ReactElement } from "react";
+
 import { useTranslations } from "use-intl";
 
 import { Button } from "@stll/ui/button";
 import { CheckIcon, HistoryIcon } from "@stll/ui/icons";
 import {
   Menu,
+  MenuGroup,
+  MenuGroupLabel,
   MenuItem,
   MenuPopup,
   MenuSeparator,
@@ -14,19 +18,21 @@ import { cn } from "@stll/ui/utils";
 
 import { useFormatter } from "@/i18n/formatting-context";
 
-import type {
-  MemberNameLookup,
-  SkillRevisionSummary,
-} from "./skill-history.logic";
+import type { SkillBodyReview } from "./use-skill-body-review";
 
 type RevisionMenuProps = {
-  revisions: readonly SkillRevisionSummary[];
-  /** The revision the live body is currently diffed against, if any. */
-  comparedRevisionId: string | null;
-  canManage: boolean;
-  authorName: MemberNameLookup;
-  onCompare: (revisionId: string | null) => void;
-  onRestore: (revisionId: string) => void;
+  review: Pick<
+    SkillBodyReview,
+    | "authorName"
+    | "canManage"
+    | "compare"
+    | "compareRevisionId"
+    | "restore"
+    | "revisions"
+    | "revisionsPending"
+  >;
+  /** What opens the history where its own button would repeat the page. */
+  trigger?: ReactElement | undefined;
 };
 
 /**
@@ -35,12 +41,16 @@ type RevisionMenuProps = {
  * offered only to the people who may edit the skill directly.
  */
 export const RevisionMenu = ({
-  revisions,
-  comparedRevisionId,
-  canManage,
-  authorName,
-  onCompare,
-  onRestore,
+  review: {
+    authorName,
+    canManage,
+    compare,
+    compareRevisionId: comparedRevisionId,
+    restore,
+    revisions,
+    revisionsPending,
+  },
+  trigger,
 }: RevisionMenuProps) => {
   const t = useTranslations();
   const format = useFormatter();
@@ -50,23 +60,35 @@ export const RevisionMenu = ({
       <MenuTrigger
         nativeButton
         render={
-          <Button size="xs" variant={comparedRevisionId ? "outline" : "ghost"}>
-            <HistoryIcon className="size-3.5" />
-            {t("common.history")}
-          </Button>
+          trigger ?? (
+            <Button
+              size="xs"
+              variant={comparedRevisionId ? "outline" : "ghost"}
+            >
+              <HistoryIcon className="size-3.5" />
+              {t("common.history")}
+            </Button>
+          )
         }
       />
-      <MenuPopup align="start" className="max-h-80 w-72">
+      <MenuPopup align="start" className="max-h-80 w-80">
+        {trigger !== undefined && (
+          <MenuGroup>
+            <MenuGroupLabel>{t("common.history")}</MenuGroupLabel>
+          </MenuGroup>
+        )}
         {revisions.length === 0 ? (
           <p className="text-muted-foreground px-2 py-1.5 text-xs">
-            {t("skillHistory.noRevisions")}
+            {revisionsPending
+              ? t("common.loading")
+              : t("skillHistory.noRevisions")}
           </p>
         ) : (
           revisions.map((revision) => (
             <MenuItem
               key={revision.id}
               onClick={() => {
-                onCompare(
+                compare(
                   revision.id === comparedRevisionId ? null : revision.id,
                 );
               }}
@@ -97,7 +119,7 @@ export const RevisionMenu = ({
             <MenuSeparator />
             <MenuItem
               onClick={() => {
-                onCompare(null);
+                compare(null);
               }}
             >
               {t("skillHistory.clearComparison")}
@@ -105,7 +127,7 @@ export const RevisionMenu = ({
             {canManage ? (
               <MenuItem
                 onClick={() => {
-                  onRestore(comparedRevisionId);
+                  restore(comparedRevisionId);
                 }}
               >
                 {t("skillHistory.restoreRevision")}

@@ -15,6 +15,7 @@ import {
   type PendingUploadFinalizedResult,
   pendingUploads,
 } from "@/api/db/schema";
+import { INSTALLED_SKILL_USE } from "@/api/lib/agent-skills/skill-publication";
 import type { AuditRecorder } from "@/api/lib/audit-log";
 import type { SafeId } from "@/api/lib/branded-types";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
@@ -102,6 +103,7 @@ export const finalizeAgentSkill = async function* ({
   }
 
   const installResult = await installSkill({
+    use: INSTALLED_SKILL_USE,
     binaryFiles: parsed.value.binaryFiles,
     memberRole,
     onSlugTaken: "copy",

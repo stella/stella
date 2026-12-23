@@ -9,10 +9,7 @@ import { useExternalSyncEffect } from "@stll/ui/effects";
 import { matterChromeStyle, resolveMatterColor } from "@stll/ui/matter-colors";
 
 import { clearAnonymization } from "@/components/inspector/anonymize-pdf";
-import {
-  ChatTabPanel,
-  ChatTabPanelShell,
-} from "@/components/inspector/chat-tab-panel";
+import { ChatTabPanel } from "@/components/inspector/chat-tab-panel";
 import { CurrentFileFieldSync } from "@/components/inspector/current-file-field-sync";
 import { DOCUMENT_PANE } from "@/components/inspector/document-pane";
 import { ExternalReferencePanel } from "@/components/inspector/external-reference-panel";
@@ -409,21 +406,11 @@ export const InspectorPanel = ({
           transcript + docked composer fill the panel instead of
           overlaying a file viewer. */}
         {!minimized && activeTab?.type === "chat" && (
-          // Local Suspense boundary so the chat-thread fetch (cold
-          // cache: a brand-new chat tab) doesn't bubble up to the
-          // workspace route's pending component. The fallback is a
-          // visual shell that mirrors the real panel's chrome —
-          // header, empty state with suggested skills, prompt-bar
-          // shape — so the user sees the expected interface
-          // immediately and the data hydrates a frame later, no
-          // spinner.
-          <Suspense fallback={<ChatTabPanelShell tab={activeTab} />}>
-            <ChatTabPanel
-              onClose={() => handleCloseTab(activeTab.id)}
-              onLabelContextMenu={ribbonContextMenu.openFromSurface}
-              tab={activeTab}
-            />
-          </Suspense>
+          <ChatTabPanel
+            onClose={() => handleCloseTab(activeTab.id)}
+            onLabelContextMenu={ribbonContextMenu.openFromSurface}
+            tab={activeTab}
+          />
         )}
 
         {!minimized && activeTab?.type === "external" && (

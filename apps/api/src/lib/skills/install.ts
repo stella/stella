@@ -30,6 +30,7 @@ import {
   storeSkillResourceOriginals,
 } from "@/api/lib/agent-skills/resource-originals";
 import type { SkillResourceOriginalFile } from "@/api/lib/agent-skills/resource-originals";
+import type { SkillUse } from "@/api/lib/agent-skills/skill-publication";
 import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
 import type { AuditRecorder } from "@/api/lib/audit-log";
 import type { SafeId } from "@/api/lib/branded-types";
@@ -74,9 +75,8 @@ type InstallSkillProps = InstallSkillSource & {
    * the caller (`authorizeSkillBinding`). Absent installs an unbound skill.
    */
   binding?: SkillBinding;
-  // Install as a draft (hidden until the user finishes). Defaults to true so
-  // existing upload/import callers keep installing enabled skills.
-  enabled?: boolean;
+  /** How the skill enters use: each caller says whether an author made it. */
+  use: SkillUse;
   memberRole: AuthorizedMemberRole;
   /**
    * What a slug the scope already holds does. `copy` installs the skill
@@ -324,7 +324,6 @@ export const installSkill = async (props: InstallSkillProps) => {
   const {
     binaryFiles = [],
     binding = UNBOUND,
-    enabled = true,
     memberRole,
     onInstalled,
     onSlugTaken = "refuse",
@@ -335,6 +334,7 @@ export const installSkill = async (props: InstallSkillProps) => {
     scope,
     session,
     slug: requestedSlug,
+    use,
     user,
     writeObject,
   } = props;
@@ -495,7 +495,7 @@ export const installSkill = async (props: InstallSkillProps) => {
             sourceUrl: parsed.sourceUrl,
             contentHash,
             body: parsed.body,
-            enabled,
+            ...use,
             invocation: parsed.invocation,
             ...binding,
             updatedBy: user.id,

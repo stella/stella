@@ -3363,6 +3363,7 @@ const applyChatContext = ({
       ...(activeSkill.skillId === undefined
         ? {}
         : { skillId: toSafeId<"agentSkill">(activeSkill.skillId) }),
+      ...(activeSkill.state === undefined ? {} : { state: activeSkill.state }),
     };
   }
 

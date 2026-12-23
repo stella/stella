@@ -622,7 +622,7 @@
     },
     "makeSkill": {
       "command": "Vytvořit dovednost z této konverzace",
-      "drafted": "Návrh dovednosti je připraven. Zkontrolujte ho a pak ho zapněte.",
+      "drafted": "Návrh dovednosti je připraven. Zkontrolujte ho a pak ho zveřejněte.",
       "drafting": "Připravuje se návrh dovednosti z této konverzace…",
       "emptyThread": "Nejprve odešlete zprávu, poté bude možné z konverzace vytvořit dovednost.",
       "failed": "Z této konverzace se nepodařilo vytvořit dovednost",
@@ -1323,6 +1323,7 @@
     "commentFromEarlierRevision": "Napsáno ke starší revizi",
     "comments": "Komentáře",
     "commentsEmpty": "Komentář přidáte označením textu.",
+    "exitFullScreen": "Ukončit zobrazení na celou obrazovku",
     "namesFound": "Nalezená jména a názvy: {names}",
     "noNames": "Kontrola jmen a názvů nic nenašla",
     "noRevisions": "Zatím žádné revize",

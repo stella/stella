@@ -15,7 +15,7 @@ covered by one, or through `read_capability` or
 A capability id is its handler path under `apps/api/src/handlers/`, joined
 with `.`: `<domain>[.<resource>…].<action>`. The action is one word:
 a canonical verb (`list`, `get`, `create`, `update`, `delete`)
-or a domain verb (`add`, `approve`, `archive`, `cancel`, `check`, `clear`, `clip`, `clone`, `compare`, `confirm`, `convert`, `copy`, `count`, `diff`, `discover`, `discard`, `download`, `duplicate`, `export`, `fill`, `generate`, `import`, `install`, `link`, `lookup`, `move`, `pause`, `place`, `prefill`, `prepare`, `preview`, `push`, `release`, `remove`, `rename`, `reorder`, `replace`, `resolve`, `return`, `restore`, `resume`, `retry`, `revert`, `review`, `revoke`, `rewrite`, `run`, `search`, `split`, `start`, `stop`, `suggest`, `summarize`, `sync`, `transcribe`, `transition`, `translate`, `unarchive`, `unlink`, `upload`, `upsert`, `void`).
+or a domain verb (`add`, `approve`, `archive`, `cancel`, `check`, `clear`, `clip`, `clone`, `compare`, `confirm`, `convert`, `copy`, `count`, `diff`, `discover`, `discard`, `download`, `duplicate`, `export`, `fill`, `generate`, `import`, `install`, `link`, `lookup`, `move`, `pause`, `place`, `prefill`, `prepare`, `preview`, `publish`, `push`, `release`, `remove`, `rename`, `reorder`, `replace`, `resolve`, `return`, `restore`, `resume`, `retry`, `revert`, `review`, `revoke`, `rewrite`, `run`, `search`, `split`, `start`, `stop`, `suggest`, `summarize`, `sync`, `transcribe`, `transition`, `translate`, `unarchive`, `unlink`, `upload`, `upsert`, `void`).
 A compound action is a nested resource: `clauses.categories.create`, not
 `clauses.categories-create`.
 
@@ -685,6 +685,9 @@ A compound action is a nested resource: `clauses.categories.create`, not
 | `skills.create` | write | stella:skills | — | generic invoke → `stella capability skills create` |
 | `skills.delete` | write, destructive | stella:skills | — | generic invoke → `stella capability skills delete` |
 | `skills.discover` | write | stella:skills | — | generic invoke → `stella capability skills discover` |
+| `skills.draft.delete` | write, destructive | stella:skills | — | generic invoke → `stella capability skills draft-delete` |
+| `skills.draft.files.get` | read | stella:skills | — | generic invoke → `stella capability skills draft-files-get` |
+| `skills.draft.get` | read | stella:skills | — | generic invoke → `stella capability skills draft-get` |
 | `skills.drafts.generate` | write | stella:skills | — | generic invoke → `stella capability skills drafts-generate` |
 | `skills.export` | write | stella:skills | — | generic invoke → `stella capability skills export` |
 | `skills.from-blueprint.create` | write | stella:skills | — | generic invoke → `stella capability skills from-blueprint-create` |
@@ -702,6 +705,7 @@ A compound action is a nested resource: `clauses.categories.create`, not
 | `skills.proposals.review` | write | stella:skills | — | generic invoke → `stella capability skills proposals-review` |
 | `skills.proposals.suggest-improvements.create` | write | stella:skills | — | generic invoke → `stella capability skills proposals-suggest-improvements-create` |
 | `skills.proposals.update` | write | stella:skills | — | generic invoke → `stella capability skills proposals-update` |
+| `skills.publish` | write | stella:skills | — | generic invoke → `stella capability skills publish` |
 | `skills.resources.archive` | read | stella:skills | — | not runnable over the generic transport: returns bytes, which the generic transport cannot serialize. skills.get then skills.export covers part of this: Read the files as text or download the whole package to obtain their original bytes. |
 | `skills.resources.changes.create` | write | stella:skills | — | generic invoke → `stella capability skills resources-changes-create` |
 | `skills.resources.create` | write | stella:skills | — | generic invoke → `stella capability skills resources-create` |

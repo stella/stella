@@ -112,7 +112,7 @@ const editableActiveSkillContext: ActiveChatSkillContext = {
   description: "Review closing files.",
   displayName: "Closing Review",
   editable: true,
-  updatedAt: "2026-03-01T10:00:00.000Z",
+  copyVersion: "working-1.0",
   documentedChatReads: [],
   excludedChatTools: [],
   id: toSafeId<"agentSkill">("66666666-6666-4666-8666-666666666666"),
@@ -120,6 +120,8 @@ const editableActiveSkillContext: ActiveChatSkillContext = {
   requiredTools: [],
   resources: [{ path: "references/checklist.md" }],
   source: "installed",
+  state: "published",
+  unpublishedChanges: false,
   toolName: "closing-review",
   version: null,
 };

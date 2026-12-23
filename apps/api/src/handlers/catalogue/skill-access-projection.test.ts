@@ -42,6 +42,7 @@ const rows = bindings.flatMap((binding) =>
             license: null,
             name: "Review",
             origin: "authored",
+            publication: "published",
             scope,
             slug: "review",
             userId: authorId,
