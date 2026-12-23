@@ -477,7 +477,7 @@ describe.skipIf(!enabled)("engine requests per first page, by caller", () => {
   );
 
   test(
-    "the word counts take two requests however many words they explain, and one on a page that needs none",
+    "the word counts take two requests however many words they explain, and none on a page that proves them",
     async () => {
       const databaseUrl =
         process.env["DATABASE_URL"] ??
@@ -536,7 +536,7 @@ describe.skipIf(!enabled)("engine requests per first page, by caller", () => {
               // One for the decisions holding every word, one for each word.
               twoWords: { requests: 2, words: 2 },
               fourWords: { requests: 2, words: 4 },
-              provenPage: { requests: 1, words: null },
+              provenPage: { requests: 0, words: null },
               shortPage: { requests: 2, words: 2 },
             });
           } finally {

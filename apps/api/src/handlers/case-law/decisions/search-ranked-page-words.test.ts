@@ -14,10 +14,12 @@ import { caseLawCorpusQueryFields } from "@/api/lib/legal-search/corpus-index-re
 
 import {
   planRankedSearch,
+  rankedPageHoldingEveryWord,
   type RankedPageWords,
   type RankedSearchPlan,
   rankedSearchShape,
   readRankedPageWords,
+  readRankedTermDecisionCounts,
 } from "./search-ranked";
 import { readWordsAtCopies } from "./search-relaxed";
 
@@ -369,5 +371,129 @@ describe("a ranked page's words", () => {
         },
       ),
     );
+  });
+});
+
+describe("a page proving that enough decisions hold every word", () => {
+  const everyWord: readonly number[] = [0, 1, 2];
+  const decisionArbitrary = fc.record({
+    // Mostly every word, so pages that prove the count are drawn too.
+    held: fc.oneof(
+      { arbitrary: fc.constant(everyWord), weight: 4 },
+      { arbitrary: fc.subarray([...everyWord]), weight: 1 },
+    ),
+    passages: fc.subarray([...everyWord]),
+    cut: fc.boolean(),
+    refreshed: fc.oneof(
+      { arbitrary: fc.constant(false), weight: 6 },
+      { arbitrary: fc.constant(true), weight: 1 },
+    ),
+  });
+
+  test("is never more than the count finds, and leaves out only a count that answers nothing", async () => {
+    const seen = { proven: 0, read: 0 };
+    await assertProperty(
+      "a ranked page holding every word: a proven page's count answers nothing",
+      fc.asyncProperty(
+        fc.array(decisionArbitrary, { maxLength: 12 }),
+        fc.integer({ min: 1, max: 6 }),
+        fc.integer({ min: 2, max: 3 }),
+        async (decisions, limit, wordCount) => {
+          const plan = planOf(wordCount);
+          const words = plan.words.map((_, index) => index);
+          const newer = createSafeId<"corpusIndexProjectionIntent">();
+          const read = (held: readonly number[], refreshed: boolean) => ({
+            revision: refreshed ? newer : REVISION,
+            held: new Set(held),
+          });
+          const page = decisions
+            .map((decision, index) => ({ ...decision, id: String(index) }))
+            .slice(0, limit);
+          const proven = rankedPageHoldingEveryWord({
+            plan,
+            words: {
+              decisionField: new Map(
+                page.map(({ held, id, refreshed }) => [
+                  id,
+                  read(held, refreshed),
+                ]),
+              ),
+              cutDecisions: new Map(
+                page.flatMap(({ cut, id, passages, refreshed }) =>
+                  cut ? [[id, read(passages, refreshed)] as const] : [],
+                ),
+              ),
+            },
+            scanned: page.map(({ id }) => ({ id, revision: REVISION })),
+          });
+          // The index counts the copy the scan read: what a refreshed one
+          // held before is unknown to the page, so here it held nothing.
+          const holding = (needed: readonly number[]) =>
+            decisions.filter(
+              ({ held, refreshed }) =>
+                !refreshed && needed.every((word) => held.includes(word)),
+            ).length;
+          const counted = await readRankedTermDecisionCounts({
+            plan,
+            limit,
+            observer: "unobserved",
+            indexId: "case_law_v11_cze",
+            filter: undefined,
+            decisionCountField: "document_id",
+            aggregateBatch: async ({ aggregations }) =>
+              await Promise.resolve(
+                aggregations.map((aggregation) => {
+                  const word = words.find(
+                    (index) =>
+                      aggregation.query === plan.wordQuery(index, plan.scope),
+                  );
+                  return {
+                    aggregation,
+                    answer: Result.ok({
+                      decisions: {
+                        value: holding(word === undefined ? words : [word]),
+                      },
+                    }),
+                  };
+                }),
+              ),
+          });
+          expect(proven).toBeLessThanOrEqual(holding(words));
+          if (proven >= limit) {
+            seen.proven += 1;
+            expect(counted.unwrap()).toBeNull();
+          } else {
+            seen.read += 1;
+          }
+        },
+      ),
+    );
+    expect(seen.proven).toBeGreaterThan(0);
+    expect(seen.read).toBeGreaterThan(0);
+  });
+
+  test("a word found only in a cut decision's passages, a missing word and an unread hit prove nothing", () => {
+    const plan = planOf(2);
+    const holds = (held: readonly number[]) => ({
+      revision: REVISION,
+      held: new Set(held),
+    });
+    expect(
+      rankedPageHoldingEveryWord({
+        plan,
+        words: {
+          decisionField: new Map([
+            ["whole", holds([0, 1])],
+            ["cut", holds([0])],
+            ["lacking", holds([1])],
+          ]),
+          cutDecisions: new Map([["cut", holds([0, 1])]]),
+        },
+        scanned: ["whole", "whole", "cut", "lacking", "unread"].map((id) => ({
+          id,
+          revision: REVISION,
+        })),
+      }),
+    ).toBe(1);
   });
 });

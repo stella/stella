@@ -428,6 +428,7 @@ import {
   rankedCursorTarget,
   rankedHitTerms,
   rankedMatch,
+  rankedPageHoldingEveryWord,
   type RankedSearchPlan,
   rankedSearchShape,
   readRankedPageWords,
@@ -5796,6 +5797,7 @@ const answerCorpusIndexSearch = async (
           NO_HIT_TERMS,
         matchOf: rankedMatch,
         hitOrder: pageOrder,
+        holdingEveryWord: 0,
       });
     }
     const revisionField = requireCorpusIndexManifest("case_law", generation)
@@ -5845,6 +5847,7 @@ const answerCorpusIndexSearch = async (
           matchOf: rankedMatch,
           // The partial pass appends after the full matches.
           hitOrder: PASSAGE_HIT_ORDER,
+          holdingEveryWord: 0,
         };
       });
     }
@@ -5868,6 +5871,14 @@ const answerCorpusIndexSearch = async (
       termsOf: rankedHitTerms({ plan: rankedPlan, words, pinnedIds }),
       matchOf: rankedMatch,
       hitOrder: CASE_LAW_RANKED_HIT_ORDER,
+      holdingEveryWord: rankedPageHoldingEveryWord({
+        plan: rankedPlan,
+        words,
+        scanned: wordHits.map(({ id }) => ({
+          id,
+          revision: revisionById.get(id),
+        })),
+      }),
     }));
   };
   // The language alternates (Postgres) and the page's words (the engine) need
@@ -6117,6 +6128,12 @@ const answerCorpusIndexSearch = async (
       return ANSWER_PART_NOT_DUE;
     }
     if (rankedPlan !== null) {
+      // A page of decisions that all hold every word proves that at least
+      // `limit` do. The count answers null there and the reader is shown no
+      // number, so skipping it shows the same.
+      if (pageWords.holdingEveryWord >= limit) {
+        return ANSWER_PART_NOT_DUE;
+      }
       // Under the same sub-budget as the passage path's counts: they only
       // explain a short page, so they never hold the page past it.
       if (earlyCounts !== null) {
