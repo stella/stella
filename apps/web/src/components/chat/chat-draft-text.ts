@@ -9,6 +9,31 @@ export const chatDraftTextContent = (text: string): JSONContent[] =>
       ...(line === "" ? [] : [{ type: "text", text: line }]),
     ]);
 
+const inlineTextOfDraftNode = (node: JSONContent): string => {
+  if (node.type === "text") {
+    return node.text ?? "";
+  }
+  if (node.type === "hardBreak") {
+    return "\n";
+  }
+  if (node.type === "mention") {
+    return "";
+  }
+  return (node.content ?? []).map(inlineTextOfDraftNode).join("");
+};
+
+/**
+ * Plain text the user typed into a composer draft (`JSONContent`), omitting
+ * mention chips so revoked-share references are not carried over.
+ */
+export const chatDraftDocPlainText = (doc: JSONContent): string => {
+  const blocks = doc.content ?? [];
+  if (blocks.length === 0) {
+    return inlineTextOfDraftNode(doc).trim();
+  }
+  return blocks.map(inlineTextOfDraftNode).join("\n").trim();
+};
+
 /** Marks whose text reads the same without them. */
 const PLAIN_MARKS: ReadonlySet<string> = new Set([
   "B",

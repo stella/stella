@@ -30,7 +30,7 @@ import { stellaToast } from "@stll/ui/toast";
 import { TruncatedText } from "@stll/ui/truncated-text";
 import { cn } from "@stll/ui/utils";
 
-import { chatDraftTextContent } from "@/components/chat/chat-draft-text";
+import { chatDraftDocPlainText } from "@/components/chat/chat-draft-text";
 import { CopyControl } from "@/components/copy-control";
 import Tooltip from "@/components/tooltip";
 import type { ChatThreadRef } from "@/features/chat/chat-thread-ref-types";
@@ -138,8 +138,7 @@ export const ChatThreadShareEnded = ({
   const draft = useChatDraftStore((state) =>
     threadKey === null ? null : (state.draftsByThreadKey[threadKey] ?? null),
   );
-  const draftText =
-    draft === null ? "" : chatDraftTextContent(draft.doc).trim();
+  const draftText = draft === null ? "" : chatDraftDocPlainText(draft.doc);
 
   return (
     <div

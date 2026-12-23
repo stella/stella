@@ -8,7 +8,7 @@ import { pendingLocalRunQuestionOf } from "@stll/api-contract/chat-local-run-req
 import { CHAT_LOCAL_RUN_REFUSAL } from "@stll/api-contract/chat-run-target";
 import { maxOf } from "@stll/collections";
 
-import { chatDraftTextContent } from "@/components/chat/chat-draft-text";
+import { chatDraftDocPlainText } from "@/components/chat/chat-draft-text";
 import {
   isChatTurnInFlight,
   openMemberWaitKeys,
@@ -1108,7 +1108,7 @@ export const endSharedChatThreadOnDevice = ({
   const draftStore = useChatDraftStore.getState();
   const draft = draftStore.getDraft(threadKey);
   if (draft !== null) {
-    if (chatDraftTextContent(draft.doc).trim().length > 0) {
+    if (chatDraftDocPlainText(draft.doc).length > 0) {
       if (draft.attachments.length > 0) {
         draftStore.setDraft(threadKey, { ...draft, attachments: [] });
       }
