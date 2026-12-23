@@ -907,6 +907,12 @@ const readOverviewActivity = async ({
 
     const result = yield* Result.await(
       safeDb(async (tx) => {
+        // Every walk below has an index that hands its rows out newest first.
+        // The category and visibility conditions name the same resource types
+        // several times, so the planner expects fewer matches than a page
+        // holds; it would then gather the organization's rows of those types
+        // from another index and sort them.
+        await tx.execute(sql`SET LOCAL enable_sort = off`);
         const category = categoryRows(filters.category);
         const inScope = allOf(conditions);
         const pageRows = newestAuditRows(tx, {
