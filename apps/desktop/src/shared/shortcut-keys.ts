@@ -4,7 +4,7 @@
  * rules that accept or refuse a shortcut live in `clipboard_shortcut.rs`.
  */
 
-import keyNames from "./key-names.json";
+import keyNames from "./key-names.json" with { type: "json" };
 
 export const SHORTCUT_MODIFIERS = ["control", "alt", "shift", "super"] as const;
 
