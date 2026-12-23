@@ -133,7 +133,7 @@ globalThis.fetch = Object.assign(fakeFetch, {
   preconnect: originalFetch.preconnect,
 });
 
-const { act, cleanup, render, waitFor, fireEvent } =
+const { act, cleanup, render, waitFor, fireEvent, within } =
   await import("@testing-library/react");
 const { QueryClient, QueryClientProvider } =
   await import("@tanstack/react-query");
@@ -533,6 +533,7 @@ test("template generation holds the submitted fields through refusal and downloa
 
 test("a template form closes its own validation notice on valid submit without closing another form's notice", async () => {
   submittedFills.length = 0;
+  using _downloads = observeDownloads();
   filledDocument = await downloadDocxFixture("Valid party");
   const addSpy = spyOn(stellaToast, "add");
   const closeSpy = spyOn(stellaToast, "close");
@@ -572,12 +573,10 @@ test("a template form closes its own validation notice on valid submit without c
     </div>,
   );
   try {
-    const formA = (
-      await view.findByRole("region", { name: "Form A" })
-    ).querySelector("form");
-    const formB = (
-      await view.findByRole("region", { name: "Form B" })
-    ).querySelector("form");
+    const sectionA = await view.findByRole("region", { name: "Form A" });
+    const sectionB = await view.findByRole("region", { name: "Form B" });
+    const formA = sectionA.querySelector("form");
+    const formB = sectionB.querySelector("form");
     if (!formA || !formB) {
       throw new Error("Expected both template forms to render");
     }
@@ -593,10 +592,7 @@ test("a template form closes its own validation notice on valid submit without c
     const formAToastId = addedA?.id;
 
     // Form B submits validly: it closes only its own toast ID, never Form A's.
-    const inputB = formB.querySelector("input");
-    if (!inputB) {
-      throw new Error("Expected Form B input");
-    }
+    const inputB = within(sectionB).getByRole("textbox", { name: /^Party/u });
     fireEvent.change(inputB, { target: { value: "Valid party" } });
     act(() => {
       fireEvent.submit(formB);
@@ -606,10 +602,7 @@ test("a template form closes its own validation notice on valid submit without c
     expect(closeSpy.mock.calls.map(([id]) => id)).not.toContain(formAToastId);
 
     // Once Form A is filled and submitted, Form A closes its own notice.
-    const inputA = formA.querySelector("input");
-    if (!inputA) {
-      throw new Error("Expected Form A input");
-    }
+    const inputA = within(sectionA).getByRole("textbox", { name: /^Party/u });
     fireEvent.change(inputA, { target: { value: "Valid party" } });
     act(() => {
       fireEvent.submit(formA);
