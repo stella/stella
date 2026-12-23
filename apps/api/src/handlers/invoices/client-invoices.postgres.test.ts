@@ -7,6 +7,7 @@ import { cents } from "@stll/money";
 import { member, organization, user } from "@/api/db/auth-schema";
 import type { Transaction } from "@/api/db/root";
 import {
+  auditLogs,
   contacts,
   featureEnrolments,
   INVOICE_STATUS,
@@ -35,6 +36,7 @@ import deleteInvoiceLine from "@/api/handlers/invoices/lines/delete";
 import { createInvoicePdfExport } from "@/api/handlers/invoices/pdf/export";
 import transitionInvoice from "@/api/handlers/invoices/transition";
 import { HttpStatusResponse } from "@/api/http/status";
+import { createAuditRecorder } from "@/api/lib/audit-log";
 import {
   createDraftInvoice,
   createInvoiceInput,
@@ -557,7 +559,21 @@ if (!databaseUrl || !runPostgres) {
             .set({ exemptionReason: null })
             .where(eq(invoiceLines.id, scenario.secondLineId));
         });
-        const events: unknown[] = [];
+        const readDraft = async () => ({
+          invoice: await db.query.invoices.findFirst({
+            where: { id: { eq: scenario.invoiceId } },
+          }),
+          lines: await db
+            .select()
+            .from(invoiceLines)
+            .where(eq(invoiceLines.invoiceId, scenario.invoiceId))
+            .orderBy(invoiceLines.id),
+          audits: await db
+            .select()
+            .from(auditLogs)
+            .where(eq(auditLogs.organizationId, scenario.orgId))
+            .orderBy(auditLogs.id),
+        });
         const matterIds = [scenario.firstMatterId, scenario.secondMatterId];
         const context = createTestHandlerContext<
           Parameters<typeof transitionInvoice.handler>[0]
@@ -568,9 +584,13 @@ if (!databaseUrl || !runPostgres) {
             serverValidatedWorkspaceIds: [],
           }),
           scopedDb: scope,
-          audit: async (_tx, event) => {
-            events.push(event);
-          },
+          audit: createAuditRecorder({
+            organizationId: scenario.orgId,
+            workspaceId: scenario.firstMatterId,
+            userId: scenario.actors.full,
+            request: new Request("https://example.test/invoices"),
+            server: null,
+          }),
           memberRole: sessionMemberRole("member", true),
           session: { activeOrganizationId: scenario.orgId },
           user: { id: scenario.actors.full },
@@ -588,6 +608,8 @@ if (!databaseUrl || !runPostgres) {
           pinServerValidatedWorkspaceId: (id: SafeId<"workspace">) =>
             matterIds.includes(id),
         });
+        const beforeRefusal = await readDraft();
+        expect(beforeRefusal.invoice?.status).toBe(INVOICE_STATUS.DRAFT);
         expect(await transitionInvoice.handler(context)).toMatchObject({
           code: 409,
           response: {
@@ -597,16 +619,8 @@ if (!databaseUrl || !runPostgres) {
             ],
           },
         });
-        expect(events).toEqual([]);
-        expect(
-          await scope(
-            async (tx) =>
-              await tx.query.invoices.findFirst({
-                where: { id: { eq: scenario.invoiceId } },
-                columns: { status: true, finalizedAt: true },
-              }),
-          ),
-        ).toEqual({ status: INVOICE_STATUS.DRAFT, finalizedAt: null });
+        // The stored draft and its audit trail, as the transaction left them.
+        expect(await readDraft()).toEqual(beforeRefusal);
         await scope(async (tx) => {
           await tx
             .update(invoiceLines)

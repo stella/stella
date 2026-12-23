@@ -305,7 +305,7 @@ type UnreadTransitionState =
 
 type InvoiceTransitionState =
   | { type: "idle" }
-  /** The action is null when another view of the invoice started it. */
+  /** The action is null when another view or another write started it. */
   | { type: "running"; action: InvoiceTransitionAction | null }
   | UnreadTransitionState;
 
@@ -333,6 +333,25 @@ export type InvoiceTransition = {
   check: { pending: boolean; run: () => void };
 };
 
+/**
+ * Every write that decides what issuing the invoice would do. While one runs,
+ * no status action starts.
+ */
+const invoiceWriteKey = (workspaceId: string, invoiceId: string) => [
+  ...invoicesKeys.byId(workspaceId, invoiceId),
+  "write",
+];
+
+const invoiceTransitionKey = (workspaceId: string, invoiceId: string) => [
+  ...invoiceWriteKey(workspaceId, invoiceId),
+  "transition",
+];
+
+export const invoiceVatRecalculationKey = (
+  workspaceId: string,
+  invoiceId: string,
+) => [...invoiceWriteKey(workspaceId, invoiceId), "recalculate-vat"];
+
 type UseInvoiceTransitionOptions = {
   workspaceId: string;
   invoiceId: string;
@@ -359,11 +378,9 @@ export const useInvoiceTransition = ({
 }: UseInvoiceTransitionOptions): InvoiceTransition => {
   const t = useTranslations();
   const queryClient = useQueryClient();
-  const mutationKey = [
-    ...invoicesKeys.byId(workspaceId, invoiceId),
-    "transition",
-  ];
-  const isRunning = useIsMutating({ mutationKey }) > 0;
+  const writeKey = invoiceWriteKey(workspaceId, invoiceId);
+  const mutationKey = invoiceTransitionKey(workspaceId, invoiceId);
+  const isRunning = useIsMutating({ mutationKey: writeKey }) > 0;
   const notifyFailed = (error: unknown) => {
     notifyUserError(error, t("common.somethingWentWrong"), {
       showInPlace: () =>
@@ -436,7 +453,10 @@ export const useInvoiceTransition = ({
         : { code: refusedCode, clear: mutation.reset },
     run: async (action, { errorOwner }) => {
       // The rendered state trails a second press; the cache does not.
-      if (unread !== null || queryClient.isMutating({ mutationKey }) > 0) {
+      if (
+        unread !== null ||
+        queryClient.isMutating({ mutationKey: writeKey }) > 0
+      ) {
         return { type: "not_started" };
       }
       const settled = await Result.tryPromise({

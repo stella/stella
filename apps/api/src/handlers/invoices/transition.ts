@@ -872,19 +872,19 @@ const applyTransition = async (
       return Result.err(linked);
     }
   }
-  const set: InvoiceFields = {
+  const moved: InvoiceFields = {
     updatedAt: options.now,
   };
   if (options.action === "send") {
-    set.sentAt = options.now;
+    moved.sentAt = options.now;
   }
   if (options.action === "void") {
-    set.paidAt = null;
+    moved.paidAt = null;
   }
   if (options.action === "revert_to_draft") {
     // An issued invoice keeps its content, the stored exchange rate included,
     // so finalizing it again restores the same document.
-    set.finalizedAt = existing.finalizedAt ?? options.now;
+    moved.finalizedAt = existing.finalizedAt ?? options.now;
   }
   let issued: InvoiceFields = {};
   if (options.action === "finalize") {
@@ -894,7 +894,8 @@ const applyTransition = async (
     }
     issued = issue.value;
   }
-  const move = { ...options.transition, set: { ...set, ...issued } };
+  const set = { ...moved, ...issued };
+  const move = { ...options.transition, set };
   const updated = await transitionStatus({
     tx,
     spec: DATABASE_TRANSITIONS.invoices,

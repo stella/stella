@@ -16,6 +16,7 @@ import {
 import { notifyUserError } from "@/lib/errors/user-toast";
 import { toSafeId } from "@/lib/safe-id";
 import { resourceMutation } from "@/lib/workspace-realtime";
+import { invoiceVatRecalculationKey } from "@/lib/workspaces/mutations/invoices";
 import type { InvoiceTransition } from "@/lib/workspaces/mutations/invoices";
 import { invoicesKeys } from "@/lib/workspaces/queries/invoices";
 
@@ -88,6 +89,7 @@ const RecalculateVatButton = ({
   const t = useTranslations();
   const queryClient = useQueryClient();
   const recalculate = useMutation({
+    mutationKey: invoiceVatRecalculationKey(workspaceId, invoiceId),
     mutationFn: resourceMutation({
       mutation: "recalculateInvoiceVat",
       queryClient,
@@ -103,7 +105,7 @@ const RecalculateVatButton = ({
         ),
     }),
     onSuccess: async () => {
-      // The message goes once the new total is on the page.
+      // The invoice stays blocked until the new total is on the page.
       await queryClient.invalidateQueries({
         queryKey: invoicesKeys.all(workspaceId),
       });
