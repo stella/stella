@@ -156,3 +156,40 @@ export const visitorChanged = ({
   visitor !== null &&
   shownVisitor !== null &&
   visitor !== shownVisitor;
+
+type LiveSessionSnapshot = {
+  status: "pending" | "error" | "success";
+  data:
+    | {
+        user: { id: string };
+        session: { activeOrganizationId?: string | null | undefined };
+      }
+    | null
+    | undefined;
+};
+
+/**
+ * Unmounts the member frame as soon as the live session cache confirms the
+ * session ended or moved to another user or organization, while keeping the
+ * frame mounted during pending or failed background refreshes.
+ */
+export const resolveLiveMemberUser = <
+  TUser extends { id: string; activeOrganizationId: string },
+>(
+  routeMemberUser: TUser | undefined,
+  liveSession: LiveSessionSnapshot,
+): TUser | undefined => {
+  if (routeMemberUser === undefined || liveSession.status !== "success") {
+    return routeMemberUser;
+  }
+  if (
+    liveSession.data === null ||
+    liveSession.data === undefined ||
+    liveSession.data.user.id !== routeMemberUser.id ||
+    liveSession.data.session.activeOrganizationId !==
+      routeMemberUser.activeOrganizationId
+  ) {
+    return undefined;
+  }
+  return routeMemberUser;
+};

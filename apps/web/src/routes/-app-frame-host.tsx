@@ -1,7 +1,7 @@
 import { lazy, Suspense, useState } from "react";
 import type { ComponentType, ReactElement } from "react";
 
-import { useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRouterState } from "@tanstack/react-router";
 import { panic } from "better-result";
 
@@ -12,6 +12,7 @@ import { useLeafRouteInspectorEntry } from "@/components/inspector/route-inspect
 import { StellaWordmark } from "@/components/stella-wordmark";
 import { useClientAuthStatus } from "@/hooks/use-client-auth-status";
 import type { ClientAuthStatus } from "@/hooks/use-client-auth-status";
+import { sessionOptions } from "@/lib/auth-query-options";
 import type { AuthenticatedUser } from "@/lib/authenticated-user-context";
 import { detached } from "@/lib/detached";
 import { isPublicKnowledgeEnabled } from "@/lib/knowledge/public-knowledge-launch";
@@ -19,6 +20,7 @@ import { resetAuthTransition } from "@/lib/session-cache-guard";
 import { matchedAppFrameScope } from "@/routes/-app-frame-scope";
 import {
   frameVisitor,
+  resolveLiveMemberUser,
   selectAppFrame,
   visitorChanged,
 } from "@/routes/-app-frame.logic";
@@ -161,11 +163,16 @@ export const AppFrameHost = ({ children, frames }: AppFrameHostProps) => {
     audience,
     redirectScope,
   });
-  const memberUser =
+  const routeMemberUser =
     routeUser ??
     (audience === "member" && authStatus.status === "authenticated"
       ? authStatus.user
       : undefined);
+  // Passive cache subscription: unmount the member frame as soon as the live
+  // session ends or loses its active organization (e.g. organization deletion),
+  // before still-mounted shell observers can refetch against the ended session.
+  const liveSession = useQuery({ ...sessionOptions, enabled: false });
+  const memberUser = resolveLiveMemberUser(routeMemberUser, liveSession);
 
   // When the page moves on to another visitor (sign-out, another
   // organization, an expired session), nothing read for the previous one may

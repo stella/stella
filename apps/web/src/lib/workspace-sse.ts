@@ -24,7 +24,6 @@ import {
   coalesceWorkspaceQueryActions,
   getWorkspaceRealtimeQueryActions,
   getWorkspaceReconnectQueryActions,
-  isWorkspaceQueryKey,
   organizationResourceQueryActions,
   parseWorkspaceRealtimeMessage,
   WORKSPACE_REALTIME_QUERY_ACTION,
@@ -39,6 +38,7 @@ import type {
   WorkspaceStreamAccess,
   WorkspaceStreamHandlers,
 } from "@/lib/workspace-sse-connection.logic";
+import { removeMatterQueries } from "@/lib/workspaces/delete-matter-queries";
 import { workspacesKeys } from "@/lib/workspaces/queries.logic";
 import { getRealtimeRefreshScheduler } from "@/lib/workspaces/realtime-refresh";
 import { resourceRefreshIdentity } from "@/lib/workspaces/resource-query-identity";
@@ -440,10 +440,7 @@ export const useWorkspaceSSE = (
       if (!isObservedSessionQueryOwner(queryClient, owner)) {
         return;
       }
-      queryClient.removeQueries({
-        predicate: (query) =>
-          isWorkspaceQueryKey(query.queryKey, endedWorkspaceId),
-      });
+      await removeMatterQueries(queryClient, endedWorkspaceId);
       await realtimeRefresh.invalidateImmediately(workspacesKeys.all, {
         owner,
       });
