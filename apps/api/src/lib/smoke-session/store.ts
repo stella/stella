@@ -327,18 +327,21 @@ const journeyPrerequisiteJobIds = (journey: JourneyPrerequisiteId) =>
   JOURNEY_PREREQUISITES[journey].map(({ jobId }) => jobId);
 
 /**
- * Makes a journey's prerequisite jobs due ahead of every other due job. After
- * staging was off, every recurring job is overdue and the runner claims the
- * oldest first, one at a time per replica, so a slot at "now" would queue the
- * journey's jobs behind all of them.
+ * Makes jobs due ahead of every other due job. After staging was off, every
+ * recurring job is overdue and the runner claims the oldest first, one at a
+ * time per replica, so a slot at "now" would queue them behind all of them.
  */
-export const bringJourneyPrerequisitesForward = async (
-  journey: JourneyPrerequisiteId,
+export const bringScheduledJobsFirst = async (
+  jobIds: readonly DeclaredSchedulerJobId[],
 ) =>
   await bringScheduledJobsForward(
-    journeyPrerequisiteJobIds(journey),
+    jobIds,
     sql`least(now(), (select min(${schedulerJobs.nextRunAt}) from ${schedulerJobs}) - interval '1 millisecond')`,
   );
+
+export const bringJourneyPrerequisitesForward = async (
+  journey: JourneyPrerequisiteId,
+) => await bringScheduledJobsFirst(journeyPrerequisiteJobIds(journey));
 
 /** Each job's latest run still running or finished at or after `since`. */
 const readLatestPrerequisiteRuns = async (
