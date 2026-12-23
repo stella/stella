@@ -50,28 +50,46 @@ const inEditSession = (now: Date, session?: SQL) =>
     ...(session ? [session] : []),
   ])})`;
 
-/** The stored draft of an open edit session holds the suggestion's text. */
-const heldByDraft = (now: Date) =>
+const appliedByOthers = (userId: SafeId<"user">, now: Date) =>
+  inEditSession(now, sql`${desktopEditSessions.createdBy} <> ${userId}`);
+
+/** The person's own unfinished draft holds the suggestion's text. */
+const heldByOwnDraft = (userId: SafeId<"user">, now: Date) =>
   allOf([
     eq(docxSuggestions.status, "pending"),
     isNotNull(docxSuggestions.draftHeldAt),
-    inEditSession(now),
+    inEditSession(now, eq(desktopEditSessions.createdBy, userId)),
   ]);
 
 export type DocxSuggestionDraftHolder = "self" | "other";
 
-/** Whose open draft holds the suggestion; null when none does. */
+/**
+ * Whose unfinished draft the suggestion was accepted in; null when in none.
+ * For others it counts from the acceptance on, which is when their own
+ * decision starts to be refused; for the person editing, once a stored draft
+ * holds the text, which is what a reopened editor shows.
+ */
 export const draftHolder = (userId: SafeId<"user">, now: Date) =>
   sql<DocxSuggestionDraftHolder | null>`CASE
-    WHEN NOT COALESCE(${heldByDraft(now)}, false) THEN NULL
-    WHEN ${inEditSession(now, eq(desktopEditSessions.createdBy, userId))} THEN 'self'
-    ELSE 'other' END`;
+    WHEN ${docxSuggestions.status} = 'pending' AND ${appliedByOthers(userId, now)} THEN 'other'
+    WHEN ${heldByOwnDraft(userId, now)} THEN 'self'
+    END`;
 
-/** The review finding's staged fix is held by an open draft. */
-export const findingFixHeldByDraft = (findingId: SQL, now: Date) =>
+type FindingFixHeldOptions = {
+  findingId: SQL;
+  userId: SafeId<"user">;
+  now: Date;
+};
+
+/** The review finding's staged fix is in the person's own unfinished draft. */
+export const findingFixHeldByOwnDraft = ({
+  findingId,
+  userId,
+  now,
+}: FindingFixHeldOptions) =>
   sql<boolean>`EXISTS (SELECT 1 FROM ${docxSuggestions} WHERE ${allOf([
     eq(docxSuggestions.originReviewFindingId, findingId),
-    heldByDraft(now),
+    heldByOwnDraft(userId, now),
   ])})`;
 
 type LockSuggestionStatesOptions = {

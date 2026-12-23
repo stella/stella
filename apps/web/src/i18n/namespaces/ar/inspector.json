@@ -693,6 +693,7 @@
     "resizePane": "تغيير حجم اللوحة",
     "review": {
       "acceptChange": "قبول التغيير",
+      "acceptedInDraft": "مقبول في مسودة لم تكتمل بعد",
       "acceptFinding": "قبول النتيجة",
       "addNote": "إضافة تعليق للطرف المقابل",
       "addNotePlaceholder": "ما ينبغي أن يراه الطرف المقابل",

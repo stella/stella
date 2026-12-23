@@ -14,6 +14,7 @@ import {
 } from "@/components/ai-suggestions/review-inspector";
 import {
   findLiveSuggestion,
+  isAcceptedInDraft,
   useReviewStore,
 } from "@/components/ai-suggestions/review-store";
 import type { ReviewSuggestion } from "@/components/ai-suggestions/review-store";
@@ -210,4 +211,54 @@ describe("chat proposals in the document inspector", () => {
       }
     },
   );
+});
+
+describe("a suggestion accepted in another person's draft", () => {
+  const entityId = "entity-other-draft";
+  const hydrate = (...items: ReviewSuggestion[]) => {
+    useReviewStore.getState().hydrateSuggestions(entityId, items);
+  };
+  const statuses = () =>
+    useReviewStore
+      .getState()
+      .sessions[entityId]?.map(({ id, status }) => [id, status]);
+
+  test("follows each read and leaves local decisions alone", () => {
+    hydrate(stub("a", "pending"), stub("b", "pending"));
+    useReviewStore.getState().updateSuggestion(entityId, "b", {
+      status: "rejected",
+    });
+
+    hydrate(stub("a", "accepted-by-other"), stub("b", "accepted-by-other"));
+    expect(statuses()).toEqual([
+      ["a", "accepted-by-other"],
+      ["b", "rejected"],
+    ]);
+
+    // Their draft ended without a version.
+    hydrate(stub("a", "pending"));
+    expect(statuses()).toEqual([
+      ["a", "pending"],
+      ["b", "rejected"],
+    ]);
+
+    // Their draft was published: nothing is pending any more.
+    hydrate(stub("a", "accepted-by-other"));
+    hydrate();
+    expect(statuses()).toEqual([["b", "rejected"]]);
+    useReviewStore.getState().resetSession(entityId);
+  });
+
+  test("is told apart from an acceptance a version holds", () => {
+    const apply = { sessionId: "session", undone: false };
+    expect(
+      [
+        stub("a", "accepted-by-other"),
+        stub("a", "accepted", { draftApply: apply }),
+        stub("a", "accepted", { resumedFromDraft: true }),
+        stub("a", "accepted"),
+        stub("a", "pending"),
+      ].map(isAcceptedInDraft),
+    ).toEqual([true, true, true, false, false]);
+  });
 });

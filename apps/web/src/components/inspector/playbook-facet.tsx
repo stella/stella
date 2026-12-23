@@ -174,6 +174,7 @@ import {
 import { RedlinePreview } from "@/components/ai-suggestions/review-redline-preview";
 import {
   getReviewFocusedId,
+  isAcceptedInDraft,
   REVIEW_SUGGESTION_ORIGIN,
   useReviewStore,
 } from "@/components/ai-suggestions/review-store";
@@ -4122,6 +4123,14 @@ const ReviewResultCard = ({
     singleReferenceName === undefined || references.length < 2
       ? undefined
       : t("inspector.review.standardColumnFrom", { name: singleReferenceName });
+  const decisionText = (() => {
+    if (suggestion !== undefined && isAcceptedInDraft(suggestion)) {
+      return t("inspector.review.acceptedInDraft");
+    }
+    return item.decision === REVIEW_DECISION.OPEN
+      ? null
+      : t(decisionLabel(item.decision));
+  })();
 
   return (
     <li
@@ -4133,7 +4142,7 @@ const ReviewResultCard = ({
         // A decided card recedes while it is collapsed; opening it puts the
         // finding back at full strength so the reviewer can read what they
         // decided about.
-        item.decision !== REVIEW_DECISION.OPEN && !expanded && "opacity-60",
+        decisionText !== null && !expanded && "opacity-60",
       )}
       data-suggestion-id={suggestion?.id}
     >
@@ -4175,9 +4184,9 @@ const ReviewResultCard = ({
                   className="flex shrink-0 items-center gap-1"
                   flags={item.flags}
                 />
-                {item.decision !== REVIEW_DECISION.OPEN && (
+                {decisionText !== null && (
                   <span className={POSITION_HEADER_META_CLASS}>
-                    {t(decisionLabel(item.decision))}
+                    {decisionText}
                   </span>
                 )}
                 <span className={cn(POSITION_HEADER_META_CLASS, "text-end")}>
@@ -4741,10 +4750,15 @@ const SuggestionButtons = ({
   const t = useTranslations();
   switch (suggestion.status) {
     case "accepted":
+    case "accepted-by-other":
       return (
         <span className="text-muted-foreground flex items-center gap-1 text-xs">
-          <CheckIcon className="size-3" />
-          {t("inspector.review.decisions.accepted")}
+          <CheckIcon className="size-3 shrink-0" />
+          {t(
+            isAcceptedInDraft(suggestion)
+              ? "inspector.review.acceptedInDraft"
+              : "inspector.review.decisions.accepted",
+          )}
         </span>
       );
     case "rejected":

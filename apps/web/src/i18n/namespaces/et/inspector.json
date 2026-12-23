@@ -693,6 +693,7 @@
     "resizePane": "Muuda paneeli suurust",
     "review": {
       "acceptChange": "Nõustu muudatusega",
+      "acceptedInDraft": "Aktsepteeritud mustandis, veel lõpetamata",
       "acceptFinding": "Aktsepteeri leid",
       "addNote": "Lisa kommentaar vastaspoolele",
       "addNotePlaceholder": "Mida vastaspool peaks nägema",

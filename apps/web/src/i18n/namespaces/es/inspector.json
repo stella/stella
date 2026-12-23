@@ -693,6 +693,7 @@
     "resizePane": "Cambiar el tamaño del panel",
     "review": {
       "acceptChange": "Aceptar el cambio",
+      "acceptedInDraft": "Aceptado en un borrador, aún sin finalizar",
       "acceptFinding": "Aceptar el hallazgo",
       "addNote": "Añadir comentario para la contraparte",
       "addNotePlaceholder": "Lo que la contraparte debe ver",

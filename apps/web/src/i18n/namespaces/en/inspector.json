@@ -693,6 +693,7 @@
     "resizePane": "Resize pane",
     "review": {
       "acceptChange": "Accept change",
+      "acceptedInDraft": "Accepted in a draft, not finished yet",
       "acceptFinding": "Accept finding",
       "addNote": "Add comment for counterparty",
       "addNotePlaceholder": "What the counterparty should see",

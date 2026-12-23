@@ -693,6 +693,7 @@
     "resizePane": "Ridimensiona il riquadro",
     "review": {
       "acceptChange": "Accetta modifica",
+      "acceptedInDraft": "Accettato in una bozza, non ancora completata",
       "acceptFinding": "Accetta rilievo",
       "addNote": "Aggiungi commento per la controparte",
       "addNotePlaceholder": "Ciò che la controparte deve vedere",

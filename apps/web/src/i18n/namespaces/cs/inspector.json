@@ -693,6 +693,7 @@
     "resizePane": "Změnit šířku panelu",
     "review": {
       "acceptChange": "Přijmout změnu",
+      "acceptedInDraft": "Přijato v rozpracované verzi, zatím nedokončeno",
       "acceptFinding": "Přijmout zjištění",
       "addNote": "Přidat komentář pro protistranu",
       "addNotePlaceholder": "Co má protistrana vidět",

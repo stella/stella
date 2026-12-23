@@ -693,6 +693,7 @@
     "resizePane": "Keisti polangio dydį",
     "review": {
       "acceptChange": "Priimti pakeitimą",
+      "acceptedInDraft": "Priimta juodraštyje, dar nebaigta",
       "acceptFinding": "Priimti išvadą",
       "addNote": "Pridėti komentarą priešingai šaliai",
       "addNotePlaceholder": "Ką turėtų matyti priešinga šalis",
