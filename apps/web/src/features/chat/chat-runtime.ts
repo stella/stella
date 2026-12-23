@@ -37,10 +37,12 @@ import {
 import { CHAT_RESPONSE_HEADER } from "@stll/api-contract/chat-response-headers";
 import {
   answerRunTarget,
+  approvalModeWithin,
   CHAT_CLOUD_RUN_TARGET,
   CHAT_LOCAL_RUN_COMPUTER_EVENT,
   CHAT_LOCAL_RUN_REFUSAL,
   CHAT_LOCAL_RUN_STEER_EVENT,
+  CHAT_LOWEST_APPROVAL_CEILING,
   CHAT_RUN_TARGET_KIND,
   chatLocalRunComputerEventSchema,
   type ChatLocalRunQuestionReply,
@@ -349,10 +351,22 @@ export type ToolApprovalResponse = {
  * reported: the chat, and the permission level of the turn a tool call
  * belongs to (the one it was last sent with), so a later pick in the composer
  * applies to the next turn, or to this one from an answer that lowers it.
+ * Never above the organization's ceiling as read now, nor, until it is read,
+ * above what every organization allows.
  */
 export type ChatBrowserGate = {
   threadId: string;
   levelFor: (toolCallId: string) => DesktopRunnerApprovalMode;
+  /** Reads the ceiling and hears when it, and so a level, may have changed. */
+  subscribe: (onChange: () => void) => () => void;
+};
+
+/** The organization's permission ceiling, as the page reads it. */
+export type ApprovalCeilingSource = {
+  /** `undefined` until it is read, and while its latest read failed. */
+  read: () => DesktopRunnerApprovalMode | undefined;
+  /** Keeps it read while subscribed. */
+  subscribe: (onChange: () => void) => () => void;
 };
 
 export type ChatRuntime = ChatActivitySession & {
@@ -601,9 +615,7 @@ type CreateChatRuntimeProps = {
   /** Where the thread's turns run, as the server stored it when read: what
    *  a turn not sent from this page, or sent naming no target, runs at. */
   storedRunTarget?: ChatRunTarget | undefined;
-  /** The organization's permission ceiling, once the page has read it. */
-  readApprovalCeiling?:
-    (() => DesktopRunnerApprovalMode | undefined) | undefined;
+  approvalCeiling: ApprovalCeilingSource;
 };
 
 type ActiveToolResultOperation = {
@@ -867,7 +879,7 @@ export const createChatRuntime = ({
   reloadThread,
   scheduleEmit = scheduleStreamEmit,
   storedRunTarget,
-  readApprovalCeiling,
+  approvalCeiling,
   turnsStarted = 0,
 }: CreateChatRuntimeProps): ChatRuntime => {
   const readContext = typeof context === "function" ? context : () => context;
@@ -917,15 +929,19 @@ export const createChatRuntime = ({
     threadId: key.threadId,
     levelFor: (toolCallId) => {
       const turn = browserTurnId(snapshot.messages, toolCallId);
-      return (
+      const mode =
         (turn === null ? null : browserTurnLevel(key.threadId, turn)) ??
         // Not sent from this tab. The page's browser steps are stella's, and a
         // computer's level says nothing about those.
         (storedRunTarget?.kind === CHAT_RUN_TARGET_KIND.cloud
           ? storedRunTarget.approvals
-          : DESKTOP_RUNNER_DEFAULT_APPROVAL_MODE)
-      );
+          : DESKTOP_RUNNER_DEFAULT_APPROVAL_MODE);
+      return approvalModeWithin({
+        mode,
+        ceiling: approvalCeiling.read() ?? CHAT_LOWEST_APPROVAL_CEILING,
+      });
     },
+    subscribe: approvalCeiling.subscribe,
   };
   /** The server turn the latest request runs; null from a new message until
    *  the server names its turn. */
@@ -1501,7 +1517,7 @@ export const createChatRuntime = ({
                   ? undefined
                   : (browserTurnLevel(key.threadId, turnMessageId) ??
                     undefined),
-              ceiling: readApprovalCeiling?.(),
+              ceiling: approvalCeiling.read(),
             },
           }),
         catch: (cause) =>

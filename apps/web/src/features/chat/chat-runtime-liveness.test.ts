@@ -20,6 +20,7 @@ import {
   resetChatRequestStateForTests,
   sendThreadChatMessage,
 } from "@/features/chat/chat-runtime";
+import { UNREAD_APPROVAL_CEILING } from "@/features/chat/chat-test-fixtures";
 import { toChatThreadId } from "@/lib/chat-thread-ref";
 import { toSafeId } from "@/lib/safe-id";
 
@@ -246,6 +247,7 @@ const openTurn = async () => {
   const server = installServer();
   const errors: Error[] = [];
   const runtime = createChatRuntime({
+    approvalCeiling: UNREAD_APPROVAL_CEILING,
     activeTurnId: null,
     context: undefined,
     initialMessages: [],

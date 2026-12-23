@@ -28,6 +28,7 @@ import {
 import type { ChatRuntime } from "@/features/chat/chat-runtime";
 import { createManualScheduler } from "@/features/chat/chat-runtime-scheduler.test-support";
 import type { ManualScheduler } from "@/features/chat/chat-runtime-scheduler.test-support";
+import { UNREAD_APPROVAL_CEILING } from "@/features/chat/chat-test-fixtures";
 import { toChatThreadId } from "@/lib/chat-thread-ref";
 import { chatRefusal } from "@/lib/errors/api";
 import { providerDiagnosticFromThrown } from "@/lib/errors/provider-diagnostic";
@@ -120,6 +121,7 @@ const openPage = (context?: ChatThreadOptionsContext): Page => {
   const heard: Snapshot[] = [];
   const scheduler = createManualScheduler();
   const runtime = createChatRuntime({
+    approvalCeiling: UNREAD_APPROVAL_CEILING,
     activeTurnId: null,
     context,
     initialMessages: [],

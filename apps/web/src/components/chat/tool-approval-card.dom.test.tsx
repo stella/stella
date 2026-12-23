@@ -7,6 +7,7 @@ import {
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { afterAll, afterEach, expect, mock, spyOn, test } from "bun:test";
 
+import { BROWSER_CONTROL_TOOL_NAME } from "@stll/api-contract/browser-control";
 import { endedApprovedCallOutput } from "@stll/api-contract/chat-approved-call";
 import type { ChatLocalRunApprovalAnswer } from "@stll/api-contract/chat-local-run-approval-answers";
 import type { ChatLocalRunApprovalScope } from "@stll/api-contract/chat-local-run-approval-paths";
@@ -14,6 +15,7 @@ import type {
   ChatLocalRunRequest,
   ChatLocalRunToolNamedBy,
 } from "@stll/api-contract/chat-local-run-request";
+import type { DesktopRunnerApprovalMode } from "@stll/api-contract/desktop-runner";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
 import { testChatApprovalContextValue } from "@/components/chat/chat-approval-context.test-fixtures";
@@ -204,6 +206,70 @@ test("a card already waiting when the thread opened waits for the user, whatever
   });
   await waitFor(() => {
     expect(approved).toEqual(["pending-approval"]);
+  });
+  queryClient.clear();
+});
+
+test("a browser card that asked before the ceiling was read answers itself once it is", async () => {
+  const approved: string[] = [];
+  const answers = createShownQuestionAnswers();
+  const queryClient = new QueryClient();
+  const listeners = new Set<() => void>();
+  let level: DesktopRunnerApprovalMode = "ask";
+  const input = { action: "open", url: "https://example.com/" } as const;
+  render(
+    <QueryClientProvider client={queryClient}>
+      <IntlProvider locale="en" messages={messages} timeZone="UTC">
+        <AnsweringChat
+          answers={answers}
+          take={(_how, id) => {
+            approved.push(id);
+          }}
+          value={{
+            browserGate: {
+              threadId: "thread-ceiling",
+              levelFor: () => level,
+              subscribe: (onChange) => {
+                listeners.add(onChange);
+                return () => {
+                  listeners.delete(onChange);
+                };
+              },
+            },
+          }}
+        >
+          <ToolApprovalCard
+            isAwaitingUser
+            isTurnActive={false}
+            part={{
+              approval: { id: "browser-approval", needsApproval: true },
+              arguments: JSON.stringify(input),
+              id: "browser-call",
+              input,
+              name: BROWSER_CONTROL_TOOL_NAME,
+              state: "approval-requested",
+              type: "tool-call",
+            }}
+            asked={null}
+          />
+        </AnsweringChat>
+      </IntlProvider>
+    </QueryClientProvider>,
+  );
+  await act(async () => {
+    await Promise.resolve();
+  });
+  expect(approved).toEqual([]);
+
+  await act(async () => {
+    level = "full_auto";
+    for (const onChange of listeners) {
+      onChange();
+    }
+    await Promise.resolve();
+  });
+  await waitFor(() => {
+    expect(approved).toEqual(["browser-approval"]);
   });
   queryClient.clear();
 });

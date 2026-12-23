@@ -12,6 +12,7 @@ import { DOCX_SUGGESTION_SURFACE } from "@stll/api-contract/chat-docx-suggestion
 import { CHAT_LOCAL_RUN_QUESTION_TOOL } from "@stll/api-contract/chat-local-run-question";
 import {
   CHAT_CLOUD_RUN_TARGET,
+  CHAT_LOCAL_RUN_APPROVAL_CEILINGS,
   CHAT_LOCAL_RUN_REFUSAL,
   chatCloudRunTarget,
   chatCloudRunTargetSchema,
@@ -40,6 +41,7 @@ import {
   showReadChatMessages,
   showSavedChatMessages,
 } from "@/features/chat/chat-runtime-registry";
+import { UNREAD_APPROVAL_CEILING } from "@/features/chat/chat-test-fixtures";
 import {
   activeOrganizationId,
   answeredThread,
@@ -114,11 +116,15 @@ describe("the runtime a surface shows now", () => {
     const CALL_ID = "call-ask";
     const QUESTION_ID = "22222222-2222-4222-8222-2222222222e1";
     const input = { questions: [{ question: "Which side?", reason: "Law." }] };
-    const waiting = (runTarget: ChatRunTarget, threadRevision: string) =>
+    const waiting = (
+      runTarget: ChatRunTarget,
+      threadRevision: string,
+      questionId = QUESTION_ID,
+    ) =>
       buildThreadData({
         messages: [
           {
-            id: QUESTION_ID,
+            id: questionId,
             role: "user",
             parts: [{ type: "text", content: "Draft it." }],
           },
@@ -266,6 +272,101 @@ describe("the runtime a surface shows now", () => {
       );
       expect(reopened.browserGate.levelFor(CALL_ID)).toBe("ask");
       queryClient.clear();
+    });
+
+    describe("its browser steps", () => {
+      // Turns of their own: another test's record says nothing about them.
+      const turns = [
+        {
+          source: "recorded for the turn",
+          questionId: "22222222-2222-4222-8222-2222222222f1",
+          stored: CHAT_CLOUD_RUN_TARGET,
+          record: (questionId: string) => {
+            recordBrowserTurnLevel(threadId, questionId, "full_auto");
+          },
+        },
+        {
+          source: "stored on the thread",
+          questionId: "22222222-2222-4222-8222-2222222222f2",
+          stored: FULL_AUTO,
+          record: () => undefined,
+        },
+      ] as const;
+      const openTurn = (
+        queryClient: QueryClient,
+        { questionId, record, stored }: (typeof turns)[number],
+      ) => {
+        record(questionId);
+        return acquireFor(
+          queryClient,
+          waiting(stored, "levels", questionId),
+          fullAutoComposer,
+        ).browserGate;
+      };
+
+      test.each(turns)(
+        "keep the level $source to a ceiling lowered since",
+        async (turn) => {
+          const queryClient = new QueryClient();
+          const server = serve("full_auto", () =>
+            Response.json({ status: "hidden", maxApprovals: server.ceiling }),
+          );
+          await readCeiling(queryClient);
+          const gate = openTurn(queryClient, turn);
+          expect(gate.levelFor(CALL_ID)).toBe("full_auto");
+          for (const ceiling of CHAT_LOCAL_RUN_APPROVAL_CEILINGS) {
+            server.ceiling = ceiling;
+            await queryClient.query({
+              ...localRunnersOptions(activeOrganizationId),
+              staleTime: 0,
+            });
+            expect(gate.levelFor(CALL_ID)).toBe(ceiling);
+          }
+          queryClient.clear();
+        },
+      );
+
+      test.each(turns)(
+        "ask at the level $source until the ceiling is read, and hear once it is",
+        async (turn) => {
+          const queryClient = new QueryClient();
+          serve("full_auto");
+          const gate = openTurn(queryClient, turn);
+          expect(gate.levelFor(CALL_ID)).toBe("ask");
+
+          const allowed = Promise.withResolvers<undefined>();
+          const unsubscribe = gate.subscribe(() => {
+            if (gate.levelFor(CALL_ID) === "full_auto") {
+              allowed.resolve(undefined);
+            }
+          });
+          await allowed.promise;
+          unsubscribe();
+          queryClient.clear();
+        },
+      );
+
+      test("ask again once a later read of the ceiling failed", async () => {
+        const queryClient = new QueryClient();
+        serve("full_auto");
+        await readCeiling(queryClient);
+        const gate = openTurn(queryClient, turns[1]);
+        expect(gate.levelFor(CALL_ID)).toBe("full_auto");
+        serve("ask", () =>
+          Response.json({ message: "Unavailable" }, { status: 503 }),
+        );
+        const failed = await Result.tryPromise(
+          async () =>
+            await queryClient.query({
+              ...localRunnersOptions(activeOrganizationId),
+              retry: false,
+              staleTime: 0,
+            }),
+        );
+        expect(Result.isError(failed)).toBe(true);
+        expect(gate.levelFor(CALL_ID)).toBe("ask");
+        queryClient.clear();
+      });
     });
 
     test.each([
@@ -722,6 +823,7 @@ describe("a local run's question", () => {
     const stored = storedPausedMessages(live.messages, wait);
     expect(stored.at(-1)?.metadata).not.toHaveProperty("resumeSnapshot");
     const reloaded = createChatRuntime({
+      approvalCeiling: UNREAD_APPROVAL_CEILING,
       activeTurnId: null,
       context: undefined,
       initialMessages: stored,

@@ -22,6 +22,7 @@ import {
 
 import { openMemberWaitKeys } from "@/components/chat/chat-ui-tools";
 import type { PersistedChatMessage } from "@/components/chat/chat-ui-tools";
+import { UNREAD_APPROVAL_CEILING } from "@/features/chat/chat-test-fixtures";
 import { toChatThreadId } from "@/lib/chat-thread-ref";
 import { toSafeId } from "@/lib/safe-id";
 
@@ -179,6 +180,7 @@ const openLoadedTurn = (
   onError: (error: Error) => void = () => undefined,
 ) =>
   createChatRuntime({
+    approvalCeiling: UNREAD_APPROVAL_CEILING,
     activeTurnId: toSafeId<"chatTurn">(TURN_ID),
     activeTurnSteering,
     context: undefined,
@@ -768,6 +770,7 @@ describe("a step the run asks the member to approve", () => {
 
       // A finished turn's page rebuilds from the stored thread.
       const rebuilt = createChatRuntime({
+        approvalCeiling: UNREAD_APPROVAL_CEILING,
         activeTurnId: null,
         context: undefined,
         initialMessages: stored,
