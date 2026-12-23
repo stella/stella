@@ -742,12 +742,33 @@ export const findFallbackDecisionTx = async (
     : await findIdentityRowTx(tx, candidate.id);
 };
 
-type LegacyDocketRowsOptions = Pick<ObservedDecision, "legacyCaseNumbers"> & {
-  sourceId: SafeId<"caseLawSource">;
-  language: string;
+/** What an observation can be matched by: an ECLI, an address, or both. */
+type LegacyDocketComparison =
   /** The observation states an ECLI, so any row stating one may be its row. */
-  comparesEcli: boolean;
-  legacySourceUrls: readonly string[];
+  | { comparesEcli: true; legacySourceUrls: readonly string[] }
+  | {
+      comparesEcli: false;
+      legacySourceUrls: readonly [string, ...string[]];
+    };
+
+type LegacyDocketRowsOptions = Pick<ObservedDecision, "legacyCaseNumbers"> &
+  LegacyDocketComparison & {
+    sourceId: SafeId<"caseLawSource">;
+    language: string;
+  };
+
+/** Null when the observation states nothing a stored row can be proved by. */
+const legacyDocketComparison = (
+  incomingEcliKeys: readonly string[],
+  legacySourceUrls: readonly string[],
+): LegacyDocketComparison | null => {
+  if (incomingEcliKeys.length > 0) {
+    return { comparesEcli: true, legacySourceUrls };
+  }
+  const [first, ...rest] = legacySourceUrls;
+  return first === undefined
+    ? null
+    : { comparesEcli: false, legacySourceUrls: [first, ...rest] };
 };
 
 /**
@@ -826,14 +847,14 @@ const findLegacyDecisionTx = async (
     },
   );
   const legacySourceUrls = observed.legacySourceUrls ?? [];
-  if (incomingEcliKeys.length === 0 && legacySourceUrls.length === 0) {
+  const comparison = legacyDocketComparison(incomingEcliKeys, legacySourceUrls);
+  if (comparison === null) {
     return undefined;
   }
   const rows = await legacyDocketRowsQuery(tx, {
-    comparesEcli: incomingEcliKeys.length > 0,
+    ...comparison,
     language: observed.language,
     legacyCaseNumbers,
-    legacySourceUrls,
     sourceId,
   });
   const match = rows.find(({ ecli, sourceUrl }) => {
