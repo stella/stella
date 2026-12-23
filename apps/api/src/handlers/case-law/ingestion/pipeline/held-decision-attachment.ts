@@ -1274,8 +1274,11 @@ const writeAttachmentTx = async (
     companion && plannedHostId !== null
       ? await projectedHostTx(tx, plannedHostId)
       : undefined;
-  const leaves = left === undefined || left.id === host.id ? [] : [left];
-  const projectionLock = await lockHostProjectionsTx(tx, [host, ...leaves]);
+  const leaves = left === undefined || left.id === host.id ? undefined : left;
+  const projectionLock = await lockHostProjectionsTx(
+    tx,
+    leaves === undefined ? [host] : [host, leaves],
+  );
   const liveHost = (
     await tx
       .select({ redactedAt: caseLawDecisions.redactedAt })
@@ -1372,11 +1375,14 @@ const writeAttachmentTx = async (
     projectionLock !== null &&
     (companion || added.length > 0 || withdrawn.length > 0)
   ) {
-    for (const { id } of [host, ...leaves]) {
-      // db-await-in-loop: at most two decisions, the host and the one the record leaves, each under its own source's policy
+    await synchronizeLockedCorpusProjectionDesiredStateTx(tx, {
+      lock: projectionLock,
+      subject: { family: "case_law", entityId: host.id },
+    });
+    if (leaves !== undefined) {
       await synchronizeLockedCorpusProjectionDesiredStateTx(tx, {
         lock: projectionLock,
-        subject: { family: "case_law", entityId: id },
+        subject: { family: "case_law", entityId: leaves.id },
       });
     }
   }
@@ -1982,14 +1988,14 @@ export const removeHeldAttachmentAtPublisher = async ({
       );
     }
     if (projected !== undefined && projectionLock !== null) {
-      for (const entityId of new Set([
-        projected.id,
-        host?.id ?? projected.id,
-      ])) {
-        // db-await-in-loop: at most two decisions, the host and the one it was retired into, each under its own source's policy
+      await synchronizeLockedCorpusProjectionDesiredStateTx(tx, {
+        lock: projectionLock,
+        subject: { family: "case_law", entityId: projected.id },
+      });
+      if (host !== undefined && host.id !== projected.id) {
         await synchronizeLockedCorpusProjectionDesiredStateTx(tx, {
           lock: projectionLock,
-          subject: { family: "case_law", entityId },
+          subject: { family: "case_law", entityId: host.id },
         });
       }
     }
