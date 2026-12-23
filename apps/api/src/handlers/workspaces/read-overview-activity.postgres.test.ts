@@ -22,25 +22,55 @@ const SIZES = [1000, 4000] as const;
 /** Each row itself, and the rows its target is resolved from. */
 const ROWS_PER_ITEM = 10;
 
-const RowsRead = v.tuple([v.object({ rows: v.number() })]);
+const COUNTED_TABLES = [
+  "audit_logs",
+  "contacts",
+  "entities",
+  "entity_versions",
+] as const;
+type TableRows = Record<(typeof COUNTED_TABLES)[number], number>;
+
+const RowsRead = v.array(
+  v.object({ name: v.picklist(COUNTED_TABLES), rows: v.number() }),
+);
 
 /** Rows this transaction has read; another suite's reads never count. */
-const readRowCount = async (tx: TransactionOf<GatedTestDb>) => {
-  const [counter] = v.parse(
-    RowsRead,
-    executedRows(
-      await tx.execute(sql`
-        SELECT coalesce(sum(seq_tup_read + coalesce(idx_tup_fetch, 0)), 0)::float8 AS rows
-        FROM pg_catalog.pg_stat_xact_user_tables
-        WHERE relid IN (
-          'public.audit_logs'::regclass, 'public.entities'::regclass,
-          'public.entity_versions'::regclass, 'public.contacts'::regclass
-        )
-      `),
-    ),
+const readTableRows = async (
+  tx: TransactionOf<GatedTestDb>,
+): Promise<TableRows> => {
+  const read = new Map(
+    v
+      .parse(
+        RowsRead,
+        executedRows(
+          await tx.execute(sql`
+            SELECT relname AS name,
+              (seq_tup_read + coalesce(idx_tup_fetch, 0))::float8 AS rows
+            FROM pg_catalog.pg_stat_xact_user_tables
+            WHERE schemaname = 'public'
+              AND relname IN ${COUNTED_TABLES}
+          `),
+        ),
+      )
+      .map(({ name, rows }) => [name, rows]),
   );
-  return counter.rows;
+  return {
+    audit_logs: read.get("audit_logs") ?? 0,
+    contacts: read.get("contacts") ?? 0,
+    entities: read.get("entities") ?? 0,
+    entity_versions: read.get("entity_versions") ?? 0,
+  };
 };
+
+const rowsSince = (before: TableRows, after: TableRows): TableRows => ({
+  audit_logs: after.audit_logs - before.audit_logs,
+  contacts: after.contacts - before.contacts,
+  entities: after.entities - before.entities,
+  entity_versions: after.entity_versions - before.entity_versions,
+});
+
+const totalRows = (rows: TableRows) =>
+  COUNTED_TABLES.reduce((total, table) => total + rows[table], 0);
 
 describe.skipIf(process.env["STELLA_RUN_POSTGRES_TESTS"] !== "true")(
   "matter activity on Postgres",
@@ -58,7 +88,7 @@ describe.skipIf(process.env["STELLA_RUN_POSTGRES_TESTS"] !== "true")(
             category: "all" | "documents",
             cursor: string | null,
           ) => {
-            let rowsRead = 0;
+            const counted: TableRows[] = [];
             const page = await readOverviewActivityPage({
               cursor,
               limit: PAGE_LIMIT,
@@ -84,9 +114,9 @@ describe.skipIf(process.env["STELLA_RUN_POSTGRES_TESTS"] !== "true")(
                     await tx.execute(
                       sql`SET LOCAL max_parallel_workers_per_gather = 0`,
                     );
-                    const before = await readRowCount(tx);
+                    const before = await readTableRows(tx);
                     const value = await read(tx);
-                    rowsRead = (await readRowCount(tx)) - before;
+                    counted.push(rowsSince(before, await readTableRows(tx)));
                     return value;
                   }),
                 ),
@@ -94,12 +124,15 @@ describe.skipIf(process.env["STELLA_RUN_POSTGRES_TESTS"] !== "true")(
             if (page.isErr()) {
               throw page.error;
             }
-            return { page: page.value, rowsRead };
+            return {
+              page: page.value,
+              rowsRead: counted.at(0) ?? panic("The page was not counted"),
+            };
           };
 
           const walk = async (category: "all" | "documents") => {
             const ids = new Set<string>();
-            const rowsPerPage: number[] = [];
+            const rowsPerPage: TableRows[] = [];
             let cursor: string | null = null;
             do {
               // db-await-in-loop: each page starts where the one before ended
@@ -192,10 +225,15 @@ describe.skipIf(process.env["STELLA_RUN_POSTGRES_TESTS"] !== "true")(
                 expect(ids.size).toBe(
                   category === "all" ? size : (size * 3) / 4,
                 );
-                expect(Math.min(...rowsPerPage)).toBeGreaterThan(0);
-                expect(Math.max(...rowsPerPage)).toBeLessThanOrEqual(
-                  (PAGE_LIMIT + 1) * ROWS_PER_ITEM,
-                );
+                // Each page, with what it read of each table.
+                expect(
+                  rowsPerPage.filter((rows) => {
+                    const total = totalRows(rows);
+                    return (
+                      total === 0 || total > (PAGE_LIMIT + 1) * ROWS_PER_ITEM
+                    );
+                  }),
+                ).toEqual([]);
               }
             }
           } finally {

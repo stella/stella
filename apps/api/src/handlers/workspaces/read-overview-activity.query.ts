@@ -162,22 +162,28 @@ export const activityChangedFields = ({
   );
 };
 
-/**
- * An id computed from the audit row, as a one-row relation a lookup compares
- * its key with. `offset 0` keeps it apart: a key compared with the computation
- * itself (a coalesce, a subquery) is not leakproof, so under row-level
- * security PostgreSQL would not enter the key's index with it and would read
- * the whole matter or organization for every row.
- */
-const resolvedId = (id: SQL<string | null>, name: string) =>
-  sql`(select ${id} as "id" offset 0) as ${sql.identifier(name)}`;
-
 /** A key text as a uuid, or null for the ids older rows hold in other forms. */
 const uuidOrNull = (text: SQL) => sql`case
   when ${text} ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
     then ${text}::uuid
   else null
 end`;
+
+/**
+ * An id computed from the audit row, as a one-row relation with the text in
+ * `id` and its uuid in `key`. A lookup compares its own key with one of these
+ * plain columns, never with an expression over them: under row-level security
+ * PostgreSQL enters an index only with a leakproof condition, and a coalesce,
+ * a pattern match, a cast from text or a subquery is not leakproof. The lookup
+ * would then read the whole matter or organization for every row. `offset 0`
+ * keeps the planner from merging the computation back into the comparison.
+ */
+const resolvedId = (id: SQL<string | null>, name: string) =>
+  sql`(
+    select "computed"."id", ${uuidOrNull(sql`"computed"."id"`)} as "key"
+    from (select ${id} as "id" offset 0) as "computed"
+    offset 0
+  ) as ${sql.identifier(name)}`;
 
 const createEntitySnapshotExpressions = (context: AuditReadContext) => {
   const projectedChanges = auditReadChangesSql(context, auditLogs);
@@ -318,7 +324,7 @@ const createEntitySnapshotExpressions = (context: AuditReadContext) => {
     select 1
     from ${entities}
     where ${entities.workspaceId} = ${auditLogs.workspaceId}
-      and ${entities.id} = ${uuidOrNull(sql`"resolved_entity"."id"`)}
+      and ${entities.id} = "resolved_entity"."key"
   )
 )`;
 
@@ -353,17 +359,23 @@ const createEntitySnapshotExpressions = (context: AuditReadContext) => {
       on ${entities.id} = ${entityVersions.entityId}
       and ${entities.workspaceId} = ${auditLogs.workspaceId}
     where ${entityVersions.workspaceId} = ${auditLogs.workspaceId}
-      and ${entityVersions.id} = ${uuidOrNull(sql`"audited_version"."id"`)}
+      and ${entityVersions.id} = "audited_version"."key"
     limit 1
   ) as "related_entity"
 )`;
 
+  const directEntityIdText = () => sql<string | null>`case
+  when ${auditLogs.resourceType} = ${AUDIT_RESOURCE_TYPE.ENTITY}
+    then ${auditLogs.resourceId}
+  else null
+end`;
+
   const legacyDirectEntityKind = () => sql<string | null>`(
   select ${entities.kind}
-  from ${entities}
-  where ${entities.workspaceId} = ${auditLogs.workspaceId}
-    and ${auditLogs.resourceType} = ${AUDIT_RESOURCE_TYPE.ENTITY}
-    and ${entities.id} = ${uuidOrNull(sql`${auditLogs.resourceId}`)}
+  from ${resolvedId(directEntityIdText(), "direct_entity")}
+  inner join ${entities}
+    on ${entities.id} = "direct_entity"."key"
+    and ${entities.workspaceId} = ${auditLogs.workspaceId}
   limit 1
 )`;
 
@@ -457,7 +469,7 @@ end`;
     select ${contacts.displayName}
     from ${contacts}
     where ${contacts.organizationId} = ${auditLogs.organizationId}
-      and ${contacts.id} = ${uuidOrNull(sql`"team_contact"."id"`)}
+      and ${contacts.id} = "team_contact"."key"
     limit 1
   ),
   (
