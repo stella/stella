@@ -6,6 +6,7 @@ import {
   nestedRow,
   rootDropStrip,
   ROWS,
+  treeRow,
 } from "../helpers/long-trees";
 import { stableBoundingBox } from "../helpers/stable-geometry";
 import { expect, test } from "../helpers/test";
@@ -42,7 +43,7 @@ const startDrag = async (page: Page) => {
     before,
   );
   await expect(rootDropStrip(page)).toBeInViewport({ ratio: 1 });
-  return { rows: before, x: at.x };
+  return at.x;
 };
 
 const dropAt = async (page: Page, x: number, y: number) => {
@@ -50,6 +51,20 @@ const dropAt = async (page: Page, x: number, y: number) => {
   await page.mouse.move(x + 2, y);
   await page.mouse.up();
   await expect(rootDropStrip(page)).toBeHidden();
+};
+
+/** The lowest folder that shows in full above the strip. */
+const lastFolderInView = async (page: Page) => {
+  const strip = await stableBoundingBox(page, rootDropStrip(page));
+  for (const name of ROWS.toReversed()) {
+    const row = treeRow(page, name);
+    // The Files view draws only the rows near the visible ones.
+    const box = (await row.count()) > 0 ? await row.boundingBox() : null;
+    if (box !== null && box.y + box.height <= strip.y) {
+      return { name, y: box.y + box.height / 2 };
+    }
+  }
+  return panic("No folder is in view");
 };
 
 const middleOfStrip = async (page: Page) => {
@@ -66,32 +81,25 @@ for (const { make, name } of LONG_TREES) {
     try {
       await tree.open();
 
-      const first = await startDrag(page);
-      const strip = await stableBoundingBox(page, rootDropStrip(page));
-      const target =
-        first.rows.findLast(
-          ({ height, text, top }) =>
-            ROWS.includes(text) && top + height <= strip.y,
-        ) ?? panic("No folder is in view");
-      await dropAt(page, first.x, target.top + target.height / 2);
+      const x = await startDrag(page);
+      const target = await lastFolderInView(page);
+      await dropAt(page, x, target.y);
       await expect
         .poll(tree.parentOfNested, {
           ...ready,
           message: "the last folder in view takes the row",
         })
-        .toBe(target.text);
+        .toBe(target.name);
 
-      const second = await startDrag(page);
+      const left = await startDrag(page);
       const edge = (await stableBoundingBox(page, rootDropStrip(page))).y - 8;
-      const last = page
-        .locator('[draggable="true"]')
-        .filter({ hasText: LAST_ROW });
+      const last = treeRow(page, LAST_ROW);
       let nudge = 0;
       await expect
         .poll(
           async () => {
             nudge = 1 - nudge;
-            await page.mouse.move(second.x + nudge, edge);
+            await page.mouse.move(left + nudge, edge);
             const box =
               (await last.count()) > 0 ? await last.boundingBox() : null;
             return box !== null && box.y + box.height <= edge + 8;
@@ -102,7 +110,7 @@ for (const { make, name } of LONG_TREES) {
           },
         )
         .toBe(true);
-      await dropAt(page, second.x, await middleOfStrip(page));
+      await dropAt(page, left, await middleOfStrip(page));
       await expect
         .poll(tree.parentOfNested, {
           ...ready,

@@ -119,5 +119,10 @@ export const LONG_TREES = [
 export const rootDropStrip = (page: Page) =>
   page.locator('[data-slot="file-tree-root-drop"]');
 
-export const nestedRow = (page: Page) =>
-  page.locator('[draggable="true"]', { hasText: NESTED });
+/** A row by the name of its own button, whatever else the row shows. */
+export const treeRow = (page: Page, name: string) =>
+  page
+    .locator('[draggable="true"]')
+    .filter({ has: page.getByRole("button", { name }) });
+
+export const nestedRow = (page: Page) => treeRow(page, NESTED);
