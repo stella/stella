@@ -619,6 +619,7 @@
       "browserSiteRemove": "Pašalinti {site}",
       "browserSiteRemoveApproval": "Pašalinti leidimą",
       "browserSiteRemoveApprovalAndNotes": "Pašalinti leidimą ir pastabas",
+      "browserSiteRemoveApprovalAndNotesTitle": "Pašalinti svetainės {site} leidimą ir pastabas?",
       "browserSitesDescription": "Svetainės, kuriose dirba pokalbio naršyklė. Leistinoje svetainėje jos veiksmai vykdomi neklausiant; tyrimo pastabos aprašo, kaip svetainė veikia, kad pokalbiui nereikėtų jos mokytis kaskart iš naujo.",
       "browserSitesTitle": "Svetainės",
       "cliDescription": "Įdiekite stella komandinės eilutės klientą ir prisijunkite, kad iš terminalo galėtumėte scenarijais valdyti bylas, dokumentus ir šablonus.",

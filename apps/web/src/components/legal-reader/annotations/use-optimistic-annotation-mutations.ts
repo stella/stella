@@ -224,7 +224,14 @@ export const useOptimisticMarkMutations = <
         fingerprintKey: "useOptimisticAnnotationMutations:failure",
         scope: { type: "handler", handlerId: `${handlerId}.${operation}` },
       });
-      notifyUserError(error, t("errors.actionFailed"));
+      notifyUserError(
+        error,
+        t(
+          operation === "delete"
+            ? "legalReader.annotations.deleteFailed"
+            : "errors.actionFailed",
+        ),
+      );
     },
     onSettled: async () => {
       await queryClient.invalidateQueries({ queryKey });

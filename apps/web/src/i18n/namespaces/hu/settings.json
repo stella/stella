@@ -619,6 +619,7 @@
       "browserSiteRemove": "{site} eltávolítása",
       "browserSiteRemoveApproval": "Engedély visszavonása",
       "browserSiteRemoveApprovalAndNotes": "Engedély és jegyzetek eltávolítása",
+      "browserSiteRemoveApprovalAndNotesTitle": "Eltávolítja a(z) {site} webhely engedélyét és jegyzeteit?",
       "browserSitesDescription": "Webhelyek, amelyeken a csevegés böngészője dolgozik. Engedélyezett webhelyen a műveletei kérdés nélkül futnak; a kutatási jegyzetek rögzítik, hogyan működik egy webhely, hogy a csevegésnek ne kelljen minden alkalommal újra megtanulnia.",
       "browserSitesTitle": "Webhelyek",
       "cliDescription": "Telepítse a stella parancssori klienst, és jelentkezzen be, hogy terminálból szkriptelhessen ügyeket, dokumentumokat és sablonokat.",

@@ -619,6 +619,7 @@
       "browserSiteRemove": "Eemalda {site}",
       "browserSiteRemoveApproval": "Eemalda luba",
       "browserSiteRemoveApprovalAndNotes": "Eemalda luba ja märkmed",
+      "browserSiteRemoveApprovalAndNotesTitle": "Kas eemaldada saidi {site} luba ja märkmed?",
       "browserSitesDescription": "Veebisaidid, millel vestluse brauser töötab. Lubatud saidil toimuvad selle toimingud küsimata; uurimismärkmed kirjeldavad, kuidas sait töötab, et vestlus ei peaks seda iga kord uuesti õppima.",
       "browserSitesTitle": "Veebisaidid",
       "cliDescription": "Installige stella käsurea klient ja logige sisse, et skriptida toimikuid, dokumente ja malle terminalist.",

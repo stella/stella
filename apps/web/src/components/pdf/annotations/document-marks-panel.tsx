@@ -96,7 +96,10 @@ const commentItem = (
   mine: mark.mine,
   deletion: {
     type: "permanent",
-    run: async () => await marks.remove(mark.id),
+    run: async () => {
+      await marks.remove(mark.id);
+      return "done";
+    },
   },
   onEdit: async (edit) =>
     saveCommentEdit({
@@ -329,7 +332,10 @@ const DetachedMark = ({
         timestamp={createdAt}
       />
       <DeleteCommentConfirm
-        onConfirm={async () => await marks.remove(mark.id)}
+        onConfirm={async () => {
+          await marks.remove(mark.id);
+          return "done";
+        }}
         onOpenChange={setDeleting}
         open={deleting}
       />

@@ -278,8 +278,9 @@ const MemoryAttributionItem = ({ reference }: MemoryAttributionItemProps) => {
           confirmation: commonT("delete"),
         })}
         loading={forgetMutation.isPending}
-        onConfirm={() => {
-          forgetMutation.mutate();
+        onConfirm={async () => {
+          await forgetMutation.mutateAsync();
+          return "done";
         }}
         onOpenChange={setConfirmForgetOpen}
         open={confirmForgetOpen}

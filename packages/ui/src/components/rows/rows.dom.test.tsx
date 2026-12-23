@@ -192,7 +192,7 @@ test("an open confirmation cannot confirm while its row is pending or disabled, 
             confirmation: "delete",
             inputLabel: "Type delete to confirm",
           },
-          onConfirm: () => {
+          onConfirm: async () => {
             confirmed += 1;
             return "keep-open";
           },

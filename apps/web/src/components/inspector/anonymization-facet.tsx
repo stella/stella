@@ -1175,12 +1175,13 @@ export const AnonymizationFacet = ({
                   confirmLabel={t("inspector.anonymization.deleteAction")}
                   description={t("inspector.anonymization.deleteConsequence")}
                   failureMessage={t("errors.actionFailed")}
-                  onConfirm={async () =>
+                  onConfirm={async () => {
                     await deleteMutation.mutateAsync({
                       workspaceId,
                       entryId: entry.id,
-                    })
-                  }
+                    });
+                    return "done";
+                  }}
                   title={t("common.deleteNamedTitle", {
                     name: entry.canonical,
                   })}

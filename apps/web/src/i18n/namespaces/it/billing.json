@@ -334,6 +334,7 @@
         "sentAcknowledge": "Sono consapevole che il cliente ha già ricevuto questa fattura"
       },
       "removeEntries": "Rimuovi voci",
+      "removeEntryConsequence": "Il tempo o la spesa registrati restano e possono essere fatturati di nuovo.",
       "removeLine": "Rimuovi riga",
       "removeLineTitle": "Rimuovere «{description}» dalla fattura?",
       "removeRecordedLineConsequence": "Il tempo o la spesa registrati restano e possono essere fatturati di nuovo. Le modifiche apportate a questa riga andranno perse.",

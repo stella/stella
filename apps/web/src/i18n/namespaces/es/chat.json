@@ -1324,6 +1324,7 @@
     "comments": "Comentarios",
     "commentsEmpty": "Selecciona texto para comentarlo.",
     "deleteProposal": "Eliminar propuesta",
+    "deleteProposalConsequence": "Sus comentarios se eliminan con ella. Esta acción no se puede deshacer.",
     "deleteProposalTitle": "¿Eliminar esta propuesta?",
     "exitFullScreen": "Salir de pantalla completa",
     "namesFound": "Nombres encontrados: {names}",

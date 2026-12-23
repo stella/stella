@@ -1956,11 +1956,11 @@ const MemberLibraryPage = () => {
         confirmation={deleteTarget?.title ?? ""}
         description={t("internalLibrary.deleteConfirmDescription")}
         inputLabel={t("clauses.titleLabel")}
-        onConfirm={() => {
-          if (!deleteTarget || deleteWorkMutation.isPending) {
-            return;
+        onConfirm={async () => {
+          if (deleteTarget) {
+            await deleteWorkMutation.mutateAsync(deleteTarget.id);
           }
-          deleteWorkMutation.mutate(deleteTarget.id);
+          return "done";
         }}
         onOpenChange={(open) => {
           if (!open) {

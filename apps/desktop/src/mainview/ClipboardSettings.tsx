@@ -241,6 +241,11 @@ const ClipboardSettingsShown = ({
               ),
           );
         }}
+        onShorterRetention={async (retention) =>
+          await act("retention", async () =>
+            save(async () => clipboardSettingsCommands.setRetention(retention)),
+          )
+        }
         onScreenCapture={(capture) => {
           change(
             "screenCapture",
@@ -414,6 +419,7 @@ const ClipboardHistorySection = ({
   onRemoveExclusion,
   onRetention,
   onScreenCapture,
+  onShorterRetention,
   settings,
 }: {
   failed: boolean;
@@ -423,6 +429,10 @@ const ClipboardHistorySection = ({
   onScreenCapture: (
     capture: ClipboardSettingsSnapshot["screenCapture"],
   ) => void;
+  /** Deletes the clips older than the new limit; resolves to whether it did. */
+  onShorterRetention: (
+    retention: ClipboardSettingsSnapshot["retention"],
+  ) => Promise<boolean>;
   settings: ClipboardSettingsSnapshot;
 }) => {
   const t = useTranslations("clipboardSettings");
@@ -441,10 +451,9 @@ const ClipboardHistorySection = ({
           confirmLabel={tClipboard("deleteOlderClips")}
           description={tClipboard("shorterRetentionConfirmation")}
           failureMessage={t("errorSave")}
-          // The section shows a refused save, beside the value it returns to.
-          onConfirm={async () => {
-            onRetention(shorterRetention);
-          }}
+          onConfirm={async () =>
+            (await onShorterRetention(shorterRetention)) ? "done" : "failed"
+          }
           open
           onOpenChange={(open) => {
             if (!open) {

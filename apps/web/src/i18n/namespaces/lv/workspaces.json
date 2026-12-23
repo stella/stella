@@ -73,6 +73,8 @@
     "revokeConsequence": "Uz šo adresi nosūtītie e-pasti vairs nenonāks lietā. Šo darbību nevar atsaukt.",
     "revokeTitle": "Vai atsaukt {address}?",
     "rotateAddress": "Mainīt adresi",
+    "rotateConsequence": "Lieta saņem jaunu adresi. Uz veco adresi nosūtītie e-pasti vairs nenonāks lietā. Šo darbību nevar atsaukt.",
+    "rotateTitle": "Vai mainīt {address}?",
     "sentAt": "Nosūtīts",
     "sharedMailboxFiler": "Koplietota pastkaste {address}, apstiprināja {approver}",
     "statedInFile": "Galvenes (pēc faila norādītā)",

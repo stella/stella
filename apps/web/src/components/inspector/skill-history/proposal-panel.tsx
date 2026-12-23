@@ -4,6 +4,7 @@ import { useTranslations } from "use-intl";
 
 import { Button } from "@stll/ui/button";
 import { DestructiveConfirm } from "@stll/ui/destructive-confirm-dialog";
+import type { DestructiveConfirmOutcome } from "@stll/ui/destructive-confirm-dialog";
 import { GitPullRequestIcon } from "@stll/ui/icons";
 import { Input } from "@stll/ui/input";
 import { Popover, PopoverContent, PopoverTrigger } from "@stll/ui/popover";
@@ -167,7 +168,7 @@ type ProposalActionBarProps = {
   updatingBase?: boolean;
   onSummaryChange: (summary: string) => void;
   onSubmitForReview: () => void;
-  onDelete: () => Promise<unknown>;
+  onDelete: () => Promise<DestructiveConfirmOutcome>;
   onUpdateToCurrent: () => void;
   onDecide: (decision: SkillProposalDecision) => void;
   onBack: () => void;
@@ -297,7 +298,7 @@ export const ProposalActionBar = ({
         <DestructiveConfirm
           cancelLabel={t("common.cancel")}
           confirmLabel={t("skillHistory.deleteProposal")}
-          description={t("common.cannotBeUndone")}
+          description={t("skillHistory.deleteProposalConsequence")}
           failureMessage={t("errors.actionFailed")}
           onConfirm={onDelete}
           title={

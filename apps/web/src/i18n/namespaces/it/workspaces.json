@@ -73,6 +73,8 @@
     "revokeConsequence": "Le e-mail inviate a questo indirizzo non arriveranno più nella pratica. Questa azione non può essere annullata.",
     "revokeTitle": "Revocare {address}?",
     "rotateAddress": "Ruota indirizzo",
+    "rotateConsequence": "La pratica riceve un nuovo indirizzo. Le e-mail inviate al vecchio indirizzo non arriveranno più nella pratica. Questa azione non può essere annullata.",
+    "rotateTitle": "Ruotare {address}?",
     "sentAt": "Inviato il",
     "sharedMailboxFiler": "Casella condivisa {address}, approvata da {approver}",
     "statedInFile": "Intestazioni (come dichiarate nel file)",

@@ -171,7 +171,7 @@ export const DictationLearnedFixes = ({
                 "delete",
                 save(async () => invoke<unknown>("dictation_learned_delete")),
               );
-              return deleted ? undefined : "failed";
+              return deleted ? "done" : "failed";
             }}
             onOpenChange={setDeleting}
             open={deleting}

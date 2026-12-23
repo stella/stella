@@ -1643,6 +1643,7 @@
       "commentPlaceholder": "Escribe un comentario…",
       "commentText": "Texto del comentario",
       "commentedPassage": "Pasaje comentado",
+      "deleteFailed": "El comentario o resaltado no se eliminó y ha vuelto a su lugar. Inténtelo de nuevo.",
       "editComment": "Editar comentario",
       "editedAt": "Editado {time}",
       "guestAuthor": "Tú",

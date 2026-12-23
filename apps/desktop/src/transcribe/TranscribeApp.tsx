@@ -1744,6 +1744,7 @@ const RestyleConfirm = ({ onClose, onConfirm }: RestyleConfirmProps) => {
       failureMessage={tClipboardSettings("errorSave")}
       onConfirm={async () => {
         onConfirm();
+        return "done";
       }}
       onOpenChange={(open) => {
         if (!open) {

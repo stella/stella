@@ -1643,6 +1643,7 @@
       "commentPlaceholder": "Rakstiet komentāru…",
       "commentText": "Komentāra teksts",
       "commentedPassage": "Komentētais fragments",
+      "deleteFailed": "Komentārs vai izcēlums netika dzēsts un ir atkal savā vietā. Mēģiniet vēlreiz.",
       "editComment": "Rediģēt komentāru",
       "editedAt": "Rediģēts {time}",
       "guestAuthor": "Jūs",

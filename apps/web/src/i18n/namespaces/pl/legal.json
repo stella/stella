@@ -1643,6 +1643,7 @@
       "commentPlaceholder": "Napisz komentarz…",
       "commentText": "Treść komentarza",
       "commentedPassage": "Skomentowany fragment",
+      "deleteFailed": "Komentarz lub wyróżnienie nie zostało usunięte i wróciło na swoje miejsce. Spróbuj ponownie.",
       "editComment": "Edytuj komentarz",
       "editedAt": "Edytowano {time}",
       "guestAuthor": "Ty",

@@ -1643,6 +1643,7 @@
       "commentPlaceholder": "Kommentar schreiben…",
       "commentText": "Kommentartext",
       "commentedPassage": "Kommentierte Textstelle",
+      "deleteFailed": "Der Kommentar oder die Markierung wurde nicht gelöscht und ist wieder an seinem Platz. Versuchen Sie es erneut.",
       "editComment": "Kommentar bearbeiten",
       "editedAt": "Bearbeitet {time}",
       "guestAuthor": "Sie",

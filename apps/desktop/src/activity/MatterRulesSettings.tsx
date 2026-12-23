@@ -108,7 +108,7 @@ const RuleRow = ({
    * no longer show: it is never changed for the member, only flagged. */
   review: boolean;
   onSave: (value: string) => void;
-  onDelete: () => void;
+  onDelete: () => Promise<boolean>;
 }) => {
   const t = useTranslations("activity");
   const tClipboard = useTranslations("clipboard");
@@ -166,9 +166,7 @@ const RuleRow = ({
                 rule: ruleLabel(rule),
               })}
               failureMessage={t("matterLearningSaveFailed")}
-              onConfirm={async () => {
-                onDelete();
-              }}
+              onConfirm={async () => ((await onDelete()) ? "done" : "failed")}
               title={t("matterRuleDeleteTitle")}
               trigger={
                 <Button type="button" variant="ghost">
@@ -278,8 +276,8 @@ export const MatterRulesSettings = ({ date }: { date: string }) => {
           names={names}
           rules={rules}
           matter={matterLabel(rule.matterId)}
-          onDelete={() =>
-            update((current) => ({
+          onDelete={async () =>
+            await update((current) => ({
               ...current,
               rules: current.rules.filter(({ id }) => id !== rule.id),
             }))

@@ -7,6 +7,7 @@ import { MAX_DESIGN_NAME_LENGTH } from "@stll/api-contract/document-design";
 import { MAX_ORGANIZATION_LETTERHEAD_BYTES } from "@stll/api-contract/organization-letterhead";
 import { Button } from "@stll/ui/button";
 import { DestructiveConfirmDialog } from "@stll/ui/destructive-confirm-dialog";
+import type { DestructiveConfirmOutcome } from "@stll/ui/destructive-confirm-dialog";
 import {
   Dialog,
   DialogClose,
@@ -162,13 +163,13 @@ export const DocumentDesignLibrary = ({
   const writes = useDocumentDesignWrites();
   const [adding, setAdding] = useState(false);
   const [target, setTarget] = useState<Removal | null>(null);
-  const remove = async () => {
+  const remove = async (): Promise<DestructiveConfirmOutcome> => {
     if (!target || !catalog.canManage) {
-      return "keep-open";
+      return "failed";
     }
     return (await writes.remove({ type: target.type, id: target.id }))
-      ? "close"
-      : "keep-open";
+      ? "done"
+      : "failed";
   };
   const removeButton = (item: Removal) =>
     catalog.canManage && (

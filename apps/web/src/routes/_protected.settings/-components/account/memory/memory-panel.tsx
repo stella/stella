@@ -569,7 +569,10 @@ const MemoryListBody = ({
           confirmation: commonT("delete"),
         })}
         loading={bulkMutation.isPending}
-        onConfirm={() => bulkMutation.mutate("delete")}
+        onConfirm={async () => {
+          const failedIds = await bulkMutation.mutateAsync("delete");
+          return failedIds.length === 0 ? "done" : "keep-open";
+        }}
         onOpenChange={setConfirmDeleteOpen}
         open={confirmDeleteOpen}
         title={t("deleteTitle")}

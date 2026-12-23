@@ -19,6 +19,7 @@ import {
 import { Button } from "@stll/ui/button";
 import { ComposerFrame } from "@stll/ui/composer-frame";
 import { DestructiveConfirm } from "@stll/ui/destructive-confirm-dialog";
+import type { DestructiveConfirmOutcome } from "@stll/ui/destructive-confirm-dialog";
 import { useLayoutSyncEffect } from "@stll/ui/effects";
 import { useComposedRefs } from "@stll/ui/effects-refs";
 import { EntityActions, EntityActionsButton } from "@stll/ui/entity-actions";
@@ -316,7 +317,7 @@ type ReaderAnswerActionsProps = {
   languagePicker: ReactNode;
   /** The reader's own answer, with generation on: it can be changed. */
   ownsGeneration: boolean;
-  onDelete: () => Promise<unknown>;
+  onDelete: () => Promise<DestructiveConfirmOutcome>;
   onRegenerate: () => void;
   onVisibility: (visibility: ReaderAnnotationVisibility) => void;
 };
@@ -489,7 +490,7 @@ export type ReaderAnswerCardProps = {
   generationMode: "enabled" | "gated";
   onFollowUp: (question: string) => void;
   onRegenerate: () => void;
-  onDelete: () => Promise<unknown>;
+  onDelete: () => Promise<DestructiveConfirmOutcome>;
   onVisibility: (visibility: ReaderAnnotationVisibility) => void;
   onCitation: (citation: ReaderAnswerCitation) => void;
   active: boolean;

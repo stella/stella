@@ -334,6 +334,7 @@
         "sentAcknowledge": "Rozumiem, że klient już otrzymał tę fakturę"
       },
       "removeEntries": "Usuń wpisy",
+      "removeEntryConsequence": "Zarejestrowany czas lub wydatek pozostaje i można go ponownie zafakturować.",
       "removeLine": "Usuń pozycję",
       "removeLineTitle": "Usunąć „{description}“ z faktury?",
       "removeRecordedLineConsequence": "Zarejestrowany czas lub wydatek pozostaje i można go ponownie zafakturować. Zmiany wprowadzone w tej pozycji zostaną utracone.",

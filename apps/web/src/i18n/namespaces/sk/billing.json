@@ -334,6 +334,7 @@
         "sentAcknowledge": "Beriem na vedomie, že klient faktúru už dostal"
       },
       "removeEntries": "Odstrániť záznamy",
+      "removeEntryConsequence": "Zaznamenaný čas alebo výdavok zostane a možno ho znova vyfakturovať.",
       "removeLine": "Odstrániť položku",
       "removeLineTitle": "Odstrániť „{description}“ z faktúry?",
       "removeRecordedLineConsequence": "Zaznamenaný čas alebo výdavok zostane a možno ho znova vyfakturovať. Zmeny vykonané v tejto položke sa stratia.",

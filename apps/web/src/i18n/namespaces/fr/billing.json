@@ -334,6 +334,7 @@
         "sentAcknowledge": "Je comprends que le client a déjà reçu cette facture"
       },
       "removeEntries": "Retirer les entrées",
+      "removeEntryConsequence": "Le temps ou la dépense enregistrés sont conservés et peuvent être refacturés.",
       "removeLine": "Retirer la ligne",
       "removeLineTitle": "Retirer « {description} » de la facture ?",
       "removeRecordedLineConsequence": "Le temps ou la dépense enregistrés sont conservés et peuvent être refacturés. Les modifications apportées à cette ligne seront perdues.",

@@ -126,7 +126,7 @@ export const ProposalReview = ({
           }}
           onDelete={async () => {
             const outcome = await actions.deleteProposal(proposalId);
-            if (outcome === undefined && isMounted()) {
+            if (outcome === "done" && isMounted()) {
               onClose(null);
             }
             return outcome;

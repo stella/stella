@@ -10,6 +10,7 @@ import type {
   ReaderAnswerAnchor,
 } from "@stll/api-contract/reader-answers";
 import { Temporal } from "@stll/time";
+import type { DestructiveConfirmOutcome } from "@stll/ui/destructive-confirm-dialog";
 import { useExternalSyncEffect } from "@stll/ui/effects";
 
 import { getCoreTranslator } from "@/i18n/translator";
@@ -368,6 +369,7 @@ type PerformReaderAnswerOperationOptions = Pick<
 };
 type ReaderAnswerOperationResult =
   | { status: "started" }
+  | { status: "failed" }
   | { status: "queued"; settled: Promise<void> }
   | {
       status: "refused";
@@ -469,7 +471,7 @@ const performReaderAnswerOperation = async (
       return next;
     });
   }
-  return { status: "started" };
+  return { status: result.isErr() ? "failed" : "started" };
 };
 
 type ReaderAnswersRecoveryOptions = {
@@ -796,8 +798,8 @@ export const useReaderAnswers = ({
         regenerate: true,
       });
     },
-    remove: async (answerId: string) =>
-      await perform(answerId, {
+    remove: async (answerId: string): Promise<DestructiveConfirmOutcome> => {
+      const { status } = await perform(answerId, {
         operationId: "remove",
         run: async (signal) => {
           await deleteReaderAnswer(answerId, signal);
@@ -815,7 +817,9 @@ export const useReaderAnswers = ({
               : current,
           );
         },
-      }),
+      });
+      return status === "started" ? "done" : "failed";
+    },
     setVisibility: async (
       answerId: string,
       visibility: ReaderAnswer["visibility"],

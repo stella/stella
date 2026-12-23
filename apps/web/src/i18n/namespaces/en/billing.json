@@ -334,6 +334,7 @@
         "sentAcknowledge": "I understand the client already received this invoice"
       },
       "removeEntries": "Remove entries",
+      "removeEntryConsequence": "The recorded time or expense stays and can be billed again.",
       "removeLine": "Remove line",
       "removeLineTitle": "Remove \"{description}\" from the invoice?",
       "removeRecordedLineConsequence": "The recorded time or expense stays and can be billed again. Changes made to this line are lost.",

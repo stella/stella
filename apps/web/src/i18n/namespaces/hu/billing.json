@@ -334,6 +334,7 @@
         "sentAcknowledge": "Tudomásul veszem, hogy az ügyfél már megkapta ezt a számlát"
       },
       "removeEntries": "Tételek eltávolítása",
+      "removeEntryConsequence": "A rögzített idő vagy kiadás megmarad, és újra kiszámlázható.",
       "removeLine": "Tétel eltávolítása",
       "removeLineTitle": "Eltávolítja a következőt a számláról: „{description}“?",
       "removeRecordedLineConsequence": "A rögzített idő vagy kiadás megmarad, és újra kiszámlázható. A tételen végzett módosítások elvesznek.",

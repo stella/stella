@@ -1,7 +1,6 @@
 import { useRef, useState } from "react";
 import type * as React from "react";
 
-import { panic } from "better-result";
 import { useTranslations } from "use-intl";
 
 import { BRAND_COLORS } from "@stll/brand";
@@ -200,6 +199,7 @@ import { stellaToast } from "@stll/ui/toast";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "@stll/ui/tooltip";
 import { cn } from "@stll/ui/utils";
 
+import { formatCurrencyAmount } from "@/components/billing/format-currency";
 import { ChatApprovalContext } from "@/components/chat/chat-approval-context";
 import { ChatMattersContext } from "@/components/chat/chat-matters-context";
 import { ChatThreadMessages } from "@/components/chat/chat-thread-messages";
@@ -1498,35 +1498,62 @@ export function UiPlayground() {
 
 const RATE_TABLE_NAME = "Standard 2026";
 const RATE_TABLE_ENTRY_COUNT = 3;
+const EXPENSE_NAME = "Court filing fee";
+const EXPENSE_AMOUNT_CENTS = 12_500;
+const INVOICE_LINE_DESCRIPTION = "Review of the draft supply agreement";
 
 function DestructiveConfirmPlayground() {
   const t = useTranslations();
+  const amount = formatCurrencyAmount(EXPENSE_AMOUNT_CENTS, "EUR");
+  const rateTable = {
+    confirmLabel: t("billing.rates.deleteRateTable"),
+    description: t("billing.rates.deleteRateTableConsequence", {
+      count: RATE_TABLE_ENTRY_COUNT,
+    }),
+    title: t("common.deleteNamedTitle", { name: RATE_TABLE_NAME }),
+  };
   const examples = [
-    { id: "deletes", run: async () => await sleep(900) },
+    { ...rateTable, id: "rate-table", outcome: "done" },
     {
-      id: "fails",
-      run: async () => {
-        await sleep(900);
-        panic("The playground refuses this delete");
-      },
+      confirmLabel: t("billing.expenses.deleteExpense"),
+      description: t("billing.expenses.deleteConsequence", { amount }),
+      id: "expense",
+      outcome: "done",
+      title: t("common.deleteNamedTitle", { name: EXPENSE_NAME }),
     },
-  ];
+    {
+      confirmLabel: t("billing.invoices.removeLine"),
+      description: t("billing.invoices.removeRecordedLineConsequence"),
+      id: "invoice-line",
+      outcome: "done",
+      title: t("billing.invoices.removeLineTitle", {
+        description: INVOICE_LINE_DESCRIPTION,
+      }),
+    },
+    {
+      confirmLabel: t("common.deleteComment"),
+      description: t("common.cannotBeUndone"),
+      id: "comment",
+      outcome: "done",
+      title: t("common.deleteCommentTitle"),
+    },
+    { ...rateTable, id: "fails", outcome: "failed" },
+  ] as const;
   return (
     <div className="flex flex-wrap items-center gap-2">
-      {examples.map(({ id, run }) => (
+      {examples.map(({ id, outcome, ...content }) => (
         <DestructiveConfirm
+          {...content}
           cancelLabel={t("common.cancel")}
-          confirmLabel={t("billing.rates.deleteRateTable")}
-          description={t("billing.rates.deleteRateTableConsequence", {
-            count: RATE_TABLE_ENTRY_COUNT,
-          })}
           failureMessage={t("errors.actionFailed")}
           key={id}
-          onConfirm={run}
-          title={t("common.deleteNamedTitle", { name: RATE_TABLE_NAME })}
+          onConfirm={async () => {
+            await sleep(900);
+            return outcome;
+          }}
           trigger={
-            <Button variant="destructive-outline">
-              {t("billing.rates.deleteRateTable")}
+            <Button data-testid={`confirm-${id}`} variant="destructive-outline">
+              {content.confirmLabel}
             </Button>
           }
         />
@@ -1544,10 +1571,11 @@ function DestructiveConfirmDialogPlayground() {
   const [contactOpen, setContactOpen] = useState(false);
   const [contactLoading, setContactLoading] = useState(false);
 
-  const handleMatterConfirm = () => {
+  const handleMatterConfirm = async () => {
     stellaToast.success(
       t("workspaces.deletedItem", { name: MATTER_CONFIRMATION }),
     );
+    return "done" as const;
   };
 
   const handleContactConfirm = async () => {
@@ -1557,6 +1585,7 @@ function DestructiveConfirmDialogPlayground() {
     stellaToast.success(
       t("workspaces.deletedItem", { name: CONTACT_CONFIRMATION }),
     );
+    return "done" as const;
   };
 
   return (

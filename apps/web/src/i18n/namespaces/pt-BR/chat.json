@@ -1324,6 +1324,7 @@
     "comments": "Comentários",
     "commentsEmpty": "Selecione um trecho para comentá-lo.",
     "deleteProposal": "Excluir proposta",
+    "deleteProposalConsequence": "Os comentários dela também são excluídos. Esta ação não pode ser desfeita.",
     "deleteProposalTitle": "Excluir esta proposta?",
     "exitFullScreen": "Sair da tela cheia",
     "namesFound": "Nomes encontrados: {names}",

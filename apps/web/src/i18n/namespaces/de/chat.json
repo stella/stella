@@ -1324,6 +1324,7 @@
     "comments": "Kommentare",
     "commentsEmpty": "Text markieren, um ihn zu kommentieren.",
     "deleteProposal": "Vorschlag löschen",
+    "deleteProposalConsequence": "Die zugehörigen Kommentare werden mitgelöscht. Diese Aktion kann nicht rückgängig gemacht werden.",
     "deleteProposalTitle": "Diesen Vorschlag löschen?",
     "exitFullScreen": "Vollbild beenden",
     "namesFound": "Gefundene Namen: {names}",

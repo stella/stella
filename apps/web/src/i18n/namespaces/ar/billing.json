@@ -334,6 +334,7 @@
         "sentAcknowledge": "أفهم أن العميل استلم هذه الفاتورة بالفعل"
       },
       "removeEntries": "إزالة الإدخالات",
+      "removeEntryConsequence": "يبقى الوقت أو المصروف المسجّل ويمكن فوترته مجددًا.",
       "removeLine": "إزالة البند",
       "removeLineTitle": "إزالة «{description}» من الفاتورة؟",
       "removeRecordedLineConsequence": "يبقى الوقت أو المصروف المسجّل ويمكن فوترته مجددًا. ستُفقد التغييرات التي أُجريت على هذا البند.",

@@ -3,9 +3,10 @@ import type { ReactElement } from "react";
 import { useTranslations } from "use-intl";
 
 import { DestructiveConfirm } from "@stll/ui/destructive-confirm-dialog";
+import type { DestructiveConfirmOutcome } from "@stll/ui/destructive-confirm-dialog";
 
 type DeleteCommentConfirmProps = {
-  onConfirm: () => Promise<unknown>;
+  onConfirm: () => Promise<DestructiveConfirmOutcome>;
 } & (
   | { trigger: ReactElement; open?: undefined; onOpenChange?: undefined }
   | {

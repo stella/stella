@@ -1324,6 +1324,7 @@
     "comments": "Commenti",
     "commentsEmpty": "Seleziona il testo nel corpo per commentarlo.",
     "deleteProposal": "Elimina proposta",
+    "deleteProposalConsequence": "I relativi commenti vengono eliminati insieme. Questa azione non può essere annullata.",
     "deleteProposalTitle": "Eliminare questa proposta?",
     "exitFullScreen": "Esci da schermo intero",
     "namesFound": "Nomi trovati: {names}",

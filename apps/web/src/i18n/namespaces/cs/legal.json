@@ -1643,6 +1643,7 @@
       "commentPlaceholder": "Napište komentář…",
       "commentText": "Text komentáře",
       "commentedPassage": "Okomentovaná pasáž",
+      "deleteFailed": "Komentář nebo zvýraznění se nesmazalo a je zpět na svém místě. Zkuste to znovu.",
       "editComment": "Upravit komentář",
       "editedAt": "Upraveno {time}",
       "guestAuthor": "Vy",

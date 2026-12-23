@@ -223,7 +223,10 @@ export const RegistryCredentialSetup = ({
             confirmLabel={t("search.registryCredentialRemove")}
             description={t("search.registryCredentialRemoveConsequence")}
             failureMessage={t("errors.actionFailed")}
-            onConfirm={async () => await remove.mutateAsync()}
+            onConfirm={async () => {
+              await remove.mutateAsync();
+              return "done";
+            }}
             title={t("search.registryCredentialRemoveTitle")}
             trigger={
               <Button

@@ -137,10 +137,14 @@ export const OrganizationLetterheadCard = () => {
         description={t("common.letterhead.remove")}
         inputLabel={t("admin.deleteTypeToConfirm", { name: title })}
         loading={mutation.isPending}
-        onConfirm={() => {
+        onConfirm={async () => {
           if (removeRevision !== null) {
-            mutation.mutate({ type: "remove", revision: removeRevision });
+            await mutation.mutateAsync({
+              type: "remove",
+              revision: removeRevision,
+            });
           }
+          return "done";
         }}
         onOpenChange={(open) => {
           if (!open) {

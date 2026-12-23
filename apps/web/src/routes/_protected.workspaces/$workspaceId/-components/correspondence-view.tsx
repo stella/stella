@@ -132,6 +132,19 @@ const AddressCard = ({ workspaceId }: { workspaceId: string }) => {
     return t("correspondence.addressNotConfigured");
   };
 
+  const changeAddress = {
+    className: "min-h-11",
+    disabled:
+      rotate.isPending ||
+      revoke.isPending ||
+      isPending ||
+      isError ||
+      data.status === "unconfigured",
+    disabledReason: resolveAddressChangeDisabledReason(),
+    size: "sm",
+    variant: "outline",
+  } as const;
+
   return (
     <section className="flex flex-wrap items-center justify-between gap-3 rounded-lg border p-4">
       <div className="min-w-0">
@@ -150,26 +163,33 @@ const AddressCard = ({ workspaceId }: { workspaceId: string }) => {
             variant="outline"
           />
         )}
-        {canUpdate && (
+        {canUpdate && !address && (
           <Button
-            className="min-h-11"
-            disabled={
-              rotate.isPending ||
-              revoke.isPending ||
-              isPending ||
-              isError ||
-              data.status === "unconfigured"
-            }
-            disabledReason={resolveAddressChangeDisabledReason()}
+            {...changeAddress}
             onClick={() => rotate.mutate({ workspaceId })}
-            size="sm"
-            variant="outline"
           >
             <RefreshCwIcon className="size-4" />
-            {address
-              ? t("correspondence.rotateAddress")
-              : t("correspondence.createAddress")}
+            {t("correspondence.createAddress")}
           </Button>
+        )}
+        {canUpdate && address && (
+          <DestructiveConfirm
+            cancelLabel={t("common.cancel")}
+            confirmLabel={t("correspondence.rotateAddress")}
+            description={t("correspondence.rotateConsequence")}
+            failureMessage={t("errors.actionFailed")}
+            onConfirm={async () => {
+              await rotate.mutateAsync({ workspaceId });
+              return "done";
+            }}
+            title={t("correspondence.rotateTitle", { address })}
+            trigger={
+              <Button {...changeAddress}>
+                <RefreshCwIcon className="size-4" />
+                {t("correspondence.rotateAddress")}
+              </Button>
+            }
+          />
         )}
         {canUpdate && address && (
           <DestructiveConfirm
@@ -177,7 +197,10 @@ const AddressCard = ({ workspaceId }: { workspaceId: string }) => {
             confirmLabel={t("correspondence.revokeAddress")}
             description={t("correspondence.revokeConsequence")}
             failureMessage={t("errors.actionFailed")}
-            onConfirm={async () => await revoke.mutateAsync({ workspaceId })}
+            onConfirm={async () => {
+              await revoke.mutateAsync({ workspaceId });
+              return "done";
+            }}
             title={t("correspondence.revokeTitle", { address })}
             trigger={
               <Button

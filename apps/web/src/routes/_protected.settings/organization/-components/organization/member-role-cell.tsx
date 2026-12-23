@@ -4,6 +4,7 @@ import { useTranslations } from "use-intl";
 
 import { assignableRoles } from "@stll/permissions";
 import { DestructiveConfirmDialog } from "@stll/ui/destructive-confirm-dialog";
+import type { DestructiveConfirmOutcome } from "@stll/ui/destructive-confirm-dialog";
 import {
   Select,
   SelectItem,
@@ -54,11 +55,12 @@ export const RoleCell = ({
     value,
   }));
 
-  const handleConfirm = async () => {
+  const handleConfirm = async (): Promise<DestructiveConfirmOutcome> => {
     if (pendingRole) {
       await updateRole.mutateAsync(pendingRole);
       setPendingRole(null);
     }
+    return "done";
   };
 
   return (

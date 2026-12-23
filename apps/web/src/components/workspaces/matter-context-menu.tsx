@@ -13,6 +13,7 @@ import { useTranslations } from "use-intl";
 
 import { BidiText } from "@stll/ui/bidi-text";
 import { DestructiveConfirmDialog } from "@stll/ui/destructive-confirm-dialog";
+import type { DestructiveConfirmOutcome } from "@stll/ui/destructive-confirm-dialog";
 import {
   ContextMenuSurface,
   type ContextMenuSurfaceOpenEvent,
@@ -260,9 +261,9 @@ export const useMatterActions = (
     await linkCopy.copy(`${window.location.origin}/workspaces/${target.id}`);
   };
 
-  const handleDelete = async () => {
+  const handleDelete = async (): Promise<DestructiveConfirmOutcome> => {
     if (deleteWorkspace.isPending) {
-      return;
+      return "keep-open";
     }
 
     const toastId = stellaToast.add({
@@ -296,6 +297,7 @@ export const useMatterActions = (
         },
       },
     );
+    return "done";
   };
 
   const handleUnarchive = () => {

@@ -619,6 +619,7 @@
       "browserSiteRemove": "{site} entfernen",
       "browserSiteRemoveApproval": "Freigabe entfernen",
       "browserSiteRemoveApprovalAndNotes": "Freigabe und Notizen entfernen",
+      "browserSiteRemoveApprovalAndNotesTitle": "Freigabe und Notizen zu {site} entfernen?",
       "browserSitesDescription": "Websites, auf denen der Browser des Chats arbeitet. Auf einer freigegebenen Website laufen seine Aktionen ohne Rückfrage; Recherchenotizen halten fest, wie eine Website funktioniert, damit der Chat sie nicht jedes Mal neu lernen muss.",
       "browserSitesTitle": "Webseiten",
       "cliDescription": "Installieren Sie den stella-Kommandozeilen-Client und melden Sie sich an, um Akten, Dokumente und Vorlagen per Terminal zu automatisieren.",

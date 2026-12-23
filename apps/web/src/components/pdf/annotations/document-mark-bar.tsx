@@ -257,6 +257,7 @@ export const DocumentMarkBar = ({
               onConfirm={async () => {
                 await marks.remove(mark.id);
                 onClose();
+                return "done";
               }}
               onOpenChange={setDeleting}
               open={deleting}

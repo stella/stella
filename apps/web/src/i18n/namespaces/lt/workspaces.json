@@ -73,6 +73,8 @@
     "revokeConsequence": "Šiuo adresu siunčiami el. laiškai nebepateks į bylą. Šio veiksmo negalima atšaukti.",
     "revokeTitle": "Atšaukti {address}?",
     "rotateAddress": "Pakeisti adresą",
+    "rotateConsequence": "Byla gauna naują adresą. Senuoju adresu siunčiami el. laiškai nebepateks į bylą. Šio veiksmo negalima atšaukti.",
+    "rotateTitle": "Pakeisti {address}?",
     "sentAt": "Išsiųsta",
     "sharedMailboxFiler": "Bendra pašto dėžutė {address}, patvirtino {approver}",
     "statedInFile": "Antraštės (pagal failą)",

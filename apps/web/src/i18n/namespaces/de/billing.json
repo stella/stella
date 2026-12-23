@@ -334,6 +334,7 @@
         "sentAcknowledge": "Mir ist bewusst, dass der Mandant diese Rechnung bereits erhalten hat"
       },
       "removeEntries": "Einträge entfernen",
+      "removeEntryConsequence": "Die erfasste Zeit oder Ausgabe bleibt erhalten und kann erneut abgerechnet werden.",
       "removeLine": "Position entfernen",
       "removeLineTitle": "\"{description}\" von der Rechnung entfernen?",
       "removeRecordedLineConsequence": "Die erfasste Zeit oder Ausgabe bleibt erhalten und kann erneut abgerechnet werden. Änderungen an dieser Position gehen verloren.",

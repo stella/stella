@@ -1643,6 +1643,7 @@
       "commentPlaceholder": "Écrire un commentaire…",
       "commentText": "Texte du commentaire",
       "commentedPassage": "Passage commenté",
+      "deleteFailed": "Le commentaire ou le surlignage n’a pas été supprimé et a repris sa place. Réessayez.",
       "editComment": "Modifier le commentaire",
       "editedAt": "Modifié {time}",
       "guestAuthor": "Vous",

@@ -619,6 +619,7 @@
       "browserSiteRemove": "إزالة {site}",
       "browserSiteRemoveApproval": "إزالة الموافقة",
       "browserSiteRemoveApprovalAndNotes": "إزالة الموافقة والملاحظات",
+      "browserSiteRemoveApprovalAndNotesTitle": "إزالة الموافقة والملاحظات الخاصة بـ {site}؟",
       "browserSitesDescription": "المواقع التي يعمل عليها متصفح الدردشة. على الموقع المسموح به تُنفَّذ إجراءاته دون سؤال؛ وتسجل ملاحظات البحث طريقة عمل الموقع حتى لا تضطر الدردشة إلى تعلّمه من جديد في كل مرة.",
       "browserSitesTitle": "المواقع",
       "cliDescription": "ثبّت عميل سطر الأوامر الخاص بـ stella وسجّل الدخول لبرمجة الملفات القانونية والمستندات والقوالب من الطرفية.",

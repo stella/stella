@@ -9,6 +9,7 @@ import { compareByLocale } from "@stll/collation";
 import { assignableRoles } from "@stll/permissions";
 import { Button } from "@stll/ui/button";
 import { DestructiveConfirmDialog } from "@stll/ui/destructive-confirm-dialog";
+import type { DestructiveConfirmOutcome } from "@stll/ui/destructive-confirm-dialog";
 import { EntityActions, EntityActionsButton } from "@stll/ui/entity-actions";
 import type { EntityAction } from "@stll/ui/entity-actions";
 import { CircleHelpIcon } from "@stll/ui/icons";
@@ -339,8 +340,9 @@ const MemberActions = ({
 }: MemberActionsProps) => {
   const t = useTranslations();
   const [dialog, setDialog] = useState<"remove" | "reset" | null>(null);
-  const handleConfirm = async () => {
+  const handleConfirm = async (): Promise<DestructiveConfirmOutcome> => {
     await mutation.mutateAsync(id);
+    return "done";
   };
   const handleOpenChange = (open: boolean) => {
     if (!open) {

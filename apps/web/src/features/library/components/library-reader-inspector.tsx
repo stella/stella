@@ -126,7 +126,10 @@ const AnnotationDeleteButton = ({
   }
   return (
     <DeleteCommentConfirm
-      onConfirm={onDelete}
+      onConfirm={async () => {
+        await onDelete();
+        return "done";
+      }}
       trigger={
         <Button aria-label={t("common.delete")} size="icon-xs" variant="ghost">
           {icon}

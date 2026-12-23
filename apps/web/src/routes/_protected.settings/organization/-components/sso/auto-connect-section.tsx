@@ -15,6 +15,7 @@ import {
 } from "@stll/api-contract/auto-connect";
 import { Button } from "@stll/ui/button";
 import { DestructiveConfirmDialog } from "@stll/ui/destructive-confirm-dialog";
+import type { DestructiveConfirmOutcome } from "@stll/ui/destructive-confirm-dialog";
 import { Form } from "@stll/ui/form";
 import { Input } from "@stll/ui/input";
 import {
@@ -156,10 +157,11 @@ const TrustedIssuers = ({
     },
   });
 
-  const confirmRemove = async () => {
+  const confirmRemove = async (): Promise<DestructiveConfirmOutcome> => {
     if (pendingRemove !== null) {
       await removeMutation.mutateAsync(pendingRemove.id);
     }
+    return "done";
   };
 
   if (issuers.length === 0) {

@@ -73,6 +73,8 @@
     "revokeConsequence": "E-maily odoslané na túto adresu sa už do spisu nedostanú. Túto akciu nie je možné vrátiť.",
     "revokeTitle": "Zrušiť adresu {address}?",
     "rotateAddress": "Zmeniť adresu",
+    "rotateConsequence": "Spis dostane novú adresu. E-maily odoslané na pôvodnú adresu sa už do spisu nedostanú. Túto akciu nie je možné vrátiť.",
+    "rotateTitle": "Zmeniť adresu {address}?",
     "sentAt": "Odoslané dňa",
     "sharedMailboxFiler": "Zdieľaná schránka {address}, schválil(a) {approver}",
     "statedInFile": "Hlavičky (ako sú uvedené v súbore)",

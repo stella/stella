@@ -8,6 +8,7 @@ import { useTranslations } from "use-intl";
 import { DEFAULT_VARCHAR_MAX_LENGTH } from "@stll/api-contract/limits";
 import { Button } from "@stll/ui/button";
 import { DestructiveConfirmDialog } from "@stll/ui/destructive-confirm-dialog";
+import type { DestructiveConfirmOutcome } from "@stll/ui/destructive-confirm-dialog";
 import {
   Dialog,
   DialogClose,
@@ -175,9 +176,9 @@ const MemberStyleSetsPage = () => {
   };
 
   // What the delete dialog does once the delete settles.
-  const remove = async (): Promise<"keep-open" | "close"> => {
+  const remove = async (): Promise<DestructiveConfirmOutcome> => {
     if (!deleteTarget) {
-      return "close";
+      return "done";
     }
     setPendingAction("deleting");
     const removed = await Result.tryPromise(
@@ -188,7 +189,7 @@ const MemberStyleSetsPage = () => {
       const { cause } = removed.error;
       if (APIError.is(cause) && cause.status === 409) {
         notifyUserProblem("expected", t("styleSets.compose.inUse"));
-        return "keep-open";
+        return "failed";
       }
       showThrownError(
         t("styleSets.deleteFailed"),
@@ -196,10 +197,10 @@ const MemberStyleSetsPage = () => {
         t(UNEXPECTED_ERROR_TRANSLATION_KEY),
       );
       // The dialog stays open for another try.
-      return "keep-open";
+      return "failed";
     }
     setDeleteTarget(null);
-    return "close";
+    return "done";
   };
 
   if (isError) {

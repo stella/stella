@@ -3,6 +3,7 @@ import type { CSSProperties } from "react";
 
 import { useTranslations } from "use-intl";
 
+import type { DestructiveConfirmOutcome } from "@stll/ui/destructive-confirm-dialog";
 import { ReviewCommentActions } from "@stll/ui/review-comment-card";
 import { ScrollArea } from "@stll/ui/scroll-area";
 import { cn } from "@stll/ui/utils";
@@ -27,7 +28,7 @@ type CommentListProps = {
   userId: string;
   authorName: MemberNameLookup;
   onToggleResolved: (comment: SkillCommentRow) => void;
-  onDelete: (commentId: string) => Promise<unknown>;
+  onDelete: (commentId: string) => Promise<DestructiveConfirmOutcome>;
 };
 
 /**
@@ -83,7 +84,7 @@ type CommentRowProps = {
   canDelete: boolean;
   authorName: MemberNameLookup;
   onToggleResolved: (comment: SkillCommentRow) => void;
-  onDelete: (commentId: string) => Promise<unknown>;
+  onDelete: (commentId: string) => Promise<DestructiveConfirmOutcome>;
 };
 
 const CommentRow = ({

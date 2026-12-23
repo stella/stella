@@ -11,6 +11,7 @@ import { resolveReferenceEdit } from "@stll/api-contract/matter-reference-edit";
 import { BidiText } from "@stll/ui/bidi-text";
 import { Button } from "@stll/ui/button";
 import { DestructiveConfirmDialog } from "@stll/ui/destructive-confirm-dialog";
+import type { DestructiveConfirmOutcome } from "@stll/ui/destructive-confirm-dialog";
 import {
   Dialog,
   DialogClose,
@@ -241,38 +242,40 @@ const MatterMetadataForm = ({
     saveReference(referenceConfirmation.newReference);
   };
 
-  const handleDeleteWorkspace = async () => {
-    if (deleteWorkspace.isPending) {
-      return;
-    }
+  const handleDeleteWorkspace =
+    async (): Promise<DestructiveConfirmOutcome> => {
+      if (deleteWorkspace.isPending) {
+        return "keep-open";
+      }
 
-    const toastId = stellaToast.add({
-      title: t("workspaces.deletingWorkspace"),
-      type: "loading",
-    });
+      const toastId = stellaToast.add({
+        title: t("workspaces.deletingWorkspace"),
+        type: "loading",
+      });
 
-    await deleteWorkspace.mutateAsync(
-      { workspaceId },
-      {
-        onError: (error) => {
-          notifyUserError(error, t("errors.actionFailed"), { toastId });
+      await deleteWorkspace.mutateAsync(
+        { workspaceId },
+        {
+          onError: (error) => {
+            notifyUserError(error, t("errors.actionFailed"), { toastId });
+          },
+          onSuccess: () => {
+            detached(
+              (async () => {
+                stellaToast.update(toastId, {
+                  title: t("success.workspaceDeletedSuccessfully"),
+                  type: "success",
+                });
+                onDeleted?.();
+                await navigate({ to: "/workspaces" });
+              })(),
+              "matter-metadata-sheet.update",
+            );
+          },
         },
-        onSuccess: () => {
-          detached(
-            (async () => {
-              stellaToast.update(toastId, {
-                title: t("success.workspaceDeletedSuccessfully"),
-                type: "success",
-              });
-              onDeleted?.();
-              await navigate({ to: "/workspaces" });
-            })(),
-            "matter-metadata-sheet.update",
-          );
-        },
-      },
-    );
-  };
+      );
+      return "done";
+    };
 
   const handleDuplicateWorkspace = () => {
     if (

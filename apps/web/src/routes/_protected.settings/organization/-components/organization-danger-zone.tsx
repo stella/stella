@@ -248,15 +248,14 @@ export const OrganizationDangerZone = ({
       notifyUserError(error, t("errors.actionFailed"));
     },
   });
-  const confirmLeave = async () => {
+  const confirmLeave = async (): Promise<DestructiveConfirmOutcome> => {
     await mutation.mutateAsync("leave");
+    return "done";
   };
   // The dialog awaits this and keeps itself open on a refusal it shows.
-  const confirmDelete = async (): Promise<
-    DestructiveConfirmOutcome | undefined
-  > => {
+  const confirmDelete = async (): Promise<DestructiveConfirmOutcome> => {
     const result = await mutation.mutateAsync("delete");
-    return result === "refused" ? "keep-open" : undefined;
+    return result === "refused" ? "keep-open" : "done";
   };
   const organizationMutationReason =
     mutation.variables === "leave"

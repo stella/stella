@@ -53,7 +53,7 @@ const showReview = (proposal: Proposal, isAuthor = false) => {
           onDecide={(decision) => {
             submitted.push(decision);
           }}
-          onDelete={async () => undefined}
+          onDelete={async () => "done"}
           onSubmitForReview={noop}
           onSummaryChange={noop}
           proposal={proposal}

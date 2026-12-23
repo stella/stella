@@ -619,6 +619,7 @@
       "browserSiteRemove": "Noņemt {site}",
       "browserSiteRemoveApproval": "Noņemt atļauju",
       "browserSiteRemoveApprovalAndNotes": "Noņemt atļauju un piezīmes",
+      "browserSiteRemoveApprovalAndNotesTitle": "Vai noņemt vietnes {site} atļauju un piezīmes?",
       "browserSitesDescription": "Vietnes, kurās strādā tērzēšanas pārlūks. Atļautā vietnē tā darbības notiek bez jautāšanas; izpētes piezīmes apraksta, kā vietne darbojas, lai tērzēšanai tā nebūtu katru reizi jāapgūst no jauna.",
       "browserSitesTitle": "Vietnes",
       "cliDescription": "Instalējiet stella komandrindas klientu un piesakieties, lai no termināļa varētu skriptot lietas, dokumentus un veidnes.",

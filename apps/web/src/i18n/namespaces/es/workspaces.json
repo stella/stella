@@ -73,6 +73,8 @@
     "revokeConsequence": "Los correos enviados a esta dirección dejarán de llegar al asunto. Esta acción no se puede deshacer.",
     "revokeTitle": "¿Revocar {address}?",
     "rotateAddress": "Cambiar dirección",
+    "rotateConsequence": "El asunto recibe una dirección nueva. Los correos enviados a la dirección anterior dejarán de llegar al asunto. Esta acción no se puede deshacer.",
+    "rotateTitle": "¿Cambiar {address}?",
     "sentAt": "Enviado el",
     "sharedMailboxFiler": "Buzón compartido {address}, aprobado por {approver}",
     "statedInFile": "Cabeceras (según el archivo)",

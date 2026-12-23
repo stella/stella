@@ -73,6 +73,8 @@
     "revokeConsequence": "Az erre a címre küldött e-mailek többé nem érkeznek meg az ügybe. Ez a művelet nem vonható vissza.",
     "revokeTitle": "Visszavonja a következő címet: {address}?",
     "rotateAddress": "Cím cseréje",
+    "rotateConsequence": "Az ügy új címet kap. A régi címre küldött e-mailek többé nem érkeznek meg az ügybe. Ez a művelet nem vonható vissza.",
+    "rotateTitle": "Lecseréli a következő címet: {address}?",
     "sentAt": "Elküldve",
     "sharedMailboxFiler": "Megosztott postaláda: {address}, jóváhagyta: {approver}",
     "statedInFile": "Fejlécek (a fájl szerint)",

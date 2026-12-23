@@ -1643,6 +1643,7 @@
       "commentPlaceholder": "اكتب تعليقًا…",
       "commentText": "نص التعليق",
       "commentedPassage": "المقطع المعلَّق عليه",
+      "deleteFailed": "لم يُحذف التعليق أو التمييز وعاد إلى مكانه. حاول مجددًا.",
       "editComment": "تعديل التعليق",
       "editedAt": "عُدِّل {time}",
       "guestAuthor": "أنت",

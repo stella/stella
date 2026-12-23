@@ -571,7 +571,10 @@ export const EntityViews = ({ organizationId, scope }: EntityViewsProps) => {
               confirmLabel={t("workspaces.views.deleteView")}
               description={t("common.cannotBeUndone")}
               failureMessage={t("errors.actionFailed")}
-              onConfirm={async () => await remove.mutateAsync(deleting.id)}
+              onConfirm={async () => {
+                await remove.mutateAsync(deleting.id);
+                return "done";
+              }}
               onOpenChange={(open) => {
                 if (!open) {
                   setDeleting(null);

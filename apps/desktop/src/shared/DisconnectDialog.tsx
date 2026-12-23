@@ -15,12 +15,12 @@ type FilesLeftDialogProps = {
 const FilesLeftDialog = ({ onClose }: FilesLeftDialogProps) => {
   const t = useTranslations("settings");
   const tDialog = useTranslations("dialog");
-  const eraseLeftFiles = async () => {
+  const eraseLeftFiles = async (): Promise<DestructiveConfirmOutcome> => {
     const files = await Result.tryPromise(async () =>
       invoke<unknown>("account_erase_left_files"),
     );
     return Result.isOk(files) && disconnectStepAfter(files.value) === "idle"
-      ? undefined
+      ? "done"
       : "failed";
   };
   return (

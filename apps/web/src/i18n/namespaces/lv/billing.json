@@ -334,6 +334,7 @@
         "sentAcknowledge": "Es saprotu, ka klients šo rēķinu jau ir saņēmis"
       },
       "removeEntries": "Noņemt ierakstus",
+      "removeEntryConsequence": "Reģistrētais laiks vai izdevums paliek, un to var iekļaut rēķinā vēlreiz.",
       "removeLine": "Noņemt rindu",
       "removeLineTitle": "Vai noņemt \"{description}\" no rēķina?",
       "removeRecordedLineConsequence": "Reģistrētais laiks vai izdevums paliek, un to var iekļaut rēķinā vēlreiz. Šajā rindā veiktās izmaiņas tiks zaudētas.",

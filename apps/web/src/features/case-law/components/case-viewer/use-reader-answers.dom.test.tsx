@@ -736,7 +736,7 @@ test.each(["create", "follow-up", "regenerate"])(
             onOpen={() => undefined}
             onFollowUp={() => undefined}
             onRegenerate={() => undefined}
-            onDelete={async () => undefined}
+            onDelete={async () => "done"}
             onVisibility={() => undefined}
             onCitation={() => undefined}
             citationTarget={() => ({ type: "unresolved" })}
@@ -795,7 +795,7 @@ test.each(["follow-up", "regenerate", "share", "delete"])(
           await hook.result.current.setVisibility("answer-1", "shared");
           break;
         case "delete":
-          await hook.result.current.remove("answer-1");
+          expect(await hook.result.current.remove("answer-1")).toBe("failed");
           break;
       }
       await client.invalidateQueries({ queryKey: ["reader-answers"] });

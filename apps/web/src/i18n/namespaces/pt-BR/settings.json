@@ -619,6 +619,7 @@
       "browserSiteRemove": "Remover {site}",
       "browserSiteRemoveApproval": "Remover aprovação",
       "browserSiteRemoveApprovalAndNotes": "Remover aprovação e notas",
+      "browserSiteRemoveApprovalAndNotesTitle": "Remover a aprovação e as notas de {site}?",
       "browserSitesDescription": "Sites em que o navegador do chat trabalha. Em um site permitido, as ações dele rodam sem perguntar; as notas de pesquisa registram como um site funciona para que o chat não precise reaprendê-lo toda vez.",
       "browserSitesTitle": "Sites",
       "cliDescription": "Instale o cliente de linha de comando da stella e faça login para automatizar casos, documentos e modelos a partir de um terminal.",

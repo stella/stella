@@ -5,6 +5,7 @@ import { useTranslations } from "use-intl";
 
 import { Button } from "@stll/ui/button";
 import { DestructiveConfirmDialog } from "@stll/ui/destructive-confirm-dialog";
+import type { DestructiveConfirmOutcome } from "@stll/ui/destructive-confirm-dialog";
 import { EllipsisVerticalIcon } from "@stll/ui/icons";
 import { Menu, MenuItem, MenuPopup, MenuTrigger } from "@stll/ui/menu";
 import { stellaToast } from "@stll/ui/toast";
@@ -31,7 +32,7 @@ export const ContactRowActions = ({ contact }: ContactRowActionsProps) => {
   const [deleteOpen, setDeleteOpen] = useState(false);
   const deleteBlockedDescription = t("contacts.deleteContactBlockedByMatters");
 
-  const handleDelete = async () => {
+  const handleDelete = async (): Promise<DestructiveConfirmOutcome> => {
     await deleteContact.mutateAsync(
       { contactId: contact.id },
       {
@@ -52,6 +53,7 @@ export const ContactRowActions = ({ contact }: ContactRowActionsProps) => {
         },
       },
     );
+    return "done";
   };
 
   const handleDeleteOpen = () => {

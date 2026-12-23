@@ -60,6 +60,7 @@ const { cleanup, fireEvent, render, screen, waitFor } =
 const { QueryClient, QueryClientProvider } =
   await import("@tanstack/react-query");
 const { IntlProvider } = await import("use-intl");
+const { stellaToast } = await import("@stll/ui/toast");
 const { AuthenticatedUserProvider } =
   await import("@/lib/authenticated-user-context");
 const { ClaimComments } = await import("./claim-comments");
@@ -330,6 +331,35 @@ test("a reviewer adds, edits and deletes a comment on the selected claim", async
   await waitFor(() =>
     expect(screen.getByText(messages.folio.comments.noComments)).toBeTruthy(),
   );
+});
+
+test("a comment whose delete failed is back in its place, with a message that says so", async () => {
+  const kept = comment({
+    id: "comment-kept",
+    body: "Ask for the minutes.",
+    mine: true,
+  });
+  mount([kept]);
+  const toast = spyOn(stellaToast, "add").mockReturnValue("failure");
+  const refused = Promise.withResolvers<Response>();
+  answers.push(refused.promise, page([kept]));
+
+  fireEvent.click(screen.getByRole("button", { name: messages.common.delete }));
+  fireEvent.click(
+    await screen.findByRole("button", { name: messages.common.deleteComment }),
+  );
+  await waitFor(() =>
+    expect(screen.getByText(messages.folio.comments.noComments)).toBeTruthy(),
+  );
+
+  refused.resolve(Response.json({ message: "Unavailable" }, { status: 503 }));
+  await waitFor(() =>
+    expect(screen.getByText("Ask for the minutes.")).toBeTruthy(),
+  );
+  await waitFor(() => expect(requests).toHaveLength(2));
+  expect(toast.mock.calls.map(([options]) => options.title)).toEqual([
+    messages.legalReader.annotations.deleteFailed,
+  ]);
 });
 
 test("editing and sharing a private comment stores its words before sharing them", async () => {

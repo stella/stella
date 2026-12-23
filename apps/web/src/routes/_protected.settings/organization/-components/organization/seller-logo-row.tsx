@@ -132,9 +132,10 @@ export const SellerLogoRow = ({
               confirmLabel={t("billing.sellerProfiles.removeLogo")}
               description={t("billing.sellerProfiles.removeLogoConsequence")}
               failureMessage={t("errors.actionFailed")}
-              onConfirm={async () =>
-                await mutation.mutateAsync({ type: "remove", id: profileId })
-              }
+              onConfirm={async () => {
+                await mutation.mutateAsync({ type: "remove", id: profileId });
+                return "done";
+              }}
               title={t("billing.sellerProfiles.removeLogoTitle")}
               trigger={
                 <Button

@@ -16,6 +16,7 @@ import { BidiText } from "@stll/ui/bidi-text";
 import { Button } from "@stll/ui/button";
 import { Checkbox } from "@stll/ui/checkbox";
 import { DestructiveConfirmDialog } from "@stll/ui/destructive-confirm-dialog";
+import type { DestructiveConfirmOutcome } from "@stll/ui/destructive-confirm-dialog";
 import { useDebouncedCallback } from "@stll/ui/effects";
 import { Form } from "@stll/ui/form";
 import { DownloadIcon, Trash2Icon, UploadIcon } from "@stll/ui/icons";
@@ -126,7 +127,10 @@ export const DictationVocabularyCard = () => {
       notifyUserError(error, t("errors.actionFailed"));
     },
   });
-  const removeSelected = async () => await remove.mutateAsync([...selected]);
+  const removeSelected = async (): Promise<DestructiveConfirmOutcome> => {
+    await remove.mutateAsync([...selected]);
+    return "done";
+  };
   const [exporting, setExporting] = useState(false);
   const download = async () => {
     setExporting(true);

@@ -619,6 +619,7 @@
       "browserSiteRemove": "Odebrat {site}",
       "browserSiteRemoveApproval": "Odebrat povolení",
       "browserSiteRemoveApprovalAndNotes": "Odebrat povolení i poznámky",
+      "browserSiteRemoveApprovalAndNotesTitle": "Odebrat povolení i poznámky k webu {site}?",
       "browserSitesDescription": "Weby, se kterými pracuje prohlížeč chatu. Na povoleném webu jeho akce probíhají bez ptaní; výzkumné poznámky zachycují, jak web funguje, aby se ho chat nemusel pokaždé učit znovu.",
       "browserSitesTitle": "Weby",
       "cliDescription": "Nainstalujte si příkazový řádek stella a přihlaste se, abyste mohli z terminálu skriptovat spisy, dokumenty a vzory.",

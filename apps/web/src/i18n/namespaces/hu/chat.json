@@ -1324,6 +1324,7 @@
     "comments": "Megjegyzések",
     "commentsEmpty": "Jelöljön ki szöveget a megjegyzéshez.",
     "deleteProposal": "Javaslat törlése",
+    "deleteProposalConsequence": "A hozzá tartozó megjegyzések is törlődnek. Ez a művelet nem vonható vissza.",
     "deleteProposalTitle": "Törli ezt a javaslatot?",
     "exitFullScreen": "Kilépés a teljes képernyőből",
     "namesFound": "Talált nevek: {names}",

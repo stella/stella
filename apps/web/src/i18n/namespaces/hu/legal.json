@@ -1643,6 +1643,7 @@
       "commentPlaceholder": "Írjon megjegyzést…",
       "commentText": "Megjegyzés szövege",
       "commentedPassage": "Megjegyzéssel ellátott részlet",
+      "deleteFailed": "A megjegyzés vagy kiemelés nem törlődött, és visszakerült a helyére. Próbálja újra.",
       "editComment": "Megjegyzés szerkesztése",
       "editedAt": "Szerkesztve: {time}",
       "guestAuthor": "Ön",

@@ -19,6 +19,7 @@ import {
 } from "@stll/decision-reader/reader-landing";
 import type { CitedProvisionTarget } from "@stll/decision-reader/reader-types";
 import { Button } from "@stll/ui/button";
+import type { DestructiveConfirmOutcome } from "@stll/ui/destructive-confirm-dialog";
 import { useExternalSyncEffect } from "@stll/ui/effects";
 import { useObservedPixels } from "@stll/ui/effects-dom";
 import {
@@ -89,7 +90,7 @@ export type AnalysisMarginItem = AnalysisMarginItemBase &
  */
 export type CommentDeletion =
   | { type: "undoable"; run: () => void }
-  | { type: "permanent"; run: () => Promise<unknown> };
+  | { type: "permanent"; run: () => Promise<DestructiveConfirmOutcome> };
 
 export type CommentMarginItem = {
   kind: "comment";

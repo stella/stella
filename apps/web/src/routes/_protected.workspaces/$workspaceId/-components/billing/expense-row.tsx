@@ -100,7 +100,10 @@ export const ExpenseRow = ({
                 amount: formatCurrencyAmount(expense.amount, expense.currency),
               })}
               failureMessage={t("errors.actionFailed")}
-              onConfirm={async () => await onDelete(expense.id)}
+              onConfirm={async () => {
+                await onDelete(expense.id);
+                return "done";
+              }}
               title={t("common.deleteNamedTitle", {
                 name: expense.description || (categoryLabel ?? matterName),
               })}

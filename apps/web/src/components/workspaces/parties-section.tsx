@@ -10,6 +10,7 @@ import { BidiText } from "@stll/ui/bidi-text";
 import { Button } from "@stll/ui/button";
 import { ContactMark } from "@stll/ui/contact-mark";
 import { DestructiveConfirm } from "@stll/ui/destructive-confirm-dialog";
+import type { DestructiveConfirmOutcome } from "@stll/ui/destructive-confirm-dialog";
 import {
   Dialog,
   DialogClose,
@@ -584,7 +585,7 @@ const PartyRow = ({ party, workspaceId }: PartyRowProps) => {
 
   const { contact } = party;
 
-  const handleRemove = async () =>
+  const handleRemove = async (): Promise<DestructiveConfirmOutcome> => {
     await removeParty.mutateAsync(
       {
         workspaceId,
@@ -608,6 +609,8 @@ const PartyRow = ({ party, workspaceId }: PartyRowProps) => {
         },
       },
     );
+    return "done";
+  };
 
   const parsedRole = toPartyRole(party.role);
   const roleKey = parsedRole

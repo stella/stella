@@ -334,6 +334,7 @@
         "sentAcknowledge": "Suprantu, kad klientas šią sąskaitą jau gavo"
       },
       "removeEntries": "Pašalinti įrašus",
+      "removeEntryConsequence": "Užregistruotas laikas ar išlaidos lieka ir gali būti vėl įtraukti į sąskaitą.",
       "removeLine": "Pašalinti eilutę",
       "removeLineTitle": "Pašalinti \"{description}\" iš sąskaitos?",
       "removeRecordedLineConsequence": "Užregistruotas laikas ar išlaidos lieka ir gali būti vėl įtraukti į sąskaitą. Šios eilutės pakeitimai bus prarasti.",

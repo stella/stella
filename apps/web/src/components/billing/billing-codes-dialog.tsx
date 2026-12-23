@@ -17,6 +17,7 @@ import { DEFAULT_VARCHAR_MAX_LENGTH } from "@stll/api-contract/limits";
 import { Button } from "@stll/ui/button";
 import { Checkbox } from "@stll/ui/checkbox";
 import { DestructiveConfirm } from "@stll/ui/destructive-confirm-dialog";
+import type { DestructiveConfirmOutcome } from "@stll/ui/destructive-confirm-dialog";
 import { Dialog, DialogPopup } from "@stll/ui/dialog";
 import { Field, FieldError, FieldLabel } from "@stll/ui/field";
 import { Form } from "@stll/ui/form";
@@ -329,7 +330,7 @@ type CodeEdits = {
   /** What was last chosen, until the list shows it. */
   active: boolean;
   setActive: (active: boolean) => void;
-  remove: () => Promise<unknown>;
+  remove: () => Promise<DestructiveConfirmOutcome>;
 };
 
 type CodeEditsOptions = {
@@ -385,7 +386,10 @@ const useCodeEdits = ({
   return {
     active: typeof chosen === "boolean" ? chosen : code.active,
     setActive: (active) => update.mutate(active),
-    remove: async () => await remove.mutateAsync(),
+    remove: async () => {
+      await remove.mutateAsync();
+      return "done";
+    },
   };
 };
 

@@ -334,6 +334,7 @@
         "sentAcknowledge": "Saan aru, et klient on selle arve juba kätte saanud"
       },
       "removeEntries": "Eemalda kirjed",
+      "removeEntryConsequence": "Salvestatud aeg või kulu jääb alles ja selle saab uuesti arveldada.",
       "removeLine": "Eemalda rida",
       "removeLineTitle": "Kas eemaldada \"{description}\" arvelt?",
       "removeRecordedLineConsequence": "Salvestatud aeg või kulu jääb alles ja selle saab uuesti arveldada. Sellel real tehtud muudatused lähevad kaotsi.",

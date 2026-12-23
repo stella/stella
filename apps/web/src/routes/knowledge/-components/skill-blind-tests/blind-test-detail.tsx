@@ -9,6 +9,7 @@ import type { SkillBlindTestPoint } from "@stll/api-contract/skill-blind-test";
 import { BidiText } from "@stll/ui/bidi-text";
 import { Button } from "@stll/ui/button";
 import { DestructiveConfirmDialog } from "@stll/ui/destructive-confirm-dialog";
+import type { DestructiveConfirmOutcome } from "@stll/ui/destructive-confirm-dialog";
 import { DetailsGrid, DetailsItem } from "@stll/ui/details-grid";
 import { DirectionalIcon } from "@stll/ui/directional-icon";
 import { ArrowLeftIcon } from "@stll/ui/icons";
@@ -80,15 +81,15 @@ const LoadedTest = ({ actions, onDeleted, test }: LoadedTestProps) => {
   const { access } = test;
   const matterName = test.workspaceName ?? t("common.matter");
   const { labelKey, tone } = STATUS_VIEW[test.status];
-  const remove = async () => {
+  const remove = async (): Promise<DestructiveConfirmOutcome> => {
     const removed = await Result.tryPromise(
       async () => await actions.remove.mutateAsync(),
     );
     if (Result.isError(removed)) {
-      return "keep-open";
+      return "failed";
     }
     onDeleted();
-    return undefined;
+    return "done";
   };
   return (
     <>

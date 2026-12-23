@@ -9,6 +9,7 @@ import { SHAREPOINT_SYNC_AVAILABILITY } from "@stll/api-contract/sharepoint";
 import type { SharepointAccessPolicy } from "@stll/api-contract/sharepoint-access";
 import { SHAREPOINT_ACCESS_POLICIES } from "@stll/api-contract/sharepoint-access";
 import { DestructiveConfirmDialog } from "@stll/ui/destructive-confirm-dialog";
+import type { DestructiveConfirmOutcome } from "@stll/ui/destructive-confirm-dialog";
 import { Label } from "@stll/ui/label";
 import {
   Select,
@@ -206,7 +207,10 @@ const SharepointEnablement = ({
     },
   });
   // The dialog awaits this and stays open when the write fails.
-  const confirmDisable = async () => await mutation.mutateAsync(false);
+  const confirmDisable = async (): Promise<DestructiveConfirmOutcome> => {
+    await mutation.mutateAsync(false);
+    return "done";
+  };
 
   return (
     <>

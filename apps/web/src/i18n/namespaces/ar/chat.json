@@ -1324,6 +1324,7 @@
     "comments": "التعليقات",
     "commentsEmpty": "حدّد نصًا للتعليق عليه.",
     "deleteProposal": "حذف المقترح",
+    "deleteProposalConsequence": "تُحذف تعليقاته معه. لا يمكن التراجع عن هذا الإجراء.",
     "deleteProposalTitle": "حذف هذا المقترح؟",
     "exitFullScreen": "إنهاء وضع ملء الشاشة",
     "namesFound": "الأسماء التي عُثر عليها: {names}",

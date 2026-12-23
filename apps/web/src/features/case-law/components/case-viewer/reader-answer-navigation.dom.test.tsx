@@ -109,7 +109,7 @@ const ReopenHarness = () => {
           onOpen={() => undefined}
           onFollowUp={() => undefined}
           onRegenerate={() => undefined}
-          onDelete={async () => undefined}
+          onDelete={async () => "done"}
           onVisibility={() => undefined}
           onCitation={() => undefined}
         />

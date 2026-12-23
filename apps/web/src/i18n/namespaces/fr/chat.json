@@ -1324,6 +1324,7 @@
     "comments": "Commentaires",
     "commentsEmpty": "Sélectionnez du texte pour le commenter.",
     "deleteProposal": "Supprimer la proposition",
+    "deleteProposalConsequence": "Ses commentaires sont supprimés avec elle. Cette action est irréversible.",
     "deleteProposalTitle": "Supprimer cette proposition ?",
     "exitFullScreen": "Quitter le plein écran",
     "namesFound": "Noms trouvés : {names}",

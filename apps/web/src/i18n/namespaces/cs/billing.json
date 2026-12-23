@@ -334,6 +334,7 @@
         "sentAcknowledge": "Beru na vědomí, že klient fakturu už obdržel"
       },
       "removeEntries": "Odebrat záznamy",
+      "removeEntryConsequence": "Zaznamenaný čas nebo výdaj zůstane a lze ho znovu vyfakturovat.",
       "removeLine": "Odebrat položku",
       "removeLineTitle": "Odebrat „{description}“ z faktury?",
       "removeRecordedLineConsequence": "Zaznamenaný čas nebo výdaj zůstane a lze ho znovu vyfakturovat. Změny provedené v této položce se ztratí.",

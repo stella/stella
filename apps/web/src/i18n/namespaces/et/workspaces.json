@@ -73,6 +73,8 @@
     "revokeConsequence": "Sellele aadressile saadetud e-kirjad ei jõua enam toimikusse. Seda toimingut ei saa tagasi võtta.",
     "revokeTitle": "Kas tühistada {address}?",
     "rotateAddress": "Vaheta aadress",
+    "rotateConsequence": "Toimik saab uue aadressi. Vanale aadressile saadetud e-kirjad ei jõua enam toimikusse. Seda toimingut ei saa tagasi võtta.",
+    "rotateTitle": "Kas vahetada {address}?",
     "sentAt": "Saadetud",
     "sharedMailboxFiler": "Jagatud postkast {address}, kinnitas {approver}",
     "statedInFile": "Päised (failis esitatud)",

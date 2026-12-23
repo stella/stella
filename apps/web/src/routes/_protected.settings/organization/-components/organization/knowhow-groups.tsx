@@ -33,7 +33,7 @@ import type { OrganizationGroup } from "@/lib/organization/queries";
 
 type Management = Pick<
   ReturnType<typeof useManageOrganizationGroups>,
-  "mutate" | "isPending"
+  "mutate" | "mutateAsync" | "isPending"
 >;
 type Member = {
   userId: string;
@@ -368,12 +368,12 @@ export const KnowhowGroups = ({
                       confirmation={name}
                       inputLabel={t("common.typeNameToConfirm")}
                       loading={management.isPending}
-                      onConfirm={() => {
-                        management.mutate(
-                          { type: "delete", groupId: id },
-                          { onSuccess: close },
-                        );
-                        return "keep-open";
+                      onConfirm={async () => {
+                        await management.mutateAsync({
+                          type: "delete",
+                          groupId: id,
+                        });
+                        return "done";
                       }}
                     />
                   )}

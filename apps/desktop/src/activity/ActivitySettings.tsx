@@ -963,11 +963,11 @@ const ActivityDialogView = ({
     command: ActivitySettingsCommand,
     args: Record<string, unknown>,
   ) =>
-    await new Promise<DestructiveConfirmOutcome | undefined>((resolve) => {
+    await new Promise<DestructiveConfirmOutcome>((resolve) => {
       onCommand(
         command,
         args,
-        () => resolve(undefined),
+        () => resolve("done"),
         () => resolve("failed"),
       );
     });

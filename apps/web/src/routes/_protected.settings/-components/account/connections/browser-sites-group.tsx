@@ -7,6 +7,7 @@ import { browserSiteGrantHost } from "@stll/api-contract/browser-site-grants";
 import type { BrowserSiteNoteKind } from "@stll/api-contract/browser-site-notes";
 import { stripDirectionalControls } from "@stll/ui/bidi-text";
 import { DestructiveConfirm } from "@stll/ui/destructive-confirm-dialog";
+import type { DestructiveConfirmOutcome } from "@stll/ui/destructive-confirm-dialog";
 import { GlobeIcon, StickyNoteIcon } from "@stll/ui/icons";
 import {
   ItemRow,
@@ -173,11 +174,12 @@ const BrowserSiteRow = ({ site }: { site: BrowserSite }) => {
     setConfirmOpen(true);
   };
   const askToDeleteNotes = () => askToDelete("notes");
-  const runDeletion = async () => {
+  const runDeletion = async (): Promise<DestructiveConfirmOutcome> => {
     await removeNotes.mutateAsync(site.origin);
     if (deletion === "approval-and-notes" && site.grant !== null) {
       await remove.mutateAsync(site.grant.id);
     }
+    return "done";
   };
   const removeLabel = t(
     site.grant === null
@@ -262,9 +264,12 @@ const BrowserSiteRow = ({ site }: { site: BrowserSite }) => {
         onConfirm={runDeletion}
         onOpenChange={setConfirmOpen}
         open={confirmOpen}
-        title={t("settings.connections.browserSiteDeleteNotesTitle", {
-          site: host,
-        })}
+        title={t(
+          deletion === "approval-and-notes"
+            ? "settings.connections.browserSiteRemoveApprovalAndNotesTitle"
+            : "settings.connections.browserSiteDeleteNotesTitle",
+          { site: host },
+        )}
       />
       {/* The notes follow their website's row in the same list, so they
           keep its row anatomy; closed, they leave the page. */}

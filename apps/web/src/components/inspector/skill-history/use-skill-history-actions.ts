@@ -164,16 +164,16 @@ export const useSkillHistoryActions = (options: SkillHistoryActionsOptions) => {
 
   const deleteComment = async (
     commentId: string,
-  ): Promise<DestructiveConfirmOutcome | undefined> => {
+  ): Promise<DestructiveConfirmOutcome> => {
     const response = await skill
       .comments({ commentId: toSafeId<"agentSkillComment">(commentId) })
       .delete();
     if (response.error) {
       report(response.error);
-      return "keep-open";
+      return "failed";
     }
     invalidateComments();
-    return undefined;
+    return "done";
   };
 
   const { suggestImprovements, suggestingImprovements } =
@@ -226,16 +226,16 @@ export const useSkillHistoryActions = (options: SkillHistoryActionsOptions) => {
 
   const deleteProposal = async (
     proposalId: string,
-  ): Promise<DestructiveConfirmOutcome | undefined> => {
+  ): Promise<DestructiveConfirmOutcome> => {
     const response = await skill
       .proposals({ proposalId: toSafeId<"agentSkillProposal">(proposalId) })
       .delete();
     if (response.error) {
       report(response.error);
-      return "keep-open";
+      return "failed";
     }
     invalidateProposals();
-    return undefined;
+    return "done";
   };
 
   const [baseConflictProposalId, setBaseConflictProposalId] = useState<

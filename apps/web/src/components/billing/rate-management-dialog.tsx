@@ -45,6 +45,10 @@ import { TruncatedText } from "@stll/ui/truncated-text";
 
 import { formatCurrencyAmount } from "@/components/billing/format-currency";
 import {
+  MEDIUM_DATE,
+  plainDateEpoch,
+} from "@/components/billing/format-plain-date";
+import {
   BlockingFields,
   BlockingSubmissionGroup,
   useBlockingSubmission,
@@ -53,7 +57,7 @@ import { DatePickerPopover } from "@/components/date-picker-popover";
 import { MEMBER_CHOICE, MemberCombobox } from "@/components/member-combobox";
 import { QueryViewFeedback } from "@/components/query-view-feedback";
 import { UserIdentity } from "@/components/user-avatar";
-import { useFormattingLocale } from "@/i18n/formatting-context";
+import { useFormatter, useFormattingLocale } from "@/i18n/formatting-context";
 import type { TranslationKey } from "@/i18n/types";
 import { useAnalytics } from "@/lib/analytics/provider";
 import { api } from "@/lib/api";
@@ -767,7 +771,10 @@ const RateTablesView = ({
                     count: table.entryCount,
                   })}
                   failureMessage={t("errors.actionFailed")}
-                  onConfirm={async () => await writes.deleteTable(table.id)}
+                  onConfirm={async () => {
+                    await writes.deleteTable(table.id);
+                    return "done";
+                  }}
                   title={t("common.deleteNamedTitle", { name: table.name })}
                   trigger={
                     <Button
@@ -1526,6 +1533,7 @@ const DeleteRateAction = ({
   onDelete,
 }: DeleteRateActionProps) => {
   const t = useTranslations();
+  const format = useFormatter();
   const roleName = entry.role
     ? t(roleTranslationKeys[entry.role].labelKey)
     : t("billing.rates.defaultRate");
@@ -1534,11 +1542,14 @@ const DeleteRateAction = ({
       cancelLabel={t("common.cancel")}
       confirmLabel={t("billing.rates.deleteRate")}
       description={t("billing.rates.deleteRateConsequence", {
-        date: entry.effectiveFrom,
+        date: format.dateTime(plainDateEpoch(entry.effectiveFrom), MEDIUM_DATE),
         rate: `${formatCurrencyAmount(entry.hourlyRate, currency)}${t("billing.rates.perHour")}`,
       })}
       failureMessage={t("errors.actionFailed")}
-      onConfirm={onDelete}
+      onConfirm={async () => {
+        await onDelete();
+        return "done";
+      }}
       title={t("common.deleteNamedTitle", {
         name: entry.userId === null ? roleName : (entry.userName ?? roleName),
       })}
@@ -1564,6 +1575,7 @@ const RateEntryDetails = ({
   currency: string;
 }) => {
   const t = useTranslations();
+  const format = useFormatter();
   return (
     <div className="flex min-w-0 flex-1 flex-col gap-0.5">
       {entry.userId ? (
@@ -1597,9 +1609,9 @@ const RateEntryDetails = ({
         </span>
       )}
       <span className="text-muted-foreground text-xs">
-        {entry.effectiveFrom}
+        {format.dateTime(plainDateEpoch(entry.effectiveFrom), MEDIUM_DATE)}
         {entry.effectiveTo
-          ? ` – ${entry.effectiveTo}`
+          ? ` – ${format.dateTime(plainDateEpoch(entry.effectiveTo), MEDIUM_DATE)}`
           : ` – ${t("billing.rates.ongoing")}`}
       </span>
     </div>

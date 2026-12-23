@@ -190,7 +190,10 @@ export const MemoryRow = ({
         }),
         title: t("deleteTitle"),
       },
-      onConfirm: () => deleteMemory.mutate(),
+      onConfirm: async () => {
+        await deleteMemory.mutateAsync();
+        return "done";
+      },
     } as const satisfies RowAction;
 
     if (memory.status === "archived") {

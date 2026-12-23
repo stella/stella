@@ -7,6 +7,7 @@ import { useTranslations } from "use-intl";
 import type { OrganizationSsoDomainSummary } from "@stll/api-contract/sso";
 import { Button } from "@stll/ui/button";
 import { DestructiveConfirmDialog } from "@stll/ui/destructive-confirm-dialog";
+import type { DestructiveConfirmOutcome } from "@stll/ui/destructive-confirm-dialog";
 import { Form } from "@stll/ui/form";
 import { Input } from "@stll/ui/input";
 import {
@@ -81,10 +82,11 @@ export const SsoDomains = ({ domains, header, onChanged }: SsoDomainsProps) => {
     (domain) => domain.status === "pending",
   );
 
-  const confirmDeleteDomain = async () => {
+  const confirmDeleteDomain = async (): Promise<DestructiveConfirmOutcome> => {
     if (pendingDelete !== null) {
       await deleteDomainMutation.mutateAsync(pendingDelete.id);
     }
+    return "done";
   };
 
   return (

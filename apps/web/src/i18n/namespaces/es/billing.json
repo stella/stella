@@ -334,6 +334,7 @@
         "sentAcknowledge": "Entiendo que el cliente ya recibió esta factura"
       },
       "removeEntries": "Eliminar registros",
+      "removeEntryConsequence": "El tiempo o gasto registrado se conserva y puede volver a facturarse.",
       "removeLine": "Quitar línea",
       "removeLineTitle": "¿Quitar \"{description}\" de la factura?",
       "removeRecordedLineConsequence": "El tiempo o gasto registrado se conserva y puede volver a facturarse. Los cambios hechos en esta línea se perderán.",

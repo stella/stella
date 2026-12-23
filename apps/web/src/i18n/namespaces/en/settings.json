@@ -619,6 +619,7 @@
       "browserSiteRemove": "Remove {site}",
       "browserSiteRemoveApproval": "Remove approval",
       "browserSiteRemoveApprovalAndNotes": "Remove approval and notes",
+      "browserSiteRemoveApprovalAndNotesTitle": "Remove the approval and notes for {site}?",
       "browserSitesDescription": "Websites chat's browser works on. On an allowed website its actions run without asking; research notes record how a website works so chat does not relearn it each time.",
       "browserSitesTitle": "Websites",
       "cliDescription": "Install the stella command-line client and sign in to script matters, documents, and templates from a terminal.",

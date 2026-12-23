@@ -38,6 +38,7 @@ import {
   DestructiveConfirm,
   DestructiveConfirmDialog,
 } from "@stll/ui/destructive-confirm-dialog";
+import type { DestructiveConfirmOutcome } from "@stll/ui/destructive-confirm-dialog";
 import { Field, FieldDescription, FieldLabel } from "@stll/ui/field";
 import { Form } from "@stll/ui/form";
 import { ExternalLinkIcon } from "@stll/ui/icons";
@@ -190,11 +191,13 @@ const SsoConnections = ({
     },
   });
 
-  const confirmDeleteProvider = async () => {
-    if (pendingDelete !== null) {
-      await deleteProviderMutation.mutateAsync(pendingDelete.providerId);
-    }
-  };
+  const confirmDeleteProvider =
+    async (): Promise<DestructiveConfirmOutcome> => {
+      if (pendingDelete !== null) {
+        await deleteProviderMutation.mutateAsync(pendingDelete.providerId);
+      }
+      return "done";
+    };
 
   return (
     <SettingsSection
@@ -861,9 +864,10 @@ const SsoScim = ({
                   "settings.organization.sso.active.scimRevokeTokenConsequence",
                 )}
                 failureMessage={t("errors.actionFailed")}
-                onConfirm={async () =>
-                  await revokeTokenMutation.mutateAsync(token.id)
-                }
+                onConfirm={async () => {
+                  await revokeTokenMutation.mutateAsync(token.id);
+                  return "done";
+                }}
                 title={t(
                   "settings.organization.sso.active.scimRevokeTokenTitle",
                   {

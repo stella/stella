@@ -1324,6 +1324,7 @@
     "comments": "Komentarai",
     "commentsEmpty": "Pažymėkite tekstą, kad jį pakomentuotumėte.",
     "deleteProposal": "Ištrinti pasiūlymą",
+    "deleteProposalConsequence": "Kartu ištrinami ir jo komentarai. Šio veiksmo negalima atšaukti.",
     "deleteProposalTitle": "Ištrinti šį pasiūlymą?",
     "exitFullScreen": "Išeiti iš viso ekrano režimo",
     "namesFound": "Rasti vardai ir pavadinimai: {names}",

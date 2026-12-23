@@ -10,6 +10,7 @@
 import type * as React from "react";
 
 import type { LucideIcon } from "../../icons";
+import type { DestructiveConfirmOutcome } from "../destructive-confirm-dialog";
 
 /* ── Descriptors ─────────────────────────────────────────────────────────── */
 
@@ -106,7 +107,7 @@ type RowAction = {
       kind: "destructive";
       label: string;
       confirm: RowConfirmation;
-      onConfirm: () => unknown;
+      onConfirm: () => Promise<DestructiveConfirmOutcome>;
     }
 );
 

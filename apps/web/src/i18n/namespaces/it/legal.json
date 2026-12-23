@@ -1643,6 +1643,7 @@
       "commentPlaceholder": "Scrivi un commento…",
       "commentText": "Testo del commento",
       "commentedPassage": "Passaggio commentato",
+      "deleteFailed": "Il commento o l’evidenziazione non è stato eliminato ed è di nuovo al suo posto. Riprovi.",
       "editComment": "Modifica commento",
       "editedAt": "Modificato {time}",
       "guestAuthor": "Tu",

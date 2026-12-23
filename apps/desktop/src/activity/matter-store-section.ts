@@ -155,12 +155,12 @@ export function useStoredSection<T>(binding: StoreBinding<T>) {
   };
   // This window's changes apply one at a time, each to the read the one
   // before it left, so they never conflict with each other.
-  const pending = useRef<Promise<void>>(Promise.resolve());
+  const pending = useRef<Promise<unknown>>(Promise.resolve());
   /** Applies `change` to the latest value. When another window saved first
    * it reads again and applies the same change once more; a second conflict
-   * drops the change and says so. */
-  const update = (change: (value: T) => T) => {
-    pending.current = pending.current
+   * drops the change and says so. Resolves to whether it was saved. */
+  const update = async (change: (value: T) => T): Promise<boolean> => {
+    const applied = pending.current
       .then(async () => {
         const first = await save(latest.current, change);
         const outcome =
@@ -176,7 +176,7 @@ export function useStoredSection<T>(binding: StoreBinding<T>) {
             (first === SAVE_OUTCOMES.conflict &&
               outcome === SAVE_OUTCOMES.notLoaded),
         );
-        return undefined;
+        return outcome === SAVE_OUTCOMES.saved;
       })
       .catch((error: unknown) => {
         report(
@@ -185,7 +185,10 @@ export function useStoredSection<T>(binding: StoreBinding<T>) {
           error,
         );
         setSaveFailed(true);
+        return false;
       });
+    pending.current = applied;
+    return await applied;
   };
   return { state, saveFailed, update, retry: reloadReported };
 }

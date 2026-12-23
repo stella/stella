@@ -1324,6 +1324,7 @@
     "comments": "Komentáre",
     "commentsEmpty": "Komentár pridáte označením textu.",
     "deleteProposal": "Odstrániť návrh",
+    "deleteProposalConsequence": "Spolu s ním sa odstránia aj jeho komentáre. Túto akciu nie je možné vrátiť.",
     "deleteProposalTitle": "Odstrániť tento návrh?",
     "exitFullScreen": "Ukončiť zobrazenie na celú obrazovku",
     "namesFound": "Nájdené mená a názvy: {names}",

@@ -10,6 +10,7 @@ import { BidiText } from "@stll/ui/bidi-text";
 import { Button } from "@stll/ui/button";
 import { ContactMark } from "@stll/ui/contact-mark";
 import { DestructiveConfirmDialog } from "@stll/ui/destructive-confirm-dialog";
+import type { DestructiveConfirmOutcome } from "@stll/ui/destructive-confirm-dialog";
 import { stellaToast } from "@stll/ui/toast";
 
 import { MatterRef } from "@/components/matter-ref";
@@ -378,7 +379,7 @@ export function ContactDetailPage() {
   const [isDeleteOpen, setIsDeleteOpen] = useState(false);
   const deleteBlockedDescription = t("contacts.deleteContactBlockedByMatters");
 
-  const handleDelete = async () => {
+  const handleDelete = async (): Promise<DestructiveConfirmOutcome> => {
     await deleteContact.mutateAsync(
       { contactId },
       {
@@ -402,6 +403,7 @@ export function ContactDetailPage() {
         },
       },
     );
+    return "done";
   };
 
   const handleDeleteOpen = () => {

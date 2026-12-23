@@ -73,6 +73,8 @@
     "revokeConsequence": "E-maily zaslané na tuto adresu už se do spisu nedostanou. Tuto akci nelze vrátit zpět.",
     "revokeTitle": "Zrušit adresu {address}?",
     "rotateAddress": "Změnit adresu",
+    "rotateConsequence": "Spis dostane novou adresu. E-maily zaslané na původní adresu už se do spisu nedostanou. Tuto akci nelze vrátit zpět.",
+    "rotateTitle": "Změnit adresu {address}?",
     "sentAt": "Odesláno dne",
     "sharedMailboxFiler": "Sdílená schránka {address}, schválil(a) {approver}",
     "statedInFile": "Hlavičky (jak jsou uvedeny v souboru)",
