@@ -745,7 +745,7 @@ export const findFallbackDecisionTx = async (
 /** What an observation can be matched by: an ECLI, an address, or both. */
 type LegacyDocketComparison =
   /** The observation states an ECLI, so any row stating one may be its row. */
-  | { comparesEcli: true; legacySourceUrls: readonly string[] }
+  | { comparesEcli: true; legacySourceUrls: readonly string[] | undefined }
   | {
       comparesEcli: false;
       legacySourceUrls: readonly [string, ...string[]];
@@ -760,10 +760,13 @@ type LegacyDocketRowsOptions = Pick<ObservedDecision, "legacyCaseNumbers"> &
 /** Null when the observation states nothing a stored row can be proved by. */
 const legacyDocketComparison = (
   incomingEcliKeys: readonly string[],
-  legacySourceUrls: readonly string[],
+  legacySourceUrls: readonly string[] | undefined,
 ): LegacyDocketComparison | null => {
   if (incomingEcliKeys.length > 0) {
     return { comparesEcli: true, legacySourceUrls };
+  }
+  if (legacySourceUrls === undefined) {
+    return null;
   }
   const [first, ...rest] = legacySourceUrls;
   return first === undefined
@@ -802,7 +805,7 @@ export const legacyDocketRowsQuery = (
         isNull(caseLawDecisions.sourceDocumentId),
         or(
           comparesEcli ? isNotNull(caseLawDecisions.ecli) : undefined,
-          legacySourceUrls.length === 0
+          legacySourceUrls === undefined || legacySourceUrls.length === 0
             ? undefined
             : inArray(caseLawDecisions.sourceUrl, [...legacySourceUrls]),
         ),
@@ -846,7 +849,7 @@ const findLegacyDecisionTx = async (
       return key === undefined ? [] : [key];
     },
   );
-  const legacySourceUrls = observed.legacySourceUrls ?? [];
+  const { legacySourceUrls } = observed;
   const comparison = legacyDocketComparison(incomingEcliKeys, legacySourceUrls);
   if (comparison === null) {
     return undefined;
@@ -867,7 +870,7 @@ const findLegacyDecisionTx = async (
       !ecliMatches;
     const sourceUrlMatches =
       sourceUrl !== null &&
-      legacySourceUrls.includes(sourceUrl) &&
+      legacySourceUrls?.includes(sourceUrl) === true &&
       (!ecliContradicts || sourceUrl.includes(sourceDocumentId));
     return ecliMatches || sourceUrlMatches;
   });
