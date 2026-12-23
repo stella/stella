@@ -758,7 +758,7 @@ const reconcileFilingNotice = async (
     const recordAuditEvent = createBackgroundAuditRecorder(
       sourceAuditOptions(scope),
     );
-    const rows = await tx
+    const [row] = await tx
       .update(entityVersions)
       .set({ emailFilingRefusal: refusal })
       .where(
@@ -779,21 +779,21 @@ const reconcileFilingNotice = async (
         ),
       )
       .returning({ id: entityVersions.id });
-    for (const { id } of rows) {
+    if (row !== undefined) {
       await recordAuditEvent(tx, {
         action: AUDIT_ACTION.UPDATE,
         resourceType: AUDIT_RESOURCE_TYPE.ENTITY_VERSION,
-        resourceId: id,
+        resourceId: row.id,
         workspaceId: scope.workspaceId,
         metadata: { entityId: scope.entityId, emailFilingRefusal: reason },
       });
     }
-    return rows;
+    return row;
   });
-  for (const { id } of updated) {
+  if (updated !== undefined) {
     broadcastWorkspaceResourceUpdated(
       scope.workspaceId,
-      resourceRef({ type: RESOURCE_TYPE.ENTITY_VERSION, id }),
+      resourceRef({ type: RESOURCE_TYPE.ENTITY_VERSION, id: updated.id }),
     );
   }
 };
