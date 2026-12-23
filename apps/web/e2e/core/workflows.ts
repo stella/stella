@@ -154,7 +154,7 @@ export const REQUIRED_EVIDENCE = {
   [CORE_WORKFLOW.teamSkill]: [
     "update-skill",
     "update-skill",
-    "update-skill",
+    "publish-skill",
     "skill",
     "navigation",
     "send",

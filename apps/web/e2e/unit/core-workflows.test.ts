@@ -278,16 +278,16 @@ test("skill evidence requires one access for the edited skill after the turn and
   };
   const path = `audit-logs?${new URLSearchParams(access)}`;
   const page = { items: [access], nextCursor: null };
-  for (const body of [
-    { name: "Review" },
-    { description: "Check terms" },
-    { enabled: true },
-  ]) {
+  for (const [method, url, body] of [
+    ["PATCH", "http://localhost/v1/skills/one", { name: "Review" }],
+    ["PATCH", "http://localhost/v1/skills/one", { description: "Check terms" }],
+    ["POST", "http://localhost/v1/skills/one/publish", {}],
+  ] as const) {
     workflow.response({
       ok,
       request: () => ({
-        method: () => "PATCH",
-        url: () => "http://localhost/v1/skills/one",
+        method: () => method,
+        url: () => url,
         postDataJSON: () => body,
       }),
       serverAddr: async () => ({ ipAddress: "127.0.0.1", port: 3001 }),

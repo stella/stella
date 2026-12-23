@@ -21,6 +21,7 @@ import type { ApiOk } from "../helpers/route-mock";
 // reloads and peer tabs. Setup reads never choose a target for the test.
 const writes = [
   ["update-skill", /^PATCH \/v1\/skills\/(?<skillId>[^/]+)$/u],
+  ["publish-skill", /^POST \/v1\/skills\/(?<skillId>[^/]+)\/publish$/u],
   ["create-list", /^PUT \/v1\/lists\/(?<workspaceId>[^/]+)$/u],
   [
     "propose",
@@ -88,6 +89,7 @@ type BrowserWriteKind = (typeof writes)[number][0] | "send-second-thread";
  */
 export const WRITE_DOMAIN = {
   "update-skill": "skills",
+  "publish-skill": "skills",
   "create-list": "lists",
   propose: "docx-suggestions",
   "resolve-proposal": "docx-suggestions",
