@@ -120,6 +120,12 @@ const statementUses = (statement: string): TableUse[] => {
 };
 
 /**
+ * Defining a policy reads none of its table's rows, and what the policy looks
+ * into is read by whoever queries the table, not by the function.
+ */
+const POLICY_DEFINITION = /^\s*(?:create|drop)\s+policy\b/iu;
+
+/**
  * The tables a function's text uses, out of `tables`. A table it names in no
  * form known here (a comma join, a type) counts as read.
  */
@@ -127,9 +133,11 @@ export const tableUsesOf = (
   source: string,
   tables: ReadonlySet<string>,
 ): SourceUses => {
-  const body = withoutComments(source);
-  const known = body
+  const statements = withoutComments(source)
     .split(";")
+    .filter((statement) => !POLICY_DEFINITION.test(statement));
+  const body = statements.join(";");
+  const known = statements
     .flatMap(statementUses)
     .filter(({ table }) => tables.has(table));
   const used = new Set(known.map(({ table }) => table));

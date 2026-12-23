@@ -119,6 +119,15 @@ describe("the tables an owner function names", () => {
       uses: ["update entries"],
     },
     { source: "-- FROM entries\n/* ledgers */ SELECT 1", uses: [] },
+    {
+      source:
+        "DROP POLICY IF EXISTS shown ON entries; CREATE POLICY shown ON entries USING (EXISTS (SELECT 1 FROM ledgers))",
+      uses: [],
+    },
+    {
+      source: "DROP POLICY shown ON entries; DELETE FROM entries",
+      uses: ["read entries", "delete entries"],
+    },
   ])("$source", ({ source, uses }) => {
     const found = tableUsesOf(source, TABLES);
     expect(found.unread).toEqual([]);
