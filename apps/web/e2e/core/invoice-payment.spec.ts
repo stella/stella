@@ -112,12 +112,15 @@ test(
     expect(sentKeys.at(1)).toBe(sentKeys.at(0));
 
     const partlyPaid = await read();
+    expect(
+      partlyPaid.payments,
+      "the repeated payment is stored once",
+    ).toHaveLength(1);
     expect(partlyPaid).toMatchObject({
       status: "sent",
       paidAmount: PART,
       outstandingAmount: TOTAL - PART,
     });
-    expect(partlyPaid.payments).toHaveLength(1);
     expect(partlyPaid.payments.at(0)).toMatchObject({
       amount: PART,
       method: "bank_transfer",
@@ -151,7 +154,9 @@ test(
     await expect(form).toBeHidden(ready);
     await expect(balance("6,534.00", "0.00")).toBeVisible(ready);
     // A new payment, not a replay of the voided one.
-    expect(new Set(sentKeys).size).toBe(2);
+    expect(sentKeys).toHaveLength(3);
+    expect(sentKeys.at(2)).toBeTruthy();
+    expect(sentKeys.at(2)).not.toBe(sentKeys.at(0));
 
     await page.reload({ waitUntil: "commit" });
     await expect(balance("6,534.00", "0.00")).toBeVisible(ready);

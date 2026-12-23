@@ -40,7 +40,8 @@ const statedOn = (invoice: Invoice) => ({
   net: invoice.netAmount,
   vat: invoice.vatAmount,
   total: invoice.totalAmount,
-  lines: invoice.lines,
+  // A credit note adds its link to the line it names, without changing it.
+  lines: invoice.lines.map(({ creditedById: _creditedById, ...line }) => line),
   timeEntries: invoice.timeEntries,
   finalizedAt: invoice.finalizedAt,
   sentAt: invoice.sentAt,
@@ -185,7 +186,10 @@ test(
     await expect(page.getByText(/^Outstanding \D*0\.00$/u)).toBeVisible(ready);
 
     const credited = await read(originalId);
-    expect(statedOn(credited)).toEqual(statedOn(original));
+    expect(
+      statedOn(credited),
+      "the credited original keeps its lines and time",
+    ).toEqual(statedOn(original));
     expect(credited).toMatchObject({ status: "sent", outstandingAmount: 0 });
     expect(await read(creditNoteId)).toMatchObject({
       status: "finalized",
