@@ -48,7 +48,9 @@ test(
     await page.getByRole("button", { name: "Send message" }).click(ready);
     const transcript = page.getByRole("log");
     await expect(
-      transcript.getByText("Memory active: MEMORY-PREF-OSCOLA-STYLE."),
+      transcript
+        .locator("p")
+        .filter({ hasText: "Memory active: MEMORY-PREF-OSCOLA-STYLE." }),
       "saved memory must be injected into a new chat",
     ).toBeVisible(ready);
 
@@ -95,7 +97,7 @@ test(
     await expect(page).toHaveURL(/\/chat\/[0-9a-f-]{36}$/u, ready);
     const secondThreadId = new URL(page.url()).pathname.split("/").at(-1) ?? "";
     await expect(
-      transcript.getByText("No matching memory active."),
+      transcript.locator("p").filter({ hasText: "No matching memory active." }),
     ).toBeVisible(ready);
 
     const secondHistory = await apiGet<

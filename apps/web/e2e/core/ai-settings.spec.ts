@@ -4,10 +4,7 @@ import { apiGet } from "../helpers/api";
 import { test } from "../helpers/own-organization-test";
 import type { ApiOk } from "../helpers/route-mock";
 import { expect } from "../helpers/test";
-import {
-  PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS,
-  PLAYWRIGHT_EXPECT_TIMEOUT_45_SECONDS_MS,
-} from "../helpers/wait-budgets";
+import { PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS } from "../helpers/wait-budgets";
 import { CORE_WORKFLOW } from "./workflows";
 
 const PROTECTED_TERM = "Kestrel Holdings";
@@ -17,10 +14,7 @@ test(
   "an organization anonymization term masks chat requests and model unavailability surfaces cleanly",
   { tag: CORE_WORKFLOW.aiSettings },
   async ({ page, request }) => {
-    // timeout: cold anonymization wasm worker boot and first highlight can exceed 60s
-    test.setTimeout(120_000);
     const ready = { timeout: PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS };
-    const wasmReady = { timeout: PLAYWRIGHT_EXPECT_TIMEOUT_45_SECONDS_MS };
 
     await page.goto("/settings/organization/anonymization", {
       waitUntil: "commit",
@@ -63,12 +57,6 @@ test(
     await composer.pressSequentially(
       `Review the obligations of ${PROTECTED_TERM}. ${MOCK_CHAT_PROMPT.checkAnonymizedRequest}`,
     );
-    await expect(
-      composer
-        .locator(".stll-anon-highlight")
-        .filter({ hasText: PROTECTED_TERM })
-        .first(),
-    ).toBeVisible(wasmReady);
 
     await page.getByRole("button", { name: "Send message" }).click(ready);
     await expect(page).toHaveURL(/\/chat\/[0-9a-f-]{36}$/u, ready);

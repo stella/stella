@@ -230,18 +230,19 @@ export const chatArea = {
       domain: "clauses",
     },
     "sync-template-clauses": {
-      pattern: /^POST \/v1\/templates\/(?<templateId>[^/]+)\/clauses\/sync$/u,
+      pattern:
+        /^POST \/v1\/templates\/(?<templateId>[^/]+)\/clauses(?:\/[^/]+)?\/sync$/u,
       domain: "templates",
     },
     "start-review": {
       pattern:
         /^POST \/v1\/workspaces\/(?<workspaceId>[^/]+)\/document-reviews\/runs$/u,
-      domain: "document-reviews",
+      domain: "playbooks",
     },
     "decide-finding": {
       pattern:
         /^PATCH \/v1\/workspaces\/(?<workspaceId>[^/]+)\/document-reviews\/findings\/[^/]+$/u,
-      domain: "document-reviews",
+      domain: "playbooks",
     },
     "start-flow": {
       pattern: /^POST \/v1\/workspaces\/(?<workspaceId>[^/]+)\/flows\/runs$/u,
@@ -264,7 +265,7 @@ export const chatArea = {
     "start-table-run": {
       pattern:
         /^POST \/v1\/workspaces\/(?<workspaceId>[^/]+)\/workflow\/start$/u,
-      domain: "workspaces",
+      domain: "matters",
     },
     "update-field": {
       pattern: /^POST \/v1\/fields\/(?<workspaceId>[^/]+)$/u,

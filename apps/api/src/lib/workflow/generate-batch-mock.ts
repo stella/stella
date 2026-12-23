@@ -181,8 +181,9 @@ export const generateBatchMock = async ({
       switch (content.type) {
         case "text": {
           const value =
-            scriptedBatchAnswer(property.prompt) ??
-            `${inputFieldValue} + ${randomElement(MOCK_WORDS)}`;
+            scriptedBatchAnswer(
+              property.tool.type === "ai-model" ? property.tool.prompt : null,
+            ) ?? `${inputFieldValue} + ${randomElement(MOCK_WORDS)}`;
           await onPartialAnswer?.({ propertyId: property.id, answer: value });
           aiResults.push({
             fieldId,

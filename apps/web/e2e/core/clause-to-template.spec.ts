@@ -8,9 +8,8 @@ import { ZipArchive } from "@stll/docx-core/zip";
 import {
   apiDownloadFileField,
   apiGet,
-  apiPost,
-  apiPut,
   apiUploadTemplate,
+  apiWrite,
 } from "../helpers/api";
 import { plainDocumentText, readDocumentXml } from "../helpers/docx";
 import { test } from "../helpers/own-organization-test";
@@ -56,14 +55,14 @@ test(
     const ready = { timeout: PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS };
     const matter = await createTestWorkspace(request, "northwind-clauses");
 
-    const clause = await apiPut<ApiOk<"v1/clauses", "put">>(
-      request,
-      "/clauses",
-      {
+    const clause = await apiWrite(request, {
+      method: "put",
+      path: "v1/clauses",
+      body: {
         title: CLAUSE_TITLE,
         body: [{ text: ORIGINAL_TEXT }],
       },
-    );
+    });
 
     const template = await apiUploadTemplate(request, {
       name: TEMPLATE_NAME,
@@ -73,16 +72,24 @@ test(
         buffer: await buildClauseTemplateBuffer(),
       },
     });
-    await apiPut(request, `/templates/${template.id}/clauses`, {
-      clauseId: clause.id,
-      slotName: "Confidentiality",
+    await apiWrite(request, {
+      method: "put",
+      path: "v1/templates/:templateId/clauses",
+      params: { templateId: template.id },
+      body: {
+        clauseId: clause.id,
+        slotName: "Confidentiality",
+      },
     });
 
-    const beforeFill = await apiPost<
-      ApiOk<"v1/templates/:templateId/fill-to/:workspaceId", "post">
-    >(request, `/templates/${template.id}/fill-to/${matter.id}`, {
-      values: {},
-      name: "Agreement Before Sync.docx",
+    const beforeFill = await apiWrite(request, {
+      method: "post",
+      path: "v1/templates/:templateId/fill-to/:workspaceId",
+      params: { templateId: template.id, workspaceId: matter.id },
+      body: {
+        values: {},
+        name: "Agreement Before Sync.docx",
+      },
     });
 
     await page.goto("/knowledge/clauses", { waitUntil: "commit" });
@@ -97,9 +104,14 @@ test(
     await page.keyboard.press("ControlOrMeta+a");
     await page.keyboard.type(UPDATED_TEXT);
 
-    await apiPost(colleague.api, `/clauses/${clause.id}`, {
-      body: [{ text: COLLEAGUE_TEXT }],
-      snapshotVersion: true,
+    await apiWrite(colleague.api, {
+      method: "post",
+      path: "v1/clauses/:clauseId",
+      params: { clauseId: clause.id },
+      body: {
+        body: [{ text: COLLEAGUE_TEXT }],
+        snapshotVersion: true,
+      },
     });
 
     await expect(
@@ -135,19 +147,19 @@ test(
     await page.goto(`/knowledge/templates?template=${template.id}`, {
       waitUntil: "commit",
     });
-    const driftTrigger = page.getByRole("button", { name: /1 needs update/u });
-    await expect(driftTrigger).toBeVisible(ready);
-    await driftTrigger.click(ready);
-    await page
-      .getByRole("button", { name: "Sync all outdated", exact: true })
-      .click(ready);
-    await expect(driftTrigger).toBeHidden(ready);
+    const syncButton = page.getByRole("button", {
+      name: "Sync to latest",
+      exact: true,
+    });
+    await expect(syncButton).toBeVisible(ready);
+    await syncButton.click(ready);
+    await expect(syncButton).toBeHidden(ready);
 
     await page.reload({ waitUntil: "commit" });
     await expect(
       page.getByTestId("folio-editor").locator("[data-page-number]").first(),
     ).toBeVisible(ready);
-    await expect(driftTrigger).toHaveCount(0);
+    await expect(syncButton).toHaveCount(0);
     const { links } = await apiGet<
       ApiOk<"v1/templates/:templateId/clauses", "get">
     >(request, `/templates/${template.id}/clauses`);
@@ -156,11 +168,14 @@ test(
       "synced template links must no longer be outdated",
     ).toBe(true);
 
-    const afterFill = await apiPost<
-      ApiOk<"v1/templates/:templateId/fill-to/:workspaceId", "post">
-    >(request, `/templates/${template.id}/fill-to/${matter.id}`, {
-      values: {},
-      name: "Agreement After Sync.docx",
+    const afterFill = await apiWrite(request, {
+      method: "post",
+      path: "v1/templates/:templateId/fill-to/:workspaceId",
+      params: { templateId: template.id, workspaceId: matter.id },
+      body: {
+        values: {},
+        name: "Agreement After Sync.docx",
+      },
     });
 
     const newBytes = await apiDownloadFileField(

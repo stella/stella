@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import * as v from "valibot";
 
-import { apiGet, apiPost, apiPut } from "../helpers/api";
+import { apiGet, apiPost, apiPut, apiWrite } from "../helpers/api";
 import { e2eEnv } from "../helpers/env";
 import { test } from "../helpers/own-organization-test";
 import type { ApiOk } from "../helpers/route-mock";
@@ -27,29 +27,33 @@ test(
       memberUserIds: [member.userId],
     });
 
-    await apiPost(request, "/flows", {
-      name: FLOW_NAME,
-      description: "Summarize terms and require partner sign-off.",
-      enabled: true,
-      trigger: { type: "manual" },
-      steps: [
-        {
-          kind: "ai",
-          name: "Draft summary",
-          prompt: "Draft a concise summary of the supply terms.",
-          includeDocuments: false,
-        },
-        {
-          kind: "review-gate",
-          name: "Partner sign-off",
-          instructions: "Review the drafted summary before saving the memo.",
-        },
-        {
-          kind: "create-document",
-          name: "Save summary memo",
-          documentTitle: OUTPUT_TITLE,
-        },
-      ],
+    await apiWrite(request, {
+      method: "post",
+      path: "v1/flows",
+      body: {
+        name: FLOW_NAME,
+        description: "Summarize terms and require partner sign-off.",
+        enabled: true,
+        trigger: { type: "manual" },
+        steps: [
+          {
+            kind: "ai",
+            name: "Draft summary",
+            prompt: "Draft a concise summary of the supply terms.",
+            includeDocuments: false,
+          },
+          {
+            kind: "review-gate",
+            name: "Partner sign-off",
+            instructions: "Review the drafted summary before saving the memo.",
+          },
+          {
+            kind: "create-document",
+            name: "Save summary memo",
+            documentTitle: OUTPUT_TITLE,
+          },
+        ],
+      },
     });
 
     await page.goto(`/workspaces/${matter.id}/workflows`, {
@@ -123,9 +127,11 @@ test(
         `/entities/${matter.id}/filesystem-tree`,
         {},
       );
-      expect(tree.items.some(({ name }) => name.includes(OUTPUT_TITLE))).toBe(
-        true,
-      );
+      expect(
+        tree.items.some(
+          ({ name }) => name !== null && name.includes(OUTPUT_TITLE),
+        ),
+      ).toBe(true);
 
       await page.reload({ waitUntil: "commit" });
       await page.getByText(FLOW_NAME, { exact: true }).first().click(ready);

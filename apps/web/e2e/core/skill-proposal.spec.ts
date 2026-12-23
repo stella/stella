@@ -4,7 +4,7 @@ import {
 } from "@stll/api-contract/audit-log";
 import { MOCK_CHAT_PROMPT } from "@stll/api-contract/chat-mock-prompts";
 
-import { apiGet, apiPost } from "../helpers/api";
+import { apiGet, apiWrite } from "../helpers/api";
 import { test } from "../helpers/own-organization-test";
 import type { ApiOk } from "../helpers/route-mock";
 import { expect } from "../helpers/test";
@@ -23,22 +23,37 @@ test(
   { tag: CORE_WORKFLOW.skillProposal },
   async ({ colleague, page, request }) => {
     const ready = { timeout: PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS };
-    const created = await apiPost<ApiOk<"v1/skills", "post">>(
-      request,
-      "/skills",
-      {
+    const created = await apiWrite(request, {
+      method: "post",
+      path: "v1/skills",
+      body: {
         name: SKILL_NAME,
         description: "Checklist for commercial indemnity clauses.",
         scope: "team",
         enabled: true,
         body: INITIAL_BODY,
       },
+    });
+    const draft = await apiGet<ApiOk<"v1/skills/:skillId", "get">>(
+      request,
+      `/skills/${created.id}?state=draft`,
     );
+    await apiWrite(request, {
+      method: "post",
+      path: "v1/skills/:skillId/publish",
+      params: { skillId: created.id },
+      body: { expectedCopyVersion: draft.copyVersion },
+    });
 
-    // Colleague submits a change proposal against the initial base revision.
-    await apiPost(colleague.api, `/skills/${created.id}/proposals`, {
-      submitRule: PROPOSED_RULE,
-      summary: PROPOSAL_SUMMARY,
+    // Colleague submits a change proposal against the initial published revision.
+    await apiWrite(colleague.api, {
+      method: "post",
+      path: "v1/skills/:skillId/proposals",
+      params: { skillId: created.id },
+      body: {
+        submitRule: PROPOSED_RULE,
+        summary: PROPOSAL_SUMMARY,
+      },
     });
 
     // Interruption: base instructions change while the proposal is in review.
@@ -46,16 +61,15 @@ test(
       request,
       `/skills/${created.id}`,
     );
-    const basePatch = await request.patch(
-      `${process.env["E2E_API_URL"] ?? "http://localhost:3001"}/v1/skills/${created.id}`,
-      {
-        data: {
-          body: BASE_EDIT_BODY,
-          expectedCopyVersion: beforePatch.copyVersion,
-        },
+    await apiWrite(request, {
+      method: "patch",
+      path: "v1/skills/:skillId",
+      params: { skillId: created.id },
+      body: {
+        body: BASE_EDIT_BODY,
+        expectedCopyVersion: beforePatch.copyVersion,
       },
-    );
-    expect(basePatch.ok()).toBe(true);
+    });
 
     await page.goto(`/knowledge/tools/skills/${created.id}`, {
       waitUntil: "commit",

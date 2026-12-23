@@ -1,8 +1,9 @@
+import * as v from "valibot";
+
 import { MOCK_CHAT_REPLY } from "@stll/api-contract/chat-mock-prompts";
 
-import { apiGet, apiStatus } from "../helpers/api";
+import { apiGet, apiStatus, E2E_API_ORIGIN } from "../helpers/api";
 import { e2eEnv } from "../helpers/env";
-import { readOrganizationSession } from "../helpers/member-test";
 import { test } from "../helpers/own-organization-test";
 import type { ApiOk } from "../helpers/route-mock";
 import { newWatchedContext } from "../helpers/storm-watch-fixture";
@@ -21,9 +22,23 @@ test(
   { tag: CORE_WORKFLOW.chatShare },
   async ({ browser, browserErrors, colleague: member, page, request }) => {
     const ready = { timeout: PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS };
-    const colleagueSession = await readOrganizationSession(member.api);
+    const sessionResponse = await member.api.get(
+      `${E2E_API_ORIGIN}/api/auth/get-session?disableCookieCache=true`,
+    );
+    expect(sessionResponse.ok()).toBe(true);
+    const colleagueSession = v.parse(
+      v.object({
+        user: v.object({
+          name: v.optional(v.nullable(v.string())),
+          email: v.pipe(v.string(), v.nonEmpty()),
+        }),
+      }),
+      await sessionResponse.json(),
+    );
     const colleagueName =
-      colleagueSession.user.name || colleagueSession.user.email;
+      colleagueSession.user.name && colleagueSession.user.name.trim().length > 0
+        ? colleagueSession.user.name
+        : colleagueSession.user.email;
 
     await page.goto("/chat", { waitUntil: "commit" });
     const composer = page.getByRole("textbox", {
@@ -71,7 +86,7 @@ test(
 
     const readShares = async () =>
       await apiGet<ThreadShares>(request, `/chat/threads/${threadId}/shares`);
-    expect((await readShares()).members).toEqual([
+    expect((await readShares()).participants).toEqual([
       expect.objectContaining({
         userId: member.userId,
         role: "view",
@@ -139,7 +154,7 @@ test(
       await expect(
         page.getByRole("button", { name: "Share", exact: true }),
       ).toBeVisible(ready);
-      expect((await readShares()).members).toEqual([]);
+      expect((await readShares()).participants).toEqual([]);
     } finally {
       stopWatching();
       detachErrors();

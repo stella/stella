@@ -9,6 +9,7 @@ import {
   apiDownloadFileField,
   apiPost,
   apiUploadTemplate,
+  apiWrite,
 } from "../helpers/api";
 import { createBilledClient } from "../helpers/billing";
 import {
@@ -54,8 +55,11 @@ test(
     const ready = { timeout: PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS };
     const client = await createBilledClient(request);
     const matter = await createTestWorkspace(request, "northwind-retainer");
-    await apiPost(request, `/workspaces/${matter.id}`, {
-      clientId: client.id,
+    await apiWrite(request, {
+      method: "post",
+      path: "v1/workspaces/:workspaceId",
+      params: { workspaceId: matter.id },
+      body: { clientId: client.id },
     });
 
     const templateBuffer = await buildTemplateBuffer(
@@ -76,8 +80,7 @@ test(
     await openSavedView(page, "Table", ready);
 
     await page
-      .getByRole("button", { name: "Add", exact: true })
-      .first()
+      .getByRole("button", { name: "Upload documents", exact: true })
       .click(ready);
     await page
       .getByRole("menuitem", {
@@ -143,10 +146,12 @@ test(
     expect(text).toContain(`Governing law: ${GOVERNING_LAW}.`);
     expect(text).not.toMatch(/\{\{|\}\}/u);
 
+    const createdName =
+      created.name ?? panic("Filled template document has no name");
     await page.reload({ waitUntil: "commit" });
     await openSavedView(page, "Table", ready);
     await expect(
-      page.getByRole("button", { name: created.name, exact: true }).first(),
+      page.getByRole("button", { name: createdName, exact: true }).first(),
     ).toBeVisible(ready);
   },
 );

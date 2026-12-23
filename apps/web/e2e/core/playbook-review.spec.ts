@@ -5,7 +5,7 @@ import * as v from "valibot";
 
 import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
 
-import { apiGet, apiPost, apiUploadDocx } from "../helpers/api";
+import { apiGet, apiUploadDocx, apiWrite } from "../helpers/api";
 import { test } from "../helpers/own-organization-test";
 import type { ApiOk } from "../helpers/route-mock";
 import { openSavedView } from "../helpers/saved-views";
@@ -37,10 +37,10 @@ test(
       buffer,
     });
 
-    const created = await apiPost<ApiOk<"v1/playbooks", "post">>(
-      request,
-      "/playbooks",
-      {
+    const created = await apiWrite(request, {
+      method: "post",
+      path: "v1/playbooks",
+      body: {
         name: PLAYBOOK_NAME,
         positions: {
           version: 3,
@@ -52,7 +52,7 @@ test(
               severity: "high",
               ask: {
                 mode: "manual",
-                question: "Which law governs? [journey:playbook-review]",
+                question: "Which law governs?",
                 content: { version: 1, type: "text" },
               },
               standard: {
@@ -79,8 +79,7 @@ test(
               severity: "medium",
               ask: {
                 mode: "manual",
-                question:
-                  "What is the liability cap? [journey:playbook-review]",
+                question: "What is the liability cap?",
                 content: { version: 1, type: "text" },
               },
               standard: {
@@ -103,9 +102,16 @@ test(
           ],
         },
       },
+    });
+    const playbook = await apiGet<ApiOk<"v1/playbooks/:playbookId", "get">>(
+      request,
+      `/playbooks/${created.id}`,
     );
-    await apiPost(request, `/playbooks/${created.id}/approve`, {
-      expectedUpdatedAt: created.updatedAt,
+    await apiWrite(request, {
+      method: "post",
+      path: "v1/playbooks/:playbookId/approve",
+      params: { playbookId: created.id },
+      body: { expectedUpdatedAt: playbook.updatedAt },
     });
 
     const openReviewTab = async () => {
@@ -183,10 +189,12 @@ test(
       );
 
     const firstRun = await readRun(firstRunId);
-    const firstDecisions = firstRun.findings.map(({ issue, decision }) => ({
-      issue,
-      decision,
-    }));
+    const firstDecisions = firstRun.findings.map(
+      ({ positionId, decision }) => ({
+        positionId,
+        decision,
+      }),
+    );
     expect(firstDecisions).toEqual(
       expect.arrayContaining([
         expect.objectContaining({ decision: "accepted" }),
@@ -218,7 +226,10 @@ test(
       .toBe("completed");
     const secondRun = await readRun(secondRunId);
     expect(
-      secondRun.findings.map(({ issue, decision }) => ({ issue, decision })),
+      secondRun.findings.map(({ positionId, decision }) => ({
+        positionId,
+        decision,
+      })),
       "rerun must carry over prior accept and dismiss decisions",
     ).toEqual(firstDecisions);
   },

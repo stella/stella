@@ -3,7 +3,7 @@ import path from "node:path";
 
 import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
 
-import { apiGet, apiPut, apiUploadDocx } from "../helpers/api";
+import { apiGet, apiUploadDocx, apiWrite } from "../helpers/api";
 import { test } from "../helpers/own-organization-test";
 import type { ApiOk } from "../helpers/route-mock";
 import { openSavedView } from "../helpers/saved-views";
@@ -54,10 +54,11 @@ test(
       },
     );
 
-    const property = await apiPut<ApiOk<"v1/properties/:workspaceId", "put">>(
-      request,
-      `/properties/${matter.id}`,
-      {
+    const property = await apiWrite(request, {
+      method: "put",
+      path: "v1/properties/:workspaceId",
+      params: { workspaceId: matter.id },
+      body: {
         name: COLUMN_NAME,
         contentType: "text",
         toolType: "ai-model",
@@ -66,7 +67,7 @@ test(
           { dependsOnPropertyId: matter.filePropertyId, condition: null },
         ],
       },
-    );
+    });
 
     const readCellValue = async (entityId: string) => {
       const entity = await apiGet<EntityResponse>(
@@ -153,7 +154,7 @@ test(
         const status = await apiGet<
           ApiOk<"v1/workspaces/:workspaceId/workflow", "get">
         >(request, `/workspaces/${matter.id}/workflow`);
-        return status.isRunning;
+        return status.running;
       }, ready)
       .toBe(false);
 
