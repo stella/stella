@@ -477,7 +477,7 @@ const updateSkill = createSafeRootHandler(
           return Result.err(conflict);
         }
         const manager = requireSkillManager({
-          skill: folder.published,
+          skill: { ...folder.published, tier: folder.tier },
           memberRole,
           userId: user.id,
           action: "edit",

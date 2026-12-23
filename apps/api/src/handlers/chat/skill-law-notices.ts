@@ -12,12 +12,12 @@ import {
 } from "@/api/db/schema";
 import type { ClientMessage } from "@/api/handlers/chat/message-page";
 import type { SkillLawNotice } from "@/api/handlers/chat/persisted-chat-types";
-import { canManageSkill } from "@/api/lib/agent-skills/access";
 import {
   lawChangeDedupeKey,
   provisionKey,
 } from "@/api/lib/agent-skills/law-change-key";
 import { sameProvisionWording } from "@/api/lib/agent-skills/law-history";
+import { skillWriteCondition } from "@/api/lib/agent-skills/skill-tier";
 import type { SafeId } from "@/api/lib/branded-types";
 import { logger } from "@/api/lib/observability/logger";
 import type { AuthorizedMemberRole } from "@/api/lib/permission-authorization";
@@ -60,7 +60,7 @@ export const loadSkillLawNotices = async (
           snapshotText: citations.snapshotText,
           snapshotHash: citations.snapshotHash,
           proposalId: proposals.id,
-          canReview: sql<boolean>`${canManageSkill({ type: "query", memberRole, spends: "update" })}`,
+          canReview: skillWriteCondition(memberRole, "edit"),
         })
         .from(citations)
         .innerJoin(

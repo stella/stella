@@ -97,12 +97,15 @@ const getSkill = createSafeRootHandler(
           ),
       ),
     );
-    const { contents, copyVersion, skill } = yield* read;
+    const { contents, copyVersion, skill, tier } = yield* read;
     return Result.ok({
       ...toAgentSkillResponse(skill, contents.resources),
       copyVersion,
       draft: contents.draft,
-      editAccess: skillEditAccess({ memberRole, skill, userId: user.id }),
+      editAccess: skillEditAccess({
+        memberRole,
+        skill: { origin: skill.origin, tier },
+      }),
       updatedBy:
         contents.editor === undefined ? null : toLibraryEditor(contents.editor),
     });

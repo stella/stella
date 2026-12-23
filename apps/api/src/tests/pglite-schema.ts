@@ -468,6 +468,13 @@ export const installPgliteSchemaPrerequisites = async (
   // they must exist before the push creates the policies; their bodies name
   // tables the push creates afterwards, so body validation waits for first use.
   await db.execute(sql.raw("SET check_function_bodies = off"));
+  await db.execute(
+    sql.raw(
+      latestMigrationStatementContaining(
+        "CREATE FUNCTION agent_skill_has_tier(",
+      ),
+    ),
+  );
   for (const name of READER_ANNOTATION_MATTER_ROW_FUNCTIONS) {
     await db.execute(
       sql.raw(
@@ -659,6 +666,10 @@ export const installPgliteAgentSkillRevisionTrigger = async (
     ),
   ).filter((statement) => {
     const source = executableSql(statement);
+    // The policies name it, so it exists before the push creates them.
+    if (source.startsWith("CREATE FUNCTION agent_skill_has_tier(")) {
+      return false;
+    }
     return (
       source.startsWith("GRANT EXECUTE ON FUNCTION") ||
       AGENT_SKILL_REVISION_TRIGGER_STATEMENT_PREFIXES.some((prefix) =>

@@ -1,106 +1,83 @@
-import { expect, expectTypeOf, test } from "bun:test";
+import { describe, expect, test } from "bun:test";
 
+import { SKILL_TIERS } from "@/api/db/schema";
+import { skillEditAccess } from "@/api/lib/agent-skills/access";
 import {
-  canEditActiveSkill,
-  canManageSkill,
-} from "@/api/lib/agent-skills/access";
-import { UNBOUND } from "@/api/lib/agent-skills/binding";
-import { toSafeId } from "@/api/lib/branded-types";
-import { sessionMemberRole } from "@/api/lib/permission-authorization";
+  mayWriteSkill,
+  type SkillWrite,
+} from "@/api/lib/agent-skills/skill-tier";
+import {
+  authorizedMemberRole,
+  sessionMemberRole,
+} from "@/api/lib/permission-authorization";
+import { callerTierOf } from "@/api/tests/helpers/caller-skill-tier";
 
-const authorId = toSafeId<"user">("skill-author");
-const otherId = toSafeId<"user">("other-author");
-const matterId = toSafeId<"workspace">("0199a1b2-0000-7000-8000-00000000000a");
-const clientId = toSafeId<"contact">("0199a1b2-0000-7000-8000-0000000000c1");
-
-test("management and active edit decisions require both binding fields", () => {
-  type ManagedSkill = Parameters<typeof canManageSkill>[0]["skill"];
-  type ActiveSkill = Parameters<typeof canEditActiveSkill>[0];
-  expectTypeOf<
-    Omit<ManagedSkill, "boundClientId">
-  >().not.toExtend<ManagedSkill>();
-  expectTypeOf<
-    Omit<ManagedSkill, "boundWorkspaceId">
-  >().not.toExtend<ManagedSkill>();
-  expectTypeOf<
-    Omit<ActiveSkill, "boundClientId">
-  >().not.toExtend<ActiveSkill>();
-  expectTypeOf<
-    Omit<ActiveSkill, "boundWorkspaceId">
-  >().not.toExtend<ActiveSkill>();
-});
-
-const cases = [
-  {
-    name: "a member edits their matter-bound team skill",
-    binding: { boundClientId: null, boundWorkspaceId: matterId },
-    expected: true,
-    role: "member",
-    scope: "team",
-    skillUserId: authorId,
-  },
-  {
-    name: "a member cannot edit another author's matter-bound team skill",
-    binding: { boundClientId: null, boundWorkspaceId: matterId },
-    expected: false,
-    role: "member",
-    scope: "team",
-    skillUserId: otherId,
-  },
-  {
-    name: "a member cannot edit their unbound team skill",
-    binding: UNBOUND,
-    expected: false,
-    role: "member",
-    scope: "team",
-    skillUserId: authorId,
-  },
-  {
-    name: "a demoted author cannot edit their private client-bound skill",
-    binding: { boundClientId: clientId, boundWorkspaceId: null },
-    expected: false,
-    role: "member",
-    scope: "private",
-    skillUserId: authorId,
-  },
-  {
-    name: "an admin author edits their private client-bound skill",
-    binding: { boundClientId: clientId, boundWorkspaceId: null },
-    expected: true,
-    role: "admin",
-    scope: "private",
-    skillUserId: authorId,
-  },
-  {
-    name: "an admin cannot edit another author's private client-bound skill",
-    binding: { boundClientId: clientId, boundWorkspaceId: null },
-    expected: false,
-    role: "admin",
-    scope: "private",
-    skillUserId: otherId,
-  },
-] as const;
-
-for (const { name, binding, expected, role, scope, skillUserId } of cases) {
-  test(name, () => {
-    const memberRole = sessionMemberRole(role);
-    expect(
-      canManageSkill({
-        memberRole,
-        skill: { ...binding, scope, userId: skillUserId },
-        spends: "update",
-        userId: authorId,
-      }),
-    ).toBe(expected);
-    expect(
-      canEditActiveSkill({
-        ...binding,
-        memberRole,
-        origin: "authored",
-        scope,
-        skillUserId,
-        userId: authorId,
-      }),
-    ).toBe(expected);
+type SkillPermission = "comment" | "delete" | "update";
+const ownerKey = (permissions: SkillPermission[]) =>
+  authorizedMemberRole({
+    role: "owner",
+    credential: {
+      type: "attenuated",
+      permissions: { agentSkill: permissions },
+    },
   });
-}
+
+const CREDENTIALS = [
+  {
+    name: "a member's session",
+    memberRole: sessionMemberRole("member"),
+    spends: ["edit", "delete"],
+  },
+  {
+    name: "an intern's session",
+    memberRole: sessionMemberRole("intern"),
+    spends: [],
+  },
+  {
+    name: "an owner's key that updates",
+    memberRole: ownerKey(["update"]),
+    spends: ["edit"],
+  },
+  {
+    name: "an owner's key that deletes",
+    memberRole: ownerKey(["delete"]),
+    spends: ["delete"],
+  },
+  {
+    name: "an owner's key that comments",
+    memberRole: ownerKey(["comment"]),
+    spends: [],
+  },
+] as const satisfies readonly {
+  name: string;
+  memberRole: ReturnType<typeof sessionMemberRole>;
+  spends: readonly SkillWrite[];
+}[];
+
+const WRITES_OF_TIER = {
+  view: [],
+  edit: ["edit"],
+  admin: ["edit", "delete"],
+} as const satisfies Record<
+  (typeof SKILL_TIERS)[number],
+  readonly SkillWrite[]
+>;
+
+describe("what a tier lets a credential write", () => {
+  test.each(CREDENTIALS)("$name", ({ memberRole, spends }) => {
+    for (const tier of SKILL_TIERS) {
+      const skill = { tier: callerTierOf(tier) };
+      for (const write of ["edit", "delete"] as const) {
+        expect(mayWriteSkill({ memberRole, skill, write })).toBe(
+          WRITES_OF_TIER[tier].some((held) => held === write) &&
+            spends.some((spent) => spent === write),
+        );
+      }
+      const edits = mayWriteSkill({ memberRole, skill, write: "edit" });
+      const access = (origin: "authored" | "bundled") =>
+        skillEditAccess({ memberRole, skill: { ...skill, origin } });
+      expect(access("authored")).toBe(edits ? "content" : "none");
+      expect(access("bundled")).toBe(edits ? "enablement" : "none");
+    }
+  });
+});

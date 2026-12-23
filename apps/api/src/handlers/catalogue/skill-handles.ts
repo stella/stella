@@ -1,17 +1,18 @@
 import type { agentSkills } from "@/api/db/schema";
+import { canOpenPublishedSkillChat } from "@/api/lib/agent-skills/access";
 import {
-  canManageSkill,
-  canOpenPublishedSkillChat,
-} from "@/api/lib/agent-skills/access";
+  type CallerSkillTier,
+  managesTeamSkills,
+  mayWriteSkill,
+} from "@/api/lib/agent-skills/skill-tier";
 import type { SafeId } from "@/api/lib/branded-types";
-import { hasManagementPermission } from "@/api/lib/permission-authorization";
 import type { AuthorizedMemberRole } from "@/api/lib/permission-authorization";
 import type {
   UnbackedProjectionKeys,
   UnprojectedColumns,
 } from "@/api/lib/projection-totality";
 
-type CatalogueSkillHandleRow = Pick<
+type CatalogueSkillHandleColumns = Pick<
   typeof agentSkills.$inferSelect,
   | "boundClientId"
   | "boundWorkspaceId"
@@ -24,6 +25,9 @@ type CatalogueSkillHandleRow = Pick<
   | "slug"
   | "userId"
 >;
+type CatalogueSkillHandleRow = CatalogueSkillHandleColumns & {
+  tier: CallerSkillTier;
+};
 
 // The selected columns either supply handles or decide their eligibility and
 // precedence. Classify against the full table so a schema addition forces a decision.
@@ -61,12 +65,12 @@ const UNPROJECTED_SKILL_HANDLE_COLUMNS = [
 
 type MissingSkillHandleColumn = UnprojectedColumns<
   typeof agentSkills.$inferSelect,
-  CatalogueSkillHandleRow,
+  CatalogueSkillHandleColumns,
   (typeof UNPROJECTED_SKILL_HANDLE_COLUMNS)[number]
 >;
 type UnexpectedSkillHandleColumn = UnbackedProjectionKeys<
   typeof agentSkills.$inferSelect,
-  CatalogueSkillHandleRow,
+  CatalogueSkillHandleColumns,
   (typeof UNPROJECTED_SKILL_HANDLE_COLUMNS)[number]
 >;
 
@@ -84,9 +88,7 @@ export const resolveCatalogueSkillHandleMaps = ({
   rows,
   userId,
 }: ResolveCatalogueSkillHandleMapsArgs) => {
-  const preferTeam = hasManagementPermission(memberRole, {
-    agentSkill: ["delete"],
-  });
+  const preferTeam = managesTeamSkills(memberRole, "delete");
   const visibleRowBySlug = selectCatalogueSkillRows({
     isCandidate: () => true,
     preferTeam,
@@ -94,18 +96,13 @@ export const resolveCatalogueSkillHandleMaps = ({
   });
   const installedSkillRowBySlug = selectCatalogueSkillRows({
     isCandidate: (skill) =>
-      canManageSkill({ memberRole, skill, spends: "delete", userId }),
+      mayWriteSkill({ memberRole, skill, write: "delete" }),
     preferTeam,
     rows,
   });
   const chatSkillRowBySlug = selectCatalogueSkillRows({
     isCandidate: (row) =>
-      canOpenPublishedSkillChat({
-        ...row,
-        memberRole,
-        skillUserId: row.userId,
-        userId,
-      }),
+      canOpenPublishedSkillChat({ memberRole, skill: row, userId }),
     preferTeam,
     rows,
   });

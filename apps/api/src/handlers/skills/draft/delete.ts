@@ -62,7 +62,7 @@ const discardSkillDraft = createSafeRootHandler(
     );
     const discard = async (tx: Transaction, folder: WorkingSkillFolder) => {
       const manager = requireSkillManager({
-        skill: folder.published,
+        skill: { ...folder.published, tier: folder.tier },
         memberRole,
         userId: user.id,
         action: "edit",

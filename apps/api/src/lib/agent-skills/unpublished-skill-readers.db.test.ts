@@ -48,6 +48,7 @@ import {
   insertTestSkill,
   skillHandlerContext,
 } from "@/api/tests/helpers/agent-skill-db";
+import { callerTierOf } from "@/api/tests/helpers/caller-skill-tier";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import { transactionScopedDb } from "@/api/tests/helpers/test-transaction";
 import {
@@ -138,7 +139,9 @@ const caller = () => ({
 const chat = () => ({ ...caller(), bindingScope: NO_SKILL_BINDING_SCOPE });
 
 const storedRow = async () =>
-  await testDb.select().from(agentSkills).where(eq(agentSkills.id, skillId));
+  (
+    await testDb.select().from(agentSkills).where(eq(agentSkills.id, skillId))
+  ).map((row) => ({ ...row, tier: callerTierOf("admin") }));
 
 const active = async (request: { skillId?: SafeId<"agentSkill"> }) =>
   await resolveActiveSkillContext({
@@ -347,6 +350,7 @@ const READERS: Readonly<Record<string, string>> = {
   "lib/agent-skills/edit-skill.ts": "Edits it.",
   "lib/agent-skills/law-proposals.ts": "Proposes an edit of it.",
   "lib/agent-skills/member-edit-access.ts": "Checks who may edit it.",
+  "lib/agent-skills/skill-folder-write.ts": "Edits its draft.",
   "lib/agent-skills/skill-folder.ts": "Refuses its published state.",
   "lib/agent-skills/skill-package-store.ts": "Edits it.",
   "lib/agent-skills/skills.ts": "Serves switched-on skills and drafts.",

@@ -4,15 +4,12 @@ import * as v from "valibot";
 
 import { resultTx } from "@/api/db/safe-db";
 import { agentSkillProposals, agentSkillRevisions } from "@/api/db/schema";
-import {
-  canManageSkill,
-  loadVisibleSkill,
-  skillEditAccess,
-} from "@/api/lib/agent-skills/access";
+import { loadVisibleSkill, skillEditAccess } from "@/api/lib/agent-skills/access";
 import { publicationTiming } from "@/api/lib/agent-skills/law-publication-date";
 import { proposalTakeOver } from "@/api/lib/agent-skills/proposal-take-over";
 import { loadLatestSkillRevision } from "@/api/lib/agent-skills/revisions";
 import { readSkillFolder } from "@/api/lib/agent-skills/skill-folder";
+import { mayWriteSkill } from "@/api/lib/agent-skills/skill-tier";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
 import { resourceIdSchema } from "@/api/lib/custom-schema";
@@ -44,7 +41,7 @@ const config = {
 
 const getSkillProposal = createSafeRootHandler(
   config,
-  async function* ({ params, safeDb, session, user, memberRole }) {
+  async function* ({ params, safeDb, session, memberRole }) {
     const proposal = yield* Result.await(
       resultTx(safeDb, async (tx) => {
         const skill = await loadVisibleSkill(tx, {
@@ -106,22 +103,17 @@ const getSkillProposal = createSafeRootHandler(
           organizationId: session.activeOrganizationId,
         });
         const baseIsCurrent = latest?.id === row.baseRevisionId;
-        const canReview = canManageSkill({
-          skill: skill.value,
-          userId: user.id,
+        const canReview = mayWriteSkill({
           memberRole,
-          spends: "update",
+          skill: skill.value,
+          write: "edit",
         });
         const canSchedule =
           canReview &&
           baseIsCurrent &&
           row.status === "proposed" &&
           publicationTiming(row, new Date()) === "future";
-        const access = skillEditAccess({
-          memberRole,
-          skill: skill.value,
-          userId: user.id,
-        });
+        const access = skillEditAccess({ memberRole, skill: skill.value });
         // What the draft holds is told to its editors alone.
         if (access !== "content") {
           return Result.ok({

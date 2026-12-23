@@ -23,8 +23,8 @@ import {
   agentSkills,
 } from "@/api/db/schema";
 import {
-  canEditActiveSkill,
   canReadActiveSkillBody,
+  skillEditAccess,
 } from "@/api/lib/agent-skills/access";
 import { skillBindingCondition, UNBOUND } from "@/api/lib/agent-skills/binding";
 import type {
@@ -316,16 +316,12 @@ const resolveInstalledActiveSkill = async ({
           skillId: activeSkill.skillId,
           state: activeSkill.state,
         },
-        async ({ published }) => {
-          const canEdit = canEditActiveSkill({
-            boundClientId: published.boundClientId,
-            boundWorkspaceId: published.boundWorkspaceId,
-            memberRole,
-            origin: published.origin,
-            scope: published.scope,
-            skillUserId: published.userId,
-            userId,
-          });
+        async ({ published, tier }) => {
+          const canEdit =
+            skillEditAccess({
+              memberRole,
+              skill: { origin: published.origin, tier },
+            }) === "content";
           // A thread keeps the skill it was opened with. One whose member may
           // no longer edit the skill goes on with what everybody gets.
           const state = canEdit ? activeSkill.state : "published";
@@ -348,6 +344,7 @@ const resolveInstalledActiveSkill = async ({
     contents: { canEdit, paths, state },
     draft,
     published,
+    tier,
   } = folder;
   const skill = state === activeSkill.state ? folder.skill : published;
   if (state === "published" && published.publication === "unpublished") {
@@ -361,13 +358,8 @@ const resolveInstalledActiveSkill = async ({
   }
   if (
     !canReadActiveSkillBody({
-      boundClientId: skill.boundClientId,
-      boundWorkspaceId: skill.boundWorkspaceId,
-      enabled: skill.enabled,
       memberRole,
-      origin: skill.origin,
-      scope: skill.scope,
-      skillUserId: skill.userId,
+      skill: { ...skill, tier },
       userId,
     })
   ) {

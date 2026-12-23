@@ -9,7 +9,6 @@ import type { SafeDb, SafeDbError } from "@/api/db/safe-db-types";
 import { agentSkills } from "@/api/db/schema";
 import type { AgentSkillScope } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
-import { canManageSkill } from "@/api/lib/agent-skills/access";
 import { auditedSkillBody } from "@/api/lib/agent-skills/audited-body";
 import { UNBOUND } from "@/api/lib/agent-skills/binding";
 import { prepareSkillCitations } from "@/api/lib/agent-skills/citations";
@@ -35,6 +34,7 @@ import {
   type SkillPackageResourceInput,
 } from "@/api/lib/agent-skills/skill-package-check";
 import { NEW_SKILL_USE } from "@/api/lib/agent-skills/skill-publication";
+import { mayWriteSkill } from "@/api/lib/agent-skills/skill-tier";
 import { AUDIT_ACTION } from "@/api/lib/audit-log";
 import type { AuditRecorder } from "@/api/lib/audit-log";
 import type { SafeId } from "@/api/lib/branded-types";
@@ -101,17 +101,19 @@ const loadSavedSkillPackage = async (
       ),
     )
     .limit(1);
-  return row === undefined
-    ? Result.err(skillNotFound())
-    : savedPackageOf(await loadWorkingSkillFolder(tx, row), access);
+  if (row === undefined) {
+    return Result.err(skillNotFound());
+  }
+  const folder = await loadWorkingSkillFolder(tx, row);
+  return Result.isError(folder) ? folder : savedPackageOf(folder.value, access);
 };
 
 const savedPackageOf = (
   folder: WorkingSkillFolder,
-  { memberRole, userId }: SkillAccess,
+  { memberRole }: SkillAccess,
 ): Result<SavedSkillPackage, HandlerError> => {
   const { skill } = folder;
-  if (!canManageSkill({ memberRole, skill, spends: "update", userId })) {
+  if (!mayWriteSkill({ memberRole, skill: folder, write: "edit" })) {
     return Result.err(
       new HandlerError({
         status: 403,

@@ -8,7 +8,7 @@ import { resultTx } from "@/api/db/safe-db";
 import { agentSkills } from "@/api/db/schema";
 import { skillRealtimeUpdates } from "@/api/handlers/realtime-resource-sets";
 import { loadManagedSkill } from "@/api/handlers/skills/managed-skill";
-import { canManageSkill } from "@/api/lib/agent-skills/access";
+import { skillWriteCondition } from "@/api/lib/agent-skills/skill-tier";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
 import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
@@ -80,7 +80,7 @@ const deleteSkill = createSafeRootHandler(
             and(
               eq(agentSkills.id, params.skillId),
               eq(agentSkills.organizationId, session.activeOrganizationId),
-              canManageSkill({ type: "query", memberRole, spends: "delete" }),
+              skillWriteCondition(memberRole, "delete"),
             ),
           )
           .returning({
