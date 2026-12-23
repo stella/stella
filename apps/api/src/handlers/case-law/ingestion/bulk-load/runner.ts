@@ -1178,6 +1178,11 @@ const checkPartProgress = ({
         `Shard ${row.shardId} was opened by a load that ${row.writes}s; transform the part again to ${writes} its decisions`,
       );
     }
+    if (row.finalization?.outcome === "restored") {
+      return ledgerMismatch(
+        `The load of shard ${row.shardId} was restored; transform the part again to ${writes} its decisions`,
+      );
+    }
     if (
       !row.objectsMarked &&
       row.finalization?.versions &&
@@ -1255,7 +1260,9 @@ const tagLoadedShard = async (
     return recorded.stop;
   }
   if (!recorded.value) {
-    return panic(`Shard ${row.shardId} was loaded but its mark failed`);
+    return ledgerMismatch(
+      `Shard ${row.shardId} is not loaded any more: a restore wrote over it`,
+    );
   }
   context.log("case_law.bulk_load.shard_marked", {
     shardId: row.shardId,
