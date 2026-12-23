@@ -1,3 +1,4 @@
+// parser-output-unchanged: [at-findok] The fiscal reader uses only the layout and comparison functions, which stay as they are.
 // parser-output-unchanged: imports moved unchanged to @stll/case-law-parsers.
 // parser-output-unchanged: HTML parser bindings come from their package owner; DOM and serialization behavior are unchanged.
 /**
@@ -56,6 +57,8 @@ export const RIS_ELEMENTS = {
   abschnitt: { type: "container" },
   liste: { type: "container" },
   ziffernliste: { type: "container" },
+  literaliste: { type: "container" },
+  aufzaehlung: { type: "container" },
   strichliste: { type: "container" },
   kzinhalt: { type: "furniture" },
   fzinhalt: { type: "furniture" },
@@ -75,15 +78,20 @@ export const RIS_ELEMENTS = {
   span: { type: "transparent" },
   feld: { type: "transparent" },
   gs: { type: "transparent" },
+  n: { type: "transparent" },
+  gldsym: { type: "transparent" },
   gdash: { type: "character", text: "-" },
   amp: { type: "character", text: "&" },
   lt: { type: "character", text: "<" },
   gt: { type: "character", text: ">" },
   tab: { type: "character", text: " " },
+  nbsp: { type: "character", text: " " },
   br: { type: "line-break" },
   binary: { type: "embedded-file" },
   src: { type: "embedded-file" },
   aw: { type: "empty" },
+  // Where a word may be broken at a line end: prints nothing within a line.
+  bdash: { type: "empty" },
   wechsel: { type: "empty" },
 } as const;
 

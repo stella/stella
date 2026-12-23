@@ -246,29 +246,29 @@ export const SOURCE_FINGERPRINT_VERSIONS = {
   [IMPORT_SOURCE_KEYS.COURTLISTENER]: 0,
 } as const satisfies Record<AdapterKey | ImportSourceKey, number>;
 export const PARSER_VERSION_SCOPES = {
-  [ADAPTER_KEYS.AT_ASYLGH]: { version: PARSER_VERSIONS[ADAPTER_KEYS.AT_ASYLGH], scope: {"type":"all","reason":"Keep a marker where the publisher's document embeds a picture or another file, and name the files that are not collected."} },
+  [ADAPTER_KEYS.AT_ASYLGH]: { version: PARSER_VERSIONS[ADAPTER_KEYS.AT_ASYLGH], scope: {"type":"all","reason":"Keep a marker where the publisher's document embeds a picture or another file, name the files that are not collected, and read protected spaces and lettered lists."} },
 
-  [ADAPTER_KEYS.AT_BKS]: { version: PARSER_VERSIONS[ADAPTER_KEYS.AT_BKS], scope: {"type":"all","reason":"Keep a marker where the publisher's document embeds a picture or another file, and name the files that are not collected."} },
+  [ADAPTER_KEYS.AT_BKS]: { version: PARSER_VERSIONS[ADAPTER_KEYS.AT_BKS], scope: {"type":"all","reason":"Keep a marker where the publisher's document embeds a picture or another file, name the files that are not collected, and read protected spaces and lettered lists."} },
 
-  [ADAPTER_KEYS.AT_BVWG]: { version: PARSER_VERSIONS[ADAPTER_KEYS.AT_BVWG], scope: {"type":"all","reason":"Keep a marker where the publisher's document embeds a picture or another file, and name the files that are not collected."} },
+  [ADAPTER_KEYS.AT_BVWG]: { version: PARSER_VERSIONS[ADAPTER_KEYS.AT_BVWG], scope: {"type":"all","reason":"Keep a marker where the publisher's document embeds a picture or another file, name the files that are not collected, and read protected spaces and lettered lists."} },
 
-  [ADAPTER_KEYS.AT_COURTS]: { version: PARSER_VERSIONS[ADAPTER_KEYS.AT_COURTS], scope: {"type":"all","reason":"Keep a marker where the publisher's document embeds a picture or another file, and name the files that are not collected."} },
+  [ADAPTER_KEYS.AT_COURTS]: { version: PARSER_VERSIONS[ADAPTER_KEYS.AT_COURTS], scope: {"type":"all","reason":"Keep a marker where the publisher's document embeds a picture or another file, name the files that are not collected, and read protected spaces and lettered lists."} },
 
   [ADAPTER_KEYS.AT_FINDOK]: { version: PARSER_VERSIONS[ADAPTER_KEYS.AT_FINDOK], scope: {"type":"all","reason":"Read subjects and references separately from fiscal decision and headnote XML, retaining publisher text, absence states and provision resolution status. Only a new fetch can recover previously missing XML."} },
 
-  [ADAPTER_KEYS.AT_LVWG]: { version: PARSER_VERSIONS[ADAPTER_KEYS.AT_LVWG], scope: {"type":"all","reason":"Keep a marker where the publisher's document embeds a picture or another file, and name the files that are not collected."} },
+  [ADAPTER_KEYS.AT_LVWG]: { version: PARSER_VERSIONS[ADAPTER_KEYS.AT_LVWG], scope: {"type":"all","reason":"Keep a marker where the publisher's document embeds a picture or another file, name the files that are not collected, and read protected spaces and lettered lists."} },
 
-  [ADAPTER_KEYS.AT_UBAS]: { version: PARSER_VERSIONS[ADAPTER_KEYS.AT_UBAS], scope: {"type":"all","reason":"Keep a marker where the publisher's document embeds a picture or another file, and name the files that are not collected."} },
+  [ADAPTER_KEYS.AT_UBAS]: { version: PARSER_VERSIONS[ADAPTER_KEYS.AT_UBAS], scope: {"type":"all","reason":"Keep a marker where the publisher's document embeds a picture or another file, name the files that are not collected, and read protected spaces and lettered lists."} },
 
-  [ADAPTER_KEYS.AT_UMSE]: { version: PARSER_VERSIONS[ADAPTER_KEYS.AT_UMSE], scope: {"type":"all","reason":"Keep a marker where the publisher's document embeds a picture or another file, and name the files that are not collected."} },
+  [ADAPTER_KEYS.AT_UMSE]: { version: PARSER_VERSIONS[ADAPTER_KEYS.AT_UMSE], scope: {"type":"all","reason":"Keep a marker where the publisher's document embeds a picture or another file, name the files that are not collected, and read protected spaces and lettered lists."} },
 
-  [ADAPTER_KEYS.AT_UVS]: { version: PARSER_VERSIONS[ADAPTER_KEYS.AT_UVS], scope: {"type":"all","reason":"Keep a marker where the publisher's document embeds a picture or another file, and name the files that are not collected."} },
+  [ADAPTER_KEYS.AT_UVS]: { version: PARSER_VERSIONS[ADAPTER_KEYS.AT_UVS], scope: {"type":"all","reason":"Keep a marker where the publisher's document embeds a picture or another file, name the files that are not collected, and read protected spaces and lettered lists."} },
 
-  [ADAPTER_KEYS.AT_VERG]: { version: PARSER_VERSIONS[ADAPTER_KEYS.AT_VERG], scope: {"type":"all","reason":"Keep a marker where the publisher's document embeds a picture or another file, and name the files that are not collected."} },
+  [ADAPTER_KEYS.AT_VERG]: { version: PARSER_VERSIONS[ADAPTER_KEYS.AT_VERG], scope: {"type":"all","reason":"Keep a marker where the publisher's document embeds a picture or another file, name the files that are not collected, and read protected spaces and lettered lists."} },
 
-  [ADAPTER_KEYS.AT_VFGH]: { version: PARSER_VERSIONS[ADAPTER_KEYS.AT_VFGH], scope: {"type":"all","reason":"Keep a marker where the publisher's document embeds a picture or another file, and name the files that are not collected."} },
+  [ADAPTER_KEYS.AT_VFGH]: { version: PARSER_VERSIONS[ADAPTER_KEYS.AT_VFGH], scope: {"type":"all","reason":"Keep a marker where the publisher's document embeds a picture or another file, name the files that are not collected, and read protected spaces and lettered lists."} },
 
-  [ADAPTER_KEYS.AT_VWGH]: { version: PARSER_VERSIONS[ADAPTER_KEYS.AT_VWGH], scope: {"type":"all","reason":"Keep a marker where the publisher's document embeds a picture or another file, and name the files that are not collected."} },
+  [ADAPTER_KEYS.AT_VWGH]: { version: PARSER_VERSIONS[ADAPTER_KEYS.AT_VWGH], scope: {"type":"all","reason":"Keep a marker where the publisher's document embeds a picture or another file, name the files that are not collected, and read protected spaces and lettered lists."} },
 
   [ADAPTER_KEYS.BR_TJDFT]: { version: PARSER_VERSIONS[ADAPTER_KEYS.BR_TJDFT], scope: {"type":"all","reason":"Re-derive stored citations with rule kinds, polarity evidence windows and cited parts; the canonical AST and publisher metadata do not change. The court's plain full text and record fields, HTML-encoded once without markup, are decoded once, so the text reads as printed; the AST has no separate feature storage."} },
 

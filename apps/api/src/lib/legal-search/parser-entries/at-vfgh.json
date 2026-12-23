@@ -6,6 +6,6 @@
   "sourceFingerprintVersion": 0,
   "scope": {
     "type": "all",
-    "reason": "Keep a marker where the publisher's document embeds a picture or another file, and name the files that are not collected."
+    "reason": "Keep a marker where the publisher's document embeds a picture or another file, name the files that are not collected, and read protected spaces and lettered lists."
   }
 }

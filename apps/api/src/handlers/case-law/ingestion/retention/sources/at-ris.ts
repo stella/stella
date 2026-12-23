@@ -48,6 +48,9 @@ const PARAGRAPH_ELEMENTS = new Set([
 const PRINTED_AS = new Map<string, string>(
   Object.entries({
     tab: " ",
+    nbsp: " ",
+    // An optional hyphen, printed only where a line breaks.
+    bdash: "",
     br: " ",
     gdash: "-",
     gt: ">",
@@ -69,6 +72,8 @@ const INLINE_ELEMENTS = new Set([
   "span",
   "feld",
   "gs",
+  "n",
+  "gldsym",
   "link",
   "symbol",
   "aw",

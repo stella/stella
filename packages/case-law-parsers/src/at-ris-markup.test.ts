@@ -119,6 +119,39 @@ describe("RIS embedded files", () => {
   });
 });
 
+describe("RIS spacing, optional hyphens and lists", () => {
+  test("a protected space keeps two words apart", () => {
+    const parsed = parseXml(
+      wrapped('<absatz ct="text">§<nbsp />5 und Dr.<nbsp />X</absatz>'),
+    ).unwrap();
+    expect(parsed.fulltext).toBe("§ 5 und Dr. X");
+    expect(parsed.unknownElements).toEqual([]);
+  });
+
+  test("an optional hyphen leaves its word whole", () => {
+    const parsed = parseXml(
+      wrapped('<absatz ct="text">Ent<bdash />scheidung</absatz>'),
+    ).unwrap();
+    expect(parsed.fulltext).toBe("Entscheidung");
+    expect(parsed.unknownElements).toEqual([]);
+  });
+
+  test("lettered lists and enumerations read as numbered lists do", () => {
+    const items =
+      '<listelem ct="text"><symbol>a)</symbol>eins</listelem><listelem ct="text"><symbol>b)</symbol>zwei</listelem>';
+    const read = (name: string) =>
+      parseXml(
+        wrapped(
+          `<absatz ct="text">vor:</absatz><liste><${name}>${items}</${name}></liste>`,
+        ),
+      ).unwrap();
+    const known = read("ziffernliste");
+    for (const name of ["literaliste", "aufzaehlung"]) {
+      expect(read(name)).toEqual(known);
+    }
+  });
+});
+
 describe("RIS markup read as text", () => {
   test("empty character elements print their character", async () => {
     const ogh = textOf(

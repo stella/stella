@@ -311,7 +311,8 @@ describe("Austrian official RIS court sources", () => {
           "Danach folgt der Text.",
         ].join("\n\n"),
       );
-      expect(both?.metadata["embeddedFiles"]).toEqual({
+      const embeddedFiles: unknown = both?.metadata["embeddedFiles"];
+      expect(embeddedFiles).toEqual({
         type: "absent",
         reason: "not_collected",
         markers: 2,
