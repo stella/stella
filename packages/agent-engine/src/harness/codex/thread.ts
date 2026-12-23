@@ -2,7 +2,11 @@ import { panic, Result } from "better-result";
 import path from "node:path";
 import * as v from "valibot";
 
-import { CHAT_LOCAL_RUN_WEB_SEARCH_BY_HARNESS } from "@stll/api-contract/chat-run-target";
+import {
+  CHAT_LOCAL_RUN_STELLA_WRITES_BY_HARNESS,
+  CHAT_LOCAL_RUN_WEB_SEARCH_BY_HARNESS,
+  type ChatLocalRunStellaWrites,
+} from "@stll/api-contract/chat-run-target";
 import { isPathInside } from "@stll/portable-path";
 
 import {
@@ -113,6 +117,15 @@ const WEB_SEARCH_MODE = {
   (typeof CHAT_LOCAL_RUN_WEB_SEARCH_BY_HARNESS)["codex"][HarnessRunPolicy["approvals"]],
   string
 >;
+/**
+ * Codex's approval mode for stella's tools, for each way a write runs.
+ * `writes` asks about every tool whose annotations do not say it is
+ * read-only, one without annotations included.
+ */
+const STELLA_TOOLS_APPROVAL_MODE = {
+  asks: "writes",
+  unasked: "approve",
+} as const satisfies Record<ChatLocalRunStellaWrites, string>;
 /** A dotted config key carries the name, so it must stay a bare TOML key. */
 const MCP_SERVER_NAME = /^[A-Za-z0-9_-]+$/u;
 
@@ -461,8 +474,12 @@ const threadParams = (
       [`mcp_servers.${input.mcp.serverName}`]: {
         url: input.mcp.url,
         http_headers: { Authorization: `Bearer ${input.mcp.token}` },
-        // The stella MCP server enforces its own approvals for writes.
-        default_tools_approval_mode: "approve",
+        default_tools_approval_mode:
+          STELLA_TOOLS_APPROVAL_MODE[
+            CHAT_LOCAL_RUN_STELLA_WRITES_BY_HARNESS.codex[
+              input.policy.approvals
+            ]
+          ],
       },
       // The extension holds the browser to its own policy: the origin
       // policy, containment, budgets and the sign-in handoff.

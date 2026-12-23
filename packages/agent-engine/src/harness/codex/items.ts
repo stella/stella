@@ -100,7 +100,7 @@ const PRESENTATION_ONLY_ITEMS: ReadonlySet<CodexItemType> = new Set([
 export const isPresentationOnlyItem = (kind: CodexItemType): boolean =>
   PRESENTATION_ONLY_ITEMS.has(kind);
 
-type CodexToolItem = Extract<
+export type CodexToolItem = Extract<
   CodexItem,
   {
     type:

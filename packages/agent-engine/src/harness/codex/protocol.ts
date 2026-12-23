@@ -463,6 +463,24 @@ export type CodexFileSystemPermissions = v.InferOutput<
 >;
 
 /**
+ * An elicitation in which Codex asks before it runs an MCP tool call it has
+ * already announced as an item. It names no item: the call is the announced
+ * one of this thread, server, tool and arguments. The oldest supported
+ * release names the tool only in `message`.
+ */
+const McpToolApprovalSchema = v.object({
+  threadId: v.string(),
+  serverName: v.string(),
+  message: v.string(),
+  _meta: v.object({
+    codex_approval_kind: v.literal("mcp_tool_call"),
+    tool_name: v.optional(v.string()),
+    tool_params: v.optional(v.unknown()),
+  }),
+});
+export type CodexMcpToolApproval = v.InferOutput<typeof McpToolApprovalSchema>;
+
+/**
  * Every request the server can send, and how Stella answers it. `approval`
  * and `question` reach the user; `decline` and `refuse` are answered at once
  * because Stella never enables what would make them meaningful.
@@ -540,9 +558,11 @@ export const CODEX_SERVER_REQUESTS = {
       ),
     }),
   },
-  // Stella's MCP server never elicits input from the client.
+  // Codex asks about an MCP tool call through an elicitation of its own; one
+  // a server sends itself is answered with `response` at once.
   "mcpServer/elicitation/request": {
-    handling: "decline",
+    handling: "approval",
+    params: McpToolApprovalSchema,
     response: { action: "decline", content: null, _meta: null },
   },
   // No dynamic tools are registered.

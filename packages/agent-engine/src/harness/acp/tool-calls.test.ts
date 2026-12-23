@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 
 import { touchedPaths } from "../approval-paths";
+import type { StellaTools } from "../stella-tools";
 import { HARNESS_TOOL_NAMES } from "../tool-parts";
 import {
   type AcpToolCallState,
@@ -17,6 +18,10 @@ import {
 } from "./tool-calls";
 import { permissionDisposition } from "./turn";
 
+const STELLA_TOOLS = {
+  all: new Set(["read_document", "save_document"]),
+  reads: new Set(["read_document"]),
+};
 const NAMES = { stella: "stella", others: ["stella_browser"] };
 
 const started = mergeToolCall(null, {
@@ -203,6 +208,7 @@ describe("permission answers", () => {
   const disposition = (
     candidate: AcpToolCallState,
     approvals: "ask" | "auto" = "ask",
+    stellaTools: StellaTools = STELLA_TOOLS,
   ) =>
     permissionDisposition({
       call: candidate,
@@ -211,6 +217,7 @@ describe("permission answers", () => {
       workspaceDir,
       unreadablePaths: ["/runs", "/secrets"],
       mcpNames: NAMES,
+      stellaTools,
     });
 
   test("reads inside the run's folder are allowed", () => {
@@ -233,14 +240,58 @@ describe("permission answers", () => {
     expect(disposition(call("fetch", []), "auto")).toBe("allow");
   });
 
-  test("a read that names no path, or an MCP tool, asks", () => {
+  test("a read that names no path asks", () => {
     expect(disposition(call("read", []))).toBe("ask");
+  });
+
+  test("of MCP tools, only a stella tool known to read is allowed", () => {
+    const titled = (title: string, kind = "other") =>
+      disposition({ ...call(kind, []), title }, "auto");
+    expect(titled("mcp__stella__read_document")).toBe("allow");
+    expect(titled("Running mcp_stella_read_document")).toBe("allow");
+    // A call without a kind is of the kind ACP gives it by default.
     expect(
       disposition({
-        ...call("read", ["notes.md"]),
+        ...call("other", []),
+        kind: null,
         title: "mcp__stella__read_document",
       }),
-    ).toBe("ask");
+    ).toBe("allow");
+    expect(titled("mcp__stella__save_document")).toBe("ask");
+    expect(titled("mcp__stella_browser__read_document")).toBe("ask");
+    // A command or a file step whose text spells a tool's name is not one.
+    for (const kind of ["execute", "read", "edit", "fetch"]) {
+      expect(titled("stella/read_document", kind)).toBe("ask");
+    }
+  });
+
+  test("a title that is only a stella tool's name asks, whatever its kind", () => {
+    const titled = (title: string, kind: string) =>
+      disposition({ ...call(kind, ["a.md"]), title }, "auto");
+    for (const kind of ["edit", "read", "fetch", "other"]) {
+      for (const title of [
+        "save_document",
+        "Running save_document",
+        "`save_document`?",
+        "read_document",
+      ]) {
+        expect(titled(title, kind)).toBe("ask");
+      }
+    }
+    // Any other title is judged by its kind.
+    expect(titled("save_document_draft.md", "edit")).toBe("allow");
+  });
+
+  test("with no list of stella's tools, a title that could name one asks", () => {
+    const titled = (title: string, kind: string) =>
+      disposition({ ...call(kind, ["a.md"]), title }, "auto", {
+        all: null,
+        reads: new Set(),
+      });
+    for (const kind of ["edit", "read", "fetch", "other"]) {
+      expect(titled("save_document", kind)).toBe("ask");
+    }
+    expect(titled("Edit a.md", "edit")).toBe("allow");
   });
 
   test("a read's path in its input counts like its locations", () => {
@@ -291,6 +342,7 @@ describe("permission answers", () => {
         workspaceDir,
         unreadablePaths: ["/secrets"],
         mcpNames: NAMES,
+        stellaTools: STELLA_TOOLS,
       });
     expect(unplaced(call("read", ["notes.md"]))).toBe("ask");
     expect(unplaced(call("read", ["notes.md", "/secrets/key"]))).toBe("deny");
@@ -313,6 +365,7 @@ describe("permission answers", () => {
           workspaceDir: chat,
           unreadablePaths: [root],
           mcpNames: NAMES,
+          stellaTools: STELLA_TOOLS,
         }),
       ).toBe("deny");
     } finally {

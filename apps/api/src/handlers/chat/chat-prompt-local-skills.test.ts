@@ -28,6 +28,7 @@ const localTarget = (
 ): ChatPromptTarget => ({
   type: "local_run",
   webSearch: "unasked",
+  stellaWrites: "asks",
   skillTools,
 });
 

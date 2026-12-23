@@ -892,6 +892,13 @@ export const OUTBOUND_TRANSPORT_CENSUS = [
     transports: ["global:fetch"],
   },
   {
+    path: "packages/agent-engine/src/harness/stella-tools.ts",
+    class: "operator-configured-infrastructure",
+    reason:
+      "Reads the tool list of the run's own stella MCP server through the sidecar's loopback proxy.",
+    transports: ["module:@stll/fetch"],
+  },
+  {
     path: "packages/agent-engine/src/sidecar/attachments.ts",
     class: "operator-configured-infrastructure",
     reason:

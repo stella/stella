@@ -131,6 +131,51 @@ describe("full auto settings in effect", () => {
     ).toBeNull();
   });
 
+  test("a turn at auto needs the rule that asks before stella's tools", () => {
+    const rules = { permissions: { ask: ["mcp__stella"] } };
+    const atAuto = (effective: Record<string, unknown>) =>
+      settingsNotInEffect(
+        { stellaWrites: { ...rules.permissions, approvals: "auto" } },
+        answer(effective),
+        "darwin",
+      );
+    expect(atAuto(rules)).toBeNull();
+    for (const effective of [
+      {},
+      { permissions: { ask: ["mcp__other"] } },
+      { ...rules, allowManagedPermissionRulesOnly: true },
+    ]) {
+      expect(atAuto(effective)).toContain("auto did not start");
+    }
+  });
+
+  test("below auto, a missing rule matters only where an allow rule could pass stella's tools", () => {
+    for (const approvals of ["plan", "ask"] as const) {
+      const held = (allow: readonly string[], ask: readonly string[] = []) =>
+        settingsNotInEffect(
+          { stellaWrites: { ask: ["mcp__stella"], approvals } },
+          answer({ permissions: { allow, ask } }),
+          "darwin",
+        );
+      for (const rule of [
+        "mcp__stella",
+        "mcp__stella__*",
+        "mcp__stella__save_document",
+        "mcp__stella__save_*",
+        "mcp__stella__save_document(title:*)",
+        "mcp__st*",
+        "mcp__*",
+        "*",
+      ]) {
+        expect(held([rule])).toContain(`so ${approvals} did not start`);
+        expect(held([rule], ["mcp__stella"])).toBeNull();
+      }
+      expect(
+        held(["Bash(*)", "mcp__stella_browser", "mcp__other__*", "WebFetch"]),
+      ).toBeNull();
+    }
+  });
+
   test("a turn with skills and no sandbox needs only the skill folder rules", () => {
     const rules = { permissions: SENT.permissions };
     const skillsOnly = (effective: Record<string, unknown>) =>

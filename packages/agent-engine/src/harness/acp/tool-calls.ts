@@ -123,6 +123,10 @@ export type AcpMcpNames = { stella: string; others: readonly string[] };
 
 const MCP_TITLE_PREFIX = /^(?:running|run|calling|call)\s+/iu;
 
+/** `title` without the verb before a name and the `?` after it. */
+export const bareTitle = (title: string) =>
+  title.trim().replace(MCP_TITLE_PREFIX, "").replace(/\?$/u, "");
+
 /**
  * The MCP server and tool a call's title names, for the servers the turn
  * registered. ACP has no field for it, so agents spell it in the title:
@@ -134,7 +138,7 @@ export const mcpToolOfTitle = (
   title: string,
   names: AcpMcpNames,
 ): { server: string; tool: string } | null => {
-  const bare = title.trim().replace(MCP_TITLE_PREFIX, "").replace(/\?$/u, "");
+  const bare = bareTitle(title);
   const servers = [names.stella, ...names.others];
   const suffixed = /^(?<tool>[\w.-]+) \((?<server>[\w.-]+) MCP Server\)$/u.exec(
     bare,

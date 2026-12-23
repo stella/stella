@@ -29,6 +29,7 @@ import { memberWaitsOf } from "@stll/api-contract/chat-member-wait";
 import { CHAT_QUEUE_ERROR_CODE } from "@stll/api-contract/chat-queue";
 import { CHAT_RESPONSE_HEADER } from "@stll/api-contract/chat-response-headers";
 import {
+  CHAT_LOCAL_RUN_STELLA_WRITES_BY_HARNESS,
   CHAT_LOCAL_RUN_WEB_SEARCH_BY_HARNESS,
   CHAT_RUN_TARGET_KIND,
   type ChatRunTarget,
@@ -2819,8 +2820,8 @@ const currentExecutionContextReader = (dependencies: SendMessageDependencies) =>
 /**
  * A coding agent on the member's computer answers with its own tools, so its
  * prompt names none of stella's cloud tools or settings, and says how its web
- * search runs at the turn's permission level. A turn bound for a computer
- * runs there or is refused, so the run target alone decides.
+ * search and stella's write tools run at the turn's permission level. A turn
+ * bound for a computer runs there or is refused, so the run target alone decides.
  */
 const turnPromptTarget = (
   runTarget: ChatRunTarget | undefined,
@@ -2832,6 +2833,10 @@ const turnPromptTarget = (
         type: "local_run",
         webSearch:
           CHAT_LOCAL_RUN_WEB_SEARCH_BY_HARNESS[runTarget.harness][
+            runTarget.approvals
+          ],
+        stellaWrites:
+          CHAT_LOCAL_RUN_STELLA_WRITES_BY_HARNESS[runTarget.harness][
             runTarget.approvals
           ],
         skillTools,
