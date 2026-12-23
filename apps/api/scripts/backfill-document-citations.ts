@@ -1,32 +1,65 @@
 /**
- * One keyset page per invocation. Run from apps/api after migrating.
+ * Governed, resumable keyset backfill for document citations.
+ * Run from apps/api after migrating (dry-run by default):
  *   bun scripts/backfill-document-citations.ts [--write] [--after <entity-id>]
- * Pass nextCursor to --after until null. A failed page can be replayed from
- * the same cursor. The normal projection writer rechecks the source version.
+ * Selects only `entities.kind = 'document'` rows whose `extracted_content`
+ * has `citations_outcome IN ('not_indexed', 'failed')`, and checks the
+ * `db/backfill-runtime.ts` load gate before each write batch.
  */
-import { gt } from "drizzle-orm";
+import { and, eq, gt, inArray } from "drizzle-orm";
 import { parseArgs } from "node:util";
 import * as v from "valibot";
 
+import type { Verdict } from "@stll/db-load-gate/health";
+
+import { createDatabaseLoadVerdictReader } from "@/api/db/backfill-runtime";
 import { rootDb } from "@/api/db/root";
-import { extractedContent } from "@/api/db/schema";
+import { entities, extractedContent } from "@/api/db/schema";
 import { type SafeId, toSafeId } from "@/api/lib/branded-types";
 import { createCursorPage } from "@/api/lib/pagination";
 import { upsertSearchDocument } from "@/api/lib/search/index-entity";
 
 const PAGE_SIZE = 100;
+
 const readPage = async (after: SafeId<"entity"> | undefined) =>
   await rootDb
     .select({ entityId: extractedContent.entityId })
     .from(extractedContent)
-    .where(after ? gt(extractedContent.entityId, after) : undefined)
+    .innerJoin(
+      entities,
+      and(
+        eq(entities.id, extractedContent.entityId),
+        eq(entities.workspaceId, extractedContent.workspaceId),
+      ),
+    )
+    .where(
+      and(
+        eq(entities.kind, "document"),
+        inArray(extractedContent.citationsOutcome, ["not_indexed", "failed"]),
+        after ? gt(extractedContent.entityId, after) : undefined,
+      ),
+    )
     .orderBy(extractedContent.entityId)
     .limit(PAGE_SIZE + 1);
 
+const defaultLoadVerdict = createDatabaseLoadVerdictReader({
+  db: rootDb,
+  tableName: "document_citations",
+});
+
+type BackfillDependencies = {
+  read?: typeof readPage;
+  refresh?: (id: SafeId<"entity">) => Promise<void>;
+  readLoadVerdict?: () => Promise<Verdict>;
+};
+
 export const backfillDocumentCitations = async (
   args: string[],
-  read = readPage,
-  refresh: (id: SafeId<"entity">) => Promise<void> = upsertSearchDocument,
+  {
+    read = readPage,
+    refresh = upsertSearchDocument,
+    readLoadVerdict = defaultLoadVerdict,
+  }: BackfillDependencies = {},
 ) => {
   const { values } = parseArgs({
     args,
@@ -47,6 +80,15 @@ export const backfillDocumentCitations = async (
     cursorForItem: ({ entityId }) => entityId,
   });
   if (values.write) {
+    const verdict = await readLoadVerdict();
+    if (verdict.action === "pause") {
+      return {
+        dryRun: false,
+        held: true,
+        scanned: 0,
+        nextCursor: after ?? null,
+      };
+    }
     for (const { entityId } of page.items) {
       // Each entity rebuild owns its locks and decrypted text.
       await refresh(entityId);
@@ -54,13 +96,13 @@ export const backfillDocumentCitations = async (
   }
   return {
     dryRun: !values.write,
+    held: false,
     scanned: page.items.length,
     nextCursor: page.nextCursor,
   };
 };
 
 if (import.meta.main) {
-  console.log(
-    JSON.stringify(await backfillDocumentCitations(process.argv.slice(2))),
-  );
+  const result = await backfillDocumentCitations(process.argv.slice(2));
+  process.stdout.write(`${JSON.stringify(result)}\n`);
 }
