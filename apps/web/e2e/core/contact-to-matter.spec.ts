@@ -206,7 +206,12 @@ test(
       await expect(
         page.getByText(UPDATED_REGISTRATION_NUMBER, { exact: true }),
       ).toBeVisible(ready);
-      await expect(page.getByText(MATTER_NAME)).toBeVisible(ready);
+      await expect(
+        page.getByRole("main").getByRole("link", {
+          name: MATTER_NAME,
+          exact: true,
+        }),
+      ).toBeVisible(ready);
 
       await colleague.reload({ waitUntil: "commit" });
       await expect(
@@ -259,7 +264,9 @@ test(
     await page
       .getByRole("button", { name: "Continue to details" })
       .click(ready);
-    await expect(page.getByText(UPDATED_DISPLAY_NAME)).toBeVisible(ready);
+    await expect(
+      page.getByRole("main").getByText(UPDATED_DISPLAY_NAME).first(),
+    ).toBeVisible(ready);
     await page.getByRole("button", { name: "Continue to issue" }).click(ready);
     const [createdInvoiceResponse] = await Promise.all([
       page.waitForResponse(

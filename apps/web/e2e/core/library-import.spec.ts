@@ -70,7 +70,7 @@ test(
           return;
         }
         interruptedOnce = true;
-        await route.abort("failed");
+        await route.abort("connectionreset");
       },
     );
 
@@ -140,10 +140,16 @@ test(
       .first();
     await expect(passage).toBeVisible(ready);
 
-    // Select a phrase in the section to open the floating annotation toolbar.
+    // Select a phrase in the section to trigger selectionchange and open the floating toolbar.
     await passage.evaluate((element) => {
       const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
-      const textNode = walker.nextNode();
+      let textNode = walker.nextNode();
+      while (
+        textNode &&
+        !(textNode.textContent ?? "").includes("The tenant shall remit")
+      ) {
+        textNode = walker.nextNode();
+      }
       if (!textNode || !textNode.textContent) {
         return;
       }
@@ -153,10 +159,11 @@ test(
       const selection = window.getSelection();
       selection?.removeAllRanges();
       selection?.addRange(range);
-      element.dispatchEvent(new MouseEvent("mouseup", { bubbles: true }));
     });
 
-    const toolbar = page.getByRole("toolbar");
+    const toolbar = page
+      .getByRole("toolbar")
+      .filter({ has: page.getByRole("button", { name: "Note", exact: true }) });
     await expect(toolbar).toBeVisible(ready);
     await toolbar
       .getByRole("button", { name: "Note", exact: true })
@@ -179,6 +186,9 @@ test(
     // Reload directly at the section URL and verify the section & note persist.
     await page.reload({ waitUntil: "commit" });
     await expect(passage).toBeVisible(ready);
+    await page
+      .getByRole("button", { name: "Book details", exact: true })
+      .click(ready);
     await page.getByRole("button", { name: /^Notes\b/u }).click(ready);
     await expect(page.getByText(ANNOTATION_NOTE, { exact: true })).toBeVisible(
       ready,

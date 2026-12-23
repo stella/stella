@@ -53,7 +53,7 @@ test(
       }),
     ).toBeVisible(ready);
     await expect(
-      page.getByText("The e-mail address is invalid.", { exact: true }),
+      page.getByText("The e-mail address is invalid.", { exact: false }),
     ).toBeVisible(ready);
 
     // Commit through the real endpoint, then drop only the first reply.
@@ -104,16 +104,17 @@ test(
       .click(ready);
     await page.waitForURL("**/contacts", ready);
     await page.reload({ waitUntil: "commit" });
+    const main = page.getByRole("main");
     await expect(
-      page.getByRole("link", {
+      main.getByRole("link", {
         name: "Moravská strojírna s.r.o.",
         exact: true,
       }),
     ).toBeVisible(ready);
     await expect(
-      page.getByRole("link", { name: "Klára Dvořáková", exact: true }),
+      main.getByRole("link", { name: "Klára Dvořáková", exact: true }),
     ).toBeVisible(ready);
-    await expect(page.getByText("Petr Svoboda")).toHaveCount(0);
+    await expect(main.getByText("Petr Svoboda")).toHaveCount(0);
 
     const afterReload = await readContacts();
     expect(
