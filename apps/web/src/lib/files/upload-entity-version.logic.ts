@@ -32,19 +32,25 @@ const finalizeStoredUpload = async <TResult>({
 }: Pick<
   CompleteEntityVersionUploadOptions<TResult>,
   "finalize" | "wait"
->): Promise<TResult> => {
+>): Promise<Result<TResult, unknown>> => {
   for (const delay of [...FINALIZE_RETRY_DELAYS_MS, null]) {
     const attempt = await Result.tryPromise({
       try: finalize,
       catch: (error) => error,
     });
     if (Result.isOk(attempt)) {
-      return attempt.value;
+      return attempt;
     }
     if (delay === null || !finalizeFailureKeepsUpload(attempt.error)) {
-      throw attempt.error;
+      return attempt;
     }
-    await wait(delay);
+    const waited = await Result.tryPromise({
+      try: async () => await wait(delay),
+      catch: (error) => error,
+    });
+    if (Result.isError(waited)) {
+      return waited;
+    }
   }
   return panic("The last finalize attempt neither saved nor failed");
 };
@@ -54,21 +60,26 @@ export const completeEntityVersionUpload = async <TResult>({
   finalize,
   put,
   wait,
-}: CompleteEntityVersionUploadOptions<TResult>): Promise<TResult> => {
-  let putResponse: Response;
-  try {
-    putResponse = await put();
-  } catch (error) {
+}: CompleteEntityVersionUploadOptions<TResult>): Promise<
+  Result<TResult, unknown>
+> => {
+  const putAttempt = await Result.tryPromise({
+    try: put,
+    catch: (error) => error,
+  });
+  if (Result.isError(putAttempt)) {
     detached(abort(), "upload-entity-version.abort");
-    throw error;
+    return putAttempt;
   }
 
-  if (!putResponse.ok) {
+  if (!putAttempt.value.ok) {
     detached(abort(), "upload-entity-version.abort");
-    throw new ClientOperationError({
-      action: "upload-version-to-s3",
-      message: `S3 rejected upload (${putResponse.status})`,
-    });
+    return Result.err(
+      new ClientOperationError({
+        action: "upload-version-to-s3",
+        message: `S3 rejected upload (${putAttempt.value.status})`,
+      }),
+    );
   }
 
   return await finalizeStoredUpload({ finalize, wait });

@@ -1,8 +1,7 @@
-import { panic } from "better-result";
+import { panic, Result } from "better-result";
 import { describe, expect, test } from "bun:test";
 
 import { FINALIZE_CLAIM_TIMEOUT_MS } from "@stll/api-contract";
-import { rejectionOf } from "@stll/property-testing/rejection";
 
 import { toAPIError } from "@/lib/errors/api";
 
@@ -74,12 +73,12 @@ describe("entity version upload completion", () => {
     });
 
     expect(events).toEqual(["put", "finalize"]);
-    expect(result).toBe(savedVersion);
+    expect(Result.isOk(result) ? result.value : null).toBe(savedVersion);
   });
 
   test("aborts a rejected storage upload and never finalizes", async () => {
     const events: string[] = [];
-    const operation = completeEntityVersionUpload({
+    const result = await completeEntityVersionUpload({
       abort: async () => {
         events.push("abort");
       },
@@ -93,18 +92,16 @@ describe("entity version upload completion", () => {
       wait: async () => panic("A rejected storage upload never waits"),
     });
 
-    expect(await rejectionOf(operation)).toHaveProperty(
+    expect(Result.isError(result) ? result.error : null).toHaveProperty(
       "message",
       expect.stringContaining("S3 rejected upload (503)"),
     );
-    // swallow-ok: drains the upload after the named storage-rejection assertion above
-    await operation.catch(() => undefined);
     expect(events).toEqual(["put", "abort"]);
   });
 
   test("aborts a failed storage request and preserves its error", async () => {
     const events: string[] = [];
-    const operation = completeEntityVersionUpload({
+    const result = await completeEntityVersionUpload({
       abort: async () => {
         events.push("abort");
       },
@@ -118,12 +115,10 @@ describe("entity version upload completion", () => {
       wait: async () => panic("A failed storage request never waits"),
     });
 
-    expect(await rejectionOf(operation)).toHaveProperty(
+    expect(Result.isError(result) ? result.error : null).toHaveProperty(
       "message",
       expect.stringContaining("network unavailable"),
     );
-    // swallow-ok: drains the upload after the named network-error assertion above
-    await operation.catch(() => undefined);
     expect(events).toEqual(["put", "abort"]);
   });
 
@@ -134,7 +129,8 @@ describe("entity version upload completion", () => {
         index === 0 ? lostReply() : inProgress,
       );
       const { events, saved, waits } = finalizeAfter(failures);
-      expect(await saved).toBe("version-a");
+      const outcome = await saved;
+      expect(Result.isOk(outcome) ? outcome.value : null).toBe("version-a");
       expect(events).toEqual([
         "put",
         ...failures.map(() => "finalize"),
@@ -154,7 +150,10 @@ describe("entity version upload completion", () => {
     const attempts = FINALIZE_RETRY_DELAYS_MS.length + 1;
     const failures = Array.from({ length: attempts }, lostReply);
     const { events, saved } = finalizeAfter(failures);
-    expect(await rejectionOf(saved)).toBe(failures.at(-1));
+    const outcome = await saved;
+    expect(Result.isError(outcome) ? outcome.error : null).toBe(
+      failures.at(-1),
+    );
     expect(events).toEqual([
       "put",
       ...Array.from({ length: attempts }, () => "finalize"),
@@ -164,7 +163,8 @@ describe("entity version upload completion", () => {
   test("a refused finalize is not repeated", async () => {
     const refused = refusal(422, "refused");
     const { events, saved, waits } = finalizeAfter([refused]);
-    expect(await rejectionOf(saved)).toBe(refused);
+    const outcome = await saved;
+    expect(Result.isError(outcome) ? outcome.error : null).toBe(refused);
     expect(events).toEqual(["put", "finalize"]);
     expect(waits).toEqual([]);
   });
@@ -177,11 +177,14 @@ describe("entity version upload completion", () => {
       value: null,
     });
     const duringFinalize = finalizeAfter([abortedRequest]);
-    expect(await rejectionOf(duringFinalize.saved)).toBe(abortedRequest);
+    const finalizeOutcome = await duringFinalize.saved;
+    expect(Result.isError(finalizeOutcome) ? finalizeOutcome.error : null).toBe(
+      abortedRequest,
+    );
     expect(duringFinalize.events).toEqual(["put", "finalize"]);
 
     const events: string[] = [];
-    const duringWait = completeEntityVersionUpload({
+    const duringWait = await completeEntityVersionUpload({
       abort: async () => {
         events.push("abort");
       },
@@ -194,13 +197,15 @@ describe("entity version upload completion", () => {
         throw cancelled;
       },
     });
-    expect(await rejectionOf(duringWait)).toBe(cancelled);
+    expect(Result.isError(duringWait) ? duringWait.error : null).toBe(
+      cancelled,
+    );
     expect(events).toEqual(["finalize"]);
   });
 
   test("a cancelled storage upload does not wait for its cleanup", async () => {
     const cancelled = new DOMException("Aborted", "AbortError");
-    const operation = completeEntityVersionUpload({
+    const outcome = await completeEntityVersionUpload({
       abort: async () => await Promise.withResolvers<undefined>().promise,
       finalize: async () => panic("Nothing was stored"),
       put: async () => {
@@ -208,6 +213,6 @@ describe("entity version upload completion", () => {
       },
       wait: async () => panic("Nothing was stored"),
     });
-    expect(await rejectionOf(operation)).toBe(cancelled);
+    expect(Result.isError(outcome) ? outcome.error : null).toBe(cancelled);
   });
 });

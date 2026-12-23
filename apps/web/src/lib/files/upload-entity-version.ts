@@ -68,7 +68,7 @@ const sendEntityVersion = async ({
   entityId,
   file,
   signal,
-}: UploadEntityVersionOptions): Promise<SentEntityVersion> => {
+}: UploadEntityVersionOptions): Promise<EntityVersionUploadResult> => {
   signal?.throwIfAborted();
   const preflight = await preflightAttachedTemplateUpload([file]);
   signal?.throwIfAborted();
@@ -128,13 +128,21 @@ const sendEntityVersion = async ({
       wait: async (milliseconds) =>
         await sleep(milliseconds, signal ? { signal } : {}),
     });
-    if (finalized.type !== "entity_version") {
+    if (Result.isError(finalized)) {
+      return signal?.aborted === true
+        ? { type: ENTITY_VERSION_UPLOAD_RESULT.cancelled }
+        : {
+            type: ENTITY_VERSION_UPLOAD_RESULT.failed,
+            error: finalized.error,
+          };
+    }
+    if (finalized.value.type !== "entity_version") {
       return panic("Entity version upload finalized with another purpose");
     }
     return {
       type: ENTITY_VERSION_UPLOAD_RESULT.uploaded,
-      entityVersionId: finalized.entityVersionId,
-      fileId: finalized.fileId,
+      entityVersionId: finalized.value.entityVersionId,
+      fileId: finalized.value.fileId,
     };
   });
 };
