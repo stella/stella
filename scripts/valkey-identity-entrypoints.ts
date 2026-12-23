@@ -19,6 +19,8 @@ export const IDENTITY_ENTRYPOINTS = {
     "apps/api/src/scripts/replay-case-law-source.ts",
     "apps/api/src/scripts/replay-tick.ts",
     "apps/api/src/scripts/review-account.ts",
+    "apps/api/src/scripts/sk-court-index-load.ts",
+    "apps/api/src/scripts/sk-court-index-report.ts",
   ],
   collaboration: ["apps/collab/src/index.ts"],
   "document-processing": ["apps/api/src/scripts/document-processing-worker.ts"],

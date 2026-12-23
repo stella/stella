@@ -18,6 +18,18 @@ type StoredHeader = {
   judge: string | null;
 };
 
+const JUDGE_LABEL = "Meno a priezvisko sudcu, VSÚ";
+
+/** The name the header table of a decision's PDF states, as printed. */
+export const printedHeaderJudge = (rows: readonly string[]): string | null => {
+  const prefix = `${JUDGE_LABEL}:`;
+  const name = rows
+    .find((row) => row.startsWith(prefix))
+    ?.slice(prefix.length)
+    .trim();
+  return name === undefined || name === "" ? null : name;
+};
+
 const accountedFor = (
   rows: readonly string[],
   stored: StoredHeader,
@@ -27,7 +39,7 @@ const accountedFor = (
     ["Spisová značka", stored.caseNumber],
     ["Identifikačné číslo súdneho spisu", stored.identifikacneCislo],
     ["Dátum vydania rozhodnutia", stored.decisionDate],
-    ["Meno a priezvisko sudcu, VSÚ", stored.judge],
+    [JUDGE_LABEL, stored.judge],
     ["ECLI", stored.ecli],
   ]);
   for (const row of rows) {
@@ -73,6 +85,12 @@ type HeaderEvidence = {
   decision: StoredHeader;
 };
 
+type LinesWithoutPageHeaders = {
+  lines: readonly string[];
+  /** Reported headers that are none, or that the file does not print. */
+  unaccountedHeaders: number;
+};
+
 type PageHeaderOptions = { text: string; pageNumber: number; docket: string };
 
 /**
@@ -107,7 +125,7 @@ const HEADER_LINE_COUNTS = [1, 2] as const;
 export const withoutPageHeaders = (
   printed: readonly string[],
   { omittedLines, decision }: HeaderEvidence,
-): readonly string[] => {
+): LinesWithoutPageHeaders => {
   const docket = decision.caseNumber;
   const pages: number[] = [];
   for (const { pageNumber, text } of omittedLines.pageHeaders) {
@@ -143,7 +161,10 @@ export const withoutPageHeaders = (
       index += length;
     }
   }
-  return lines;
+  return {
+    lines,
+    unaccountedHeaders: omittedLines.pageHeaders.length - found,
+  };
 };
 
 export const decisionTextLines = (
@@ -168,22 +189,33 @@ export const decisionTextLines = (
   return lines;
 };
 
+type SkCourtsProjection =
+  | Exclude<RetentionProjection, { type: "source" }>
+  | (Extract<RetentionProjection, { type: "source" }> &
+      Pick<LinesWithoutPageHeaders, "unaccountedHeaders">);
+
 export const projectSkCourtsDocument = async (
   pdfBytes: Uint8Array,
   evidence: HeaderEvidence,
-): Promise<RetentionProjection> => {
-  const projection = await projectPdfText(pdfBytes);
-  if (projection.type !== "source" || typeof projection.source === "string") {
+  maxBytes?: number,
+): Promise<SkCourtsProjection> => {
+  const projection = await projectPdfText(pdfBytes, maxBytes);
+  if (projection.type !== "source") {
     return projection;
   }
+  if (typeof projection.source === "string") {
+    return panic("A PDF's text is projected as its lines");
+  }
+  const { lines, unaccountedHeaders } = withoutPageHeaders(
+    projection.source.paragraphs,
+    evidence,
+  );
   return {
     ...projection,
     source: {
       type: "paragraphs",
-      paragraphs: decisionTextLines(
-        withoutPageHeaders(projection.source.paragraphs, evidence),
-        evidence,
-      ),
+      paragraphs: decisionTextLines(lines, evidence),
     },
+    unaccountedHeaders,
   };
 };

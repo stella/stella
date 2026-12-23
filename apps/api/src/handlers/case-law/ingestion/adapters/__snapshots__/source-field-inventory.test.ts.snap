@@ -276,6 +276,8 @@ exports[`every registered source has a reviewable exclusion census 1`] = `
   "pl-uodo": [],
   "pl-uokik": [],
   "sk-courts": [],
+  "sk-nss-index": [],
+  "sk-nss-sentences": [],
   "sk-uoou": [],
   "sk-us": [],
   "uk-fcl": [],

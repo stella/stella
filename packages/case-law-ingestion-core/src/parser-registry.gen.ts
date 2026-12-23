@@ -79,6 +79,10 @@ export const ADAPTER_KEYS = {
   UK_FCL: "uk-fcl",
 } as const;
 export const IMPORT_SOURCE_KEYS = {
+  SK_NSS_INDEX: "sk-nss-index",
+
+  SK_NSS_SENTENCES: "sk-nss-sentences",
+
   COURTLISTENER: "us-courtlistener",
 } as const;
 export const PARSER_VERSIONS = {
@@ -230,6 +234,10 @@ export const SOURCE_FINGERPRINT_VERSIONS = {
   [ADAPTER_KEYS.PL_UOKIK]: 0,
 
   [ADAPTER_KEYS.SK_COURTS]: 0,
+
+  [IMPORT_SOURCE_KEYS.SK_NSS_INDEX]: 0,
+
+  [IMPORT_SOURCE_KEYS.SK_NSS_SENTENCES]: 0,
 
   [ADAPTER_KEYS.SK_US]: 0,
 

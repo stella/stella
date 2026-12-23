@@ -300,6 +300,23 @@ export const CASE_LAW_RETIRED_SLUG_COLUMN_GRANTS_BY_RELATION = {
   },
 } as const satisfies PublicLawColumnGrantsByRelation;
 
+/**
+ * Expansion release: permit a court's own legal sentences and keywords for a
+ * decision, before a later release creates and grants the view and its reader
+ * requires it. This release neither grants the columns nor reads them.
+ */
+export const CASE_LAW_COURT_SENTENCES_COLUMN_GRANTS_BY_RELATION = {
+  case_law_court_sentences: {
+    host_decision_id: "permitted",
+    source_id: "permitted",
+    source_document_id: "permitted",
+    source_url: "permitted",
+    retrieved_at: "permitted",
+    sentences: "permitted",
+    keywords: "permitted",
+  },
+} as const satisfies PublicLawColumnGrantsByRelation;
+
 export const CITATION_POLARITY_EVIDENCE_COLUMN_GRANTS_BY_RELATION = {
   case_law_citations: {
     polarity_rule_id: "permitted",
@@ -640,6 +657,7 @@ export const PUBLIC_LAW_COLUMN_GRANTS_BY_RELATION = {
   },
   ...CASE_LAW_MASSIME_COLUMN_GRANTS_BY_RELATION,
   ...CASE_LAW_RETIRED_SLUG_COLUMN_GRANTS_BY_RELATION,
+  ...CASE_LAW_COURT_SENTENCES_COLUMN_GRANTS_BY_RELATION,
   // The judges a decision names. `name_key` is the roster join and is not
   // read by the projection, which renders the printed name.
   case_law_decision_judges: {

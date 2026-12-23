@@ -271,6 +271,7 @@ export const DECISION_TEXT_PROCESSING_MODULES = [
   "handlers/case-law/polarity/recheck.ts",
   "lib/case-law/analysis-store-core.ts",
   "lib/case-law/corpus-ast-census.ts",
+  "lib/case-law/portal-document.ts",
   "lib/case-law/public-subject.ts",
   "lib/legal-search/deferred-document-state.ts",
   "lib/legal-search/refused-copy-reopen.ts",
