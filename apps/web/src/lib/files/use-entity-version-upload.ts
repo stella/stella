@@ -30,6 +30,17 @@ export const useEntityVersionUpload = ({
   const queryClient = useQueryClient();
   const [isUploading, setIsUploading] = useState(false);
 
+  // The upload replaces the entity's current file bytes; open viewers must not
+  // keep the previous version's cached buffer.
+  const refresh = async () => {
+    await Promise.all([
+      queryClient.invalidateQueries({
+        queryKey: entityVersionsKeys.all({ workspaceId, entityId }),
+      }),
+      queryClient.invalidateQueries({ queryKey: filesKeys.all() }),
+    ]);
+  };
+
   const settle = async (result: EntityVersionUploadResult) => {
     switch (result.type) {
       case ENTITY_VERSION_UPLOAD_RESULT.cancelled:
@@ -46,16 +57,11 @@ export const useEntityVersionUpload = ({
           result.error,
           t("workspaces.files.versionUploadFailed"),
         );
+        // A failed reply does not prove that the version was not saved.
+        await refresh();
         return;
       case ENTITY_VERSION_UPLOAD_RESULT.uploaded:
-        await Promise.all([
-          queryClient.invalidateQueries({
-            queryKey: entityVersionsKeys.all({ workspaceId, entityId }),
-          }),
-          // The upload replaces the entity's current file bytes; open
-          // viewers must not keep the previous version's cached buffer.
-          queryClient.invalidateQueries({ queryKey: filesKeys.all() }),
-        ]);
+        await refresh();
         return;
       default:
         result satisfies never;
