@@ -17,6 +17,13 @@ const fixture = {
       { type: "organization", organizationId: smallOrganizationId },
       { type: "organization", organizationId: largeOrganizationId },
     ],
+    "invoice-links": [
+      { type: "organization", organizationId: "invoice-links-organization" },
+    ],
+  },
+  invoiceLinks: {
+    organizationId: "invoice-links-organization",
+    email: "invoice-links@example.test",
   },
   routeSmokeScale: {
     small: {
@@ -37,7 +44,16 @@ test("the private fixture binds both scale owners to exact prestart grants", () 
   expect(
     v.safeParse(e2eFeatureAccessFixtureSchema, {
       ...fixture,
-      grants: { "legal-lists": fixture.grants["legal-lists"].slice(0, 2) },
+      grants: {
+        ...fixture.grants,
+        "legal-lists": fixture.grants["legal-lists"].slice(0, 2),
+      },
+    }).success,
+  ).toBe(false);
+  expect(
+    v.safeParse(e2eFeatureAccessFixtureSchema, {
+      ...fixture,
+      grants: { "legal-lists": fixture.grants["legal-lists"] },
     }).success,
   ).toBe(false);
   expect(
