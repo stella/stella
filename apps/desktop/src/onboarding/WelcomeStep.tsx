@@ -75,9 +75,10 @@ const offered = (
 ): boolean => {
   switch (feature) {
     case "documents":
-    case "clipboard":
     case "signing":
       return true;
+    case "clipboard":
+      return snapshot.clipboardAvailable;
     case "dictation":
       return snapshot.dictationAvailable;
     case "activity":

@@ -375,6 +375,8 @@ pub struct OnboardingSnapshot {
   pub step: Step,
   pub steps: Vec<Step>,
   pub linked: bool,
+  /// Off where the organization turned the clipboard history off.
+  pub clipboard_available: bool,
   pub activity_available: bool,
   /// Asked on the Activity step, beside what they enable.
   pub activity_permissions: Vec<Permission>,
@@ -471,6 +473,7 @@ async fn snapshot(app: &AppHandle) -> Result<OnboardingSnapshot, String> {
     step,
     steps: visible_steps(context, step),
     linked: context.linked,
+    clipboard_available: context.clipboard,
     activity_available: context.activity_available,
     activity_permissions: activity_step_permissions(context.activity_available)
       .to_vec(),

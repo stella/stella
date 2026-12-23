@@ -62,6 +62,8 @@ export type OnboardingSnapshot = {
   activityAvailable: boolean;
   /** Asked on the Activity step; the last step shows the rest. */
   activityPermissions: Permission[];
+  /** Off where the organization turned the clipboard history off. */
+  clipboardAvailable: boolean;
   /** Dictation is on for the account and this build can run it. */
   dictationAvailable: boolean;
   /** Asked on the Dictation step once dictation is turned on. */
@@ -150,6 +152,7 @@ export const isOnboardingSnapshot = (
   value["steps"].every(isStep) &&
   typeof value["linked"] === "boolean" &&
   typeof value["activityAvailable"] === "boolean" &&
+  typeof value["clipboardAvailable"] === "boolean" &&
   Array.isArray(value["activityPermissions"]) &&
   value["activityPermissions"].every(isPermission) &&
   typeof value["dictationAvailable"] === "boolean" &&

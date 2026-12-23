@@ -19,6 +19,7 @@ import { tauriInvocations } from "./tauri-ipc";
 
 const done = (trayLocation: TrayLocation | null): OnboardingSnapshot => ({
   activityAvailable: true,
+  clipboardAvailable: true,
   activityPermissions: ["accessibility"],
   dictationAvailable: false,
   dictationPermissions: [],
@@ -126,6 +127,25 @@ test("an icon the OS cannot place is not drawn at a guessed position", async ({
 
   await expect(page.locator("[data-tray-icon]")).toHaveCount(0);
   await expect(page.getByText(en.onboarding.doneBodyMac)).toBeVisible();
+});
+
+test("the last step lists no clipboard where the organization turned it off", async ({
+  page,
+}) => {
+  await openOnboardingWindow(
+    page,
+    {
+      ...done({ along: 0.8, edge: "top" }),
+      clipboardAvailable: false,
+      trayMenu: TRAY_MENU.map((group) =>
+        group.filter(({ feature }) => feature !== "clipboard"),
+      ),
+    },
+    MAC,
+  );
+
+  await expect(page.getByText(en.onboarding.howActivity)).toBeVisible();
+  await expect(page.getByText(en.onboarding.howClipboard)).toHaveCount(0);
 });
 
 test("the last step shows only the permissions no feature asks for itself", async ({

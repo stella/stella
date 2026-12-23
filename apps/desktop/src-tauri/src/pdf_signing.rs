@@ -596,6 +596,12 @@ pub fn submit_dialog_choice(
 /// Release a dialog that was closed with the window control rather than with
 /// a button, so the flow does not wait out its timeout.
 fn cancel_dialog() {
+  drop(
+    DIALOG_PREVIEW
+      .lock()
+      .unwrap_or_else(|e| e.into_inner())
+      .take(),
+  );
   let bridge = DIALOG_BRIDGE
     .lock()
     .unwrap_or_else(|e| e.into_inner())
@@ -881,10 +887,6 @@ pub async fn redeem_and_sign(
     token: redeemed.session_token,
   };
 
-  // Asked for before the card scan, so the page is usually there when the
-  // dialog opens.
-  start_document_preview(&session);
-
   // The cards are scanned once here; the dialog's refresh re-reads only the
   // store, and its Rescan button scans the cards again.
   let (listing, cards) = rescanned_listing(&InstalledSources).await;
@@ -916,6 +918,9 @@ pub async fn redeem_and_sign(
   }
   // Only the flow that holds the dialog keeps a card scan, until it ends.
   let _card_scan = CardScanGuard::start(cards);
+  // And only it asks for the page, so the dialog never shows another
+  // document's.
+  start_document_preview(&session);
 
   let content = DialogContent {
     api_base_url: &session.api_base_url,

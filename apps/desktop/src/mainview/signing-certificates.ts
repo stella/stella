@@ -27,6 +27,12 @@ export type SigningCertificates = {
   identities: SigningCertificate[];
 };
 
+/** A certificate is valid through the last day it names, in UTC. */
+export const isExpired = (
+  { expiresOn }: Pick<SigningCertificate, "expiresOn">,
+  now: Date,
+): boolean => expiresOn < now.toISOString().slice(0, "YYYY-MM-DD".length);
+
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null;
 

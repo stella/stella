@@ -12,7 +12,7 @@ import { SettingsRow, SettingsSection } from "@stll/ui/settings";
 import { Skeleton } from "@stll/ui/skeleton";
 
 import { DESKTOP_PLATFORM } from "../shared/use-clipboard-shortcut";
-import { isSigningCertificates } from "./signing-certificates";
+import { isExpired, isSigningCertificates } from "./signing-certificates";
 import type { SigningCertificate } from "./signing-certificates";
 
 type Listing =
@@ -21,19 +21,19 @@ type Listing =
   | { type: "ready"; certificates: readonly SigningCertificate[] };
 
 const CertificateRow = ({
-  certificate: { expiresOn, issuer, label, token },
+  certificate,
 }: {
   certificate: SigningCertificate;
 }) => {
+  const { expiresOn, issuer, label, token } = certificate;
   const t = useTranslations("signingCertificates");
   const tDialog = useTranslations("dialog");
   const format = useFormatter();
-  const expires = new Date(`${expiresOn}T00:00:00Z`);
-  const date = format.dateTime(expires, {
+  const date = format.dateTime(new Date(`${expiresOn}T00:00:00Z`), {
     dateStyle: "long",
     timeZone: "UTC",
   });
-  const expired = expires < useNow();
+  const expired = isExpired(certificate, useNow());
   return (
     <SettingsRow
       description={

@@ -25,6 +25,7 @@ export const ACTIVITY_OFF = {
 
 const ACTIVITY_STEP = {
   activityAvailable: true,
+  clipboardAvailable: true,
   activityPermissions: ["accessibility"],
   dictationAvailable: false,
   dictationPermissions: [],

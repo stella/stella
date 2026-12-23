@@ -8,6 +8,7 @@ import {
 /** The snapshot the native side serialises, as JSON parses it. */
 const nativeSnapshot = (trayLocation: unknown): unknown => ({
   activityAvailable: false,
+  clipboardAvailable: true,
   activityPermissions: [],
   dictationAvailable: false,
   dictationPermissions: [],

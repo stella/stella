@@ -27,6 +27,7 @@ const messages = defaultMessages.onboarding;
 
 const TRY_IT_STEP = {
   activityAvailable: false,
+  clipboardAvailable: true,
   activityPermissions: [],
   dictationAvailable: false,
   dictationPermissions: [],

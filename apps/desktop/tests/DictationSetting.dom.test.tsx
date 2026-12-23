@@ -228,8 +228,10 @@ test("reports a failed dictation", async () => {
   );
 });
 
-/** The switch's line when no row below it says where the text goes. */
-const cleanupInCloudDescription = `${defaultMessages.dictation.cleanup.description} ${defaultMessages.dictation.cleanupPlace.cloudDescription}`;
+/** The switch's line says what cleanup learns about the app, everywhere. */
+const cleanupDescription = `${defaultMessages.dictation.cleanup.description} ${defaultMessages.dictation.cleanup.toldAppKind}`;
+/** Its line when no row below it says where the text goes. */
+const cleanupInCloudDescription = `${cleanupDescription} ${defaultMessages.dictation.cleanupPlace.cloudDescription}`;
 
 test("offers AI cleanup, on by default, with a truthful description", async () => {
   const { getByRole, getByText } = await renderSetting(ENABLED_SNAPSHOT);
@@ -948,7 +950,9 @@ test("stella AI transcription names the region's model and says audio leaves the
     getByText(defaultMessages.dictation.destination.cloudDescription),
   ).toBeTruthy();
   expect(
-    getByText(defaultMessages.dictation.cleanup.descriptionCloud),
+    getByText(
+      `${defaultMessages.dictation.cleanup.descriptionCloud} ${defaultMessages.dictation.cleanup.toldAppKind}`,
+    ),
   ).toBeTruthy();
   // The speech model download is not needed for stella AI.
   expect(queryByRole("button", { name: /Download/u })).toBeNull();
@@ -2496,7 +2500,7 @@ test("Windows says where the speech model runs, and why on the processor after a
   expect(mac.queryByText(messages.title)).toBeNull();
 });
 
-const { cleanup: cleanupCopy, cleanupPlace } = defaultMessages.dictation;
+const { cleanupPlace } = defaultMessages.dictation;
 
 /** An account with local agents and Claude Code connected. */
 const PLACED_SNAPSHOT = { ...ENABLED_SNAPSHOT, cleanupComputerMiss: null };
@@ -2548,7 +2552,7 @@ test("the speaker chooses where cleanup runs, and the line says where the text g
     cleanupPlace.computerDescription,
   );
   // The switch no longer says the text goes through stella only.
-  expect(view.getByText(cleanupCopy.description)).toBeTruthy();
+  expect(view.getByText(cleanupDescription)).toBeTruthy();
 
   const listbox = await openSelect(view, cleanupPlace.title);
   const options = within(listbox).getAllByRole("option");
