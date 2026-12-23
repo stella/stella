@@ -30,9 +30,9 @@ import { ExpenseForm } from "@/components/billing/expense-form";
 import type { ExpenseFormValues } from "@/components/billing/expense-form";
 import { ManualTimeEntryForm } from "@/components/billing/manual-time-entry-form";
 import type { ManualTimeEntryValues } from "@/components/billing/manual-time-entry-form";
+import { emptyTimeEntryValues } from "@/components/billing/manual-time-entry.logic";
 import { isTimeEntryRateRequired } from "@/components/billing/time-entry-rate-error.logic";
 import { QuickEntryRefusal } from "@/components/quick-entry-refusal";
-import { emptyQuickEntryValues } from "@/components/quick-entry.logic";
 import { useQuickEntryMatter } from "@/components/use-quick-entry-matter";
 import { MatterCombobox } from "@/components/workspaces/matter-combobox";
 import type { MatterOption } from "@/components/workspaces/matter-combobox";
@@ -81,7 +81,7 @@ const QuickEntryDialog = () => {
   );
   const [step, setStep] = useState<EntryStep>({
     type: "time",
-    defaults: emptyQuickEntryValues(localISODate()),
+    defaults: emptyTimeEntryValues(localISODate()),
     revision: 0,
   });
   const pending = createTime.isPending || createExpense.isPending;
@@ -137,7 +137,7 @@ const QuickEntryDialog = () => {
         setMatterBaseline(matter);
         setStep({
           type: "time",
-          defaults: emptyQuickEntryValues(values.dateWorked),
+          defaults: emptyTimeEntryValues(values.dateWorked),
           revision: step.revision + 1,
         });
         return undefined;

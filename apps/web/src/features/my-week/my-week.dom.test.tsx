@@ -670,11 +670,11 @@ const fillCreateEntry = async (dialog: HTMLElement) => {
         target: { value: "  Príprava žaloby – skúšobný spis  " },
       },
     );
-    fireEvent.click(
-      within(dialog).getByRole("checkbox", { name: messages.billing.billable }),
-    );
   });
 };
+
+const billableBox = (dialog: HTMLElement) =>
+  within(dialog).getByRole("checkbox", { name: messages.billing.billable });
 
 describe("my week", () => {
   test.each(replyCases)(
@@ -700,6 +700,7 @@ describe("my week", () => {
           within(dialog).queryByRole("button", { name: messages.common.save }),
         ).toBeNull();
         await pickCreateMatter(dialog);
+        expect(billableBox(dialog).getAttribute("aria-checked")).toBe("true");
         await fillCreateEntry(dialog);
         await act(async () => {
           submitCreateForm(dialog);
@@ -1168,6 +1169,36 @@ describe("my week", () => {
       timezoneId: "UTC",
       durationMinutes: 45,
     });
+  });
+
+  test("editing a non-billable entry keeps it non-billable", async () => {
+    const entries = [draftEntry({ billable: false })];
+    const calls = serveWeek({ entries, suggestions: [] });
+    mount();
+    const edit = await screen.findByRole("button", {
+      name: `${messages.common.edit}: Review lease schedule`,
+    });
+    await act(async () => {
+      fireEvent.click(edit);
+    });
+    const dialog = await screen.findByRole("dialog");
+    expect(billableBox(dialog).getAttribute("aria-checked")).toBe("false");
+    await act(async () => {
+      fireEvent.change(
+        within(dialog).getByLabelText(messages.billing.minutes),
+        { target: { value: "45" } },
+      );
+    });
+    await act(async () => {
+      submitCreateForm(dialog);
+    });
+    expect(
+      await screen.findByText(weekTotalsText("45 min", "0 min")),
+    ).toBeTruthy();
+    expect(
+      calls.find(({ method }) => method === "PATCH")?.body,
+    ).not.toHaveProperty("billable");
+    expect(entries.at(0)?.billable).toBe(false);
   });
 
   test.each(moveCases)(

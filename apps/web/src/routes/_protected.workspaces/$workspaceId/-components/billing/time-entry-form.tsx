@@ -5,6 +5,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslations } from "use-intl";
 import * as v from "valibot";
 
+import { TIME_ENTRY_BILLABLE_DEFAULT } from "@stll/api-contract/billing";
 import { EMPTY_LOCALE_INPUT_TEXT, type LocaleInputText } from "@stll/money";
 import { BILLING_MATTER_READ_PERMISSION } from "@stll/permissions";
 import { Button } from "@stll/ui/button";
@@ -115,7 +116,7 @@ const initialTimeEntryValues = (
   narrative: entry?.narrative ?? "",
   narrativeLanguage: entry?.narrativeLanguage ?? null,
   invoiceNarrative: entry?.invoiceNarrative ?? "",
-  billable: entry?.billable ?? true,
+  billable: entry?.billable ?? TIME_ENTRY_BILLABLE_DEFAULT,
   taskCode: entry?.taskCode ?? "",
   activityCode: entry?.activityCode ?? "",
 });

@@ -28,7 +28,10 @@ import {
   ManualTimeEntryForm,
   type ManualTimeEntryValues,
 } from "@/components/billing/manual-time-entry-form";
-import { changedTimeEntryValues } from "@/components/billing/manual-time-entry.logic";
+import {
+  changedTimeEntryValues,
+  emptyTimeEntryValues,
+} from "@/components/billing/manual-time-entry.logic";
 import {
   timeEntryActionLabel,
   timeEntryNarrativeExcerpt,
@@ -255,13 +258,7 @@ export const PersonalTimesheetDay = ({
         };
       case "create":
       case "closed":
-        return {
-          dateWorked: date,
-          durationMinutes: 0,
-          narrative: "",
-          narrativeLanguage: null,
-          billable: false,
-        };
+        return emptyTimeEntryValues(date);
       default:
         dialog satisfies never;
         return panic("Unhandled timesheet dialog state");

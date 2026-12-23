@@ -15,6 +15,7 @@ import {
   ManualTimeEntryForm,
   type ManualTimeEntryValues,
 } from "@/components/billing/manual-time-entry-form";
+import { emptyTimeEntryValues } from "@/components/billing/manual-time-entry.logic";
 import { isTimeEntryRateRequired } from "@/components/billing/time-entry-rate-error.logic";
 import { weekOf } from "@/components/billing/work-week.logic";
 import { QueryViewFeedback } from "@/components/query-view-feedback";
@@ -72,13 +73,7 @@ type WeekDialog =
 const dialogDefaults = (dialog: WeekDialog): ManualTimeEntryValues => {
   switch (dialog.type) {
     case "create":
-      return {
-        dateWorked: dialog.date,
-        durationMinutes: 0,
-        narrative: "",
-        narrativeLanguage: null,
-        billable: false,
-      };
+      return emptyTimeEntryValues(dialog.date);
     case "accept":
       return {
         dateWorked: dialog.target.date,
