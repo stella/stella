@@ -438,6 +438,7 @@
       "sent": "Aktuálna verzia uložená do SharePointu alebo OneDrive.",
       "status": {
         "accessLost": "Účet Microsoft, ktorý tento dokument udržiava aktuálny, už súbor nedokáže otvoriť.",
+        "checkMissed": "Posledná kontrola nedokázala súbor prečítať, dokument preto nemusí byť aktuálny. stella to skúsi znova.",
         "inSync": "Synchronizované",
         "nobody": "Nekontroluje sa",
         "notInSharepoint": "Aktuálna verzia zatiaľ nie je v SharePointe ani OneDrive.",

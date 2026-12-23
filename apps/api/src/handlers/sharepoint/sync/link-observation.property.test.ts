@@ -4,22 +4,29 @@ import fc from "fast-check";
 
 import {
   SHAREPOINT_FILE_LINK_STATUS,
+  SHAREPOINT_GRAPH_REFUSAL_CODE,
   type SharepointFileLinkStatus,
+  type SharepointGraphRefusalCode,
+  type SharepointLinkLastCheck,
 } from "@stll/api-contract/sharepoint";
 import { assertProperty } from "@stll/property-testing";
 
 import {
   knownEtagOf,
+  lastCheckOf,
   LINK_CHANGE,
+  linkAfterRead,
   type LinkChange,
   type ObservedLink,
   observeLink,
 } from "@/api/handlers/sharepoint/sync/link-observation";
 import {
+  refusedItemRead,
   REMOTE_OBSERVATION,
   type RemoteItemObservation,
 } from "@/api/handlers/sharepoint/sync/remote-item-reader";
 import { TRANSITIONS } from "@/api/lib/db/transition-specs";
+import { HandlerError } from "@/api/lib/errors/tagged-errors";
 
 /**
  * What SharePoint holds for an item. The check never sees it directly: it
@@ -117,6 +124,52 @@ const remoteItemArbitrary: fc.Arbitrary<RemoteItem> = fc.oneof(
   fc.constant({ type: "deleted" as const }),
   fc.constant({ type: "denied" as const }),
 );
+
+describe("the ways a check of a link ends", () => {
+  const linkIn = (status: SharepointFileLinkStatus): ObservedLink => ({
+    status,
+    remoteEtag: '"{A},1"',
+    remoteCtag: '"c:{A},1"',
+    seenEtag: null,
+  });
+  const EXPECTED = {
+    sharepoint_not_found: { change: "remote_unavailable", lastCheck: "read" },
+    sharepoint_access_denied: { change: "access_lost", lastCheck: "read" },
+    sharepoint_throttled: { change: "unchanged", lastCheck: "missed" },
+    sharepoint_reconnect_required: { change: "unchanged", lastCheck: "missed" },
+    sharepoint_account_refused: { change: "unchanged", lastCheck: "missed" },
+    sharepoint_not_connected: { change: "unchanged", lastCheck: "missed" },
+    sharepoint_invalid_cursor: { change: "unchanged", lastCheck: "missed" },
+    sharepoint_not_a_file: { change: "unchanged", lastCheck: "missed" },
+    sharepoint_file_too_large: { change: "unchanged", lastCheck: "missed" },
+    upstream_unavailable: { change: "unchanged", lastCheck: "missed" },
+  } as const satisfies Record<
+    SharepointGraphRefusalCode | "upstream_unavailable",
+    { change: LinkChange["type"]; lastCheck: SharepointLinkLastCheck }
+  >;
+
+  test.each([
+    ...Object.values(SHAREPOINT_GRAPH_REFUSAL_CODE),
+    "upstream_unavailable" as const,
+  ])("%s leaves every link saying what it means", (code) => {
+    const expected = EXPECTED[code];
+    const read = refusedItemRead(
+      new HandlerError({ status: 502, code, message: "Refused" }),
+    );
+    for (const status of Object.values(SHAREPOINT_FILE_LINK_STATUS)) {
+      const after = linkAfterRead(linkIn(status), read);
+      expect(after.lastCheck).toBe(expected.lastCheck);
+      // A link already in that status has nothing to record.
+      expect(after.change.type).toBe(
+        expected.change === status ? LINK_CHANGE.unchanged : expected.change,
+      );
+    }
+  });
+
+  test("a count of missed checks says missed until one reads the file", () => {
+    expect([0, 1, 7].map(lastCheckOf)).toEqual(["read", "missed", "missed"]);
+  });
+});
 
 describe("observing a linked item", () => {
   test("checking again while SharePoint is unchanged changes nothing", () => {

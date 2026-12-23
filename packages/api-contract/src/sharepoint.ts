@@ -120,6 +120,17 @@ export const SHAREPOINT_FILE_LINK_STATUS = {
 export type SharepointFileLinkStatus =
   (typeof SHAREPOINT_FILE_LINK_STATUS)[keyof typeof SHAREPOINT_FILE_LINK_STATUS];
 
+/**
+ * Whether the last check of a synced link read its file. After a missed one
+ * the link's status is what an earlier check found, and may no longer hold.
+ */
+export const SHAREPOINT_LINK_LAST_CHECK = {
+  read: "read",
+  missed: "missed",
+} as const;
+export type SharepointLinkLastCheck =
+  (typeof SHAREPOINT_LINK_LAST_CHECK)[keyof typeof SHAREPOINT_LINK_LAST_CHECK];
+
 /** Why a newer SharePoint file could not become a document version. */
 export const SHAREPOINT_FILE_LINK_FAILURE = {
   notAFile: "not_a_file",

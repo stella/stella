@@ -1,7 +1,10 @@
 import { panic, Result } from "better-result";
 import * as v from "valibot";
 
-import { SHAREPOINT_REFUSAL_CODE } from "@stll/api-contract/sharepoint";
+import {
+  SHAREPOINT_LINK_LAST_CHECK,
+  SHAREPOINT_REFUSAL_CODE,
+} from "@stll/api-contract/sharepoint";
 
 import { documentVersionRealtimeUpdates } from "@/api/handlers/realtime-resource-sets";
 import { requireSharepointSync } from "@/api/handlers/sharepoint/enablement";
@@ -12,9 +15,14 @@ import {
 } from "@/api/handlers/sharepoint/links/link-view";
 import { withSharepointGraph } from "@/api/handlers/sharepoint/session";
 import {
+  checkKeptLink,
+  keepsLink,
+} from "@/api/handlers/sharepoint/sync/check-kept-link";
+import {
   PULL_OUTCOME,
   pullLink,
 } from "@/api/handlers/sharepoint/sync/pull-link";
+import { recordLastCheck } from "@/api/handlers/sharepoint/sync/record-link-change";
 import {
   ACCOUNT_ACCESS,
   createSafeHandler,
@@ -29,6 +37,14 @@ import {
 } from "@/api/lib/entities/authorize-document-write";
 import { CALLER_AUTHORIZED } from "@/api/lib/entities/buffer-write-authority";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
+import { failureSink } from "@/api/lib/observability/failure";
+import { observeFailure } from "@/api/lib/observability/observe-failure";
+
+/** A check that missed is not on its link; the caller still hears why. */
+const missedCheckNotRecorded = failureSink({
+  event: "sharepoint.missed_check_not_recorded",
+  expected: [],
+});
 
 const config = {
   effect: "write",
@@ -44,7 +60,9 @@ const config = {
     "when the file's content changed (result pulled), nothing when it did " +
     "not (in_sync). While the document is open for editing nothing is " +
     "written (deferred); superseded means another update landed first. " +
-    "Works for snapshot and synced documents.",
+    "Works for snapshot and synced documents. For the member who keeps a " +
+    "synced document up to date, what the check finds is recorded on the " +
+    "link, also when it is refused.",
   permissions: { workspace: ["read"], entity: ["update"] },
   accountAccess: ACCOUNT_ACCESS.sandbox,
   realtime: documentVersionRealtimeUpdates,
@@ -106,32 +124,61 @@ const syncSharepointLink = createSafeHandler(
     if (link === null) {
       return Result.err(notLinkedError());
     }
-    const outcome = yield* Result.await(
-      withSharepointGraph({
-        capability: "files.read",
-        organizationId,
-        userId: user.id,
-        safeDb,
-        recordAuditEvent,
-        signal: request.signal,
-        call: async (graphAccess) =>
-          await pullLink({
-            graphAccess,
-            link,
-            writer: {
-              safeDb,
-              authority: CALLER_AUTHORIZED,
-              organizationId,
-              workspaceId,
-              userId: user.id,
-              recordAuditEvent,
-            },
-            trigger: { type: "refresh" },
-            now: new Date(),
-            signal: request.signal,
+    const writer = {
+      safeDb,
+      authority: CALLER_AUTHORIZED,
+      organizationId,
+      workspaceId,
+      userId: user.id,
+      recordAuditEvent,
+    };
+    const now = new Date();
+    const kept = keepsLink(link, user.id);
+    const checked = await withSharepointGraph({
+      capability: "files.read",
+      organizationId,
+      userId: user.id,
+      safeDb,
+      recordAuditEvent,
+      signal: request.signal,
+      call: async (graphAccess) =>
+        kept
+          ? await checkKeptLink({
+              graphAccess,
+              link,
+              writer,
+              now,
+              signal: request.signal,
+            })
+          : await pullLink({
+              graphAccess,
+              link,
+              writer,
+              trigger: { type: "refresh" },
+              now,
+              signal: request.signal,
+            }),
+    });
+    if (Result.isError(checked) && kept && !request.signal.aborted) {
+      const missed = await safeDb(
+        async (tx) =>
+          await recordLastCheck({
+            tx,
+            linkId: link.id,
+            workspaceId,
+            userId: user.id,
+            lastCheck: SHAREPOINT_LINK_LAST_CHECK.missed,
           }),
-      }),
-    );
+      );
+      // The caller hears why the check missed, not that this was not kept.
+      if (Result.isError(missed)) {
+        observeFailure(missed.error, {
+          sink: missedCheckNotRecorded,
+          ctx: { workspaceId, entityId },
+        });
+      }
+    }
+    const outcome = yield* checked;
     switch (outcome.type) {
       case PULL_OUTCOME.refused:
         return Result.err(outcome.error);

@@ -438,6 +438,7 @@
       "sent": "Praegune versioon salvestati SharePointi või OneDrive'i.",
       "status": {
         "accessLost": "Microsofti konto, mis hoiab seda dokumenti ajakohasena, ei saa faili enam avada.",
+        "checkMissed": "Viimane kontroll ei saanud faili lugeda, seega ei pruugi dokument olla ajakohane. stella proovib uuesti.",
         "inSync": "Sünkroonis",
         "nobody": "Ei kontrollita",
         "notInSharepoint": "Praegune versioon pole veel SharePointis ega OneDrive'is.",

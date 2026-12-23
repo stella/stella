@@ -438,6 +438,7 @@
       "sent": "Az aktuális verzió mentve a SharePointba vagy a OneDrive-ra.",
       "status": {
         "accessLost": "A dokumentumot naprakészen tartó Microsoft-fiók már nem tudja megnyitni a fájlt.",
+        "checkMissed": "A legutóbbi ellenőrzés nem tudta beolvasni a fájlt, ezért a dokumentum elavult lehet. A stella újra megpróbálja.",
         "inSync": "Szinkronban",
         "nobody": "Nincs ellenőrizve",
         "notInSharepoint": "Az aktuális verzió még nincs a SharePointban vagy a OneDrive-on.",

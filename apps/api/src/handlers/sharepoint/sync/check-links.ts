@@ -17,13 +17,11 @@ import type { PermissionInput } from "@stll/permissions";
 
 import { sharepointFileLinks } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
-import { linkStatusAuditEvent } from "@/api/handlers/sharepoint/file-links";
 import { BACKGROUND_RETRY_AFTER_MAX_MS } from "@/api/handlers/sharepoint/graph-client";
 import { withSharepointGraph } from "@/api/handlers/sharepoint/session";
 import {
   knownEtagOf,
   LINK_CHANGE,
-  type LinkChange,
   type ObservedLink,
   observeLink,
 } from "@/api/handlers/sharepoint/sync/link-observation";
@@ -34,6 +32,10 @@ import {
   type PullOutcome,
   type PullWriter,
 } from "@/api/handlers/sharepoint/sync/pull-link";
+import {
+  type RecordedLinkChange,
+  recordLinkChange,
+} from "@/api/handlers/sharepoint/sync/record-link-change";
 import {
   readRemoteItemsOneByOne,
   REMOTE_ITEM_READ,
@@ -49,8 +51,6 @@ import {
   hasCurrentActiveWorkspaceMemberPermission,
   requireCurrentActiveWorkspaceMemberPermission,
 } from "@/api/lib/db/member-authority";
-import { TRANSITIONS } from "@/api/lib/db/transition-specs";
-import { transition } from "@/api/lib/db/transitions";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { failureSink } from "@/api/lib/observability/failure";
 import { observeFailure } from "@/api/lib/observability/observe-failure";
@@ -133,7 +133,7 @@ type WriteChangeOptions = {
   actor: LinkCheckActor;
   execution: AuditExecutionContext;
   link: HeldLink;
-  change: Exclude<LinkChange, { type: typeof LINK_CHANGE.unchanged }>;
+  change: RecordedLinkChange;
   now: Date;
 };
 
@@ -155,139 +155,15 @@ const writeChange = async ({
     if (!(await holdAccess(actor, tx))) {
       return WRITE_OUTCOME.accessLost;
     }
-    const fence = { fence: link.generation, nextFence: link.generation + 1 };
-    const recordTransitionAuditEvent = async (
-      auditTx: Transaction,
-      row: { status: ObservedLink["status"] },
-    ) => {
-      // A rename in sync, or a newer ETag while ahead, changes no status.
-      if (row.status === link.status) {
-        return;
-      }
-      await recordAuditEvent(
-        auditTx,
-        linkStatusAuditEvent({
-          workspaceId: actor.workspaceId,
-          entityId: link.entityId,
-          linkId: link.id,
-          from: link.status,
-          to: row.status,
-        }),
-      );
-    };
-    const spec = TRANSITIONS.sharepointFileLinks;
-    const moved = await (async () => {
-      switch (change.type) {
-        case LINK_CHANGE.inSync:
-          return await transition({
-            tx,
-            spec,
-            id: link.id,
-            options: {
-              from: [
-                SHAREPOINT_FILE_LINK_STATUS.inSync,
-                SHAREPOINT_FILE_LINK_STATUS.remoteAhead,
-                SHAREPOINT_FILE_LINK_STATUS.remoteUnavailable,
-                SHAREPOINT_FILE_LINK_STATUS.accessLost,
-                SHAREPOINT_FILE_LINK_STATUS.pullFailed,
-                SHAREPOINT_FILE_LINK_STATUS.pushRefused,
-              ],
-              to: SHAREPOINT_FILE_LINK_STATUS.inSync,
-              ...fence,
-              set: {
-                remoteEtag: change.remoteEtag,
-                remoteCtag: change.remoteCtag,
-                seenEtag: null,
-                seenAt: null,
-                observedAt: null,
-                failureCode: null,
-              },
-            },
-            recordTransitionAuditEvent,
-          });
-        case LINK_CHANGE.remoteAhead:
-          return await transition({
-            tx,
-            spec,
-            id: link.id,
-            options: {
-              from: [
-                SHAREPOINT_FILE_LINK_STATUS.inSync,
-                SHAREPOINT_FILE_LINK_STATUS.remoteAhead,
-                SHAREPOINT_FILE_LINK_STATUS.remoteUnavailable,
-                SHAREPOINT_FILE_LINK_STATUS.accessLost,
-                SHAREPOINT_FILE_LINK_STATUS.pullFailed,
-                SHAREPOINT_FILE_LINK_STATUS.pushRefused,
-              ],
-              to: SHAREPOINT_FILE_LINK_STATUS.remoteAhead,
-              ...fence,
-              set: {
-                seenEtag: change.seenEtag,
-                seenAt: now,
-                observedAt: null,
-                failureCode: null,
-              },
-            },
-            recordTransitionAuditEvent,
-          });
-        case LINK_CHANGE.remoteUnavailable:
-          return await transition({
-            tx,
-            spec,
-            id: link.id,
-            options: {
-              from: [
-                SHAREPOINT_FILE_LINK_STATUS.inSync,
-                SHAREPOINT_FILE_LINK_STATUS.remoteAhead,
-                SHAREPOINT_FILE_LINK_STATUS.accessLost,
-                SHAREPOINT_FILE_LINK_STATUS.pullFailed,
-                SHAREPOINT_FILE_LINK_STATUS.pushBlocked,
-                SHAREPOINT_FILE_LINK_STATUS.pushRefused,
-              ],
-              to: SHAREPOINT_FILE_LINK_STATUS.remoteUnavailable,
-              ...fence,
-              set: {
-                seenEtag: null,
-                seenAt: null,
-                observedAt: now,
-                failureCode: null,
-              },
-            },
-            recordTransitionAuditEvent,
-          });
-        case LINK_CHANGE.accessLost:
-          return await transition({
-            tx,
-            spec,
-            id: link.id,
-            options: {
-              from: [
-                SHAREPOINT_FILE_LINK_STATUS.inSync,
-                SHAREPOINT_FILE_LINK_STATUS.remoteAhead,
-                SHAREPOINT_FILE_LINK_STATUS.remoteUnavailable,
-                SHAREPOINT_FILE_LINK_STATUS.pullFailed,
-                SHAREPOINT_FILE_LINK_STATUS.pushBlocked,
-                SHAREPOINT_FILE_LINK_STATUS.pushRefused,
-              ],
-              to: SHAREPOINT_FILE_LINK_STATUS.accessLost,
-              ...fence,
-              set: {
-                seenEtag: null,
-                seenAt: null,
-                observedAt: now,
-                failureCode: null,
-              },
-            },
-            recordTransitionAuditEvent,
-          });
-        default:
-          change satisfies never;
-          return panic("Unhandled SharePoint link change");
-      }
-    })();
-    return moved.type === "transitioned"
-      ? WRITE_OUTCOME.written
-      : WRITE_OUTCOME.superseded;
+    const recorded = await recordLinkChange({
+      tx,
+      link,
+      change,
+      now,
+      workspaceId: actor.workspaceId,
+      recordAuditEvent,
+    });
+    return recorded ? WRITE_OUTCOME.written : WRITE_OUTCOME.superseded;
   });
 };
 

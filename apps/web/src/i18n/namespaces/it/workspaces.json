@@ -438,6 +438,7 @@
       "sent": "Versione attuale salvata su SharePoint o OneDrive.",
       "status": {
         "accessLost": "L’account Microsoft che mantiene aggiornato questo documento non può più aprire il file.",
+        "checkMissed": "L’ultimo controllo non è riuscito a leggere il file, quindi questo documento potrebbe non essere aggiornato. stella riproverà.",
         "inSync": "Sincronizzato",
         "nobody": "Non verificato",
         "notInSharepoint": "La versione attuale non è ancora su SharePoint o OneDrive.",

@@ -7274,6 +7274,7 @@
   "sharepoint.link.send": "Send to SharePoint or OneDrive",
   "sharepoint.link.sent": "Current version saved to SharePoint or OneDrive.",
   "sharepoint.link.status.accessLost": "The Microsoft account that keeps this document up to date can no longer open the file.",
+  "sharepoint.link.status.checkMissed": "The last check could not read the file, so this document may be out of date. stella will try again.",
   "sharepoint.link.status.inSync": "In sync",
   "sharepoint.link.status.nobody": "Not checked",
   "sharepoint.link.status.notInSharepoint": "The current version is not in SharePoint or OneDrive yet.",

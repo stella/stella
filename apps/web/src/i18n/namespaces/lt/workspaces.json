@@ -438,6 +438,7 @@
       "sent": "Dabartinė versija išsaugota SharePoint arba OneDrive.",
       "status": {
         "accessLost": "Microsoft paskyra, kuri nuolat atnaujina šį dokumentą, nebegali atidaryti failo.",
+        "checkMissed": "Per paskutinį patikrinimą nepavyko perskaityti failo, todėl dokumentas gali būti neatnaujintas. stella bandys dar kartą.",
         "inSync": "Sinchronizuota",
         "nobody": "Netikrinama",
         "notInSharepoint": "Dabartinės versijos dar nėra SharePoint arba OneDrive.",

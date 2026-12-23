@@ -68,6 +68,55 @@ type RemoteItemRead =
       error: HandlerError;
     };
 
+/** How one read of an item ended, before anything is recorded. */
+export const ITEM_READ_END = {
+  observed: "observed",
+  /** Microsoft did not answer about the item; others may still be read. */
+  failed: "failed",
+  /** Microsoft asked to wait before any further request. */
+  throttled: "throttled",
+  /** The member's connection cannot be used: no item can be read with it. */
+  connectionRefused: "connection_refused",
+} as const;
+
+export type ItemReadEnd =
+  | {
+      type: typeof ITEM_READ_END.observed;
+      observation: RemoteItemObservation;
+      /** The refusal that says so, when no item came back. */
+      refusal: SharepointGraphError | null;
+    }
+  | {
+      type: Exclude<
+        (typeof ITEM_READ_END)[keyof typeof ITEM_READ_END],
+        typeof ITEM_READ_END.observed
+      >;
+      error: SharepointGraphError;
+    };
+
+/**
+ * What each refusal of a read says about the item. A refusal that names the
+ * item is an observation of it; any other leaves the item unread.
+ */
+export const ITEM_READ_REFUSAL = {
+  [SHAREPOINT_GRAPH_REFUSAL_CODE.notFound]: REMOTE_OBSERVATION.unavailable,
+  [SHAREPOINT_GRAPH_REFUSAL_CODE.accessDenied]: REMOTE_OBSERVATION.accessLost,
+  [SHAREPOINT_GRAPH_REFUSAL_CODE.throttled]: ITEM_READ_END.throttled,
+  [SHAREPOINT_GRAPH_REFUSAL_CODE.reconnectRequired]:
+    ITEM_READ_END.connectionRefused,
+  [SHAREPOINT_GRAPH_REFUSAL_CODE.accountRefused]:
+    ITEM_READ_END.connectionRefused,
+  [SHAREPOINT_GRAPH_REFUSAL_CODE.notConnected]: ITEM_READ_END.failed,
+  [SHAREPOINT_GRAPH_REFUSAL_CODE.invalidCursor]: ITEM_READ_END.failed,
+  [SHAREPOINT_GRAPH_REFUSAL_CODE.notAFile]: ITEM_READ_END.failed,
+  [SHAREPOINT_GRAPH_REFUSAL_CODE.fileTooLarge]: ITEM_READ_END.failed,
+} as const satisfies Record<
+  SharepointGraphRefusalCode,
+  | typeof REMOTE_OBSERVATION.unavailable
+  | typeof REMOTE_OBSERVATION.accessLost
+  | ItemReadEnd["type"]
+>;
+
 export const REMOTE_READ_END = {
   complete: "complete",
   throttled: "throttled",
@@ -108,6 +157,63 @@ const isSharepointGraphRefusal = (
 ): code is SharepointGraphRefusalCode =>
   code !== undefined && SHAREPOINT_GRAPH_REFUSAL_CODES.has(code);
 
+export const refusedItemRead = (error: SharepointGraphError): ItemReadEnd => {
+  if (!isSharepointGraphRefusal(error.code)) {
+    return { type: ITEM_READ_END.failed, error };
+  }
+  const said = ITEM_READ_REFUSAL[error.code];
+  switch (said) {
+    case REMOTE_OBSERVATION.unavailable:
+    case REMOTE_OBSERVATION.accessLost:
+      return {
+        type: ITEM_READ_END.observed,
+        observation: { type: said },
+        refusal: error,
+      };
+    case ITEM_READ_END.failed:
+    case ITEM_READ_END.throttled:
+    case ITEM_READ_END.connectionRefused:
+      return { type: said, error };
+    default:
+      said satisfies never;
+      return panic("Unhandled SharePoint refusal");
+  }
+};
+
+type ReadRemoteItemOptions = {
+  graphAccess: GraphAccess;
+  item: Omit<WatchedItem, "linkId">;
+  retryAfterMaxMs?: number | undefined;
+  signal?: AbortSignal | undefined;
+};
+
+/** One conditional read of one item. */
+export const readRemoteItem = async ({
+  graphAccess,
+  item: { driveId, itemId, knownEtag },
+  retryAfterMaxMs,
+  signal,
+}: ReadRemoteItemOptions): Promise<ItemReadEnd> => {
+  const read = await getSharepointDriveItemIfChanged({
+    graphAccess,
+    driveId,
+    itemId,
+    ifNoneMatch: knownEtag,
+    retryAfterMaxMs,
+    signal,
+  });
+  if (Result.isError(read)) {
+    return refusedItemRead(read.error);
+  }
+  return read.value.type === DRIVE_ITEM_READ.notModified
+    ? {
+        type: ITEM_READ_END.observed,
+        observation: { type: REMOTE_OBSERVATION.notModified },
+        refusal: null,
+      }
+    : readOfCurrent({ item: read.value.item, knownEtag });
+};
+
 /** One conditional read per item; stops at the first throttling answer. */
 export const readRemoteItemsOneByOne: RemoteItemReader = async ({
   graphAccess,
@@ -115,38 +221,27 @@ export const readRemoteItemsOneByOne: RemoteItemReader = async ({
   signal,
 }) => {
   const reads: RemoteItemRead[] = [];
-  for (const { linkId, driveId, itemId, knownEtag } of items) {
+  for (const { linkId, ...item } of items) {
     if (signal.aborted) {
       return Result.ok({ reads, end: { type: REMOTE_READ_END.aborted } });
     }
-    const read = await getSharepointDriveItemIfChanged({
-      graphAccess,
-      driveId,
-      itemId,
-      ifNoneMatch: knownEtag,
-    });
-    if (Result.isOk(read)) {
-      reads.push(
-        read.value.type === DRIVE_ITEM_READ.notModified
-          ? {
-              type: REMOTE_ITEM_READ.observed,
-              linkId,
-              observation: { type: REMOTE_OBSERVATION.notModified },
-            }
-          : readOfCurrent({ linkId, item: read.value.item, knownEtag }),
-      );
-      continue;
-    }
-    const { code } = read.error;
-    if (!isSharepointGraphRefusal(code)) {
-      reads.push({ type: REMOTE_ITEM_READ.failed, linkId, error: read.error });
-      continue;
-    }
-    switch (code) {
-      case SHAREPOINT_GRAPH_REFUSAL_CODE.reconnectRequired:
-      case SHAREPOINT_GRAPH_REFUSAL_CODE.accountRefused:
-        return Result.err(read.error);
-      case SHAREPOINT_GRAPH_REFUSAL_CODE.throttled:
+    const read = await readRemoteItem({ graphAccess, item });
+    switch (read.type) {
+      case ITEM_READ_END.observed:
+        reads.push({
+          type: REMOTE_ITEM_READ.observed,
+          linkId,
+          observation: read.observation,
+        });
+        break;
+      case ITEM_READ_END.failed:
+        reads.push({
+          type: REMOTE_ITEM_READ.failed,
+          linkId,
+          error: read.error,
+        });
+        break;
+      case ITEM_READ_END.throttled:
         return Result.ok({
           reads,
           end: {
@@ -156,40 +251,17 @@ export const readRemoteItemsOneByOne: RemoteItemReader = async ({
               panic("A throttling refusal carries its Retry-After"),
           },
         });
-      case SHAREPOINT_GRAPH_REFUSAL_CODE.notFound:
-        reads.push({
-          type: REMOTE_ITEM_READ.observed,
-          linkId,
-          observation: { type: REMOTE_OBSERVATION.unavailable },
-        });
-        break;
-      case SHAREPOINT_GRAPH_REFUSAL_CODE.accessDenied:
-        reads.push({
-          type: REMOTE_ITEM_READ.observed,
-          linkId,
-          observation: { type: REMOTE_OBSERVATION.accessLost },
-        });
-        break;
-      case SHAREPOINT_GRAPH_REFUSAL_CODE.notConnected:
-      case SHAREPOINT_GRAPH_REFUSAL_CODE.invalidCursor:
-      case SHAREPOINT_GRAPH_REFUSAL_CODE.notAFile:
-      case SHAREPOINT_GRAPH_REFUSAL_CODE.fileTooLarge:
-        reads.push({
-          type: REMOTE_ITEM_READ.failed,
-          linkId,
-          error: read.error,
-        });
-        break;
+      case ITEM_READ_END.connectionRefused:
+        return Result.err(read.error);
       default:
-        code satisfies never;
-        return panic("Unhandled SharePoint refusal");
+        read satisfies never;
+        return panic("Unhandled SharePoint item read");
     }
   }
   return Result.ok({ reads, end: { type: REMOTE_READ_END.complete } });
 };
 
 type ReadOfCurrentOptions = {
-  linkId: SafeId<"sharepointFileLink">;
   item: { eTag: string | null; cTag: string | null };
   knownEtag: string;
 };
@@ -199,14 +271,12 @@ type ReadOfCurrentOptions = {
  * condition; it reports no change all the same.
  */
 const readOfCurrent = ({
-  linkId,
   item: { eTag, cTag },
   knownEtag,
-}: ReadOfCurrentOptions): RemoteItemRead => {
+}: ReadOfCurrentOptions): ItemReadEnd => {
   if (eTag === null) {
     return {
-      type: REMOTE_ITEM_READ.failed,
-      linkId,
+      type: ITEM_READ_END.failed,
       error: new HandlerError({
         status: 502,
         code: "upstream_unavailable",
@@ -215,8 +285,8 @@ const readOfCurrent = ({
     };
   }
   return {
-    type: REMOTE_ITEM_READ.observed,
-    linkId,
+    type: ITEM_READ_END.observed,
+    refusal: null,
     observation:
       eTag === knownEtag
         ? { type: REMOTE_OBSERVATION.notModified }

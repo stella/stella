@@ -587,9 +587,10 @@ test("a file grant given again resumes the member's backed-off link checks", asy
   expect(
     new URL(response.headers.get("Location") ?? "").searchParams.get("status"),
   ).toBe("connected");
-  // The member's link is due at once and its missed checks are forgiven.
+  // The member's link is due at once, its backoff cut to the one miss that
+  // still says the file is unread.
   const resumed = await readSchedule(backedOff);
-  expect(resumed.checkFailures).toBe(0);
+  expect(resumed.checkFailures).toBe(1);
   expect(resumed.nextCheckAt?.getTime()).toBeLessThanOrEqual(systemClock.now());
   expect(await readSchedule(colleagues)).toEqual({
     checkFailures: 4,

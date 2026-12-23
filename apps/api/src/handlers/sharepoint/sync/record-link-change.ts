@@ -1,0 +1,228 @@
+/**
+ * Writes what a check found on its link, whoever ran the check: the
+ * background run or the member who asked for one.
+ */
+import { panic } from "better-result";
+import { and, eq, sql } from "drizzle-orm";
+
+import {
+  SHAREPOINT_FILE_LINK_MODE,
+  SHAREPOINT_FILE_LINK_STATUS,
+  SHAREPOINT_LINK_LAST_CHECK,
+  type SharepointLinkLastCheck,
+} from "@stll/api-contract/sharepoint";
+
+import { sharepointFileLinks } from "@/api/db/schema";
+import type { Transaction } from "@/api/db/types";
+import { linkStatusAuditEvent } from "@/api/handlers/sharepoint/file-links";
+import {
+  LINK_CHANGE,
+  type LinkChange,
+  type ObservedLink,
+} from "@/api/handlers/sharepoint/sync/link-observation";
+import type { AuditRecorder } from "@/api/lib/audit-log";
+import type { SafeId } from "@/api/lib/branded-types";
+import { TRANSITIONS } from "@/api/lib/db/transition-specs";
+import { transition } from "@/api/lib/db/transitions";
+
+export type RecordedLinkChange = Exclude<
+  LinkChange,
+  { type: typeof LINK_CHANGE.unchanged }
+>;
+
+type RecordLinkChangeOptions = {
+  tx: Transaction;
+  link: Pick<ObservedLink, "status"> & {
+    id: SafeId<"sharepointFileLink">;
+    entityId: SafeId<"entity">;
+    generation: number;
+  };
+  change: RecordedLinkChange;
+  now: Date;
+  workspaceId: SafeId<"workspace">;
+  recordAuditEvent: AuditRecorder;
+};
+
+/**
+ * Records one change, fenced on the generation the check read. Returns false
+ * when the link moved on since; the newer record stands.
+ */
+export const recordLinkChange = async ({
+  tx,
+  link,
+  change,
+  now,
+  workspaceId,
+  recordAuditEvent,
+}: RecordLinkChangeOptions): Promise<boolean> => {
+  const fence = { fence: link.generation, nextFence: link.generation + 1 };
+  const recordTransitionAuditEvent = async (
+    auditTx: Transaction,
+    row: { status: ObservedLink["status"] },
+  ) => {
+    // A rename in sync, or a newer ETag while ahead, changes no status.
+    if (row.status === link.status) {
+      return;
+    }
+    await recordAuditEvent(
+      auditTx,
+      linkStatusAuditEvent({
+        workspaceId,
+        entityId: link.entityId,
+        linkId: link.id,
+        from: link.status,
+        to: row.status,
+      }),
+    );
+  };
+  const spec = TRANSITIONS.sharepointFileLinks;
+  const moved = await (async () => {
+    switch (change.type) {
+      case LINK_CHANGE.inSync:
+        return await transition({
+          tx,
+          spec,
+          id: link.id,
+          options: {
+            from: [
+              SHAREPOINT_FILE_LINK_STATUS.inSync,
+              SHAREPOINT_FILE_LINK_STATUS.remoteAhead,
+              SHAREPOINT_FILE_LINK_STATUS.remoteUnavailable,
+              SHAREPOINT_FILE_LINK_STATUS.accessLost,
+              SHAREPOINT_FILE_LINK_STATUS.pullFailed,
+              SHAREPOINT_FILE_LINK_STATUS.pushRefused,
+            ],
+            to: SHAREPOINT_FILE_LINK_STATUS.inSync,
+            ...fence,
+            set: {
+              remoteEtag: change.remoteEtag,
+              remoteCtag: change.remoteCtag,
+              seenEtag: null,
+              seenAt: null,
+              observedAt: null,
+              failureCode: null,
+            },
+          },
+          recordTransitionAuditEvent,
+        });
+      case LINK_CHANGE.remoteAhead:
+        return await transition({
+          tx,
+          spec,
+          id: link.id,
+          options: {
+            from: [
+              SHAREPOINT_FILE_LINK_STATUS.inSync,
+              SHAREPOINT_FILE_LINK_STATUS.remoteAhead,
+              SHAREPOINT_FILE_LINK_STATUS.remoteUnavailable,
+              SHAREPOINT_FILE_LINK_STATUS.accessLost,
+              SHAREPOINT_FILE_LINK_STATUS.pullFailed,
+              SHAREPOINT_FILE_LINK_STATUS.pushRefused,
+            ],
+            to: SHAREPOINT_FILE_LINK_STATUS.remoteAhead,
+            ...fence,
+            set: {
+              seenEtag: change.seenEtag,
+              seenAt: now,
+              observedAt: null,
+              failureCode: null,
+            },
+          },
+          recordTransitionAuditEvent,
+        });
+      case LINK_CHANGE.remoteUnavailable:
+        return await transition({
+          tx,
+          spec,
+          id: link.id,
+          options: {
+            from: [
+              SHAREPOINT_FILE_LINK_STATUS.inSync,
+              SHAREPOINT_FILE_LINK_STATUS.remoteAhead,
+              SHAREPOINT_FILE_LINK_STATUS.accessLost,
+              SHAREPOINT_FILE_LINK_STATUS.pullFailed,
+              SHAREPOINT_FILE_LINK_STATUS.pushBlocked,
+              SHAREPOINT_FILE_LINK_STATUS.pushRefused,
+            ],
+            to: SHAREPOINT_FILE_LINK_STATUS.remoteUnavailable,
+            ...fence,
+            set: {
+              seenEtag: null,
+              seenAt: null,
+              observedAt: now,
+              failureCode: null,
+            },
+          },
+          recordTransitionAuditEvent,
+        });
+      case LINK_CHANGE.accessLost:
+        return await transition({
+          tx,
+          spec,
+          id: link.id,
+          options: {
+            from: [
+              SHAREPOINT_FILE_LINK_STATUS.inSync,
+              SHAREPOINT_FILE_LINK_STATUS.remoteAhead,
+              SHAREPOINT_FILE_LINK_STATUS.remoteUnavailable,
+              SHAREPOINT_FILE_LINK_STATUS.pullFailed,
+              SHAREPOINT_FILE_LINK_STATUS.pushBlocked,
+              SHAREPOINT_FILE_LINK_STATUS.pushRefused,
+            ],
+            to: SHAREPOINT_FILE_LINK_STATUS.accessLost,
+            ...fence,
+            set: {
+              seenEtag: null,
+              seenAt: null,
+              observedAt: now,
+              failureCode: null,
+            },
+          },
+          recordTransitionAuditEvent,
+        });
+      default:
+        change satisfies never;
+        return panic("Unhandled SharePoint link change");
+    }
+  })();
+  return moved.type === "transitioned";
+};
+
+type RecordLastCheckOptions = {
+  tx: Transaction;
+  linkId: SafeId<"sharepointFileLink">;
+  workspaceId: SafeId<"workspace">;
+  /** The member the link is checked for, who asked for this check. */
+  userId: SafeId<"user">;
+  lastCheck: SharepointLinkLastCheck;
+};
+
+/**
+ * Whether a check a member asked for read the file. One that missed counts
+ * as a miss without moving the background check's schedule.
+ */
+export const recordLastCheck = async ({
+  tx,
+  linkId,
+  workspaceId,
+  userId,
+  lastCheck,
+}: RecordLastCheckOptions): Promise<void> => {
+  // audit: skip - says whether the last check read the file; what it found is audited
+  await tx
+    .update(sharepointFileLinks)
+    .set({
+      checkFailures:
+        lastCheck === SHAREPOINT_LINK_LAST_CHECK.read
+          ? 0
+          : sql`greatest(${sharepointFileLinks.checkFailures}, 1)`,
+    })
+    .where(
+      and(
+        eq(sharepointFileLinks.id, linkId),
+        eq(sharepointFileLinks.workspaceId, workspaceId),
+        eq(sharepointFileLinks.mode, SHAREPOINT_FILE_LINK_MODE.synced),
+        eq(sharepointFileLinks.syncUserId, userId),
+      ),
+    );
+};

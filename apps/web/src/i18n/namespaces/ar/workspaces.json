@@ -438,6 +438,7 @@
       "sent": "حُفظ الإصدار الحالي في SharePoint أو OneDrive.",
       "status": {
         "accessLost": "لم يعد بإمكان حساب Microsoft الذي يُبقي هذا المستند محدّثًا فتح الملف.",
+        "checkMissed": "تعذّرت قراءة الملف في آخر عملية تحقق، لذا قد لا يكون هذا المستند محدّثًا. ستعيد stella المحاولة.",
         "inSync": "متزامن",
         "nobody": "لا يُتحقَّق منه",
         "notInSharepoint": "الإصدار الحالي غير موجود في SharePoint أو OneDrive بعد.",

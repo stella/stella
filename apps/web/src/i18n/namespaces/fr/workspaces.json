@@ -438,6 +438,7 @@
       "sent": "Version actuelle enregistrée dans SharePoint ou OneDrive.",
       "status": {
         "accessLost": "Le compte Microsoft qui maintient ce document à jour ne peut plus ouvrir le fichier.",
+        "checkMissed": "La dernière vérification n’a pas pu lire le fichier ; ce document n’est peut-être plus à jour. stella va réessayer.",
         "inSync": "Synchronisé",
         "nobody": "Non vérifié",
         "notInSharepoint": "La version actuelle n’est pas encore dans SharePoint ou OneDrive.",

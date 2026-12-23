@@ -7,10 +7,14 @@ import { panic } from "better-result";
 
 import {
   SHAREPOINT_FILE_LINK_STATUS,
+  SHAREPOINT_LINK_LAST_CHECK,
   type SharepointFileLinkStatus,
+  type SharepointLinkLastCheck,
 } from "@stll/api-contract/sharepoint";
 
 import {
+  ITEM_READ_END,
+  type ItemReadEnd,
   REMOTE_OBSERVATION,
   type RemoteItemObservation,
 } from "@/api/handlers/sharepoint/sync/remote-item-reader";
@@ -90,6 +94,44 @@ export const observeLink = (
       return panic("Unhandled SharePoint item observation");
   }
 };
+
+type LinkAfterRead = { change: LinkChange; lastCheck: SharepointLinkLastCheck };
+
+/**
+ * What a link says after a check, for every way its read can end. A read
+ * that saw nothing keeps the status and says the check missed.
+ */
+export const linkAfterRead = (
+  link: ObservedLink,
+  read: ItemReadEnd,
+): LinkAfterRead => {
+  switch (read.type) {
+    case ITEM_READ_END.observed:
+      return {
+        change: observeLink(link, read.observation),
+        lastCheck: SHAREPOINT_LINK_LAST_CHECK.read,
+      };
+    case ITEM_READ_END.failed:
+    case ITEM_READ_END.throttled:
+    case ITEM_READ_END.connectionRefused:
+      return {
+        change: UNCHANGED,
+        lastCheck: SHAREPOINT_LINK_LAST_CHECK.missed,
+      };
+    default:
+      read satisfies never;
+      return panic("Unhandled SharePoint item read");
+  }
+};
+
+/**
+ * What the count of checks in a row that missed says: a background check and
+ * one a member asked for both count there.
+ */
+export const lastCheckOf = (checkFailures: number): SharepointLinkLastCheck =>
+  checkFailures === 0
+    ? SHAREPOINT_LINK_LAST_CHECK.read
+    : SHAREPOINT_LINK_LAST_CHECK.missed;
 
 /**
  * A blocked write holds a newer document version the write path owns: a pull
