@@ -1,4 +1,4 @@
-import { and, eq, gt, gte, lt, or, sql } from "drizzle-orm";
+import { and, eq, gt, gte, lt, lte, or, sql } from "drizzle-orm";
 import type { Column, SQL, SQLWrapper } from "drizzle-orm";
 
 import { parseIntegerToken } from "@stll/agent-input/numeric-token";
@@ -221,10 +221,16 @@ export const createTimestampIdCursorCodec = <Id>({
         ? gte(column, sql`${boundary} + interval '1 millisecond'`)
         : lt(column, boundary);
     }
-    const compare = direction === "ascending" ? gt : lt;
-    return or(
-      compare(column, boundary),
-      and(eq(column, boundary), compare(idColumn, cursor.id)),
+    const [compare, startAt] =
+      direction === "ascending" ? [gt, gte] : [lt, lte];
+    // PostgreSQL cannot start an index scan at an OR: without the bound of its
+    // own, a page would read every row of the pages before it.
+    return and(
+      startAt(column, boundary),
+      or(
+        compare(column, boundary),
+        and(eq(column, boundary), compare(idColumn, cursor.id)),
+      ),
     );
   },
   encode: (timestampValue, id) => encodePaginationCursor([timestampValue, id]),
