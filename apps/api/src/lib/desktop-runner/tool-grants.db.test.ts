@@ -177,37 +177,6 @@ const approvedRun = async () => {
   return runId;
 };
 
-/** Admit a call, with `write` landing between its read of a grant and its use. */
-const admitWithWriteBetween = async (
-  runId: string,
-  write: () => Promise<unknown>,
-) => {
-  let written: Promise<unknown> | undefined;
-  // SAFETY: the test database exposes the same Drizzle query APIs as the
-  // owner connection the runner runs on.
-  const runnerDb = asTestRaw<DesktopRunnerDb>(db);
-  const admission = await admitRunCall(
-    {
-      select: runnerDb.select.bind(runnerDb),
-      update: (table) => {
-        // Queued on the one connection ahead of the update itself.
-        written ??= write();
-        return runnerDb.update(table);
-      },
-    },
-    { owner, runId, toolName: TOOL, args: ARGS },
-  );
-  expect(written).toBeDefined();
-  await written;
-  return admission;
-};
-
-const useGrant = async (requestId: string) =>
-  await db
-    .update(desktopRunnerToolGrants)
-    .set({ usedAt: new Date(clock.now()) })
-    .where(eq(desktopRunnerToolGrants.requestId, requestId));
-
 describe("the member's approval of a stella call", () => {
   test("lets exactly that call run once", async () => {
     const runId = await approvedRun();
@@ -295,15 +264,23 @@ describe("the member's approval of a stella call", () => {
 
   test("is not used up by a call the run is told to stop during", async () => {
     const runId = await approvedRun();
-    const admission = await admitWithWriteBetween(
-      runId,
-      async () =>
-        await db.insert(desktopRunnerCommands).values({
-          runId,
-          kind: "run.interrupt",
-          commandKey: Bun.randomUUIDv7(),
-          payload: {},
-        }),
+    // SAFETY: the test database exposes the same Drizzle query APIs as the
+    // owner connection the runner runs on.
+    const runnerDb = asTestRaw<DesktopRunnerDb>(db);
+    const stopThenClaim: DesktopRunnerDb["transaction"] = async (
+      ...transaction
+    ) => {
+      await db.insert(desktopRunnerCommands).values({
+        runId,
+        kind: "run.interrupt",
+        commandKey: Bun.randomUUIDv7(),
+        payload: {},
+      });
+      return await runnerDb.transaction(...transaction);
+    };
+    const admission = await admitRunCall(
+      { select: runnerDb.select.bind(runnerDb), transaction: stopThenClaim },
+      { owner, runId, toolName: TOOL, args: ARGS },
     );
     expect(admission).toEqual({ type: "run_unavailable" });
     const [grant] = await db
@@ -313,22 +290,14 @@ describe("the member's approval of a stella call", () => {
     expect(grant?.usedAt).toBeNull();
   });
 
-  test("is gone for a call when another used the last one first", async () => {
-    const runId = await seedRun();
-    const only = await ask(runId);
-    await answer(runId, only);
-    expect(
-      await admitWithWriteBetween(runId, async () => await useGrant(only)),
-    ).toEqual({ type: "not_approved" });
-  });
-
-  test("leaves the next one to a call when another used the first", async () => {
+  test("is used up in the order the member gave it", async () => {
     const runId = await seedRun();
     const requestIds = [await ask(runId), await ask(runId)];
-    for (const requestId of requestIds) {
+    // Answered in the other order than asked.
+    for (const requestId of requestIds.toReversed()) {
       await answer(runId, requestId);
     }
-    const [first, second] = await db
+    const given = await db
       .select({ requestId: desktopRunnerToolGrants.requestId })
       .from(desktopRunnerToolGrants)
       .where(eq(desktopRunnerToolGrants.runId, runId))
@@ -336,14 +305,16 @@ describe("the member's approval of a stella call", () => {
         desktopRunnerToolGrants.approvedAt,
         desktopRunnerToolGrants.requestId,
       );
-    const admission = await admitWithWriteBetween(
-      runId,
-      async () => await useGrant(first?.requestId ?? panic("Expected a grant")),
-    );
-    expect(admission).toMatchObject({
-      type: "approved",
-      requestId: second?.requestId ?? panic("Expected a second grant"),
-    });
+    expect(given).toHaveLength(2);
+    for (const { requestId } of given) {
+      const admission = await control.admitRunCall({
+        owner,
+        runId,
+        toolName: TOOL,
+        args: ARGS,
+      });
+      expect(admission.unwrap()).toMatchObject({ type: "approved", requestId });
+    }
     expect(await call(runId)).toBe("not_approved");
   });
 

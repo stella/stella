@@ -31,6 +31,7 @@ import {
   desktopRunnerToolGrants,
 } from "@/api/db/schema";
 import type { SafeId } from "@/api/lib/branded-types";
+import { withSkipLockedBatch } from "@/api/lib/db/aggregate-lock";
 import { appCallArgumentsHash } from "@/api/lib/desktop-runner/app-calls";
 import { DESKTOP_RUNNER_OPEN_RUN_STATES } from "@/api/lib/desktop-runner/states";
 import type { DesktopRunnerDb, RunOwner } from "@/api/lib/desktop-runner/store";
@@ -144,11 +145,8 @@ const stellaWritesOf = (run: {
     : CHAT_LOCAL_RUN_STELLA_WRITES.asks;
 };
 
-/** Identical approved calls of one run that may wait at once; more ask again. */
-const MAX_GRANTS_TRIED = 8;
-
 export const admitRunCall = async (
-  db: Pick<DesktopRunnerDb, "select" | "update">,
+  db: Pick<DesktopRunnerDb, "select" | "transaction">,
   { owner, runId, toolName, args }: AdmitRunCallOptions,
 ): Promise<RunCallAdmission> => {
   // A run told to stop stays open until its computer reports the end.
@@ -211,31 +209,40 @@ export const admitRunCall = async (
     return { type: "unasked", run: admitted };
   }
   const stillGoing = db.select({ runId: runs.runId }).from(runs).where(going);
-  let missed: string | undefined;
-  for (let tried = 0; tried < MAX_GRANTS_TRIED; tried += 1) {
-    const [oldest] = await db
-      .select({ requestId: grants.requestId })
-      .from(grants)
-      .where(free)
-      .orderBy(asc(grants.approvedAt), asc(grants.requestId))
-      .limit(1);
-    // A grant that is still free after a missed try was refused by the run's
-    // end, not used by another call, and so would be every other one.
-    if (oldest === undefined || oldest.requestId === missed) {
-      break;
-    }
-    const { requestId } = oldest;
-    // audit: skip - run bookkeeping; the MCP server audits the member's call
-    const used = await db
-      .update(grants)
-      .set({ usedAt: sql`now()` })
-      .where(and(free, eq(grants.requestId, requestId), exists(stillGoing)))
-      .returning({ requestId: grants.requestId });
-    if (used.length > 0) {
-      return { type: "approved", requestId, run: admitted };
-    }
-    // A call made at the same moment used it first: try the next one.
-    missed = requestId;
+  // Calls made at the same moment each take a grant of their own: one that
+  // another call is using up is passed over, not waited for.
+  const usedId = await withSkipLockedBatch({
+    database: db,
+    limit: 1,
+    select: (tx) =>
+      tx
+        .select({ requestId: grants.requestId })
+        .from(grants)
+        .where(free)
+        .orderBy(asc(grants.approvedAt), asc(grants.requestId))
+        .limit(1)
+        .$dynamic(),
+    run: async (tx, [oldest]) => {
+      if (oldest === undefined) {
+        return null;
+      }
+      // audit: skip - run bookkeeping; the MCP server audits the member's call
+      const [used] = await tx
+        .update(grants)
+        .set({ usedAt: sql`now()` })
+        .where(
+          and(
+            eq(grants.runId, runId),
+            eq(grants.requestId, oldest.requestId),
+            exists(stillGoing),
+          ),
+        )
+        .returning({ requestId: grants.requestId });
+      return used?.requestId ?? null;
+    },
+  });
+  if (usedId !== null) {
+    return { type: "approved", requestId: usedId, run: admitted };
   }
   // No grant was free, or the run was told to stop since it was read.
   return (await stillGoing).length > 0
